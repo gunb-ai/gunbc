@@ -12,7 +12,7 @@ import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import product.host_identity { HostIdentity }
 import product.fabric.identity { FabricIdentity, WorkKey, ExecutionAttemptKey, DemandKey, OfferKey, fabric_identity_eq }
 import product.fabric.budget { MoneyAccount, money_epoch_to_wire, money_epoch_from_wire }
-import std.durable_compare_and_set { CasGeneration }
+import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count, cas_generation_first }
 import gunbc.workspace_money_codec { workspace_money_json, workspace_money_from_json }
 import product.fabric.memory_grant { MemoryGrant }
 import gunbc.fabric.fabric_memory_grant_policy { MicroVmMemoryGrantAuthority, MicroVmMemoryGrantPolicy, MicroVmMemoryGrantIssue, MemoryGrantIssued, GrantRefusedUnrepresentable, GrantRefusedUnstatedAxisWithoutPermit, GrantRefusedByLaw, microvm_memory_grant }
@@ -64,7 +64,7 @@ type WorkspaceRequest {
 type WorkspaceReservation {
   request: WorkspaceRequest
   slot: RunnerSlotIdentity
-  generation: Int
+  generation: CasGeneration
   grant: MemoryGrant<NonEmptyStr, MicroVmMemoryGrantAuthority>
   work: FabricIdentity<NonEmptyStr, WorkKey>
   demand: FabricIdentity<NonEmptyStr, DemandKey>
@@ -200,12 +200,20 @@ fn workspace_reservation_json(reservation: WorkspaceReservation) -> JsonValue {
     json_kv(key: "request", value: workspace_request_json(request: reservation.request)),
     json_kv(key: "host", value: json_string(s: reservation.slot.host as String)),
     json_kv(key: "slot", value: json_int(n: reservation.slot.slot_index)),
-    json_kv(key: "generation", value: json_int(n: reservation.generation)),
+    json_kv(key: "generation", value: json_int(n: cas_generation_count(g: reservation.generation))),
     json_kv(key: "work_principal", value: json_string(s: reservation.work.principal as String)),
     json_kv(key: "work_key", value: json_string(s: reservation.work.key as String)),
     json_kv(key: "attempt_principal", value: json_string(s: reservation.grant.attempt.principal as String)),
     json_kv(key: "attempt_key", value: json_string(s: reservation.grant.attempt.key as String)),
   ])
+}
+
+// The stored generation is the cell hold's CAS generation count (first == 1). The decode
+// guard below rejects a stored count below 1 before any record is built, so the
+// fallback arm is only for the typechecker: a serialized number never becomes an
+// authority except through the refinement, and the guard is the authority's gate.
+fn cas_generation_or_first(n: Int) -> CasGeneration {
+  match cas_generation(n: n) { Present { value: g } => g  Absent => cas_generation_first() }
 }
 
 // Decode through the same fixed grant policy; never cast a serialized number into authority.
@@ -235,7 +243,7 @@ fn workspace_reservation_from_json(value: JsonValue) -> WorkspaceReservation? {
   match workspace_memory_grant(request: decoded_request, work: work, attempt: FabricIdentity { principal: ap as NonEmptyStr, key: ak as ExecutionAttemptKey }) {
     MemoryGrantIssued { grant } => Present { value: WorkspaceReservation {
       request: decoded_request, slot: RunnerSlotIdentity { host: wire_host as HostIdentity, slot_index: checked_slot_index },
-      generation: wire_generation, grant: grant, work: work,
+      generation: cas_generation_or_first(wire_generation), grant: grant, work: work,
       demand: FabricIdentity { principal: dp as NonEmptyStr, key: dk as DemandKey }, offer: FabricIdentity { principal: op as NonEmptyStr, key: ok as OfferKey }, money_account: decoded_money_account, money_generation: mg,
     } }
     GrantRefusedUnrepresentable { sizing: _ } => none
@@ -249,8 +257,8 @@ fn workspace_reservation_from_json(value: JsonValue) -> WorkspaceReservation? {
  } }
  } }
  } }
- } }
  }} } }
+ } }
  } }
  } }
  } }

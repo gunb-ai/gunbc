@@ -107,7 +107,7 @@ fn cp_admission_refusals(r: CellReservation) -> List<CapacityClassAdmission> {
   match r {
     NoCellAdmissible { considered: _, refused: f } => f
     CellSelectionTieUnresolved { digest: _, considered: _ } => []
-    CellReserved { offer: _, slot_key: _, generation: _, account: _ } => []
+    CellReserved { offer: _, fence: _, account: _ } => []
     BudgetRefused { slot_key: _, refusal: _ } => []
     ReservationLost { slot_key: _ } => []
     PermitNamesAnotherUseForCell { standing: _ } => []
@@ -371,7 +371,7 @@ fn cp_priced(store: FabricAllocationStore, account: MoneyAccount) -> CellReserva
 fn cp_budget_refusal(r: CellReservation) -> List<MoneyRefusal> {
   match r {
     BudgetRefused { slot_key: _, refusal: f } => [f]
-    CellReserved { offer: _, slot_key: _, generation: _, account: _ } => []
+    CellReserved { offer: _, fence: _, account: _ } => []
     NoCellAdmissible { considered: _, refused: _ } => []
     CellSelectionTieUnresolved { digest: _, considered: _ } => []
     ReservationLost { slot_key: _ } => []
@@ -633,7 +633,7 @@ test fn a_receipt_from_another_attempt_is_refused_before_the_budget() -> Bool {
 
 fn cp_reservation_label(r: CellReservation) -> NonEmptyStr {
   match r {
-    CellReserved { offer: _, slot_key: _, generation: _, account: _ } => "reserved"
+    CellReserved { offer: _, fence: _, account: _ } => "reserved"
     NoCellAdmissible { considered: _, refused: _ } => "no-cell-admissible"
     CellSelectionTieUnresolved { digest: _, considered: _ } => "selection-tie-unresolved"
     BudgetRefused { slot_key: _, refusal: _ } => "budget-refused"

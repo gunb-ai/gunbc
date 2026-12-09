@@ -33,6 +33,7 @@ import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
 import std.durable_compare_and_set {
   ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
   CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, cas_generation_first,
+  cas_generation, cas_generation_count,
   CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
   CasUnreadableObservationBoundExceeded,
   CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted,
@@ -442,7 +443,7 @@ fn cp_probe_subject_refusal(subject: CpProbeSubject) -> String {
 // four refusals stay distinct because their remedies differ.
 fn cp_probe_code(r: CellReservation) -> Int {
   match r {
-    CellReserved { offer: _, slot_key: _, generation: g, account: _ } => 100 + g
+    CellReserved { offer: _, fence: f, account: _ } => 100 + cas_generation_count(g: f.generation)
     ReservationLost { slot_key: _ } => 2
     BudgetRefused { slot_key: _, refusal: _ } => 6
     StoreUnavailable { slot_key: _, cause: _ } => 3
@@ -705,9 +706,9 @@ fn fci1_held_generation_mutation_wire(mutation: Fci1HeldGenerationMutation) -> S
 // other three.
 fn fci1_cell_reservation_wire(reservation: CellReservation) -> String {
   match reservation {
-    CellReserved { offer: offer, slot_key: slot, generation: generation, account: _ } => join([
-      "reservation-committed|slot=", slot as String,
-      "|generation=", to_string(generation),
+    CellReserved { offer: offer, fence: f, account: _ } => join([
+      "reservation-committed|slot=", f.resource as String,
+      "|generation=", to_string(cas_generation_count(g: f.generation)),
       "|offer=", offer.key as String,
     ], "")
     PermitNamesAnotherUseForCell { standing: standing } => join([
@@ -935,8 +936,8 @@ fn fci1_live_reserve_and_observe_available_in(
     AllocationSlotNoSubject { why: why } => AttemptRefused { slot_key: cp_probe_no_subject_label(), detail: why }
   }
   match reserved {
-    CellReserved { offer: _, slot_key: _, generation: generation, account: _ } => {
-      if generation != expected_generation { exit_failure(reason: "ReservationGenerationDisagreedWithPrepublishedCleanupAuthority") }
+    CellReserved { offer: _, fence: f, account: _ } => {
+      if cas_generation_count(g: f.generation) != expected_generation { exit_failure(reason: "ReservationGenerationDisagreedWithPrepublishedCleanupAuthority") }
       else if checkpoint == "after-canonical-commit-before-transport" {
         match fci1_checkpoint_reached(token: checkpoint, phase: checkpoint, path: checkpoint_path) {
           ExitSuccess => ExitFailure { code: 86, reason: "FCI1InjectedFailureAfterCommitBeforeTransport" }
@@ -2323,6 +2324,15 @@ fn cp_probe_held_account() -> List<MoneyAccount> {
 // separate process that has lost that handle, so it reads the slot and presents the generation
 // it finds. That is the instrument's honesty, not the protocol's: the ABA fence the acquisition
 // generation exists for is witnessed hermetically, where a stale generation is supplied and refused.
+// The probe's slot world is Int-counted; the release fence is a typed CasGeneration.
+// This is the single place that lifts an observed/expected Int count into the fenced
+// release's generation. A count below 1 (only reachable from a gate-bypass arm the
+// release call sites sit behind) maps to the first generation; the fenced hold release
+// and the reservation-owner check are the guard, not a sentinel generation.
+fn fci1_cas(n: Int) -> CasGeneration {
+  match cas_generation(n: n) { Present { value: g } => g  Absent => cas_generation_first() }
+}
+
 fn fci1_observed_hold_generation(store: FabricAllocationStore) -> Int {
   match fci1_allocation_slot_observation(store: store) {
     Fci1SlotHeld { path: _, generation: g, reservation_identity: _, payload: _, content: _ } => g
@@ -2359,7 +2369,7 @@ fn cp_probe_release_for_on(store: FabricAllocationStore, reservation: Reservatio
         r: release_reserved_cell_at(
           store: store,
           slot_key: fabric_cell_allocation_key(slot: slot),
-          acquired_generation: fci1_observed_hold_generation(store: store),
+          acquired_generation: fci1_cas(n: fci1_observed_hold_generation(store: store)),
           money_generation: cas_generation_first(),
           reservation: reservation,
           reason: "probe release",
@@ -2420,7 +2430,7 @@ fn fci1_live_release_outcome_on(store: FabricAllocationStore, slot: RunnerSlotId
       Empty => release_reserved_cell_at(
         store: store,
         slot_key: fabric_cell_allocation_key(slot: slot),
-        acquired_generation: fci1_observed_hold_generation(store: store),
+        acquired_generation: fci1_cas(n: fci1_observed_hold_generation(store: store)),
         money_generation: cas_generation_first(),
         reservation: cp_probe_reservation_ref(),
         reason: fci1_release_identity,

@@ -10,7 +10,7 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.durable_compare_and_set { cas_generation_first, CasGeneration }
 import std.durable_exclusive_hold {
   DurableHoldHeld, HoldSlotAbsent, HoldSlotHeld, HoldAcquireEligible, HoldAcquireRefused,
-  HoldAcquireOccupied, durable_hold_acquire_assess, durable_hold_owner_equal, DurableHoldOwnerRef,
+  HoldAcquireOccupied, durable_hold_acquire_assess, durable_hold_owner_equal, DurableHoldOwnerRef, hold_fence_of,
 }
 import extdeps.systemd.unit_file {
   SystemdUnitFile, ServiceUnitFile, ExecStart, ServiceUser, NotInstallable, serialize_systemd_unit_file,
@@ -199,7 +199,7 @@ test fn the_broker_receipt_names_the_demand_and_the_holder() -> Bool {
   let subject = shakedown_broker_subject_text(slot: slot())
   subject.contains(pattern: join(["demand=", microvm_shakedown_demand(slot: slot()).id.principal as String, "/", microvm_shakedown_demand(slot: slot()).id.key as String], ""))
     && subject.contains(pattern: join(["attempt=", microvm_shakedown_attempt_id(slot: slot()).key as String], ""))
-    && cell_reservation_text(r: CellReserved { offer: microvm_shakedown_offer(slot: slot()).id, slot_key: "srv1-13", generation: 1, account: microvm_shakedown_account() }).starts_with("reservation=committed ")
+    && cell_reservation_text(r: CellReserved { offer: microvm_shakedown_offer(slot: slot()).id, fence: hold_fence_of(hold: "srv1-13", generation: cas_generation_first()), account: microvm_shakedown_account() }).starts_with("reservation=committed ")
     && cell_reservation_text(r: ReservationLost { slot_key: "srv1-13" }).starts_with("reservation=lost ")
 }
 

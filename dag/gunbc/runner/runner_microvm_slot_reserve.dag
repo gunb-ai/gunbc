@@ -418,8 +418,8 @@ fn cell_grant_text(g: CellGrant<Count, One>) -> String {
 
 fn cell_reservation_text(r: CellReservation) -> String {
   match r {
-    CellReserved { offer: o, slot_key: k, generation: g, account: _ } =>
-      join(["reservation=committed slot=", k as String, " generation=", to_string(g), " offer=", o.key as String], "")
+    CellReserved { offer: o, fence: f, account: _ } =>
+      join(["reservation=committed slot=", f.resource as String, " generation=", to_string(cas_generation_count(g: f.generation)), " offer=", o.key as String], "")
     NoCellAdmissible { considered: c, refused: f } =>
       join([
         "reservation=no-cell-admissible considered=[", join(map(c, x => offer_candidacy_wire(candidacy: x) as String), ","),

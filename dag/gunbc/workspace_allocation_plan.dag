@@ -91,9 +91,9 @@ fn workspace_reservation_prepare(
                 AccountAdvanced { account: advanced } => match fabric_allocation_prepare_acquire(store: cells, key: fabric_cell_allocation_key(slot: member.slot), owner: fabric_hold_owner(reservation: reference)) {
                   FileHoldAcquirePlanned { plan: hold } => {
                     let next = match hold.expected {
-                      ExpectSlotAbsent => Present { value: 1 }
+                      ExpectSlotAbsent => Present { value: cas_generation_first() }
                       ExpectSlotGeneration { generation } => match cas_generation_successor(g: generation) {
-                        CasSuccessorGeneration { generation: successor } => Present { value: cas_generation_count(g: successor) }
+                        CasSuccessorGeneration { generation: successor } => Present { value: successor }
                         CasSuccessorExhausted { head: _ } => none
                       }
                     }
@@ -156,7 +156,7 @@ fn workspace_reservation_apply_under_exclusion(cells: FabricAllocationStore, pla
   let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
   match fabric_allocation_observe_hold(store: cells, key: key) {
     HoldSlotHeld { generation, owner: observed_owner } =>
-      if observed_owner == owner && cas_generation_count(g: generation) == reservation.generation {
+      if observed_owner == owner && cas_generation_count(g: generation) == cas_generation_count(g: reservation.generation) {
         WorkspaceReservationObserved { reservation: reservation }
       } else { WorkspaceReservationApplyRefused { reason: "slot held by a different reservation or incarnation; retain prepared plan" } }
     HoldSlotAbsent => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
@@ -173,13 +173,13 @@ fn workspace_reservation_acquire(cells: FabricAllocationStore, key: NonEmptyStr,
   match fabric_allocation_prepare_acquire(store: cells, key: key, owner: owner) {
     FileHoldAcquirePlanned { plan: hold } => {
       let expected_matches = match hold.expected {
-        ExpectSlotAbsent => reservation.generation == 1
-        ExpectSlotGeneration { generation } => cas_generation_count(g: generation) == reservation.generation - 1
+        ExpectSlotAbsent => reservation.generation == cas_generation_first()
+        ExpectSlotGeneration { generation } => cas_generation_count(g: generation) == cas_generation_count(g: reservation.generation) - 1
       }
       if !expected_matches { WorkspaceReservationApplyRefused { reason: "prepared reservation is stale; never reacquire a later slot incarnation" } }
       else { match fabric_allocation_commit_acquire(store: cells, plan: hold) {
         FileHoldAcquired { slot_key: _, owner: _, generation } =>
-          if cas_generation_count(g: generation) == reservation.generation { WorkspaceReservationObserved { reservation: reservation } }
+          if cas_generation_count(g: generation) == cas_generation_count(g: reservation.generation) { WorkspaceReservationObserved { reservation: reservation } }
           else { WorkspaceReservationApplyRefused { reason: "acquisition returned unexpected generation; retain hold for investigation" } }
         FileHoldAcquireLost { slot_key: _ } => WorkspaceReservationApplyRefused { reason: "acquisition raced; reread this same prepared target" }
         FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => WorkspaceReservationApplyRefused { reason: "acquisition store unavailable; retain plan and reread this same target" }
@@ -212,7 +212,7 @@ fn workspace_actor_takeover_decision(plan: WorkspaceReservationPlan, hold: Durab
   let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
   match hold {
     HoldSlotHeld { generation, owner: observed_owner } =>
-      if observed_owner == owner && cas_generation_count(g: generation) == reservation.generation { TakeoverRecoverHeld { reservation: reservation } }
+      if observed_owner == owner && cas_generation_count(g: generation) == cas_generation_count(g: reservation.generation) { TakeoverRecoverHeld { reservation: reservation } }
       else { TakeoverRetain { reason: "slot is held by another reservation or incarnation" } }
     HoldSlotUndecodable { generation: _, detail: _ } => TakeoverRetain { reason: "slot hold is undecodable; the acquisition obligation is retained" }
     HoldObservationUnavailable { cause: _ } => TakeoverRetain { reason: "slot hold is unreadable; the acquisition obligation is retained" }
@@ -245,7 +245,7 @@ fn workspace_reservation_recover(cells: FabricAllocationStore, plan: WorkspaceRe
     let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
     match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
       HoldSlotHeld { generation, owner: observed_owner } =>
-        if observed_owner == owner && cas_generation_count(g: generation) == reservation.generation {
+        if observed_owner == owner && cas_generation_count(g: generation) == cas_generation_count(g: reservation.generation) {
           WorkspaceReservationObserved { reservation: reservation }
         } else { WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" } }
       HoldSlotAbsent => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
