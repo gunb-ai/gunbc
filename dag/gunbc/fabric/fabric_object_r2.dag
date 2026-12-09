@@ -16,7 +16,7 @@ import gunbc.auth.access_token_source { AccessTokenSource }
 import gunbc.cloudflare.r2_origin { BucketPurpose }
 import gunbc.cloudflare.r2_staged_transfer {
   WriteCredentialCustody, WriteCredentialShredded,
-  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
+  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown, r2_put_verdict_needs_readback,
   R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
   R2StagingNotCreated, r2_release_staging, r2_put_staged_file, r2_fetch_into_staging,
 }
@@ -142,13 +142,9 @@ fn fabric_object_r2_put_verdict(object: FabricObject, verdict: R2PutVerdict, rea
 }
 
 fn fabric_object_r2_needs_readback(verdict: R2PutVerdict) -> Bool {
-  match verdict {
-    R2ObjectAlreadyPresent => true
-    R2PutOutcomeUnknown { cause: _ } => true
-    R2ObjectStored { tag: _ } => false
-    R2ObjectTagMoved => false
-    R2PutRefused { cause: _ } => false
-  }
+  // Single carrier rule: the delivery is open (must fetch back) or the answered-occupied object owes a
+  // content readback. The duplicated per-arm "=> true/false" match is deleted (S4a, explicit_composition).
+  r2_put_verdict_needs_readback(verdict: verdict)
 }
 
 fn fabric_object_r2_unput(cause: NonEmptyStr, staging: R2HeadStagingCustody) -> FabricObjectR2Put {

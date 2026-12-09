@@ -1,6 +1,7 @@
 module gunbc.fabric.fabric_storage_r2_head
 
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
+import std.delivery { Delivery, settled_by_answer, uncertain, is_settled }
 import std.optional { Present, Absent }
 import std.algebra { trim }
 import std.durable_compare_and_set {
@@ -244,6 +245,26 @@ fn r2_head_staging_join(a: R2HeadStagingCustody, b: R2HeadStagingCustody) -> R2H
 type R2HeadAdvanceResult
   = R2HeadAdvanceKnown { settled: R2HeadSettled, credential: WriteCredentialCustody, staging: R2HeadStagingCustody }
   | R2HeadAdvanceOutcomeUnknown { expected: FabricHeadExpectation, attempted_successor: FabricHeadReading, cause: NonEmptyStr, credential: WriteCredentialCustody, staging: R2HeadStagingCustody }
+
+// THE HEAD ADVANCE AS ONE DELIVERY (node execution-uncertainty-one-carrier). A known result (advanced,
+// store-refused, or moved-from) is an answered-and-finished delivery; an outcome-unknown advance is
+// Uncertain and is reconciled only by a readback of the same bound head (r2_head_result_of), never by a
+// blind re-advance. The write-credential / staging custody stays on the domain's own arms BESIDE the
+// carrier (the ticket keeps a domain's cleanup obligation beside it), and the consumer's custody match is
+// that domain fact, not a duplicated delivery policy.
+type R2HeadAdvanceDelivery = Delivery<R2HeadSettled, NonEmptyStr>
+
+fn r2_head_advance_delivery(result: R2HeadAdvanceResult) -> R2HeadAdvanceDelivery {
+  match result {
+    R2HeadAdvanceKnown { settled, credential: _, staging: _ } => settled_by_answer(answer: settled)
+    R2HeadAdvanceOutcomeUnknown { expected: _, attempted_successor: _, cause, credential: _, staging: _ } => uncertain(cause: cause)
+  }
+}
+
+// The advance reached a settled standing (never "still unknown"): the carrier's is_settled.
+fn r2_head_advance_settled(result: R2HeadAdvanceResult) -> Bool {
+  is_settled(d: r2_head_advance_delivery(result: result))
+}
 
 fn r2_head_reading_eq(a: FabricHeadReading, b: FabricHeadReading) -> Bool {
   match a {

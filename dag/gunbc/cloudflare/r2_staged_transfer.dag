@@ -1,6 +1,7 @@
 module gunbc.cloudflare.r2_staged_transfer
 
 import std.types { String, NonEmptyStr, Bool, Int, FilePath, HttpStatus, http_status_of }
+import std.delivery { Delivery, settled_by_answer, proven_not_sent, uncertain, is_settled, is_open }
 import extdeps.ietf.http_semantics { http_status_is_success }
 import std.algebra { trim }
 import extdeps.cloud.gcp.secret_ref { SecretRef }
@@ -108,6 +109,33 @@ type R2PutVerdict
   | R2ObjectTagMoved
   | R2PutRefused { cause: NonEmptyStr }
   | R2PutOutcomeUnknown { cause: NonEmptyStr }
+
+// THE PUT VERDICT AS ONE DELIVERY (node execution-uncertainty-one-carrier). Stored is an answered-and-
+// finished delivery; a lost/no answer is Uncertain -- reconcile by FETCHING the key, never by re-putting
+// blindly (may_resend_non_idempotent is false); a definite store refusal is ProvenNotSent (nothing
+// committed, a clean retry is safe). AlreadyPresent is a DELIVERED fact (the object is present) but may
+// still owe a CONTENT readback -- the ticket keeps a readback obligation beside the carrier, so the
+// readback need is composed explicitly, not folded into the delivery state (gunbc.design_argument::explicit_composition):
+// r2_put_verdict_needs_readback = is_open(delivery) || the domain's own content-readback obligation.
+// The duplicated per-arm "needs readback => true/false" match in the consumer (fabric_object_r2) is deleted.
+type R2PutVerdictDelivery = Delivery<R2PutVerdict, NonEmptyStr>
+
+fn r2_put_verdict_delivery(verdict: R2PutVerdict) -> R2PutVerdictDelivery {
+  match verdict {
+    R2ObjectStored { tag: _ } => settled_by_answer(answer: verdict)
+    R2ObjectAlreadyPresent => settled_by_answer(answer: verdict)
+    R2ObjectTagMoved => proven_not_sent(cause: "the store answered an If-Match failure; the conditional put did not land" as NonEmptyStr)
+    R2PutRefused { cause } => proven_not_sent(cause: cause)
+    R2PutOutcomeUnknown { cause } => uncertain(cause: cause)
+  }
+}
+
+// Composed readback rule: the delivery is open (an Uncertain put must be fetched back), OR the domain owes
+// a content readback on an answered-but-occupied object. Owns the combining rule so the carrier stays truthful.
+fn r2_put_verdict_needs_readback(verdict: R2PutVerdict) -> Bool {
+  is_open(d: r2_put_verdict_delivery(verdict: verdict))
+    || match verdict { R2ObjectAlreadyPresent => true  _ => false }
+}
 
 fn classify_r2_put(precondition: ObjectPutPrecondition, answer: S3TransferAnswer, stderr: String) -> R2PutVerdict {
   match answer {

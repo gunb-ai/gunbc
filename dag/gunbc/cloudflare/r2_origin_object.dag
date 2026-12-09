@@ -3,6 +3,7 @@ module gunbc.cloudflare.r2_origin_object
 import extdeps.object_storage { ObjectPutPrecondition, PutIfAbsent }
 import extdeps.tools.curl { ReportStatus }
 import std.types { String, NonEmptyStr, Bool, FilePath }
+import std.delivery { Delivery, settled_by_answer, proven_not_sent, uncertain, is_settled }
 import std.decl_ref { DeclarationRef }
 import extdeps.cloud.gcp.secret_ref { SecretRef }
 import gunbc.cloudflare.r2_staged_transfer {
@@ -101,6 +102,29 @@ type OriginPutOutcome
   | OriginObjectAlreadyPresent { key: NonEmptyStr }
   | OriginPutRefused { key: NonEmptyStr, cause: NonEmptyStr }
   | OriginPutOutcomeUnknown { key: NonEmptyStr, cause: NonEmptyStr }
+
+// THE ORIGIN PUT AS ONE DELIVERY (node execution-uncertainty-one-carrier). Stored / AlreadyPresent are
+// answered-and-finished (the object is established under the key); a definite refusal is ProvenNotSent;
+// a lost answer is Uncertain -- reconcile by reading the key back, never by re-putting. The consumer
+// (instruments/fabric_m0_origin_object_probe) reads the "was the put admitted" fact off this carrier via
+// origin_put_outcome_admitted, deleting its duplicated per-arm match. The content readback stays the
+// probe's own obligation beside the carrier.
+type OriginPutOutcomeDelivery = Delivery<OriginPutOutcome, NonEmptyStr>
+
+fn origin_put_outcome_delivery(outcome: OriginPutOutcome) -> OriginPutOutcomeDelivery {
+  match outcome {
+    OriginObjectStored { key: _ } => settled_by_answer(answer: outcome)
+    OriginObjectAlreadyPresent { key: _ } => settled_by_answer(answer: outcome)
+    OriginPutRefused { key: _, cause } => proven_not_sent(cause: cause)
+    OriginPutOutcomeUnknown { key: _, cause } => uncertain(cause: cause)
+  }
+}
+
+// The put established the object under its key (stored or already-present): the probe's "admitted" fact,
+// now the carrier's is_settled.
+fn origin_put_outcome_admitted(outcome: OriginPutOutcome) -> Bool {
+  is_settled(d: origin_put_outcome_delivery(outcome: outcome))
+}
 
 fn origin_put_of(key: NonEmptyStr, verdict: R2PutVerdict) -> OriginPutOutcome {
   match verdict {

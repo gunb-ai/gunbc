@@ -51,7 +51,7 @@ import gunbc.cloudflare.r2_staged_transfer {
 import gunbc.cloudflare.r2_origin_object {
   OriginPut,
   put_is_clean,
-  OriginPutOutcome,
+  OriginPutOutcome, origin_put_outcome_admitted,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
   OriginPutRefused,
@@ -148,12 +148,7 @@ fn fetch_absent() -> ProcessExit {
 // separate fields of OriginPut and both are asked; a stored object under a leaked token is refused
 // here with the leak named, never read as clean.
 fn put_admitted(put: OriginPut) -> Bool {
-  put_is_clean(put: put) && (match put.verdict {
-    OriginObjectStored { key: _ } => true
-    OriginObjectAlreadyPresent { key: _ } => true
-    OriginPutRefused { key: _, cause: _ } => false
-    OriginPutOutcomeUnknown { key: _, cause: _ } => false
-  })
+  put_is_clean(put: put) && origin_put_outcome_admitted(outcome: put.verdict)
 }
 
 fn put_cause(put: OriginPut) -> String {
