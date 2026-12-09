@@ -2,11 +2,12 @@ module test.claim.strata_session_file_witness
 
 import std.types { Bool, String }
 import std.measure { measure_count }
+import std.delivery { is_open }
 import extdeps.strata.session_file {
   SlotSave, SlotRestore, SlotRequest, SlotTransferred, SlotRefused, SlotNativeRefused,
   SlotReplyUnreadable, SessionInvalid, SessionIo, slot_request_path, slot_request_body, slot_reply,
 }
-import gunbc.serving.strata_checkpoint_transfer { strata_slot_exchange, SlotOutcomeUnknown }
+import gunbc.serving.strata_checkpoint_transfer { strata_slot_exchange }
 
 // Supplied values at the API boundary. Native compatibility is established by
 // Strata's conversation_file_test, not by comparing prompt text or these counts.
@@ -17,8 +18,9 @@ test fn slot_receipts_preserve_native_refusals_and_uncertain_publication() -> Bo
   let published = slot_reply(request: SlotRequest { action: SlotSave, filename: "session.bin" }, status: 500,
     body: "{\"error\":{\"code\":500,\"message\":\"directory flush failed\",\"kind\":\"io\",\"published\":true}}")
   let uncertain = match published { SlotRefused { refusal: SlotNativeRefused { error: SessionIo, published: true, message: _ } } => true _ => false }
+  // A curl timeout is an OPEN delivery on the carrier, never a proven-not-sent: the native mutation may have landed.
   let timed_out = strata_slot_exchange(request: request, exit_code: 28, stdout: "", stderr: "timed out")
-  let unknown = match timed_out { SlotOutcomeUnknown { detail: _ } => true _ => false }
+  let unknown = is_open(d: timed_out)
   refusal && uncertain && unknown
 }
 

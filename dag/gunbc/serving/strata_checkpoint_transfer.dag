@@ -1,23 +1,26 @@
 module gunbc.serving.strata_checkpoint_transfer
 
 import std.types { String, Int }
+import std.delivery { Delivery, settled_by_answer, uncertain }
 import extdeps.tools.curl { classify_curl_http_code_after_newline, curl_body_before_http_code, CurlWroteHttpStatus, CurlWroteNoHttpStatus }
 import extdeps.strata.session_file { SlotRequest, SlotReply, SlotReplyUnreadable, slot_reply }
 
-// A transport failure does not establish whether the native mutation completed.
-type SlotExchange
-  = SlotAnswered { reply: SlotReply }
-  | SlotOutcomeUnknown { detail: String }
+// A transport failure does not establish whether the native mutation completed: the exchange's delivery is the
+// one carrier. A reply that came back is Answered{Finished}; a curl failure, a response with no status, or an
+// unreadable reply is Uncertain -- settled only by a later read, never by a re-send. There is no proven-not-sent
+// arm: the curl is issued, so it either answered or its outcome is genuinely unknown. This effect has no readback
+// route today, so an Uncertain stays open (carried).
+type SlotExchange = Delivery<SlotReply, String>
 
 fn strata_slot_exchange(request: SlotRequest, exit_code: Int, stdout: String, stderr: String) -> SlotExchange {
-  if exit_code != 0 { SlotOutcomeUnknown { detail: stderr } }
+  if exit_code != 0 { uncertain(cause: stderr) }
   else { match classify_curl_http_code_after_newline(stdout: stdout) {
-    CurlWroteNoHttpStatus { cause: c } => SlotOutcomeUnknown { detail: c as String }
+    CurlWroteNoHttpStatus { cause: c } => uncertain(cause: c as String)
     CurlWroteHttpStatus { status: status } => {
       let reply = slot_reply(request: request, status: status, body: curl_body_before_http_code(stdout: stdout))
       match reply {
-        SlotReplyUnreadable { detail: d } => SlotOutcomeUnknown { detail: d }
-        _ => SlotAnswered { reply: reply }
+        SlotReplyUnreadable { detail: d } => uncertain(cause: d)
+        _ => settled_by_answer(answer: reply)
       }
     }
   } }
