@@ -328,7 +328,10 @@ test fn witness_exec_lease_discovery_refuses_several_descriptors() -> Bool {
     read: ProcessOutputPresent { text: "3\n4" },
   ) {
     InheritedFdDiscovered { fd: _, inode_identity: _ } => false
-    LeaseAdmissionRefused2 { cause: _ } => true
+    // ANY refusal is not enough: with the several-arm deleted the input still refuses — for the
+    // WRONG reason (kernel digits) — which would hide the defect behind a green claim. The refusal
+    // must NAME that several descriptors resolved to the lock inode.
+    LeaseAdmissionRefused2 { cause: cause } => string_contains(s: cause, pattern: "several")
   }
 }
 
