@@ -380,10 +380,14 @@ fn trees_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
   }
 }
 
-// index_only: the same population folded into the SymbolIndex through the producer's own fill step,
-// with no trees map. Against trees_only's it is NOT an attribution -- both legs pay the same census
-// and the same located-root phase before either carrier exists, so the pair cannot separate the two
-// carriers; it shows what one carrier adds over the shared prelude.
+// index_only: the same population folded into a SymbolIndex through the fill step the PRODUCER NO
+// LONGER PERFORMS (v2.compiler.symbol_index_fill symbol_index_fill_module_root, called here directly
+// as it used to be called from reference_derived_pool_from_located_roots). It is kept because it is
+// the only executed row over this population for that fill; it is NOT an attribution -- both legs pay
+// the same census and the same located-root phase before either carrier exists, so the pair cannot
+// separate carriers, and it does not show the fill's memory contribution is small: that is unmeasured.
+// It exists on this population because the deletion's justification is the STATIC fact that no
+// consumer reads an index out of the pool, not this row.
 fn index_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExit {
   match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
@@ -529,20 +533,11 @@ fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.len
     field: "carrier_trees_subtree_nodes",
     value: to_string(value: retained_tree_nodes(items: items))
   )
-  let _entries_line = mark(field: "carrier_index_entries", value: to_string(value: count_keys(m: pool.index.entries)))
-  let _bare_line = mark(field: "carrier_index_global_bare", value: to_string(value: count_keys(m: pool.index.global_bare)))
-  let _declarings_line = mark(
-    field: "carrier_index_bound_declarings",
-    value: to_string(value: count_keys(m: pool.index.bound_declarings))
-  )
-  let _payloads_line = mark(
-    field: "carrier_index_declared_payloads",
-    value: to_string(value: count_keys(m: pool.index.declared_payloads))
-  )
-  let _params_line = mark(
-    field: "carrier_index_declared_type_params",
-    value: to_string(value: count_keys(m: pool.index.declared_type_params))
-  )
+  // No carrier_index_* row: ReferenceDerivedPool stopped carrying a DIRECT keyed declaration index.
+  // The static fact is what removed it -- no consumer in the edge fold reads an index out of the pool
+  // -- and index_only below still measures that DIRECT fill step the producer no longer performs (the
+  // context-owned SymbolIndex fill is separate and stays covered by qualification_carriers). Its
+  // memory contribution is UNMEASURED; these legs never claimed to separate carriers.
   let _roster_line = mark(field: "carrier_roster", value: to_string(value: std.algebra.length(xs: pool.roster)))
   let _qn_line = mark(field: "carrier_qn_by_path", value: to_string(value: count_keys(m: pool.qn_by_path)))
   true
@@ -1508,10 +1503,9 @@ fn discovery_parse() -> std.process.ProcessExit {
 // them, and INVOKES qualify_bounded_realization on the result. A pass here moves when the declaration
 // moves, which is the only kind of pass that means anything on this node.
 //
-// BOTH CARRIERS ENTER ONE READING, by the authority's own argument: the pool's syntax population is
-// reachable twice (ReferenceDerivedPool.trees: Map<String, Node> and SymbolIndex.entries:
-// Map<QualifiedName, Node>), so an obligation discharged against either alone measures nothing and a
-// rewrite that MOVES retention from one to the other is refused. LocatedModuleRoot is the third carrier
+// BOTH CARRIERS ENTER ONE READING, by the authority's own argument: an obligation discharged against
+// either carrier alone measures nothing, and a rewrite that MOVES retention from one to the other is
+// refused because both are in the subject's own `constructed` list. LocatedModuleRoot is the third carrier
 // and the only one whose syntax is legitimate: it is the single subject under production, keyed by
 // nothing. Since #17576 the pool carries a FOURTH thing, `context: Outcome<ResolutionContext>`, whose
 // NormalizedTrees are the located population's; a carrier holding them is a whole-population syntax
@@ -1535,6 +1529,26 @@ type QualificationCarrier {
   decl_name: String
 }
 
+// THE CARRIERS ARE WHAT THE PRODUCER BUILDS, not what a similar producer once built. TWO keyed
+// declaration indexes must not be conflated (stern-ant-257, REQUEST_CHANGES P1 on 1a3c284af4):
+//  - the DELETED direct index: ReferenceDerivedPool used to carry `index: SymbolIndex` and fill it
+//    member by member. That field is gone and the producer builds it nowhere; no consumer in the
+//    edge fold reads an index out of the pool. Listing THAT would put a carrier in `constructed`
+//    the subject does not construct - the lie this reading exists to refuse.
+//  - the RETAINED context-owned indexes: the pool keeps its resolution context, which holds
+//    `symbol_index: SymbolIndex` and `closure_declarations: Optional<ClosureIndex>` (whose
+//    `declarations` is a SymbolIndex), both built through symbol_index_fill_module_roots, and the
+//    pool prewarms the closure (v2.compiler.name_resolve ~250-329). The producer still builds
+//    SymbolIndex - transitively, inside the retained context - so its lifecycle stays COVERED in
+//    this report. Dropping it here on "the pool has no index field" grounds would under-report
+//    residency exactly where the keyed Map still materialises.
+// The reading is honest about its sight lines: it qualifies a carrier when the declaration resolves
+// and refuses otherwise; it does NOT see through an opaque Outcome-typed field to what the host
+// parked behind it (its own unrecognized:Outcome row), so completeness is claimed over the carriers
+// the producer builds directly or transitively-as-carrier, not over host-internal values behind
+// Outcome. A rewrite that moves retention from one carrier to another is still refused:
+// `constructed` lists every carrier the producer builds, a threaded argument included
+// (stern-ant-257, R1 ruling 2).
 data qualification_carriers: List<QualificationCarrier> = [
   QualificationCarrier {
     module_path: "v2.lens.module_graph",
@@ -1662,9 +1676,15 @@ fn qualification_reading_of_item(
   }
 }
 
+// Every module that owns a qualification_carrier must be LOCATED for the reading; a carrier whose
+// module is not asked of the keyed door lands in `unresolved` and the leg refuses (no reading from
+// absence). Keep this list the set of qualification_carriers' module_path values - the leg's loud
+// unresolved row is the drift alarm.
+data qualification_carrier_modules: List<String> = ["v2.lens.module_graph", "v2.std.symbol_index"]
+
 fn qualification_invocation() -> std.process.ProcessExit {
   let _subject_line = mark(field: "subject", value: concat(qualification_subject_module, concat("::", qualification_subject_decl)))
-  match seeded_facts_at(roots: qualification_roots, modules: ["v2.lens.module_graph", "v2.std.symbol_index"]) {
+  match seeded_facts_at(roots: qualification_roots, modules: qualification_carrier_modules) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       std.process.exit_failure(reason: "rdpr: a carrier module was not answered by the keyed door")
     v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
@@ -2265,4 +2285,309 @@ fn layout_fixtures() -> std.process.ProcessExit {
         }
       }
     }
+}
+
+// ============================================ THE CARRIER'S SHAPE, ENFORCED (Candidate A)
+// WHY THIS LEG EXISTS, AND WHY IT IS ENFORCED WHERE `qualification_invocation` ONLY PRINTS. That leg
+// publishes a verdict; this one is a GATE on the carrier's shape, because the change it certifies is a
+// DELETION: ReferenceDerivedPool used to carry `index: SymbolIndex`, the keyed declaration index the
+// producer filled for every located root. Nothing in the edge fold reads an index out of the pool --
+// that STATIC fact is the whole justification, and no memory row is claimed to show the fill was cheap
+// or expensive (its contribution is unmeasured; index_only measures the fill step, not its share of a
+// peak). A deletion is only certified if the carrier that remains is the carrier that was stipulated,
+// so this leg reads the REAL declaration -- the live module root of v2.lens.module_graph, located
+// through the keyed door, the declaration resolved by its qualified name through the fill -- and
+// refuses the leg when the read shape is not the stipulated one.
+//
+// WHAT IS INVOKED RATHER THAN RECEIVED. Both the questions and the verdict come from the shipped
+// authority on the parsed declaration: v2.lens.reference_derived_residency_reading.occurrences_of
+// mints the field-type occurrences (so a member the declaration does not have cannot appear, and a
+// member it does have cannot be quietly skipped), carrier_reading_from_type_decl mints the reading, and
+// gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization
+// is INVOKED on that reading. Nothing here hand-builds a ProducerCarrierReading: a hand-built reading
+// "transcribes an instrument's output ... and produces a row that keeps whatever it was set to after the
+// producer is bounded" (v2.lens.reference_derived_residency_reading), which is exactly what a
+// certification of a rewrite must not do.
+//
+// THE EXPECTED VERDICT IS A REFUSAL, AND IT IS A GATE, NOT A PUBLISHED MEASUREMENT. The carrier still
+// holds `trees: Map<String, Node>` -- the whole located population's syntax, keyed by path -- so the
+// authority must refuse it at the construction peak. Deleting an unused member does not bound the
+// producer; a leg that reported QUALIFIED here would mean the trees had been moved somewhere the
+// reading cannot see, which is the shuffle the authority forbids (stern-ant-257, R1 ruling 2). The
+// QUALIFIED pass by invocation belongs to the bounded rewrite, and this leg is the tripwire that says
+// whether such a pass, when it arrives, came from the declaration or from a receipt.
+//
+// THE PRINTED ROWS are the member set and the authority's grain / population / readability. The
+// ENFORCED claims are: the member set is exactly trees, roster, qn_by_path, context; `index` is absent;
+// the declaration still reads as holding syntax per key over the whole pool; and the qualification
+// REFUSES. A refusal of the leg itself (as opposed to a refusal by the authority) means the derivation
+// could not resolve the declaration -- no shape is certified from absence.
+data carrier_shape_module: String = "v2.lens.module_graph"
+
+data carrier_shape_file_path: String = "src/v2/lens/module_graph.dag"
+
+data carrier_shape_decl_name: String = "ReferenceDerivedPool"
+
+// THE PIN. Not a measurement: the members the carrier is stipulated to have. It is what the read
+// declaration is checked against, so a carrier that grows a member -- or grows an index back -- goes
+// red here rather than in a reviewer's reading of the source.
+data carrier_shape_expected: List<v2.std.node.Symbol> = [^trees, ^roster, ^qn_by_path, ^context]
+
+data carrier_shape_forbidden: List<v2.std.node.Symbol> = [^index]
+
+fn carrier_symbol_in(xs: List<v2.std.node.Symbol>, needle: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(found, item) { found || (item == needle) })
+}
+
+fn carrier_shape_check(satisfied: Bool, stipulation: String, into: List<String>) -> List<String> {
+  if satisfied {
+    into
+  } else {
+    std.algebra.list_snoc_item(xs: into, item: stipulation)
+  }
+}
+
+fn carrier_shape_rows(violations: List<String>) -> Bool {
+  let _bad = std.algebra.list_map(
+    xs: violations,
+    f: fn(violation) { mark(field: "carrier_shape_violation", value: violation) }
+  )
+  false
+}
+
+// The field a minted occurrence asks about. AliasBodyOf has no field name; it is printed as the alias
+// body so an alias-shaped carrier is visible rather than silently absent from the member rows.
+fn carrier_occurrence_field(occurrence: v2.lens.reference_derived_residency_reading.FieldTypeOccurrence) -> Optional<v2.std.node.Symbol> {
+  match occurrence {
+    v2.lens.reference_derived_residency_reading.FieldOf { carrier: _, field: field } =>
+      std.optional.optional_present(value: field)
+    v2.lens.reference_derived_residency_reading.AliasBodyOf { carrier: _ } => std.optional.Absent
+  }
+}
+
+// The declaration node, from the located module root, through the DIRECT pool fill the producer no
+// longer performs itself: the fill is used here as the door into the module's own declarations.
+fn carrier_declaration_node(
+  item: v2.lens.module_graph.LocatedModuleRoot,
+  decl_name: String
+) -> Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: mqn, diagnostics: _ } =>
+      v2.std.symbol_index.symbol_index_lookup(
+        index: v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
+          index: v2.std.symbol_index.empty_symbol_index(),
+          root: item.root,
+          record_declarations: item.record_declarations,
+          resource_declarations: item.resource_declarations
+        ),
+        qualified_path: v2.std.qualified_name.qualified_name_snoc(
+          qn: mqn,
+          segment: v2.std.node.symbol_intern_lexeme(lexeme: decl_name)
+        )
+      )
+  }
+}
+
+fn carrier_first_located(
+  items: List<v2.lens.module_graph.LocatedModuleRoot>,
+  file_path: String
+) -> Optional<v2.lens.module_graph.LocatedModuleRoot> {
+  std.algebra.fold_list(
+    xs: items,
+    empty: std.optional.optional_absent(),
+    cons: fn(acc, item) {
+      match acc {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
+          if item.path == file_path {
+            std.optional.optional_present(value: item)
+          } else {
+            std.optional.Absent
+          }
+      }
+    }
+  )
+}
+
+fn carrier_shape_verdict_text(
+  verdict: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyQualification
+) -> String {
+  match verdict {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } =>
+      "qualified"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused {
+      subject: _,
+      failure: failure
+    } => concat("refused:", qualification_failure_text(failure: failure))
+  }
+}
+
+// THE SHAPED REFUSAL, TYPED (stern-ant-257, REQUEST_CHANGES P2 on 1a3c284af4): an unbounded carrier
+// must be refused with EXACTLY whole_corpus_syntax_at_construction_peak naming the ReferenceDerivedPool
+// declaration identity. Accepting "any refusal" would let an unrelated failure (an unreadable member,
+// an absent reading) certify the same shape for the wrong reason.
+fn carrier_shape_refusal_is_whole_corpus_peak_on_pool(
+  verdict: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyQualification
+) -> std.types.Bool {
+  match verdict {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused {
+      subject: _,
+      failure: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: carrier }
+    } =>
+      std.decl_ref.declaration_ref_display_key(ref: carrier)
+        == std.decl_ref.declaration_ref_display_key(
+             ref: std.decl_ref.decl_ref(module_path: carrier_shape_module, decl_name: carrier_shape_decl_name)
+           )
+    _ => false
+  }
+}
+
+fn carrier_shape_invoked(
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+) -> std.process.ProcessExit {
+  match carrier_first_located(items: items, file_path: carrier_shape_file_path) {
+    std.optional.Absent =>
+      std.process.exit_failure(reason: "rdpr: the carrier module was not located; no shape is certified from absence")
+    std.optional.Present { value: located } =>
+      match carrier_declaration_node(item: located, decl_name: carrier_shape_decl_name) {
+        std.optional.Absent =>
+          std.process.exit_failure(reason: "rdpr: the carrier declaration was not answered by the fill; no shape is certified from absence")
+        std.optional.Present { value: decl } => {
+          let carrier_ref = std.decl_ref.decl_ref(module_path: carrier_shape_module, decl_name: carrier_shape_decl_name)
+          let occurrences = v2.lens.reference_derived_residency_reading.occurrences_of(carrier: carrier_ref, decl: decl)
+          let seen = std.algebra.fold_list(
+            xs: occurrences,
+            empty: [],
+            cons: fn(acc, held) {
+              match held {
+                v2.lens.reference_derived_residency_reading.HoldsExpression { occurrence: occurrence, target: _ } =>
+                  match carrier_occurrence_field(occurrence: occurrence) {
+                    std.optional.Present { value: field } => std.algebra.list_snoc_item(xs: acc, item: field)
+                    std.optional.Absent => acc
+                  }
+                v2.lens.reference_derived_residency_reading.HoldsUnreadably { occurrence: occurrence, why: _ } =>
+                  match carrier_occurrence_field(occurrence: occurrence) {
+                    std.optional.Present { value: field } => std.algebra.list_snoc_item(xs: acc, item: field)
+                    std.optional.Absent => acc
+                  }
+              }
+            }
+          )
+          let _member_line = mark(
+            field: "carrier_member_fields",
+            value: join(std.algebra.list_map(xs: seen, f: fn(field) { v2.std.node.symbol_lexeme(sym: field) }), ",")
+          )
+          let reading = v2.lens.reference_derived_residency_reading.carrier_reading_from_type_decl(
+            carrier: carrier_ref,
+            decl: decl
+          )
+          let _grain_line = mark(field: "carrier_grain", value: grain_text(grain: reading.grain))
+          let _population_line = mark(field: "carrier_population", value: population_text(population: reading.population))
+          let _readability_line = mark(field: "carrier_readability", value: readability_text(readability: reading.readability))
+          let readings = [reading]
+          let verdict = gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
+            reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+              subject: std.decl_ref.decl_ref(module_path: qualification_subject_module, decl_name: qualification_subject_decl),
+              constructed: readings,
+              retained_at_return: readings
+            }
+          )
+          let _verdict_line = mark(field: "carrier_qualification_verdict", value: carrier_shape_verdict_text(verdict: verdict))
+          let _peak = mark_peak(stage: "carrier_shape_read")
+          let missing = std.algebra.fold_list(
+            xs: carrier_shape_expected,
+            empty: [],
+            cons: fn(acc, member) {
+              if carrier_symbol_in(xs: seen, needle: member) {
+                acc
+              } else {
+                std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_lexeme(sym: member))
+              }
+            }
+          )
+          let present_forbidden = std.algebra.fold_list(
+            xs: carrier_shape_forbidden,
+            empty: [],
+            cons: fn(acc, member) {
+              if carrier_symbol_in(xs: seen, needle: member) {
+                std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_lexeme(sym: member))
+              } else {
+                acc
+              }
+            }
+          )
+          let violations0 = []
+          let violations1 = carrier_shape_check(
+            satisfied: std.algebra.length(xs: missing) == 0,
+            stipulation: concat("carrier is missing a stipulated member: ", join(missing, ",")),
+            into: violations0
+          )
+          let violations2 = carrier_shape_check(
+            satisfied: std.algebra.length(xs: present_forbidden) == 0,
+            stipulation: concat("carrier still declares a member the deletion removed: ", join(present_forbidden, ",")),
+            into: violations1
+          )
+          let violations3 = carrier_shape_check(
+            satisfied: std.algebra.length(xs: seen) == std.algebra.length(xs: carrier_shape_expected),
+            stipulation: concat(
+              concat("carrier asks a different number of field questions than stipulated: read=", concat(to_string(value: std.algebra.length(xs: seen)), " stipulated=", to_string(value: std.algebra.length(xs: carrier_shape_expected)))),
+              " (a member the reading skipped or invented)"
+            ),
+            into: violations2
+          )
+          let violations4 = carrier_shape_check(
+            satisfied: v2.lens.reference_derived_residency_reading.decl_has_syntax_field(decl: decl),
+            stipulation: "carrier no longer reads as holding syntax per key; the trees member is what the authority must still refuse",
+            into: violations3
+          )
+          let violations5 = carrier_shape_check(
+            satisfied: v2.lens.reference_derived_residency_reading.decl_has_keyed_population_field(decl: decl),
+            stipulation: "carrier no longer reads as keyed by the whole pool population over the located roots",
+            into: violations4
+          )
+          let violations6 = carrier_shape_check(
+            satisfied: carrier_shape_refusal_is_whole_corpus_peak_on_pool(verdict: verdict),
+            stipulation: concat(
+              "the qualification must refuse with whole_corpus_syntax_at_construction_peak on the ReferenceDerivedPool declaration identity; verdict read: ",
+              carrier_shape_verdict_text(verdict: verdict)
+            ),
+            into: violations5
+          )
+          if std.algebra.length(xs: violations6) > 0 {
+            let _rows = carrier_shape_rows(violations: violations6)
+            std.process.exit_failure(reason: "rdpr: the rewritten carrier does not have the stipulated shape")
+          } else {
+            let _ok = mark(field: "carrier_shape_verdict", value: "holds: trees, roster, qn_by_path, context; no index; refused as a whole-corpus syntax carrier")
+            std.process.ExitSuccess
+          }
+        }
+      }
+  }
+}
+
+fn carrier_shape() -> std.process.ProcessExit {
+  match seeded_facts_at(roots: qualification_roots, modules: [carrier_shape_module]) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "carrier_shape_seeded_facts")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the carrier module was not answered by the keyed door")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: qualification_roots,
+        mint_stage: "carrier_shape_mint",
+        ingest_stage: "carrier_shape_ingest",
+        locate_stage: "carrier_shape_locate"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "carrier_shape_located")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the carrier module refused to load")
+        }
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          carrier_shape_invoked(items: items)
+      }
+  }
 }
