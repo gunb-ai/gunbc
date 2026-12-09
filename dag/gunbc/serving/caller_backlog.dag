@@ -24,7 +24,7 @@ import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.durable_compare_and_set {
   ExpectSlotAbsent, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
   CasReadableAbsent, CasReadablePresent, CasObservedReadable, CasObservedUnreadable,
-  CasGeneration, cas_generation_count, cas_unreadable_slot_detail,
+  CasGeneration, cas_generation, cas_generation_count, cas_unreadable_slot_detail,
 }
 import gunbc.durable_cas_file_store {
   admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
@@ -114,7 +114,7 @@ fn seat_refs_agree(held: SeatRef?, expected: SeatRef?) -> Bool {
 type CallerWorkRecord {
   work: LogicalWorkId
   seat: SeatRef?
-  generation: Int
+  generation: CasGeneration?
   phase: CallerWorkPhase
   recovery: List<RecoveryEvent>
 }
@@ -161,7 +161,7 @@ fn replace_record(snapshot: CallerBacklogSnapshot, next: CallerWorkRecord) -> Ca
   }
 }
 
-fn waiting_record(work: LogicalWorkId, seat: SeatRef?, generation: Int) -> CallerWorkRecord {
+fn waiting_record(work: LogicalWorkId, seat: SeatRef?, generation: CasGeneration?) -> CallerWorkRecord {
   CallerWorkRecord {
     work: work,
     seat: seat,
@@ -184,7 +184,7 @@ fn persist_waiting(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   seat: SeatRef?,
-  generation: Int,
+  generation: CasGeneration?,
 ) -> PersistStanding {
   match lookup_record(snapshot: snapshot, work: work) {
     CallerRecordAbsent => WaitingPersisted { record: waiting_record(work: work, seat: seat, generation: generation) }
@@ -266,9 +266,7 @@ fn resume_after_restart(view: ControllerView, work: LogicalWorkId) -> ResumeStan
 // THE SLOT PAYLOAD IS RFC 8259 JSON. encode_waiting builds a JsonValue for CallerWorkRecord and
 // serialize_json emits it (extdeps.languages.json.emit); decode_waiting parses with
 // parse_json_document (extdeps.languages.json.parse) and reads members through json_field_*.
-// generation here is product.fabric.budget MoneyLease.generation (Int), not
-// std.durable_compare_and_set CasGeneration (the slot's version). Tabs and newlines in work
-// or reservation ids are JSON-escaped, not a private refusal class.
+// Tabs and newlines in work or reservation ids are JSON-escaped, not a private refusal class.
 
 fn encode_phase(phase: CallerWorkPhase) -> JsonValue {
   match phase {
@@ -310,7 +308,7 @@ fn encode_waiting_value(record: CallerWorkRecord) -> JsonValue {
   json_object(members: concat(concat([
     json_kv(key: "work", value: json_string(s: record.work as String)),
   ], encode_seat_members(seat: record.seat)), [
-    json_kv(key: "generation", value: json_int(n: record.generation)),
+    json_kv(key: "generation", value: json_int(n: match record.generation { Absent => 0  Present { value: g } => cas_generation_count(g: g) })),
     json_kv(key: "phase", value: encode_phase(phase: record.phase)),
     json_kv(key: "recovery", value: json_array(elements: fold(record.recovery, init: [] as List<JsonValue>, f: (acc, e) => concat(acc, [encode_recovery_event(event: e)])))),
   ]))
@@ -503,27 +501,31 @@ fn decode_waiting_value(obj: JsonValue) -> CallerWorkRecord? {
 fn decode_waiting_rest(obj: JsonValue, work_s: String, seat: SeatRef?) -> CallerWorkRecord? {
   match required_json_int(obj: obj, key: "generation") {
             Absent => none
-            Present { value: generation } =>
-              match required_json_object(obj: obj, key: "phase") {
-                Absent => none
-                Present { value: phase_obj } =>
-                  match decode_phase(obj: phase_obj) {
-                    Absent => none
-                    Present { value: phase } =>
-                      match decode_recovery_events(obj: obj) {
-                        Absent => none
-                        Present { value: recovery } =>
-                          Present {
-                            value: CallerWorkRecord {
-                              work: work_s as LogicalWorkId,
-                              seat: seat,
-                              generation: generation,
-                              phase: phase,
-                              recovery: recovery,
-                            },
-                          }
-                      }
-                  }
+            Present { value: g_int } =>
+              if g_int < 0 {
+                none
+              } else {
+                match required_json_object(obj: obj, key: "phase") {
+                  Absent => none
+                  Present { value: phase_obj } =>
+                    match decode_phase(obj: phase_obj) {
+                      Absent => none
+                      Present { value: phase } =>
+                        match decode_recovery_events(obj: obj) {
+                          Absent => none
+                          Present { value: recovery } =>
+                            Present {
+                              value: CallerWorkRecord {
+                                work: work_s as LogicalWorkId,
+                                seat: seat,
+                                generation: (if g_int == 0 { none } else { cas_generation(n: g_int) }),
+                                phase: phase,
+                                recovery: recovery,
+                              },
+                            }
+                        }
+                    }
+                }
               }
   }
 }
@@ -701,7 +703,7 @@ fn persist_waiting_durable(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   seat: SeatRef?,
-  generation: Int,
+  generation: CasGeneration?,
 ) -> DurablePersistStanding {
   match persist_waiting(snapshot: snapshot, work: work, seat: seat, generation: generation) {
     WaitingPersisted { record: r } => persist_waiting_on_store(root: root, record: r)
@@ -843,10 +845,10 @@ type AttemptFence
 
 // The generation a replica presents lives in its fence, once: the compute-cell arm carries it
 // beside the account, the seat arm carries it as the holder Fence's generation.
-fn attempt_fence_generation(fence: AttemptFence) -> Int {
+fn attempt_fence_generation(fence: AttemptFence) -> CasGeneration {
   match fence {
-    ComputeCellFence { account: _, fence: f } => cas_generation_count(g: f.generation)
-    SeatLeaseFence { grant: _, holder: h, at: _ } => cas_generation_count(g: h.generation)
+    ComputeCellFence { account: _, fence: f } => f.generation
+    SeatLeaseFence { grant: _, holder: h, at: _ } => h.generation
   }
 }
 
@@ -895,7 +897,7 @@ fn commit_attempt(
               record: CallerWorkRecord {
                 work: head.work,
                 seat: head.seat,
-                generation: attempt_fence_generation(fence: fence),
+                generation: Present { value: attempt_fence_generation(fence: fence) },
                 phase: WorkCompleted,
                 recovery: head.recovery,
               },
