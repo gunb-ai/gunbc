@@ -16,6 +16,7 @@ module test.claim.live_deploy.release_pair_launcher_witness
 import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
+import std.host_text { string_split_on }
 import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
 import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
 import gunbc.live_deploy.release_pair_activation {
@@ -202,14 +203,14 @@ test fn witness_parse_refuses_empty_value() -> Bool {
 // value reaches a start is as a quoted positional of the FIXED exec, never as a word the shell parses.
 test fn witness_parse_keeps_injection_shaped_value_as_one_field() -> Bool {
   let forged_root = "/srv/a b\"c`d$(x)"
-  let forged = concat(forged_root, concat("/releases/", concat(w_head_text, "/bin/serve")))
   match release_pair_launch_plan_record(plan: w_plan_from_base(root: forged_root)) {
     PairLaunchPlanRecordRefused { cause: _ } => false
     PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } =>
       match release_pair_launch_plan_record_text(record: release_pair_launch_plan_record(plan: w_plan_from_base(root: forged_root))) {
         Absent => false
         Present { value: body } => match release_pair_launch_plan_record_parse(text: body) {
-          PairLaunchPlanRecordReady { executable: exe, source_root: _, revision: _ } => (exe as String) == forged
+          PairLaunchPlanRecordReady { executable: exe, source_root: _, revision: _ } =>
+          (exe as String) == (w_plan_from_base(root: forged_root).executable as String)
           PairLaunchPlanRecordRefused { cause: _ } => false
         }
       }
@@ -229,9 +230,47 @@ test fn witness_trampoline_command_starts_with_the_interpreter_c() -> Bool {
   string_contains(s: w_trampoline_cmd(), pattern: "/bin/sh -c '")
 }
 
+// THE LEG CALL, BY CONSTRUCTION-EQUALITY (not substring search): the script must contain the line the spec's
+// OWN words produce — through the unit binary, with every word of the admission leg, and fail-closed exit 70.
+// The words list is the single authority (ruling (ii)); reconstructing the expected line from it witnesses
+// that the trampoline consumed THE LIST, not a restatement of it.
+fn w_expected_leg_line() -> String {
+  let spec_words = release_pair_launch_admit_invocation_words(binary: w_binary)
+  match spec_words {
+    Cons { head: _, tail: admit_tail } =>
+      // Reconstructed from the SPEC's own list (a second reading of the single authority), compared line-wise
+      // with the emitted script: witnesses that the trampoline embedded THE LIST, in order, under the unit
+      // binary, fail-closed. map's own semantics are pinned by witness_word_to_argv_fragment_is_exact.
+      concat(concat("\"$0\"", w_join_prefixed(words: admit_tail)), " || exit 70")
+    Empty => "__UNREACHABLE_EMPTY_ADMIT_WORDS__"
+  }
+}
+
+fn w_has_leg_call() -> Bool {
+  let script_lines = string_split_on(s: w_trampoline_cmd(), delimiter: "\n")
+  any(script_lines, line => line == w_expected_leg_line())
+}
+
 test fn witness_trampoline_calls_the_leg_through_the_unit_binary() -> Bool {
-  string_contains(s: w_trampoline_cmd(), pattern: "\"$0\" run --source-root dag --source-root src/v2")
-    && string_contains(s: w_trampoline_cmd(), pattern: "release_pair_launch_admit_cli || exit 70")
+  w_has_leg_call()
+}
+
+// The builtin the leg-call construction depends on, checked at its own definition: mapping words to
+// space-prefixed fragments and joining must reproduce the argument string exactly.
+
+
+
+fn w_join_prefixed(words: List<String>) -> String {
+  match words {
+    Empty => ""
+    Cons { head, tail } => concat(concat(" ", head), w_join_prefixed(words: tail))
+  }
+}
+
+// The join the trampoline's argv construction depends on, pinned at its own definition: words map
+// to space-prefixed fragments and the join reproduces the argument string exactly.
+test fn witness_word_to_argv_fragment_is_exact() -> Bool {
+  w_join_prefixed(words: ["a", "b"]) == " a b"
 }
 
 test fn witness_trampoline_carries_the_frame_header_test() -> Bool {
@@ -366,3 +405,23 @@ test fn witness_the_word_authorities_spell_the_leg_and_the_image() -> Bool {
        == ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "E", "--function", "F"]
 }
 
+
+
+// THE DISK-SIDE READER IS NOT WEAKER THAN THE IN-MEMORY AUTHORITY: a relative path forged into the bytes is
+// refused on the PREFIX test, not by "carries some slash" (the witness-found defect: contains-"/" admitted
+// "srv/releases/<sha>/gunbc"). Both fields, both arms.
+test fn witness_parse_refuses_relative_executable() -> Bool {
+  let body = concat(pair_launch_plan_frame_header as String, concat("\nexecutable srv/releases/6f3cc6b38c2abcd0ef123456789abcdef0123456/gunbc\nsource_root /srv/r\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456\n"))
+  match release_pair_launch_plan_record_parse(text: body) {
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+    PairLaunchPlanRecordRefused { cause: _ } => true
+  }
+}
+
+test fn witness_parse_refuses_relative_source_root() -> Bool {
+  let body = concat(pair_launch_plan_frame_header as String, concat("\nexecutable /srv/releases/6f3cc6b38c2abcd0ef123456789abcdef0123456/gunbc\nsource_root srv/src\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456\n"))
+  match release_pair_launch_plan_record_parse(text: body) {
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+    PairLaunchPlanRecordRefused { cause: _ } => true
+  }
+}

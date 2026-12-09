@@ -1,13 +1,4 @@
 module test.claim.live_deploy.release_pair_activation_exec_witness
-
-// CLAIMS FOR THE ACTIVATION EXECUTOR LEGS (A2 slice 2). These witness the EXECUTOR LAYER: the bridge
-// functions that gunbc.live_deploy.release_pair_activation_exec puts between the host and the decisions,
-// checked on SUPPLIED observations (the effectful gathering legs — lookup at the actual expected path,
-// readlink, Filesystem read, sha256sum, systemctl reads — are composition over those bridges and the
-// shared authorities, and are witnessed at the composed entry with the publication/start/observe legs).
-// The decisive composition controls (lease gating, host identity, switch-consumes-decision, admission
-// gates restart, verdict needs the reported revision) arrive with the composed legs in this PR.
-
 import std.types { String, NonEmptyStr, Bool, CommitSha }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_pair_activation_exec {
@@ -16,16 +7,39 @@ import gunbc.live_deploy.release_pair_activation_exec {
 import extdeps.exec.command { ArgvCommand }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import std.measure { second }
-import std.algebra { string_contains }
-import gunbc.live_deploy.release_pair_activation {
-  SelectorEstablishedAbsent,
-  SelectorUnreadable,
-  SelectorNamesTarget,
-}
-import gunbc.live_deploy.release_pair_activation_exec {
+import std.algebra { string_contains }import gunbc.live_deploy.release_pair_activation_exec {
   exec_ran,
   exec_sha256_hex_of,
   exec_ancestry_evidence,
+}
+import gunbc.live_deploy.release_pair_activation {
+  PairPublicationDecision,
+  PublicationAuthorized,
+  PublicationUnauthorized,
+  JudgedAgainstAbsent,
+  JudgedAgainstCurrent,
+  release_pair_selector_switch,
+  PairSelectorSwitch,
+  SwitchPublishesStaged,
+  SwitchRefused,
+  PairSelectorObservation,
+  PairStagingLinkObservation,
+  StagingNamesTarget,
+  StagingEstablishedAbsent,
+  release_pair_publication_resume,
+  PairPublicationResume,
+  ResumeCompletePlacement,
+  ResumeRestartOnly,
+  ResumePublishThenRestart,
+  ResumeHandoffToReconcile,
+  ResumeRefused,
+  PairReceiptObservation,
+  ReceiptEstablishedAbsent,
+  ReceiptMatching,
+  PairStableMemberObservation,
+  MemberEstablishedAbsent,
+  MemberDisagrees,
+  MemberVerified,
 }
 import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_path,
@@ -35,7 +49,27 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseHeldByOther,
   LeaseCommandFailed,
   deployment_execution_held_exit,
+  deployment_execution_lease_admit_child,
+  LeaseHoldingAdmitted,
+  LeaseHoldingRefused,
+  deployment_execution_lease_holding,
 }
+import gunbc.live_deploy.release_pair_activation {
+  SelectorEstablishedAbsent,
+  SelectorUnreadable,
+  SelectorNamesTarget,
+}
+import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_dir }
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection, PairInvocationSelection }
+
+
+// CLAIMS FOR THE ACTIVATION EXECUTOR LEGS (A2 slice 2). These witness the EXECUTOR LAYER: the bridge
+// functions that gunbc.live_deploy.release_pair_activation_exec puts between the host and the decisions,
+// checked on SUPPLIED observations (the effectful gathering legs — lookup at the actual expected path,
+// readlink, Filesystem read, sha256sum, systemctl reads — are composition over those bridges and the
+// shared authorities, and are witnessed at the composed entry with the publication/start/observe legs).
+// The decisive composition controls (lease gating, host identity, switch-consumes-decision, admission
+// gates restart, verdict needs the reported revision) arrive with the composed legs in this PR.
 
 
 fn hex_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
@@ -165,42 +199,6 @@ test fn witness_ancestry_foreign_target_is_not_observed() -> Bool {
 // obligation, handoff, restart-only without republish). These are the folds between the executor's
 // observations and its effects; a mutation here lands or fails HERE.
 
-import gunbc.live_deploy.release_pair_activation {
-  PairPublicationDecision,
-  PublicationAuthorized,
-  PublicationUnauthorized,
-  JudgedAgainstAbsent,
-  JudgedAgainstCurrent,
-  release_pair_selector_switch,
-  PairSelectorSwitch,
-  SwitchPublishesStaged,
-  SwitchRefused,
-  PairSelectorObservation,
-  PairStagingLinkObservation,
-  StagingNamesTarget,
-  StagingEstablishedAbsent,
-  release_pair_publication_resume,
-  PairPublicationResume,
-  ResumeCompletePlacement,
-  ResumeRestartOnly,
-  ResumePublishThenRestart,
-  ResumeHandoffToReconcile,
-  ResumeRefused,
-  PairReceiptObservation,
-  ReceiptEstablishedAbsent,
-  ReceiptMatching,
-  PairStableMemberObservation,
-  MemberEstablishedAbsent,
-  MemberDisagrees,
-  MemberVerified,
-}
-import gunbc.live_deploy.deployment_execution_lease {
-  LeaseHoldingAdmitted,
-  LeaseHoldingRefused,
-  deployment_execution_lease_holding,
-}
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_dir }
-import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection, PairInvocationSelection }
 
 data w_base: String = "/srv/w-base"
 
@@ -318,7 +316,9 @@ test fn witness_exec_ordinary_publication_switches_staged_incoming() -> Bool {
     staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
   ) {
     SwitchPublishesStaged { from: f, to: t } =>
-      (f as String) == (w_locus(head: w_head_a()) as String) && (t as String) == (w_locus(head: w_head_b()) as String)
+      // The rename the fold is AUTHORIZED to perform: the deployment's own staging sibling onto the live
+      // selector — the selector rename endpoints, not the locus paths (those are the decision's subjects).
+      (f as String) == "/srv/w-base/serving/current.next" && (t as String) == "/srv/w-base/serving/current"
     SwitchRefused { cause: _ } => false
   }
 }
@@ -329,7 +329,8 @@ test fn witness_exec_first_publication_absence_only_matches_absence() -> Bool {
     reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
     staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
   ) {
-    SwitchPublishesStaged { from: f, to: _ } => (f as String) == ""
+    SwitchPublishesStaged { from: f, to: t } =>
+      (f as String) == "/srv/w-base/serving/current.next" && (t as String) == "/srv/w-base/serving/current"
     SwitchRefused { cause: _ } => false
   }
 }
@@ -544,3 +545,4 @@ test fn witness_exec_resume_member_digest_disagrees_with_expected() -> Bool {
     _ => true
   }
 }
+

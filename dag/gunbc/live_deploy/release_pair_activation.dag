@@ -1236,9 +1236,11 @@ fn release_pair_launch_plan_record_fields(l1: String, l2: String, l3: String, l4
         Present { value: root } => match pair_launch_plan_line_value(line: l4, word: pair_launch_plan_field_revision_word as String) {
           Absent => pair_launch_plan_field_absent("the revision line is not the framed revision field" as NonEmptyStr)
           Present { value: rev } =>
-            if !string_contains(s: exe, pattern: "/") {
+            // THE SAME ABSOLUTE-PATH ADMISSION AS THE MODEL FOLD (prefix, not "contains a slash"): the
+            // disk-side reader must never be weaker than the in-memory authority that wrote the bytes.
+            if !exe.starts_with(prefix: "/") {
               pair_launch_plan_field_absent("the framed executable is not an absolute path" as NonEmptyStr)
-            } else if !string_contains(s: root, pattern: "/") {
+            } else if !root.starts_with(prefix: "/") {
               pair_launch_plan_field_absent("the framed source root is not an absolute path" as NonEmptyStr)
             } else if !lower_hex_40(value: rev) {
               pair_launch_plan_field_absent("the framed revision is not 40 lower hex characters" as NonEmptyStr)

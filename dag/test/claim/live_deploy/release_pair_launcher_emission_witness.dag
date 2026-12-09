@@ -15,6 +15,7 @@ import std.list { first_where }
 import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart, Environment }
 import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
 import gunbc.live_deploy.release_pair_activation { pair_launch_plan_frame_header }
+import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
 import gunbc.live_deploy.emit {
   live_deploy_serve_unit_file_over,
   live_deploy_tailnet_door_serve_unit_file,
@@ -30,6 +31,7 @@ import gunbc.live_deploy.spec {
   PairDelivered,
   NotPairDelivered,
   srv1_live_deployment_names,
+  roadmap_ingress_function,
 }
 import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, ReleaseRevisionBinding }
 import gunbc.live_deploy.desired {
@@ -102,32 +104,51 @@ test fn witness_mode_maps_to_start_paths() -> Bool {
 
 // NotPairDelivered: the serve unit's ExecStart is the STANDING bytes — the direct standing renderer's result,
 // with no launcher anywhere. This is the byte-identity the manager holds this PR to.
-test fn witness_not_pair_delivered_serve_unit_is_the_standing_execstart() -> Bool {
-  let file = live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])
-  let standing = live_deploy_ingress_execstart(
-    binary: "/srv/bin/gunbc-standings-serve",
+fn e_standing() -> String {
+  live_deploy_ingress_execstart(
+    binary: fixed_serve_binary_path(binary: e_srv1_spec().service.serve_binary),
     entry: e_srv1_spec().service.serve_entry,
-    binding_function: "roadmap_ingress" as NonEmptyStr,
+    binding_function: roadmap_ingress_function,
     handler: e_srv1_spec().service.serve_function,
-    listener: HttpIngressTcp { host: "127.0.0.1" as NonEmptyStr, port: e_srv1_spec().service.listen.port as Int },
+    listener: HttpIngressTcp { host: e_srv1_spec().service.listen.host, port: e_srv1_spec().service.listen.port as Int },
     revision: e_rev(),
     cpu_limit: e_srv1_spec().service.serve_cpu_limit,
     wall_limit: e_srv1_spec().service.serve_wall_limit,
-  )
-  (execstart_of(file: file) as String) == (standing as String)
-    && !string_contains(s: execstart_of(file: file), pattern: "sh -c")
-    && !has_environment(file: file, "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+  ) as String
+}
+
+test fn witness_not_pair_delivered_serve_unit_is_the_standing_execstart() -> Bool {
+  (execstart_of(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])) as String) == e_standing()
+}
+
+test fn witness_not_pair_delivered_serve_unit_has_no_trampoline() -> Bool {
+  !string_contains(s: execstart_of(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])), pattern: "sh -c")
+}
+
+test fn witness_not_pair_delivered_serve_unit_has_no_base_root_row() -> Bool {
+  !has_environment(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
 }
 
 // PairDelivered: the serve unit starts through the launcher, and the ONLY other difference is the base-root
 // identity row — the mode's own value, consumed verbatim.
-test fn witness_pair_delivered_serve_unit_carries_the_launcher_words() -> Bool {
-  let file = live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: [])
-  let cmd = execstart_of(file: file)
-  string_contains(s: cmd, pattern: "/bin/sh -c '")
-    && string_contains(s: cmd, pattern: "release_pair_launch_admit_cli")
-    && string_contains(s: cmd, pattern: pair_launch_plan_frame_header as String)
-    && has_environment(file: file, "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+fn e_pair_cmd() -> String {
+  execstart_of(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
+}
+
+test fn witness_pair_delivered_serve_unit_starts_through_the_interpreter() -> Bool {
+  string_contains(s: e_pair_cmd(), pattern: "/bin/sh -c '")
+}
+
+test fn witness_pair_delivered_serve_unit_runs_the_admission_leg() -> Bool {
+  string_contains(s: e_pair_cmd(), pattern: "release_pair_launch_admit_cli")
+}
+
+test fn witness_pair_delivered_serve_unit_carries_the_frame_header() -> Bool {
+  string_contains(s: e_pair_cmd(), pattern: pair_launch_plan_frame_header as String)
+}
+
+test fn witness_pair_delivered_serve_unit_carries_the_mode_base_root_row() -> Bool {
+  has_environment(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
 }
 
 // The tailnet door on the SAME PairDelivered spec keeps the standing start: the flip covers the serve unit
@@ -139,3 +160,28 @@ test fn witness_pair_delivered_door_keeps_the_standing_start() -> Bool {
   !string_contains(s: execstart_of(file: file), pattern: "sh -c")
     && !string_contains(s: execstart_of(file: file), pattern: "pair-launch")
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

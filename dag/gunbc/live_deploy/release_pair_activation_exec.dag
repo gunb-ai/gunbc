@@ -309,7 +309,7 @@ fn exec_ancestry_evidence(
 type ContinuationRun
   = ActivationCredited { revision: CommitSha, restarted: Bool }
   | ActivationPending { reason: NonEmptyStr, restarted: Bool }
-  | ContinuationContinuationRefused { cause: NonEmptyStr }
+  | ContinuationRefused { cause: NonEmptyStr }
 
 // ONE PASS of the pure composition: the five observations, the reconcile, its projection, the resume table.
 // The pass is a value; the driver below is what may act on it. The RESUME TABLE'S OWN refusal stands for
@@ -324,7 +324,7 @@ type ContinuationPass
   | PassLinkMember {}
   | PassWriteReceipt {}
   | PassLinkMemberAndReceipt {}
-  | PassContinuationRefused { cause: NonEmptyStr }
+  | PassRefused { cause: NonEmptyStr }
 
 fn exec_continuation_pass(
   base_root: String,
@@ -373,11 +373,11 @@ fn exec_continuation_pass(
         PublicationAuthorized { base_root: _, incoming_locus: _, judged_against: _ } =>
           PassPublish { decision: decision }
         PublicationUnauthorized { cause: inner } =>
-          PassContinuationRefused {
+          PassRefused {
             cause: concat("the resume table disclaimed the state and the reconciliation minted no publication: ", inner) as NonEmptyStr
           }
       }
-    ResumeContinuationRefused { cause: cause } => PassContinuationRefused { cause: cause }
+    ResumeContinuationRefused { cause: cause } => PassRefused { cause: cause }
   }
 }
 
@@ -403,7 +403,7 @@ fn exec_run_activation_continuation(
     restart_script: restart_script,
     repository_path: repository_path,
   ) {
-    PassContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
+    PassRefused { cause: cause } => ContinuationRefused { cause: cause }
     PassRestartOnly {} => exec_gated_restart_and_activate(
       base_root: base_root, head: head, expected_digest: expected_digest,
       restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port,
@@ -436,10 +436,10 @@ fn exec_complete_then_continue(
 ) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
   match exec_place_member(base_root: base_root, selection: selection, pack_member: pack_member, needed: link_member) {
-    PlacementContinuationRefused { cause: cause } => ContinuationContinuationRefused { cause: cause }
+    PlacementContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
     PlacementDone {} =>
       match exec_write_receipt_new(base_root: base_root, head: head, expected_digest: expected_digest, needed: write_receipt) {
-        PlacementContinuationRefused { cause: cause } => ContinuationContinuationRefused { cause: cause }
+        PlacementContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
         PlacementDone {} =>
           // CONVERGENCE CHECK: the same composition must now speak from the post-effect state. A repeat
           // placement pass is an effect that did not land as admitted — refuse, never retry blindly.
@@ -453,7 +453,7 @@ fn exec_complete_then_continue(
             PassLinkMember {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
             PassWriteReceipt {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
             PassLinkMemberAndReceipt {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
-            PassContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
+            PassRefused { cause: cause } => ContinuationRefused { cause: cause }
             PassRestartOnly {} => exec_gated_restart_and_activate(
               base_root: base_root, head: head, expected_digest: expected_digest,
               restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port,

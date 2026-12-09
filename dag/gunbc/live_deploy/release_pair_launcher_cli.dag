@@ -229,8 +229,19 @@ fn release_pair_launcher_trampoline_script(admit_tail: List<String>, plan_path: 
   ], "")
 }
 
+
+/// A space-prefixed join of words onto one argument string. A recursive Cons/Empty match, not a
+/// mapping fold: the trampoline's argv construction must not depend on any builtin whose join
+/// semantics are not pinned claim-by-claim at this call site.
+fn launcher_join_prefixed(words: List<String>) -> String {
+  match words {
+    Empty => ""
+    Cons { head, tail } => concat(concat(" ", head), launcher_join_prefixed(words: tail))
+  }
+}
+
 fn launcher_leg_call(admit_tail: List<String>) -> String {
-  concat(concat("\"$0\"", concat(map(admit_tail, w => concat(" ", w)), "")), " || exit 70\n")
+  concat(concat("\"$0\"", launcher_join_prefixed(words: admit_tail)), " || exit 70\n")
 }
 
 fn launcher_strip_field(line: String, word: String, var: String) -> String {
@@ -239,7 +250,7 @@ fn launcher_strip_field(line: String, word: String, var: String) -> String {
 
 fn launcher_set_command(served_words: List<String>) -> String {
   concat(
-    concat("set -- \"$exe\"", concat(map(served_words, w => concat(" ", launcher_double_quote(word: w)), ), "")),
+    concat("set -- \"$exe\"", launcher_join_prefixed(words: map(served_words, w => launcher_double_quote(word: w)))),
     "\n",
   )
 }
