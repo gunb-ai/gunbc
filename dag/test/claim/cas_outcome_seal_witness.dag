@@ -2,11 +2,16 @@ module test.claim.cas_outcome_seal_witness
 
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_count_at_key,
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  single_module_fixture,
+  inline_fixture_module,
+  row_count,
+  row_located_blocking_eq,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
 }
 
 // THE CASOUTCOME SEAL'S DELIBERATE RED, RE-HOMED from the deleted
@@ -23,13 +28,7 @@ import gunbc.compile_diagnostic_census {
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: wanted_class, subject_name: wanted_subject, blocking: true)
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
+
 
 data no_forged_binding: String = ""
 
@@ -46,20 +45,14 @@ fn cas_committed_probe_source(forged_binding: String) -> String {
 }
 
 // RED (EXPECTED, TRIGGER: sealed interface results mintable by declared realization bindings; sole_constructor on a coproduct is honored since gunbc#15451 but would make every realization foreign) — WRITING A COMMITTED OUTCOME OUTSIDE THE MODULE THAT REALIZES IT.
-test fn a_forged_cas_committed_literal_is_refused_at_compile() -> Bool {
-  keyed_count(
-    source: cas_committed_probe_source(forged_binding: forged_cas_committed_binding),
-    wanted_class: "SoleConstructorViolation",
-    wanted_subject: "CasCommitted",
-  ) == 1
-}
+test data a_forged_cas_committed_literal_is_refused_at_compile: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: cas_committed_probe_source(forged_binding: forged_cas_committed_binding))),
+    diagnostic_class: "SoleConstructorViolation", subject_name: "CasCommitted", k: 1)
 
 // CONTROL — THE SAME SOURCE WITHOUT THE BINDING DRAWS NO VIOLATION, so the red above is the literal and
 // not the fixture's other lines.
-test fn the_unbound_cas_committed_source_draws_no_violation() -> Bool {
-  keyed_count(
-    source: cas_committed_probe_source(forged_binding: no_forged_binding),
-    wanted_class: "SoleConstructorViolation",
-    wanted_subject: "CasCommitted",
-  ) == 0
-}
+test data the_unbound_cas_committed_source_draws_no_violation: CompileFixtureRow =
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: cas_committed_probe_source(forged_binding: no_forged_binding))),
+    diagnostic_class: "SoleConstructorViolation", subject_name: "CasCommitted", k: 0)

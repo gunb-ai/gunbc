@@ -1,8 +1,11 @@
 module test.claim.compute_unit_stop_observation_witness
 
 import std.types { Bool, String }
-import gunbc.compile_census_probe { total_blocking_census, census_delta_verdict, census_exit }
 import std.process { ProcessExit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq, delta_cmp_at_least,
+}
 
 // NEGATIVE CONTROL: compute_run_unit takes a CLOSED LIST of ComputeUnitStopObservation arms, never a
 // property list. An arm is a closed choice, so composing observations means adding ARMS, not appending
@@ -69,21 +72,26 @@ fn accepted(instance: HostDashboardInstance, layout: ComputeLayout, dir: FilePat
 // assertion on a class name the compiler happens not to use would pass by never testing anything. The
 // control is the lawful module itself, so the red side pays at least one blocking diagnostic the lawful
 // side does not.
-test fn a_compute_unit_cannot_take_a_raw_property_at_stop() -> ProcessExit {
-  census_exit(
-    verdict: census_delta_verdict(
-      red: total_blocking_census(source: forged_raw_property_source),
-      control: total_blocking_census(source: stats_only_observation_source),
-      holds: fn(n) { n >= 1 }))
-}
+// MOVED ONTO THE RUNNER ROUTE (gunbc.plans.interpreter_back_doors, layer 2: diagnostic-census-fixtures-are-
+// compiled-by-the-test-runner). These were `test fn -> ProcessExit` folding a host census builtin the
+// INTERPRETER answered from Rust; gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both
+// forbids that shape. Each is now a `test data : CompileFixtureRow` the RUNNER compiles with the IDENTICAL
+// census fold the deleted seed call drove, so each verdict equals its before by construction. Each row is a
+// total-blocking DELTA (red minus control) over the same closure; the red carries >= 1 more blocking than the
+// stats-only control, and the closed-observation control adds EXACTLY zero.
+test data a_compute_unit_cannot_take_a_raw_property_at_stop: CompileFixtureRow =
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: forged_raw_property_source)),
+    source_b: stats_only_observation_source,
+    relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1)
+  )
 
 // The accepted probe carries BOTH closed arms -- the sccache stats and the seat's own exit record -- so
 // it shows the record arm is COMPOSABLE, not merely declared, and it must compile with no blocking
 // diagnostic at all.
-test fn a_compute_unit_takes_the_closed_stop_observation() -> ProcessExit {
-  census_exit(
-    verdict: census_delta_verdict(
-      red: total_blocking_census(source: accepted_closed_observation_source),
-      control: total_blocking_census(source: stats_only_observation_source),
-      holds: fn(n) { n == 0 }))
-}
+test data a_compute_unit_takes_the_closed_stop_observation: CompileFixtureRow =
+  row_census_pair(
+    fixture: single_module_fixture(source: inline_fixture_module(content: accepted_closed_observation_source)),
+    source_b: stats_only_observation_source,
+    relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 0)
+  )
