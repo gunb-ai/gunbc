@@ -54,10 +54,10 @@ import v1.compiler.infer_env {
   TypeEnv, TypeBinding, authored_name, census_declaration_type_env, declared_module_owner, declaration_substitution_basis,
   is_recursive_type, lookup_type, lookup_type_for,
   GlobalBareLookupState, GlobalBareCandidate, borrowed_generic_param_names, global_bare_policy_candidate, global_bare_declarer_in_scope, lookup_binding_by_name, lookup_binding_by_name_local, qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup,
-  listed_import_required_bare_call_blocked, import_visible_name
+  listed_import_required_bare_call_blocked, import_visible_name, declaration_ref_of_declaration_node
 }
 
-import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs }
+import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs, resolve_node, preserve_nominal_brand_on_resolve, node_with_declaration }
 
 import v1.compiler.infer_emit_info {
   build_struct_field_summaries, build_enum_field_summaries
@@ -735,6 +735,52 @@ fn constructor_declaration_for_admission(
 // builder for both readers: the bare whole-pool candidate and the qualified full-path index
 // entry produce their sig the same way, so a full-path call and the same call spelled bare
 // cannot drift on what the declaration's params and return MEAN.
+// THE RETURN IS READ AT THE OWNER POSITION AND LEAVES IT TYPED. A census entry is raw parse
+// material: its return annotation is an unresolved name (a bare `Optional` leaf) unless the
+// owner module happens to sit in some caller's typecheck closure -- which made the caller's
+// import list a co-authority on the answer (F1: with `import std.algebra { list_head }` the
+// match subject typed, without it the same full-path call carried an unresolved return). The
+// candidate builder therefore resolves the selected declaration's return in the OWNER's
+// containment position (the same reading the census upgrade arms make, resolve_node in
+// census_declaration_type_env) and records the declaration identity the resolve selects on the
+// node it returns, so every reader consumes a typed node with a recorded identity and never a
+// caller-side spelling. A resolve that declines (diagnostics) leaves the previous qualified
+// read -- the same declining-reading rule the upgrade arms use.
+fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, node: Node, raw_return: Node) -> Node {
+  let tp_names = fn_type_param_names(item: node, source_indices: type_env.source_indices)
+  let env = census_declaration_type_env(
+    census: type_env.symbol_index,
+    module_path: owner_module_path,
+    tp_names: tp_names,
+    source_indices: type_env.source_indices
+  )
+  let r = resolve_node(n: raw_return, env: env, module_name: owner_module_path)
+  if (r.diagnostics |> count) == 0 {
+    let preserved = preserve_nominal_brand_on_resolve(
+      identity: raw_return,
+      structural: r.resolved,
+      brand_name: authored_name_at(source_indices: type_env.source_indices, node: raw_return),
+      source_indices: type_env.source_indices,
+      env: env
+    )
+    match preserved.declaration {
+      Present { value: _ } => preserved
+      Absent =>
+        match declaration_ref_of_declaration_node(decl: raw_return, source_indices: type_env.source_indices, env: env) {
+          Present { value: d } => node_with_declaration(n: preserved, declaration: d)
+          Absent => preserved
+        }
+    }
+  } else {
+    qualify_borrowed_type_names(
+      n: raw_return,
+      owner_module_path: owner_module_path,
+      env: type_env,
+      excluded: borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
+    )
+  }
+}
+
 fn callable_candidate_from_declaration(type_env: TypeEnv, name: String, owner_module_path: String, node: Node) -> CallableCandidate {
   let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
   let raw_return = match node.inferred {
@@ -744,12 +790,7 @@ fn callable_candidate_from_declaration(type_env: TypeEnv, name: String, owner_mo
       Absent => error_type
     }
   }
-  let return_type = qualify_borrowed_type_names(
-    n: raw_return,
-    owner_module_path: owner_module_path,
-    env: type_env,
-    excluded: excluded
-  )
+  let return_type = census_qualified_return_type(type_env: type_env, owner_module_path: owner_module_path, node: node, raw_return: raw_return)
   CallableCandidate {
     identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner_module_path, decl_name: qualified_last_segment(name: name) } },
     sig: ResolvedFuncSig {

@@ -31,11 +31,12 @@ pub use crate::v1_compiler_infer_emit_info::{
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
 pub use crate::v1_compiler_infer_env::{
     authored_name, borrowed_generic_param_names, census_declaration_type_env,
-    declaration_substitution_basis, declared_module_owner, global_bare_declarer_in_scope,
-    global_bare_policy_candidate, import_visible_name, is_recursive_type,
-    listed_import_required_bare_call_blocked, lookup_binding_by_name, lookup_binding_by_name_local,
-    lookup_type, lookup_type_for, qualified_all_but_last, qualify_borrowed_type_names,
-    symbol_index_lookup, GlobalBareCandidate, GlobalBareLookupState, TypeBinding, TypeEnv,
+    declaration_ref_of_declaration_node, declaration_substitution_basis, declared_module_owner,
+    global_bare_declarer_in_scope, global_bare_policy_candidate, import_visible_name,
+    is_recursive_type, listed_import_required_bare_call_blocked, lookup_binding_by_name,
+    lookup_binding_by_name_local, lookup_type, lookup_type_for, qualified_all_but_last,
+    qualify_borrowed_type_names, symbol_index_lookup, GlobalBareCandidate, GlobalBareLookupState,
+    TypeBinding, TypeEnv,
 };
 use crate::v1_compiler_infer_items::ItemKind::{
     DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
@@ -47,7 +48,10 @@ use crate::v1_compiler_infer_method::NonDeclarationBinding::{
 pub use crate::v1_compiler_infer_method::{
     bare_call_non_declaration_binding, infer_builtin_call_type, NonDeclarationBinding,
 };
-pub use crate::v1_compiler_infer_resolve::{expand_nominal_alias_rhs, fn_type_param_names};
+pub use crate::v1_compiler_infer_resolve::{
+    expand_nominal_alias_rhs, fn_type_param_names, node_with_declaration,
+    preserve_nominal_brand_on_resolve, resolve_node,
+};
 pub use crate::v1_compiler_infer_service::{
     check_service_method_call_node, OpEntry, ServiceMethodResult,
 };
@@ -431,94 +435,39 @@ pub fn qualified_owner_callable_candidates(
     owner: String,
     leaf: String,
 ) -> Rc<Vec<Rc<CallableCandidate>>> {
-    {
-        let self_hits = if (env.name.clone() == owner.clone()) {
-            match v1_rt::map_get(&env.local.clone(), leaf.clone()) {
-                Some(sig) => Rc::new(vec![Rc::new(CallableCandidate {
-                    identity: Rc::new(CallableIdentity::DeclaredCallable {
-                        identity: Rc::new(DeclaredCallableIdentity {
-                            owner_module_path: owner.clone(),
-                            decl_name: leaf.clone(),
-                        }),
+    if (env.name.clone() == owner.clone()) {
+        match v1_rt::map_get(&env.local.clone(), leaf.clone()) {
+            Some(sig) => Rc::new(vec![Rc::new(CallableCandidate {
+                identity: Rc::new(CallableIdentity::DeclaredCallable {
+                    identity: Rc::new(DeclaredCallableIdentity {
+                        owner_module_path: owner.clone(),
+                        decl_name: leaf.clone(),
                     }),
-                    sig: sig.clone(),
-                })]),
-                std::option::Option::None => Rc::new(vec![]),
-            }
-        } else {
-            Rc::new(vec![])
-        };
-        let parent_hits = env.parents.clone().iter().cloned().fold(
-            Rc::new(vec![]),
-            |acc: _, p: Rc<ResolvedFuncEnv>| {
-                if (p.name.clone() == owner.clone()) {
-                    match v1_rt::map_get(&p.local.clone(), leaf.clone()) {
-                        Some(sig) => v1_rt::concat(
-                            acc.clone(),
-                            Rc::new(vec![Rc::new(CallableCandidate {
-                                identity: Rc::new(CallableIdentity::DeclaredCallable {
-                                    identity: Rc::new(DeclaredCallableIdentity {
-                                        owner_module_path: owner.clone(),
-                                        decl_name: leaf.clone(),
-                                    }),
-                                }),
-                                sig: sig.clone(),
-                            })]),
-                        ),
-                        std::option::Option::None => acc.clone(),
-                    }
+                }),
+                sig: sig.clone(),
+            })]),
+            std::option::Option::None => Rc::new(vec![]),
+        }
+    } else {
+        match crate::v1_compiler_infer_env::symbol_index_lookup(
+            type_env.symbol_index.clone(),
+            v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
+        ) {
+            Some(node) => {
+                if (((node.params.clone().len() as i64) > 0)
+                    || (node.inferred.clone() != std::option::Option::None))
+                {
+                    Rc::new(vec![callable_candidate_from_declaration(
+                        type_env.clone(),
+                        v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
+                        owner.clone(),
+                        node.clone(),
+                    )])
                 } else {
-                    acc.clone()
-                }
-            },
-        );
-        let declared = v1_rt::concat(self_hits.clone(), parent_hits.clone());
-        let owner_already_represented = {
-            let mut __found = false;
-            for c in declared.iter().cloned() {
-                if match (*c.identity.clone()).clone() {
-                    CallableIdentity::DeclaredCallable { identity: i, .. } => {
-                        (i.owner_module_path.clone() == owner.clone())
-                    }
-                    CallableIdentity::BuiltinCallable {
-                        primitive_name: _, ..
-                    } => false,
-                } {
-                    __found = true;
-                    break;
+                    Rc::new(vec![])
                 }
             }
-            __found
-        };
-        if owner_already_represented.clone() {
-            declared.clone()
-        } else {
-            {
-                let index_hit = match crate::v1_compiler_infer_env::symbol_index_lookup(
-                    type_env.symbol_index.clone(),
-                    v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
-                ) {
-                    Some(node) => {
-                        if (((node.params.clone().len() as i64) > 0)
-                            || (node.inferred.clone() != std::option::Option::None))
-                        {
-                            Rc::new(vec![callable_candidate_from_declaration(
-                                type_env.clone(),
-                                v1_rt::concat(
-                                    v1_rt::concat(owner.clone(), ".".to_string()),
-                                    leaf.clone(),
-                                ),
-                                owner.clone(),
-                                node.clone(),
-                            )])
-                        } else {
-                            Rc::new(vec![])
-                        }
-                    }
-                    std::option::Option::None => Rc::new(vec![]),
-                };
-                v1_rt::concat(declared.clone(), index_hit.clone())
-            }
+            std::option::Option::None => Rc::new(vec![]),
         }
     }
 }
@@ -795,6 +744,71 @@ pub fn constructor_declaration_for_admission(
     }
 }
 
+pub fn census_qualified_return_type(
+    type_env: Rc<TypeEnv>,
+    owner_module_path: String,
+    node: Rc<Node>,
+    raw_return: Rc<Node>,
+) -> Rc<Node> {
+    {
+        let tp_names = crate::v1_compiler_infer_resolve::fn_type_param_names(
+            node.clone(),
+            type_env.source_indices.clone(),
+        );
+        let env = crate::v1_compiler_infer_env::census_declaration_type_env(
+            type_env.symbol_index.clone(),
+            owner_module_path.clone(),
+            tp_names,
+            type_env.source_indices.clone(),
+        );
+        let r = crate::v1_compiler_infer_resolve::resolve_node(
+            raw_return.clone(),
+            env.clone(),
+            owner_module_path.clone(),
+        );
+        if ((r.diagnostics.clone().len() as i64) == 0) {
+            {
+                let preserved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(
+                    raw_return.clone(),
+                    r.resolved.clone(),
+                    crate::v1_std_core::authored_name_at(
+                        type_env.source_indices.clone(),
+                        raw_return.clone(),
+                    ),
+                    type_env.source_indices.clone(),
+                    env.clone(),
+                );
+                match preserved.declaration.clone() {
+                    Some(_) => preserved.clone(),
+                    std::option::Option::None => {
+                        match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                            raw_return.clone(),
+                            type_env.source_indices.clone(),
+                            env.clone(),
+                        ) {
+                            Some(d) => crate::v1_compiler_infer_resolve::node_with_declaration(
+                                preserved.clone(),
+                                d.clone(),
+                            ),
+                            std::option::Option::None => preserved.clone(),
+                        }
+                    }
+                }
+            }
+        } else {
+            crate::v1_compiler_infer_env::qualify_borrowed_type_names(
+                raw_return.clone(),
+                owner_module_path.clone(),
+                type_env.clone(),
+                crate::v1_compiler_infer_env::borrowed_generic_param_names(
+                    node.params.clone(),
+                    type_env.source_indices.clone(),
+                ),
+            )
+        }
+    }
+}
+
 pub fn callable_candidate_from_declaration(
     type_env: Rc<TypeEnv>,
     name: String,
@@ -813,11 +827,11 @@ pub fn callable_candidate_from_declaration(
                 std::option::Option::None => error_type(),
             },
         };
-        let return_type = crate::v1_compiler_infer_env::qualify_borrowed_type_names(
-            raw_return,
-            owner_module_path.clone(),
+        let return_type = census_qualified_return_type(
             type_env.clone(),
-            excluded,
+            owner_module_path.clone(),
+            node.clone(),
+            raw_return,
         );
         Rc::new(CallableCandidate {
             identity: Rc::new(CallableIdentity::DeclaredCallable {

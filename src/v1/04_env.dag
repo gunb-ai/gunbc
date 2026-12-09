@@ -1636,7 +1636,15 @@ fn env_with_type_variable_bindings(env: TypeEnv, tp_names: List<String>) -> Type
 // completed symbol census are declaration authority. Build the same owner-position environment
 // for every signature fact recovered from that declaration; a caller environment is not a
 // substitute for this value.
+fn owner_import_visibility_map(census: SymbolIndex, module_path: String) -> Map<String, Bool> {
+  match map_get(census.module_named_imports, module_path) {
+    Absent => empty_map()
+    Present { value: named } => fold(map_keys(named), init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
+  }
+}
+
 fn census_declaration_type_env(census: SymbolIndex, module_path: String, tp_names: List<String>, source_indices: Map<String, NewlineIndex>) -> TypeEnv {
+  let owner_imports = owner_import_visibility_map(census: census, module_path: module_path)
   let base = TypeEnv {
     module_path: module_path,
     bindings: empty_map(),
@@ -1648,7 +1656,7 @@ fn census_declaration_type_env(census: SymbolIndex, module_path: String, tp_name
     inductive_fields: empty_map(),
     source_indices: source_indices,
     intern_table: empty_intern_table(),
-    source_visible_names: empty_map(), authored_import_names: empty_map(),
+    source_visible_names: owner_imports, authored_import_names: owner_imports,
     symbol_index: census,
     unit_variant_index: empty_map(),
     unit_variant_index_observed: false,

@@ -19428,7 +19428,7 @@ Rc::new(InferResult {
                                             match infer_variant_constructor_call(texpr.occurrence_identity.clone(), func_name.clone(), call_args.clone(), span.clone(), crate::v1_std_core::node_name_span(texpr.clone()), scope.clone(), expected.clone()) {
     Some(ctor_result) => ctor_result.clone(),
     std::option::Option::None => {
-                                                let type_match = type_match_for_direct_call_target(scope.type_env.clone(), func_name.clone(), call_target.clone());
+                                                let type_match = type_match_for_direct_call_target(scope.type_env.clone(), func_name.clone(), call_target.clone(), typed_arg_nodes.clone(), scope.clone());
 let global_bare_callable = match type_match.clone() {
     Some(_) => std::option::Option::None,
     std::option::Option::None => match (*call_target.clone()).clone() {
@@ -32639,10 +32639,66 @@ pub fn type_match_for_direct_call_target(
     type_env: Rc<TypeEnv>,
     func_name: String,
     call_target: Rc<CallTargetOutcome>,
+    typed_arg_nodes: Rc<Vec<Rc<Node>>>,
+    scope: Rc<InferScope>,
 ) -> Option<Rc<Node>> {
     match (*call_target.clone()).clone() {
         CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        _ => crate::v1_compiler_infer_env::lookup_type_by_name(type_env, func_name),
+        CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => {
+            if (crate::v1_compiler_infer_env::declared_module_owner(
+                type_env.symbol_index.clone(),
+                func_name.clone(),
+            ) != std::option::Option::None)
+            {
+                Some(borrowed_callable_sig_call_type(
+                    s.clone(),
+                    typed_arg_nodes,
+                    scope,
+                ))
+            } else {
+                crate::v1_compiler_infer_env::lookup_type_by_name(
+                    type_env.clone(),
+                    func_name.clone(),
+                )
+            }
+        }
+        _ => crate::v1_compiler_infer_env::lookup_type_by_name(type_env.clone(), func_name.clone()),
+    }
+}
+
+pub fn borrowed_callable_sig_call_type(
+    s: Rc<ResolvedFuncSig>,
+    typed_args: Rc<Vec<Rc<Node>>>,
+    scope: Rc<InferScope>,
+) -> Rc<Node> {
+    {
+        let carrier = Rc::new(Node {
+            ident: std::option::Option::None,
+            occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            name: s.name.clone(),
+            span: crate::v1_std_core::no_span(),
+            ident_span: std::option::Option::None,
+            children: Rc::new(vec![]),
+            connective: Connective::NoConnective,
+            params: s.params.clone(),
+            inferred: Some(Rc::new(InferredNode::Resolved {
+                node: s.inferred.clone(),
+            })),
+            return_cardinality: Cardinality::Required,
+            uses: Rc::new(vec![]),
+            body: std::option::Option::None,
+            transport: std::option::Option::None,
+            properties: Rc::new(vec![]),
+            type_annotation: std::option::Option::None,
+            is_self_recursive: false,
+            has_non_tail_self_call: false,
+            match_pattern: std::option::Option::None,
+            module_item_kind: ParsedModuleItemKind::ModuleItemTypeDeclaration,
+            declaration_marker: DeclarationMarker::Unmarked,
+            declaration: std::option::Option::None,
+            expr_data: Rc::new(ExprData::NoExprData),
+        });
+        borrowed_callable_call_type(carrier, typed_args, scope)
     }
 }
 
@@ -35543,19 +35599,39 @@ pub fn census_qualify_sig_return_binding(
             census,
             module_path.clone(),
             Rc::new(vec![]),
-            source_indices,
+            source_indices.clone(),
         );
+        let qualified = crate::v1_compiler_infer_env::qualify_borrowed_inferred(
+            node.inferred.clone(),
+            module_path.clone(),
+            env.clone(),
+            v1_rt::rc_empty_map::<String, bool>(),
+        );
+        let branded = match qualified.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: qn, .. }) => {
+                if (qn.declaration.clone() != std::option::Option::None) {
+                    qualified.clone()
+                } else {
+                    match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                        qn.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    ) {
+                        Some(d) => Some(Rc::new(InferredNode::Resolved {
+                            node: crate::v1_compiler_infer_resolve::node_with_declaration(
+                                qn.clone(),
+                                d.clone(),
+                            ),
+                        })),
+                        std::option::Option::None => qualified.clone(),
+                    }
+                }
+            }
+            _ => qualified.clone(),
+        };
         {
             let __rb_0_0 = binding.name.clone();
-            let __rb_1_0 = crate::v1_compiler_infer_env::node_with_inferred(
-                node.clone(),
-                crate::v1_compiler_infer_env::qualify_borrowed_inferred(
-                    node.inferred.clone(),
-                    module_path.clone(),
-                    env,
-                    v1_rt::rc_empty_map::<String, bool>(),
-                ),
-            );
+            let __rb_1_0 = crate::v1_compiler_infer_env::node_with_inferred(node.clone(), branded);
             let __rb_2_0 = binding.provenance.clone();
             let __rb_3_0 = binding.alias_rhs.clone();
             let mut __rb_h = binding;
@@ -35616,12 +35692,19 @@ pub fn census_upgrade_sig_binding(
                                     source_indices.clone(),
                                     env.clone(),
                                 );
+                            let branded = match preserved.declaration.clone() {
+    Some(_) => preserved.clone(),
+    std::option::Option::None => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(raw_ret.clone(), source_indices.clone(), env.clone()) {
+    Some(d) => crate::v1_compiler_infer_resolve::node_with_declaration(preserved.clone(), d.clone()),
+    std::option::Option::None => preserved.clone(),
+},
+};
                             Rc::new(TypeBinding {
                                 name: binding.name.clone(),
                                 resolved: crate::v1_compiler_infer_env::node_with_inferred(
                                     node.clone(),
                                     Some(Rc::new(InferredNode::Resolved {
-                                        node: preserved.clone(),
+                                        node: branded.clone(),
                                     })),
                                 ),
                                 provenance: binding.provenance.clone(),
@@ -35833,17 +35916,37 @@ pub fn census_qualify_leaf_binding(
             Rc::new(vec![]),
             source_indices.clone(),
         );
+        let qualified = crate::v1_compiler_infer_env::qualify_borrowed_inferred(
+            node.inferred.clone(),
+            module_path.clone(),
+            env.clone(),
+            excluded,
+        );
+        let branded = match qualified.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: qn, .. }) => {
+                if (qn.declaration.clone() != std::option::Option::None) {
+                    qualified.clone()
+                } else {
+                    match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                        qn.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    ) {
+                        Some(d) => Some(Rc::new(InferredNode::Resolved {
+                            node: crate::v1_compiler_infer_resolve::node_with_declaration(
+                                qn.clone(),
+                                d.clone(),
+                            ),
+                        })),
+                        std::option::Option::None => qualified.clone(),
+                    }
+                }
+            }
+            _ => qualified.clone(),
+        };
         {
             let __rb_0_0 = binding.name.clone();
-            let __rb_1_0 = crate::v1_compiler_infer_env::node_with_inferred(
-                node.clone(),
-                crate::v1_compiler_infer_env::qualify_borrowed_inferred(
-                    node.inferred.clone(),
-                    module_path.clone(),
-                    env,
-                    excluded,
-                ),
-            );
+            let __rb_1_0 = crate::v1_compiler_infer_env::node_with_inferred(node.clone(), branded);
             let __rb_2_0 = binding.provenance.clone();
             let __rb_3_0 = binding.alias_rhs.clone();
             let mut __rb_h = binding;

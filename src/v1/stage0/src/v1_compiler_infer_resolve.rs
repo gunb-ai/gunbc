@@ -3970,7 +3970,7 @@ pub fn qualified_reference_with_declaration(
 
 pub fn node_with_declaration(n: Rc<Node>, declaration: Rc<DeclarationRef>) -> Rc<Node> {
     Rc::new(Node {
-        ident: std::option::Option::None,
+        ident: n.ident.clone(),
         occurrence_identity: n.occurrence_identity.clone(),
         name: n.name.clone(),
         span: n.span.clone(),

@@ -18669,6 +18669,7 @@ type SigParamSplit {
 // IdentityResolved is census-Present with FuncSigUnresolved (OtherItem: bodiless,
 // zero params, no inferred result, no type_annotation). That node is not a type;
 // lookup_type_by_name would still steal it as Named.
+
 // THE RESULT TYPE OF A QUALIFIED DIRECT CALL IS READ FROM THE SELECTED DECLARATION SIG, not
 // from a name search. The fallback this arm replaces, lookup_type_by_name(env, func_name),
 // consulted the CALLER's visibility for the full path, so a qualified call's result type bound
@@ -20238,9 +20239,29 @@ fn census_binding_is_borrowable_fn_sig(binding: TypeBinding, source_indices: Map
 fn census_qualify_sig_return_binding(binding: TypeBinding, module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> TypeBinding {
   let node = binding.resolved
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: [], source_indices: source_indices)
+  // THE IDENTITY IS RECORDED WHERE IT IS RESOLVED. This upgrade reads the borrowed signature's
+  // return in a synthetic env at the OWNER's containment position -- the position whose bindings
+  // answer the owner's own spellings. The declaration the reading selects is recorded on the node
+  // here, at its source, so downstream readers (the qualified callable arm's result type, the
+  // pattern subject's identity gate) consume a recorded identity instead of re-deriving it through
+  // any caller-side visibility. A node that already carries an identity is never re-marked; a
+  // reading that declines leaves the node exactly as before -- no verdict is invented.
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map())
+  let branded = match qualified {
+    Present { value: Resolved { node: qn } } =>
+      if qn.declaration != none {
+        qualified
+      } else {
+        match declaration_ref_of_declaration_node(decl: qn, source_indices: source_indices, env: env) {
+          Present { value: d } => Present { value: Resolved { node: node_with_declaration(n: qn, declaration: d) } }
+          Absent => qualified
+        }
+      }
+    _ => qualified
+  }
   TypeBinding {
     name: binding.name,
-    resolved: node_with_inferred(n: node, inferred: qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map())),
+    resolved: node_with_inferred(n: node, inferred: branded),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -20254,9 +20275,22 @@ fn census_upgrade_sig_binding(binding: TypeBinding, module_path: String, census:
         let ret_result = resolve_node(n: raw_ret, env: env, module_name: module_path)
         if (ret_result.diagnostics |> count) == 0 {
           let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
+          // THE IDENTITY IS RECORDED WHERE IT IS RESOLVED (same ruling as the qualify arm): the
+          // resolve above ran in the owner's containment position; the declaration it selected is
+          // recorded here so readers consume a recorded identity, never re-derive one through a
+          // caller-side visibility. Already-carried nodes are never re-marked; a declining
+          // reading leaves the node untouched.
+          let branded = match preserved.declaration {
+            Present { value: _ } => preserved
+            Absent =>
+              match declaration_ref_of_declaration_node(decl: raw_ret, source_indices: source_indices, env: env) {
+                Present { value: d } => node_with_declaration(n: preserved, declaration: d)
+                Absent => preserved
+              }
+          }
           TypeBinding {
             name: binding.name,
-            resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: preserved } }),
+            resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: branded } }),
             provenance: binding.provenance, alias_rhs: binding.alias_rhs
           }
         } else { binding }
@@ -20321,9 +20355,27 @@ fn census_qualify_leaf_binding(binding: TypeBinding, module_path: String, census
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: [], source_indices: source_indices)
+  // THE IDENTITY IS RECORDED WHERE IT IS RESOLVED (same ruling as the sig arms): a leaf binding's
+  // inferred is a TYPE node; when the qualification named a declared type, the declaration the
+  // owner-position reading selects is recorded here, at its source, so downstream readers consume
+  // a recorded identity instead of re-deriving one through a caller-side visibility. Carried nodes
+  // are never re-marked; a reading that declines leaves the node exactly as before.
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded)
+  let branded = match qualified {
+    Present { value: Resolved { node: qn } } =>
+      if qn.declaration != none {
+        qualified
+      } else {
+        match declaration_ref_of_declaration_node(decl: qn, source_indices: source_indices, env: env) {
+          Present { value: d } => Present { value: Resolved { node: node_with_declaration(n: qn, declaration: d) } }
+          Absent => qualified
+        }
+      }
+    _ => qualified
+  }
   TypeBinding {
     name: binding.name,
-    resolved: node_with_inferred(n: node, inferred: qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded)),
+    resolved: node_with_inferred(n: node, inferred: branded),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
