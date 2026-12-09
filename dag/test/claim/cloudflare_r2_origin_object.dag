@@ -2,6 +2,7 @@ module test.claim.cloudflare_r2_origin_object
 
 import std.types { Bool, String, NonEmptyStr, List, FilePath, Int }
 import std.optional { Present, Absent }
+import std.delivery { Answered }
 import std.decl_ref { decl_ref, DeclarationRef, declaration_ref_eq }
 import std.roster_frontier { FrontierRow, DeclSubject, PathSubject, frontier_rows_well_formed }
 import extdeps.shell.exec { process_observation }
@@ -64,7 +65,7 @@ import gunbc.cloudflare.r2_staged_transfer {
   R2ObjectStored,
   R2ObjectAlreadyPresent,
   R2ObjectTagMoved,
-  R2PutRefused,
+  R2PutStoreRefused,
   WriteCredentialShredded,
   WriteCredentialResidueRemains,
 }
@@ -254,11 +255,11 @@ test fn the_entity_tag_is_read_from_the_second_line_or_is_absent() -> Bool {
 // this protocol at all under no precondition. The If-Match arm is the compare-and-set's lost race.
 test fn a_412_is_classified_by_the_precondition_that_was_sent() -> Bool {
   let p412 = S3Answered { status: 412, tag: none }
-  (match classify_r2_put(precondition: PutIfAbsent, answer: p412, stderr: "") { R2ObjectAlreadyPresent => true  other => false })
-    && (match classify_r2_put(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } }, answer: p412, stderr: "") { R2ObjectTagMoved => true  other => false })
-    && (match classify_r2_put(precondition: PutUnconditional, answer: p412, stderr: "") { R2PutRefused { cause: _ } => true  other => false })
+  (match classify_r2_put(precondition: PutIfAbsent, answer: p412, stderr: "") { Answered { answer: R2ObjectAlreadyPresent, running: _ } => true  other => false })
+    && (match classify_r2_put(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } }, answer: p412, stderr: "") { Answered { answer: R2ObjectTagMoved, running: _ } => true  other => false })
+    && (match classify_r2_put(precondition: PutUnconditional, answer: p412, stderr: "") { Answered { answer: R2PutStoreRefused { cause: _ }, running: _ } => true  other => false })
     && (match classify_r2_put(precondition: PutIfMatch { tag: ObjectEntityTag { value: "\"abc\"" } }, answer: S3Answered { status: 200, tag: Present { value: ObjectEntityTag { value: "\"def\"" } } }, stderr: "") {
-          R2ObjectStored { tag: Present { value: t } } => (t.value as String) == "\"def\""
+          Answered { answer: R2ObjectStored { tag: Present { value: t } }, running: _ } => (t.value as String) == "\"def\""
           other => false
         })
 }

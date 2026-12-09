@@ -1,6 +1,7 @@
 module gunbc.fabric.fabric_object_r2
 
 import std.types { String, NonEmptyStr, Bool, FilePath }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import std.optional { Present, Absent }
 import std.durable_compare_and_set { CasGenerationPublicationRefused }
 import std.fabric_storage {
@@ -16,7 +17,7 @@ import gunbc.auth.access_token_source { AccessTokenSource }
 import gunbc.cloudflare.r2_origin { BucketPurpose }
 import gunbc.cloudflare.r2_staged_transfer {
   WriteCredentialCustody, WriteCredentialShredded,
-  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown, r2_put_verdict_needs_readback,
+  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused, r2_put_verdict_needs_readback,
   R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
   R2StagingNotCreated, r2_release_staging, r2_put_staged_file, r2_fetch_into_staging,
 }
@@ -133,11 +134,12 @@ fn fabric_object_r2_readback_verdict(object: FabricObject, readback: FabricObjec
 fn fabric_object_r2_put_verdict(object: FabricObject, verdict: R2PutVerdict, readback: FabricObjectGet?) -> FabricObjectR2PutVerdict {
   let addressed = fabric_object_addressed(object: object)
   match verdict {
-    R2ObjectStored { tag: _ } => FabricObjectR2Stored { object: addressed.ref }
-    R2ObjectAlreadyPresent => fabric_object_r2_readback_verdict(object: object, readback: readback, cause: "the create-only put found the key occupied")
-    R2PutOutcomeUnknown { cause: c } => fabric_object_r2_readback_verdict(object: object, readback: readback, cause: c)
-    R2ObjectTagMoved => FabricObjectR2Refused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "the store answered an If-Match failure to a create-only object put" } } }
-    R2PutRefused { cause: c } => FabricObjectR2Refused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }
+    Answered { answer: R2ObjectStored { tag: _ }, running: _ } => FabricObjectR2Stored { object: addressed.ref }
+    Answered { answer: R2ObjectAlreadyPresent, running: _ } => fabric_object_r2_readback_verdict(object: object, readback: readback, cause: "the create-only put found the key occupied")
+    Answered { answer: R2ObjectTagMoved, running: _ } => FabricObjectR2Refused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "the store answered an If-Match failure to a create-only object put" } } }
+    Answered { answer: R2PutStoreRefused { cause: c }, running: _ } => FabricObjectR2Refused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }
+    ProvenNotSent { cause: c } => FabricObjectR2Refused { fault: FabricStoreUnreachable { detail: c } }
+    Uncertain { cause: c } => fabric_object_r2_readback_verdict(object: object, readback: readback, cause: c)
   }
 }
 

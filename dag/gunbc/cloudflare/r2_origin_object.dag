@@ -3,12 +3,12 @@ module gunbc.cloudflare.r2_origin_object
 import extdeps.object_storage { ObjectPutPrecondition, PutIfAbsent }
 import extdeps.tools.curl { ReportStatus }
 import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.delivery { Delivery, settled_by_answer, proven_not_sent, uncertain, is_settled }
+import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain, is_settled }
 import std.decl_ref { DeclarationRef }
 import extdeps.cloud.gcp.secret_ref { SecretRef }
 import gunbc.cloudflare.r2_staged_transfer {
   S3TransferAnswer,
-  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
+  R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
   classify_r2_put,
   R2FetchVerdict, R2FetchStagedAt, R2FetchAbsent, R2FetchRefused, R2FetchUnanswered,
   classify_r2_fetch,
@@ -128,11 +128,12 @@ fn origin_put_outcome_admitted(outcome: OriginPutOutcome) -> Bool {
 
 fn origin_put_of(key: NonEmptyStr, verdict: R2PutVerdict) -> OriginPutOutcome {
   match verdict {
-    R2ObjectStored { tag: _ } => OriginObjectStored { key: key }
-    R2ObjectAlreadyPresent => OriginObjectAlreadyPresent { key: key }
-    R2ObjectTagMoved => OriginPutRefused { key: key, cause: "the store answered that an If-Match precondition failed; the origin never sends one, so this is not its protocol" }
-    R2PutRefused { cause: cause } => OriginPutRefused { key: key, cause: cause }
-    R2PutOutcomeUnknown { cause: cause } => OriginPutOutcomeUnknown { key: key, cause: cause }
+    Answered { answer: R2ObjectStored { tag: _ }, running: _ } => OriginObjectStored { key: key }
+    Answered { answer: R2ObjectAlreadyPresent, running: _ } => OriginObjectAlreadyPresent { key: key }
+    Answered { answer: R2ObjectTagMoved, running: _ } => OriginPutRefused { key: key, cause: "the store answered that an If-Match precondition failed; the origin never sends one, so this is not its protocol" }
+    Answered { answer: R2PutStoreRefused { cause: cause }, running: _ } => OriginPutRefused { key: key, cause: cause }
+    ProvenNotSent { cause: cause } => OriginPutRefused { key: key, cause: cause }
+    Uncertain { cause: cause } => OriginPutOutcomeUnknown { key: key, cause: cause }
   }
 }
 

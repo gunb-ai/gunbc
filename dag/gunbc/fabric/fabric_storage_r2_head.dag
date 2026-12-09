@@ -1,7 +1,7 @@
 module gunbc.fabric.fabric_storage_r2_head
 
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath }
-import std.delivery { Delivery, settled_by_answer, uncertain, is_settled }
+import std.delivery { Delivery, Answered, ProvenNotSent, settled_by_answer, uncertain, is_settled }
 import std.optional { Present, Absent }
 import std.algebra { trim }
 import std.durable_compare_and_set {
@@ -26,7 +26,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 import gunbc.auth.access_token_source { AccessTokenSource }
 import gunbc.cloudflare.r2_staged_transfer {
-  R2TransferTarget, R2Put, R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
+  R2TransferTarget, R2Put, R2PutVerdict, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
   R2Fetch, R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
   R2StagingCustody, R2StagingNotCreated, R2StagingRemoved, R2StagingResidue, r2_release_staging,
   WriteCredentialCustody, WriteCredentialShredded,
@@ -284,15 +284,16 @@ fn r2_head_reading_eq(a: FabricHeadReading, b: FabricHeadReading) -> Bool {
 // head still admitting the expectation, or no readback -- stays unknown.
 fn r2_head_result_of(expected: FabricHeadExpectation, successor: FabricHeadReading, verdict: R2PutVerdict, readback: FabricHeadRead?, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvanceResult {
   match verdict {
-    R2ObjectStored { tag: _ } =>
+    Answered { answer: R2ObjectStored { tag: _ }, running: _ } =>
       match successor {
         FabricHeadAt { object: o, generation: g } => R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: o, generation: g }, credential: credential, staging: staging }
         FabricHeadAbsent => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "a head cannot be advanced to absent" } } }, credential: credential, staging: staging }
       }
-    R2ObjectAlreadyPresent => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
-    R2ObjectTagMoved => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
-    R2PutRefused { cause: c } => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }, credential: credential, staging: staging }
-    R2PutOutcomeUnknown { cause: c } =>
+    Answered { answer: R2ObjectAlreadyPresent, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
+    Answered { answer: R2ObjectTagMoved, running: _ } => r2_head_lost_race(expected: expected, successor: successor, readback: readback, credential: credential, staging: staging)
+    Answered { answer: R2PutStoreRefused { cause: c }, running: _ } => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } }, credential: credential, staging: staging }
+    ProvenNotSent { cause: c } => R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreUnreachable { detail: c } }, credential: credential, staging: staging }
+    Uncertain { cause: c } =>
       match readback {
         Present { value: FabricHeadObserved { reading: r } } =>
           if r2_head_reading_eq(a: r, b: successor) {
@@ -407,11 +408,12 @@ fn r2_head_advance(binding: R2HeadBinding, expected: FabricHeadExpectation, to: 
           let put = r2_put_staged_file(target: r2_head_write_target(binding: binding, precondition: pre), local_path: path as FilePath, token_source: token_source)
           let put_staging = r2_release_staging(dir: dir)
           let readback = match put.verdict {
-            R2ObjectStored { tag: _ } => none
-            R2PutRefused { cause: _ } => none
-            R2ObjectAlreadyPresent => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
-            R2ObjectTagMoved => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
-            R2PutOutcomeUnknown { cause: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            Answered { answer: R2ObjectStored { tag: _ }, running: _ } => none
+            Answered { answer: R2PutStoreRefused { cause: _ }, running: _ } => none
+            ProvenNotSent { cause: _ } => none
+            Answered { answer: R2ObjectAlreadyPresent, running: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            Answered { answer: R2ObjectTagMoved, running: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
+            Uncertain { cause: _ } => Present { value: r2_head_observe(binding: binding, token_source: token_source) }
           }
           let readback_staging = match readback { Present { value: o } => o.staging  Absent => R2StagingNotCreated }
           r2_head_result_of(

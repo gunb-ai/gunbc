@@ -2,6 +2,7 @@ module test.claim.fabric_storage_r2_head
 
 import std.types { String, NonEmptyStr, Int, Bool, List }
 import std.optional { Present, Absent }
+import std.delivery { settled_by_answer, uncertain }
 import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_ref_of, fabric_object_ref_eq,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt,
@@ -16,7 +17,7 @@ import gunbc.cloudflare.r2_staged_transfer {
   R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
   R2StagingRemoved, R2StagingResidue, R2StagingNotCreated,
   classify_s3_transfer, classify_r2_fetch, r2_fetch_of_verdict, r2_fetch_retains_staging,
-  R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
+  R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
   WriteCredentialShredded, WriteCredentialResidueRemains,
 }
 import gunbc.fabric.fabric_storage_r2_head {
@@ -95,7 +96,7 @@ test fn the_plan_creates_if_absent_replaces_by_tag_and_writes_nothing_on_a_misma
 test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> Bool {
   let expected = ExpectHeadAt { object: obj(body: "a") }
   let succ = at(o: "b", g: 5)
-  let unknown = R2PutOutcomeUnknown { cause: "502 from the store" }
+  let unknown = uncertain(cause: "502 from the store" as NonEmptyStr)
   let confirmed = match r2_head_result_of(expected: expected, successor: succ, verdict: unknown, readback: Present { value: FabricHeadObserved { reading: succ } }, credential: WriteCredentialShredded, staging: none_left()) {
     R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: o, generation: g }, credential: _, staging: _ } => fabric_object_ref_eq(a: o, b: obj(body: "b")) && g == 5
     other => false
@@ -112,7 +113,7 @@ test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> 
     R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: _, observed: _ }, credential: _, staging: _ } => true
     other => false
   }
-  let refused = match r2_head_result_of(expected: expected, successor: succ, verdict: R2PutRefused { cause: "403 from the store" }, readback: none, credential: WriteCredentialShredded, staging: none_left()) {
+  let refused = match r2_head_result_of(expected: expected, successor: succ, verdict: settled_by_answer(answer: R2PutStoreRefused { cause: "403 from the store" as NonEmptyStr }), readback: none, credential: WriteCredentialShredded, staging: none_left()) {
     R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: _ } }, credential: _, staging: _ } => true
     other => false
   }
@@ -150,11 +151,11 @@ test fn a_get_403_is_store_refused_and_no_answer_is_unreachable() -> Bool {
 
 test fn a_412_is_the_lost_race_answered_with_the_readback() -> Bool {
   let expected = ExpectHeadAt { object: obj(body: "a") }
-  let moved = match r2_head_result_of(expected: expected, successor: at(o: "b", g: 5), verdict: R2ObjectTagMoved, readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 5) } }, credential: WriteCredentialShredded, staging: none_left()) {
+  let moved = match r2_head_result_of(expected: expected, successor: at(o: "b", g: 5), verdict: settled_by_answer(answer: R2ObjectTagMoved), readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 5) } }, credential: WriteCredentialShredded, staging: none_left()) {
     R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: _, observed: FabricHeadAt { object: o, generation: _ } }, credential: _, staging: _ } => fabric_object_ref_eq(a: o, b: obj(body: "c"))
     other => false
   }
-  let created_lost = match r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: R2ObjectAlreadyPresent, readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 1) } }, credential: WriteCredentialShredded, staging: none_left()) {
+  let created_lost = match r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 1) } }, credential: WriteCredentialShredded, staging: none_left()) {
     R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: _, observed: _ }, credential: _, staging: _ } => true
     other => false
   }
@@ -164,7 +165,7 @@ test fn a_412_is_the_lost_race_answered_with_the_readback() -> Bool {
 // CUSTODY NEVER CHANGES THE OUTCOME: a stored head with a leaked credential and a staging residue is
 // still advanced, with both residues reported beside it.
 test fn residues_ride_beside_a_commit_and_never_erase_it() -> Bool {
-  let r = r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: R2ObjectStored { tag: none }, readback: none,
+  let r = r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: settled_by_answer(answer: R2ObjectStored { tag: none }), readback: none,
     credential: WriteCredentialResidueRemains { cause: "left" }, staging: R2HeadStagingCustody { residue_paths: ["/tmp/stage"] })
   let kept = match r {
     R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: _, generation: g }, credential: WriteCredentialResidueRemains { cause: _ }, staging: st } => g == 1 && paths_are(st: st, expected: ["/tmp/stage"])
