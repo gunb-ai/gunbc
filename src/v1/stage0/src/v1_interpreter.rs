@@ -36443,6 +36443,7 @@ mod key_evidence_producer_tests {
             "list_push",
             &[(None, xs.clone()), (None, Value::Int(9))],
             &ctx,
+            None,
         )
         .expect("push builtin")
         .expect("list_push is a known builtin");
@@ -36464,6 +36465,7 @@ mod key_evidence_producer_tests {
             "list_push",
             &[(None, unkeyed.clone()), (None, Value::Int(3))],
             &ctx,
+            None,
         )
         .expect("push builtin")
         .expect("list_push is a known builtin");
@@ -36561,6 +36563,7 @@ mod key_evidence_producer_tests {
             "list_concat",
             &[(None, left.clone()), (None, right.clone())],
             &ctx,
+            None,
         )
         .expect("concat builtin")
         .expect("list_concat is a known builtin");
