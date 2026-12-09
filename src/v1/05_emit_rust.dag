@@ -14681,7 +14681,30 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     }
     return decode_result
   }
-  if target_is_runtime && func == "discriminant" {
+  // THE DISCRIMINANT INTERCEPT IS KEYED BY THE TARGET'S PRIMITIVE IDENTITY, NOT BY THE CALLEE
+  // SPELLING (side-chat review of gunbc#17565, 2026-12-09). A bare roster call and a fully qualified
+  // std.reflection.discriminant call carry the SAME runtime primitive target -- the row
+  // dag/std/primitive_projection.dag carries for std.reflection::discriminant -- and both must take
+  // the ONE structural tag lowering: the compile-time tag for a known zero-field constructor, the
+  // synthesized match over the declared variants for a coproduct (patterns bind `Variant { .. }` /
+  // `Variant(_)`: no payload traversal, no clone, no formatting), and the type-name answer for a
+  // record -- the same two answers the interpreter's free_call.discriminant arm gives, so emit realizes
+  // the interpretation's meaning rather than restating it. The former host realization (v1_rt::discriminant
+  // over the Debug rendering) was a SECOND AUTHORITY for the same tag and is DELETED, not aliased: any
+  // custom Debug, a bool (`true`), or a Rust Option (`Some`/`None`) passes a prefix guard with a readable
+  // WRONG answer, std.optional emits Present/Absent as Some/None under rust_optional_variant_spelling --
+  // authored and emitted names do NOT generally coincide -- and formatting the whole payload to read a
+  // name the declaration already has is the cost-shape regression
+  // gunbc.design_argument::minimize_redundancy forbids. Its bridge row and host fn are gone; a call this
+  // lowering cannot answer structurally falls to the realization boundary (the seam arms below render
+  // the located refusal), never to a universal generic host fn.
+  let discriminant_target_is_primitive = if target_is_runtime {
+    match call_target_runtime_primitive_name(target: call_target) {
+      Present { value: pn } => pn == "discriminant"
+      Absent => false
+    }
+  } else { false }
+  if discriminant_target_is_primitive {
     let disc_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
     let disc_result = match disc_args |> first {
       Present { value: value_arg } =>
