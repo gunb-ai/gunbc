@@ -576,10 +576,32 @@ test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
   }
 }
 
+// THE NEGATIVE, THE MANAGER ASKED FOR: a LOCAL BINDING carrying the callee's exact spelling must be
+// answered by THAT binding -- not captured by key enumeration, not refused, not redirected. The spelling
+// is bound as a PARAMETER carrying a function value (a `let` closure whose body calls a polymorphic std
+// constructor hits an unrelated effect-summary defect in main, `EffectSummaryIncompleteAtLocalBinding`,
+// so the local is a parameter here; the `let` binder form is witnessed separately, spelled with a plain
+// body, in test.claim.nullary_probe_census_witness). If the row captured the spelling the call would be
+// redirected to a synthesized item and this module would not compile.
+fn nullary_row_executed_local_marker(
+  type_name: Symbol,
+  discriminant_of: fn(NullaryRowExecutedSum) -> Symbol
+) -> Outcome<List<NullaryRowExecutedSum>> {
+  outcome_accepted(value: [])
+}
+
+fn nullary_row_call_through_local(
+  coproduct_nullary_inhabitants: fn(Symbol, fn(NullaryRowExecutedSum) -> Symbol) -> Outcome<List<NullaryRowExecutedSum>>,
+  type_name: Symbol,
+  discriminant_of: fn(NullaryRowExecutedSum) -> Symbol
+) -> Outcome<List<NullaryRowExecutedSum>> {
+  coproduct_nullary_inhabitants(type_name, discriminant_of)
+}
+
 test fn witness_nullary_row_does_not_capture_a_shadowed_spelling() -> Bool {
-  let coproduct_nullary_inhabitants = fn(type_name, discriminant_of) { outcome_accepted(value: []) }
-  let answered: Outcome<List<NullaryRowExecutedSum>> = coproduct_nullary_inhabitants(^NullaryRowExecutedSum, nullary_row_executed_discriminant)
-  match answered {
+  match nullary_row_call_through_local(
+    nullary_row_executed_local_marker, ^NullaryRowExecutedSum, nullary_row_executed_discriminant
+  ) {
     Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 0
     Rejected { diagnostics: _ } => false
   }
