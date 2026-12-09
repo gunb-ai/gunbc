@@ -7,6 +7,7 @@ import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge }
 import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_lookup, lineage_root_ids }
 import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, bindings_by_node }
 import gunbc.roadmap.roadmap_planning_direction { PlanningPlacement, planning_placement }
+import gunbc.roadmap.roadmap_planning_sessions { PlanningSession, PlanningSessionRoster, PlanningSessionsUnavailable, planning_sessions_for_node }
 import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
 import gunbc.roadmap.roadmap_presentation { row_headline }
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
@@ -37,11 +38,11 @@ fn planning_work(p: WorkflowAttemptProgress) -> PlanningWork {
   }
 }
 
-type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork?, placement: PlanningPlacement }
+type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork?, sessions: List<PlanningSession>, placement: PlanningPlacement }
 type PlanningLinks { seen: Set<String>, parents: Map<String, List<String>>, adjacent: Map<String, List<String>>, count: Int }
 type PlanningComponents { visited: Set<String>, groups: List<List<String>> }
 type PlanningGoal { id: String, title: String }
-type PlanningGraph { goals: List<PlanningGoal>, issues: List<PlanningIssue>, by_id: Map<String, PlanningIssue>, links: PlanningLinks, depths: Map<String, Int>, groups: List<List<String>> }
+type PlanningGraph { goals: List<PlanningGoal>, issues: List<PlanningIssue>, by_id: Map<String, PlanningIssue>, links: PlanningLinks, depths: Map<String, Int>, groups: List<List<String>>, session_roster: PlanningSessionRoster }
 
 fn planning_append(index: Map<String, List<String>>, key: String, value: String) -> Map<String, List<String>> {
   map_insert(index, key, concat(program_parent_ids_index(index: index, node: key), [value]))
@@ -70,7 +71,8 @@ fn planning_components(ids: List<String>, adjacent: Map<String, List<String>>) -
   all.groups
 }
 
-fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, attempts: List<WorkflowAttemptProgress>, bindings: List<IntentionBinding>) -> PlanningGraph {
+fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, attempts: List<WorkflowAttemptProgress>, bindings: List<IntentionBinding>,
+  session_roster: PlanningSessionRoster = PlanningSessionsUnavailable {reason:"Session dashboard staffing is unavailable."}) -> PlanningGraph {
   let declarations = lineage_index(nodes:nodes)
   let bound = bindings_by_node(rows:bindings)
   let fuel = count(nodes) + 1
@@ -90,7 +92,8 @@ fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<Road
     PlanningIssue {
       id: row.node, title: match declaration { Present { value: n } => row_headline(line: n.line) Absent => row.node },
       owner: match declaration { Present { value: n } => n.owner Absent => "" }, standing: row.standing_key, issue_page: row.issue_page,
-      work: map_get(work, row.node), placement:planning_placement(id:row.node,nodes:declarations,fuel:fuel,bindings:bound),
+      work: map_get(work, row.node), sessions:planning_sessions_for_node(roster:session_roster,id:row.node),
+      placement:planning_placement(id:row.node,nodes:declarations,fuel:fuel,bindings:bound),
     }
   })
   let ids = map(issues, n => n.id)
@@ -102,5 +105,5 @@ fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<Road
       program_int_max(a: m, b: 1 + program_depth_lookup_map(depths: acc, id: p)))
     map_insert(acc, id, depth)
   })
-  PlanningGraph { goals:goals, issues: issues, by_id: fold(issues, init: empty_map(), f: (acc, n) => map_insert(acc, n.id, n)), links: links, depths: depths, groups: planning_components(ids: ids, adjacent: links.adjacent) }
+  PlanningGraph { goals:goals, issues: issues, by_id: fold(issues, init: empty_map(), f: (acc, n) => map_insert(acc, n.id, n)), links: links, depths: depths, groups: planning_components(ids: ids, adjacent: links.adjacent), session_roster:session_roster }
 }

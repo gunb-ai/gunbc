@@ -1,0 +1,35 @@
+module test.claim.roadmap.roadmap_planning_sessions_witness
+import std.types { Bool, String }
+import gunbc.roadmap.roadmap_planning_sessions {
+  PlanningSessionsObserved, PlanningSessionsUnavailable, planning_session_roster_decode,
+  planning_sessions_for_node, planning_working_sessions, planning_session_evidence, planning_staffing_complete,
+}
+
+test fn a_session_can_staff_two_nodes_and_an_idle_assignment_keeps_its_status() -> Bool {
+  let roster = planning_session_roster_decode("{\"ok\":true,\"counts\":{\"sessions_bound\":2,\"ad_hoc_only_sessions\":3,\"unreadable_bindings\":0},\"unreadable_bindings\":[],\"groups\":[{\"rows\":[{\"node\":\"rooted\",\"sessions\":[{\"session_id\":\"one\",\"status\":\"working\"},{\"session_id\":\"two\",\"status\":\"idle\"}]},{\"node\":\"second\",\"sessions\":[{\"session_id\":\"one\",\"status\":\"working\"}]},{\"node\":\"quiet\",\"sessions\":[]}]}]}")
+  let first = planning_sessions_for_node(roster,"rooted")
+  let second = planning_sessions_for_node(roster,"second")
+  match roster {
+    PlanningSessionsUnavailable {reason:_} => false
+    PlanningSessionsObserved {nodes,sessions,ad_hoc,unreadable} =>
+      sessions==2 && count(map_keys(nodes))==2 && ad_hoc==3 && unreadable==0 && planning_staffing_complete(roster) &&
+      count(first)==2 && planning_working_sessions(first)==1 && planning_session_evidence(first)=="1 working, 1 idle" &&
+      count(second)==1 && count(planning_sessions_for_node(roster,"quiet"))==0
+  }
+}
+
+test fn a_partial_roster_keeps_positive_assignments_and_cannot_certify_unstaffed_work() -> Bool {
+  let roster = planning_session_roster_decode("{\"ok\":true,\"counts\":{\"sessions_bound\":1,\"ad_hoc_only_sessions\":0,\"unreadable_bindings\":1},\"unreadable_bindings\":[{}],\"groups\":[{\"rows\":[{\"node\":\"held\",\"sessions\":[{\"session_id\":\"one\",\"status\":\"blocked\"}]}]}]}")
+  let held = planning_sessions_for_node(roster,"held")
+  !planning_staffing_complete(roster) && count(held)==1 && planning_session_evidence(held)=="1 blocked"
+}
+
+test fn a_readable_empty_roster_is_distinct_from_a_broken_or_contradictory_document() -> Bool {
+  let invalid = ["{\"ok\":true,\"counts\":{\"sessions_bound\":1,\"ad_hoc_only_sessions\":0,\"unreadable_bindings\":0},\"unreadable_bindings\":[],\"groups\":[{\"rows\":[{\"node\":\"x\",\"sessions\":[{\"session_id\":\"one\",\"status\":\"idle\"},{\"session_id\":\"one\",\"status\":\"working\"}]}]}]}",
+    "{\"ok\":true,\"counts\":{\"sessions_bound\":1,\"ad_hoc_only_sessions\":0,\"unreadable_bindings\":0},\"unreadable_bindings\":[],\"groups\":[{\"rows\":[{\"node\":\"x\",\"sessions\":[]}]}]}",
+    "{\"ok\":true,\"counts\":{\"sessions_bound\":0,\"ad_hoc_only_sessions\":0,\"unreadable_bindings\":0},\"unreadable_bindings\":[],\"groups\":[{\"rows\":[{\"node\":\"x\"}]}]}",
+    "{}",
+    "garbled"]
+  planning_staffing_complete(planning_session_roster_decode("{\"ok\":true,\"counts\":{\"sessions_bound\":0,\"ad_hoc_only_sessions\":0,\"unreadable_bindings\":0},\"unreadable_bindings\":[],\"groups\":[{\"rows\":[]}]}")) && all(invalid,body=>
+    match planning_session_roster_decode(body) {PlanningSessionsUnavailable {reason} => reason!="" PlanningSessionsObserved {nodes:_,sessions:_,ad_hoc:_,unreadable:_} => false})
+}

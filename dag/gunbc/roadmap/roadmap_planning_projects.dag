@@ -4,6 +4,7 @@ import std.types { String, Bool, Int, List, Map }
 import std.markup { Fragment, attr }
 import gunbc.site.markup { el, el_attrs, el_class, txt }
 import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningIssue, planning_process_running }
+import gunbc.roadmap.roadmap_planning_sessions { PlanningSessionsObserved, PlanningSessionsUnavailable, planning_working_sessions, planning_session_evidence }
 import gunbc.worker_lifecycle { WorkerProcessAbsent, WorkerProcessExited, WorkerProcessSignaled, WorkerProcessRunning, WorkerProcessUnobserved }
 import gunbc.roadmap.roadmap_intention_binding { intention_key }
 import gunbc.roadmap.roadmap_issue_location { issue_work_path }
@@ -14,24 +15,28 @@ fn planning_issue_running(issue: PlanningIssue) -> Bool {
   match issue.work { Present {value:w} => planning_process_running(process:w.process) Absent => false }
 }
 
+fn planning_issue_working(issue: PlanningIssue) -> Bool {
+  planning_issue_running(issue:issue) || planning_working_sessions(issue.sessions)>0
+}
+
 fn planning_progress_key(issue: PlanningIssue) -> String {
-  match issue.standing {
-    "accepted" => "completed"
-    "retired" => "retired"
+  if issue.standing=="accepted" { "completed" } else if issue.standing=="retired" { "retired" }
+  else if count(issue.sessions)>0 || planning_issue_running(issue:issue) { "in_progress" }
+  else { match issue.standing {
     "claimed" => "in_progress"
     "in_progress" => "in_progress"
     "ready_for_review" => "in_progress"
-    "open" => if planning_issue_running(issue:issue) { "in_progress" } else { "remaining" }
-    "blocked" => if planning_issue_running(issue:issue) { "in_progress" } else { "remaining" }
-    "handed_back" => if planning_issue_running(issue:issue) { "in_progress" } else { "remaining" }
+    "open" => "remaining"
+    "blocked" => "remaining"
+    "handed_back" => "remaining"
     _ => "unknown"
-  }
+  } }
 }
 
 // Only called on a successful attempt observation. A missing attempt then has no
 // running worker. An attempt whose process could not be read remains unknown.
 fn planning_without_running_worker(issue: PlanningIssue) -> Bool {
-  match issue.work {
+  if count(issue.sessions)>0 { false } else { match issue.work {
     Absent => true
     Present {value:w} => match w.process {
       WorkerProcessAbsent => true
@@ -40,7 +45,7 @@ fn planning_without_running_worker(issue: PlanningIssue) -> Bool {
       WorkerProcessRunning {command:_} => false
       WorkerProcessUnobserved {reason:_} => false
     }
-  }
+  } }
 }
 
 fn planning_issue_link(issue: PlanningIssue, label: String) -> Fragment {
@@ -53,23 +58,38 @@ fn planning_work_mark() -> Fragment {
     el_attrs("use",[attr(name:"href",value:"#planning-worker"),attr(name:"width",value:"27"),attr(name:"height",value:"27")],[])])
 }
 
-fn planning_current_workers(issues: List<PlanningIssue>, refused: String?) -> Fragment {
-  match refused {
-    Present {value:reason} => el_attrs("p",[attr(name:"id",value:"planning-count")],[txt(concat("Worker observation unavailable · ",reason))])
-    Absent => {
-      let running = filter(issues,n=>planning_issue_running(issue:n))
-      if count(running)==0 {
-        el_attrs("p",[attr(name:"id",value:"planning-count")],[txt("No running workers at this observation.")])
-      } else {
-        el_attrs("details",[attr(name:"class",value:"planning-more"),attr(name:"id",value:"planning-running-workers")],[
-          el_attrs("summary",[attr(name:"id",value:"planning-count")],[txt(concat(to_string(count(running)),
-            if count(running)==1 { " issue with a running worker" } else { " issues with a running worker" }))]),
-          el_class("ul","planning-worker-list",map(running,n=>
-            el_attrs("li",[attr(name:"data-worker-issue",value:n.id)],[planning_work_mark(),planning_issue_link(issue:n,label:n.title)]))),
-        ])
-      }
+fn planning_current_workers(issues: List<PlanningIssue>, refused: String?, dashboard_complete: Bool = true) -> Fragment {
+  let running = filter(issues,n=>planning_issue_working(issue:n))
+  if count(running)==0 {
+    let message = match refused {
+      Present {value:reason} => concat("Worker observation unavailable · ",reason)
+      Absent => if dashboard_complete {"No working sessions or lab workers at this observation."} else {"No working sessions or lab workers observed. Staffing coverage is incomplete."}
+    }
+    el_attrs("p",[attr(name:"id",value:"planning-count")],[txt(message)])
+  } else {
+    el_attrs("details",[attr(name:"class",value:"planning-more"),attr(name:"id",value:"planning-running-workers")],[
+      el_attrs("summary",[attr(name:"id",value:"planning-count")],[txt(concat(to_string(count(running)),
+        if count(running)==1 { " issue with a working session or lab worker" } else { " issues with a working session or lab worker" }))]),
+      el_class("ul","planning-worker-list",map(running,n=>
+        el_attrs("li",[attr(name:"data-worker-issue",value:n.id)],[planning_work_mark(),planning_issue_link(issue:n,label:n.title)]))),
+    ])
+  }
+}
+
+fn planning_session_overview(graph: PlanningGraph) -> Fragment {
+  let message = match graph.session_roster {
+    PlanningSessionsUnavailable {reason} => reason
+    PlanningSessionsObserved {nodes,sessions,ad_hoc,unreadable} => {
+      let matched = count(filter(graph.issues,n=>count(n.sessions)>0))
+      let outside = count(map_keys(nodes))-matched
+      join([to_string(sessions),if sessions==1 {" dashboard session assigned · "} else {" dashboard sessions assigned · "},
+        to_string(matched),if matched==1 {" staffed issue on this map"} else {" staffed issues on this map"},
+        if outside>0 {join([" · ",to_string(outside)," staffed outside this map"],"")} else {""},
+        if ad_hoc>0 {join([" · ",to_string(ad_hoc)," sessions on ad hoc work only"],"")} else {""},
+        if unreadable>0 {join([" · ",to_string(unreadable)," unreadable binding records"],"")} else {""}],"")
     }
   }
+  el_attrs("p",[attr(name:"class",value:"planning-subtle"),attr(name:"id",value:"planning-session-summary")],[txt(message)])
 }
 
 fn planning_scope_picker(members: List<PlanningIssue>, label: String) -> Fragment {
@@ -83,6 +103,7 @@ type PlanningProject {
   members: List<PlanningIssue>
   groups: Map<String,List<PlanningIssue>>
   running: Bool
+  staffed: Int
 }
 
 fn planning_project(id: String, members: List<PlanningIssue>) -> PlanningProject {
@@ -91,7 +112,7 @@ fn planning_project(id: String, members: List<PlanningIssue>) -> PlanningProject
     let key = planning_progress_key(issue:n)
     map_insert(acc,key,match map_get(acc,key) { Present {value:rows} => concat(rows,[n]) Absent => [n] })
   })
-  PlanningProject {id:id, members:members, groups:groups, running:any(members,n=>planning_issue_running(issue:n))}
+  PlanningProject {id:id, members:members, groups:groups, running:any(members,n=>planning_issue_working(issue:n)),staffed:count(filter(members,n=>count(n.sessions)>0))}
 }
 
 fn planning_progress_members(project: PlanningProject, key: String) -> List<PlanningIssue> {
@@ -119,9 +140,10 @@ fn planning_progress_list(key: String, label: String, rows: List<PlanningIssue>,
     el("summary",[txt(concat(label," · ")),el_class("span","planning-group-count",[txt(to_string(count(rows)))])]),
     el_class("ul","planning-issue-list",map(rows,n=>
       el_attrs("li",[attr(name:"data-plan",value:concat("plan/",planning_plan_key(n:n))),
-          attr(name:"data-without-worker",value:if workers_observed && unfinished && planning_without_running_worker(issue:n) {"yes"} else {"no"})],[
-        planning_issue_link(issue:n,label:n.title),
-      ]))),
+          attr(name:"data-without-worker",value:if workers_observed && unfinished && planning_without_running_worker(issue:n) {"yes"} else {"no"})],
+        concat([planning_issue_link(issue:n,label:n.title)], if count(n.sessions)>0 {
+          [el_class("small","planning-session-chip",[txt(concat("Session dashboard · ",planning_session_evidence(n.sessions)))])]
+        } else {[]})))),
   ])
 }
 
@@ -156,8 +178,8 @@ fn planning_project_browser(project: PlanningProject, workers_observed: Bool) ->
     el_class("label","planning-scope-label",[txt("Named plan"),
       el_class("select","planning-plan-filter",concat([el_attrs("option",[attr(name:"value",value:"")],[txt("All named plans and unbound issues")])],plan_choices))]),
     if workers_observed {
-      el_class("label","planning-worker-filter",[el_attrs("input",[attr(name:"type",value:"checkbox"),attr(name:"class",value:"planning-without-worker")],[]),txt("Only unfinished issues without a running worker")])
-    } else { el_class("p","planning-subtle",[txt("Worker status unavailable for this observation.")]) },
+      el_class("label","planning-worker-filter",[el_attrs("input",[attr(name:"type",value:"checkbox"),attr(name:"class",value:"planning-without-worker")],[]),txt("Only unfinished issues without a dashboard session or lab worker")])
+    } else { el_class("p","planning-subtle",[txt("The unstaffed filter needs a complete dashboard and lab worker observation.")]) },
     el_attrs("p",[attr(name:"class",value:"planning-filter-result"),attr(name:"role",value:"status")],[]),
   ],lists))
 }
@@ -182,6 +204,11 @@ fn planning_project_card(project: PlanningProject, graph: PlanningGraph, workers
   let remaining = count(planning_progress_members(project:project,key:"remaining"))
   let retired = count(planning_progress_members(project:project,key:"retired"))
   let unknown = count(planning_progress_members(project:project,key:"unknown"))
+  let staffing = match graph.session_roster {
+    PlanningSessionsUnavailable {reason:_} => ""
+    PlanningSessionsObserved {nodes:_,sessions:_,ad_hoc:_,unreadable} =>
+      join([" · ",if unreadable>0 {"at least "} else {""},to_string(project.staffed)," staffed"],"")
+  }
   let total = completed+underway+remaining
   let meter = if total>0 { [el_attrs("svg",[attr(name:"class",value:"planning-completion"),attr(name:"viewBox",value:concat("0 0 ",concat(to_string(total)," 1"))),
     attr(name:"preserveAspectRatio",value:"none"),attr(name:"aria-hidden",value:"true")],[
@@ -193,7 +220,7 @@ fn planning_project_card(project: PlanningProject, graph: PlanningGraph, workers
   ],concat(if retired>0 {[planning_progress_count("excluded","retired",retired)]} else {[]},if unknown>0 {[planning_progress_count("excluded","unknown",unknown)]} else {[]})))
   let heading = concat([el_class("span","planning-project-name",[txt(name)])],if project.running {[planning_work_mark()]} else {[]})
   el_attrs("details",[attr(name:"class",value:"planning-project"),attr(name:"data-project",value:project.id)],[
-    el("summary",concat(heading,concat([el_class("span","planning-project-count",[txt(concat(to_string(count(project.members))," issues"))]),tallies],meter))),
+    el("summary",concat(heading,concat([el_class("span","planning-project-count",[txt(join([to_string(count(project.members))," issues",staffing],""))]),tallies],meter))),
     el_class("div","planning-project-body",concat(detail,[planning_project_browser(project:project,workers_observed:workers_observed)])),
   ])
 }
@@ -217,6 +244,7 @@ fn planning_project_overview(graph: PlanningGraph, workers_observed: Bool) -> Fr
   let root_work = filter(graph.issues,n=>n.placement.project=="" && n.placement.gap=="" && !any(graph.goals,g=>g.id==n.id))
   el_class("section","planning-projects",concat([
     el("h3",[txt(concat("Projects under the goal · ",to_string(count(projects))))]),
+    planning_session_overview(graph:graph),
     el_class("div","planning-project-grid",map(ordered.take(n:4),p=>planning_project_card(project:p,graph:graph,workers_observed:workers_observed))),
   ],concat(if count(remaining)>0 {[
     el_attrs("details",[attr(name:"class",value:"planning-more"),attr(name:"id",value:"planning-more-projects")],[

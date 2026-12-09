@@ -1,0 +1,149 @@
+module gunbc.roadmap.roadmap_planning_sessions
+
+import std.types { Bool, String, NonEmptyStr, Int, List, Map }
+import std.algebra { map_contains_key }
+import extdeps.http.client
+import extdeps.languages.json.emit { JsonValue, JsonArray }
+import extdeps.languages.json.parse {
+  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field,
+  json_field_string, json_field_bool, json_field_int, FieldRead,
+}
+
+// This is ctrl's existing read-only timeline. Its groups include bindings to
+// nodes absent from ctrl's own standings. The lab can therefore join all its
+// bindings by roadmap node ID, even when the two deployments differ.
+data planning_session_timeline_url: NonEmptyStr = "https://srv2.tailecbe08.ts.net:3747/api/roadmap/timeline" as NonEmptyStr
+
+type PlanningSession { id: String, status: String }
+type PlanningSessionRoster
+  = PlanningSessionsObserved { nodes: Map<String,List<PlanningSession>>, sessions: Int, ad_hoc: Int, unreadable: Int }
+  | PlanningSessionsUnavailable { reason: String }
+
+fn planning_session_array(obj: JsonValue, field: String) -> List<JsonValue>? {
+  match json_field(obj:obj,key:field) {
+    FieldRead {value:v} => match v { JsonArray {elements} => Present {value:elements} _ => none }
+    _ => none
+  }
+}
+
+fn planning_session_string(obj: JsonValue, field: String) -> String {
+  match json_field_string(obj:obj,key:field) { FieldRead {value:s} => s _ => "" }
+}
+
+fn planning_session_count(obj: JsonValue, field: String) -> Int {
+  match json_field_int(obj:obj,key:field) { FieldRead {value:n} => n _ => -1 }
+}
+
+fn planning_session_chips(rows: List<JsonValue>) -> List<PlanningSession>? {
+  let chips = flat_map(rows,row=>{
+    let id = planning_session_string(row,"session_id")
+    let status = planning_session_string(row,"status")
+    let activity = if any(["working","idle","blocked","error"],known=>known==status) {status} else {"unknown"}
+    if id=="" || status=="" { [] } else { [PlanningSession {id:id,status:activity}] }
+  })
+  let ids = fold(chips,init:empty_map() as Map<String,Bool>,f:(acc,c)=>map_insert(acc,c.id,true))
+  if count(chips)==count(rows) && count(map_keys(ids))==count(chips) { Present {value:chips} } else { none }
+}
+
+fn planning_session_add_row(index: Map<String,List<PlanningSession>>?, row: JsonValue) -> Map<String,List<PlanningSession>>? {
+  match index {
+    Absent => none
+    Present {value:by_node} => {
+      let node = planning_session_string(row,"node")
+      if node=="" || map_contains_key(m:by_node,key:node) { none } else {
+        match planning_session_array(row,"sessions") {
+          Absent => none
+          Present {value:raw} => match planning_session_chips(raw) {
+            Absent => none
+            Present {value:chips} => Present {value:map_insert(by_node,node,chips)}
+          }
+        }
+      }
+    }
+  }
+}
+
+fn planning_session_index(groups: List<JsonValue>) -> Map<String,List<PlanningSession>>? {
+  let start: Map<String,List<PlanningSession>>? = Present {value:empty_map()}
+  fold(groups,init:start,f:(index,group)=>match planning_session_array(group,"rows") {
+    Absent => none
+    Present {value:rows} => fold(rows,init:index,f:(acc,row)=>planning_session_add_row(acc,row))
+  })
+}
+
+fn planning_session_roster_document(doc: JsonValue) -> PlanningSessionRoster {
+  let invalid = PlanningSessionsUnavailable {reason:"Session dashboard returned an incomplete staffing document."}
+  let ok = match json_field_bool(obj:doc,key:"ok") { FieldRead {value:b} => b _ => false }
+  if !ok { invalid } else {
+    match json_field(obj:doc,key:"counts") {
+      FieldRead {value:counts} => {
+        let sessions = planning_session_count(counts,"sessions_bound")
+        let ad_hoc = planning_session_count(counts,"ad_hoc_only_sessions")
+        let unreadable = planning_session_count(counts,"unreadable_bindings")
+        let reported = match planning_session_array(doc,"unreadable_bindings") { Present {value:rows} => count(rows) Absent => -1 }
+        if sessions<0 || ad_hoc<0 || unreadable<0 || unreadable!=reported { invalid } else {
+          match planning_session_array(doc,"groups") {
+            Absent => invalid
+            Present {value:groups} => match planning_session_index(groups) {
+              Absent => invalid
+              Present {value:index} => {
+                let staffed = fold(map_keys(index),init:empty_map() as Map<String,List<PlanningSession>>,f:(acc,id)=>match map_get(index,id) {
+                  Present {value:chips} => if count(chips)>0 {map_insert(acc,id,chips)} else {acc}
+                  Absent => acc
+                })
+                let unique = fold(map_keys(staffed),init:empty_map() as Map<String,Bool>,f:(acc,id)=>match map_get(staffed,id) {
+                  Present {value:chips} => fold(chips,init:acc,f:(all_ids,c)=>map_insert(all_ids,c.id,true))
+                  Absent => acc
+                })
+                if count(map_keys(unique))!=sessions {invalid} else {
+                  PlanningSessionsObserved {nodes:staffed,sessions:sessions,ad_hoc:ad_hoc,unreadable:unreadable}
+                }
+              }
+            }
+          }
+        }
+      }
+      _ => invalid
+    }
+  }
+}
+
+fn planning_session_roster_decode(body: String) -> PlanningSessionRoster {
+  match parse_json_document(s:body) {
+    JsonDocumentParsed {value} => planning_session_roster_document(value)
+    JsonDocumentUnreadable {gap:_} => PlanningSessionsUnavailable {reason:"Session dashboard returned unreadable JSON."}
+  }
+}
+
+fn planning_session_roster_observe() -> PlanningSessionRoster {
+  let read = http.Client.GetWithin(url:planning_session_timeline_url,max_seconds:"25" as NonEmptyStr)
+  if read.success { planning_session_roster_decode(read.body) } else {
+    PlanningSessionsUnavailable {reason:"Could not read the session dashboard at this observation."}
+  }
+}
+
+fn planning_sessions_for_node(roster: PlanningSessionRoster, id: String) -> List<PlanningSession> {
+  match roster {
+    PlanningSessionsObserved {nodes,sessions:_,ad_hoc:_,unreadable:_} => match map_get(nodes,id) {Present {value:chips} => chips Absent => []}
+    PlanningSessionsUnavailable {reason:_} => []
+  }
+}
+
+fn planning_staffing_complete(roster: PlanningSessionRoster) -> Bool {
+  match roster {
+    PlanningSessionsObserved {nodes:_,sessions:_,ad_hoc:_,unreadable} => unreadable==0
+    PlanningSessionsUnavailable {reason:_} => false
+  }
+}
+
+fn planning_working_sessions(sessions: List<PlanningSession>) -> Int {
+  count(filter(sessions,s=>s.status=="working"))
+}
+
+fn planning_session_evidence(sessions: List<PlanningSession>) -> String {
+  let counts = flat_map(["working","idle","blocked","error","unknown"],status=>{
+    let n = count(filter(sessions,s=>s.status==status))
+    if n==0 { [] } else { [join([to_string(n)," ",if status=="unknown" {"status unknown"} else {status}],"")] }
+  })
+  join(counts,", ")
+}

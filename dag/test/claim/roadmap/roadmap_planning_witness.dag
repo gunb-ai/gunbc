@@ -8,8 +8,9 @@ import gunbc.roadmap.roadmap_intention_binding { serves, bindings_by_node }
 import gunbc.roadmap.roadmap_planning_direction { planning_placement }
 import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
 import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningWork, PlanningIssue, planning_graph }
+import gunbc.roadmap.roadmap_planning_sessions { PlanningSession }
 import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited, WorkerProcessRunning, WorkerProcessUnobserved, WorkerProcessAbsent, WorkerProcessSignaled }
-import gunbc.roadmap.roadmap_planning_projects { PlanningProject, planning_current_workers, planning_project, planning_progress_members, planning_progress_key, planning_without_running_worker, planning_project_browser }
+import gunbc.roadmap.roadmap_planning_projects { PlanningProject, planning_current_workers, planning_project, planning_progress_members, planning_progress_key, planning_issue_working, planning_without_running_worker, planning_project_browser }
 import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map }
 import gunbc.roadmap.roadmap_planning_page { planning_page }
 import gunbc.site.document { site_styles }
@@ -40,17 +41,17 @@ fn planning_fixture_html() -> String {
 test fn graph_preserves_direction_and_issue_route_availability() -> Bool {
   let html = planning_fixture_html()
   string_contains(html,"data-from=\"accepted\" data-to=\"working\"") && string_contains(html,"/issue/working#work") && !string_contains(html,"/issue/accepted#work") &&
-    !string_contains(html,"planning-period") && !string_contains(html,"planning-play") && string_contains(html,"No running workers at this observation.")
+    !string_contains(html,"planning-period") && !string_contains(html,"planning-play") && string_contains(html,"Staffing coverage is incomplete.")
 }
 
 fn issue_with_observed_process(id: String, process: WorkerProcessEvidence) -> PlanningIssue {
-  PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,
+  PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,sessions:[],
     placement:planning_placement(id,empty_map(),1,empty_map()),
     work:Present {value:PlanningWork {process:process,evidence:"Recorded rounds"}}}
 }
 
-fn progress_issue(standing: String, work: PlanningWork?) -> PlanningIssue {
-  PlanningIssue {id:standing,title:standing,standing:standing,owner:"team",issue_page:true,
+fn progress_issue(standing: String, work: PlanningWork?, sessions: List<PlanningSession> = []) -> PlanningIssue {
+  PlanningIssue {id:standing,title:standing,standing:standing,owner:"team",issue_page:true,sessions:sessions,
     placement:planning_placement(standing,empty_map(),1,empty_map()),work:work}
 }
 
@@ -68,6 +69,19 @@ test fn project_progress_partitions_work_without_counting_retirement_as_completi
     planning_progress_key(progress_issue("accepted",running.work))=="completed" && planning_progress_key(progress_issue("retired",running.work))=="retired"
 }
 
+test fn staffed_issues_count_once_and_idle_assignments_are_visible_without_a_working_glyph() -> Bool {
+  let idle = [PlanningSession {id:"one",status:"idle"}]
+  let working = [PlanningSession {id:"two",status:"working"}]
+  let lab = issue_with_observed_process("lab",WorkerProcessRunning {command:"worker"})
+  let assigned = progress_issue("open",none,idle)
+  let both = progress_issue("claimed",lab.work,working)
+  let project = planning_project("one",[assigned,both,progress_issue("accepted",none,idle),progress_issue("retired",none,working)])
+  let html = match try_serialize_html_source(node:planning_project_browser(project:project,workers_observed:true)) {EmitOk {html} => html EmitRejected {reason} => reason}
+  progress_ids(project,"in_progress")==["open","claimed"] && progress_ids(project,"completed")==["accepted"] && progress_ids(project,"retired")==["retired"] &&
+    project.staffed==4 && !planning_issue_working(assigned) && planning_issue_working(both) && !planning_without_running_worker(assigned) &&
+    string_contains(html,"Session dashboard · 1 idle") && string_contains(html,"Session dashboard · 1 working") && !string_contains(html,"data-without-worker=\"yes\"")
+}
+
 test fn staffing_filters_require_an_observed_absence_and_keep_the_project_owner_independent() -> Bool {
   let unknown = issue_with_observed_process("unread",WorkerProcessUnobserved {reason:"unavailable"})
   let running = issue_with_observed_process("live",WorkerProcessRunning {command:"worker"})
@@ -77,7 +91,7 @@ test fn staffing_filters_require_an_observed_absence_and_keep_the_project_owner_
   let project = planning_project("one",concat(quiet,[unknown,running]))
   let refused = match try_serialize_html_source(node:planning_project_browser(project:project,workers_observed:false)) {EmitOk {html} => html EmitRejected {reason} => reason}
   all(quiet,n=>planning_without_running_worker(issue:n)) && !planning_without_running_worker(unknown) && !planning_without_running_worker(running) &&
-    !string_contains(refused,"planning-without-worker") && !string_contains(refused,"data-without-worker=\"yes\"") && string_contains(refused,"Worker status unavailable")
+    !string_contains(refused,"planning-without-worker") && !string_contains(refused,"data-without-worker=\"yes\"") && string_contains(refused,"complete dashboard and lab worker observation")
 }
 
 test fn only_a_running_process_appears_on_its_project_and_in_the_worker_list() -> Bool {
@@ -87,7 +101,7 @@ test fn only_a_running_process_appears_on_its_project_and_in_the_worker_list() -
     EmitOk {html} => html EmitRejected {reason} => reason
   }
   planning_project("working",[exited,running]).running && !planning_project("quiet",[exited]).running &&
-    string_contains(html,"1 issue with a running worker") && string_contains(html,"data-worker-issue=\"active\"") &&
+    string_contains(html,"1 issue with a working session or lab worker") && string_contains(html,"data-worker-issue=\"active\"") &&
     !string_contains(html,"data-worker-issue=\"finished\"")
 }
 
