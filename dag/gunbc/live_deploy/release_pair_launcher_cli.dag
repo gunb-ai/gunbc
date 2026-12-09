@@ -223,13 +223,13 @@ fn release_pair_launcher_trampoline_script(
   join([
     "set -u; set -f; ",
     // THE FIXED ARGUMENT STRUCTURE'S OWN CARRIERS, initialized before any arm can reference them (set -u):
-    // $$gunbc_pair_launch_bin is the unit's stable binary (positional 1 — the leg AND the exec run through
+    // $$gunbc_pair_launch_bin is the unit's stable binary (the single positional the unit line supplies, $$0 — the leg AND the exec run through
     // it); $$gunbc_pair_launch_tmp is this start's private handoff path; l2..l4 are the captured record
     // lines. Every $ in the script is doubled at unit serialization by
     // gunbc.live_deploy.emit::launcher_unit_expansion_escape, so systemd hands the shell these words
     // verbatim (side chat #17656 round-7 note 1: shell variables are permitted where correct; the
     // unit-expansion byte is handled at SERIALIZATION, at the one site that emits the directive).
-    "gunbc_pair_launch_bin=\"$1\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
+    "gunbc_pair_launch_bin=\"$0\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
     // THE INVOCATION-PRIVATE RECORD (side chat #17656 round-7 P1-1, the reviewer's admitted-A/executed-B
     // reproduction: validate and exec were SEPARATE reads of the published path, which publication renames
     // onto atomically). This start mints its OWN handoff path under the admitted base root (mktemp, failure
