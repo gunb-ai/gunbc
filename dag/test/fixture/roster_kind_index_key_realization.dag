@@ -1,0 +1,187 @@
+module test.fixture.roster_kind_index_key_realization
+
+import std.types { Bool, Int }
+import std.optional { Absent, Present }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import v2.std.node {
+  Atom, Authored, Conj, DeclaresAt, Edge, EdgeDeclaration, Node, NotADeclaration, Symbol, TypeNode
+}
+import v2.std.kind { Kind, RosterKindIndex, roster_kind_index, roster_kind_index_lookup }
+
+// THE KEY-REALIZATION CONTROLS for the THIRD keyed consumer of the routed-carrier key realization:
+// v2.std.kind RosterKindIndex. Its index was `Map<Node, Kind>` - a bare v2.std.node Node as a map key,
+// riding whatever field-by-field equality the emitted product happened to derive for Node. Bare Node keeps
+// `admitted_at_root: false` in v1.compiler.infer equality_route_declarations and receives NO unrestricted
+// host Eq/Hash, so the roster may not ride one: it now indexes by the provenance-free v2.std.node
+// content_hash and settles membership EXACTLY by the declared v2.std.node node_equal_ignoring_provenance
+// (v2.std.kind roster_bucket_put / roster_bucket_find). That is a REALIZATION of the key, not a second
+// equality authority.
+//
+// WHAT DISCRIMINATES. Under the old `Map<Node, Kind>` the key equality was the derived field equality, which
+// reads provenance: a probe whose occurrence ids or Edge.declaration differed from the stored member MISSED.
+// Under the declared relation it HITS - rki_provenance_rewritten_probe_still_finds_the_kind is that case, and
+// it is the case a derived field equality fails. The reverse direction is guarded too: a hash-only key would
+// report present for anything sharing a bucket, so rki_foreign_node_is_absent demands the exact settlement.
+// The precedence case (rki_record_fact_node_takes_type_fact_kind) is what the old Map<Node, _> gave by key -
+// a later put overwrites - so roster_bucket_put drops the settled match before appending; losing it would
+// silently demote TypeFactKind members to TypeDenotationKind.
+//
+// Roster MEMBERSHIP (structural, not declaration-resolved) remains the acknowledged interim defect named by
+// gunbc.recurring_failure_mode roster_membership_by_structural_equality; these controls measure the KEY
+// REALIZATION only, and the row's own five standing claims (v2.test.claim.execution.infer_product_introduction)
+// stay the guard on membership itself. Same fixture runs through the interpreter (test.claim.roster_kind_index_key_realization,
+// the CLAIM route) and the seed-emitted Rust (gunbc.instruments.roster_kind_index_key_realization_native,
+// label //gunbc/instruments:roster-kind-index-key-realization); the two agreeing is the executed evidence that
+// interpretation and emission realize one key.
+
+fn rki_subject_field() -> Symbol { ^rki_subject }
+
+fn rki_leaf(name: Symbol, at: Int) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+// A ROSTER MEMBER: a record with an authored subject edge (the field the roster authority declares) and one
+// other authored edge, whose target is the record's FACT node. Neither edge is an Arrow's declared-order edge,
+// so v2.std.kind roster_member_nodes walks both. `decl` sets the SUBJECT edge's declaration and `at` the
+// member's occurrence ids: both are provenance, which the declared relation ignores and a derived field
+// equality would read.
+fn rki_member_record(subject: Symbol, payload: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge { label: Authored { name: ^rki_subject }, target: rki_leaf(name: subject, at: at + 1), declaration: decl },
+      Edge { label: Authored { name: ^rki_payload }, target: rki_leaf(name: payload, at: at + 2), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+// A ROSTER: a Conj whose members are two records with DISTINCT payloads, so neither member's fact node is
+// structurally equal to the other's (the controls must not have to rely on the structural-membership defect to
+// tell its members apart).
+fn rki_roster(at: Int, decl: EdgeDeclaration) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge {
+        label: Authored { name: ^rki_member_one },
+        target: rki_member_record(subject: ^rki_one_subject, payload: ^rki_one_payload, at: at + 10, decl: decl),
+        declaration: NotADeclaration
+      },
+      Edge {
+        label: Authored { name: ^rki_member_two },
+        target: rki_member_record(subject: ^rki_two_subject, payload: ^rki_two_payload, at: at + 20, decl: NotADeclaration),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn rki_index() -> RosterKindIndex {
+  roster_kind_index(roster: rki_roster(at: 1, decl: NotADeclaration), subject_field: rki_subject_field())
+}
+
+fn rki_kind_is_denotation(k: Kind) -> Bool {
+  match k {
+    TypeDenotationKind => true
+    TypeFactKind => false
+  }
+}
+
+fn rki_kind_is_fact(k: Kind) -> Bool {
+  match k {
+    TypeDenotationKind => false
+    TypeFactKind => true
+  }
+}
+
+fn rki_probe_denotation(index: RosterKindIndex, n: Node) -> Bool {
+  match roster_kind_index_lookup(index: index, n: n) {
+    Present { value: k } => rki_kind_is_denotation(k: k)
+    Absent => false
+  }
+}
+
+fn rki_probe_fact(index: RosterKindIndex, n: Node) -> Bool {
+  match roster_kind_index_lookup(index: index, n: n) {
+    Present { value: k } => rki_kind_is_fact(k: k)
+    Absent => false
+  }
+}
+
+fn rki_probe_absent(index: RosterKindIndex, n: Node) -> Bool {
+  match roster_kind_index_lookup(index: index, n: n) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+fn rki_member_one_subject(at: Int) -> Node {
+  rki_leaf(name: ^rki_one_subject, at: at + 11)
+}
+
+fn rki_member_one_payload_facts(at: Int) -> Node {
+  rki_leaf(name: ^rki_one_payload, at: at + 12)
+}
+
+fn rki_member_two_subject(at: Int) -> Node {
+  rki_leaf(name: ^rki_two_subject, at: at + 21)
+}
+
+fn rki_member_two_payload_facts(at: Int) -> Node {
+  rki_leaf(name: ^rki_two_payload, at: at + 22)
+}
+
+// 1. POSITIVE CONTROL: the roster root is a member and finds its declared kind.
+fn rki_roster_root_finds_its_denotation_kind() -> Bool {
+  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 1, decl: NotADeclaration))
+}
+
+// 2. THE DISCRIMINATOR: a probe carrying the SAME structure but DIFFERENT provenance - rewritten
+//    Edge.declaration on the member's subject edge, and occurrence ids shifted by an offset - still finds its
+//    kind. The declared relation ignores provenance, so this hits; the derived field equality that used to key
+//    the index missed here.
+fn rki_provenance_rewritten_probe_still_finds_the_kind() -> Bool {
+  rki_probe_denotation(
+    index: rki_index(),
+    n: rki_roster(
+      at: 500,
+      decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 900 } } }
+    )
+  )
+}
+
+// 3. A foreign node is ABSENT: the bucket is not consulted by hash alone, the exact relation settles.
+fn rki_foreign_node_is_absent() -> Bool {
+  rki_probe_absent(index: rki_index(), n: rki_leaf(name: ^rki_foreign, at: 77))
+}
+
+// 4. PRECEDENCE: a record's fact node (reached through an authored edge that is not the declared subject) is a
+//    TypeFactKind member, overriding the TypeDenotationKind pass that entered every reachable node first.
+fn rki_record_fact_node_takes_type_fact_kind() -> Bool {
+  rki_probe_fact(index: rki_index(), n: rki_member_one_payload_facts(at: 1))
+}
+
+// 5. The declared SUBJECT edge's target is not a fact: it stays a TypeDenotationKind member.
+fn rki_subject_edge_target_stays_type_denotation_kind() -> Bool {
+  rki_probe_denotation(index: rki_index(), n: rki_member_one_subject(at: 1))
+}
+
+// 6. DISTINCT members settle APART: each member's subject and fact node resolve to their own kind (the two
+//    members have distinct payload spellings, so this is not relying on the structural-membership defect), and
+//    a node that differs in STRUCTURE - not merely in provenance - is absent. The last conjunct is the one that
+//    would fail if the bucket were consulted by hash alone: shifting only the occurrence id of an unlisted atom
+//    keeps it unlisted, whereas the SAME shift on a listed node is a hit (control 2).
+fn rki_distinct_members_settle_apart() -> Bool {
+  let index = rki_index()
+  rki_probe_denotation(index: index, n: rki_member_one_subject(at: 1))
+    && rki_probe_fact(index: index, n: rki_member_one_payload_facts(at: 1))
+    && rki_probe_denotation(index: index, n: rki_member_two_subject(at: 1))
+    && rki_probe_fact(index: index, n: rki_member_two_payload_facts(at: 1))
+    && rki_probe_absent(index: index, n: rki_leaf(name: ^rki_unlisted_payload, at: 4012))
+}
