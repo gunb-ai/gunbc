@@ -4,9 +4,7 @@ import std.types { Bool, String, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  rows_all, row_count, row_located_blocking_eq,
-  selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least,
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, row_located_blocking_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -28,7 +26,7 @@ test data supply_cannot_skip_fresh_provenance_readback: CompileFixtureRow =
     diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "workspace_commissioning_current_supply", k: 1)
 
 // The census includes imported production diagnostics. Scope this positive control to the
-// same access boundary as the negative control; a failed census returns -1, never zero.
+// same access boundary as the negative control; a census that could not run is a typed refusal (CensusNotRunnable), never a zero.
 test data the_public_fresh_readback_route_preserves_constructor_admission: CompileFixtureRow =
   row_located_blocking_eq(
     fixture: single_module_fixture(inline_fixture_module(content: commissioning_admitted_readback_source)),
