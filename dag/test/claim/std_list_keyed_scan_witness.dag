@@ -5,9 +5,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, List, Int }
 import std.list { distinct_by_key, duplicated_by_key }
 import std.algebra { count_where }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { any_class_census, census_exit, census_verdict, census_verdict_all, total_blocking_census }
-
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, rows_all, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least,
+  selector_all_blocking, single_module_fixture, inline_fixture_module,
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE SUBJECT IS WHICH ELEMENT EACH KEYED SCAN RETURNS, so every row carries a payload that differs
@@ -62,16 +63,14 @@ data count_surplus_predicate_source: String =
 data count_one_argument_source: String =
   "module test.claim.tmp_count_arity_probe\nimport std.types { Int }\nfn probe() -> Int { count([1, 2, 3]) }\n"
 
-test fn w_count_refuses_a_surplus_predicate_actual() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: any_class_census(source: count_surplus_predicate_source, wanted_class: "CallPositionalSurplus"), holds: fn(n) { n > 0 }),
-    census_verdict(census: any_class_census(source: count_surplus_predicate_source, wanted_class: "InternalError"), holds: fn(n) { n == 0 }),
+test data w_count_refuses_a_surplus_predicate_actual: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["CallPositionalSurplus"], severity: severity_either()), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: count_surplus_predicate_source)), selector: selector_classes(classes: ["InternalError"], severity: severity_either()), cmp: cmp_eq(), k: 0),
   ])
-}
 
-test fn w_one_argument_count_still_resolves_clean() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: count_one_argument_source), holds: fn(n) { n == 0 }))
-}
+test data w_one_argument_count_still_resolves_clean: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: count_one_argument_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 
 test fn w_count_where_consults_its_predicate() -> Bool {
   count_where(xs: [1, 2, 3], predicate: fn(x) { false }) == 0 &&
