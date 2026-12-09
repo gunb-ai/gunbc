@@ -7,6 +7,7 @@ import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximum
 import std.algebra { string_contains }
 import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal }
+import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimModuleDecided, RestrictedClaimRunOutcomes, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer,
   RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, restricted_claim_members_claims_text,
@@ -40,10 +41,15 @@ fn w_members() -> List<RestrictedClaimRunMember> {
 }
 
 data w_build_output: String = "   Compiling v1-compiler v0.1.0\n    Finished `release` profile [optimized] target(s)\n✓ compile.frontend done in 10 seconds"
-data w_af_held: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1"
-data w_ag_held: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_af_held: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
+data w_ag_held: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
 data w_ag_failed: String = "//test/claim/a_witness:g DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1"
-data w_bh_held: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_bh_held: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
+// A HELD claim the build judged over its eval-step budget, and one the build did not judge: the first as the route
+// prints a blocking standing, the second as a route that was not asked to judge prints it.
+data w_ag_blocked: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks"
+data w_ag_unjudged: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_standing=unjudged"
+data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
 data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
 
 fn w_body(lines: List<String>) -> String {
@@ -99,6 +105,28 @@ fn w_decided_words(o: RestrictedClaimRunOutcomes?) -> String {
   }
 }
 
+// Each decided module's claims' standings as words, modules separated by "; ".
+fn w_standing_word(s: ClaimRouteEvalStepStanding?) -> String {
+  match s {
+    Absent => "none"
+    Present { value: v } => match v {
+      ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => "admits"
+      ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => "blocks"
+      ClaimEvalStepsUnjudged => "unjudged"
+    }
+  }
+}
+
+fn w_standing_words(o: RestrictedClaimRunOutcomes?) -> String {
+  match o {
+    Present { value: v } => match v {
+      RestrictedClaimRunDecided { modules } => join(map(modules, m => join(map(m.verdicts, c => w_standing_word(s: c.eval_step_standing)), " ")), "; ")
+      _ => "undecided"
+    }
+    Absent => "unread"
+  }
+}
+
 // GREEN: a unit that ended successfully with every claim held decides each module as a stored success, with its own
 // claims; the build's output before the lines is not read as a verdict.
 test fn every_claim_held_under_success_stores_each_module() -> Bool {
@@ -113,6 +141,30 @@ test fn a_claim_that_did_not_hold_fails_its_module_and_is_not_stored() -> Bool {
     == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1"
     && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_unobserved], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
       == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
+}
+
+// RED: a HELD claim whose eval-step standing blocks makes its module WorkFailed with exit 2 -- a budget refusal, not a
+// verdict on the claim -- and leaves it unstored, though the route itself exited 0 because every claim held; the other
+// module is still stored. The claim keeps the verdict it gave, and its standing travels with it.
+test fn a_held_claim_whose_standing_blocks_fails_its_module_unstored() -> Bool {
+  let decided = w_outcomes(lines: [w_af_held, w_ag_blocked, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_decided_words(o: decided) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+    && w_standing_words(o: decided) == "admits blocks; admits"
+}
+
+// RED: a HELD line the build did not judge -- with no standing word, as from a route not asked to judge, or with the
+// route's own `unjudged` -- is not admitted, so its module is not stored. Absence is never read as admitted.
+test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
+  let bare = w_outcomes(lines: [w_af_held, w_ag_bare, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_decided_words(o: bare) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+    && w_standing_words(o: bare) == "admits unjudged; admits"
+    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_unjudged, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+      == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+}
+
+// A claim that did not hold carries no standing and is decided as before: the standing is asked only of held claims.
+test fn a_claim_that_did_not_hold_carries_no_standing() -> Bool {
+  w_standing_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123")) == "admits none; admits"
 }
 
 // RED: a label answered twice, a label not answered, and a located line for a label the request did not derive are
@@ -242,7 +294,7 @@ fn w_trace(entry: String) -> String {
 data w_a: String = "dag/test/claim/a_witness.dag"
 data w_b: String = "dag/test/claim/b_witness.dag"
 data w_c: String = "dag/test/claim/c_witness.dag"
-data w_ck_held: String = "//test/claim/c_witness:k HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_ck_held: String = "//test/claim/c_witness:k HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
 
 fn w_oom(lines: List<String>) -> RestrictedClaimRunOutcomes? {
   match restricted_unit_ending_of_markers(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL") {

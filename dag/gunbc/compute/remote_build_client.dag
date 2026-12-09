@@ -60,12 +60,13 @@ import gunbc.compute.test_selection {
 import extdeps.bazel.target_pattern { TargetPattern, TargetPatternParsed, TargetPatternRefused, parse_target_pattern, render_target_pattern, target_pattern_refusal_text }
 import std.algebra { zip_map }
 import extdeps.languages.json.emit { JsonArray }
-import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit }
+import gunbc.compute.remote_build_wire { remote_build_claims_word, remote_build_claims_operand_limit, remote_build_claim_standing_members, remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
 import gunbc.compute.work_request { work_refusal_memory_grant_exceeded_word, work_refusal_claim_module_not_run_word }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, claim_route_verdict_of_word, claim_route_verdict_word, claim_route_termination, invocation_exit_status,
   InvocationTermination, InvocationObservationHeld, InvocationObservationDidNotHold, InvocationSubjectUnreached, InvocationRefused,
+  ClaimRouteEvalStepStanding, claim_route_verdict_under_eval_step_standing,
 }
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
@@ -1549,11 +1550,20 @@ fn remote_test_classified(worktree: String, commit: String, files: List<Selected
   })
 }
 
-// ONE CLAIM AS THE ANSWER REPORTS IT: the module it was asked of, its label, and its verdict.
+// ONE CLAIM AS THE ANSWER REPORTS IT: the module it was asked of, its label, its verdict, and the eval-step standing the
+// build judged for it (gunbc.target_invocation ClaimRouteEvalStepStanding). A claim served from the store carries no
+// standing: only a module whose every claim held and was admitted is ever stored.
 type RemoteTestClaim {
   entry: String
   label: String
   verdict: ClaimRouteVerdict
+  eval_step_standing: ClaimRouteEvalStepStanding?
+}
+
+// THE VERDICT A CLAIM COUNTS AS: its verdict under its standing, so a HELD claim over its eval-step budget, or held
+// unjudged, is not a held claim (gunbc.target_invocation claim_route_verdict_under_eval_step_standing).
+fn remote_test_claim_verdict(c: RemoteTestClaim) -> ClaimRouteVerdict {
+  claim_route_verdict_under_eval_step_standing(verdict: c.verdict, standing: c.eval_step_standing)
 }
 
 // ONE MODULE'S READING: its claims; its run killed at the build's memory limit, which is that module's answer and is
@@ -1637,7 +1647,10 @@ fn remote_test_module_claims(asked: RemoteClaimModule, answered: JsonValue) -> L
               Absent => []
               Present { value: word } => match claim_route_verdict_of_word(word: word) {
                 Absent => []
-                Present { value: verdict } => [RemoteTestClaim { entry: entry, label: label, verdict: verdict }]
+                Present { value: verdict } => match remote_build_claim_standing_of(claim: c) {
+                  RemoteBuildClaimStandingMalformed => []
+                  RemoteBuildClaimStandingOf { standing } => [RemoteTestClaim { entry: entry, label: label, verdict: verdict, eval_step_standing: standing }]
+                }
               }
             }
           })
@@ -1691,7 +1704,7 @@ fn remote_test_each_no_reading(asked: List<RemoteClaimModule>, detail: String) -
 
 fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   match r {
-    RemoteTestModuleClaimsRead { claims } => all(claims, c => c.verdict == ClaimHeld)
+    RemoteTestModuleClaimsRead { claims } => all(claims, c => remote_test_claim_verdict(c: c) == ClaimHeld)
     _ => false
   }
 }
@@ -1824,7 +1837,7 @@ fn remote_test_reading_termination(reading: RemoteTestReading) -> InvocationTerm
     RemoteTestNoReading { detail: _ } => InvocationSubjectUnreached {}
     RemoteTestTooBigForMemory { entry: _, cause: _ } => InvocationSubjectUnreached {}
     RemoteTestNotRun { entry: _, killed: _ } => InvocationSubjectUnreached {}
-    RemoteTestClaimsRead { claims } => claim_route_termination(verdicts: map(claims, c => c.verdict))
+    RemoteTestClaimsRead { claims } => claim_route_termination(verdicts: map(claims, c => remote_test_claim_verdict(c: c)))
   }
 }
 
@@ -1859,12 +1872,17 @@ fn remote_test_exit_status(run: RemoteTestRounds) -> Int {
   if status == 0 && !all(run.rounds, r => remote_build_run_clean(run: r.run)) { 1 } else { status }
 }
 
+// One claim in the receipt: its verdict as the claim gave it and, when the build judged it, its eval-step standing --
+// a HELD claim whose standing blocks is the typed over-budget answer, with the steps and the budget it was judged by.
 fn remote_test_claim_json(c: RemoteTestClaim) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "entry", value: json_string(s: c.entry)),
-    json_kv(key: "label", value: json_string(s: c.label)),
-    json_kv(key: "verdict", value: json_string(s: claim_route_verdict_word(verdict: c.verdict))),
-  ])
+  json_object(members: concat(
+    [
+      json_kv(key: "entry", value: json_string(s: c.entry)),
+      json_kv(key: "label", value: json_string(s: c.label)),
+      json_kv(key: "verdict", value: json_string(s: claim_route_verdict_word(verdict: c.verdict))),
+    ],
+    remote_build_claim_standing_members(standing: c.eval_step_standing),
+  ))
 }
 
 // One module's reading in the receipt: its claims, the memory answer, the module it waited on, or why it has no result.

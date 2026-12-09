@@ -873,6 +873,13 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     arity: CliOptionArity::CliRepeated {},
     doc: Rc::new(vec!["Claim corpus root. Replaces the default pair (dag, src/v2) when given; repeat".to_string(), "once per root the request spans. Claim-route only: a route that cannot".to_string(), "honour the corpus it is asked to read refuses rather than reading the default.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "eval_step_standing".to_string(),
+    long: "eval-step-standing".to_string(),
+    value: Rc::new(CliOptionValue::CliToggleValue {}),
+    arity: CliOptionArity::CliRequired {},
+    doc: Rc::new(vec!["Judge each held claim's eval steps by the required floor's step standing for".to_string(), "its identity, read from the corpus, and print the standing on its line.".to_string(), "Claim-route only.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBoundTargetProducer),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,

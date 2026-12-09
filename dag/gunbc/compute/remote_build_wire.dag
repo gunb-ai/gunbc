@@ -10,6 +10,13 @@ import std.algebra { trim, skip, list_append, string_contains }
 import std.optional { Present, Absent }
 import std.process { ExitSuccess, ExitFailure }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
+import gunbc.target_invocation {
+  ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged,
+  claim_route_eval_step_standing_word, claim_route_eval_step_standing_key, claim_route_eval_step_budget_key,
+  claim_route_eval_step_standing_word_admits, claim_route_eval_step_standing_word_blocks, claim_route_eval_step_standing_word_unjudged,
+}
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
+import extdeps.languages.json.parse { json_field_string, json_field_int, FieldAbsent, FieldRead, FieldMalformed }
 
 // THE REMOTE-BUILD WIRE CONTRACT: what a leg SENDS that names no work, and what a leg PRINTS.
 //
@@ -567,6 +574,54 @@ fn remote_build_retry_hint_of_body(body: String) -> RetryHint {
       match checked_int_to_nat(n: n) {
         Absent => retry_hint_unresolved(cause: "retry_after was not a non-negative count" as NonEmptyStr)
         Present { value: k } => retry_hint_from_delta(delay: second(count: k))
+      }
+  }
+}
+
+// ONE CLAIM'S EVAL-STEP STANDING IN THE CLAIMS DOCUMENT, written by the serving route
+// (gunbc.compute.restricted_compile_serve restricted_claim_verdict_json) and read by the client
+// (gunbc.compute.remote_build_client remote_test_module_claims): the standing word under the claim route's own key and,
+// beside a judged word, the eval steps and the budget it was judged against. No standing writes no field.
+data remote_build_claim_eval_steps_key: String = "eval_steps"
+
+fn remote_build_claim_standing_members(standing: ClaimRouteEvalStepStanding?) -> List<JsonKeyValue> {
+  match standing {
+    Absent => []
+    Present { value: s } => concat(
+      [json_kv(key: claim_route_eval_step_standing_key, value: json_string(s: claim_route_eval_step_standing_word(s: s)))],
+      match s {
+        ClaimEvalStepsAdmitted { eval_steps, budget_steps } => [json_kv(key: remote_build_claim_eval_steps_key, value: json_int(n: eval_steps)), json_kv(key: claim_route_eval_step_budget_key, value: json_int(n: budget_steps))]
+        ClaimEvalStepsBlocked { eval_steps, budget_steps } => [json_kv(key: remote_build_claim_eval_steps_key, value: json_int(n: eval_steps)), json_kv(key: claim_route_eval_step_budget_key, value: json_int(n: budget_steps))]
+        ClaimEvalStepsUnjudged => []
+      },
+    )
+  }
+}
+
+// THE SAME FIELDS, READ: no standing word is no standing; one of the three words is that standing, and a judged word must
+// carry both counts; anything else is malformed, and the claim carrying it is not read.
+type RemoteBuildClaimStandingRead
+  = RemoteBuildClaimStandingOf { standing: ClaimRouteEvalStepStanding? }
+  | RemoteBuildClaimStandingMalformed
+
+fn remote_build_claim_standing_of(claim: JsonValue) -> RemoteBuildClaimStandingRead {
+  match json_field_string(obj: claim, key: claim_route_eval_step_standing_key) {
+    FieldAbsent => RemoteBuildClaimStandingOf { standing: none }
+    FieldMalformed { cause: _ } => RemoteBuildClaimStandingMalformed
+    FieldRead { value: word } =>
+      if word == claim_route_eval_step_standing_word_unjudged {
+        RemoteBuildClaimStandingOf { standing: Present { value: ClaimEvalStepsUnjudged } }
+      } else {
+        match json_field_int(obj: claim, key: remote_build_claim_eval_steps_key) {
+          FieldRead { value: steps } => match json_field_int(obj: claim, key: claim_route_eval_step_budget_key) {
+            FieldRead { value: budget } =>
+              if word == claim_route_eval_step_standing_word_admits { RemoteBuildClaimStandingOf { standing: Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } } } }
+              else if word == claim_route_eval_step_standing_word_blocks { RemoteBuildClaimStandingOf { standing: Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } } } }
+              else { RemoteBuildClaimStandingMalformed }
+            _ => RemoteBuildClaimStandingMalformed
+          }
+          _ => RemoteBuildClaimStandingMalformed
+        }
       }
   }
 }

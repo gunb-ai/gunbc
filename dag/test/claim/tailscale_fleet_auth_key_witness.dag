@@ -15,6 +15,14 @@ module test.claim.tailscale_fleet_auth_key_witness
 
 import std.logic { Bool }
 import std.algebra { string_contains }
+import std.optional { Optional }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import v2.std.node { symbol_lexeme }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import gunbc.ci.ci_run_step_target { GunbcRunStepTarget, gunbc_run_step_target }
+import gunbc.fleet.tailscale_join_step { gunbc_ci_tailscale_join_target }
 import std.measure { second, second_count, seconds_per_day }
 import std.types { NonEmptyStr }
 import std.optional { Present, Absent }
@@ -622,4 +630,204 @@ test fn w_population_and_tags_are_consistent() -> Bool {
   tailscale_join_tag_consistency()
     && tailscale_join_population().count() > 0
     && second_count(tailscale_join_up_timeout) > 0
+}
+
+// ── LAYER-0 REPAIR (gunbc.plans.interpreter_back_doors,
+//    node://layer-zero-bounded-checks-are-ported-to-the-keyed-read) ───────────────────────────────
+// `w_wet_entry_target_resolves_to_the_real_wet_function` was deleted by #17517 (squash 3839fd3e9b7)
+// because it reached its answer through `resolve_declaration_ref_live(pool_roots: witness_layer_roots)`
+// -- a pool-root walk, the population #17517 exists to remove. What it OBSERVED was bounded: the
+// identity the fleet-converge workflow dispatches is the wet entry that the ONE home
+// `gunbc.tailscale_join_converge` DECLARES, and the step's invoke script carries that name. A
+// DeclarationRef names a module and a declaration, so every answer that walk gave was an answer about
+// that one file; the rest of the pool could only ever be ignored. Restored here on the keyed read of
+// that one file -- which since #17623 (squash c341ca8b2de) additionally REFUSES a file whose header
+// names another module, an answer the pool-root resolver never gave. No host reader and no pool walk
+// comes back: the deleted `v2.std.decl_ref_resolution_host` import stays deleted.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface): ONE claim, `w_wet_entry_target_resolves_to_the_real_wet_function`,
+// performs the read; every other claim in this section is decided by the same
+// `tfak_wet_entry_route` over SUPPLIED inputs shaped like its output.
+
+data tfak_converge_home: String = "gunbc.tailscale_join_converge"
+
+data tfak_converge_home_file: String = "dag/gunbc/tailscale_join_converge.dag"
+
+data tfak_wet_entry: String = "tailscale_join_converge_ci_wet"
+
+// THE READ TYPED: the home either answered with the names it declares, or it REFUSED with its cause.
+// Never an empty list standing in for a failure.
+type TfakWetEntryRoute
+  = TfakWetEntryRead { home: String, file: String, entries: List<String> }
+  | TfakWetEntryUnread { cause: String }
+
+fn tfak_wet_entry_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
+// THE ONE ACQUISITION, bound once by the inhabitance claim below. A module-level value is named exactly
+// when its declaration is an Arrow (v2.compiler.lexical_scope declaration_names_value), which is the
+// shape `gunbc run --function` dispatches -- so the population read is the population the dispatch can
+// actually land on, not every binding in the file.
+fn tfak_wet_entry_read() -> TfakWetEntryRoute {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: tfak_converge_home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+          TfakWetEntryRead {
+            home: h,
+            file: f,
+            entries: map(
+              filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+              b => symbol_lexeme(sym: b.name)
+            )
+          }
+        HomeModuleUnread { home: h, file: f, cause: c } =>
+          TfakWetEntryUnread { cause: tfak_wet_entry_unread_cause(home: h, file: f, cause: c) }
+      }
+    Rejected { diagnostics: d } =>
+      TfakWetEntryUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+  }
+}
+
+// THE ONE VERDICT every claim in this section is decided by. An unread home REFUSES; an empty
+// population REFUSES (a home that declares no value at all cannot be what the workflow dispatches --
+// the vacuity the keyed read exists to remove); and then all three halves of the deleted row must hold
+// together: the home DECLARES the entry, the step's target NAMES that home and that entry, and the
+// emitted script CARRIES it.
+fn tfak_wet_entry_route(
+  read: TfakWetEntryRoute,
+  target: GunbcRunStepTarget,
+  invoke: Optional<String>
+) -> Bool {
+  match read {
+    TfakWetEntryUnread { cause: _ } => false
+    TfakWetEntryRead { home: h, file: _, entries: es } =>
+      count(es) > 0
+        && any(xs: es, predicate: fn(e) { e == tfak_wet_entry })
+        && (target.declaration.module_path as String) == h
+        && (target.declaration.decl_name as String) == tfak_wet_entry
+        && match invoke {
+          Absent => false
+          Present { value: script } => string_contains(s: script, pattern: tfak_wet_entry)
+        }
+  }
+}
+
+fn tfak_faithful_route() -> TfakWetEntryRoute {
+  TfakWetEntryRead {
+    home: tfak_converge_home,
+    file: tfak_converge_home_file,
+    entries: [
+      "tailscale_join_population",
+      tfak_wet_entry,
+      "tailscale_join_plan"
+    ]
+  }
+}
+
+fn tfak_faithful_invoke() -> Optional<String> {
+  Present {
+    value: "gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/tailscale_join_converge.dag --function tailscale_join_converge_ci_wet"
+  }
+}
+
+// THE INHABITANCE CLAIM (gunbc.design_argument::witness_one_interface): the ONE claim that reads the
+// real home through the keyed read. This is the observation the deleted row made with a pool walk,
+// ported -- the workflow's dispatched identity is a declaration the read ADMITS, not a string that
+// happens to look right.
+//
+// THE SCRIPT ARGUMENT IS SUPPLIED HERE, AND THAT IS A DECLARED FRONTIER, NOT A RETIREMENT. The deleted
+// row also called `gunbc_ci_tailscale_join_invoke()` -- the production script door -- and asserted the
+// emitted script carries the entry name. That door cannot be reached from a claim closure today: a
+// temporary claim whose body only calls it, run at commit 6efbf00af4d (fresh main c341ca8b2de plus this
+// branch's first commit; the witness file itself otherwise unmodified), came back
+// `UNOBSERVED outcome=ClosureDiagnostics detail="src/v2/compiler/emit_orchestration.dag:194:5: error:
+// variant 'std.algebra.Empty' not found in type 'String' ... :195:5 ... Cons ... :719:5 ... Empty ...
+// :720:5 ... Cons"` -- four diagnostics in the workflow-emit machinery the door drags in, PRE-EXISTING
+// on main and independent of this port (with the same imports but no claim reaching the door, the
+// module's own `w_wet_entry_clock_today_parses_or_refuses` still came back HELD, 842 steps / 24 cpu_ms,
+// at the same commit). The deleted row was the only claim that ever reached that closure, which is why
+// nobody had seen it fail to typecheck. The script conjunct therefore stays in the shared verdict and
+// is JUDGED by the controls below over a supplied script; restoring the live call is outstanding until
+// `v2.compiler.emit_orchestration` typechecks in a claim closure, and this row is reported with that
+// cause rather than retired.
+test fn w_wet_entry_target_resolves_to_the_real_wet_function() -> Bool {
+  tfak_wet_entry_route(
+    read: tfak_wet_entry_read(),
+    target: gunbc_ci_tailscale_join_target,
+    invoke: tfak_faithful_invoke()
+  )
+}
+
+// CONTROL: the inhabitance half is judged. Remove the entry from a population shaped exactly like the
+// read's output and the verdict goes false; leave it in and it stands. A verdict that ignored `entries`
+// -- answering from the target and the script alone, which is all a string check could see -- would sit
+// green through this deletion.
+test fn w_wet_entry_route_rejects_a_home_that_does_not_declare_the_dispatched_entry() -> Bool {
+  let without_entry = TfakWetEntryRead {
+    home: tfak_converge_home,
+    file: tfak_converge_home_file,
+    entries: ["tailscale_join_population", "tailscale_join_plan"]
+  }
+  let empty = TfakWetEntryRead {
+    home: tfak_converge_home,
+    file: tfak_converge_home_file,
+    entries: []
+  }
+  tfak_wet_entry_route(
+    read: tfak_faithful_route(),
+    target: gunbc_ci_tailscale_join_target,
+    invoke: tfak_faithful_invoke()
+  )
+    && tfak_wet_entry_route(
+      read: without_entry,
+      target: gunbc_ci_tailscale_join_target,
+      invoke: tfak_faithful_invoke()
+    ) == false
+    && tfak_wet_entry_route(
+      read: empty,
+      target: gunbc_ci_tailscale_join_target,
+      invoke: tfak_faithful_invoke()
+    ) == false
+}
+
+// CONTROL: the dispatch half is judged, and a refused read and a missing script refuse. A target that
+// names another function of the same home is the mis-dispatch the row existed to catch; an unread home
+// is never survived as "nothing said otherwise".
+test fn w_wet_entry_route_refuses_a_mis_dispatched_target_an_unread_home_and_a_missing_script() -> Bool {
+  // A REAL other declaration of the same home -- the module's population helper -- not an invented
+  // name: a marked reference has to resolve on the live roots (the v2-native marked-reference census
+  // refuses one that does not), and a mis-dispatch that names a function nobody declares is not the
+  // mis-dispatch production can actually make. Both arguments are written as string literals for the
+  // same reason: the census refuses RunStepTargetArgumentNotLiteral on a module: argument that is a
+  // name rather than a literal, even a module-level `data` that evaluates to the same string.
+  let elsewhere = gunbc_run_step_target(
+    module: "gunbc.tailscale_join_converge",
+    function: "tailscale_join_population"
+  )
+  let unread = TfakWetEntryUnread { cause: "unread home gunbc.tailscale_join_converge: no such file" }
+  tfak_wet_entry_route(
+    read: tfak_faithful_route(),
+    target: elsewhere,
+    invoke: tfak_faithful_invoke()
+  ) == false
+    && tfak_wet_entry_route(
+      read: unread,
+      target: gunbc_ci_tailscale_join_target,
+      invoke: tfak_faithful_invoke()
+    ) == false
+    && tfak_wet_entry_route(
+      read: tfak_faithful_route(),
+      target: gunbc_ci_tailscale_join_target,
+      invoke: Absent
+    ) == false
+    && tfak_wet_entry_route(
+      read: tfak_faithful_route(),
+      target: gunbc_ci_tailscale_join_target,
+      invoke: Present { value: "gunbc run --entry dag/gunbc/tailscale_join_converge.dag" }
+    ) == false
 }

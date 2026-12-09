@@ -191,6 +191,82 @@ type DeclarationOccurrence {
   containment: OccurrenceContainmentPath
   category: OccurrenceCategory
   diagnostic_span: SourceSpan
+  // Which positional slot of its Bind parent this row's occurrence occupies. ONE PRODUCER:
+  // v2.compiler.occurrence_transport_assembly, which stamps it from the slot table below -- the SAME
+  // table the reference side consults on its descent (v2.compiler.occurrence_transport_assembly
+  // child_sees_container_binders), so declaration side and reference side ask one vocabulary. Absent
+  // means the row is not a positional child of a Bind the table numbers (a member of a param_list, a
+  // non-positional annotated sibling, any row under a non-Bind parent). Malformed arity is unreachable
+  // over the ordinary compile route: the Bind nodes the transport walks are produced by
+  // v2.std.compilers.body_lowering lower_bind / lower_bind_statement / lower_bind_annotated, whose
+  // positional shapes are exactly the arities {2,3} this table reads. THE CONSUMER that decides is
+  // std.occurrence_binding_candidates declaration_exposure_from_containment (the binder-body-scope
+  // arm, ModuleLocalMemberExposure only); every other reader reads data. Rows produced by the v1
+  // rust parse carry Absent (named gap in the PR of record).
+  bind_slot: Optional<BindSlot>
+}
+
+// THE POSITIONAL SLOTS OF A Bind, MOVED HERE VERBATIM from v2.std.node (the tree module) with the
+// row that carries them: which slot a declaration occupies is part of its identity as a row, so the
+// vocabulary lives with the row, not with the tree. WHAT EACH POSITIONAL CHILD OF A Bind IS -- the
+// one table every stage reads (resolve's walk, lexical scope, inference's dependent fold, the
+// transport's row stamp). A Bind's slot is keyed by its ordinal among the POSITIONAL children only:
+// the <type-annotation> edge may stand anywhere among the children, so counting it would shift the
+// value into the binder's inner scope. Ordinal 0 is the binder, 1 the value, 2 and beyond the body
+// (v2.std.compilers.body_lowering lower_bind / lower_bind_annotated). A labeled child of a Bind is
+// not in the table: a consumer holding a ChildSlot reads its ordinal first. Reading the role off the
+// slot rather than off the edge is what keeps two equal edges in different roles apart. (The Match
+// table read beside this one lives with the tree: v2.std.node MatchScrutineeSlot / MatchArmSlot.)
+type BindSlot
+  = BindBinderSlot
+  | BindValueSlot
+  | BindBodySlot
+
+fn bind_positional_slot(ordinal: Int) -> BindSlot {
+  if ordinal == 0 {
+    BindBinderSlot
+  } else if ordinal == 1 {
+    BindValueSlot
+  } else {
+    BindBodySlot
+  }
+}
+
+// THE ROLE OF A Bind's POSITIONAL CHILD, given how many positionals the Bind has. A three-positional
+// Bind numbers binder, value, body. A TWO-positional Bind has NO BINDER: its first positional is the
+// VALUE and its second is the BODY, so the ordinals shift -- the binder is absent at this table, the
+// way BranchElseSlot is absent on a two-positional Branch. That is how a reader tells "no binder"
+// from "malformed": a binder-absent Bind answers Absent for BindBinderSlot and Present for value and
+// body, a malformed Bind (fewer than two positionals) answers Absent for EVERY slot -- and over the
+// ordinary compile route a malformed Bind cannot be met (see DeclarationOccurrence.bind_slot).
+fn bind_positional_slot_in_arity(ordinal: Int, arity: Int) -> Optional<BindSlot> {
+  if arity == 2 {
+    if ordinal == 0 {
+      std.optional.optional_present(value: BindValueSlot)
+    } else if ordinal == 1 {
+      std.optional.optional_present(value: BindBodySlot)
+    } else {
+      std.optional.optional_absent()
+    }
+  } else if arity == 3 {
+    std.optional.optional_present(value: bind_positional_slot(ordinal: ordinal))
+  } else {
+    std.optional.optional_absent()
+  }
+}
+
+// THE ONE VISIBILITY QUESTION OF A Bind's POSITIONAL CHILD, moved here from
+// v2.compiler.lexical_scope with the table it belongs to. The binder is visible in the BODY and
+// nowhere else. Consumed by the transport's reference-side descent
+// (v2.compiler.occurrence_transport_assembly child_sees_container_binders), by the row stamp beside
+// it, and by the exposure authority (std.occurrence_binding_candidates
+// declaration_exposure_from_containment): one vocabulary, ASKED, never re-encoded.
+fn bind_slot_sees_binder(slot: BindSlot) -> Bool {
+  match slot {
+    BindBinderSlot => false
+    BindValueSlot => false
+    BindBodySlot => true
+  }
 }
 
 type ReferenceOccurrence {

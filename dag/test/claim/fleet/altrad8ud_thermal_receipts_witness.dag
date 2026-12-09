@@ -1,0 +1,77 @@
+module test.claim.fleet.altrad8ud_thermal_receipts_witness
+
+// WITNESSES ON THE ALTRAD8UD THERMAL RECEIPTS: a recorded run COVERS the fleet only when every board the fan program
+// drives has an observed line carrying exactly the slots its row names as populated -- an identity join on host and
+// slot, never a count.
+//
+// What could go wrong, and what each claim below refuses:
+//   - a run missing a board, or carrying a refused line for it, counted as covering that board;
+//   - a board's line missing one populated slot (the one that might be the hottest) counted as covering it;
+//   - a line carrying a slot the board's row says is empty (butch's C1, D1, G1, H1), which would mean the population
+//     row or the receipt is wrong, counted as covering it;
+//   - the recorded run not covering the fleet it claims to have read (the inhabitance claim: the real rows).
+
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.measure { celsius, watt }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
+import gunbc.bmc.altrad8ud_fan_program { butch_fan_host }
+import gunbc.bmc.altrad8ud_rail_power { DimmTemperature, RailPowerObserved, RailPowerRefused }
+import gunbc.fleet.altrad8ud_thermal_receipts {
+  AltraThermalRun,
+  UnchosenLoadBaseline,
+  altrad8ud_thermal_run_2026_12_08,
+  run_covers_hosts,
+  run_covers_the_altrad8ud_fleet,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn d(slot: NonEmptyStr, c: Int) -> DimmTemperature {
+  DimmTemperature { slot: slot, temperature: celsius(count: c) }
+}
+
+fn butch_run(dimms: List<DimmTemperature>) -> AltraThermalRun {
+  AltraThermalRun {
+    ran_at_head: "fixture",
+    report_path: "fixture",
+    report_sha256: "fixture",
+    load: UnchosenLoadBaseline { load: "fixture" },
+    observations: [
+      RailPowerObserved {
+        host: operator_host_srv14,
+        observed_at: "2026-12-08T00:00:00Z",
+        core_vrd: watt(count: 20),
+        soc_vrd: watt(count: 7),
+        dimm_vrs: watt(count: 13),
+        soc_temperature: celsius(count: 59),
+        dimm_temperatures: dimms,
+      },
+    ],
+  }
+}
+
+// butch's four populated slots, each read: covered. Drop one: not covered. Add an empty slot: not covered.
+test fn a_board_is_covered_only_by_exactly_its_populated_slots() -> Bool {
+  run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [butch_fan_host])
+    && !run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58)]), hosts: [butch_fan_host])
+    && !run_covers_hosts(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "C1", c: 40), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]), hosts: [butch_fan_host])
+}
+
+// A refused line covers nothing, and a run with no line for a board does not cover it.
+test fn a_refused_or_missing_board_is_not_covered() -> Bool {
+  let refused = AltraThermalRun {
+    ran_at_head: "fixture",
+    report_path: "fixture",
+    report_sha256: "fixture",
+    load: UnchosenLoadBaseline { load: "fixture" },
+    observations: [RailPowerRefused { host: operator_host_srv14, sensor_path: "/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_A1", reason: "fixture" }],
+  }
+  !run_covers_hosts(run: refused, hosts: [butch_fan_host])
+    && !run_covers_the_altrad8ud_fleet(run: butch_run(dimms: [d(slot: "A1", c: 56), d(slot: "B1", c: 53), d(slot: "E1", c: 58), d(slot: "F1", c: 54)]))
+}
+
+// INHABITANCE: the recorded 2026-12-08 run covers every ALTRAD8UD board and every populated slot.
+test fn the_recorded_run_covers_the_altrad8ud_fleet() -> Bool {
+  run_covers_the_altrad8ud_fleet(run: altrad8ud_thermal_run_2026_12_08)
+}

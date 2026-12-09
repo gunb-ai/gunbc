@@ -9,8 +9,10 @@ import v2.workflow.witness_admission {
   witness_floor_admission_holds,
   frozen_path_deferrals_all_discovered
 }
+import std.algebra { contains, for_all, unique }
 import gunbc.witness.witness_deferral_freeze {
   FrozenPathDeferral,
+  frozen_path_deferral_identities,
   frozen_path_deferral_covers,
   frozen_path_deferral_covers_in,
   frozen_path_deferral_row_well_formed,
@@ -29,6 +31,12 @@ import std.witness_admission {
 }
 import std.realization_schedule { ScheduleWitnessEntry, CorpusWitnessKind }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.node { symbol_lexeme }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.lexical_scope { ModuleRootBinding }
 import std.types { String, List, Bool }
 import std.disposition { Disposition, Scaffold }
 import gunbc.cli_run_witness_deferral_freeze_scaffold {
@@ -39,7 +47,7 @@ import gunbc.cli_run_witness_deferral_freeze_scaffold {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data witness_deferral_freeze_witness_note: String = "MECHANISM ON FIXTURES, per the decomposition rule this lane's own wall enforces: a corpus census may be irreducible but a mechanism never is, so every claim here plants its own tiny rosters and the live-population join runs where it is already paid for — the host admission step the floor executes per PR (cli_run collect_unexecuted_deferred_witnesses / collect_stale_frozen_path_deferrals, pinned by unfrozen_offline_path_row_refuses_as_unclassified_path_deferral and frozen_path_deferral_roster_carries_no_stale_rows). Folding the whole live roster through the live refusal here would be quadratic and would put this file over the very budget whose evasion it exists to close.
+data witness_deferral_freeze_witness_note: String = "MECHANISM ON FIXTURES, per the decomposition rule this lane's own wall enforces: a corpus census may be irreducible but a mechanism never is, so every claim here plants its own tiny rosters and the live-population join is not duplicated here. (Citation corrected while this file was open: the host steps this note used to name, `collect_unexecuted_deferred_witnesses` and `collect_stale_frozen_path_deferrals`, no longer exist in src/v1/stage0/src; the surviving implementation is `collect_frozen_path_deferral_additions_for` and its refusal helpers, reached today only from unit tests over a hermetic git history -- see `witness_deferral_freeze_population_is_bounded_holds` for the full accounting.) The mechanism halves stay pinned here by unfrozen_offline_path_row_refuses_as_unclassified_path_deferral and frozen_path_deferral_roster_carries_no_stale_rows. Folding the whole live roster through the live refusal here would be quadratic and would put this file over the very budget whose evasion it exists to close.
 
 THE DISCRIMINATOR every positive claim holds fixed: the row, the offline pattern and the exclusion verdict are identical across the refusing and admitting halves, and only FREEZE MEMBERSHIP moves. That is the fact the wall added — before 2026-08-04 an OfflineLocalRecipe path admitted unconditionally, so the refusing half could not have been written at all."
 
@@ -303,4 +311,87 @@ test fn witness_deferral_freeze_rust_realization_is_declared_scaffold() -> Bool 
 test fn witness_deferral_freeze_rust_realization_names_a_dissolution() -> Bool {
   !(dissolution_description(condition: cli_run_witness_deferral_freeze_dissolve_trigger) == "")
     && !(cli_run_witness_deferral_freeze_loc_delta_basis == "")
+}
+
+// ---------------------------------------------------------------------------
+// RESTORED: `witness_deferral_freeze_population_is_bounded_holds`, the claim identity layer 0 deleted
+// with the instrument gunbc.instruments.witness_deferral_freeze_population and the builtin
+// `witness_deferral_freeze_population_census` (3839fd3e9b7 / gunbc#17517, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read).
+//
+// WHY THIS IS NOT A RETIREMENT. The deleted instrument's own text says the join "is NOT a corpus walk:
+// the additions gate it wraps reads exactly one file, the roster, at two endpoints". One named file at
+// two endpoints is a BOUNDED population, so the observation belongs on the keyed read, not on the
+// retirement list. It is also not a size ceiling: what the row guarantees is a MONOTONIC IDENTITY-SET
+// restriction -- the frozen list may SHRINK (restoring coverage deletes a row and the join still holds)
+// and may never GROW -- and a count ceiling would permit swapping identities. So this claim is stated
+// over the identity SET (`frozen_path_deferral_identities`, one `entry#function` identity per deferred
+// claim, derived from the typed rows themselves) and asserts no number anywhere.
+//
+// THE OTHER HALF OF THE DELETED INSTRUMENT IS NOT RESTORED HERE -- AND IT IS NOT AN ACTIVE PRODUCTION
+// GATE, so it is not described as one. The additions arm ("an identity outside the frozen set REFUSES")
+// is IMPLEMENTED by `cli_run::collect_frozen_path_deferral_additions_for`
+// (src/v1/stage0/src/cli_run.rs:16275), with its refusal helpers
+// `refuse_frozen_path_deferral_additions` (:16411) and `refuse_stale_frozen_path_deferrals` (:16432).
+// Read at this head, nothing on a production path reaches any of them: the only caller of the public
+// wrapper `collect_frozen_path_deferral_additions` (:16100, which calls the `_for` body at :16111) is the
+// `#[ignore]`d live-corpus test `frozen_roster_public_entry_resolves_the_modeled_comparison` (:21038),
+// and every other call site sits in the tests module against a hermetic git history (:18321, :18459,
+// :18569, :18615, :18859). The correct description is therefore a RETAINED IMPLEMENTATION WITH SURVIVING
+// RUST CONTROLS, not an enforced production guarantee; naming a public wrapper is not evidence that a
+// gate runs. This claim does not duplicate that comparison and invents no roster parser -- the deleted
+// instrument itself recorded that "a second parser here would be exactly the defect the drop row exists
+// to close". What this claim adds back is the observation the instrument alone used to make: that the
+// population the rung drop names really is the roster's own typed population, read from the roster's OWN
+// FILE.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface). This is this module's ONE inhabitance claim: the
+// only claim here that reads a real home. It performs exactly ONE keyed read, of
+// `gunbc.witness.witness_deferral_freeze` (the population authority gunbc.rung_drop
+// .witness_deferral_freeze_population_rung_drop names), and every other claim in the file stays on
+// supplied fixtures exactly as layer 0 left them. Unread or refusing home => the claim does not hold; a
+// refusal is never counted as an observed absence.
+// ---------------------------------------------------------------------------
+
+data witness_deferral_freeze_roster_home: String = "gunbc.witness.witness_deferral_freeze"
+
+fn freeze_home_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
+  fold(bindings, init: [], f: fn(acc, binding) {
+    Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+  })
+}
+
+// THE ONE KEYED READ. The population authority must be declared in the roster's OWN file: the read
+// derives the file from the module name, tokenizes, parses and normalizes it, and refuses a file whose
+// header names another module (gunbc#17623), so neither a sibling file nor a renamed home can stand in.
+fn freeze_roster_home_declares_its_population() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(
+        home: witness_deferral_freeze_roster_home,
+        prepared: prepared,
+        lex: dag_prepared_lex()
+      ) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => false
+        HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bindings } => {
+          let names = freeze_home_binding_names(bindings: bindings)
+          contains(xs: names, item: "frozen_path_deferrals", eq: fn(a, b) { a == b })
+            && contains(xs: names, item: "frozen_path_deferral_identities", eq: fn(a, b) { a == b })
+        }
+      }
+  }
+}
+
+// RESTORED IDENTITY. The drop's population is the roster's typed population, and that population is an
+// identity SET: non-empty (a vacuous freeze would make the drop a silence, which gunbc.design_argument::
+// fail_closed refuses), duplicate-free (one identity must stand for one deferred claim, or the set stops
+// being the roster), and well-formed by the roster's own authority `frozen_path_deferrals_well_formed` --
+// never a count, never a ceiling, never a re-parse of the roster.
+test fn witness_deferral_freeze_population_is_bounded_holds() -> Bool {
+  let identities = frozen_path_deferral_identities()
+  freeze_roster_home_declares_its_population()
+    && length(xs: identities) > 0
+    && unique(xs: identities, eq: fn(a, b) { a == b })
+    && frozen_path_deferrals_well_formed()
 }
