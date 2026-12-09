@@ -306,6 +306,15 @@ fn dag_name_production_rows() -> List<NameProductionRow> {
     name_row(production: ^dag_production_qualified_name, disposition: NamesAreReferences),
     name_row(production: ^dag_production_primary_expr, disposition: NamesAreReferences),
     name_row(production: ^dag_production_postfix_expr, disposition: NamesAreReferences),
+    // THE CONDITION SIBLINGS. The grammar minted dag_production_condition_postfix_expr and
+    // dag_production_condition_primary_expr (condition branches of if/condition slots) holding the
+    // SAME identifier terminals as their expr siblings, and the admission check
+    // (name_production_table_admission) refuses a name-holding production with no row -- so the
+    // whole table refused until these rows landed, starving every consumer of the parse role table
+    // on main (discovered executing the occurrence-transport producer route, 2026-12-07). Their
+    // names are references exactly as for primary_expr/postfix_expr: no new classifier.
+    name_row(production: ^dag_production_condition_postfix_expr, disposition: NamesAreReferences),
+    name_row(production: ^dag_production_condition_primary_expr, disposition: NamesAreReferences),
     name_row(production: ^dag_production_where_predicate, disposition: NamesAreReferences),
     name_row(production: ^dag_production_status_pattern_name, disposition: NamesAreMarkers),
     name_row(production: ^dag_production_param_list, disposition: NameRoleRead { role: DeclarationRole, category: LexicalValueOccurrence, reader: ReadParamListBinders }),
