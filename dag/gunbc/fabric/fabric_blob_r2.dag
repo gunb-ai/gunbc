@@ -2,6 +2,7 @@ module gunbc.fabric.fabric_blob_r2
 
 import extdeps.tools.curl { ReportStatus }
 import std.types { String, NonEmptyStr, Bool, FilePath }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import extdeps.cloudflare.r2 { R2S3Endpoint, R2ObjectLocator }
 import gunbc.auth.access_token_source { AccessTokenSource }
 import gunbc.cloudflare.r2_origin {
@@ -12,7 +13,7 @@ import gunbc.cloudflare.r2_origin {
 }
 import gunbc.cloudflare.r2_staged_transfer {
   R2TransferTarget,
-  R2Put, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
+  R2Put, R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
   WriteCredentialCustody, WriteCredentialShredded,
   r2_put_staged_file,
   R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
@@ -104,11 +105,12 @@ type FabricBlobPutResult {
 fn fabric_blob_put_result_of(address: FabricBlobAddress, put: R2Put) -> FabricBlobPutResult {
   FabricBlobPutResult {
     verdict: match put.verdict {
-      R2ObjectStored { tag: _ } => FabricBlobStored { address: address }
-      R2ObjectAlreadyPresent => FabricBlobOccupied { address: address }
-      R2ObjectTagMoved => FabricBlobPutRefused { address: address, fault: FabricBlobStoreRefused { cause: "the store answered that an If-Match precondition failed; a blob put is create-only and never sends one" } }
-      R2PutRefused { cause: cause } => FabricBlobPutRefused { address: address, fault: FabricBlobStoreRefused { cause: cause } }
-      R2PutOutcomeUnknown { cause: cause } => FabricBlobPutOutcomeUnknown { address: address, cause: cause }
+      Answered { answer: R2ObjectStored { tag: _ }, running: _ } => FabricBlobStored { address: address }
+      Answered { answer: R2ObjectAlreadyPresent, running: _ } => FabricBlobOccupied { address: address }
+      Answered { answer: R2ObjectTagMoved, running: _ } => FabricBlobPutRefused { address: address, fault: FabricBlobStoreRefused { cause: "the store answered that an If-Match precondition failed; a blob put is create-only and never sends one" } }
+      Answered { answer: R2PutStoreRefused { cause: cause }, running: _ } => FabricBlobPutRefused { address: address, fault: FabricBlobStoreRefused { cause: cause } }
+      ProvenNotSent { cause: cause } => FabricBlobPutRefused { address: address, fault: FabricBlobStoreUnreachable { cause: cause } }
+      Uncertain { cause: cause } => FabricBlobPutOutcomeUnknown { address: address, cause: cause }
     },
     credential: put.credential,
   }

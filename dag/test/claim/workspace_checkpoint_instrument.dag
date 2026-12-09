@@ -2,6 +2,7 @@ module test.claim.workspace_checkpoint_instrument
 
 import std.types { String, NonEmptyStr, Int, Bool, List, Map }
 import std.optional { Present, Absent }
+import std.delivery { settled_by_answer, uncertain }
 import std.algebra { Cons, Empty, empty_map, map_insert }
 import std.measure { byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
@@ -10,7 +11,7 @@ import std.fabric_blob { FabricBlobAddress }
 import std.fabric_storage { FabricObject, FabricStoredObject, FabricObjectFetched, FabricObjectGetRefused, FabricObjectMissing, fabric_object_ref_of, fabric_object_ref_eq }
 import std.durable_compare_and_set { cas_generation_first }
 import std.process { ExitSuccess, ExitFailure }
-import gunbc.cloudflare.r2_staged_transfer { R2ObjectAlreadyPresent, R2PutOutcomeUnknown, R2ObjectStored, WriteCredentialShredded, WriteCredentialResidueRemains }
+import gunbc.cloudflare.r2_staged_transfer { R2ObjectAlreadyPresent, R2ObjectStored, WriteCredentialShredded, WriteCredentialResidueRemains }
 import gunbc.fabric.fabric_object_r2 { fabric_object_r2_put_verdict, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2Refused, FabricObjectR2OutcomeUnknown }
 import std.checkpointed_workspace {
   WorkspaceWriterEpoch, WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
@@ -560,11 +561,11 @@ fn occupant(content: FabricObject) -> std.fabric_storage.FabricObjectGet {
 // RED: the key answered "already present" and its occupant carries other bytes -- a structural
 // locator collision -- so the put is NOT stored. Positive control: matching bytes are.
 test fn an_occupied_key_with_other_bytes_is_not_stored() -> Bool {
-  let mismatch = match fabric_object_r2_put_verdict(object: put_object, verdict: R2ObjectAlreadyPresent, readback: Present { value: occupant(content: other_object) }) {
+  let mismatch = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: other_object) }) {
     FabricObjectR2OccupiedByOther { object: _, fault: _ } => true
     other => false
   }
-  let matching = match fabric_object_r2_put_verdict(object: put_object, verdict: R2ObjectAlreadyPresent, readback: Present { value: occupant(content: put_object) }) {
+  let matching = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: put_object) }) {
     FabricObjectR2PresentVerified { object: _ } => true
     other => false
   }
@@ -574,15 +575,15 @@ test fn an_occupied_key_with_other_bytes_is_not_stored() -> Bool {
 // RED: an outcome-unknown put with no readback, or a readback that found nothing, is NOT stored
 // and NOT "store unreachable": it stays a typed unknown.
 test fn an_unknown_put_without_a_resolving_readback_stays_unknown() -> Bool {
-  let unread = match fabric_object_r2_put_verdict(object: put_object, verdict: R2PutOutcomeUnknown { cause: "connection reset after upload" }, readback: none) {
+  let unread = match fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: none) {
     FabricObjectR2OutcomeUnknown { object: _, cause: _ } => true
     other => false
   }
-  let missing = match fabric_object_r2_put_verdict(object: put_object, verdict: R2PutOutcomeUnknown { cause: "connection reset after upload" }, readback: Present { value: FabricObjectGetRefused { fault: FabricObjectMissing { object: fabric_object_ref_of(object: put_object) } } }) {
+  let missing = match fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: Present { value: FabricObjectGetRefused { fault: FabricObjectMissing { object: fabric_object_ref_of(object: put_object) } } }) {
     FabricObjectR2OutcomeUnknown { object: _, cause: _ } => true
     other => false
   }
-  let stored = match fabric_object_r2_put_verdict(object: put_object, verdict: R2ObjectStored { tag: none }, readback: none) {
+  let stored = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectStored { tag: none }), readback: none) {
     FabricObjectR2Stored { object: _ } => true
     other => false
   }
