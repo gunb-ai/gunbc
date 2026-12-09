@@ -1262,10 +1262,14 @@ fn establishment_tag(e: &MapKeyEstablishment) -> u8 {
 }
 
 /// A map's persistent value: the structural entry spine, and who established its key relation.
+///
+/// `pub` because `Value::Map` carries one and `Value` is public; the FIELDS stay private and every
+/// operation is `pub(crate)`, so nothing outside this module can read the spine or the establishment
+/// except through the doors the seam owns.
 #[derive(Debug, Clone)]
-pub(crate) struct MapCarrier {
-    pub(crate) entries: HamtMap<CanonKey, Value>,
-    pub(crate) establishment: MapKeyEstablishment,
+pub struct MapCarrier {
+    entries: HamtMap<CanonKey, Value>,
+    establishment: MapKeyEstablishment,
 }
 
 impl MapCarrier {
@@ -25094,16 +25098,18 @@ fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
-fn mapped_member<'a>(
-    mapped: &'a Value,
+fn mapped_member(
+    mapped: &Value,
     authored: &str,
     ctx: &InterpContext,
-) -> InterpResult<Option<&'a Value>> {
+) -> InterpResult<Option<Value>> {
     match mapped {
-        Value::Record { fields, .. } => fields
+        Value::Record { fields, .. } => Ok(fields
             .iter()
             .find(|(name, _)| ctx.resolve(*name) == authored)
-            .map(|(_, value)| value),
+            .map(|(_, value)| value.clone())),
+        // Resolving a member BY KEY is a semantic key operation, so it goes through the carrier's
+        // one realization-aware door and never through the structural spine directly (ruling D).
         Value::Map(entries) => match CanonKey::new(str_value(authored)) {
             Some(key) => entries.op_lookup(&key),
             None => Ok(None),
@@ -25237,7 +25243,7 @@ fn rest_declared_type_uninhabited_members(
             Some(Value::Null) if nullable => {}
             Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
             Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
+                rest_declared_field_uninhabited_members(member, &presented, &member_path, ctx, out)
             }
         }
     }
@@ -25290,7 +25296,7 @@ fn rest_declared_uninhabited_member_paths(
         if matches!(presented, Value::Null) {
             continue;
         }
-        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
+        rest_declared_field_uninhabited_members(child, &presented, &member_name, ctx, &mut out);
     }
     out
 }
