@@ -1055,11 +1055,12 @@ fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, Newli
       Absent =>
         match rust_scalar_checkpoint_reference_base(decision: decision) {
           Present { value: scalar } =>
-            if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: env, family: "checkpoint_scalar") && !rust_type_is_rc_wrapped(type_name: scalar) {
-              Present { value: wrap_shared_type(target: Rust, inner: scalar) }
-            } else {
-              Present { value: scalar }
-            }
+            // Machine scalars are never Rc-wrapped (main-parity: 0 occurrences of Rc<i64>, Rc<bool>,
+            // Rc<char>, Rc<f64>, Rc<u64> in the main-emitted closure; the pre-branch site agreed).
+            // This arm's inner is machine BY CONSTRUCTION -- realization_host_numeric_spelling /
+            // rust_scalar_checkpoint_reference_base already decided the realization -- so the sharing
+            // answer cannot select a layer here; the reference renders bare.
+            Present { value: scalar }
           Absent => none
         }
     }
@@ -1965,6 +1966,22 @@ fn rust_carrier_realizes_as_machine_scalar(n: Node, type_name: String) -> Bool {
   }
 }
 
+// THE SAME EXCLUSION READ OFF THE REALIZATION ITSELF. rust_carrier_realizes_as_machine_scalar asks
+// the realization authority by DAG NAME; an alias declaration (std.integer.PositiveInt = Nat) carries
+// no row of its own, so by-name the alias is invisible and its reference took an Rc over the very i64
+// the ordinary path rendered (MEASURED, source_root_eval closure, binary beceadc05b2b: Validation<Rc<i64>>
+// at v2_std_refinement.rs positive_int_validation, Fn(Rc<i64>) at std_integer_width_construction.rs).
+// A value site is never raised to a reference layer no matter which spelling reached it, so the wrap
+// decision ALSO refuses when the already-rendered ordinary realization is a machine scalar type. The
+// key here is the RENDERED Rust realization (the output of the ordinary path the ruling directs us to
+// render through), not an authored Dag name.
+fn rust_realized_type_is_machine_scalar(rendered: String) -> Bool {
+  rendered == "i64" || rendered == "u64" || rendered == "u8" || rendered == "i8"
+    || rendered == "u16" || rendered == "u32" || rendered == "i16" || rendered == "i32"
+    || rendered == "usize" || rendered == "isize" || rendered == "bool" || rendered == "char"
+    || rendered == "f32" || rendered == "f64"
+}
+
 // THE CARRIER'S REFERENCE LAYER, ASKED OF THE CARRIER.
 //
 // Four call sites below used to answer "is this carrier at the shared reference layer?" and each
@@ -2087,9 +2104,19 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
     rust_carrier_optional_wrap(n: n, rendered: bare_native_alias.value)
   } else if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
-  } else if n.connective == NoConnective && n.children |> count == 0 && reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type") {
-    let rendered = rust_qualified_type_reference_spelling(n: n, rendered: rust_render_type_leaf_name(n: n, name: name, env: env), source_indices: source_indices, env: env)
-    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rendered, shared_types: shared_types)
+  } else if n.connective == NoConnective && n.children |> count == 0 && reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: name) {
+    // THE SHARING DECISION SELECTS Rc-OR-NOT AROUND THE ORDINARY REALIZATION; IT NEVER REPLACES IT
+    // (manager ruling msg_aaa66f6e on the gate RED: this arm printed rust_render_type_leaf_name --
+    // the Dag name verbatim -- where the ordinary renderer realizes Int as i64; the emitted shapes
+    // were '-> Int' and 'occurrences: Int'). The inner type renders through the SAME path the
+    // non-shared fall-through uses below (kernel/realization mapping included); Rc is added only for
+    // a shared reference that is not already an Rc carrier.
+    let ordinary = render_rust_type(n: n, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info_with_fn_type_context(emit_info: empty_emit_graph_info(), generic_param_names: [], env: env))
+    if rust_realized_type_is_machine_scalar(rendered: ordinary) || rust_type_is_rc_wrapped(type_name: ordinary) {
+      rust_carrier_optional_wrap(n: n, rendered: ordinary)
+    } else {
+      rust_carrier_optional_wrap(n: n, rendered: wrap_shared_type(target: Rust, inner: ordinary))
+    }
   } else if n.connective == NoConnective && n.children |> count > 0 {
     match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
       Present { value: scalar } => render_rust_shared_type_with_optional(n: n, type_name: rust_fn_sig_leaf_name(source_indices: source_indices, n: n), rendered: scalar, shared_types: shared_types)
@@ -2416,11 +2443,11 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     }
     match closed_alias_peel_verdict(env: scope.type_env, n: n) {
       ClosedAliasPeelZeroParam =>
-        if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
+        if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: base) && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
       ClosedAliasBindingAbsent =>
         match alias_decl_arity_verdict(type_name: leaf, def_mod_filename: def_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, env: scope.type_env) {
           AliasDeclArityZeroParam =>
-            if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
+            if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: base) && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
           AliasDeclArityHasParams => {
     let peel = is_parametric_opaque_type_base(type_name: leaf, def_mod_filename: def_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
     let arg_list = n.children |> map(arg =>
@@ -2432,7 +2459,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     )
     let args = arg_list |> join(separator: ", ")
     let applied_ty = rust_alias_rhs_applied_container_or_base(n: n, leaf: leaf, base: base, arg_list: arg_list, source_indices: source_indices)
-    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: applied_ty) {
+    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: applied_ty) && !rust_type_is_rc_wrapped(type_name: applied_ty) {
       wrap_shared_type(target: Rust, inner: applied_ty)
     } else {
       applied_ty
@@ -2451,7 +2478,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     )
     let args = arg_list |> join(separator: ", ")
     let applied_ty = rust_alias_rhs_applied_container_or_base(n: n, leaf: leaf, base: base, arg_list: arg_list, source_indices: source_indices)
-    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: applied_ty) {
+    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: applied_ty) && !rust_type_is_rc_wrapped(type_name: applied_ty) {
       wrap_shared_type(target: Rust, inner: applied_ty)
     } else {
       applied_ty
@@ -4269,6 +4296,10 @@ fn alias_target_is_shared_type(target: Node, shared_types: v1.compiler.infer_emi
   }
 }
 
+// MACHINE gate REMOVED per manager ruling msg_aaa66f6e (gate on 82656214b0f, RED 1): the sharing
+// ANSWER is decided here; rendering belongs to the ordinary realization path. The unmapped-Int
+// emission was the render arm of render_rust_decl_type printing rust_render_type_leaf_name instead
+// of realizing -- fixed there (delegate to render_rust_type, wrap Rc only when shared), not here.
 fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
   // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
   // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
@@ -4287,7 +4318,11 @@ fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.inf
     // (E0308 x3, expected Rc<i64> found integer, fx_aliashom_run.rs:40/41/42, main binary 1393d2555eb7):
     // main's own emitted shapes are wrong at those sites, so main is not the parity bar there. The target
     // answer recurses (alias chains end at a summary-owning declaration or at an undeclared/kernel spelling
-    // read by its leaf), bounded by depth. A summary-owning declaration answers for ITSELF.
+    // read by its leaf), bounded by depth. A summary-owning declaration answers for ITSELF. The gate
+    // RED on 82656214b0f (unmapped 'Int' at stage0/src/std_algebra.rs:233, std_list.rs:50,
+    // v2_compiler_parse.rs:3967) was NOT this arm's answer: it was the render arm of
+    // render_rust_decl_type printing the Dag name instead of realizing (manager ruling msg_aaa66f6e;
+    // fixed at the render site -- decision selects Rc-or-not, the ordinary realization renders).
     TypeDeclResolved { identity: identity, decl: decl } =>
       if set_contains(shared_types.representation_keys, identity) {
         set_contains(shared_types.identity_shared, identity)

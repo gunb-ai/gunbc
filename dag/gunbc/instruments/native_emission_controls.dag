@@ -1191,6 +1191,35 @@ fn shared_dotted_param_count(s: std.types.Set<String>) -> Int {
 
 type AliasedDottedInts = std.types.List<Int>
 
+// MACHINE SCALARS AT TYPE POSITIONS, BARE AND FULL PATH (manager gate RED: the emitted v2 closure
+// rendered the DAG name unmapped -- E0425 cannot find type Int, stage0/src/std_algebra.rs:233,
+// std_list.rs:50, v2_compiler_parse.rs:3967 -- when the alias arm of reference_is_shared_type let an
+// Int reference answer SHARED through its GroupCompletion<Nat> target and the leaf arm printed the
+// name). If a scalar head regresses to the unmapped DAG name at a FIELD, PARAMETER or RETURN the
+// emitted instrument fails to build (E0425) -- a control that stops compiling is no observation,
+// which is the refusal, located at this claim. The rows guard the semantics: the carrier sums i64
+// fields through the machine representation (a passthrough-everything impl dies here).
+type ScalarCarrier {
+  n: Int
+  big: std.integer.Int
+}
+
+fn scalar_bare_field(s: ScalarCarrier) -> Int {
+  s.n
+}
+
+fn scalar_full_path_field(s: ScalarCarrier) -> std.integer.Int {
+  s.big
+}
+
+fn scalar_bare_param(x: Int) -> Int {
+  x
+}
+
+fn scalar_full_path_param(x: std.integer.Int) -> std.integer.Int {
+  x
+}
+
 fn aliased_dotted_roundtrip(xs: AliasedDottedInts) -> AliasedDottedInts {
   xs
 }
@@ -1208,7 +1237,12 @@ fn shared_identity_full_path_cases() -> List<NativeEmissionCase> {
     NativeEmissionCase { identity: "shared_identity_dotted_set_param_dedups", held: shared_dotted_param_count(s: full_path_set_of(xs: ["a", "a", "b"])) == 2 },
     NativeEmissionCase { identity: "shared_identity_dotted_set_param_red_is_not_element_count", held: !(shared_dotted_param_count(s: full_path_set_of(xs: ["a", "a", "b"])) == 3) },
     NativeEmissionCase { identity: "shared_identity_alias_dotted_target_counts", held: aliased_dotted_count(xs: [1, 2, 3]) == 3 },
-    NativeEmissionCase { identity: "shared_identity_alias_dotted_red_order_matters", held: !(aliased_dotted_roundtrip(xs: [1, 2]) == [2, 1]) }
+    NativeEmissionCase { identity: "shared_identity_alias_dotted_red_order_matters", held: !(aliased_dotted_roundtrip(xs: [1, 2]) == [2, 1]) },
+    NativeEmissionCase { identity: "shared_identity_scalar_bare_field_machine_value", held: scalar_bare_field(s: ScalarCarrier { n: 41, big: 1 }) == 41 },
+    NativeEmissionCase { identity: "shared_identity_scalar_full_path_field_machine_value", held: scalar_full_path_field(s: ScalarCarrier { n: 1, big: 42 }) == 42 },
+    NativeEmissionCase { identity: "shared_identity_scalar_bare_param_return_roundtrips", held: scalar_bare_param(x: 7) == 7 },
+    NativeEmissionCase { identity: "shared_identity_scalar_full_path_param_return_roundtrips", held: scalar_full_path_param(x: 8) == 8 },
+    NativeEmissionCase { identity: "shared_identity_scalar_red_is_not_the_other_field", held: !(scalar_bare_field(s: ScalarCarrier { n: 41, big: 42 }) == 42) }
   ]
 }
 
@@ -1417,6 +1451,11 @@ data native_emission_expected_identities: List<String> = [
   "shared_identity_dotted_set_param_red_is_not_element_count",
   "shared_identity_alias_dotted_target_counts",
   "shared_identity_alias_dotted_red_order_matters",
+  "shared_identity_scalar_bare_field_machine_value",
+  "shared_identity_scalar_full_path_field_machine_value",
+  "shared_identity_scalar_bare_param_return_roundtrips",
+  "shared_identity_scalar_full_path_param_return_roundtrips",
+  "shared_identity_scalar_red_is_not_the_other_field",
   "atom_identity_hash_host_bridge_matches_fnv1a64_of_ascii",
   "atom_identity_hash_host_bridge_matches_fnv1a64_of_non_ascii",
   "atom_identity_hash_host_bridge_distinguishes_inputs",
