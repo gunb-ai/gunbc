@@ -22787,6 +22787,11 @@ type NullarySite
   = NullarySiteOk { t_name: String, t_ref: DeclarationRef, arms: List<String> }
   | NullarySiteTypeParameter { subject: String }
   | NullarySiteMismatch { subject: String, cause: String }
+  // THE ARGUMENTS ARE NOT STATICALLY READABLE (not the declared named arguments): T cannot be read
+  // without evaluating. This is not "T is a type parameter" -- that case reads its name and is answered
+  // by `NullarySiteTypeParameter` with the T's own name as subject -- it is a call the route cannot see
+  // into at all, refused with that reason rather than mislabeled, and never sent to the residual seam.
+  | NullarySiteUnreadable { subject: String }
 
 // THE ONE READER, USED BY ALL THREE DECISIONS. The driver's key enumeration, the module's refusal
 // diagnostics and the checker's redirect all call this, so a call cannot be redirected to an item the
@@ -22800,7 +22805,7 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
     }
   }
   match nullary_type_argument_name(call: call, env: env, module_name: module_name) {
-    Absent => NullarySiteTypeParameter { subject: nullary_callee_name() }
+    Absent => NullarySiteUnreadable { subject: nullary_callee_name() }
     Present { value: t_name } =>
       if requested != "" && requested != t_name {
         NullarySiteMismatch {
@@ -22967,7 +22972,35 @@ fn nullary_call_sites(n: Node, scope: InferScope) -> List<Node> {
     _ => n.children |> flat_map(c => nullary_call_sites(n: c, scope: descent))
   }
   let under_body = match body_of_let { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: descent) }
-  concat(concat(concat(here, under), under_rest), under_body)
+  // BLOCK STATEMENTS ARE A SEQUENCE, not a bag. `infer_block_stmts` threads each `let`'s binder into
+  // the scope of the FOLLOWING sibling statements (`scope_after_stmt_node`); a block descended with one
+  // shared scope would EXPOSE calls that a preceding let shadows -- the binder never reaches the sibling
+  // that uses it, and the shared identity criterion would read the shadowed spelling as the import.
+  if n.expr_data == ExprBlock {
+    nullary_block_sites(children: n.children, scope: scope, si: scope.type_env.source_indices)
+  } else {
+    concat(concat(concat(here, under), under_rest), under_body)
+  }
+}
+
+// THE SEQUENCE TRUTH OF A BLOCK, mirroring `infer_block_stmts`/`scope_after_stmt_node`: statements are
+// read in order, and a value-only `let` statement extends the scope for the siblings that follow it.
+fn nullary_block_sites(children: List<Node>, scope: InferScope, si: Map<String, NewlineIndex>) -> List<Node> {
+  match children |> first {
+    Absent => []
+    Present { value: h } =>
+      let here = nullary_call_sites(n: h, scope: scope)
+      let next = match h.expr_data {
+        ExprLet =>
+          if (h.children |> count) <= 1 {
+            shadow_scope(scope: scope, name: let_binding_name_at(texpr: h, source_indices: si))
+          } else {
+            scope
+          }
+        _ => scope
+      }
+      concat(here, nullary_block_sites(children: children |> skip(1), scope: next, si: si))
+  }
 }
 
 fn shadow_scope(scope: InferScope, name: String) -> InferScope {
@@ -23041,6 +23074,7 @@ fn compiler_nullary_rows(items: List<Node>, module_name: String, env: TypeEnv) -
           NullarySiteOk { t_name: _, t_ref: t_ref, arms: _ } => [t_ref]
           NullarySiteTypeParameter { subject: _ } => []
           NullarySiteMismatch { subject: _, cause: _ } => []
+          NullarySiteUnreadable { subject: _ } => []
         })
     nullary_distinct_refs(xs: refs, seen: []) |> map(r => TypeArgumentRow { key: r })
   }
@@ -23079,6 +23113,14 @@ fn compiler_realized_nullary_refusals(items: List<Node>, module_name: String, en
             [make_error_node(diagnostic: TypeParameterInValuePosition { name: subject, span: s.span }, module_name: module_name)]
           NullarySiteMismatch { subject: subject, cause: cause } =>
             [make_error_node(diagnostic: TypeMismatch { expected: subject, got: concat(nullary_callee_name(), ": ", cause), span: s.span }, module_name: module_name)]
+          NullarySiteUnreadable { subject: subject } =>
+            [make_error_node(
+              diagnostic: TypeMismatch {
+                expected: concat("a statically readable T at '", concat(subject, "': named arguments type_name and discriminant_of")),
+                got: concat(subject, " called with arguments the route cannot read statically"),
+                span: s.span
+              },
+              module_name: module_name)]
           NullarySiteOk { t_name: _, t_ref: _, arms: _ } => []
         }))
   }
@@ -23287,6 +23329,7 @@ fn nullary_redirect_call(texpr: Node, scope: InferScope) -> Node {
               name_span: equality_synthetic_span(module_name: scope.module_name, name: synthesized_name))
           NullarySiteTypeParameter { subject: _ } => texpr
           NullarySiteMismatch { subject: _, cause: _ } => texpr
+          NullarySiteUnreadable { subject: _ } => texpr
         }
       }
     }
