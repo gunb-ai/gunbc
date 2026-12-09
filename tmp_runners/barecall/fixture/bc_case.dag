@@ -1,0 +1,24 @@
+module tmp.bc_case
+
+// Scratch fixture (BARE-CALL blocked-row gap measurement, manager msg_93188684 item b).
+// bc_y: body holds a QUALIFIED call to a module that does not exist -> phase1 walk refuses
+//       (LocallyRefused) -> phase2 seeds it BLOCKED.
+// bc_x: body holds a BARE call to bc_y (same module, keyed roster binding).
+// bc_xq: body holds the QUALIFIED twin call tmp.bc_case.bc_y.
+// bc_z: clean declaration, no references (positive control: not everything blocks).
+
+fn bc_z() -> Int {
+  7
+}
+
+fn bc_y() -> Int {
+  tmp.bc_missing.deep_ref()
+}
+
+fn bc_x() -> Int {
+  bc_y()
+}
+
+fn bc_xq() -> Int {
+  tmp.bc_case.bc_y()
+}

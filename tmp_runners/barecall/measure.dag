@@ -1,0 +1,108 @@
+module tmp.barecall_measure
+
+// BARE-CALL gap measurement (manager msg_93188684 (b)). Builds the production resolution context
+// over the located fixture population (module_graph authorities), runs the resolver's OWN closure
+// demand (name_resolve), and prints module_outcomes declarations for tmp.bc_case.
+// Blocked rows surface as DeclarationRefused; expected-if-gap:
+//   bc_y refused (seed), bc_xq refused (qualified callee edge), bc_x AVAILABLE (bare edge missing),
+//   bc_z available. Prints via the ExitFailure reason channel (probe-verified route).
+
+import v2.std.text { String, string_eq }
+import std.integer { int_to_decimal_string }
+
+data fixture_path: String = "tmp_barecall/fixture/bc_case.dag"
+
+data pool_roots_value: List<String> = ["dag", "src/v2", "tmp_barecall"]
+
+fn fail(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: reason }
+}
+
+fn located() -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: [v2.lens.module_graph.ModuleDeclarationFact { module: "", path: fixture_path }],
+      pool_roots: pool_roots_value
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) { v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) }
+      )
+    }
+  )
+}
+
+fn trees_of(items: List<v2.lens.module_graph.LocatedModuleRoot>) -> FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  fold(
+    items,
+    init: Empty as FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+    f: fn(acc, item) {
+      match item.tree {
+        Present { value: t } => Cons { head: t, tail: acc }
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn dotted(qn: v2.std.qualified_name.QualifiedName) -> String {
+  v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+}
+
+fn outcome_text(o: v2.compiler.resolve.ModuleOutcome) -> String {
+  match o {
+    v2.compiler.resolve.ModuleUnavailable { module: m, refusal: _ } =>
+      concat("UNAVAIL(", concat(dotted(qn: m), ")"))
+    v2.compiler.resolve.ModuleObserved { module: m, declarations: ds } =>
+      concat(
+        "OBS(",
+        concat(
+          dotted(qn: m),
+          concat(
+            ":",
+            fold(
+              ds,
+              init: "",
+              f: fn(acc, d) {
+                concat(
+                  acc,
+                  match d {
+                    v2.compiler.resolve.DeclarationAvailable { path: p } =>
+                      concat("+", concat(dotted(qn: p), ","))
+                    v2.compiler.resolve.DeclarationRefused { path: p, refusal: _ } =>
+                      concat("-", concat(dotted(qn: p), ","))
+                  }
+                )
+              }
+            )
+          )
+        )
+      )
+  }
+}
+
+test fn bc_run() -> std.process.ProcessExit {
+  match located() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      fail(concat("BC|locrejected|nd=", int_to_decimal_string(value: count(xs: ds))))
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
+      let ts = trees_of(items: items)
+      match v2.compiler.name_resolve.resolution_context(
+        lm: v2.extdeps.languages.dag.dag_language_model(),
+        roots: ts,
+        index: v2.std.cross_tree.resolution.source_root_index_empty(),
+        active_roots: Empty,
+        policy: v2.std.resolution_policy.default_name_resolution_policy()
+      ) {
+        Rejected { diagnostics: ds } =>
+          fail(concat("BC|ctxrejected|nd=", int_to_decimal_string(value: count(xs: ds))))
+        Accepted { value: ctx, diagnostics: _ } => {
+          let cd = v2.compiler.name_resolve.closure_declarations_demand(shared: ctx)
+          let mine = filter(xs: cd.module_outcomes, o => string_eq(a: dotted(qn: v2.compiler.resolve.module_outcome_module(o: o)), b: "tmp.bc_case"))
+          fail(concat("BC|n=", concat(int_to_decimal_string(value: count(xs: mine)), concat("|", fold(xs: mine, init: "", f: fn(a, o) { concat(a, concat(outcome_text(o: o), ";")) }))))
+        }
+      }
+    }
+  }
+}
