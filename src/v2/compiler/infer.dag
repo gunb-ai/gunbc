@@ -60,7 +60,7 @@ import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coprodu
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
 import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
 import v2.compiler.fold_lowering { FoldMemberFormal, RosterSignatureLookup, NotARosterPrimitiveCallRow, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_signature_at, FoldMemberRole, FoldStepTakesCollectionMember, FoldStepTakesNoMember, fold_collection_member_type, fold_loop_step, fold_realized_member_role, fold_step_body_node, fold_step_carrier_formal, fold_step_declared_return, fold_step_formal_at, fold_step_member_formal }
-import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, BindBinderSlot, BindBodySlot, BindValueSlot, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_positional_slot, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration }
+import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration }
 import v2.std.list_introduction { list_introduction_elements_optional, list_introduction_head_path }
 import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, ApplicationSlot, ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, application_actual_edges, application_binding_plan, anonymous_signature_arrow, application_binding_plan_over, arrow_declared_parameter_order }
 import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness, canonical_grounding_from_derived_type }
@@ -8169,7 +8169,7 @@ fn infer_unsolved_constructor_type_variable_diagnostic(node: Node) -> Diagnostic
 // (`let x = Absent`): the variable is minted at the use and stays unbound. An unbound variable is the
 // counted frontier, never an admission -- the let is refused at its value.
 fn infer_unannotated_let_unsolved_refusal(node: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Map<Node, List<InferredFacts>>> {
-  match bind_slot_target(n: node, slot: BindValueSlot) {
+  match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
     Absent => outcome_accepted(entries)
     Present { value: bound } =>
       match lookup_inferred_facts_in_entries(entries: entries, key: bound) {
@@ -8202,7 +8202,7 @@ fn infer_bind_annotation_check(node: Node, entries: Map<Node, List<InferredFacts
   match type_annotation_optional(n: node) {
     Absent => outcome_accepted(entries)
     Present { value: annotation } =>
-      match bind_slot_target(n: node, slot: BindValueSlot) {
+      match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
         Absent => outcome_rejected(infer_transform_shape_invalid_diagnostic(node: node))
         Present { value: bound } =>
           infer_judge_declared_position_closing(
@@ -11891,7 +11891,7 @@ fn infer_match_arm_field_binder(acc: InferMatchArmBinders, rows: List<InferBinde
 fn infer_bind_encodes_collection_fold(bind: Node) -> Bool {
   match bind.kind {
     ComputationNode { behavior: Bind } =>
-      match bind_slot_target(n: bind, slot: BindBodySlot) {
+      match bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot) {
         Present { value: body } => infer_loop_takes_collection_member(loop_node: body)
         Absent => false
       }
@@ -11929,10 +11929,10 @@ fn infer_annotated_let_bound_slot(parent: Node, slot: ChildSlot) -> Bool {
       Present { value: _ } =>
         match slot.ordinal {
           PositionalOrdinal { index: i } =>
-            match bind_positional_slot(ordinal: i) {
-              BindValueSlot => true
-              BindBinderSlot => false
-              BindBodySlot => false
+            match std.occurrence_identity.bind_positional_slot(ordinal: i) {
+              std.occurrence_identity.BindValueSlot => true
+              std.occurrence_identity.BindBinderSlot => false
+              std.occurrence_identity.BindBodySlot => false
             }
           LabeledChild => false
         }
@@ -11952,16 +11952,16 @@ fn infer_annotated_let_bound_frame(bind: Node, frame: InferFrame) -> InferFrame 
   }
 }
 
-// THE LET BODY CHILD, told by its slot (v2.std.node bind_positional_slot over the slot's positional ordinal): a body whose edge equals the value's
+// THE LET BODY CHILD, told by its slot (std.occurrence_identity.bind_positional_slot over the slot's positional ordinal): a body whose edge equals the value's
 // is still the body, and the value is never mistaken for it.
 fn infer_let_body_slot(parent: Node, slot: ChildSlot) -> Bool {
   if infer_is_let_bind(bind: parent) {
     match slot.ordinal {
       PositionalOrdinal { index: i } =>
-        match bind_positional_slot(ordinal: i) {
-          BindBodySlot => true
-          BindBinderSlot => false
-          BindValueSlot => false
+        match std.occurrence_identity.bind_positional_slot(ordinal: i) {
+          std.occurrence_identity.BindBodySlot => true
+          std.occurrence_identity.BindBinderSlot => false
+          std.occurrence_identity.BindValueSlot => false
         }
       LabeledChild => false
     }
@@ -12014,10 +12014,10 @@ fn infer_gather_bind_value_no_value_refusal(
   node: Node,
   entries: Map<Node, List<InferredFacts>>,
 ) -> Optional<Diagnostic> {
-  match bind_slot_target(n: node, slot: BindBinderSlot) {
+  match bind_slot_target(n: node, slot: std.occurrence_identity.BindBinderSlot) {
     Absent => optional_absent()
     Present { value: _ } =>
-      match bind_slot_target(n: node, slot: BindValueSlot) {
+      match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
         Absent => optional_absent()
         Present { value: value } =>
           match lookup_inferred_facts_in_entries(entries: entries, key: value) {
@@ -12072,7 +12072,7 @@ fn infer_gather_let_result_row_on_body(
   resolved: ResolvedTree,
   rigid_binders: List<Symbol>,
 ) -> InferGatherFoldAcc {
-  match bind_slot_target(n: node, slot: BindBodySlot) {
+  match bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
     Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
     Present { value: body } =>
       match infer_settled_type_at(target: body, entries: entries) {
@@ -12137,7 +12137,7 @@ fn infer_fold_bind_check(node: Node, entries: Map<Node, List<InferredFacts>>, re
       match infer_settled_type_at(target: init, entries: entries) {
         Absent => Accepted { value: true, diagnostics: Some { diagnostics: infer_fold_member_advisory(reason: ^infer_reason_fold_carrier_type_not_derived, at: init) } }
         Present { value: carrier } =>
-          match bind_slot_target(n: node, slot: BindBodySlot) {
+          match bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
             Absent => Accepted { value: true, diagnostics: Some { diagnostics: infer_fold_member_advisory(reason: ^infer_reason_fold_member_formal_unread, at: node) } }
             Present { value: loop_node } =>
               match fold_loop_step(loop_node: loop_node) {
@@ -12252,7 +12252,7 @@ fn infer_fold_init_closed(node: Node, entries: Map<Node, List<InferredFacts>>, r
         Absent => outcome_accepted(entries)
         Present { value: carrier } =>
           if infer_type_is_open(t: carrier) {
-            match bind_slot_target(n: node, slot: BindBodySlot) {
+            match bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
               Absent => outcome_accepted(entries)
               Present { value: loop_node } =>
                 match fold_loop_step(loop_node: loop_node) {
@@ -12303,7 +12303,7 @@ fn infer_gather_schedules_first(parent: Node, slot: ChildSlot) -> Bool {
 // the key and which the value is not re-derived here: the key is the binder v2.compiler.lexical_scope
 // bind_binder reads (the reader resolve sites the binder with, and infer_is_let_bind gates on), the value
 // is v2.compiler.lexical_scope bind_value, and the body stays in the rest group, where infer_let_body_slot enters it. The
-// predicate classifies the CHILD'S SLOT, not its edge or target (v2.std.node bind_positional_slot over the slot's positional ordinal): the
+// predicate classifies the CHILD'S SLOT, not its edge or target (std.occurrence_identity.bind_positional_slot over the slot's positional ordinal): the
 // normalized tree may share one node at several positions, so a value and a body -- or an annotation and a
 // value -- can carry equal edges, and only the slot says which role a child plays. For the layouts
 // v2.std.compilers.body_lowering lower_bind and lower_bind_annotated write -- key, value, body, then the
@@ -12315,10 +12315,10 @@ fn infer_bind_schedules_key_and_value_first(parent: Node, slot: ChildSlot) -> Bo
     Present { value: _ } =>
       match slot.ordinal {
         PositionalOrdinal { index: i } =>
-          match bind_positional_slot(ordinal: i) {
-            BindBinderSlot => true
-            BindValueSlot => true
-            BindBodySlot => false
+          match std.occurrence_identity.bind_positional_slot(ordinal: i) {
+            std.occurrence_identity.BindBinderSlot => true
+            std.occurrence_identity.BindValueSlot => true
+            std.occurrence_identity.BindBodySlot => false
           }
         LabeledChild => false
       }
