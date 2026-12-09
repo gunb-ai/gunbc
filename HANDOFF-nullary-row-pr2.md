@@ -71,3 +71,8 @@ STILL TO DO at new head: full witness batch (realization_all, competing pair, jo
 - NOTE: earlier chain used two hallucinated witness names (witness_nullary_row_realizes_requested_a, ..._helper_honors_type_name) -> OperandSelectedNothing UNOBSERVED, exit 2. Real 16 names = grep -oE "witness_[a-z0-9_]+" target/realization_head | sort -u. Never cite names not in that list.
 - PR body = /home/briansrls/.worktrees/gunbc/merry-bat-646/notes/pr_body_full.md (published via gh pr edit; all SHAs final; reviewer-decision flags x2 intact; fleet 9/10+1 unobserved). Evidence comment: PR #issuecomment-7566427540.
 - REMAINING: watch CI (heal-generated-artifacts, v2-bootstrap pending at b28b1589d16); then dashboard-ops work-item request-acceptance --pr https://github.com/gunb-ai/gunbc/pull/17640 + parent report (PRs #17567+#17640, before/after by claim identity, red/green pair, clippy, run-time change, caller-parity grep).
+
+## Checkpoint 17 (merry-bat-646) — HANDED BACK
+- CI at final head b28b1589d16: heal-generated-artifacts PASS (run 48409386608), v2-bootstrap PASS (run 48409386701).
+- request-acceptance filed: escalation msg_dd21e3e4-877e-4420-97e2-06bc65702538 (evidence links executed comment 7566427540; 420-char cap — receipt pointer). Full report msg_e4eebf62 (READ).
+- Session idle awaiting manager decision / side-chat ruling on the two REVIEWER DECISIONS. Do not re-run anything unless asked; probes: base 6e99ce685a1 + -r2 2e3891ebb77 (both on origin, neither to be moved).
