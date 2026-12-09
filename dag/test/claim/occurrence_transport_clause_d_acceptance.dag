@@ -2814,6 +2814,30 @@ fn full_route_binder_row(
 
 data clause_d_entry_subject: String = "x"
 
+// P1 (manager msg_9fa6481e): the exposure authority returns DeclarationExposure, NOT Bool.
+// Match it explicitly: exactly LexicalExposure survives, and its ordered exposing_scope must
+// equal the binder's own body scope derived from the row's containment (ancestors ++ [terminal]
+// with terminal as terminal). ModuleExposure and RootExposure fail; there is no wildcard. The
+// && operand is now Bool at every position (the previous shape handed a DeclarationExposure to
+// && and the seed ACCEPTED it -- type-checker hole reported separately, repro in flight).
+fn full_route_binder_lexical_exposure_holds(row: v2.compiler.occurrence_transport_assembly.AssemblyRow) -> Bool {
+  match std.occurrence_binding_candidates.declaration_exposure_from_containment(
+    module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
+    containment: row.containment,
+    grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure,
+    bind_slot: row.bind_slot
+  ) {
+    LexicalExposure { exposing_scope: scope } =>
+      chain_text(ids: scope.ancestors)
+        == chain_text(
+          ids: std.algebra.list_push(xs: row.containment.ancestors, item: row.containment.terminal)
+        )
+        && scope.terminal.value == row.containment.terminal.value
+    ModuleExposure { module: _ } => false
+    RootExposure => false
+  }
+}
+
 // THE POPULATION BEHIND THE BODY READING (manager msg_89a8f82a condition 2): BOTH x binder
 // declaration rows on the production route arrive via the ROLE-READ path -- not one of them
 // arrives by DeclaresAt (a tree-declared row would carry role_read false). Executed as part of
@@ -2860,12 +2884,7 @@ fn occurrence_transport_full_route_let_binder_role_read_verdict() -> Bool {
                       Absent => false
                       Present { value: slot } =>
                         slot == std.occurrence_identity.BindBinderSlot
-                          && std.occurrence_binding_candidates.declaration_exposure_from_containment(
-                            module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
-                            containment: row.containment,
-                            grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure,
-                            bind_slot: row.bind_slot
-                          )
+                          && full_route_binder_lexical_exposure_holds(row: row)
                     }
                     && all_x_declarations_role_read(rows: ready.rows)
               }
@@ -3179,6 +3198,70 @@ fn sites_match<T>(
     )
 }
 
+// P2 (manager msg_9fa6481e): POSITIONAL correspondence. sites_match is a set-level id-keyed
+// bijection -- a consistently misassigned pair (ids, extents, terminals all moving together as
+// the rows swap sites) survives it. The parser derives EXPECTED SITES IN ORDER (the binder walk
+// visits the lets in source order); the projected rows likewise arrive in parse order. Pairing
+// position-to-position is what says WHICH site each id belongs to, not merely that some id is
+// somewhere. Fail-closed: lengths must agree, every step must pair, both sides must exhaust.
+type SiteZipAcc {
+  ok: Bool,
+  rest: List<ExpectedHelperSite>
+}
+
+fn site_row_matches<T>(
+  e: ExpectedHelperSite,
+  r: T,
+  id_of: fn(T) -> std.occurrence_identity.OccurrenceId,
+  span_of: fn(T) -> std.types.SourceSpan,
+  chain_of: fn(T) -> std.occurrence_identity.OccurrenceContainmentPath
+) -> Bool {
+  id_of(r).value == e.id
+    && span_of(r).start == e.span_start
+    && span_of(r).end == e.span_end
+    && chain_text(ids: chain_of(r).ancestors) == chain_text(ids: e.ancestors)
+}
+
+fn sites_match_in_order<T>(
+  expected: List<ExpectedHelperSite>,
+  projected: List<T>,
+  id_of: fn(T) -> std.occurrence_identity.OccurrenceId,
+  span_of: fn(T) -> std.types.SourceSpan,
+  chain_of: fn(T) -> std.occurrence_identity.OccurrenceContainmentPath
+) -> Bool {
+  count(expected) == count(projected)
+    && match fold(
+      projected,
+      init: SiteZipAcc { ok: true, rest: expected },
+      f: fn(acc, r) {
+        if !acc.ok {
+          SiteZipAcc { ok: false, rest: acc.rest }
+        } else {
+          match std.algebra.list_head(xs: acc.rest) {
+            Absent => SiteZipAcc { ok: false, rest: acc.rest }
+            Present { value: e } =>
+              match std.algebra.list_tail(xs: acc.rest) {
+                Absent => SiteZipAcc { ok: false, rest: acc.rest }
+                Present { value: tail } =>
+                  SiteZipAcc {
+                    ok: site_row_matches(
+                      e: e,
+                      r: r,
+                      id_of: id_of,
+                      span_of: span_of,
+                      chain_of: chain_of
+                    ),
+                    rest: tail
+                  }
+              }
+          }
+        }
+      }
+    ) {
+      SiteZipAcc { ok: ok, rest: rest } => ok && count(rest) == 0
+    }
+}
+
 // The admitted name-production table, once: the same admission the assembly's drivers run.
 fn admitted_production_table() -> std.optional.Optional<Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>> {
   match v2.compiler.occurrence_role.name_production_table_admission(
@@ -3233,6 +3316,20 @@ fn occurrence_transport_anchor_correspondence_twin_verdict() -> Bool {
                     Present { value: mention_site } =>
                       count(binder_sites) == 2
                         && sites_match(
+                          expected: binder_sites,
+                          projected: scan_decl_rows(
+                            transport: ready.transport,
+                            want: clause_d_helper_spelling()
+                          ),
+                          id_of: fn(r) { r.occurrence },
+                          span_of: fn(r) { r.diagnostic_span },
+                          chain_of: fn(r) { r.containment }
+                        )
+                        // P2 (manager msg_9fa6481e): the twin keeps the POSITIONAL correspondence
+                        // too -- this is the accepted control for the control: the positional
+                        // predicate accepts the unmutated rows, so the mutant's rejection below
+                        // isolates the mutant, not the predicate.
+                        && sites_match_in_order(
                           expected: binder_sites,
                           projected: scan_decl_rows(
                             transport: ready.transport,
@@ -3310,24 +3407,63 @@ fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
                         ) {
                           Absent => false
                           Present { value: r2 } => {
+                            // P2 (manager msg_9fa6481e): the terminal MOVES WITH THE ID and the
+                            // ancestor chain is kept; the consistent pair (id + its extent + its
+                            // terminal) swaps sites. The OLD anchored_row then accepts the mutant
+                            // (id in parser population, terminal == own id, picks among the kept
+                            // ancestors, span == that id's OWN recorded extent); the set-level
+                            // id-keyed bijection also accepts (both rows are self-consistent);
+                            // only the POSITIONAL correspondence predicate -- expected sites from
+                            // the parser walk, projected rows in parse order, paired step to step
+                            // -- rejects, because site 1's id no longer arrives at position 1.
                             let m1 = std.occurrence_identity.DeclarationOccurrence {
                               occurrence: r2.occurrence,
-                              containment: r1.containment,
+                              containment: std.occurrence_identity.OccurrenceContainmentPath {
+                                ancestors: r1.containment.ancestors,
+                                terminal: r2.occurrence
+                              },
                               category: r2.category,
                               diagnostic_span: r2.diagnostic_span,
                               bind_slot: r2.bind_slot
                             }
                             let m2 = std.occurrence_identity.DeclarationOccurrence {
                               occurrence: r1.occurrence,
-                              containment: r2.containment,
+                              containment: std.occurrence_identity.OccurrenceContainmentPath {
+                                ancestors: r2.containment.ancestors,
+                                terminal: r1.occurrence
+                              },
                               category: r1.category,
                               diagnostic_span: r1.diagnostic_span,
                               bind_slot: r1.bind_slot
                             }
                             let mutated = [m1, m2]
-                            // population kept, correspondence broken
+                            // population kept (same two genuine ids), OLD predicate accepts,
+                            // set-level bijection accepts, positional correspondence REJECTS.
                             count(mutated) == count(projected)
-                              && !sites_match(
+                              && has_id(ids: ready.parse_ids, wanted: m1.occurrence)
+                              && has_id(ids: ready.parse_ids, wanted: m2.occurrence)
+                              && anchored_row(
+                                occurrence: m1.occurrence,
+                                category: m1.category,
+                                span: m1.diagnostic_span,
+                                containment: m1.containment,
+                                ready: ready
+                              )
+                              && anchored_row(
+                                occurrence: m2.occurrence,
+                                category: m2.category,
+                                span: m2.diagnostic_span,
+                                containment: m2.containment,
+                                ready: ready
+                              )
+                              && sites_match(
+                                expected: binder_sites,
+                                projected: mutated,
+                                id_of: fn(r) { r.occurrence },
+                                span_of: fn(r) { r.diagnostic_span },
+                                chain_of: fn(r) { r.containment }
+                              )
+                              && !sites_match_in_order(
                                 expected: binder_sites,
                                 projected: mutated,
                                 id_of: fn(r) { r.occurrence },
@@ -3755,6 +3891,7 @@ fn occurrence_transport_kind_param_row_fact_absent_verdict() -> Bool {
 // not answerable from this transport today: no rows, exposure-mediated or not. The leg pins the
 // refusal, and if the route ever accepts it demands the measured p-row absence with the boxy
 // rows present -- a future mint moves this leg (a finding, not noise).
+
 fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> std.process.ProcessExit {
   claim_verdict_exit(verdict: occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict())
 }
@@ -3764,7 +3901,11 @@ fn occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict() -> Boo
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
+        // P2 (manager msg_9fa6481e): the lambda's OWN recorded refusal, pinned (measured via a
+        // temporary probe entry, since removed): the lambda param binder p is read by a head the
+        // admitted population carries as a binder role, and the tree mints no bearer for it.
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: why } =>
+          why == "assembly-refused:role-read-binder-missing:p"
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           count(scan_decl_rows(transport: ready.transport, want: "boxy")) != 0
             && count(scan_decl_rows(transport: ready.transport, want: "p")) == 0
@@ -3803,13 +3944,128 @@ fn occurrence_transport_kind_call_head_ref_route_gap() -> std.process.ProcessExi
 
 fn occurrence_transport_kind_call_head_ref_route_gap_verdict() -> Bool {
   match clause_d_route_over(text: kind_operator_ref_source()) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    // P2 (manager msg_9fa6481e): the SPECIFIC recorded refusal is pinned; a frontend rejection
+    // or a different assembly refusal fails this leg instead of silently satisfying it.
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: why } =>
+          why == "assembly-refused:missing-authored:reference-ancestor"
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => false
       }
   }
 }
 
 data kind_operator_ref_source: String = "module test.fixture.occurrence_transport.clause_d\n\ntype Box1 {\n  field: Int\n}\n\nfn boxy() -> Box1 {\n  Box1\n}\n\nfn picks() -> Int {\n  let x = 1\n  x\n}\n\nfn two_params(a: Int, b: Int) -> Int {\n  a + b\n}\n"
+
+// P1 (manager msg_9fa6481e): the covering-row refusal is driven DIRECTLY at authority level
+// with supplied inputs, not only through coalesce_rows. mint_role_read_rows is invoked with a
+// hand-supplied declared list and binders list; the covering path (declared_covers) is reached,
+// so root/spans are never consulted -- they come from the route for honesty and their
+// non-consumption is itself pinned by the exact expected outcome (skip: WalkRows with no rows
+// added; disagreement: exactly one RoleReadSlotDisagrees naming the binder's occurrence).
+fn mint_covering_row(
+  value: Int,
+  slot: std.optional.Optional<std.occurrence_identity.BindSlot>
+) -> v2.compiler.occurrence_transport_assembly.AssemblyRow {
+  let occ = std.occurrence_identity.OccurrenceId { value: value }
+  v2.compiler.occurrence_transport_assembly.AssemblyRow {
+    occurrence: occ,
+    containment: std.occurrence_identity.OccurrenceContainmentPath {
+      ancestors: [],
+      terminal: occ
+    },
+    category: std.occurrence_identity.LexicalValueOccurrence,
+    diagnostic_span: std.types.SourceSpan {
+      file: "f.dag" as std.types.FilePath,
+      start: 0,
+      end: 4
+    },
+    authored_name: "x",
+    is_declaration: true,
+    role_read: false,
+    index_category: std.optional.optional_absent(),
+    category_from_index: false,
+    bind_slot: slot
+  }
+}
+
+fn mint_admitted_binder(value: Int) -> v2.compiler.occurrence_transport_assembly.RoleBinder {
+  v2.compiler.occurrence_transport_assembly.RoleBinder {
+    occurrence: std.occurrence_identity.OccurrenceId { value: value },
+    spelling: "x",
+    category: std.occurrence_identity.LexicalValueOccurrence,
+    reader: v2.compiler.occurrence_role.ReadLetBinder
+  }
+}
+
+// Pair A: covering Present(BindBinderSlot) with admitted Present(BindBinderSlot) -- the skip
+// SUCCEEDS: WalkRows with no row minted (the tree's word wins the collision) and no refusal.
+fn occurrence_transport_mint_skip_agrees_twin() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_mint_skip_agrees_twin_verdict())
+}
+
+fn occurrence_transport_mint_skip_agrees_twin_verdict() -> Bool {
+  match clause_d_route_over(text: clause_d_init_source()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
+      match route {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
+          match v2.compiler.occurrence_transport_assembly.mint_role_read_rows(
+            declared: [mint_covering_row(
+              value: 991,
+              slot: std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+            )],
+            binders: [mint_admitted_binder(value: 991)],
+            root: ready.parse_root,
+            spans: ready.spans
+          ) {
+            v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+              count(rows) == 0
+            v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: _ } => false
+          }
+      }
+  }
+}
+
+// Pair B: covering Absent with admitted Present(BindBinderSlot) -- the disagreement REFUSES,
+// exactly one RoleReadSlotDisagrees, and its occurrence identity is the binder's own id.
+fn occurrence_transport_mint_disagrees_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_mint_disagrees_refuses_verdict())
+}
+
+fn occurrence_transport_mint_disagrees_refuses_verdict() -> Bool {
+  match clause_d_route_over(text: clause_d_init_source()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
+      match route {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
+          match v2.compiler.occurrence_transport_assembly.mint_role_read_rows(
+            declared: [mint_covering_row(
+              value: 992,
+              slot: std.optional.optional_absent()
+            )],
+            binders: [mint_admitted_binder(value: 992)],
+            root: ready.parse_root,
+            spans: ready.spans
+          ) {
+            v2.compiler.occurrence_transport_assembly.WalkRows { rows: _ } => false
+            v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: refusals } =>
+              match std.algebra.list_head(xs: refusals) {
+                Absent => false
+                Present { value: head } =>
+                  count(refusals) == 1
+                    && match head {
+                      v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees {
+                        occurrence_value: occurrence_value,
+                        spelling: spelling
+                      } => occurrence_value == 992 && spelling == "x"
+                      _ => false
+                    }
+              }
+          }
+      }
+  }
+}
