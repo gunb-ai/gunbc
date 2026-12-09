@@ -41907,15 +41907,20 @@ pub fn nullary_callee_identity(
 ) -> Option<Rc<DeclaredCallableIdentity>> {
     match nullary_callee_spelling(n, scope.clone()) {
         std::option::Option::None => std::option::Option::None,
-        Some(spelling) => {
-            match (*call_target_for_direct_call(scope.clone(), spelling.clone())).clone() {
-                CallTargetOutcome::DeclaredCallableResolved { declared: d, .. } => Some(d.clone()),
-                CallTargetOutcome::DeclaredCallableIdentityResolved { declared: d, .. } => {
-                    Some(d.clone())
+        Some(spelling) => match v1_rt::map_get(&scope.body_locals.clone(), spelling.clone()) {
+            Some(_) => std::option::Option::None,
+            std::option::Option::None => {
+                match (*call_target_for_direct_call(scope.clone(), spelling.clone())).clone() {
+                    CallTargetOutcome::DeclaredCallableResolved { declared: d, .. } => {
+                        Some(d.clone())
+                    }
+                    CallTargetOutcome::DeclaredCallableIdentityResolved { declared: d, .. } => {
+                        Some(d.clone())
+                    }
+                    _ => std::option::Option::None,
                 }
-                _ => std::option::Option::None,
             }
-        }
+        },
     }
 }
 
@@ -41961,23 +41966,79 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
                 }
             }
         };
+        let value_children = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprLet => match n.children.clone().first().cloned() {
+                std::option::Option::None => n.children.clone(),
+                Some(v) => Rc::new(vec![v.clone()]),
+            },
+            _ => n.children.clone(),
+        };
+        let body_of_let = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprLet => {
+                if ((n.children.clone().len() as i64) > 1) {
+                    match n.children.clone().get((1) as usize).cloned() {
+                        std::option::Option::None => n.body.clone(),
+                        Some(_) => n.body.clone(),
+                    }
+                } else {
+                    n.body.clone()
+                }
+            }
+            _ => n.body.clone(),
+        };
         let under = Rc::new({
             let mut __result = Vec::new();
-            for c in n.children.clone().iter().cloned() {
+            for c in value_children.iter().cloned() {
                 __result.extend(
-                    (*nullary_call_sites(c.clone(), descent.clone()))
+                    (*nullary_call_sites(c.clone(), scope.clone()))
                         .iter()
                         .cloned(),
                 );
             }
             __result
         });
-        let under_body = match n.body.clone() {
+        let under_rest = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprLet => {
+                if ((n.children.clone().len() as i64) > 1) {
+                    Rc::new({
+                        let mut __result = Vec::new();
+                        for c in Rc::new(v1_rt::list_skip(&n.children.clone(), 1))
+                            .iter()
+                            .cloned()
+                        {
+                            __result.extend(
+                                (*nullary_call_sites(c.clone(), descent.clone()))
+                                    .iter()
+                                    .cloned(),
+                            );
+                        }
+                        __result
+                    })
+                } else {
+                    Rc::new(vec![])
+                }
+            }
+            _ => Rc::new({
+                let mut __result = Vec::new();
+                for c in n.children.clone().iter().cloned() {
+                    __result.extend(
+                        (*nullary_call_sites(c.clone(), descent.clone()))
+                            .iter()
+                            .cloned(),
+                    );
+                }
+                __result
+            }),
+        };
+        let under_body = match body_of_let.clone() {
             std::option::Option::None => Rc::new(vec![]),
             Some(b) => nullary_call_sites(b.clone(), descent.clone()),
         };
         v1_rt::concat(
-            v1_rt::concat(here.clone(), under.clone()),
+            v1_rt::concat(
+                v1_rt::concat(here.clone(), under.clone()),
+                under_rest.clone(),
+            ),
             under_body.clone(),
         )
     })
