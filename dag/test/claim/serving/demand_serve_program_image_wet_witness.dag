@@ -43,7 +43,7 @@ import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.cli_dispatch_surface { gunbc_cli_subcommands, CliSubcommandRow, CliOptionRow }
 import gunbc.design_ruling { design_rulings }
-import gunbc.resolved_program_store_root { resolved_program_store_root }
+import gunbc.resolved_program_store_root { resolved_program_store_leaf, resolved_program_store_root }
 
 // The probe's answer without reuse, and the mutated answer: `serve` folds the two `qty` literals it
 // reads from ITS OWN source, so editing the file changes the response and the key together.
@@ -362,4 +362,18 @@ test fn the_lift_is_recorded_as_a_ruling_row() -> Bool {
       string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_host_wiring_operator_approved_2026_12_09")
         && string_contains(s: r.provenance, pattern: "yes its lifted")
     )
+}
+
+// THE STORE'S PLACE IS THE MODELED ROW'S. The seed finds its store beside its own executable under the
+// leaf STORE_LEAF, a stated copy of gunbc.resolved_program_store_root resolved_program_store_leaf: the
+// seed cannot import the row, and the provisioning routes create the directory from the row. A copy that
+// drifted would leave every provisioned directory unused while the seed looked elsewhere -- a store that
+// never hits and never refuses. GREEN: the seed's constant spells the row's leaf, and the row derives the
+// directory beside a binary. RED: edit either spelling and the source comparison fails. It lives here,
+// beside the runs that exercise the same directory, because it reads the checkout's seed source.
+test fn the_seed_store_leaf_is_the_modeled_leaf() -> Bool {
+  let source = Filesystem.Read(path: "src/v1/stage0/src/cli_run/resolved_program_store.rs")
+  source.success
+    && string_contains(s: source.content, pattern: concat(concat("const STORE_LEAF: &str = \"", resolved_program_store_leaf as String), "\";"))
+    && (resolved_program_store_root(serve_binary: "/srv/instance/bin/gunbc") as String) == "/srv/instance/bin/resolved-programs"
 }
