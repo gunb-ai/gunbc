@@ -210,9 +210,7 @@ fn fixture_rows_of_class(rows: List<CompileDiagnosticCensusRow>, wanted: String)
 }
 
 fn fixture_has_class(rows: List<CompileDiagnosticCensusRow>, wanted: String) -> Bool {
-  // `count` in this module is the census predicate builder (selector, cmp, k); the list
-  // non-emptiness test uses the kernel `any` so it is not shadowed by that definition.
-  any(rows, r => (r.diagnostic_class as String) == wanted)
+  count(fixture_rows_of_class(rows, wanted)) > 0
 }
 
 // PURE READS OVER THE PROJECTION LIST, never over the outcome. Looking up a function by source
@@ -730,7 +728,7 @@ fn exact_blocking(rows: List<ExpectedCensusRow>) -> CensusPredicate {
   ExactBlocking { rows: rows }
 }
 
-fn count(
+fn count_predicate(
   selector: CensusSelector,
   cmp: CensusCmp,
   k: Int
@@ -793,7 +791,7 @@ fn row_count(
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
-    expectation: CensusExpected { predicate: count(selector: selector, cmp: cmp, k: k) }
+    expectation: CensusExpected { predicate: count_predicate(selector: selector, cmp: cmp, k: k) }
   )
 }
 
