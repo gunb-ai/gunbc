@@ -13,29 +13,16 @@ import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
 import gunbc.roadmap.roadmap_workflow_stage { workflow_segment_kind_label, workflow_segment_state_key }
 import gunbc.roadmap.roadmap_submission { candidate_handoff_state_key }
 import gunbc.worker_lifecycle { WorkerProcessEvidence, worker_process_observed_command, worker_process_evidence_label }
-import gunbc.harness.harness_throughput { HarnessRoundLedger, RoundsObserved, RoundsUnobserved }
+import gunbc.harness.harness_throughput { RoundsObserved, RoundsUnobserved }
 import gunbc.roadmap.roadmap_program_view { program_parent_ids_index, program_depth_lookup_map, program_int_max }
 
-// Each window is an actual UTC clock hour ending at this observation. A pending
-// provider request can outlive its process. Only process evidence paints the live worker.
-data planning_hour_offsets: List<Int> = [7, 6, 5, 4, 3, 2, 1, 0]
+type PlanningWork { running: Bool, evidence: String }
 
-type PlanningWork {
-  windows: List<String>
-  evidence: String
+fn planning_process_running(process: WorkerProcessEvidence) -> Bool {
+  match worker_process_observed_command(process:process) { Present {value:_} => true Absent => false }
 }
 
-fn planning_work_windows(process: WorkerProcessEvidence, ledger: HarnessRoundLedger, observed_s: Int) -> List<String> {
-  let live = match worker_process_observed_command(process: process) { Present { value: _ } => ["live"] Absent => [] }
-  let round_windows = match ledger {
-    RoundsUnobserved { reason: _ } => []
-    RoundsObserved { rounds } => filter(planning_hour_offsets, offset =>
-      any(rounds, r => r.epoch_ms > 0 && r.epoch_ms <= observed_s * 1000 + 999 && r.epoch_ms / 3600000 == observed_s / 3600 - offset))
-  }
-  concat(live, concat(if count(round_windows) > 0 { ["shift"] } else { [] }, map(round_windows, h => to_string(h))))
-}
-
-fn planning_work(p: WorkflowAttemptProgress, observed_s: Int) -> PlanningWork {
+fn planning_work(p: WorkflowAttemptProgress) -> PlanningWork {
   let rounds_text = match p.rounds {
     RoundsUnobserved { reason: _ } => "Rounds unobserved"
     RoundsObserved { rounds } => {
@@ -45,7 +32,7 @@ fn planning_work(p: WorkflowAttemptProgress, observed_s: Int) -> PlanningWork {
   }
   let stages = map(p.segments, s => join([workflow_segment_kind_label(kind: s.kind), " ", workflow_segment_state_key(state: s.state)], ""))
   PlanningWork {
-    windows: planning_work_windows(process: p.process, ledger: p.rounds, observed_s: observed_s),
+    running: planning_process_running(process:p.process),
     evidence: join([concat("Attempt ", p.attempt_key), rounds_text, worker_process_evidence_label(evidence: p.process), candidate_handoff_state_key(state: p.handoff), join(stages, " · ")], " · "),
   }
 }
@@ -83,7 +70,7 @@ fn planning_components(ids: List<String>, adjacent: Map<String, List<String>>) -
   all.groups
 }
 
-fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, attempts: List<WorkflowAttemptProgress>, observed_s: Int, bindings: List<IntentionBinding>) -> PlanningGraph {
+fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, attempts: List<WorkflowAttemptProgress>, bindings: List<IntentionBinding>) -> PlanningGraph {
   let declarations = lineage_index(nodes:nodes)
   let bound = bindings_by_node(rows:bindings)
   let fuel = count(nodes) + 1
@@ -96,7 +83,7 @@ fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<Road
   let empty_work: Map<String, PlanningWork> = empty_map()
   let work = fold(attempts, init: empty_work, f: (acc, p) => match map_get(acc, p.node_id) {
     Present { value: _ } => acc
-    Absent => map_insert(acc, p.node_id, planning_work(p: p, observed_s: observed_s))
+    Absent => map_insert(acc, p.node_id, planning_work(p:p))
   })
   let issues = map(standings, row => {
     let declaration = lineage_lookup(index:declarations,id:row.node)

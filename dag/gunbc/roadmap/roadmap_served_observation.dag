@@ -418,12 +418,11 @@ fn served_observation_standings_surface_for_instance(instance: HostDashboardInst
 fn served_planning_surface(doc: RoadmapDocument, declared: List<RoadmapNode>, standings: List<RoadmapStandingsDocumentRow>, observed: BeltWorkflowAttempts, observed_at: String) -> ServedObservationSurface {
   match rfc3339_parse_instant(text:observed_at) {
     Rfc3339InstantRefused { cause: _ } => ServedObservationSurface {kind:PlanningPage,status:503,body:"Planning observation has no UTC instant."}
-    Rfc3339InstantParsed { instant:i, spelling:_ } => {
-      let seconds = rfc3339_instant_unix_seconds(i:i)
+    Rfc3339InstantParsed { instant:_, spelling:_ } => {
       let attempts = match observed {WorkflowAttemptsObserved {attempts} => attempts WorkflowAttemptsRefused {reason:_} => []}
       let refused = match observed {WorkflowAttemptsObserved {attempts:_} => none WorkflowAttemptsRefused {reason} => Present {value:reason}}
-      let graph = planning_graph(standings:standings, nodes:concat(doc_all_nodes(doc:doc),declared), edges:concat(doc_all_edges(doc:doc),declared_roadmap_edges()), attempts:attempts, observed_s:seconds, bindings:roadmap_intention_bindings)
-      match try_serialize_html_source(node:planning_page(graph:graph,observed_at:observed_at,observed_s:seconds,refused:refused,styles:roadmap_styles())) {
+      let graph = planning_graph(standings:standings, nodes:concat(doc_all_nodes(doc:doc),declared), edges:concat(doc_all_edges(doc:doc),declared_roadmap_edges()), attempts:attempts, bindings:roadmap_intention_bindings)
+      match try_serialize_html_source(node:planning_page(graph:graph,observed_at:observed_at,refused:refused,styles:roadmap_styles())) {
         EmitOk {html} => ServedObservationSurface {kind:PlanningPage,status:200,body:html}
         EmitRejected {reason} => ServedObservationSurface {kind:PlanningPage,status:500,body:page_render_refusal_body(reason:reason)}
       }

@@ -1,7 +1,7 @@
 module gunbc.roadmap.roadmap_planning_client
 import std.types { String, List }
-import extdeps.languages.typescript.program { TsExpr, TsStmt, TsProgram, serialize_typescript_program, ts_const, ts_let, ts_index, ts_cond, ts_for_of, ts_block, ts_return, ts_binop, ts_lit_num, ts_object, ts_field, ts_new }
-import gunbc.roadmap.roadmap_allocation_client { js_id, js_lit, js_get, js_send, js_set, js_do, js_fn, js_invoke, js_when, js_branch, js_eq, js_not, js_or, js_and, js_plus, js_element, js_create, js_text }
+import extdeps.languages.typescript.program { TsExpr, TsStmt, TsProgram, serialize_typescript_program, ts_const, ts_index, ts_cond, ts_for_of, ts_block, ts_return, ts_binop, ts_lit_num, ts_object, ts_field, ts_new }
+import gunbc.roadmap.roadmap_allocation_client { js_id, js_lit, js_get, js_send, js_set, js_do, js_fn, js_invoke, js_when, js_eq, js_not, js_or, js_plus, js_element, js_create, js_text }
 
 fn planning_local_member(name: String, property: String) -> TsExpr { js_get(js_id(name),property) }
 fn planning_data(name: String, key: String) -> TsExpr { js_get(planning_local_member(name,"dataset"),key) }
@@ -83,72 +83,31 @@ fn planning_inspector_statements() -> List<TsStmt> {
   ]
 }
 
-fn planning_replay_statements() -> List<TsStmt> {
-  [
-    ts_const("workers",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-page [data-windows]")])),
-    ts_let("timer",js_id("null")),
-    ts_const("paint",js_fn([],[
-      ts_let("count",ts_lit_num("0")),
-      ts_for_of("worker",js_id("workers"),ts_block([
-        ts_const("visible",js_send(js_send(planning_data("worker","windows"),"split",[js_lit(" ")]),"includes",[planning_local_member("period","value")])),
-        js_set(planning_data("worker","on"),ts_cond(js_id("visible"),js_lit("yes"),js_lit("no"))),
-        js_when(js_and(js_id("visible"),planning_data("worker","workerIssue")),[js_set(js_id("count"),js_plus(js_id("count"),ts_lit_num("1")))]),
-      ])),
-      ts_const("status",js_element("planning-count")),
-      js_when(js_not(planning_data("status","unavailable")),[
-        ts_const("live",js_eq(planning_local_member("period","value"),js_lit("live"))),
-        js_text(js_id("status"),ts_cond(js_eq(js_id("count"),ts_lit_num("0")),
-          ts_cond(js_id("live"),js_lit("No running worker at this observation."),js_lit("No worker rounds recorded in this period.")),
-          js_plus(js_plus(js_id("count"),ts_cond(js_eq(js_id("count"),ts_lit_num("1")),js_lit(" issue"),js_lit(" issues"))),
-            ts_cond(js_id("live"),js_lit(" with an observed running worker"),js_lit(" with recorded worker rounds"))))),
-      ]),
-    ])),
-    ts_const("stop",js_fn([],[
-      planning_call("clearInterval",[js_id("timer")]),js_set(js_id("timer"),js_id("null")),js_text(js_id("play"),js_lit("Replay hours")),
-    ])),
-    planning_event(js_id("period"),"change",js_fn([],[planning_call("stop",[]),planning_call("paint",[])])),
-    planning_event(js_id("play"),"click",js_fn([],[
-      js_when(js_id("timer"),[planning_call("stop",[]),ts_return(none)]),
-      js_set(planning_local_member("period","value"),js_lit("7")),planning_call("paint",[]),js_text(js_id("play"),js_lit("Pause")),
-      js_set(js_id("timer"),js_invoke("setInterval",[js_fn([],[
-        js_branch(js_eq(planning_local_member("period","value"),js_lit("0")),[
-          planning_call("stop",[]),js_set(planning_local_member("period","value"),js_lit("live")),
-        ],[js_set(planning_local_member("period","value"),js_invoke("String",[ts_binop(js_invoke("Number",[planning_local_member("period","value")]),"-",ts_lit_num("1"))]))]),
-        planning_call("paint",[]),
-      ]),ts_lit_num("1600")])),
-    ])),
-    planning_event(js_id("window"),"pagehide",js_id("stop")),planning_call("paint",[]),
-  ]
-}
-
-// Follow the clock of the served snapshot. Only the observation view follows a
-// new tick automatically; a reader replaying a past hour keeps their position.
+// Follow newly published observations while the reader is at the overview.
 fn planning_follow_statements() -> List<TsStmt> {
   let params = planning_local_member("url","searchParams")
   let update = js_fn(["observation"],[
-    js_when(js_or(js_not(js_id("observation")),js_not(js_eq(planning_local_member("period","value"),js_lit("live")))),[ts_return(none)]),
+    js_when(js_or(js_not(js_id("observation")),js_send(js_id("document"),"querySelector",[js_lit(".planning-page details[open]")])),[ts_return(none)]),
     js_when(ts_binop(planning_local_member("observation","observed_at"),">",planning_data("main","observedAt")),[
-      js_do(js_send(params,"set",[js_lit("view"),js_lit("live")])),
       js_do(js_send(params,"set",[js_lit("issue"),planning_local_member("picker","value")])),
       js_do(js_send(js_id("location"),"replace",[planning_local_member("url","href")])),
     ]),
   ])
   let read = js_fn(["response"],[ts_return(Present {value:ts_cond(planning_local_member("response","ok"),js_send(js_id("response"),"json",[]),js_id("null"))})])
   let poll = js_fn([],[
-    js_when(js_or(planning_local_member("document","hidden"),js_not(js_eq(planning_local_member("period","value"),js_lit("live")))),[ts_return(none)]),
+    js_when(js_or(planning_local_member("document","hidden"),js_eq(planning_local_member("location","protocol"),js_lit("file:"))),[ts_return(none)]),
     ts_const("request",js_invoke("fetch",[js_lit("/observation.json"),ts_object([ts_field("cache",js_lit("no-store"))])])),
     js_do(js_send(js_send(js_send(js_id("request"),"then",[read]),"then",[update]),"catch",[js_fn([],[])])),
   ])
   [
     ts_const("url",ts_new(js_id("URL"),[planning_local_member("location","href")])),
     ts_const("main",js_send(js_id("document"),"querySelector",[js_lit(".planning-page")])),
-    js_when(js_eq(js_send(params,"get",[js_lit("view")]),js_lit("live")),[js_set(planning_local_member("period","value"),js_lit("live")),planning_call("paint",[])]),
     js_when(js_send(params,"get",[js_lit("issue")]),[js_set(planning_local_member("picker","value"),js_send(params,"get",[js_lit("issue")])),planning_call("inspect",[])]),
     planning_call("setInterval",[poll,ts_lit_num("60000")]),
   ]
 }
 
 fn planning_client_source() -> String {
-  let bindings = [ts_const("picker",js_element("planning-select")),ts_const("details",js_element("planning-details")),ts_const("period",js_element("planning-period")),ts_const("play",js_element("planning-play"))]
-  serialize_typescript_program(p:TsProgram {ts_nocheck:false,header_lines:[],statements:concat(bindings,concat(planning_inspector_statements(),concat(planning_replay_statements(),planning_follow_statements())))})
+  let bindings = [ts_const("picker",js_element("planning-select")),ts_const("details",js_element("planning-details"))]
+  serialize_typescript_program(p:TsProgram {ts_nocheck:false,header_lines:[],statements:concat(bindings,concat(planning_inspector_statements(),planning_follow_statements()))})
 }

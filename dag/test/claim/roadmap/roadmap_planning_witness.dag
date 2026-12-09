@@ -7,9 +7,9 @@ import gunbc.roadmap.roadmap_lineage { lineage_index }
 import gunbc.roadmap.roadmap_intention_binding { serves, bindings_by_node }
 import gunbc.roadmap.roadmap_planning_direction { planning_placement }
 import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
-import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, planning_graph, planning_work_windows }
-import gunbc.worker_lifecycle { WorkerProcessExited, WorkerProcessRunning }
-import gunbc.harness.harness_throughput { RoundsObserved, RoundsUnobserved, RoundObservation }
+import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningWork, PlanningIssue, planning_graph, planning_process_running }
+import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited, WorkerProcessRunning }
+import gunbc.roadmap.roadmap_planning_projects { planning_current_workers, planning_project }
 import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map }
 import gunbc.roadmap.roadmap_planning_page { planning_page }
 import gunbc.site.document { site_styles }
@@ -21,7 +21,7 @@ fn graph_row(id: String, standing: String, page: Bool) -> RoadmapStandingsDocume
 
 fn planning_fixture() -> PlanningGraph {
   let edge = RoadmapEdge { parent:"accepted" as RoadmapNodeId, child:"working" as RoadmapNodeId }
-  planning_graph(standings:[graph_row("accepted","accepted",false), graph_row("working","in_progress",true), graph_row("independent","open",true)], nodes:[], bindings:[], attempts:[], observed_s:36000,
+  planning_graph(standings:[graph_row("accepted","accepted",false), graph_row("working","in_progress",true), graph_row("independent","open",true)], nodes:[], bindings:[], attempts:[],
     edges:[edge,edge,RoadmapEdge {parent:"missing" as RoadmapNodeId,child:"working" as RoadmapNodeId}])
 }
 
@@ -31,7 +31,7 @@ test fn accepted_prerequisite_survives_the_plan_filter_once() -> Bool {
 }
 
 fn planning_fixture_html() -> String {
-  match try_serialize_html_source(node:planning_page(graph:planning_fixture(),observed_at:"1970-01-01T10:00:00Z",observed_s:36000,refused:none,styles:site_styles(rules:[]))) {
+  match try_serialize_html_source(node:planning_page(graph:planning_fixture(),observed_at:"1970-01-01T10:00:00Z",refused:none,styles:site_styles(rules:[]))) {
     EmitOk {html} => html
     EmitRejected {reason} => reason
   }
@@ -39,14 +39,25 @@ fn planning_fixture_html() -> String {
 
 test fn graph_preserves_direction_and_issue_route_availability() -> Bool {
   let html = planning_fixture_html()
-  string_contains(html,"data-from=\"accepted\" data-to=\"working\"") && string_contains(html,"/issue/working#work") && !string_contains(html,"/issue/accepted#work")
+  string_contains(html,"data-from=\"accepted\" data-to=\"working\"") && string_contains(html,"/issue/working#work") && !string_contains(html,"/issue/accepted#work") &&
+    !string_contains(html,"planning-period") && !string_contains(html,"planning-play") && string_contains(html,"No running workers at this observation.")
 }
 
-test fn an_exited_worker_appears_in_its_recorded_hour_and_a_running_worker_at_the_observation() -> Bool {
-  let round = RoundObservation {step:1, input_tokens:0, output_tokens:1, epoch_ms:32400000, files_changed:none, tool_calls:none}
-  let exited = planning_work_windows(process:WorkerProcessExited {exit_code:0,last_command:"worker"},ledger:RoundsObserved {rounds:[round]},observed_s:36000)
-  let running = planning_work_windows(process:WorkerProcessRunning {command:"worker"},ledger:RoundsUnobserved {reason:"unavailable"},observed_s:36000)
-  exited == ["shift","1"] && running == ["live"]
+fn issue_with_observed_process(id: String, process: WorkerProcessEvidence) -> PlanningIssue {
+  PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,
+    placement:planning_placement(id,empty_map(),1,empty_map()),
+    work:Present {value:PlanningWork {running:planning_process_running(process:process),evidence:"Recorded rounds"}}}
+}
+
+test fn only_a_running_process_appears_on_its_project_and_in_the_worker_list() -> Bool {
+  let running = issue_with_observed_process("active",WorkerProcessRunning {command:"worker"})
+  let exited = issue_with_observed_process("finished",WorkerProcessExited {exit_code:0,last_command:"worker"})
+  let html = match try_serialize_html_source(node:planning_current_workers(issues:[exited,running],refused:none)) {
+    EmitOk {html} => html EmitRejected {reason} => reason
+  }
+  planning_project("working",[exited,running]).running && !planning_project("quiet",[exited]).running &&
+    string_contains(html,"1 issue with a running worker") && string_contains(html,"data-worker-issue=\"active\"") &&
+    !string_contains(html,"data-worker-issue=\"finished\"")
 }
 
 fn planning_decl(id: String, parent: NodeParent?) -> RoadmapNode {
@@ -86,8 +97,8 @@ test fn a_dependency_across_projects_preserves_both_project_memberships() -> Boo
   let nodes = planning_project_declarations()
   let rows = map(nodes,n=>graph_row(n.node as String,"open",true))
   let g = planning_graph(standings:rows,nodes:nodes,edges:[RoadmapEdge {parent:"fabric" as RoadmapNodeId,child:"names" as RoadmapNodeId}],
-    attempts:[],observed_s:36000,bindings:[serves("names","gunbc.plans.names","names_plan",2)])
-  let html = match try_serialize_html_source(node:planning_page(graph:g,observed_at:"observed",observed_s:36000,refused:none,styles:site_styles(rules:[]))) { EmitOk {html} => html EmitRejected {reason} => reason }
+    attempts:[],bindings:[serves("names","gunbc.plans.names","names_plan",2)])
+  let html = match try_serialize_html_source(node:planning_page(graph:g,observed_at:"observed",refused:none,styles:site_styles(rules:[]))) { EmitOk {html} => html EmitRejected {reason} => reason }
   count(g.goals)==1 && string_contains(html,"data-project=\"compiler\"") && string_contains(html,"data-project=\"fabric\"") &&
     string_contains(html,"data-trail=\"goal compiler names no-dependencies\"") && string_contains(html,"data-plan-source=\"names\"") &&
     string_contains(html,"data-from=\"fabric\" data-to=\"names\"") && string_contains(html,"<details class=\"planning-full-map\" id=\"planning-full-map\">")

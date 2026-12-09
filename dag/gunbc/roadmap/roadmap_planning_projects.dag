@@ -9,8 +9,8 @@ import gunbc.roadmap.roadmap_issue_location { issue_work_path }
 
 fn planning_id_label(id: String) -> String { replace(id,"-"," ") }
 
-fn planning_windows(issue: PlanningIssue) -> List<String> {
-  match issue.work { Present {value:w} => w.windows Absent => [] }
+fn planning_issue_running(issue: PlanningIssue) -> Bool {
+  match issue.work { Present {value:w} => w.running Absent => false }
 }
 
 fn planning_issue_link(issue: PlanningIssue, label: String) -> Fragment {
@@ -18,20 +18,28 @@ fn planning_issue_link(issue: PlanningIssue, label: String) -> Fragment {
     attr(name:"href",value:if issue.issue_page { issue_work_path(node_id:issue.id) } else { "#planning-inspector" })],[txt(label)])
 }
 
-fn planning_work_mark(windows: List<String>) -> Fragment {
-  el_attrs("svg",[attr(name:"class",value:"planning-project-worker"),attr(name:"viewBox",value:"0 0 27 27"),
-    attr(name:"aria-hidden",value:"true"),attr(name:"data-windows",value:join(windows," ")),
-    attr(name:"data-on",value:if any(windows,w=>w=="shift") { "yes" } else { "no" })],[
+fn planning_work_mark() -> Fragment {
+  el_attrs("svg",[attr(name:"class",value:"planning-project-worker"),attr(name:"viewBox",value:"0 0 27 27"),attr(name:"aria-hidden",value:"true")],[
     el_attrs("use",[attr(name:"href",value:"#planning-worker"),attr(name:"width",value:"27"),attr(name:"height",value:"27")],[])])
 }
 
-fn planning_worker_list(issues: List<PlanningIssue>) -> Fragment {
-  el_class("ul","planning-worker-list",map(filter(issues,n=>count(planning_windows(issue:n))>0),n=>{
-    let windows = planning_windows(issue:n)
-    el_attrs("li",[attr(name:"data-worker-issue",value:n.id),attr(name:"data-windows",value:join(windows," ")),
-      attr(name:"data-on",value:if any(windows,w=>w=="shift") { "yes" } else { "no" })],[
-      planning_work_mark(windows:windows),planning_issue_link(issue:n,label:n.title)])
-  }))
+fn planning_current_workers(issues: List<PlanningIssue>, refused: String?) -> Fragment {
+  match refused {
+    Present {value:reason} => el_attrs("p",[attr(name:"id",value:"planning-count")],[txt(concat("Worker observation unavailable · ",reason))])
+    Absent => {
+      let running = filter(issues,n=>planning_issue_running(issue:n))
+      if count(running)==0 {
+        el_attrs("p",[attr(name:"id",value:"planning-count")],[txt("No running workers at this observation.")])
+      } else {
+        el_attrs("details",[attr(name:"class",value:"planning-more"),attr(name:"id",value:"planning-running-workers")],[
+          el_attrs("summary",[attr(name:"id",value:"planning-count")],[txt(concat(to_string(count(running)),
+            if count(running)==1 { " issue with a running worker" } else { " issues with a running worker" }))]),
+          el_class("ul","planning-worker-list",map(running,n=>
+            el_attrs("li",[attr(name:"data-worker-issue",value:n.id)],[planning_work_mark(),planning_issue_link(issue:n,label:n.title)]))),
+        ])
+      }
+    }
+  }
 }
 
 fn planning_scope_picker(members: List<PlanningIssue>, label: String) -> Fragment {
@@ -45,14 +53,12 @@ type PlanningProject {
   members: List<PlanningIssue>
   accepted: Int
   in_progress: Int
-  windows: List<String>
+  running: Bool
 }
 
 fn planning_project(id: String, members: List<PlanningIssue>) -> PlanningProject {
-  let windows = fold(members,init:[] as List<String>,f:(seen,n)=>fold(planning_windows(issue:n),init:seen,f:(acc,w)=>
-    if any(acc,s=>s==w) { acc } else { concat(acc,[w]) }))
   PlanningProject { id:id, members:members, accepted:count(filter(members,n=>n.standing=="accepted")),
-    in_progress:count(filter(members,n=>n.standing=="in_progress")), windows:windows }
+    in_progress:count(filter(members,n=>n.standing=="in_progress")), running:any(members,n=>planning_issue_running(issue:n)) }
 }
 
 fn planning_plan_key(n: PlanningIssue) -> String {
@@ -96,14 +102,12 @@ fn planning_project_card(project: PlanningProject, graph: PlanningGraph) -> Frag
     Absent => []
   }
   el_attrs("details",[attr(name:"class",value:"planning-project"),attr(name:"data-project",value:project.id)],[
-    el("summary",[
-      el_class("span","planning-project-name",[txt(name)]),
-      planning_work_mark(windows:project.windows),
+    el("summary",concat([el_class("span","planning-project-name",[txt(name)])],concat(if project.running {[planning_work_mark()]} else {[]},[
       el_class("span","planning-project-count",[txt(concat(to_string(count(project.members))," issues"))]),
       el_class("span","planning-project-standing",[
         el_attrs("span",[attr(name:"class",value:"planning-done"),attr(name:"data-lit",value:if project.accepted>0 {"yes"} else {"no"})],[txt(concat(to_string(project.accepted)," accepted"))]),
         el_attrs("span",[attr(name:"class",value:"planning-progress"),attr(name:"data-lit",value:if project.in_progress>0 {"yes"} else {"no"})],[txt(concat(to_string(project.in_progress)," in progress"))])]),
-    ]),
+    ]))),
     el_class("div","planning-project-body",concat(detail,[planning_project_browser(project:project,name:name)])),
   ])
 }
@@ -119,12 +123,9 @@ fn planning_project_overview(graph: PlanningGraph) -> Fragment {
   let projects = flat_map(sort_by(map_keys(groups),id=>id),id=>match map_get(groups,id) {
     Present {value:members} => [planning_project(id:id,members:members)] Absent => []
   })
-  // Current workers first, then recent work, then size. Each band is larger than the entire roster.
+  // Projects with running workers come first. Within each group, show the largest projects first.
   let band = count(graph.issues) + 1
-  let ordered = sort_by(projects,p=>{
-    let activity = if any(p.windows,w=>w=="live") { 2 } else if any(p.windows,w=>w=="shift") { 1 } else { 0 }
-    0 - activity*band - count(p.members)
-  })
+  let ordered = sort_by(projects,p=>0 - (if p.running { band } else { 0 }) - count(p.members))
   let remaining = ordered.skip(n:4)
   let gap = filter(graph.issues,n=>n.placement.gap!="")
   let root_work = filter(graph.issues,n=>n.placement.project=="" && n.placement.gap=="" && !any(graph.goals,g=>g.id==n.id))
