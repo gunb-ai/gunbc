@@ -36,7 +36,9 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // WHAT THIS CLAIMS, AND WHAT IT NO LONGER CLAIMS -- stated so the wall is not overread.
 //   ESTABLISHED LIVE, over the twelve acquired homes: every named home reads (`HomeModuleUnread` on any
 //   one of them is a refusal, never an observed absence); no forbidden mutating spelling appears among the
-//   parse atoms of ANY of the twelve modules; and the six declarations the route must enter are really
+//   parse atoms of ANY of the twelve modules, nor among the names those modules declare at their roots
+//   (the names arrive from the read's own bindings, which is where root binding names live -- edge
+//   metadata, not a node atom); and the six declarations the route must enter are really
 //   declared in the homes that own them, each in the home named for it. The scan over each home is
 //   SUBSUMING rather than narrowed: it ranges over every atom in the whole parsed module, not merely the
 //   bodies the entry happens to reach, so it cannot go green by reaching too little -- the failure review
@@ -135,8 +137,9 @@ data health_required_entries: List<HealthRequiredEntry> = [
 // What ONE keyed read of ONE named home establishes. `read` is false only when the read itself refused;
 // an unread home then contributes nothing, so the claim below fails on `read` rather than crediting an
 // absence the read never established (a refusal is never an observed absence). `atoms_scanned` is the
-// scan's own non-vacuity witness: how many atom occurrences the walk actually ranged over in that home, so
-// a home that was read but not scanned cannot pass. `forbidden_found` carries the roster members the home
+// scan's own non-vacuity witness: how many name-and-atom observations the walk actually made in that home
+// (the root binding names, then every atom occurrence below the root), so a home that was read but not
+// scanned cannot pass. `forbidden_found` carries the roster members the home
 // spells, and `declarations` the names it declares as values.
 type HealthHomeObservation {
   home: String
@@ -204,7 +207,17 @@ fn health_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLex
     HomeModuleUnread { home: h, file: _, cause: _ } =>
       HealthHomeObservation { home: h, read: false, atoms_scanned: 0, forbidden_found: [], declarations: [] }
     HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: bindings } => {
-      let scan = health_scan_below(node: root, state: HealthScanState { scanned: 0, found: [] })
+      // THE NAMES COME IN FIRST, and they are not part of the node walk: a root binding's name lives on
+      // the DECLARATION EDGE (`v2.compiler.lexical_scope.module_node_root_bindings` reads it through
+      // `try_edge_declared_binding`), not as an atom inside the declaration node, so a walk over nodes
+      // alone is blind to a home that DECLARES a roster name -- `data SshShell: Int = 1` in a pool home
+      // would scan clean. The deleted witness saw those names through the host declaration facts; here the
+      // read's own `bindings` carry them, so the wall covers declaring as well as spelling, and the probe
+      // `fleet-planted-forbidden-spelling` plants exactly that declaration.
+      let with_names = fold(bindings, init: HealthScanState { scanned: 0, found: [] }, f: fn(acc, binding) {
+        health_scan_meet(state: acc, text: symbol_lexeme(sym: binding.name))
+      })
+      let scan = health_scan_below(node: root, state: with_names)
       HealthHomeObservation {
         home: h,
         read: true,
