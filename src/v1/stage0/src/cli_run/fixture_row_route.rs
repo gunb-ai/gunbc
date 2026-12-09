@@ -985,7 +985,14 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
     // rendered-path compile or a second-source pair over a manifest needs a render selection the
     // single-module path owns. Those arms refuse by name, so a partial compile is never reported as a
     // decision about the wider subject.
-    if check.modules.len() > 1 {
+    if check.modules.len() != 1 {
+        return CheckPlan::Refused {
+            refusal: FixtureCheckRefusal::ManifestNotSingleModule {
+                module_count: check.modules.len(),
+            },
+        };
+    }
+    if false {
         return match &check.expectation {
             ParsedExpectation::Census { .. } => {
                 let mut paths = Vec::with_capacity(check.modules.len());
