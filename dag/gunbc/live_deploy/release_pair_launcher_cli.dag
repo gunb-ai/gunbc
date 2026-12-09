@@ -23,6 +23,7 @@ module gunbc.live_deploy.release_pair_launcher_cli
 import std.types { String, NonEmptyStr, Bool, Int, List, FreeMonoid }
 import std.optional { Present, Absent }
 import std.algebra { trim, string_contains, Empty }
+import std.integer { int_to_decimal_string }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -180,7 +181,7 @@ fn release_pair_launcher_execstart(
         LauncherExecStartReady {
           command: join([
             release_pair_launcher_interpreter_path as String, " ",
-            "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, plan_path: plan_path as String, served_words: served_words)),
+            "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, served_words: served_words)),
             " ", launcher_quote(binary), " ", launcher_quote(plan_path as String),
           ], "") as NonEmptyStr,
         }
@@ -190,43 +191,95 @@ fn release_pair_launcher_execstart(
 }
 
 // THE SCRIPT, ONE LINE, systemd-safe. Positional contract: $0 = the unit's stable binary (the leg AND the
-// exec both run through it). NO NAMED SHELL VARIABLES: systemd performs its own environment expansion on
-// `$NAME`/`${NAME}` words of ExecStart, so a named `$exe` would be eaten before the shell ever saw it;
-// positional digits, `$#` and `$@` are outside systemd's variable-name shape and pass through untouched,
-// and the script carries no `%` (specifiers) and no backtick. The framed record is read as DATA via
-// `set -- $(cat <plan>)` under `set -f`: the ONLY legal record is exactly seven tokens
-// (header, word, value, word, value, word, value) — any extra line, trailing bytes, space-bearing field
-// or missing field shifts the count and refuses. EOF is sound by construction: the token count, not a
-// `read` exit status, decides (an unterminated fifth line adds tokens, never hides). The final exec
-// consumes the built positional list with no further parsing. Exit 70: the admission leg refused — no
-// plan, no exec. Exit 71: the record is not framed — malformed admission output never execs. Exit 72: the
-// admitted source root cannot be entered.
-fn release_pair_launcher_trampoline_script(admit_tail: List<String>, plan_path: String, served_words: List<String>) -> String {
+// exec both run through it); $1 = the plan path (the third unit-line token — consumed as a POSITIONAL, never
+// embedded: interpolating the path into the body would make the unit line a second framing site). NO NAMED
+// SHELL VARIABLES: systemd performs its own environment expansion on `$NAME`/`${NAME}` words of ExecStart,
+// so a named variable would be eaten before the shell ever saw it; positional digits, `$(` and `$@` are
+// outside systemd's variable-name shape and pass through untouched, and the script carries no `%`
+// (specifiers) and no backtick.
+//
+// ONE FRAMING CONTRACT — THE DECLARED RECORD (round-6 P1-2: `set -- $(cat <plan>)` made shell whitespace
+// tokenization a SECOND framing authority, and reviewer-executed fixtures — missing terminating newline,
+// all fields on one line, an extra blank line, a tab as the separator, an absolute exe path bearing spaces —
+// sailed through the shell while the model's parser refused them). The admission leg writes exactly four
+// lines with a terminating newline (release_pair_launch_plan_record_text): the frame header, then
+// `<field word> <value>` for executable, source root and revision, judged line-wise by the model's parser.
+// The trampoline judges THE SAME contract and nothing else: line count (`wc -l` refuses a missing
+// terminating newline, a collapsed multi-field line and extra material; the `sed -n 5p` emptiness guard
+// refuses an unterminated fifth line), header equality, and per line a byte-span comparison of the field
+// NAME against the declared `<word> ` INCLUDING its trailing space — the span is computed from that very
+// data row, so a tab separator or a misnamed field cannot pass — after which each VALUE is taken by byte
+// span (`cut -c`) and consumed ONLY inside a double-quoted command substitution: values are preserved
+// exactly (an absolute exe path with spaces is admitted, as the model admits it) and never re-split,
+// re-parsed or re-evaluated. Whitespace tokenization is an authority nowhere. Exit 70: the admission leg
+// refused — no plan, no exec. Exit 71: the record is not framed — malformed admission output never execs.
+// Exit 72: the admitted source root cannot be entered.
+fn release_pair_launcher_trampoline_script(admit_tail: List<String>, served_words: List<String>) -> String {
   join([
     "set -u; set -f; ",
     // The admission leg, through the unit's own STABLE binary ($0): the selector is resolved once, here.
     launcher_leg_call(admit_tail: admit_tail),
-    // The framed record, read as bytes — never sourced, never evaluated, never glob-expanded.
-    "set -- $(cat ", plan_path, "); ",
-    // The frame: exactly seven tokens, each FIELD WORD an emission-time literal the model's parser also
-    // judges (the data rows are consumed into both), each VALUE bound by position. Shape and content are
-    // one judgment; the two readers cannot disagree.
-    "if [ \"$#\" -ne 7 ]; then exit 71; fi; ",
-    "if [ \"$1\" != \"", pair_launch_plan_frame_header as String, "\" ]; then exit 71; fi; ",
-    "if [ \"$2\" != \"", pair_launch_plan_field_executable_word as String, "\" ]; then exit 71; fi; ",
-    "if [ \"$4\" != \"", pair_launch_plan_field_source_root_word as String, "\" ]; then exit 71; fi; ",
-    "if [ \"$6\" != \"", pair_launch_plan_field_revision_word as String, "\" ]; then exit 71; fi; ",
-    // The values: absolute paths and the 40-lower-hex revision, re-checked shell-side exactly as the
-    // model's parser checks them. The 40-hex case pattern (forty repetitions) binds length AND alphabet
-    // in one judgment — no ${#var}, which positional parameters do not have.
-    "case \"$3\" in /*) ;; *) exit 71 ;; esac; ",
-    "case \"$5\" in /*) ;; *) exit 71 ;; esac; ",
-    "case \"$7\" in ", launcher_hex40_case_pattern(), ") ;; *) exit 71 ;; esac; ",
-    // The FIXED argument structure, with the three admitted fields quoted; no word of it comes from data.
-    "cd \"$5\" || exit 72; ",
+    // The record exists and is readable, or the start refuses before anything reads it.
+    "if ! [ -f \"$1\" ]; then exit 71; fi; ",
+    // Exactly four terminated lines: the count is byte-level (newlines), never token-level.
+    "if ! [ \"$(wc -l < \"$1\")\" -eq 4 ]; then exit 71; fi; ",
+    "if [ -n \"$(sed -n 5p \"$1\")\" ]; then exit 71; fi; ",
+    // The header line, whole.
+    "if [ \"$(sed -n 1p \"$1\")\" != \"", pair_launch_plan_frame_header as String, "\" ]; then exit 71; fi; ",
+    // The three fields: name span judged against the declared row (including its trailing space), value
+    // admitted exactly as the model's parser admits it — absolute paths (spaces allowed) and 40 lower hex.
+    launcher_field_name_guard(line: 2, field_word: pair_launch_plan_field_executable_word as String),
+    "case ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String),
+    " in /*) ;; *) exit 71 ;; esac; ",
+    launcher_field_name_guard(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    "case ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    " in /*) ;; *) exit 71 ;; esac; ",
+    launcher_field_name_guard(line: 4, field_word: pair_launch_plan_field_revision_word as String),
+    "case ", launcher_value_substitution(line: 4, field_word: pair_launch_plan_field_revision_word as String),
+    " in ", launcher_hex40_case_pattern(), ") ;; *) exit 71 ;; esac; ",
+    // The FIXED argument structure: the cd target and the executable arrive as the judged, quoted value
+    // substitutions above — one argument each, whitespace inside preserved; no word of the structure comes
+    // from data, and the revision is bound into its single fixed argument beside the fixed served words.
+    "cd ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    " || exit 72; ",
     launcher_set_command(served_words: served_words),
     "exec \"$@\"",
   ], "")
+}
+
+// THE FIELD NAME GUARD: bytes 1..len(word)+1 of the line (the span is computed from the declared row, so
+// the judgment and the data cannot drift) must equal `<word> ` — the trailing space included, which is what
+// refuses a tab separator and a misnamed or nameless field alike.
+fn launcher_field_name_guard(line: Int, field_word: String) -> String {
+  join([
+    "if [ \"$(sed -n ", to_string(value: line), "p \"$1\" | cut -c1-",
+    int_to_decimal_string(value: launcher_name_span(word: field_word)),
+    ")\" != \"", field_word, " \" ]; then exit 71; fi; ",
+  ], "")
+}
+
+// THE VALUE SUBSTITUTION: the value spans bytes len(word)+2..end — EVERYTHING after the judged name and its
+// single space, preserved byte-for-byte, inside a double-quoted command substitution (one argument; never
+// re-split, never evaluated).
+fn launcher_value_substitution(line: Int, field_word: String) -> String {
+  concat("\"", concat(launcher_value_inner(line: line, field_word: field_word), "\""))
+}
+
+fn launcher_value_inner(line: Int, field_word: String) -> String {
+  join([
+    "$(sed -n ", to_string(value: line), "p \"$1\" | cut -c",
+    int_to_decimal_string(value: launcher_value_start(word: field_word)), "-)",
+  ], "")
+}
+
+// THE NAME SPAN: the field word plus its one separating space. THE VALUE START: the very next byte. Both
+// are computed from the declared row — the fold, not a hand count.
+fn launcher_name_span(word: String) -> Int {
+  string_length(s: word) + 1
+}
+
+fn launcher_value_start(word: String) -> Int {
+  string_length(s: word) + 2
 }
 
 // THE FORTY-REPETITION hex pattern, built by a bounded walk (no string-repeat builtin to trust).
@@ -257,8 +310,25 @@ fn launcher_leg_call(admit_tail: List<String>) -> String {
 }
 
 fn launcher_set_command(served_words: List<String>) -> String {
-  concat(
-    concat("set -- \"$3\"", launcher_join_prefixed(words: map(served_words, w => launcher_double_quote(word: w)))),
-    "; ",
-  )
+  let head_word = concat("set -- ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String))
+  concat(concat(head_word, launcher_join_prefixed(words: map(served_words, w => launcher_served_word_argument(word: w)))), "; ")
+}
+
+// ONE served word of the FIXED argument structure. The revision binding is the single word the record feeds:
+// the declared `<prefix><hole>` word (composed from the two authorities' rows — http_ingress's prefix and the
+// spec's hole) is replaced by the prefix plus the JUDGED revision value substitution, quoted as ONE
+// argument; every other word is emitted exactly as the emission-time constant it is. The hole never reaches
+// the shell as a positional reference — its value arrives only through the judged record read above.
+fn launcher_served_word_argument(word: String) -> String {
+  if word == launcher_allowed_revision_word() {
+    concat(
+      "\"",
+      concat(
+        http_ingress_release_argument_prefix as String,
+        concat(launcher_value_inner(line: 4, field_word: pair_launch_plan_field_revision_word as String), "\""),
+      ),
+    )
+  } else {
+    launcher_double_quote(word: word)
+  }
 }

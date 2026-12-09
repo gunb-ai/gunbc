@@ -1517,8 +1517,18 @@ type PairActivationVerdict
   = ActivatedWithRevision { revision: CommitSha }
   | Refused { cause: NonEmptyStr }
   | ActivationUndetermined { reason: NonEmptyStr }
+  | ActivationPendingReadiness { reason: NonEmptyStr }
 
 data pair_activation_unobserved_invocation_reason: NonEmptyStr = "pair activation invocation unobserved"
+
+// THE AWAITING-READINESS VERDICT (round-6 P1-3): every OBSERVABLE subject agrees with the admitted
+// selection — live invocation identity, executable, working root and the executing image's digest all read
+// back as admitted — and ONLY the health readback has not arrived. That is a started unit paying its cold
+// start on its own clock, not an undetermined reading: restarting it would restart the same admitted
+// invocation on every tick (the two-tick defect). The distinction is the fold's: ActivationUndetermined
+// stays for states whose SUBJECT agreement was never established (e.g. the executing image's digest was
+// never read back), which remain restart territory.
+data pair_activation_pending_readiness_reason: NonEmptyStr = "pair activation awaiting readiness"
 
 fn release_pair_activation_verdict(
   selection: PairInvocationSelection,
@@ -1577,10 +1587,10 @@ fn release_pair_activation_verdict(
           // observation reports another revision — would let a mismatched invocation pass.
           match observed.reported_revision {
             Absent =>
-              ActivationUndetermined {
+              ActivationPendingReadiness {
                 reason: concat(
-                  pair_activation_unobserved_invocation_reason,
-                  ": the invocation's reported revision was never observed, so activation is not yet credited"
+                  pair_activation_pending_readiness_reason,
+                  ": every subject reading (invocation identity, executable, working root, executing-image digest) agrees with the admitted selection and only the health readback is outstanding — a started unit paying its cold start, never a reason to restart the same invocation again"
                 ) as NonEmptyStr
               }
             Present { value: reported } =>

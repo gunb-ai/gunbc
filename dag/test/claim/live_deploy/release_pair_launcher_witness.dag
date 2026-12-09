@@ -36,6 +36,9 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_launch_plan_record_parse,
   release_pair_launch_plan_path,
   pair_launch_plan_frame_header,
+  pair_launch_plan_field_executable_word,
+  pair_launch_plan_field_source_root_word,
+  pair_launch_plan_field_revision_word,
 }
 import gunbc.live_deploy.release_pair_launcher_cli {
   LauncherExecStart,
@@ -300,7 +303,8 @@ test fn witness_trampoline_carries_the_frame_header_test() -> Bool {
 
 test fn witness_trampoline_ends_with_the_fixed_exec() -> Bool {
   string_contains(s: w_trampoline_cmd(), pattern: "exec \"$@\"")
-    && string_contains(s: w_trampoline_cmd(), pattern: "release_revision=$7")
+    && string_contains(s: w_trampoline_cmd(), pattern: w_revision_argument_needle())
+    && !string_contains(s: w_trampoline_cmd(), pattern: "$7")
 }
 
 // THE UNIT LINE'S QUOTING IS EXACTLY THE THREE FIXED WRAPPERS the fold writes (script, unit binary, plan
@@ -365,19 +369,167 @@ fn w_is_name_start(cp: Int) -> Bool {
   (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
 }
 
-// THE DATA PATH IS `set -- $(cat <plan>)` AND THE FRAME IS EXACTLY SEVEN TOKENS bound by position: the
-// record is bytes, never commands; EOF is sound because the token COUNT decides. Values are re-checked
-// shell-side exactly as the model's parser checks them (absolute paths; forty-repetition hex revision).
-test fn witness_trampoline_frame_is_positional_and_token_counted() -> Bool {
+// ONE FRAMING CONTRACT — THE DECLARED RECORD (round-6 P1-2). The trampoline judges the record LINE-WISE
+// exactly as the model's parser judges it — never through shell whitespace tokenization, which was a second
+// framing authority that admitted records the model refuses (missing terminating newline, collapsed lines,
+// blank lines, tab separators) and rejected records the model admits (an absolute exe path with spaces).
+// The claims below re-derive the byte spans from the declared field rows INDEPENDENTLY (w_span_end /
+// w_value_start) and require the emitted script to carry the count guard (`wc -l` == 4 — newline-terminated
+// lines only), the fifth-line emptiness guard, whole-header equality, per-line `<word> ` name spans
+// INCLUDING the trailing space, and every value consumed only through a quoted `cut -c<span>-` command
+// substitution. The old authorities are gone: the script contains neither `set -- $(cat` nor the seven-token
+// count, and the plan path appears ONCE in the unit line — the quoted positional wrapper, never the body.
+
+
+
+
+test fn witness_trampoline_frame_is_the_declared_line_record() -> Bool {
   let cmd = w_trampoline_cmd()
-  string_contains(s: cmd, pattern: "set -- $(cat ")
-    && string_contains(s: cmd, pattern: w_plan_path)
-    && string_contains(s: cmd, pattern: "-ne 7")
-    && string_contains(s: cmd, pattern: "case \"$3\" in /*)")
-    && string_contains(s: cmd, pattern: "case \"$5\" in /*)")
-    && string_contains(s: cmd, pattern: "cd \"$5\"")
+  string_contains(s: cmd, pattern: "wc -l")
+    && string_contains(s: cmd, pattern: "-eq 4")
+    && string_contains(s: cmd, pattern: "sed -n 5p")
+    && string_contains(s: cmd, pattern: w_name_guard_needle(line: 2, word: pair_launch_plan_field_executable_word as String))
+    && string_contains(s: cmd, pattern: w_name_guard_needle(line: 3, word: pair_launch_plan_field_source_root_word as String))
+    && string_contains(s: cmd, pattern: w_name_guard_needle(line: 4, word: pair_launch_plan_field_revision_word as String))
+    && string_contains(s: cmd, pattern: w_value_sub(line: 2, word: pair_launch_plan_field_executable_word as String))
+    && string_contains(s: cmd, pattern: w_value_sub(line: 3, word: pair_launch_plan_field_source_root_word as String))
+    && string_contains(s: cmd, pattern: w_value_sub(line: 4, word: pair_launch_plan_field_revision_word as String))
     && string_contains(s: cmd, pattern: launcher_hex40_case_pattern())
-    && launcher_hex40_case_pattern().length() == 320
+    // THE HEX FIELD IS PINNED TO EXACTLY 40 SINGLE-CHARACTER CLASSES: the witness replicates the pattern by
+    // its own join-built walk and pins equality by containment BOTH ways — the pattern in the command, and
+    // the command's pattern in the replica. A 39- or 41-class pattern breaks equality in one direction; the
+    // executing controls (non-hex refused, hex40 admitted) pin the semantics. Raw length() is a LIST method,
+    // not a string authority — measuring here through it would be an unpinning, not a check.
+    && string_contains(s: cmd, pattern: w_hex40_replica())
+    && string_contains(s: w_hex40_replica(), pattern: launcher_hex40_case_pattern())
+    && !string_contains(s: cmd, pattern: "set -- $(cat ")
+    && !string_contains(s: cmd, pattern: "-ne 7")
+    // THE PLAN PATH IS NEVER EMBEDDED IN THE SCRIPT BODY: it appears EXACTLY once in the command, as
+    // the positional argument the fixed exec binds ($1) — never interpolated into the judged text.
+    && w_plan_path_once(text: cmd)
+}
+
+// THE WITNESS-SIDE PATTERN REPLICA: 40 copies of the one-character class, accumulated with the join authority
+// (the corpus-pinned string builder), independent of the production fold's walk.
+fn w_hex40_replica() -> String {
+  w_hex40_replica_walk(n: 40, acc: "")
+}
+
+fn w_hex40_replica_walk(n: Int, acc: String) -> String {
+  if n == 0 {
+    acc
+  } else {
+    w_hex40_replica_walk(n: n - 1, acc: join([acc, "[0-9a-f]"], ""))
+  }
+}
+
+// THE ONE-OCCURRENCE WALK for the plan-path positional: corpus-pinned primitives only (chars +
+// list_at_optional + char equality). The trampoline must carry the plan path EXACTLY once — the positional
+// the fixed exec binds — never interpolated into the judged script text.
+fn w_plan_path_once(text: String) -> Bool {
+  w_plan_path_positions(cs: chars(text: text), needle: chars(text: w_plan_path), i: 0, hits: 0)
+}
+
+fn w_plan_path_positions(cs: List<Char>, needle: List<Char>, i: Int, hits: Int) -> Bool {
+  match list_at_optional(xs: cs, index: i) {
+    Absent => hits == 1
+    Present { value: _ } =>
+      if w_plan_path_at(cs: cs, needle: needle, i: i, j: 0) {
+        w_plan_path_positions(cs: cs, needle: needle, i: i + 1, hits: hits + 1)
+      } else {
+        w_plan_path_positions(cs: cs, needle: needle, i: i + 1, hits: hits)
+      }
+  }
+}
+
+fn w_plan_path_at(cs: List<Char>, needle: List<Char>, i: Int, j: Int) -> Bool {
+  match list_at_optional(xs: needle, index: j) {
+    Absent => true
+    Present { value: nc } =>
+      match list_at_optional(xs: cs, index: i + j) {
+        Absent => false
+        Present { value: cc } => cc == nc && w_plan_path_at(cs: cs, needle: needle, i: i, j: j + 1)
+      }
+  }
+}
+
+// The value substitutions and name guards, re-derived by the witness from the declared rows — a second,
+// independent reading of the SAME data, not of the production fold.
+fn w_span_end(word: String) -> Int {
+  string_length(s: word) + 1
+}
+
+fn w_value_start(word: String) -> Int {
+  string_length(s: word) + 2
+}
+
+fn w_value_sub(line: Int, word: String) -> String {
+  join([
+    "\"$(sed -n ", to_string(value: line), "p \"$1\" | cut -c",
+    int_to_decimal_string(value: w_value_start(word: word)), "-)\"",
+  ], "")
+}
+
+fn w_name_guard_needle(line: Int, word: String) -> String {
+  join([
+    "cut -c1-", int_to_decimal_string(value: w_span_end(word: word)), ")", "\" != \"", word, " \"",
+  ], "")
+}
+
+fn w_revision_argument_needle() -> String {
+  join([
+    "\"release_revision=$(sed -n 4p \"$1\" | cut -c",
+    int_to_decimal_string(value: w_value_start(word: pair_launch_plan_field_revision_word as String)), "-)\"",
+  ], "")
+}
+
+fn w_count_occurrences(text: String, needle: String) -> Int {
+  w_count_occurrences_walk(cs: chars(text: text), i: 0, needle: chars(text: needle), n: w_string_len(text: needle), count: 0)
+}
+
+fn w_string_len(text: String) -> Int {
+  w_string_len_walk(cs: chars(text: text), i: 0)
+}
+
+fn w_string_len_walk(cs: List<Char>, i: Int) -> Int {
+  match list_at_optional(xs: cs, index: i) {
+    Absent => 0
+    Present { value: _ } => w_string_len_walk(cs: cs, i: i + 1)
+  }
+}
+
+fn w_count_occurrences_walk(cs: List<Char>, i: Int, needle: List<Char>, n: Int, count: Int) -> Int {
+  if w_at_match(cs: cs, i: i, needle: needle, n: n) {
+    w_count_occurrences_walk(cs: cs, i: i + n, needle: needle, n: n, count: count + 1)
+  } else {
+    match list_at_optional(xs: cs, index: i) {
+      Absent => count
+      Present { value: _ } => w_count_occurrences_walk(cs: cs, i: i + 1, needle: needle, n: n, count: count)
+    }
+  }
+}
+
+fn w_at_match(cs: List<Char>, i: Int, needle: List<Char>, n: Int) -> Bool {
+  if n == 0 {
+    false
+  } else {
+    w_at_match_walk(cs: cs, i: i, needle: needle, j: 0, n: n)
+  }
+}
+
+fn w_at_match_walk(cs: List<Char>, i: Int, needle: List<Char>, j: Int, n: Int) -> Bool {
+  if j == n {
+    true
+  } else {
+    match list_at_optional(xs: cs, index: i + j) {
+      Absent => false
+      Present { value: c } =>
+        match list_at_optional(xs: needle, index: j) {
+          Absent => false
+          Present { value: nc } => c == nc && w_at_match_walk(cs: cs, i: i, needle: needle, j: j + 1, n: n)
+        }
+    }
+  }
 }
 
 // The script itself carries NO unit-line quoting character: the single quotes in the command are exactly the
@@ -386,7 +538,6 @@ test fn witness_trampoline_frame_is_positional_and_token_counted() -> Bool {
 test fn witness_trampoline_script_has_no_single_quote() -> Bool {
   let script = release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "dag/x.dag", "--function", "f"],
-    plan_path: w_plan_path,
     served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$7"],
   )
   !string_contains(s: script, pattern: "'")
@@ -481,11 +632,10 @@ test fn witness_trampoline_refuses_words_minted_for_another_binary() -> Bool {
 test fn witness_trampoline_exec_subject_is_the_record_alone() -> Bool {
   let script = release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
-    plan_path: w_plan_path,
     served_words: ["run", "--arg", "release_revision=$7"],
   )
-  string_contains(s: script, pattern: "set -- \"$3\"")
-    && string_contains(s: script, pattern: "cd \"$5\"")
+  string_contains(s: script, pattern: "set -- \"$(sed -n 2p \"$1\" | cut -c12-)\"")
+    && string_contains(s: script, pattern: "cd \"$(sed -n 3p \"$1\" | cut -c13-)\"")
     && !string_contains(s: script, pattern: "current")
     && !string_contains(s: script, pattern: "readlink")
 }
@@ -554,14 +704,16 @@ fn w_l_pwned() -> String {
 fn w_l_script() -> String {
   release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
-    plan_path: w_l_plan(),
     served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$7"],
   )
 }
 
 fn w_l_sh(command: String) -> Int {
   match run_shell_command_capture(
-    command: w_l_argv( program: w_l_uncataloged(name: "sh"), arguments: ["-c", command, concat(w_lh, "/admit")] ),
+    command: w_l_argv(
+      program: w_l_uncataloged(name: "sh"),
+      arguments: ["-c", command, concat(w_lh, "/admit"), w_l_plan()],
+    ),
     transport: LocalExec,
   ) {
     ProcessRefused { exit_code: code, stderr: _ } => code
@@ -663,7 +815,9 @@ test fn witness_trampoline_malformed_records_refuse_without_exec() -> Bool {
   } else if !w_l_executable(path: concat(w_lh, "/image")) {
     false
   } else {
-    let extra_line = concat(w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()), "junk\n")
+    let ordinary = w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40())
+    let extra_line = concat(ordinary, "junk\n")
+    let unterminated_tail = concat(ordinary, "junk")
     let non_hex = w_l_plan_body(exe: concat(w_lh, "/image"), revision: "zz3cc6b38c2abcd0ef123456789abcdef0123456")
     let swapped = join([
       pair_launch_plan_frame_header as String, "\n",
@@ -671,11 +825,53 @@ test fn witness_trampoline_malformed_records_refuse_without_exec() -> Bool {
       "executable ", concat(w_lh, "/image\n"),
       "revision ", w_l_hex40(), "\n",
     ], "")
-    let no_newline = trim(s: w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()))
-    w_l_one_refuses(body: extra_line)
+    let missing_newline = trim(s: ordinary)
+    let one_line = join([
+      pair_launch_plan_frame_header as String, " executable ", concat(w_lh, "/image source_root "),
+      concat(w_lh, "/root revision ", w_l_hex40()),
+    ], "")
+    let blank_line = join([
+      pair_launch_plan_frame_header as String, "\n",
+      "executable ", concat(w_lh, "/image\n\n"),
+      "source_root ", concat(w_lh, "/root\n"),
+      "revision ", w_l_hex40(), "\n",
+    ], "")
+    let tab_separator = join([
+      pair_launch_plan_frame_header as String, "\n",
+      "executable\t", concat(w_lh, "/image\n"),
+      "source_root ", concat(w_lh, "/root\n"),
+      "revision ", w_l_hex40(), "\n",
+    ], "")
+    // THE ORDINARY RECORD STILL RUNS (the guards are not a blanket refusal)...
+    w_l_runs(body: ordinary)
+      // ...and EVERY shape the model's parser refuses is refused by the trampoline TOO — one contract,
+      // no fixture where the two readers disagree (round-6 P1-2: the reviewer executed the trampoline
+      // with these shapes and it EXECUTED them while the model refused).
+      && w_l_one_refuses(body: extra_line)
+      && w_l_one_refuses(body: unterminated_tail)
       && w_l_one_refuses(body: non_hex)
       && w_l_one_refuses(body: swapped)
-      && w_l_runs(body: no_newline)
+      && w_l_one_refuses(body: missing_newline)
+      && w_l_one_refuses(body: one_line)
+      && w_l_one_refuses(body: blank_line)
+      && w_l_one_refuses(body: tab_separator)
+  }
+}
+
+// THE MODEL ADMITS SPACES IN A VALUE — the trampoline must too: an absolute executable path under a
+// directory whose name contains a space is framed, judged and EXECUTED as ONE argument (round-6 P1-2: the
+// old token-count frame refused what the model admitted, the second disagreement between the readers).
+test fn witness_trampoline_admits_an_absolute_executable_path_with_spaces() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else if !w_l_sh(command: concat("mkdir -p ", concat(w_lh, "/dir with space"))) == 0 {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/dir with space/image"), content: w_l_image_script(marker: w_l_image_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/dir with space/image")) {
+    false
+  } else {
+    w_l_runs(body: w_l_plan_body(exe: concat(w_lh, "/dir with space/image"), revision: w_l_hex40()))
   }
 }
 

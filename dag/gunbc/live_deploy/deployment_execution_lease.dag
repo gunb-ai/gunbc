@@ -40,7 +40,7 @@ import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
-import gunbc.command_runner { run_shell_command_capture }
+import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
 import std.optional { Optional, Present, Absent }
 
 // THE LOCK FILE LIVES UNDER THE DEPLOYMENT'S OWN STABLE BASE ROOT, named for the admitted identity that
@@ -339,23 +339,32 @@ type DeploymentExecutionLeaseHolding
   = LeaseHoldingAdmitted { inode_identity: NonEmptyStr }
   | LeaseHoldingRefused { cause: NonEmptyStr }
 
-// READING 3 — the hold. The discovered descriptor's flock --nonblock must have RAN; a refusal there means
-// the lock is not ours on that description and never was. Only then is the hold admitted, carrying the
-// dev:inode identity that BOTH readings agreed on.
+// READING 3 — the hold. SUCCESS IS THE SHARED AUTHORITY gunbc.command_runner::process_outcome_admitted:
+// `flock --nonblock <fd>` on a HELD descriptor exits 0 with EMPTY stdout, which classify renders as
+// ProcessOutputAbsent — a fold that demands stdout text refuses the legitimate holder (round-6 P1,
+// reviewer-executed). So Admitted = the command RAN (Present OR Absent); only ProcessRefused is the
+// negative, and it keeps its located cause (exit + stderr). The inner match names each refusal — it adds
+// no success semantics of its own; the authority alone decides, and any disagreement refuses.
+// Only then is the hold admitted, carrying the dev:inode identity that BOTH readings agreed on.
 fn deployment_execution_lease_holding_final(discovery: LeaseFdDiscovery, fd_hold: ProcessOutcome) -> DeploymentExecutionLeaseHolding {
   match discovery {
     InheritedFdDiscovered { fd: _, inode_identity: inode } =>
-      match fd_hold {
-        ProcessOutputPresent { text: _ } => LeaseHoldingAdmitted { inode_identity: inode }
-        ProcessOutputAbsent =>
-          LeaseHoldingRefused { cause: "flock --nonblock on the discovered descriptor produced no outcome (the hold is not established)" as NonEmptyStr }
-        ProcessRefused { exit_code: code, stderr: err } =>
-          LeaseHoldingRefused {
-            cause: concat(
-              "the inherited descriptor could not be held: flock --nonblock on the discovered descriptor was refused (exit ",
-              concat(int_to_decimal_string(value: code), concat("): ", err.trim(), " — this process is not the fenced child"))
-            ) as NonEmptyStr
-          }
+      if !process_outcome_admitted(outcome: fd_hold) {
+        match fd_hold {
+          ProcessOutputPresent { text: _ } =>
+            LeaseHoldingRefused { cause: "the hold check and the shared success authority disagree (fail-closed: no admitted outcome, no lease)" as NonEmptyStr }
+          ProcessOutputAbsent =>
+            LeaseHoldingRefused { cause: "the hold check and the shared success authority disagree (fail-closed: no admitted outcome, no lease)" as NonEmptyStr }
+          ProcessRefused { exit_code: code, stderr: err } =>
+            LeaseHoldingRefused {
+              cause: concat(
+                "the inherited descriptor could not be held: flock --nonblock on the discovered descriptor was refused (exit ",
+                concat(int_to_decimal_string(value: code), concat("): ", err.trim(), " — this process is not the fenced child"))
+              ) as NonEmptyStr
+            }
+        }
+      } else {
+        LeaseHoldingAdmitted { inode_identity: inode }
       }
     LeaseAdmissionRefused2 { cause: cause } => LeaseHoldingRefused { cause: cause }
   }

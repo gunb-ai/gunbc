@@ -7,7 +7,11 @@ import gunbc.live_deploy.release_pair_activation_exec {
   exec_ran,
   exec_sha256_hex_of,
   exec_ancestry_evidence,
-  exec_established_activation,
+  exec_reactivation_judgment,
+  JudgmentEstablished,
+  JudgmentAwaitReadiness,
+  JudgmentRestartAuthorized,
+  JudgmentRefused,
   exec_hardlink_identity_agrees,
   exec_stage_then_switch,
   exec_activate_admitted,
@@ -107,6 +111,7 @@ import gunbc.live_deploy.release_pair_deliver_cli {
 import gunbc.live_deploy.release_pair_activation {
   ActivatedWithRevision,
   ActivationUndetermined,
+  ActivationPendingReadiness,
   Refused,
 }
 
@@ -353,17 +358,32 @@ fn w_path_established_refused() -> LeasePathIdentity {
 fn deployment_execution_lease_admit_child_chain(path: LeasePathIdentity) -> DeploymentExecutionLeaseHolding {
   deployment_execution_lease_holding_final(
     discovery: deployment_execution_lease_fd_discovery(path: path, read: ProcessOutputPresent { text: "3" }),
-    fd_hold: ProcessOutputPresent { text: "" },
+    fd_hold: ProcessOutputAbsent,
   )
 }
 
+// A SUCCESSFUL HOLD IS SILENT: `flock --nonblock <fd>` on a HELD descriptor exits 0 with EMPTY stdout,
+// which classify renders as ProcessOutputAbsent — the shape the real caller carries (round-6 P1: demanding
+// stdout text refused the legitimate holder; the positive witness previously fed a Present-with-empty-text
+// shape classify never produces). Success is the SHARED authority process_outcome_admitted; a non-empty
+// stdout is equally admitted, and only ProcessRefused is the negative.
 test fn witness_exec_lease_holding_admits_on_discovery_and_hold_agreement() -> Bool {
   match deployment_execution_lease_holding_final(
     discovery: deployment_execution_lease_fd_discovery(
       path: w_path_established(),
       read: ProcessOutputPresent { text: "7\n" },
     ),
-    fd_hold: ProcessOutputPresent { text: "" },
+    fd_hold: ProcessOutputAbsent,
+  ) {
+    LeaseHoldingAdmitted { inode_identity: id } => (id as String) == "64770:1234"
+    LeaseHoldingRefused { cause: _ } => false
+  }
+}
+
+test fn witness_exec_lease_holding_admits_a_nonempty_hold_stdout_too() -> Bool {
+  match deployment_execution_lease_holding_final(
+    discovery: InheritedFdDiscovered { fd: "7" as NonEmptyStr, inode_identity: "64770:1234" as NonEmptyStr },
+    fd_hold: ProcessOutputPresent { text: "held\n" },
   ) {
     LeaseHoldingAdmitted { inode_identity: id } => (id as String) == "64770:1234"
     LeaseHoldingRefused { cause: _ } => false
@@ -850,31 +870,72 @@ test fn witness_exec_resume_member_digest_disagrees_with_expected() -> Bool {
 
 // ---------------------------------------------------------------- P1-3 (side-chat round 4): recovery is not absorbing
 
-// ESTABLISHED ACTIVATION IS READ AS A VALUE. A live, invocation-correlated process reporting the admitted
-// revision is the END of the recovery authority, not a credit-and-exit: the route that was recovering hands
-// back to ordinary discovery, so a newer available release is reached on the same tick. The claim below
-// drives the ACTUAL fold the continuation consumes.
-test fn witness_exec_established_activation_reads_credit_as_a_value() -> Bool {
-  match exec_established_activation(activation: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: w_head_b() } }) {
-    Present { value: revision } => (revision as String) == hex40_b()
-    Absent => false
+// THE CREDIT-FIRST OBSERVATION IS JUDGED THROUGH THE ONE PRODUCTION-CONSUMED DECISION (round-6 P2-4: the
+// witness-only duplicate fold is GONE — the continuation itself consumes exec_reactivation_judgment, so a
+// mutation of THIS judgment reddens below and cannot hide). A live, invocation-correlated process reporting
+// the admitted revision is the END of the recovery authority, not a credit-and-exit: the route that was
+// recovering hands back to ordinary discovery, so a newer available release is reached on the same tick.
+test fn witness_exec_reactivation_judgment_reads_credit_as_established() -> Bool {
+  match exec_reactivation_judgment(activation: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: w_head_b() } }) {
+    JudgmentEstablished { revision: revision } => (revision as String) == hex40_b()
+    JudgmentAwaitReadiness { reason: _ } => false
+    JudgmentRestartAuthorized { reason: _ } => false
+    JudgmentRefused { cause: _ } => false
   }
 }
 
-// EVERY NON-CREDIT OBSERVATION LEAVES THE RESTART AUTHORITY INTACT: undetermined, located refusal,
-// unobservable unit, moved bracket — none of them may masquerade as "established".
-fn w_not_established(activation: PairActivationRun) -> Bool {
-  match exec_established_activation(activation: activation) {
-    Absent => true
-    Present { value: _ } => false
+// AN ADMITTED INVOCATION AWAITING READINESS IS NOT A RESTART TARGET (round-6 P1-3, the two-tick rule):
+// every subject reading agrees and only the health readback is outstanding — the SAME observation judged on
+// tick one and tick two lands AWAIT both times. It is never "established" (no credit without the readback)
+// and never a restart authorization (the restart that would hit the second tick must not exist). A fold
+// that mapped this state to a restart restarted the same invocation on every tick.
+fn w_judgment_is_await(activation: PairActivationRun) -> Bool {
+  match exec_reactivation_judgment(activation: activation) {
+    JudgmentAwaitReadiness { reason: _ } => true
+    JudgmentEstablished { revision: _ } => false
+    JudgmentRestartAuthorized { reason: _ } => false
+    JudgmentRefused { cause: _ } => false
   }
 }
 
+test fn witness_exec_two_ticks_of_one_pending_invocation_never_restart() -> Bool {
+  let pending_tick_one =
+    ActivationVerdictRun {
+      verdict: ActivationPendingReadiness { reason: "subjects agree, healthz outstanding" as NonEmptyStr },
+    }
+  let pending_tick_two =
+    ActivationVerdictRun {
+      verdict: ActivationPendingReadiness { reason: "subjects agree, healthz outstanding" as NonEmptyStr },
+    }
+  w_judgment_is_await(activation: pending_tick_one) && w_judgment_is_await(activation: pending_tick_two)
+}
+
+// EVERY STATE THAT FAILED TO ESTABLISH SUBJECT AGREEMENT KEEPS THE RESTART AUTHORITY; the moved bracket
+// REFUSES (a restart does not launder an unstable observation). Exact variants — "not established" alone
+// would let an awaiting state masquerade as restart territory (the M4 mutant's hiding place).
 test fn witness_exec_non_credit_observations_leave_restart_authority() -> Bool {
-  w_not_established(activation: ActivationVerdictRun { verdict: ActivationUndetermined { reason: "not yet" as NonEmptyStr } })
-    && w_not_established(activation: ActivationVerdictRun { verdict: Refused { cause: "wrong member" as NonEmptyStr } })
-    && w_not_established(activation: ActivationUnobservable { cause: "no live invocation" as NonEmptyStr })
-    && w_not_established(activation: ActivationCrossInvocation { cause: "bracket moved" as NonEmptyStr })
+  w_judgment_is_restart(activation: ActivationVerdictRun { verdict: ActivationUndetermined { reason: "not yet" as NonEmptyStr } })
+    && w_judgment_is_restart(activation: ActivationVerdictRun { verdict: Refused { cause: "wrong member" as NonEmptyStr } })
+    && w_judgment_is_restart(activation: ActivationUnobservable { cause: "no live invocation" as NonEmptyStr })
+    && w_judgment_is_refuse(activation: ActivationCrossInvocation { cause: "bracket moved" as NonEmptyStr })
+}
+
+fn w_judgment_is_restart(activation: PairActivationRun) -> Bool {
+  match exec_reactivation_judgment(activation: activation) {
+    JudgmentRestartAuthorized { reason: _ } => true
+    JudgmentEstablished { revision: _ } => false
+    JudgmentAwaitReadiness { reason: _ } => false
+    JudgmentRefused { cause: _ } => false
+  }
+}
+
+fn w_judgment_is_refuse(activation: PairActivationRun) -> Bool {
+  match exec_reactivation_judgment(activation: activation) {
+    JudgmentRefused { cause: _ } => true
+    JudgmentEstablished { revision: _ } => false
+    JudgmentAwaitReadiness { reason: _ } => false
+    JudgmentRestartAuthorized { reason: _ } => false
+  }
 }
 
 // ---------------------------------------------------------------- P2: occupied hard-link destination by kernel identity
@@ -1117,7 +1178,7 @@ test fn witness_exec_no_live_process_restarts_once_and_pends() -> Bool {
 fn w_rec_tmp() -> String { "/tmp/ws85-recovery-control" }
 
 fn w_rec_locus(head: String) -> String {
-  concat([w_rec_tmp(), "/releases/", head], [])
+  join([w_rec_tmp(), "/releases/", head], "")
 }
 
 fn w_rec_staging() -> PairStagingLinkObservation {

@@ -120,6 +120,7 @@ import gunbc.live_deploy.release_pair_activation {
   PairActivationVerdict,
   ActivatedWithRevision,
   ActivationUndetermined,
+  ActivationPendingReadiness,
   release_pair_activation_verdict,
   release_pair_process_exe_command,
   release_pair_process_cwd_command,
@@ -310,16 +311,39 @@ type ContinuationRun
   | ActivationPending { reason: NonEmptyStr, restarted: Bool }
   | ContinuationRefused { cause: NonEmptyStr }
 
-// THE ESTABLISHED-ACTIVATION OBSERVATION, read as a value. A live, invocation-correlated process that
-// reports the ADMITTED revision is ACTIVATION ESTABLISHED: the recovery route's authority ends there and
-// ordinary discovery owns the next advance — an established state is never re-credited, never re-restarted,
-// and never allowed to swallow discovery of a newer release. Everything else (a live process reporting
-// another revision, an undetermined reading, no live invocation, a bracket that moved) leaves the restart
-// authority intact for the driver below.
-fn exec_established_activation(activation: PairActivationRun) -> Optional<CommitSha> {
+// THE CREDIT-FIRST JUDGMENT — the ONE production-consumed decision of the restart-only arm (round-6 P2-4:
+// the previously separate exec_established_activation was a witness-only duplicate of this match and is
+// GONE; the continuation below consumes THIS judgment, so there is exactly one place that decides whether
+// the credit-first observation establishes, awaits, restarts or refuses). A live, invocation-correlated
+// process that reports the ADMITTED revision is ACTIVATION ESTABLISHED: the recovery authority ends there
+// and ordinary discovery owns the next advance — an established state is never re-credited, never
+// re-restarted, and never allowed to swallow discovery of a newer release. An observation whose every
+// subject reading agrees and only the health readback is outstanding is AWAITING READINESS: the same
+// admitted invocation is still starting, so it pends without a restart (the two-tick rule — an admitted
+// invocation awaiting readiness is never restarted twice; the standing timing boundary prices the wait,
+// no new budget). Everything that failed to establish subject agreement (an undetermined reading, a
+// located mismatch, no live invocation) leaves the restart authority intact; an identity that moved across
+// the bracket refuses — a restart does not launder an unstable observation.
+type ReactivationJudgment
+  = JudgmentEstablished { revision: CommitSha }
+  | JudgmentAwaitReadiness { reason: NonEmptyStr }
+  | JudgmentRestartAuthorized { reason: NonEmptyStr }
+  | JudgmentRefused { cause: NonEmptyStr }
+
+fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudgment {
   match activation {
-    ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } => Present { value: revision }
-    _ => Absent
+    ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
+      JudgmentEstablished { revision: revision }
+    ActivationVerdictRun { verdict: ActivationPendingReadiness { reason: reason } } =>
+      JudgmentAwaitReadiness { reason: reason }
+    ActivationVerdictRun { verdict: ActivationUndetermined { reason: reason } } =>
+      JudgmentRestartAuthorized { reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason) as NonEmptyStr }
+    ActivationVerdictRun { verdict: Refused { cause: cause } } =>
+      JudgmentRestartAuthorized { reason: concat("the live invocation reports against the admitted selection: ", cause) as NonEmptyStr }
+    ActivationCrossInvocation { cause: cause } =>
+      JudgmentRefused { cause: concat("the activation identity moved across the bracket; a restart does not launder an unstable observation: ", cause) as NonEmptyStr }
+    ActivationUnobservable { cause: cause } =>
+      JudgmentRestartAuthorized { reason: concat("no live invocation to credit: ", cause) as NonEmptyStr }
   }
 }
 
@@ -690,11 +714,15 @@ fn exec_switch_then_rename(
 // continuation does not weaken it: it still stands where it stands, and the recovery legs below refuse
 // everything the observations do not positively establish.
 //
-// credit_first=true (restart-only states): the live invocation is read back FIRST — an already-serving
-// admitted revision is ACTIVATION ESTABLISHED and hands back to ordinary discovery WITHOUT a restart
-// (never a redundant credit, never a redundant restart, never a swallowed discovery of a newer release);
-// a live process that reports otherwise, an undetermined reading, or a unit with no live invocation earns
-// the restart; an unstable identity bracket refuses rather than being laundered by a restart.
+// credit_first=true (restart-only states): the live invocation is read back FIRST through the ONE
+// production-consumed judgment (exec_reactivation_judgment) — an already-serving admitted revision is
+// ACTIVATION ESTABLISHED and hands back to ordinary discovery WITHOUT a restart (never a redundant credit,
+// never a redundant restart, never a swallowed discovery of a newer release); an observation where every
+// subject reading agrees and only the health readback is outstanding is AWAITING READINESS — the same
+// admitted invocation still starting — and pends WITHOUT a restart (two ticks of a pending invocation
+// never produce two restarts; the standing timing boundary prices the wait); an undetermined subject
+// reading, a located mismatch, or a unit with no live invocation earns the restart; an unstable identity
+// bracket refuses rather than being laundered by a restart.
 // credit_first=false (right after a publication): the restart is the authorized effect; afterwards the
 // readings either CREDIT, say NOT YET (the serve pays its cold start on its own clock — pending, never a
 // false credit and never a refused delivery), or REFUSE on a located mismatch.
@@ -709,18 +737,20 @@ fn exec_activate_admitted(
 ) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
   if credit_first {
-    match exec_observe_activation(unit: serve_unit, selection: selection, port: port) {
-      ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
+    match exec_reactivation_judgment(activation: exec_observe_activation(unit: serve_unit, selection: selection, port: port)) {
+      JudgmentEstablished { revision: revision } =>
         // ESTABLISHED, NOT CREDITED: the recovery authority is spent; the caller hands back to discovery.
         ActivationEstablished { revision: revision }
-      ActivationCrossInvocation { cause: cause } =>
-        ContinuationRefused { cause: concat("the activation identity moved across the bracket; a restart does not launder an unstable observation: ", cause) as NonEmptyStr }
-      ActivationVerdictRun { verdict: Refused { cause: cause } } =>
-        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: "the live invocation reports against the admitted selection")
-      ActivationVerdictRun { verdict: ActivationUndetermined { reason: reason } } =>
-        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason))
-      ActivationUnobservable { cause: cause } =>
-        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: concat("no live invocation to credit: ", cause))
+      JudgmentAwaitReadiness { reason: reason } =>
+        // THE TWO-TICK RULE (round-6 P1-3): the SAME admitted invocation is still starting — every subject
+        // reading agrees, only the health readback is outstanding. It pends WITHOUT a restart; the standing
+        // timing boundary the caller already applies to a pending activation prices the wait (no new budget,
+        // no new readiness policy). A fold that restarted here restarted the same invocation on every tick.
+        ActivationPending { reason: reason, restarted: false }
+      JudgmentRestartAuthorized { reason: reason } =>
+        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: reason)
+      JudgmentRefused { cause: cause } =>
+        ContinuationRefused { cause: cause }
     }
   } else {
     exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: "publication renamed the selector; the restart is the authorized continuation")
@@ -744,6 +774,11 @@ fn exec_restart_then_observe(
       ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
         ActivationCredited { revision: revision, restarted: true }
       ActivationVerdictRun { verdict: ActivationUndetermined { reason: why } } =>
+        ActivationPending { reason: why, restarted: true }
+      ActivationVerdictRun { verdict: ActivationPendingReadiness { reason: why } } =>
+        // The restarted unit reads as the admitted image and has not answered healthz yet: the serve paying
+        // its start. PENDING, never a credit — and the NEXT tick's credit-first observation judges the same
+        // invocation AWAIT (no restart), which is the two-tick rule seen from this side.
         ActivationPending { reason: why, restarted: true }
       ActivationVerdictRun { verdict: Refused { cause: cause } } => ContinuationRefused { cause: cause }
       ActivationCrossInvocation { cause: cause } => ContinuationRefused { cause: cause }

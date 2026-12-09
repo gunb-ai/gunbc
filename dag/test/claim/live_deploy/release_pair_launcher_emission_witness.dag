@@ -12,7 +12,8 @@ import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import std.list { first_where }
-import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart, Environment }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart, Environment, serialize_systemd_unit_file }
 import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
 import gunbc.live_deploy.release_pair_activation { pair_launch_plan_frame_header }
 import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
@@ -149,6 +150,21 @@ test fn witness_pair_delivered_serve_unit_carries_the_frame_header() -> Bool {
 
 test fn witness_pair_delivered_serve_unit_carries_the_mode_base_root_row() -> Bool {
   has_environment(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+}
+
+// THE ACTUAL RENDERED UNITS, ON DISK FOR HOST VERIFICATION (round-6 P1-2: systemd-analyze verify on the
+// EMITTED unit, not a reconstruction). This claim runs the production serializer over the production unit
+// builders for BOTH modes and stages the exact bytes apply would write; the host verification script reads
+// these files and runs systemd-analyze verify on them (binary absent on a runner, the script says so and
+// the bytes are posted verbatim so the reviewer host can verify them unchanged).
+fn e_stage_unit(path: String, file: SystemdUnitFile) -> Bool {
+  let w = Filesystem.Write(path: path, content: concat(serialize_systemd_unit_file(file: file), "\n"))
+  w.success
+}
+
+test fn witness_emitted_units_stage_for_systemd_analyze() -> Bool {
+  e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service", file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
+    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-current-mode.service", file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []))
 }
 
 // The tailnet door on the SAME PairDelivered spec keeps the standing start: the flip covers the serve unit
