@@ -1,0 +1,39 @@
+module gunbc.recurring_failure_mode.a_refused_instrument_leg_wall_is_recorded_as_a_carrier_cost
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+// ONE ROW OF THE RECURRING-FAILURE-MODE REGISTER, authored per stern-ant-257 msg_c2c9c1d2 item 3.
+data a_refused_instrument_leg_wall_is_recorded_as_a_carrier_cost: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_refused_instrument_leg_wall_is_recorded_as_a_carrier_cost" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: MechanicallyPreventable,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "cost-row production reads the leg terminal mark: a wall is recorded as a carrier cost only when the leg printed its carrier terminal mark, and the row writer emits the row labelled refused with stage and cause otherwise -- SUFFICIENT FOR a refusal-path wall to be unable to enter a cost ledger."
+    }
+  },
+
+  receipts: [
+    "INVALID STATE: a measurement matrix in which legs that REFUSE early (population door closed: mint, ingest, fold) exit with the same shape as legs that COMPLETED the construction being measured. rc and wall are recorded identically for both; the refusal's stage and cause exist in the leg output but the cost table does not consult them. The matrix then reports refusal-path walls as carrier costs.",
+
+    "HARM: on the reference-derived residency matrix at b71e4162085cf55c613ebb80bb0c8f32a1c99efb, five of nine parse/trees/index legs were early refusals (refused_stage mint with cause declared_module_source_root_undetermined on the lens-scope legs; refused_stage source_root_ingest_from_source_refs with cause source_ref_read_refused on the full-scope legs), yet their 100-340s walls entered the pre-registered ratio arms beside genuine rc=0 rows; the census-resolve prediction sat one step from being REFUTED or SUPPORTED by numbers that measured a refusal path. The recorded verdict had to be corrected to INCONCLUSIVE (by defect) after a profile of the saved outputs.",
+
+    "DISTINGUISHING FACTS: a completed carrier leg prints its terminal carrier mark (carrier_index_entries, peak_bytes_after_full, the digest lines) before exit; a refusal leg prints refused_stage plus refused_cause instead and no terminal mark. The discriminator is in-band (the marks themselves), not stderr sniffing and not rc. This class is the REVERSE of an_unreached_effect_leg_reads_as_one_that_ran_and_refused: there the never-ran leg reads as ran-and-refused; here the refused leg reads as ran-and-cost.",
+
+    "RECEIPTS, EXECUTED: legs index_full, trees_full, parse_full (refusal at ingest) stderr receipt sha256 41dca509345d77c2c5c4b4eac2b456417b6c381341265e436d01193c32e7cf89 and legs index_lens, trees_lens (refusal at mint) at the same revision, binary sha256 25fc13be245115be2968a725e4f427a7f159d646eae3f614e0368ddaed59c315; both refusal classes print stage and cause in-band, which is what makes the profile decidable from saved outputs with no re-run.",
+
+    "RUNG: found at 1 (mitigatable): the instrument now labels every refusal-arm row cost_kind=refusal_path beside refused_stage and refused_cause (same PR as this row), so refusal rows are self-labelling at print time. CEILING: mechanically preventable -- the row writer should refuse to record a wall as a cost unless the leg printed its terminal mark. NEXT-RUNG TRIGGER: cost-ledger construction consumes the terminal-mark test rather than the label, making the label decorative."
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.instruments.reference_derived_pool_residency", decl_name: "index_only"),
+    decl_ref(module_path: "gunbc.instruments.reference_derived_pool_residency", decl_name: "parse_over"),
+  ],
+}

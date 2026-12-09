@@ -229,6 +229,12 @@ fn refused<A>(stage: String, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics)
     field: "refused_cause",
     value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diagnostics)
   )
+  // COST-KIND LABEL (gunbc.recurring_failure_mode.a_refused_instrument_leg_wall_is_recorded_as_a_carrier_cost):
+  // a refusal-path wall is NOT a carrier cost. Every refused leg prints this label beside stage and
+  // cause so a cost table can filter in-band; the terminal carrier marks (carrier_index_entries,
+  // peak_bytes_after_full, the digest lines) are printed ONLY by legs that completed the construction,
+  // and a wall may be recorded as a cost only when the leg printed its terminal mark.
+  let _kind_line = mark(field: "cost_kind", value: "refusal_path")
   v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.diagnostics_fatal(d: diagnostics))
 }
 
@@ -489,6 +495,7 @@ fn pool_and_fold(
     v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "importer_edge_fold")
       let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+            let _kind_line = mark(field: "cost_kind", value: "refusal_path")
       std.process.exit_failure(reason: "rdpr: the importer edge fold refused; the projection is not measurable")
     }
     v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
@@ -628,6 +635,7 @@ fn read_check() -> std.process.ProcessExit {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "source_refs_from_declared")
       let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+            let _kind_line = mark(field: "cost_kind", value: "refusal_path")
       std.process.exit_failure(reason: "rdpr: the corpus refused before any ref existed")
     }
     v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
@@ -664,6 +672,7 @@ fn read_check_placeholder() -> std.process.ProcessExit {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "placeholder_source_refs_from_declared")
       let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+              let _kind_line = mark(field: "cost_kind", value: "refusal_path")
       std.process.exit_failure(reason: "rdpr: the corpus refused before any ref existed")
     }
     v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
