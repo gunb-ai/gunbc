@@ -11,7 +11,7 @@ import extdeps.accounting.encumbrance {
   reserve_encumbrance, settle_encumbrance, release_encumbrance, committed_total,
 }
 import std.algebra { Cons, Empty }
-import std.durable_compare_and_set { CasGeneration }
+import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
 import std.durable_fence { Fence, FenceScope, FenceResource, fence_admits_current }
 
 // The fabric's money binding over the generic encumbrance kernel. Everything
@@ -286,4 +286,22 @@ fn record_lease(o: MoneyOutcome, reference: ReservationRef, generation: CasGener
 
 fn account_committed(a: MoneyAccount) -> MoneyAmountMicro {
   committed_total(ledger: a.ledger)
+}
+
+// THE MONEY EPOCH's wire encoding — NOT a general CasGeneration wire form. The money epoch is the
+// per-account money-lease head (MoneyLease.generation, money_generation). Its LEGACY persisted wire
+// is 0-based (a record written before this change carried the first epoch as 0), so encode is
+// count-minus-1 and decode is stored-plus-1, refusing a negative stored value. Declared ONCE here
+// (the money epoch's authority) and called at BOTH money boundaries (gunbc.workspace_money_codec
+// MoneyLease, gunbc.workspace_allocation money_generation), so there is one authority for this
+// offset. A record written when the wire held 0 decodes to cas_generation_first() and re-encodes to
+// 0 byte-for-byte. NOTE: the cell-hold / CAS-slot generation is 1-based on the wire
+// (cas_generation_count directly) -- a DIFFERENT, legitimate encoding; this pair is only the money
+// epoch's, which is why it is named for the money epoch rather than for CasGeneration generally.
+fn money_epoch_to_wire(g: CasGeneration) -> Int {
+  cas_generation_count(g: g) - 1
+}
+
+fn money_epoch_from_wire(n: Int) -> CasGeneration? {
+  if n < 0 { none } else { cas_generation(n: n + 1) }
 }
