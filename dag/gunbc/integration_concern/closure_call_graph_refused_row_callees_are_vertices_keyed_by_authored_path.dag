@@ -17,7 +17,7 @@ data closure_call_graph_refused_row_callees_are_vertices_keyed_by_authored_path:
   identity: "closure_call_graph_refused_row_callees_are_vertices_keyed_by_authored_path",
   kind: SuspectedCapabilityGap {
     model: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_phase1_walk_module"),
-    requirement: "every callee entry that serves as a call-graph vertex carries a resolved declaration identity or a typed refusal; first-occurrence dedup then collapses entries of one identity kind only. Until then the authored-path entries preserved for the blocked-set identity join have exactly two consumers - the call-graph vertex and the located diagnostic - and no new consumer may read them",
+    requirement: "the model can express what a refused reference owes: every callee occurrence in a descended declaration body carries a resolved declaration identity or a typed refusal, so a call-graph vertex is keyed by identity alone. Until the model can express that, the authored-path entry stands in as the vertex (identity by spelling) with exactly two consumers - the call-graph vertex and the located diagnostic - and no new consumer may read them",
     standing: RequirementEstablished { by: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_phase1_walk_module") } },
   },
   affected: FreeSemigroup {
@@ -27,7 +27,7 @@ data closure_call_graph_refused_row_callees_are_vertices_keyed_by_authored_path:
       decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_component_blocking_refusal"),
     ],
   },
-  question: "For LocallyRefused rows the call graph's callee vertices are AUTHORED PATHS (identity by spelling), while LocallyResolved rows carry the resolved node's declaration reference (identity by declaration). The same call edge can therefore be keyed two ways depending on a local resolution accident, and first-occurrence dedup collapses entries across the two kinds. The bounded rewrite keeps both for the blocked-set identity join; the debt is to end the second kind: refused references must carry a resolved identity or a typed refusal. Removal trigger: refused references carry a resolved identity or a typed refusal, within this series (gunbc.plans.names_without_imports). Reach cap until then: the authored-path entries have exactly two consumers - the call-graph vertex and the located diagnostic.",
+  question: "A refused reference has no resolved identity to carry, and the model cannot yet express one - so for LocallyRefused rows the call graph's callee vertices are AUTHORED PATHS (identity by spelling) and first-occurrence dedup collapses entries across the two kinds, while LocallyResolved rows carry the resolved node's declaration reference. The bounded rewrite keeps both for the blocked-set identity join (behaviour-preserving); this is a gap in what the model can express, not two authorities answering one question. What should a refused reference carry in place of the authored path? Removal trigger: refused references carry a resolved identity or a typed refusal, within this series (gunbc.plans.names_without_imports).",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "59cb0f2439a8b6e541850f3a36b837a82c1d0aea" as CommitSha,
