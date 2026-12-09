@@ -91,7 +91,8 @@ fn w_member(entry: String, functions: List<String>, labels: List<String>) -> Res
 }
 
 // GREEN: the claim line runs ONCE PER MODULE LINE of the claims file, in order, each with that module's labels after
-// root's fixed words: `gunbc test`, the two source roots and the hermetic flag. No submitted word stands before the
+// root's fixed words: `gunbc test`, the two source roots, the hermetic flag and the flag that asks the route for each
+// held claim's eval-step standing. No submitted word stands before the
 // labels, and no wet, record or fixture-store word appears at all. Before each run xargs writes that run's command line
 // to standard error, and that line is the one the serving side reads a cut-short answer by
 // (gunbc.compute.restricted_compile_units restricted_compile_claim_trace_line, over the stubbed command here).
@@ -103,7 +104,7 @@ test fn the_claim_line_runs_once_per_module_and_traces_each_run() -> Bool {
   let members = [w_member(entry: "dag/test/claim/a_witness.dag", functions: ["f", "g"], labels: a), w_member(entry: "dag/test/claim/b_witness.dag", functions: ["h"], labels: b)]
   match w_run_both(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: restricted_claim_members_claims_text(members: members)) {
     Present { value: ran } =>
-      ran.stdout == concat("test --source-root dag --source-root src/v2 --hermetic //test/claim/a_witness:f //test/claim/a_witness:g\n", "test --source-root dag --source-root src/v2 --hermetic //test/claim/b_witness:h")
+      ran.stdout == concat("test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/a_witness:f //test/claim/a_witness:g\n", "test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/b_witness:h")
         && ran.stderr == concat(xargs_trace_line(command: stubbed, words: a), concat("\n", xargs_trace_line(command: stubbed, words: b)))
         && !any(split(s: ran.stdout, delimiter: " "), w => w == "--wet" || w == "--record" || w == "--fixture-store")
     Absent => false

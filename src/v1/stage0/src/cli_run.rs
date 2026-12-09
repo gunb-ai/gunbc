@@ -16854,7 +16854,7 @@ pub fn run_claim_route(
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
     run_claims(
-        DemandAcquisition::for_claims(source_roots)?,
+        &DemandAcquisition::for_claims(source_roots)?,
         scopes,
         module_selected,
         claim_selected,
@@ -16864,7 +16864,7 @@ pub fn run_claim_route(
 }
 
 fn run_claims(
-    acquisition: DemandAcquisition,
+    acquisition: &DemandAcquisition,
     scopes: &[ClaimSelectionScope],
     module_selected: &dyn Fn(&str) -> bool,
     claim_selected: &dyn Fn(&str, &str) -> bool,
@@ -16880,7 +16880,7 @@ fn run_claims(
         .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
         .collect();
     let rows = {
-        let discovery = resolve_workspace_entry(&acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
+        let discovery = resolve_workspace_entry(acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
             .map_err(|e| {
                 format!(
                     "floor discovery authority resolve: {}: {}",
@@ -16893,7 +16893,7 @@ fn run_claims(
             discovery.source_indices,
             v1_interpreter::ExecutionMode::Wet,
         );
-        floor_discovery_rows_over_sources(&frame, &acquisition, selected.iter().map(|(_, sf)| sf))
+        floor_discovery_rows_over_sources(&frame, acquisition, selected.iter().map(|(_, sf)| sf))
             .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
