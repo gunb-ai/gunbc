@@ -1352,7 +1352,7 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
         "pkill -f 'python3 -m http[.]server 39817' 2>/dev/null; ",
         "pkill -f 'ws85-2tick/base/releases/[b]+/gunbc 3600' 2>/dev/null; ",
         "rm -rf ", scratch, "; ",
-        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl; ",
+        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl || true; ",
         "mkdir -p ", pack_dir, " && cp /bin/sleep ", pack_src,
         " && chmod +x ", pack_src, " && echo READY"),
       "sh"],
@@ -1544,7 +1544,7 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
         "kill $(cat ", pidfile, ") 2>/dev/null; ",
         "pkill -f 'ws85-2tick/base/releases/[b]+/gunbc 3600' 2>/dev/null; ",
         "pkill -f 'python3 -m http[.]server 39817' 2>/dev/null; ",
-        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl; ",
+        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl || true; ",
         "rm -rf ", scratch, "; echo BYE"),
       "sh"],
   ))
@@ -1572,8 +1572,10 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
 //   test dispatches the CONTINUATION and the continuation consumes the judgments.
 // LEG 3 Recovery, ready: the same invocation reports the delivered revision — ACTIVATION ESTABLISHED,
 //   from which ordinary discovery proceeds (the DeliverSeekDiscovery hand-off is claimed on the deliver
-//   route). Attributable reds: M4 (unobservable credits an established activation) turns leg 0's honest
-//   pending into a false ActivationCredited; M10 (pending laundered into restart) breaks legs 1-2.
+//   route). Attributable reds: M10 (pending laundered into restart) consumes the MUST-NOT-RUN carriers
+//   and turns legs 1-2 into located refusals; M13 (the boundary's post-restart site consumes the wrong
+//   carrier field) turns leg 0's honest pending into a refusal. The M4 discriminator is the judgment
+//   witness above (witness_exec_non_credit_observations_leave_restart_authority).
 test fn witness_exec_two_ticks_composed_hermetically_through_the_production_continuation() -> Bool {
   let digest = hex64_a() as NonEmptyStr
   let unit = "ws85-composed-serve.unit" as NonEmptyStr
