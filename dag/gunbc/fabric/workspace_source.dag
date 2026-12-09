@@ -11,7 +11,7 @@ import std.content_hash { Sha256Digest, sha256_hex_digest }
 import std.fabric_blob {
   FabricBlobAddress, FabricBlobReading, fabric_blob_object_name, fabric_blob_reading_digest, fabric_blob_reading_size,
   FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_fault_text,
-  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobPutRefused, FabricBlobPutOutcomeUnknown, FabricBlobPutRefusedTooLarge,
+  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobPutRefused, FabricBlobPutOutcomeUnknown, FabricBlobPutRefusedTooLarge, fabric_blob_put_landed,
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
@@ -679,14 +679,10 @@ fn workspace_put_words(put: FabricBlobPut) -> String {
   }
 }
 
+// Landed is the carrier's is_settled read off fabric_blob_put_delivery -- the duplicated per-arm
+// "=> true/false" match is deleted; the one carrier rule owns the fact (S4a).
 fn workspace_put_landed(put: FabricBlobPut) -> Bool {
-  match put {
-    FabricBlobStored { address: _ } => true
-    FabricBlobOccupied { address: _ } => true
-    FabricBlobPutRefused { address: _, fault: _ } => false
-    FabricBlobPutOutcomeUnknown { address: _, cause: _ } => false
-    FabricBlobPutRefusedTooLarge { address: _, size: _, bound: _ } => false
-  }
+  fabric_blob_put_landed(put: put)
 }
 
 fn workspace_source_receipt_head(enumerations: List<WorkspaceSourceEnumeration>) -> String {

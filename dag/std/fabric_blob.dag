@@ -1,6 +1,7 @@
 module std.fabric_blob
 
 import std.types { String, NonEmptyStr, Bool, List }
+import std.delivery { Delivery, settled_by_answer, proven_not_sent, uncertain, is_settled, is_open, may_resend_non_idempotent }
 import std.optional { Present, Absent }
 import std.content_hash { Sha256Digest, content_hash_eq_cryptographic, sha256_hex_digest }
 import std.measure { ByteSize, byte_size, measure_count }
@@ -177,4 +178,38 @@ fn fabric_blob_fault_text(fault: FabricBlobFault) -> String {
     FabricBlobStagingFailed { cause: c } => concat("blob staging failed: ", c as String)
     FabricBlobReadingUnavailable { cause: c } => concat("blob reading unavailable: ", c as String)
   }
+}
+
+// THE PUT'S DELIVERY RIDES ON THE ONE std.delivery CARRIER (node execution-uncertainty-one-carrier).
+// A blob put is content-addressed: re-issuing identical bytes at the same address is harmless, so a
+// refusal is genuinely PROVEN-NOT-SENT (the store said no -- the object is not there and a clean retry
+// is safe), and a lost reply is UNCERTAIN -- the object may or may not have committed, so the caller
+// reconciles by READING the address back (a get), never by treating an unknown as a failure to retry
+// blindly. "Landed" (a stored/occupied answer) is an Answered-and-finished delivery. The per-arm
+// "=> true/false" spelling of these three facts is deleted in the consumers (workspace_put_landed now
+// reads is_settled); the carrier owns the single rule (gunbc.design_argument::root_generalization).
+// The readback (a get that establishes the reading) is this consumer's obligation to implement -- until
+// it does, an Uncertain put stays Uncertain and is CARRIED, not reconciled.
+type FabricBlobPutDelivery = Delivery<FabricBlobAddress, NonEmptyStr>
+
+fn fabric_blob_put_delivery(put: FabricBlobPut) -> FabricBlobPutDelivery {
+  match put {
+    FabricBlobStored { address } => settled_by_answer(answer: address)
+    FabricBlobOccupied { address } => settled_by_answer(answer: address)
+    FabricBlobPutRefused { fault, address: _ } => proven_not_sent(cause: fabric_blob_fault_text(fault: fault) as NonEmptyStr)
+    FabricBlobPutRefusedTooLarge { address: _, size: _, bound: _ } => proven_not_sent(cause: "put exceeds the bound; a re-issue is the same refusal" as NonEmptyStr)
+    FabricBlobPutOutcomeUnknown { cause, address: _ } => uncertain(cause: cause)
+  }
+}
+
+// The single rule the R2 write family reads: only a proven-not-sent put may be re-issued; an uncertain
+// one is read back, not re-put. Consumed by the family's controls and by any re-issue decision.
+fn fabric_blob_put_may_be_re_issued(put: FabricBlobPut) -> Bool {
+  may_resend_non_idempotent(d: fabric_blob_put_delivery(put: put))
+}
+
+// The put established a reading at the address (stored or already-occupied): the domain's "landed" fact,
+// now read off the carrier rather than a hand-spelled per-arm match.
+fn fabric_blob_put_landed(put: FabricBlobPut) -> Bool {
+  is_settled(d: fabric_blob_put_delivery(put: put))
 }
