@@ -19534,6 +19534,7 @@ pub(crate) fn program_source_closure(
             }
         }
     }
+    reached.retain(|x| x != "dag/std/types.dag");
     reached
 }
 
