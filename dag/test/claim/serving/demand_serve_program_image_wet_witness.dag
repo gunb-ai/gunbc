@@ -1,0 +1,285 @@
+module test.claim.serving.demand_serve_program_image_wet_witness
+
+// THE THREE CONTROLS FOR REUSING A STORED RESOLVED PROGRAM (roadmap node demand-serve-program-image,
+// R5 restart cost; gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05, hold lifted
+// by resolved_program_store_host_wiring_operator_approved_2026_12_09). Every claim here starts REAL
+// `gunbc run` processes over a staged probe program written under target/, with a per-run store root.
+// Nothing is asserted about a reading of the loader: what is observed is what the runs print and which
+// exit codes they answer with.
+//
+// THE SPAWN ROUTE IS THE MODELED ONE, and every row takes it so the rows cannot reach different
+// binaries (the axis named in //test/claim/run_verdict_exit_status_witness). The child is this
+// checkout's own built artifact -- `cargo_default_release_dir(git.Inspect.Toplevel())` + "/gunbc", the
+// image the claim is being served from -- started through extdeps.gunbc gunbc.WitnessBin.Run, the seed
+// route for witness children. An earlier revision reached for compute_exec on the restricted-compile
+// binary and carried an explicit panic when that binary was unavailable, which is the wrong shape for
+// a claim: in a context that cannot produce that artifact the UNIT died at 123 with no located line
+// for any label, so the pool could not even report a verdict. WitnessBin refuses instead, so a
+// missing artifact answers DID-NOT-HOLD on the claim that needed the child, which is what a red is.
+//
+// WHY THE STAGED PROGRAM AND THE EXIT CODE ARE THE RESPONSE. The stored product is the resolved graph,
+// so the response a run gives is what the typed program computes; the probe folds two literals that
+// only typing and evaluation produce into its exit code (2 + qty), and a stale reuse is DISCRIMINATED
+// by that code: after the closure changes, a run that served the old product would answer the old
+// number. The probe program declares its own record types so the codec's closure covers a real shape,
+// and it imports only std.process, so resolve and typing have genuine work to skip.
+//
+// RED ON MAIN, each of these claims: the run verb has no `--materialization-store-root`, so the child
+// refuses with the unknown-option exit 2 instead of answering 42, no line names the store, the two
+// phases are recorded on every run, and the dispatch surface declares no such row. An absent flag is a
+// refusal, never a silent pass: the seed admits the path only through the modeled dispatch surface
+// (gunbc.cli_dispatch_surface), and a claim that graded prose would grade nothing
+// (gunbc.design_argument::consumption).
+
+import std.types { Bool, Int, String, List, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.gunbc
+import extdeps.git.inspect
+import extdeps.rust.cargo { cargo_default_release_dir }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.cli_dispatch_surface { gunbc_cli_subcommands, CliSubcommandRow, CliOptionRow, CliAtMostOne }
+import gunbc.design_ruling { design_rulings }
+
+// The probe's answer without reuse, and the mutated answer: `serve` folds the two `qty` literals it
+// reads from ITS OWN source, so editing the file changes the response and the key together.
+fn w_expected_code(qty: Int) -> Int { 2 + qty }
+
+fn w_probe_text(qty: Int) -> String {
+  concat(
+    "module demand_serve_probe.serve\n\n",
+    "import std.process { ProcessExit, ExitFailure }\n\n",
+    "type Item {\n  name: String\n  qty: Int\n}\n\n",
+    "type Basket {\n  items: List<Item>\n  label: String\n}\n\n",
+    "fn basket() -> Basket {\n  Basket { items: [Item { name: \"a\", qty: 2 }, Item { name: \"b\", qty: ",
+    to_string(value: qty),
+    " }], label: \"srv\" }\n}\n\n",
+    "fn serve() -> ProcessExit {\n  let b = basket()\n  let total = b.items |> fold(init: 0, f: (acc, i) => acc + i.qty)\n",
+    "  ExitFailure { code: total, reason: concat(b.label, \"=\", to_string(value: total)) }\n}\n"
+  )
+}
+
+type WChild {
+  code: Int
+  stdout: String
+  stderr: String
+}
+
+// One real child run: stage the probe at `qty`, then run the verb over the repo's own model roots
+// plus the staging directory, with the store root only when one is asked for. The artifact is this
+// checkout's built release binary and the spawn is the modeled witness route (extdeps.gunbc
+// gunbc.WitnessBin.Run), so every row here drives the same image the claim is served from.
+fn w_child(dir: String, root: String, qty: Int) -> WChild {
+  // THE STAGED PROGRAM AND THE STORE ARE SIBLINGS (`w_store`), never nested: see that row. The probe
+  // is written into the staging directory the caller made, which exists, so the write cannot fail on
+  // a missing parent.
+  let entry = concat(dir, "/serve.dag")
+  let wrote = Filesystem.Write(path: entry, content: w_probe_text(qty: qty))
+  let base = [
+    "run", "--source-root", "src/v1", "--source-root", "dag", "--source-root", dir,
+    "--entry", entry, "--function", "serve",
+  ]
+  let argv = if root == "" { base } else { concat(base, ["--materialization-store-root", root]) }
+  if !wrote.success {
+    WChild { code: -1, stdout: "", stderr: "witness could not stage the probe program" }
+  } else {
+    let result = gunbc.WitnessBin.Run(
+      workdir: git.Inspect.Toplevel().path,
+      bin_path: concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc"),
+      args: argv
+    )
+    WChild { code: result.exit_code, stdout: result.stdout, stderr: result.stderr }
+  }
+}
+
+// mktemp answers with the CREATED path, which is what makes these two authorities usable as text in
+// argv and in file writes. Two separate mktemp calls, never a subdirectory of one: a store inside the
+// source root it keys is the refused shape (see `w_store`), and a subdirectory that does not exist yet
+// is a write that fails.
+fn w_stage(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-probe.", label, ".XXXXXX") as FilePath).path as String
+}
+
+// A STORE INSIDE THE CLOSURE IT KEYS CAN NEVER BE HIT, so the store gets its own sibling directory.
+// The published entries live under the store root; if that root sat under a source root, the run that
+// publishes an entry would be hashing that entry into the closure digest that keys it, changing its own
+// key, and the next lookup would miss -- a store that resolves every time while looking configured. A
+// first revision of this witness did exactly that, which is what found the hazard; the seed now refuses
+// the layout by name (`resolved_program_store::program_key`, witnessed by
+// `a_store_nested_in_a_source_root_is_refused_by_name` below), so the hazard cannot come back silently.
+fn w_store(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-store.", label, ".XXXXXX") as FilePath).path as String
+}
+
+fn w_cleanup(dirs: List<String>) -> Bool {
+  dirs |> all(d => shell.Remove.RecursiveForce(path: d as FilePath).success)
+}
+
+// The entry path the run itself names on its commit line -- the layout authority is the seed store
+// (src/v1/stage0/src/cli_run/resolved_program_store.rs `entry_path`), and the witness reads the path
+// off the receipt rather than spelling the directory and suffix a second time.
+fn w_committed_path(stderr: String) -> String {
+  let lines = stderr.split(sep: "\n")
+  let named = lines |> filter(l => string_contains(s: l, pattern: "[resolved-program] committed entry key="))
+  match named |> first {
+    Present { value: line } =>
+      match line.split(sep: " path=") |> last {
+        Present { value: tail } => tail
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
+fn w_reused(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
+    && string_contains(s: stderr, pattern: "resolve 0 modules, typing 0 functions")
+}
+
+// THE TWO PHASES THE STORED PRODUCT EXISTS TO SKIP. `main` prints the invocation receipt on every
+// run (`phase=process_invocation_total`, boundary=main_entry_to_pre_exit_sampling), so the presence
+// of a `[pre-entry]` line says nothing; what discriminates is whether the receipt recorded the work.
+// A run that resolves records `resolve_entry_graph_inclusive` (the resolve itself, inclusive of the
+// closure phases) and a run that types records `closure_typecheck`. Neither is recorded when the run
+// starts the stored product, because the lookup returns before the resolve call and its report.
+fn w_paid_resolve(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+}
+
+fn w_paid_typing(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "phase=closure_typecheck")
+}
+
+// CONTROL 2 (the restart cost). The first run resolves, types and publishes -- its pre-entry receipt
+// records `resolve_entry_graph_inclusive` and `closure_typecheck`; the second run of the unchanged
+// closure over the same root STARTS THE STORED PRODUCT: it prints the reuse marker with the zero-work
+// line and its receipt records NEITHER phase.
+// RED on main: with no store the second run pays both phases again and no reuse marker exists, which
+// is the per-invocation cost this node exists to remove (gunbc.recurring_failure_mode
+// gunbc_run_pays_a_large_fixed_pre_entry_cost_per_invocation).
+test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve() -> Bool {
+  let dir = w_stage(label: "restart")
+  let root = w_store(label: "restart")
+  let first = w_child(dir: dir, root: root, qty: 40)
+  let again = w_child(dir: dir, root: root, qty: 40)
+  let kept =
+    first.code == w_expected_code(qty: 40)
+      && string_contains(s: first.stderr, pattern: "[resolved-program] committed entry key=")
+      && w_paid_resolve(stderr: first.stderr)
+      && w_paid_typing(stderr: first.stderr)
+      && again.code == w_expected_code(qty: 40)
+      && w_reused(stderr: again.stderr)
+      && !w_paid_resolve(stderr: again.stderr)
+      && !w_paid_typing(stderr: again.stderr)
+  let removed = w_cleanup(dirs: [dir, root])
+  kept && removed
+}
+
+// CONTROL 1 (same responses). The same program answers the same way with no store at all, on the
+// run that fills the store, and on the run that reuses it: the stored product is not a different
+// program. The comparison is against the value the probe's own source computes, so three matching
+// wrong answers (all children refusing) cannot pass -- a refusal exits 2, never 42.
+test fn reuse_answers_exactly_as_a_resolve_does() -> Bool {
+  let dir = w_stage(label: "same")
+  let root = w_store(label: "same")
+  let without = w_child(dir: dir, root: "", qty: 40)
+  let filled = w_child(dir: dir, root: root, qty: 40)
+  let reused = w_child(dir: dir, root: root, qty: 40)
+  let kept =
+    without.code == w_expected_code(qty: 40)
+      && filled.code == w_expected_code(qty: 40)
+      && reused.code == w_expected_code(qty: 40)
+      && string_contains(s: reused.stderr, pattern: "[resolved-program] reuse key=")
+  let removed = w_cleanup(dirs: [dir, root])
+  kept && removed
+}
+
+// CONTROL 3a (changed closure rebuilds, never serves stale). The key carries the closure CONTENT,
+// so a run whose probe source changed must not start the stored product: it resolves afresh and
+// answers the NEW number. A reuse that ignored content would answer 42 here, and 42 is exactly the
+// number this claim refuses.
+test fn a_changed_closure_rebuilds_and_never_serves_stale() -> Bool {
+  let dir = w_stage(label: "closure")
+  let root = w_store(label: "closure")
+  let stored = w_child(dir: dir, root: root, qty: 40)
+  let changed = w_child(dir: dir, root: root, qty: 41)
+  let kept =
+    stored.code == w_expected_code(qty: 40)
+      && changed.code == w_expected_code(qty: 41)
+      && !w_reused(stderr: changed.stderr)
+      && w_paid_resolve(stderr: changed.stderr)
+      && string_contains(s: changed.stderr, pattern: "[resolved-program] committed entry key=")
+  let removed = w_cleanup(dirs: [dir, root])
+  kept && removed
+}
+
+// CONTROL 3b (corrupted product rebuilds, never serves stale). The entry the first run published is
+// overwritten with garbage -- a corrupt read is a typed refusal (Lookup::Corrupt), named on stderr,
+// and THIS invocation resolves the program itself and republishes over the bad entry. The response
+// is the right one, from a fresh resolve; the entry is repaired behind it.
+test fn a_corrupted_product_is_refused_by_name_rebuilt_and_never_served() -> Bool {
+  let dir = w_stage(label: "corrupt")
+  let root = w_store(label: "corrupt")
+  let stored = w_child(dir: dir, root: root, qty: 40)
+  let entry = w_committed_path(stderr: stored.stderr)
+  let corrupted = if entry == "" { false } else { Filesystem.Write(path: entry, content: "corrupted by witness\n").success }
+  let after = w_child(dir: dir, root: root, qty: 40)
+  let kept =
+    stored.code == w_expected_code(qty: 40)
+      && corrupted
+      && after.code == w_expected_code(qty: 40)
+      && string_contains(s: after.stderr, pattern: "[resolved-program] refusing corrupt entry")
+      && string_contains(s: after.stderr, pattern: "[resolved-program] replaced corrupt entry")
+      && !w_reused(stderr: after.stderr)
+      && w_paid_resolve(stderr: after.stderr)
+  let removed = w_cleanup(dirs: [dir, root])
+  kept && removed
+}
+
+// THE NESTED LAYOUT IS REFUSED, NOT SILENTLY MISSED. A store root inside a source root would hash
+// the published entry into the closure that keys it, so the publishing run changes its own key and
+// every later lookup misses -- a store that looks dead while resolving every time. The seed names
+// both paths and refuses; the run never pretends to have a store. This row exists because a first
+// revision of this witness hit exactly this refusal by accident, and an accident is not a control.
+test fn a_store_nested_in_a_source_root_is_refused_by_name() -> Bool {
+  let dir = w_stage(label: "nested")
+  // The store under the staged program's own root: the refused shape.
+  let root = concat(dir, "/store")
+  let nested = w_child(dir: dir, root: root, qty: 40)
+  let kept =
+    nested.code != w_expected_code(qty: 40)
+      && string_contains(s: nested.stderr, pattern: "the store root")
+      && string_contains(s: nested.stderr, pattern: "outside every --source-root")
+      && !w_reused(stderr: nested.stderr)
+  let removed = w_cleanup(dirs: [dir])
+  kept && removed
+}
+
+// THE FLAG IS ON THE MODELED SURFACE. `--materialization-store-root` is a declared row of the run
+// verb -- at most one value, carried by the generated dispatch -- because the seed admits paths only
+// through the dispatch surface; an env var or an ambient default would be a second, unmodeled door
+// (gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09).
+test fn the_run_verb_declares_the_store_root_flag() -> Bool {
+  let run_sub = gunbc_cli_subcommands() |> filter(s => s.verb == "run")
+  match run_sub |> first {
+    Present { value: sub } =>
+      sub.options
+        |> filter(o => o.field == "materialization_store_root")
+        |> any(o => o.long == "materialization-store-root"
+          && match o.arity { CliAtMostOne => true  _ => false }
+          && any(o.doc, line => string_contains(s: line, pattern: "materialization_store_root_path")))
+    Absent => false
+  }
+}
+
+// THE HOLD IS DISCHARGED IN THE LEDGER. The lift is recorded as a ruling row quoting the operator's
+// relayed words, so nothing in the tree still claims the 2026-12-05 hold.
+test fn the_lift_is_recorded_as_a_ruling_row() -> Bool {
+  design_rulings()
+    |> any(r =>
+      string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_host_wiring_operator_approved_2026_12_09")
+        && string_contains(s: r.provenance, pattern: "yes its lifted")
+        && string_contains(s: r.provenance, pattern: "materialization-store-root")
+    )
+}

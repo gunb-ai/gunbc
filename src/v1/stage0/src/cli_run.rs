@@ -103,10 +103,10 @@ pub use claim_execution::*;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
 mod required_floor_runner;
+pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
 pub mod scope_rank_view;
 mod serve_budget_refusal;
-pub mod shared_codec;
 pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrateWorkspaceHeld};
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
@@ -6085,6 +6085,7 @@ mod run_route_path_admission_tests {
             entry,
             &["probe"],
             v1_interpreter::ExecutionMode::Hermetic,
+            None,
         ) {
             Ok(_) => panic!("a path in another tree must not load"),
             Err(cause) => cause,
@@ -14372,6 +14373,13 @@ pub fn bind_seed_build_identity(identity: &'static str) {
     }
 }
 
+/// The seed build this binary was built from, when `main` bound one. The resolved-program store
+/// key's compiler axis is exactly this identity: a run whose binary bound none has no store,
+/// because a program reused across unknown compilers is the stale hit the ruling refuses.
+pub(crate) fn bound_seed_build_identity() -> Option<&'static str> {
+    SEED_BUILD_IDENTITY.get().copied()
+}
+
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
 /// demand-acquired closure SCOPED to the requested functions, report where the pre-entry time
 /// went, and build the evaluation context. `gunbc run` (`main.rs` `run_verb`) and every
@@ -14393,6 +14401,7 @@ pub fn load_entry_for_functions(
     entry_file: &str,
     functions: &[impl AsRef<str>],
     execution_mode: v1_interpreter::ExecutionMode,
+    resolved_program_store_root: Option<&std::path::Path>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
@@ -14418,6 +14427,60 @@ pub fn load_entry_for_functions(
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
+    // THE RESOLVED-PROGRAM STORE LOOKUP (the one execution route carries the reuse;
+    // gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, host wiring approved
+    // by gunbc.design_ruling::resolved_program_store_host_wiring_operator_approved_2026_12_09).
+    // The resolve below is this store's MISS PATH: a run that passed `--materialization-store-root`
+    // (rendered by the caller from std.materialization_store_grant materialization_store_root_path,
+    // never derived here) and whose binary bound a seed build starts the stored program when the key
+    // -- seed build + closure content + scope -- matches, with no resolve and no typing, which the
+    // pre-entry receipt shows by recording neither phase. A corrupt entry is named on stderr and
+    // NEVER served: a read never mutates the store, this invocation resolves fresh and republishes
+    // over it. With no root passed every run resolves, as before.
+    let store_slot: Option<(&std::path::Path, resolved_program_store::ProgramKey)> = match (
+        resolved_program_store_root,
+        crate::cli_run::bound_seed_build_identity(),
+    ) {
+        (Some(root), Some(seed)) => {
+            match resolved_program_store::program_key(seed, root, source_roots, entry_file, &requested) {
+                Ok(k) => Some((root, k)),
+                Err(cause) => {
+                    return Err(format!(
+                        "resolved-program store: refusing the run because the key is incomplete: {cause}"
+                    ))
+                }
+            }
+        }
+        // No root declared, or a binary that bound no seed build: no store, every run resolves.
+        _ => None,
+    };
+    let mut store_corrupt_seen = false;
+    if let Some((root, k)) = store_slot.as_ref() {
+        match resolved_program_store::lookup(root, k) {
+            resolved_program_store::Lookup::Hit(record) => {
+                eprintln!(
+                    "[resolved-program] reuse key={} seed_build={} closure={} scope={}",
+                    k.digest, k.seed_build, k.closure, k.scope
+                );
+                eprintln!(
+                    "[resolved-program] reused stored program: resolve 0 modules, typing 0 functions \
+                     (graph and source indices started from the stored product)"
+                );
+                let graph = Rc::unwrap_or_clone(record.graph);
+                let ctx = make_eval_context(&graph, record.source_indices, execution_mode);
+                return Ok((Rc::new(graph), ctx));
+            }
+            resolved_program_store::Lookup::Corrupt { cause } => {
+                store_corrupt_seen = true;
+                eprintln!(
+                    "[resolved-program] refusing corrupt entry key={}: {cause}; \
+                     this invocation resolves the program and republishes, the entry is never served",
+                    k.digest
+                );
+            }
+            resolved_program_store::Lookup::Miss => {}
+        }
+    }
     let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &requested);
     report_pre_entry_phases(
         resolve_started.elapsed(),
@@ -14425,6 +14488,34 @@ pub fn load_entry_for_functions(
         resolved.as_ref().ok().map(|(_, si)| si.len()),
     );
     let (graph, source_indices) = resolved?;
+    // THE STORE COMMIT (miss path only): publish the resolve's product under the key, create-new
+    // (a private sibling hard-linked into place, so an entry appears complete or not at all), or
+    // rename-over when a read had refused the previous entry as corrupt. A refused commit is named
+    // and the run proceeds -- the store never gates a run that resolved correctly.
+    if let Some((root, k)) = store_slot.as_ref() {
+        match resolved_program_store::commit(root, k, &graph, &source_indices, store_corrupt_seen) {
+            resolved_program_store::Commit::Stored { bytes } => eprintln!(
+                "[resolved-program] committed entry key={} bytes={} path={}",
+                k.digest,
+                bytes,
+                resolved_program_store::entry_path(root, k).display()
+            ),
+            resolved_program_store::Commit::ReplacedCorrupt { bytes } => eprintln!(
+                "[resolved-program] replaced corrupt entry key={} bytes={} path={}",
+                k.digest,
+                bytes,
+                resolved_program_store::entry_path(root, k).display()
+            ),
+            resolved_program_store::Commit::Occupied => eprintln!(
+                "[resolved-program] entry key={} published by another writer; its entry stands",
+                k.digest
+            ),
+            resolved_program_store::Commit::Refused { cause } => eprintln!(
+                "[resolved-program] commit refused for key={}: {cause}; the run proceeds",
+                k.digest
+            ),
+        }
+    }
     let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
     Ok((graph, ctx))
 }
@@ -14586,6 +14677,7 @@ pub fn run_bootstrap_dag_operation(
         entry_path,
         std::slice::from_ref(&qualified_declaration),
         v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok((_graph, ctx)) => ctx,
         Err(cause) => {

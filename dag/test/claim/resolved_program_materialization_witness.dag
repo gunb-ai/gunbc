@@ -11,6 +11,7 @@ import std.materialization_ladder {
   Discharged, RefusedNoProvider, RefusedExistenceKeyed, RefusedRetentionUnbounded, AcceptedSingleRecompute,
 }
 import std.cache_interface { CapacityUnbounded }
+import extdeps.filesystem.filesystem_io
 import std.materialization_store_grant {
   materialization_store_frame, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot,
 }
@@ -21,7 +22,7 @@ import extdeps.realization.materialization_store_local {
 import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
 import gunbc.materialization_store_budgets {
   materialization_store_durable_family_budgets, materialization_store_resolved_program_family_budget,
-  materialization_store_family_budgets_for,
+  materialization_store_resolved_program_budget_policy, materialization_store_family_budgets_for,
 }
 import gunbc.resolved_program_materialization { gunbc_run_invocations_frame, resolved_program_ladder_verdict }
 
@@ -126,16 +127,46 @@ test fn one_invocation_alone_is_a_single_recompute() -> Bool {
   }
 }
 
-// The row is held out of every scope's catalog until the host-wiring change resets those stores; naming it
-// in a scope here is that reset, so it must arrive with its ruling, not by accident.
-test fn no_scope_catalog_holds_the_resolved_program_row_yet() -> Bool {
-  let roots = [
-    DurableHostVolume,
+// THE ROW IS ADMITTED WHERE A CONSUMER RUNS, AND ONLY THERE (node demand-serve-program-image, hold
+// lifted by gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09).
+// The three per-scope instance catalogs whose scopes run the interpreted serve or `gunbc run` --
+// Srv2Deploy, MacbookLocal and RestrictedCompileServing (its serving child at target_invocation_host)
+// -- hold the resolved-program family; the durable host catalog, whose marker is frozen and reopens
+// only with its initialization catalog, keeps exactly the durable rows, and so do the frame and
+// witness stores. The old claim here read "no catalog holds the row YET"; its polarity flipped with
+// the wiring landing, so this claim replaces it in the same change rather than being kept beside it
+// (gunbc.design_argument::replacement_migration).
+test fn the_resolved_program_family_lands_in_named_scopes_only() -> Bool {
+  let consuming = [
     PersistentInstanceWorkspace { scope: MacbookLocal },
     PersistentInstanceWorkspace { scope: Srv2Deploy },
     PersistentInstanceWorkspace { scope: RestrictedCompileServing },
+  ]
+  let others = [
+    DurableHostVolume,
     FrameJobWorkspace { frame: 1 },
     WitnessScratchRoot { root: "/witness" },
   ]
-  all(roots, r => !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+  all(consuming, r => any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+    && all(others, r => !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+}
+
+// THE STORE'S ENTRY CEILING IS THE MODELED FAMILY BUDGET, NOT A SECOND POLICY (node
+// demand-serve-program-image). The hand store reads its own constant because
+// gunbc.materialization_store_budgets is outside the seed corpus -- the same wall that makes the key
+// a seed-local fold -- so the constant is a STATED COPY and this claim is what holds it to the row:
+// change materialization_store_resolved_program_budget_policy without healing the copy and this goes
+// red; delete the constant and the store's own refusal goes red (a run that never refuses a torn
+// entry is not a store). Underscores are stripped from the source before the comparison, so the Rust
+// digit grouping is presentation and the digits are the claim.
+data resolved_program_store_source_path: String = "src/v1/stage0/src/cli_run/resolved_program_store.rs"
+
+test fn the_store_entry_budget_is_the_modeled_family_budget() -> Bool {
+  let source = filesystem_read(path: resolved_program_store_source_path)
+  let digits = replace(source.content, "_", "")
+  string_contains(s: digits, pattern: concat(
+    "const FAMILY_BUDGET_BYTES: u64 = ",
+    to_string(value: materialization_store_resolved_program_budget_policy.count),
+    ";"
+  ))
 }

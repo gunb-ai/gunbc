@@ -1,0 +1,43 @@
+module gunbc.resolved_program_store_seed_growth
+
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.seed_growth { SeedGrowthJustification }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+// FORWARD-FREEZE RECEIPT for the hand Rust that keys, stores and reuses the RESOLVED PROGRAM of a
+// `gunbc run` (roadmap node demand-serve-program-image, gunbc.design_ruling
+// resolved_program_reuse_operator_ruled_2026_12_05, hold lifted by the operator on 2026-12-09 under
+// gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09).
+//
+// PURPOSE (gunbc.v1.v1_maintenance_standing v1_seed_standing). Every `gunbc run` resolves its entry
+// closure before it evaluates anything, and the recurring-failure row gunbc.recurring_failure_mode
+// gunbc_run_pays_a_large_fixed_pre_entry_cost_per_invocation measured that pre-entry resolve at about
+// 175 of 176 s for the roadmap serve entry. The resolve is a pure function of the ruling's three axes
+// -- seed build, closure content, scope -- so the repeat is authored redundancy
+// (gunbc.design_argument::minimize_redundancy) and the obligation sits at the frame the invocations share
+// (gunbc.resolved_program_materialization gunbc_run_invocations_frame). The producer and the consumer are
+// the same seed route -- v1_compiler.cli_run load_entry_for_functions -- which is why the store is seed
+// code here, on the same ground as v1_compiler.cli_run.native_product_cache beside it.
+data resolved_program_store_seed_growth_justification: SeedGrowthJustification = SeedGrowthJustification {
+  hand_authored_declarations: [
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "program_key", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "ProgramKey", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "entry_path", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "lookup", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "Lookup", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "commit", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "Commit", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "ResolvedProgramRecord", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "key_bytes", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "hex", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "walk_files", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "STORE_DIR", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "ENTRY_SUFFIX", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "KEY_TAG", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1_compiler.cli_run.resolved_program_store", decl_name: "FAMILY_BUDGET_BYTES", field: WholeDeclaration }
+  ],
+  reason: "program_key folds the ruling's three axes in declared order -- seed build identity, closure content, scope -- as a seed-local SHA-256 under a fixed tag: a collision here serves a WRONG PROGRAM, so the address is cryptographic, and std.materialization_provider request_key is not reachable from the seed (its module is outside the seed corpus, the same reason native_product_cache folds its own key). The closure axis is a content digest over EVERY file under every --source-root (path and content, sorted), an over-approximation of the read set: any change anywhere in the roots misses, so every axis errs toward a MISS, because a miss costs one resolve while a stale hit serves a program that does not correspond to the tree; a binary that bound no seed identity has no store at all. lookup serves an entry only after shared_codec's envelope refuses a wrong magic, format version, key, length or digest and its decoder refuses every malformed payload, and it refuses rather than mutates: a corrupt entry is named with its cause and left in place, and only the run that resolved may replace it. commit publishes create-new -- a private sibling written whole and hard-linked into place, so a name appears complete or not at all -- and a competing writer's entry stands. Executed controls: the wet witness //dag/test/claim/serving:demand_serve_program_image_wet_witness (same responses with and without the store at one revision; a restart with an unchanged closure and compiler starts the stored product with resolve 0 modules, typing 0 functions, shown by the pre-entry receipt; a changed closure, a changed compiler or a corrupted product rebuilds and never serves stale).",
+  owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
+  trigger: "Delete these items when std.materialization_provider provider_serve is the only producer and server of the resolved program of a run -- serving it through a request_key over the same three axes and the family row gunbc.materialization_store_budgets materialization_store_resolved_program_family_budget, with the seed no longer holding a store of its own. A replacement that keys the program but does not verify the envelope on read, or that publishes by overwriting an existing name, would satisfy a trigger naming only the store while a stale or torn entry is still served.",
+  current_boundary: "Reached only from v1_compiler.cli_run load_entry_for_functions, and only when the run verb supplies --materialization-store-root for the caller's own scope; with the flag absent there is no store and every run resolves, which is today's behaviour unchanged. The root is an explicit invocation argument, never an ambient default, because R1 (roadmap node deployment-stage-ladder) makes the store a stage value (gunbc.design_argument::single_authority: the seed never derives or defaults it). Per-scope roots, not the durable host volume: the scope is already in the key, a per-instance root avoids cross-user permissions on /var/lib, and it does not reset the frozen durable markers; the family row is admitted for exactly the scopes with a named consumer (Srv2Deploy, MacbookLocal, and RestrictedCompileServing at its serving child's target_invocation_host). FAMILY_BUDGET_BYTES is a STATED COPY of gunbc.materialization_store_budgets materialization_store_resolved_program_budget_policy: the authority's module is outside the seed corpus, so the store cannot import it (the same reason the key is seed-local), and test.claim.resolved_program_materialization_witness::the_store_entry_budget_is_the_modeled_family_budget holds the copy to the row. CONSUMER STILL OWED (gunbc.design_argument::consumption, named with its home rather than left implicit): the srv1 lab (test) and srv1-live (prod) units pass the flag from their deploy step, which is roadmap node instances-deploy-only-through-the-release-pair-route (R3), not this node."
+}

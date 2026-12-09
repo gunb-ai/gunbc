@@ -9,7 +9,14 @@ import std.dissolution {
 import v1.compiler.emit { to_pascal, emit_ident }
 import v1.compiler.artifact { Rust }
 import v1.compiler.infer_types { node_is_finite_power_set_algebra_spelling, node_is_element_collection, child_type_node, is_coproduct_type, resolved_type }
-import v1.compiler.emit_core_support { unique_strings, is_type_alias_item }
+import v1.compiler.emit_core_support { unique_strings, is_type_alias_item, is_type_alias_return_node }
+import std.types { container_spelling_is_algebra }
+import std.decl_ref { decl_ref, declaration_ref_in_list }
+import std.literal_elaboration {
+  DeclarationOwnsTheMint, DeclarationDoesNotOwnTheMint, KernelMintOwnershipAmbiguous, kernel_mint_ownership
+}
+import gunbc.structural_realization_bindings { kernel_mint_declaration_rows, kernel_optional_mint_name }
+import gunbc.rust_source_type_bindings { rust_host_option_carrier_declarations }
 import v1.compiler.coercion { realized_checkpoint, declaration_realization }
 import v1.compiler.infer_emit_info {
   TypeDeclIndex, TypeDeclResolution, TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared,
@@ -28,14 +35,19 @@ import v1.std.core {
   qualified_last_segment,
   generic_param_name_at,
   param_node_type_expr,
+  field_node_type_expr,
+  field_node_name_at,
   NoConnective,
+  ModuleItemTypeDeclaration,
   Arrow,
   ContainerSpellingVerdict,
   ContainerSpellingDeclared,
   NotAContainerSpelling,
   ContainerSpellingUnknown,
-  authored_container_spelling_verdict
+  authored_container_spelling_verdict,
+  SingleOwner
 }
+import std.host_text { string_length, replace }
 import std.trait_derive_shape {
   ReprDeriveElemKernelInt,
   ReprDeriveElemNullaryEnumCopy,
@@ -72,8 +84,11 @@ import extdeps.languages.rust.emit {
 }
 import std.types {
   is_container_type,
-  container_template_algebra
+  container_template_algebra,
+  is_kernel_type,
+  container_expected_arity
 }
+import std.decl_ref { DeclarationRef, decl_ref }
 
 // Root-4 arm (b): v1 seed emit selects trait surface from the capability table — #[derive] attrs
 // for shape-eligible traits, and (for GroupCompletion) pair-completion impl bodies as the
@@ -2983,3 +2998,582 @@ data trait_derive_emit_item_clone_bound_contract_fork_dissolve_on: DissolutionCo
 data trait_derive_emit_symbol_ord_carrier_dissolve_on: DissolutionCondition = unbound_dissolution(description: "rust_nominal_identity_carrier_shape_eligible gates on authored_name_at == \\\"Symbol\\\"; dissolves when Symbol kernel grounds on target_model.symbol_kernel_type_node (or equivalent typed atom) instead of string match. Single authority: trait_derive_emit (emit_rust imports; duplicate removed review 42525).")
 
 data trait_derive_emit_v1_coproduct_shape_dissolve_on: DissolutionCondition = unbound_dissolution(description: "v1_coproduct_all_variants_nullary duplicates v2.std.compilers.coproduct_variant_shape.coproduct_all_variants_nullary (nullary = zero Conj children on v1 Node); dissolves when v1 trait_derive_emit imports the v2 shape authority instead of minting a parallel walk.")
+
+// ============================================================================
+// SHARED-CODEC DERIVE -- node demand-serve-program-image (roadmap). The stored resolved program
+// of a `gunbc run` (gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05, hold
+// released by resolved_program_store_host_wiring_operator_approved_2026_12_09) is a codec envelope
+// (v1_stage0_runtime shared_codec, admitted by gunbc.shared_codec_seed_growth) over the RESOLVED
+// GRAPH. The implementations for the generated types that graph is made of are written HERE, by
+// the emitter -- the authority over those types -- and nowhere else: a hand-written projection of
+// them would be a second generator (gunbc.design_argument::single_authority). Membership is the
+// codec-expressible closure of the roots declared by gunbc.resolved_program_materialization
+// resolved_program_codec_derive_roots, decided by v1_shared_codec_derived_type_names below -- a
+// fixpoint in the family of v1_map_key_required_type_names, seeded from the roots and grown over
+// declared data items whose every field is already covered. Coverage means: a generic parameter of
+// the owning declaration (the referrer binds the argument; the seed's blanket impls demand
+// SharedCodec for it and rustc adjudicates -- gunbc.design_doctrine typed_gaps_are_diagnostic_
+// surface), a kernel scalar, a container head (its arguments are covered by the descent), or an
+// already-member generated declaration. A leaf none of these answers -- a function type, an
+// unknown name -- is a REFUSAL of the whole family, rendered as compile_error! beside the root:
+// a partial store would be a half-typed program, which the ruling refuses ("a miss is fine, a
+// corrupt read is a typed refusal"; the same reading applied to a half-covered derive).
+// Field-wise encode and decode need no sharing logic: the seed's Rc blanket impl writes each
+// allocation once and answers back-references with the same Rc, which is what keeps shared
+// structure shared (gunbc.recurring_failure_mode
+// typed_snapshot_serializes_shared_structure_by_value).
+// ============================================================================
+
+// THE DERIVE ROOTS. The stored resolved program is a codec envelope over the resolved graph, so
+// the graph is the root of the codec-expressible closure. Declared HERE, inside the seed, because
+// the seed boundary is closed (RegenSourceRoot admits only `src/v1` and the corpus, and the
+// corpus module gunbc.resolved_program_materialization reaches the successor through
+// std.materialization_provider -- its note records this); the family module points back here.
+// Authority: gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05, hold released
+// by resolved_program_store_host_wiring_operator_approved_2026_12_09. A key is bytes and never
+// resolves these; only this module's derive route reads them.
+data v1_shared_codec_derive_root: DeclarationRef = decl_ref(
+  module_path: "v1.compiler.infer_items",
+  decl_name: "ResolvedGraph"
+)
+
+fn v1_shared_codec_derive_roots() -> List<DeclarationRef> {
+  [v1_shared_codec_derive_root]
+}
+
+fn v1_shared_codec_bounded_generics(generic_param_names: List<String>) -> String {
+  if (generic_param_names |> count) == 0 {
+    ""
+  } else {
+    concat("<", generic_param_names |> map(p => concat(p, ": crate::shared_codec::SharedCodec")) |> join(separator: ", "), ">")
+  }
+}
+
+fn v1_shared_codec_bare_generics(generic_param_names: List<String>) -> String {
+  if (generic_param_names |> count) == 0 {
+    ""
+  } else {
+    concat("<", generic_param_names |> join(separator: ", "), ">")
+  }
+}
+
+// How one type-expression node's HEAD sits relative to the codec's reach. Containers and kernel
+// scalars are covered without descent here -- v1_shared_codec_derivation walks the argument nodes
+// themselves, so a head is classified once, never re-parsed out of a rendering.
+type SharedCodecLeafState
+  = CodecCovered
+  | CodecNeedsMember { leaf: String }
+  | CodecUncovered { leaf: String }
+
+// A declared `type X = T` is not a family member: the store writes T's bytes and reads them back
+// as T, so the alias head needs no implementation of its own. Asking whether X is an alias and
+// asking what T's head needs are the SAME question, so one function answers both and returns the
+// alias's own state; the caller uses it only as a predicate (an alias whose target is still
+// pending re-enters through the ordinary member queue).
+// A DECLARED ALIAS, AT EITHER ARITY. `v1.compiler.emit_core_support is_type_alias_item` answers this
+// question for the parameterless case only: its leaf predicate asks `params |> count == 0`, which is
+// right for its own consumers and wrong here, where the closure reaches parameterized aliases too
+// (`pub type FreeMonoid<T> = Vec<T>` in std.algebra). Read through the narrow predicate such an alias
+// is neither a container spelling (the head is the alias's own name) nor a kernel type, so it falls
+// through to `CodecNeedsMember` and is then refused for the parameter its body does not name -- a
+// refusal whose cause does not exist, because the store writes the TARGET's bytes and no impl is owed
+// for the alias head at all. The conjuncts are the same authority's, with the arity test dropped and
+// the target test kept: a Declaration with no connective, no body and no children whose right-hand
+// side is not Unit IS an alias, whatever parameters it carries.
+fn v1_shared_codec_is_alias_item(item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  item.module_item_kind == ModuleItemTypeDeclaration
+    && item.connective == NoConnective
+    && item.body == none
+    && (item.children |> count) == 0
+    && is_type_alias_return_node(n: resolved_type(n: item), source_indices: source_indices)
+}
+
+// A DECLARATION THE TARGET REALIZES AS ITS HOST CARRIER OWES NO IMPLEMENTATION. No enum and no
+// struct is emitted for such a declaration: `std.algebra.FreeMonoid` -- which the author writes as a
+// coproduct `Empty | Cons` -- renders as `pub type FreeMonoid<T> = Vec<T>`, so its stored bytes are
+// the carrier's bytes and an impl for the head would either collide with the carrier's own
+// realization or name variants that do not exist in the emitted tree. The refusal this arm replaces
+// was the derive asking a coproduct's question of a type the target does not emit as a coproduct:
+// "which generic parameter do your fields name?" has no answer, because there is no struct.
+// THE SAME QUESTION THE EMITTER ANSWERS, FROM THE SAME ROWS. v1.compiler.emit_rust
+// declaration_is_grounded_coproduct_native_alias decides not to emit the enum by reading the carrier
+// roster (std.types container_spelling_is_algebra, whose rows algebra_carriers mints), the host-option
+// carrier row (gunbc.rust_source_type_bindings rust_host_option_carrier_declarations) and the kernel
+// optional's mint binding (gunbc.structural_realization_bindings kernel_mint_declaration_rows). This
+// reads those three authorities directly -- a second projection of one row set, not a second table
+// (gunbc.design_argument::single_authority) -- because a codec that decided this question differently
+// than the emitter would store bytes for a shape no build produces, which is the stale-product defect
+// this node exists to make impossible.
+fn v1_shared_codec_is_host_carrier_declaration(module_path: String, leaf: String) -> Bool {
+  container_spelling_is_algebra(name: leaf, algebra: "FreeMonoid")
+    || declaration_ref_in_list(
+         target: decl_ref(module_path: module_path, decl_name: leaf),
+         refs: rust_host_option_carrier_declarations
+       )
+    || match kernel_mint_ownership(
+         rows: kernel_mint_declaration_rows,
+         minted_name: kernel_optional_mint_name,
+         declaration: decl_ref(module_path: module_path, decl_name: leaf)
+       ) {
+         DeclarationOwnsTheMint => true
+         DeclarationDoesNotOwnTheMint => false
+         KernelMintOwnershipAmbiguous { row_count: _ } => false
+       }
+}
+
+fn v1_shared_codec_alias_state(
+  leaf: String,
+  members: Set<String>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> SharedCodecLeafState {
+  match type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> first {
+    Present { value: id } =>
+      match map_get(type_decl_items.by_identity, id) {
+        Present { value: item } =>
+          if v1_shared_codec_is_alias_item(item: item, source_indices: source_indices) {
+            let target = resolved_type(n: item)
+            let target_head = authored_name_at(source_indices: source_indices, node: target)
+            let target_leaf = qualified_last_segment(name: target_head)
+            if target_leaf == "" {
+              CodecCovered
+            } else if match container_expected_arity(name: target_head) { Present { value: _ } => true Absent => false }
+              || match container_expected_arity(name: target_leaf) { Present { value: _ } => true Absent => false } {
+              CodecCovered
+            } else if is_kernel_type(name: target_head) || is_kernel_type(name: target_leaf) {
+              CodecCovered
+            } else if set_contains(members, target_leaf) {
+              CodecCovered
+            } else if (type_decl_identities_of_leaf(index: type_decl_items, leaf: target_leaf) |> count) > 0 {
+              CodecNeedsMember { leaf: target_leaf }
+            } else {
+              CodecUncovered { leaf: target_leaf }
+            }
+          } else {
+            CodecUncovered { leaf: "__not-alias__" }
+          }
+        Absent => CodecUncovered { leaf: "__no-identity__" }
+      }
+    Absent => CodecUncovered { leaf: "__no-identity__" }
+  }
+}
+
+fn v1_shared_codec_node_state(
+  node: Node,
+  generic_param_names: List<String>,
+  members: Set<String>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> SharedCodecLeafState {
+  let head = authored_name_at(source_indices: source_indices, node: node)
+  let leaf = qualified_last_segment(name: head)
+  if generic_param_names |> any(p => p == leaf) {
+    CodecCovered
+  } else if leaf == "" {
+    // An unnamed node in a walked type expression carries nothing to store and nothing to key;
+    // the walker reaches it, but no implementation is owed for it.
+    CodecCovered
+  } else if leaf == "PhantomData" {
+    // A marker field holds no bytes: no member, and the renderer decodes it as Default::default().
+    CodecCovered
+  } else if match v1_shared_codec_alias_state(leaf: leaf, members: members, type_decl_items: type_decl_items, source_indices: source_indices) {
+      CodecCovered => true
+      CodecNeedsMember { leaf: _ } => true
+      CodecUncovered { leaf: _ } => false
+    } {
+    // A `type X = T` alias is not a family member; its data is T's data, and the walk over the
+    // alias's resolved target covers T through the ordinary arms (a still-pending target re-enters
+    // here on the next round with T in the member set).
+    CodecCovered
+  } else if match container_expected_arity(name: head) { Present { value: _ } => true Absent => false }
+    || match container_expected_arity(name: leaf) { Present { value: _ } => true Absent => false } {
+    CodecCovered
+  } else if is_kernel_type(name: head) || is_kernel_type(name: leaf) {
+    CodecCovered
+  } else if set_contains(members, leaf) {
+    CodecCovered
+  } else if (type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> count) > 0 {
+    CodecNeedsMember { leaf: leaf }
+  } else {
+    CodecUncovered { leaf: leaf }
+  }
+}
+
+// Every type-expression node inside one field's type expression, head included. The walk follows
+// the same child relation the map-key fold above uses; nothing re-parses a rendered Rust name.
+fn v1_shared_codec_type_expr_nodes(type_expr: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+  let nested = type_expr.children |> flat_map(c =>
+    v1_shared_codec_type_expr_nodes(type_expr: v1_wf_child_type_node(ch: c, source_indices: source_indices), source_indices: source_indices)
+  )
+  list_push(nested, type_expr)
+}
+
+type SharedCodecRound {
+  members: Set<String>
+  names: List<String>
+  uncovered: List<String>
+  next: List<String>
+  grew: Bool
+}
+
+// One absorption round: take the pending leaf names, make them members, and ask what THEIR fields
+// need. Field type expressions come from the shared item-field authority (v1_item_field_type_exprs
+// -- struct fields, variant fields, and the alias hop), never from a codec copy of it.
+fn v1_shared_codec_absorb_round(
+  pending: List<String>,
+  round: SharedCodecRound,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> SharedCodecRound {
+  let fresh = unique_strings(pending) |> filter(l => !set_contains(round.members, l))
+  if (fresh |> count) == 0 {
+    SharedCodecRound { members: round.members, names: round.names, uncovered: round.uncovered, next: [], grew: false }
+  } else {
+    let grown_members = fresh |> fold(init: round.members, f: (acc, l) => set_insert(acc, l))
+    let states = fresh |> flat_map(l =>
+      type_decl_identities_of_leaf(index: type_decl_items, leaf: l) |> flat_map(id =>
+        match map_get(type_decl_items.by_identity, id) {
+          Present { value: item } =>
+            let param_names = item.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+            let declaring_module = v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
+            v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
+              |> flat_map(te => v1_shared_codec_type_expr_nodes(type_expr: te, source_indices: source_indices))
+              |> map(n => v1_shared_codec_node_state(node: n, generic_param_names: param_names, members: grown_members, type_decl_items: type_decl_items, source_indices: source_indices))
+          Absent => []
+        }
+      )
+    )
+    let next_pending = states |> flat_map(s =>
+      match s {
+        CodecNeedsMember { leaf: leaf } => [leaf]
+        CodecCovered => []
+        CodecUncovered { leaf: _ } => []
+      }
+    )
+    let new_uncovered = states |> flat_map(s =>
+      match s {
+        CodecUncovered { leaf: leaf } => [leaf]
+        CodecCovered => []
+        CodecNeedsMember { leaf: _ } => []
+      }
+    )
+    SharedCodecRound {
+      members: grown_members,
+      names: unique_strings(concat(round.names, fresh)),
+      uncovered: unique_strings(concat(round.uncovered, new_uncovered)),
+      next: next_pending,
+      grew: true
+    }
+  }
+}
+
+fn v1_shared_codec_member_fixpoint(
+  pending: List<String>,
+  round: SharedCodecRound,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>,
+  remaining: Int
+) -> SharedCodecRound {
+  let next_round = v1_shared_codec_absorb_round(pending: pending, round: round, type_decl_items: type_decl_items, source_indices: source_indices)
+  if !next_round.grew || (next_round.next |> count) == 0 || remaining <= 0 {
+    next_round
+  } else {
+    v1_shared_codec_member_fixpoint(
+      pending: next_round.next,
+      round: SharedCodecRound { members: next_round.members, names: next_round.names, uncovered: next_round.uncovered, next: [], grew: true },
+      type_decl_items: type_decl_items,
+      source_indices: source_indices,
+      remaining: remaining - 1
+    )
+  }
+}
+
+// THE DERIVE DECISION. The fixpoint's member set, the leaves it could not cover, and the roots it
+// therefore refuses. All-or-nothing by design: a family with an uncovered leaf gets no
+// implementations at all, so a store can never be built for a program whose graph the codec does
+// not fully cover.
+type SharedCodecDerivation {
+  members: Set<String>
+  member_names: List<String>
+  roots: Set<String>
+  uncovered: List<String>
+  refused_roots: List<String>
+}
+
+fn v1_shared_codec_derive(
+  roots: List<DeclarationRef>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> SharedCodecDerivation {
+  // The carrier refines String; the fixpoint and the member set are keyed by plain String, the
+  // way the emitted file resolves names.
+  let seed_leaves = roots |> map(r => to_pascal(name: to_string(value: r.decl_name)))
+  let root_set = seed_leaves |> fold(init: empty_set(), f: (acc, l) => set_insert(acc, l))
+  let fuel = (map_keys(type_decl_items.by_identity) |> count) + 2
+  let round = v1_shared_codec_member_fixpoint(
+    pending: seed_leaves,
+    round: SharedCodecRound { members: empty_set(), names: [], uncovered: [], next: [], grew: true },
+    type_decl_items: type_decl_items,
+    source_indices: source_indices,
+    remaining: fuel
+  )
+  let refused = roots |> flat_map(r =>
+    if set_contains(round.members, to_pascal(name: to_string(value: r.decl_name))) && (round.uncovered |> count) == 0 { [] } else { [concat(to_string(value: r.module_path), ".", to_string(value: r.decl_name))] }
+  )
+  // ALL-OR-NOTHING: a family with an uncovered leaf gets no members, so the per-decl codec hook
+  // emits nothing and no store can ever be built for a program whose graph the codec does not
+  // fully cover. member_names keeps the names for diagnostics only: the emitted impls file then
+  // NAMES the uncovered leaves instead of failing silently.
+  SharedCodecDerivation {
+    members: if (round.uncovered |> count) > 0 { empty_set() } else { round.members },
+    member_names: round.names |> sort_by(key => key),
+    roots: root_set,
+    uncovered: round.uncovered,
+    refused_roots: unique_strings(refused)
+  }
+}
+
+fn v1_shared_codec_derived_type_names(
+  roots: List<DeclarationRef>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Set<String> {
+  v1_shared_codec_derive(roots: roots, type_decl_items: type_decl_items, source_indices: source_indices).members
+}
+
+// The refusal text, rendered as compile_error! beside a root by the caller. Naming the leaves is
+// the whole point: the author reads which name the codec cannot cover and where to make it
+// expressible (gunbc.design_doctrine typed_gaps_are_diagnostic_surface).
+fn v1_shared_codec_refusal_text(derivation: SharedCodecDerivation) -> String {
+  concat(
+    "SHARED-CODEC DERIVE REFUSED: the stored resolved program cannot be built for this program. Uncovered type head(s) [",
+    derivation.uncovered |> join(separator: ", "),
+    "]; refused root(s) [",
+    derivation.refused_roots |> join(separator: ", "),
+    "]. The codec reaches kernel scalars, containers over reached types, and generated data declarations whose fields are all reached; give the missing head a codec row, or make the field expressible."
+  )
+}
+
+fn v1_shared_codec_struct_impl(
+  name: String,
+  children: List<Node>,
+  generic_param_names: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> String {
+  let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
+  let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
+  let field_names = children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+  // A marker field (PhantomData) carries no bytes: it is skipped in encode and rebuilt from
+  // Default in decode (Rust writes it after the data fields, so it is rebuilt last). The data
+  // fields alone decide the shape.
+  let data_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat(emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
+  let marker_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) == "PhantomData") |> map(f => concat(emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ": std::default::Default::default()")) |> join(separator: ", ")
+  let has_data = children |> any(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData")
+  let encode_fields = children |> filter(f => qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData") |> map(f => concat("        self.", emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust), ".encode(enc);\n")) |> join(separator: "")
+  // An implementation must write at least one byte (the seed codec's length refusals are sound
+  // only when every element consumes input -- the module header states it; `()` writes a marker
+  // for the same reason), and a field-less generated struct is emitted in its unit form, so it
+  // is constructed without braces.
+  let enc_stmts = if !has_data {
+    concat("        enc.byte(0);\n", encode_fields)
+  } else {
+    encode_fields
+  }
+  let brace_fields = if data_fields == "" {
+    marker_fields
+  } else if marker_fields == "" {
+    data_fields
+  } else {
+    concat(data_fields, ", ", marker_fields)
+  }
+  let root_expr = if (children |> count) == 0 {
+    name
+  } else {
+    concat(name, args, " { ", brace_fields, " }")
+  }
+  concat(
+    "\n\nimpl", tp, " crate::shared_codec::SharedCodec for ", name, args, " {\n",
+    "    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n", enc_stmts, "    }\n",
+    "    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n",
+    "        Ok(", root_expr, ")\n",
+    "    }\n",
+    "}"
+  )
+}
+
+fn v1_shared_codec_enum_impl(
+  name: String,
+  children: List<Node>,
+  generic_param_names: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> String {
+  let tp = v1_shared_codec_bounded_generics(generic_param_names: generic_param_names)
+  let args = v1_shared_codec_bare_generics(generic_param_names: generic_param_names)
+  let enc_arms = children |> enumerate |> map(pair =>
+    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: pair.second))
+    let tag = to_string(value: pair.first)
+    if (pair.second.children |> count) == 0 {
+      concat("            Self::", vname, " => { enc.byte(", tag, "); }")
+    } else {
+      let fields = pair.second.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let bindings = fields |> join(separator: ", ")
+      let encodes = fields |> map(fi => concat(" ", fi, ".encode(enc);")) |> join(separator: "")
+      concat("            Self::", vname, " { ", bindings, " } => { enc.byte(", tag, ");", encodes, " }")
+    }
+  )
+  let dec_arms = children |> enumerate |> map(pair =>
+    let vname = to_pascal(name: authored_name_at(source_indices: source_indices, node: pair.second))
+    let tag = to_string(value: pair.first)
+    if (pair.second.children |> count) == 0 {
+      concat("            ", tag, " => Ok(Self::", vname, "),")
+    } else {
+      let fields = pair.second.children |> map(f => emit_ident(name: authored_name_at(source_indices: source_indices, node: f), target: Rust))
+      let inits = fields |> map(fi => concat(fi, ": crate::shared_codec::SharedCodec::decode(dec)?")) |> join(separator: ", ")
+      concat("            ", tag, " => Ok(Self::", vname, " { ", inits, " }),")
+    }
+  )
+  concat(
+    "\n\nimpl", tp, " crate::shared_codec::SharedCodec for ", name, args, " {\n",
+    "    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n",
+    "        match self {\n",
+    enc_arms |> join(separator: "\n"), "\n",
+    "        }\n",
+    "    }\n",
+    "    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n",
+    "        match dec.tag(", to_string(value: children |> count), ", \"", name, "\")? {\n",
+    dec_arms |> join(separator: "\n"), "\n",
+    "            t => Err(crate::shared_codec::DecodeError::UnknownTag { at: 0, tag: t, decoding: \"", name, "\" }),\n",
+    "        }\n",
+    "    }\n",
+    "}"
+  )
+}
+
+// THE IMPLS FILE. Coherence (E0117) allows an implementation of a foreign trait for foreign types
+// only in a crate where one of them is local, so per-type emission beside each declaration -- the
+// shape this derive first tried -- is not merely misplaced, it is illegal (the type is foreign
+// wherever its file also mounts into a second crate, and the v1-compiler binary view holds NO local
+// type at all). The family therefore renders as one file, mounted into the crate the codec belongs
+// to: for the stage0 seed tree that is v1-stage0-v1-infer (v2.workflow.rust_crate_partition
+// stage0_resolved_program_codec_modules), the one crate whose re-export surface reaches every module
+// the closure names AND the crate the trait is declared local to. Not the foundation crate, which
+// may not reference the layered crates the graph types are declared in -- the placement this derive
+// first tried, refused by the regen for 21 edge endpoints it could not reach -- and not the host
+// shell, where the trait would be foreign too. Shapes the field-wise form cannot express (an unused
+// generic parameter, a positional payload variant) refuse the FAMILY (all-or-nothing,
+// gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05): a partial family would let
+// a store be built for a program the codec does not fully cover.
+// The mentions walker, inlined from v1.compiler.emit_rust type_node_mentions_name rather than
+// imported: the emitter imports THIS module, so the dependency may run only this way (a seed
+// import cycle has no fixpoint). Same answer: authored text at any depth, never re-parsed.
+fn v1_shared_codec_node_mentions(n: Node, target: String, source_indices: Map<String, NewlineIndex>) -> Bool {
+  if authored_name_at(source_indices: source_indices, node: n) == target {
+    true
+  } else {
+    n.children |> any(c => v1_shared_codec_node_mentions(n: c, target: target, source_indices: source_indices))
+  }
+}
+
+fn v1_shared_codec_impls_source(
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> String {
+  // Re-derive here so the file can NAME its uncovered leaves and REFUSE BY NAME: the all-or-nothing
+  // wipe in the derivation empties the member set, and a file of zero implementations would compile
+  // happily and let a store be built for a program the codec does not cover. So the refusal is
+  // rendered into the module, where rustc reads it -- the diagnostic surface this derive's own
+  // refusal text was written for (gunbc.design_doctrine typed_gaps_are_diagnostic_surface).
+  let derivation = v1_shared_codec_derive(roots: v1_shared_codec_derive_roots(), type_decl_items: type_decl_items, source_indices: source_indices)
+  let member_names = derivation.member_names
+  let uncovered_marks = derivation.uncovered |> map(l => concat("// UNCOVERED: ", l, "\n")) |> join(separator: "")
+  let refusal = if (derivation.refused_roots |> count) > 0 {
+    concat("compile_error!(\"", v1_shared_codec_refusal_text(derivation: derivation), "\");\n")
+  } else {
+    ""
+  }
+  let bodies = member_names |> flat_map(name =>
+    if (type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> count) == 0 {
+      [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: member ", name, " names no type declaration in the graph."))]
+    } else {
+      // ONE IMPL PER DECLARATION, NOT ONE PER SPELLING. A leaf name is not an identity: `Cardinality`
+      // is declared twice in this corpus (v1.std.core's `Required | CardOptional` and std.constructors'
+      // `Required | Optional`), and `TypeDeclIndex.leaf_owners` records that collision as ambiguity --
+      // correctly, as an ANSWER TO "which module owns this spelling", the question its consumers ask.
+      // The codec asks a different question: every declaration the closure reaches owes an
+      // implementation, because each is a distinct Rust type the stored graph can name. Taking the
+      // first identity and the leaf's single owner refused the member for a fact about the wrong
+      // question, and taking only one of them would have stored a graph whose other cardinality
+      // carrier cannot be written. The declaring module therefore comes from the identity itself
+      // (`type_decl_declaring_module`, the same fold the field walk above reads), and an alias
+      // identity renders nothing -- the family implements the target, never the alias head.
+      type_decl_identities_of_leaf(index: type_decl_items, leaf: name) |> flat_map(id =>
+        match map_get(type_decl_items.by_identity, id) {
+          Present { value: item } =>
+            if v1_shared_codec_is_alias_item(item: item, source_indices: source_indices) {
+              []
+            } else {
+            // THE QUALIFIED PATH. One file cannot name a foreign type with a bare leaf: the
+            // consumer crate's lib.rs glob-re-exports every partition module, so a bare name is
+            // ambiguous wherever two modules carry the same leaf. The crate path is the declaring
+            // module of THIS identity, as the basename the partition rows mount into it.
+            let owner_module = v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
+            if owner_module == "" {
+              [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: member ", name, " has a declaration whose identity carries no declaring module; its codec impl cannot name a path."))]
+            } else if v1_shared_codec_is_host_carrier_declaration(module_path: owner_module, leaf: name) {
+              // Realized as a host carrier: the carrier's own realization carries its bytes (see the
+              // predicate's note), so this identity renders nothing and refuses nothing.
+              []
+            } else {
+            // Dotted module names become the basename the partition rows mount (rust_module_emit_filename
+            // does the same fold), and the type is reached through `::`, never through a dot: a dot
+            // here is a field access to rustc.
+            let qualified = concat("crate::", replace(s: owner_module, from: ".", to: "_"), "::", name)
+            let param_names = item.params |> map(p => generic_param_name_at(n: p, source_indices: source_indices))
+            let is_coproduct = is_coproduct_type(n: item)
+            let unused = param_names |> filter(p =>
+              !(item.children |> any(child =>
+                child.children |> any(f =>
+                  (qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: field_node_type_expr(n: f))) != "PhantomData")
+                    && v1_shared_codec_node_mentions(n: field_node_type_expr(n: f), target: p, source_indices: source_indices)
+                )
+              ))
+            )
+            let positional = is_coproduct && (item.children |> any(v =>
+              (v.children |> count) == 1
+                && (match v.children |> first {
+                     Present { value: f } => field_node_name_at(n: f, source_indices: source_indices) == "0"
+                     Absent => false
+                   })
+            ))
+            if (unused |> count) > 0 {
+              [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: ", name, " carries an unused generic parameter outside its marker fields (no data names it); it cannot be stored."))]
+            } else if positional {
+              [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: ", name, " has a positional payload variant (its field names are synthetic); the codec writes named fields only."))]
+            } else if is_coproduct {
+              [v1_shared_codec_enum_impl(name: qualified, children: item.children, generic_param_names: param_names, source_indices: source_indices)]
+            } else {
+              [v1_shared_codec_struct_impl(name: qualified, children: item.children, generic_param_names: param_names, source_indices: source_indices)]
+            }
+            }
+            }
+          Absent => [v1_trait_derive_refuse(concat("SHARED-CODEC DERIVE: member ", name, " has a declaration this index cannot render."))]
+        }
+      )
+    }
+  )
+  concat(
+    "// GENERATED by the shared-codec derive (v1.compiler.trait_derive_emit) -- do not edit.\n",
+    "// One file, mounted into the crate the codec family belongs to -- v1-stage0-v1-infer for the\n",
+    "// stage0 seed tree (v2.workflow.rust_crate_partition stage0_resolved_program_codec_modules):\n",
+    "// the crate whose re-export surface reaches every module the closure names, and the crate the\n",
+    "// trait is local to, which is what coherence asks of implementations whose type arguments are\n",
+    "// all foreign. Never the foundation crate (it cannot reference the layered crates the graph\n",
+    "// types are declared in) and never the host shell (there the trait would be foreign too).\n",
+    "// Family: the codec closure of the resolved-program roots (gunbc.design_ruling\n",
+    "// resolved_program_reuse_operator_ruled_2026_12_05, hold released by\n",
+    "// resolved_program_store_host_wiring_operator_approved_2026_12_09).\n",
+    uncovered_marks,
+    refusal,
+    bodies |> join(separator: "")
+  )
+}

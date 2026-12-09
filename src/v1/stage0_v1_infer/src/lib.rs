@@ -99,3 +99,9 @@ pub mod v1_compiler_type_head_exposure;
 #[rustfmt::skip]
 #[path = "../../stage0/src/v1_compiler_rest_cause_text.rs"]
 pub mod v1_compiler_rest_cause_text;
+#[rustfmt::skip]
+#[path = "../../stage0/src/shared_codec.rs"]
+pub mod shared_codec;
+#[rustfmt::skip]
+#[path = "../../stage0/src/shared_codec_impls.rs"]
+pub mod shared_codec_impls;

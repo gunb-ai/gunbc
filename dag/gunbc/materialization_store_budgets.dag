@@ -56,10 +56,14 @@ data materialization_store_source_subject_budget_policy: ByteSize = byte_size(co
 // StoreCommitDidNotFit.
 data materialization_store_resolved_program_budget_policy: ByteSize = byte_size(count: 4294967296)
 
-// HELD OUT OF EVERY SCOPE'S CATALOG ON PURPOSE. A store's catalog is written into its marker and a reopen
-// with a different catalog refuses, so naming this row in materialization_store_family_budgets_for resets
-// that scope's store. The scopes that run `gunbc run` gain it in the host-wiring change, together with
-// that reset; until then the row is read by gunbc.resolved_program_materialization's admission claims only.
+// ADMISSION, per gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09:
+// the row joins the catalogs of EXACTLY the scopes whose processes run the interpreted `gunbc run` --
+// the run verb (cli_run load_entry_for_functions from main) and the serving side's target invocations
+// (target_invocation_host). Adding it to a scope resets that scope's store marker once (a store reopens
+// only with the catalog it was initialized with, extdeps.realization.materialization_store_local); that
+// reset is the declared consequence of admitting the family, and it lands in this change. The DURABLE
+// host catalog stays exactly the durable rows: no named consumer on it reads resolved programs, and its
+// frozen marker is not reset by this family.
 data materialization_store_resolved_program_family_budget: LocalStoreFamilyBudget = LocalStoreFamilyBudget {
   at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed },
   family: resolved_graph_artifact_kind,
@@ -78,9 +82,10 @@ fn materialization_store_family_budgets_for(root: MaterializationStoreRoot) -> L
       match scope {
         RestrictedCompileServing => concat(materialization_store_durable_family_budgets, [
           LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: source_subject_artifact_kind, budget: materialization_store_source_subject_budget_policy },
+          materialization_store_resolved_program_family_budget,
         ])
-        MacbookLocal => materialization_store_durable_family_budgets
-        Srv2Deploy => materialization_store_durable_family_budgets
+        MacbookLocal => concat(materialization_store_durable_family_budgets, [materialization_store_resolved_program_family_budget])
+        Srv2Deploy => concat(materialization_store_durable_family_budgets, [materialization_store_resolved_program_family_budget])
       }
     DurableHostVolume => materialization_store_durable_family_budgets
     FrameJobWorkspace { frame: _ } => materialization_store_durable_family_budgets

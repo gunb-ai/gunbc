@@ -1,7 +1,6 @@
 module gunbc.resolved_program_materialization
 
-import std.types { List, NonEmptyStr }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
+import std.types { List }
 import std.materialization_ladder { Frame, UnboundedSiblingsFrame, LadderVerdict }
 import std.materialization_provider { ArtifactRequest }
 import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, local_store_ladder_verdict }
@@ -21,6 +20,18 @@ fn resolved_program_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: A
   local_store_ladder_verdict(budgets: budgets, req: req, requests_frame: gunbc_run_invocations_frame)
 }
 
-// DECLARED FRONTIER (gunbc.design_argument::consumption). Until the seed's store lands, this verdict is read
-// by test.claim.resolved_program_materialization_witness only.
-data resolved_program_materialization_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: v1_compiler.cli_run load_entry_for_functions looks up and commits the resolved program of its ResolveClosureRequest in the instance's materialization store under the family row this verdict discharges, with a codec that keeps shared structure shared and a typed refusal for a corrupt read. SUFFICIENT FOR: every `gunbc run` that names a store reuses an unchanged scope's resolved program instead of resolving it again; this row is retired by that landing and nothing else." as NonEmptyStr)
+// THE CONSUMER FRONTIER THIS ROW CARRIED IS DISCHARGED (node demand-serve-program-image, hold lifted
+// by gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09):
+// v1_compiler.cli_run load_entry_for_functions now looks up and commits the resolved program under
+// this family row, so the dissolution trigger it declared has landed and the row retires with this
+// change rather than standing beside its own fulfillment (gunbc.design_argument::replacement_migration).
+
+// THE DERIVE ROOTS of the stored program -- the declaration whose SharedCodec type closure the
+// EMITTER derives -- are declared in v1.compiler.trait_derive_emit
+// (v1_shared_codec_derive_root, v1_shared_codec_derive_roots), NOT here: this module's closure
+// reaches std.materialization_provider, whose imports include the successor's modules, and the seed
+// boundary is closed (RegenSourceRoot admits only `src/v1` and the corpus; gunbc.design_argument
+// guarantee_ladder -- a root reaching into `src/v2` is structurally impossible). A roots row read
+// by the seed therefore lives inside the seed, beside the derive that reads it, cited to
+// gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05 and
+// resolved_program_store_host_wiring_operator_approved_2026_12_09.

@@ -622,6 +622,7 @@ fn run_cli_wire_census(
         entry,
         &[function],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
@@ -919,6 +920,7 @@ fn native_claim_child_deadline_from_binding(
         READER,
         &[DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -1003,6 +1005,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         READER,
         &[PLAN, STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
@@ -1298,6 +1301,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         READER,
         &[STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -1403,6 +1407,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
             UNIX_SOCKET,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
@@ -1514,6 +1519,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         READER,
         &requested,
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -3821,6 +3827,7 @@ fn typed_graph_exclusive_bytes_over(
         ENTRY,
         &[REPORT],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -5316,6 +5323,7 @@ mod registry_rows_identity_tests {
             reader.to_str().expect("utf8 path"),
             &["instrument_bindings".to_string()],
             crate::v1_interpreter::ExecutionMode::Wet,
+            None,
         )
         .expect("resolve instrument_bindings");
         let value =
