@@ -220,8 +220,14 @@ data no_reference_derived_edges: List<ModuleDependencyEdge> = []
 
 data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
 
+// THE PROJECTED CARRIER (namespace-reference-derived-producer-bounded, ruling (a)): the name-side
+// result of the edge projection - roster, keyed declaration index (qn_by_path), and the ONE retained
+// resolution context. It carries NO syntax population: parsed trees end at the edge projection and
+// exist only as function arguments below it. Its ONLY constructor is
+// reference_derived_projection_from_located_roots; the former trees-bearing constructor is deleted
+// (the b71e instrument rows are the record of the old carrier; the trees census mark is deleted too,
+// manager msg_00a3fc5c - a carrier that no longer exists keeps no vocabulary).
 type ReferenceDerivedPool {
-  trees: Map<String, Node>
   roster: FreeMonoid<QualifiedName>
   qn_by_path: Map<String, QualifiedName>
   // Built ONCE over the located population and retained for the fold (manager msg_04e4256d):
@@ -522,10 +528,18 @@ fn edges_from_resolved_owners(
   )
 }
 
-fn load_reference_derived_pool(
+// THE PRODUCER of the native route, end to end: discover -> ingest -> locate -> project -> fold the
+// named importers. It hands back the EDGE FOLD and nothing else - no pool, no located population.
+// The projection carrier, the keyed roots view and the located roots are BOUND INSIDE: what the
+// producer constructs and what it RETAINS are now genuinely different lists (the former
+// load_reference_derived_pool returned the pool it built; the residency reading leg reports the
+// difference honestly, and the carrier_shape arm reads the projected ReferenceDerivedPool declaration
+// itself, by invocation - namespace-reference-derived-producer-bounded, ruling (a)).
+fn reference_derived_edge_fold_for_declared(
   declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<ReferenceDerivedPool> {
+  pool_roots: List<String>,
+  importers: List<ModuleDeclarationFact>
+) -> Outcome<ReferenceDerivedEdgeFold> {
   bind_outcome(
     o: source_refs_from_declared(declared: declared, pool_roots: pool_roots),
     f: fn(refs) {
@@ -535,7 +549,18 @@ fn load_reference_derived_pool(
           bind_outcome(
             o: located_roots_from_source_root_ingest(ingest: ingest),
             f: fn(items) {
-              outcome_accepted(value: reference_derived_pool_from_located_roots(items: items))
+              let pool = reference_derived_projection_from_located_roots(items: items)
+              let roots = reference_derived_roots_by_path(items: items)
+              fold_list(
+                xs: importers,
+                empty: outcome_accepted(value: empty_reference_derived_edge_fold),
+                cons: fn(acc, fact) {
+                  append_outcome_edge_folds(
+                    acc: acc,
+                    more: emit_reference_edges_for_importer(fact: fact, roots: roots, pool: pool)
+                  )
+                }
+              )
             }
           )
         }
@@ -565,6 +590,7 @@ fn emit_reference_edges_for_located_root(
 ) -> ReferenceDerivedEdgeFold {
   reference_edges_for_located_root_sites(
     path: path,
+    root: root,
     pool: pool,
     collected: sites_for_reference_edge_fold(root: root)
   )
@@ -585,6 +611,7 @@ fn emit_reference_edges_for_located_root(
 // is counted one call earlier, and counting it here again would double the roster.
 fn reference_edges_for_located_root_sites(
   path: String,
+  root: Node,
   pool: ReferenceDerivedPool,
   collected: ReferenceSiteCollection
 ) -> ReferenceDerivedEdgeFold {
@@ -601,14 +628,11 @@ fn reference_edges_for_located_root_sites(
       // A refused resolve or an unreadable importer is counted, not a silent zero: it yields no
       // edges here while collected.unreadable_roots still carries the root (reference_derived_edge_fold_is_total
       // answers false and the production Outcome refuses) -- same contract as the absent arm above.
-      match map_lookup_where_rejected_unreachable(m: pool.trees, key: path) {
-        Absent =>
-          ReferenceDerivedEdgeFold {
-            edges: no_reference_derived_edges,
-            unreadable_roots: collected.unreadable_roots
-          }
-        Present { value: root } =>
-          match v2.lens.reference_deps.admission_from_module_root(root: root) {
+      // The root arrives as a PARAMETER from the located population the caller already holds; the
+      // projected carrier never retained it (producer-bounded rewrite: the former second trees lookup
+      // here is deleted; its Absent arm only duplicated the unreadable accounting for a path the
+      // collector had already counted, since trees was inserted on BOTH fold arms).
+      match v2.lens.reference_deps.admission_from_module_root(root: root) {
             Accepted { value: admission, diagnostics: _ } =>
               match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
                 Accepted { value: resolved, diagnostics: _ } =>
@@ -638,7 +662,6 @@ fn reference_edges_for_located_root_sites(
                 unreadable_roots: collected.unreadable_roots
               }
           }
-      }
   }
 }
 
@@ -654,7 +677,6 @@ fn no_reference_derived_context() -> Outcome<v2.compiler.name_resolve.Resolution
 
 fn empty_reference_derived_pool() -> ReferenceDerivedPool {
   ReferenceDerivedPool {
-    trees: empty_map(),
     roster: Empty,
     qn_by_path: empty_map(),
     context: no_reference_derived_context()
@@ -686,7 +708,14 @@ fn reference_derived_resolution_context(
   }
 }
 
-fn reference_derived_pool_from_located_roots(
+// THE ONLY CONSTRUCTOR of the projected carrier (ruling (a)): one fold over the located population
+// that answers the questions the projection actually needs - the module roster and the keyed
+// declaration index (qn_by_path) - plus the ONE shared resolution context. NO parsed tree is retained:
+// the former `trees: map_insert(...)` on BOTH fold arms is deleted, because no consumer of the pool
+// ever read it except the second trees lookup at reference_edges_for_located_root_sites, whose Absent
+// arm duplicated the unreadable accounting (the collector counts the same predicate at its locus) and
+// whose Present arm now receives the root as a parameter from the caller's located population.
+fn reference_derived_projection_from_located_roots(
   items: List<LocatedModuleRoot>
 ) -> ReferenceDerivedPool {
   let base = fold_list(
@@ -694,16 +723,9 @@ fn reference_derived_pool_from_located_roots(
     empty: empty_reference_derived_pool(),
     cons: fn(pool, item) {
       match qualified_name_from_module_node(root: item.root) {
-        Rejected { diagnostics: _ } =>
-          ReferenceDerivedPool {
-            trees: map_insert(m: pool.trees, key: item.path, value: item.root),
-            roster: pool.roster,
-            qn_by_path: pool.qn_by_path,
-            context: pool.context
-          }
+        Rejected { diagnostics: _ } => pool
         Accepted { value: module_qn, diagnostics: _ } =>
           ReferenceDerivedPool {
-            trees: map_insert(m: pool.trees, key: item.path, value: item.root),
             roster: list_snoc_item(xs: pool.roster, item: module_qn),
             qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn),
             context: pool.context
@@ -722,7 +744,6 @@ fn reference_derived_pool_from_located_roots(
     }
   )
   ReferenceDerivedPool {
-    trees: base.trees,
     roster: base.roster,
     qn_by_path: base.qn_by_path,
     context: reference_derived_resolution_context(roots: roots)
@@ -732,7 +753,7 @@ fn reference_derived_pool_from_located_roots(
 fn reference_derived_edges_from_located_roots(
   items: List<LocatedModuleRoot>
 ) -> ReferenceDerivedEdgeFold {
-  let pool = reference_derived_pool_from_located_roots(items: items)
+  let pool = reference_derived_projection_from_located_roots(items: items)
   fold_list(
     xs: items,
     empty: empty_reference_derived_edge_fold,
@@ -760,11 +781,24 @@ fn importer_absent_from_reference_pool() -> Outcome<ReferenceDerivedEdgeFold> {
   )
 }
 
+// The located roots the importer fold needs arrive as a KEYED VIEW the caller builds from the
+// population it already holds (reference_derived_roots_by_path); the projected carrier retains no
+// trees, so this fold never asked for one. A missing key is the same broken invariant as before
+// (review 64967 on gunbc#11202; gunbc.design_argument::fail_closed).
+fn reference_derived_roots_by_path(items: List<LocatedModuleRoot>) -> Map<String, Node> {
+  fold_list(
+    xs: items,
+    empty: empty_map(),
+    cons: fn(acc, item) { map_insert(m: acc, key: item.path, value: item.root) }
+  )
+}
+
 fn emit_reference_edges_for_importer(
   fact: ModuleDeclarationFact,
+  roots: Map<String, Node>,
   pool: ReferenceDerivedPool
 ) -> Outcome<ReferenceDerivedEdgeFold> {
-  match map_lookup_where_rejected_unreachable(m: pool.trees, key: fact.path) {
+  match map_lookup_where_rejected_unreachable(m: roots, key: fact.path) {
     Absent => importer_absent_from_reference_pool()
     Present { value: root } =>
       outcome_accepted(
@@ -788,7 +822,8 @@ fn reference_derived_edges_for_importer_over_population(
 ) -> Outcome<ReferenceDerivedEdgeFold> {
   emit_reference_edges_for_importer(
     fact: ModuleDeclarationFact { module: "", path: importer_path },
-    pool: reference_derived_pool_from_located_roots(items: population)
+    roots: reference_derived_roots_by_path(items: population),
+    pool: reference_derived_projection_from_located_roots(items: population)
   )
 }
 
@@ -1091,7 +1126,7 @@ fn closure_step_for_module_minted(
       // carries five rows whose files do not exist (dag/gunbc/instruments/reference_derived_pool_residency
       // .dag, leg read_check, prints census_phantom_rows=5 over the governed census). What the old closure
       // did with such a row was ACCEPT IT INTO ITS REACHED SET IN SILENCE; the failure surfaced two phases
-      // later, where load_reference_derived_pool was already refusing over the same missing file before any
+      // later, where the pool loader of the time was already refusing over the same missing file before any
       // edge could be emitted. So the repair is EARLY, NAMED REFUSAL AT THE FRONTIER, not a new edge rule:
       // mint and locate the row here, which reads its bytes for their digest and stops there. No source ref
       // means the demand is unreadable, and an unreadable demand refuses here, by name
@@ -1302,23 +1337,13 @@ fn reference_derived_resolution_facts(
       let declared = closure
         |> filter(fact => !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings))
       bind_outcome(
-        o: load_reference_derived_pool(declared: declared, pool_roots: pool_roots),
-        f: fn(pool) {
-          bind_outcome(
-            o: fold_list(
-              xs: importers,
-              empty: outcome_accepted(value: empty_reference_derived_edge_fold),
-              cons: fn(acc, fact) {
-                append_outcome_edge_folds(
-                  acc: acc,
-                  more: emit_reference_edges_for_importer(fact: fact, pool: pool)
-                )
-              }
-            ),
-            f: fn(fold) {
-              outcome_from_reference_derived_edge_fold(fold: fold)
-            }
-          )
+        o: reference_derived_edge_fold_for_declared(
+          declared: declared,
+          pool_roots: pool_roots,
+          importers: importers
+        ),
+        f: fn(fold) {
+          outcome_from_reference_derived_edge_fold(fold: fold)
         }
       )
     }

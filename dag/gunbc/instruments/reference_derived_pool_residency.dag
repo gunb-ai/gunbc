@@ -154,6 +154,10 @@ fn in_manifest(path: String) -> Bool {
   )
 }
 
+// The one support file the fixture importers' references resolve against (same file the discovery
+// route reaches by import closure). Located with the subject; never folded as an importer itself.
+data census_support_path: String = "dag/std/types.dag"
+
 data instrument_prefix: String = "[rdpr]"
 
 // Both of these are the shared read in gunbc.instruments.reference_derived_projection_support, under
@@ -176,7 +180,8 @@ fn count_keys<K, V>(m: Map<K, V>) -> Int {
 // The retained-syntax figure is TWO numbers: keys, and the nodes behind them. Reporting only keys
 // would let a producer holding one huge tree per key read like a producer holding nothing. Folded
 // over the located roots rather than over a Map<String, Node>'s values: that population IS the pool's
-// trees (map_insert(m: pool.trees, key: item.path, value: item.root)), and a Map<String, Node> cannot
+// trees until this rewrite removed them from the carrier; they live now only in the located
+// population the caller holds, and a Map<String, Node> cannot
 // be enumerated by value at runtime, Node not being a runtime Value, so a value enumeration here
 // would be a refusal posing as a measurement.
 fn retained_tree_nodes(items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Int {
@@ -259,10 +264,27 @@ fn corpus_inputs_filtered(
       "root"
     }
   )
+  // THE SUPPORT POPULATION ON THE CENSUS ROUTE (edge-digest parity with the discovery route):
+  // the fixture importers reference std.types; the discovery route reaches dag/std/types.dag through
+  // the import closure, so its pool resolves those references. The census route selects the same
+  // subject through the census (module_declaration_facts_live) and previously located ONLY the kept
+  // importers, leaving the importer fold to refuse on unresolved support references -- a refused leg
+  // measures nothing. The support file joins the LOCATED population (what the pool is built over);
+  // it never joins the FOLDED importers (declared), which stay exactly the keep-named subject.
+  let support =
+    if std.algebra.length(xs: keep) > 0 {
+      filter(
+        xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: roots),
+        predicate: fn(fact) { fact.path == census_support_path }
+      )
+    } else {
+      []
+    }
+  let _support_line = mark(field: "census_support", value: to_string(value: std.algebra.length(xs: support)))
   let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
   let _declared_peak = mark_peak(stage: "declared")
   match located_over(
-    declared: declared,
+    declared: std.algebra.list_append(left: declared, right: support),
     roots: roots,
     mint_stage: "mint",
     ingest_stage: "source_root_ingest_from_source_refs",
@@ -364,12 +386,10 @@ fn trees_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
   match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
-      let trees = std.algebra.fold_list(
-        xs: inputs.items,
-        empty: std.algebra.empty_map(),
-        cons: fn(m, item) { std.algebra.map_insert(m: m, key: item.path, value: item.root) }
-      )
-      let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: trees)))
+      // No carrier_trees_keys row (manager msg_00a3fc5c): the producer folds no syntax carrier any
+      // more, and a carrier that no longer exists keeps no vocabulary - the b71e rows are its record.
+      // What this arm measures now is the located population the CALLER holds across the projection:
+      // the trees the bounded producer no longer retains, counted where they still genuinely live.
       let _nodes_line = mark(
         field: "carrier_trees_subtree_nodes",
         value: to_string(value: retained_tree_nodes(items: inputs.items))
@@ -382,7 +402,7 @@ fn trees_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
 
 // index_only: the same population folded into a SymbolIndex through the fill step the PRODUCER NO
 // LONGER PERFORMS (v2.compiler.symbol_index_fill symbol_index_fill_module_root, called here directly
-// as it used to be called from reference_derived_pool_from_located_roots). It is kept because it is
+// as it used to be called from the pre-rewrite pool constructor reference_derived_pool_from_located_roots). It is kept because it is
 // the only executed row over this population for that fill; it is NOT an attribution -- both legs pay
 // the same census and the same located-root phase before either carrier exists, so the pair cannot
 // separate carriers, and it does not show the fill's memory contribution is small: that is unmeasured.
@@ -425,7 +445,7 @@ fn index_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
 }
 
 // ---------------------------------------------------------------- THE PRODUCER
-// Same helpers, same composition order as production's load_reference_derived_pool plus the importer
+// Same helpers, same composition order as production's road_reference_derived_pool plus the importer
 // fold of reference_derived_resolution_facts, so what is measured is the subject and not a lookalike.
 fn producer_over_named() -> std.process.ProcessExit {
   producer_over_discovered(
@@ -471,9 +491,10 @@ fn pool_and_fold(
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> std.process.ProcessExit {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: items)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
+  let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: items)
   let fold = std.algebra.fold_list(
     xs: filter(
       xs: facts,
@@ -481,7 +502,10 @@ fn pool_and_fold(
     ),
     empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
     cons: fn(acc, fact) {
-      v2.lens.module_graph.append_outcome_edge_folds(acc: acc, more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool))
+      v2.lens.module_graph.append_outcome_edge_folds(
+        acc: acc,
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, roots: roots_by_path, pool: pool)
+      )
     }
   )
   let edges_outcome = v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
@@ -509,8 +533,9 @@ fn fold_outcome(
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
-  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: items)
   let _lines = mark_pool(pool: pool, items: items)
+  let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: items)
   let fold = std.algebra.fold_list(
     xs: filter(
       xs: facts,
@@ -520,15 +545,162 @@ fn fold_outcome(
     cons: fn(acc, fact) {
       v2.lens.module_graph.append_outcome_edge_folds(
         acc: acc,
-        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, roots: roots_by_path, pool: pool)
       )
     }
   )
   v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
 }
 
+// ---------------------------------------------------------------- PERTURBATION CONTROL
+// THE DELIBERATE PERTURBATION (manager msg_f5724edf item 3): a control that only prints digests is
+// not a control until something makes it go RED. The producer's edge projection applies ONE semantic
+// layer - the reference-first exact dedup of (path, target_module, target_declared) rows - TWICE:
+// the first-occurrence check inside v2.lens.module_graph resolved_owner_dotted, and
+// snoc_reference_edge_unique inside edges_from_resolved_owners. Dropping either alone is invisible
+// (the other still dedups), so the mutant drops BOTH, in the caller, over the SAME manifest
+// population producer_manifest measures. Production carries no switch for this; the mutant is
+// composed at the measurement side only (the convention of review 65639, witness
+// rd_mutant_fold, and index_only calling the fill step directly).
+//
+// PASS: the perturbed fold emits a DIFFERENT edge list (duplicated rows survive) => the digest
+// control discriminates: it goes red on a real projection change and is green on the real code
+// (the equivalence legs are that green). FAIL: digests equal => the perturbation found nothing to
+// discriminate on this population - a vacuous control, which is exactly the absence-read-as-pass
+// failure this node exists against; the leg refuses rather than reporting the pair anyway.
+fn perturbation_edges_for_fact(
+  fact: v2.lens.module_graph.ModuleDeclarationFact,
+  roots: std.types.Map<String, v2.std.node.Node>,
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.lens.module_graph.ReferenceDerivedEdgeFold {
+  match v2.lens.module_graph.map_lookup_where_rejected_unreachable(m: roots, key: fact.path) {
+        Absent =>
+          v2.lens.module_graph.ReferenceDerivedEdgeFold {
+            edges: [],
+            unreadable_roots: []
+          }
+        Present { value: root } => {
+          let collected = v2.lens.module_graph.sites_for_reference_edge_fold(root: root)
+          match v2.lens.module_graph.map_lookup_where_rejected_unreachable(m: pool.qn_by_path, key: fact.path) {
+            Absent =>
+              v2.lens.module_graph.ReferenceDerivedEdgeFold {
+                edges: [],
+                unreadable_roots: collected.unreadable_roots
+              }
+            Present { value: module_qn } =>
+              match v2.lens.reference_deps.admission_from_module_root(root: root) {
+                v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+                  match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
+                    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+                      // THE MUTATION: owner list WITHOUT the first-occurrence check (self-reference
+                      // skip retained: it is semantics, not dedup), and edges snoced WITHOUT
+                      // snoc_reference_edge_unique. One semantic layer, both of its halves, dropped.
+                      v2.lens.module_graph.ReferenceDerivedEdgeFold {
+                        edges: std.algebra.fold_list(
+                          xs: std.algebra.fold_list(
+                            xs: v2.lens.module_graph.resolved_reference_paths(n: resolved.root, acc: []),
+                            empty: [],
+                            cons: fn(acc, p) {
+                              match v2.std.qualified_name.qualified_name_owning_module(roster: pool.roster, target: p) {
+                                std.optional.Present { value: owner } =>
+                                  if owner == module_qn {
+                                    acc
+                                  } else {
+                                    std.algebra.list_snoc_item(
+                                      xs: acc,
+                                      item: v2.std.qualified_name.qualified_name_to_dotted_string(qn: owner)
+                                    )
+                                  }
+                                std.optional.Absent => acc
+                              }
+                            }
+                          ),
+                          empty: [],
+                          cons: fn(acc, o) {
+                            std.algebra.list_snoc_item(
+                              xs: acc,
+                              item: v2.lens.module_graph.ModuleDependencyEdge {
+                                path: fact.path,
+                                target_module: o,
+                                target_declared: true
+                              }
+                            )
+                          }
+                        ),
+                        unreadable_roots: collected.unreadable_roots
+                      }
+                    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                      v2.lens.module_graph.ReferenceDerivedEdgeFold {
+                        edges: [],
+                        unreadable_roots: std.algebra.list_snoc_item(
+                          xs: collected.unreadable_roots,
+                          item: v2.compiler.reference_site_collector.UnreadableModuleRoot {
+                            locus: v2.std.diagnostic.node_locus(node: root)
+                          }
+                        )
+                      }
+                  }
+                v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                  v2.lens.module_graph.ReferenceDerivedEdgeFold {
+                    edges: [],
+                    unreadable_roots: collected.unreadable_roots
+                  }
+              }
+          }
+        }
+      }
+}
+
+fn dedup_perturbation_control() -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: manifest_corpus) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: the manifest corpus refused before any pool existed")
+    v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
+      let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: inputs.items)
+      let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: inputs.items)
+      let real = fold_outcome(roots: governed_dag_roots, facts: inputs.declared, items: inputs.items)
+      match real {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the real fold refused; the control needs a green real leg to discriminate against")
+        v2.std.diagnostic.Accepted { value: real_edges, diagnostics: _ } => {
+          let _real_edges_line = mark(field: "real_edges", value: to_string(value: std.algebra.length(xs: real_edges)))
+          let _real_digest_line = mark(field: "real_edge_digest", value: edge_projection_digest(edges: real_edges))
+          let perturbed_fold = std.algebra.fold_list(
+            xs: filter(
+              xs: inputs.declared,
+              predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: governed_dag_roots) }
+            ),
+            empty: v2.lens.module_graph.ReferenceDerivedEdgeFold { edges: [], unreadable_roots: [] },
+            cons: fn(acc, fact) {
+              let piece = perturbation_edges_for_fact(fact: fact, roots: roots_by_path, pool: pool)
+              v2.lens.module_graph.ReferenceDerivedEdgeFold {
+                edges: std.algebra.list_append(left: acc.edges, right: piece.edges),
+                unreadable_roots: std.algebra.list_append(left: acc.unreadable_roots, right: piece.unreadable_roots)
+              }
+            }
+          )
+          if std.algebra.length(xs: perturbed_fold.unreadable_roots) > 0 {
+            std.process.exit_failure(reason: "rdpr: the perturbed fold counted an unreadable root; the real leg is total here and the mutant may not differ structurally")
+          } else {
+            let _mut_edges_line = mark(field: "perturbed_edges", value: to_string(value: std.algebra.length(xs: perturbed_fold.edges)))
+            let mut_digest = edge_projection_digest(edges: perturbed_fold.edges)
+            let _mut_digest_line = mark(field: "perturbed_edge_digest", value: mut_digest)
+            if mut_digest == edge_projection_digest(edges: real_edges) {
+              std.process.exit_failure(reason: "rdpr: the perturbation did not discriminate - the digest control is vacuous over this population")
+            } else {
+              let _ok_line = mark(field: "control_discriminates", value: "true")
+              std.process.ExitSuccess
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Bool {
-  let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: pool.trees)))
+  // No carrier_trees_keys row: the projected carrier carries no trees (namespace-reference-derived-
+  // producer-bounded, ruling (a)); the row was deleted outright, not refused (manager msg_00a3fc5c).
   let _nodes_line = mark(
     field: "carrier_trees_subtree_nodes",
     value: to_string(value: retained_tree_nodes(items: items))
@@ -1514,10 +1686,13 @@ fn discovery_parse() -> std.process.ProcessExit {
 // producer builds, a threaded argument included (stern-ant-257, R1 ruling 2). So the expected verdict at
 // this head is a REFUSAL, and it is published as the verdict rather than engineered away.
 //
-// CONSTRUCTED AND RETAINED ARE THE SAME LIST, deliberately. What the pool builds is what it hands back
-// today: `load_reference_derived_pool` returns the ReferenceDerivedPool it constructed. The two
-// boundaries separate only when the rewrite makes them differ, and when they do differ this leg is
-// edited to report each honestly -- not to report the smaller one twice.
+// CONSTRUCTED AND RETAINED ARE NOW GENUINELY DIFFERENT LISTS, and the leg reports each honestly
+// (the pre-rewrite text here said they were the same list "deliberately", because
+// `load_reference_derived_pool` returned the pool it built - the attractor the node was written
+// against). The composed producer reference_derived_edge_fold_for_declared constructs the projected
+// pool, the keyed roots view and the located population, and RETAINS none of them at return: it hands
+// back the edge fold. Reporting the smaller list twice would be the mirror-image dishonesty, so the
+// constructed list below is the producer's real construction set and retained_at_return is its own.
 //
 // THE LEG PRINTS THE VERDICT AND EXITS 0 EITHER WAY; the verdict is the measurement. It fails only when
 // the derivation cannot resolve a carrier's declaration, because a reading minted from absence is the
@@ -1571,7 +1746,7 @@ data qualification_roots: List<String> = ["src/v2"]
 
 data qualification_subject_module: String = "v2.lens.module_graph"
 
-data qualification_subject_decl: String = "load_reference_derived_pool"
+data qualification_subject_decl: String = "reference_derived_edge_fold_for_declared"
 
 type QualificationCollection {
   readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>
@@ -2331,9 +2506,9 @@ data carrier_shape_decl_name: String = "ReferenceDerivedPool"
 // THE PIN. Not a measurement: the members the carrier is stipulated to have. It is what the read
 // declaration is checked against, so a carrier that grows a member -- or grows an index back -- goes
 // red here rather than in a reviewer's reading of the source.
-data carrier_shape_expected: List<v2.std.node.Symbol> = [^trees, ^roster, ^qn_by_path, ^context]
+data carrier_shape_expected: List<v2.std.node.Symbol> = [^roster, ^qn_by_path, ^context]
 
-data carrier_shape_forbidden: List<v2.std.node.Symbol> = [^index]
+data carrier_shape_forbidden: List<v2.std.node.Symbol> = [^index, ^trees]
 
 fn carrier_symbol_in(xs: List<v2.std.node.Symbol>, needle: v2.std.node.Symbol) -> Bool {
   std.algebra.fold_list(xs: xs, empty: false, cons: fn(found, item) { found || (item == needle) })
@@ -2427,6 +2602,26 @@ fn carrier_shape_verdict_text(
 // must be refused with EXACTLY whole_corpus_syntax_at_construction_peak naming the ReferenceDerivedPool
 // declaration identity. Accepting "any refusal" would let an unrelated failure (an unreadable member,
 // an absent reading) certify the same shape for the wrong reason.
+// THE TYPED QUALIFICATION, BY INVOCATION (manager first-slice rule; the leg header reserved the
+// QUALIFIED pass for the bounded rewrite): the verdict must be BoundedRealizationQualified whose
+// subject is the ReferenceDerivedPool declaration identity that was read. An "any pass" acceptance
+// would let a mismatched subject certify the shape for the wrong declaration.
+fn carrier_shape_qualified_by_invocation_on_pool(
+  verdict: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyQualification
+) -> std.types.Bool {
+  match verdict {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: subject } =>
+      std.decl_ref.declaration_ref_eq(
+        a: subject,
+        b: std.decl_ref.decl_ref(module_path: carrier_shape_module, decl_name: carrier_shape_decl_name)
+      )
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused {
+      subject: _,
+      failure: _
+    } => false
+  }
+}
+
 fn carrier_shape_refusal_is_whole_corpus_peak_on_pool(
   verdict: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyQualification
 ) -> std.types.Bool {
@@ -2536,9 +2731,13 @@ fn carrier_shape_invoked(
             ),
             into: violations2
           )
+          // THE BOUNDED CARRIER (manager msg_cea7bb4c scope, msg_00a3fc5c): the trees member is GONE,
+          // so the reading must NOT show syntax held per key. The old arm asserted the opposite because
+          // it was the pre-rewrite tripwire ("a QUALIFIED verdict would mean the trees were moved");
+          // the shuffle guard survives, inverted: syntax per key here would mean trees came back.
           let violations4 = carrier_shape_check(
-            satisfied: v2.lens.reference_derived_residency_reading.decl_has_syntax_field(decl: decl),
-            stipulation: "carrier no longer reads as holding syntax per key; the trees member is what the authority must still refuse",
+            satisfied: !v2.lens.reference_derived_residency_reading.decl_has_syntax_field(decl: decl),
+            stipulation: "the carrier still reads as holding syntax per key; the bounded producer-bounded carrier holds no trees member (manager msg_cea7bb4c)",
             into: violations3
           )
           let violations5 = carrier_shape_check(
@@ -2546,10 +2745,16 @@ fn carrier_shape_invoked(
             stipulation: "carrier no longer reads as keyed by the whole pool population over the located roots",
             into: violations4
           )
+          // THE PASS BY INVOCATION. The leg's own header reserved this for the bounded rewrite:
+          // "The QUALIFIED pass by invocation belongs to the bounded rewrite". It is now owed: the
+          // authority qualify_bounded_realization is INVOKED on the reading minted from the live
+          // declaration of v2.lens.module_graph::ReferenceDerivedPool (no semantic receipt), and on
+          // the bounded carrier it must answer BoundedRealizationQualified on that declaration
+          // identity (manager first-slice rule: the qualification passes BY INVOCATION).
           let violations6 = carrier_shape_check(
-            satisfied: carrier_shape_refusal_is_whole_corpus_peak_on_pool(verdict: verdict),
+            satisfied: carrier_shape_qualified_by_invocation_on_pool(verdict: verdict),
             stipulation: concat(
-              "the qualification must refuse with whole_corpus_syntax_at_construction_peak on the ReferenceDerivedPool declaration identity; verdict read: ",
+              "the qualification must qualify by invocation on the ReferenceDerivedPool declaration identity; verdict read: ",
               carrier_shape_verdict_text(verdict: verdict)
             ),
             into: violations5
@@ -2558,7 +2763,7 @@ fn carrier_shape_invoked(
             let _rows = carrier_shape_rows(violations: violations6)
             std.process.exit_failure(reason: "rdpr: the rewritten carrier does not have the stipulated shape")
           } else {
-            let _ok = mark(field: "carrier_shape_verdict", value: "holds: trees, roster, qn_by_path, context; no index; refused as a whole-corpus syntax carrier")
+            let _ok = mark(field: "carrier_shape_verdict", value: "holds: roster, qn_by_path, context; no trees, no index; qualified by invocation")
             std.process.ExitSuccess
           }
         }
