@@ -252,9 +252,20 @@ type NativeInferSiteCount {
 // declarations stay two rows here; that distinction is precisely what the class census destroys, and it is the
 // property the controls hold (a repair that collapses two same-class subjects into one must go red even with the
 // aggregate census still right).
+// WHO OWNS THE SITE, AS THREE ANSWERS RATHER THAN ONE STRING. `ModuleOnly` and `Contested` are different facts
+// from `Declared`, and a single QualifiedName with a module-path fallback made them the same value: a site whose
+// declaration the table never named and a site whose occurrence is claimed by two declarations both read as
+// "some path", and a reader could not tell an owner it may use from one it must not. A missing owner is not a
+// wrong owner, and a contested one is not a chosen one -- an unavailable or contested owner must never drop the
+// site, and never picks a winner (see `native_infer_owner_table` in v2.compiler.source_root_eval).
+type NativeInferSiteOwner
+  = NativeInferOwnerDeclared { declaration: QualifiedName }
+  | NativeInferOwnerModuleOnly { module_path: QualifiedName }
+  | NativeInferOwnerContested { claimants: List<QualifiedName> }
+
 type NativeInferSiteDetail {
   site: NotDerivedSite
-  declaration: QualifiedName
+  owner: NativeInferSiteOwner
   node_kind: NodeKind
   identity: NodeOccurrenceIdentity
   census_key: Optional<OccurrenceId>
