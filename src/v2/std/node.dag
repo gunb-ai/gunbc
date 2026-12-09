@@ -808,29 +808,14 @@ fn fold_node_dependent<A,R>(n: Node, ctx: A, algebra: NodeFoldDependent<A,R>) ->
   })
 }
 
-// WHAT EACH POSITIONAL CHILD OF A Bind AND OF A Match IS -- the one table every stage reads (resolve's walk,
-// lexical scope, inference's dependent fold). A Bind's slot is keyed by its ordinal among the POSITIONAL
-// children only: the <type-annotation> edge may stand anywhere among the children, so counting it would
-// shift the value into the binder's inner scope. Ordinal 0 is the binder, 1 the value, 2 and beyond the body
-// (v2.std.compilers.body_lowering lower_bind / lower_bind_annotated). A Match's first positional child is its
-// scrutinee and every later positional child an arm (lower_match); a labeled child of a Match is neither,
-// as match_arm_children_conform_skip_first already reads it. A labeled child of either is not in the table:
-// a consumer holding a ChildSlot reads its ordinal first. Reading the role off the slot rather than off the
-// edge is what keeps two equal edges in different roles apart.
-type BindSlot
-  = BindBinderSlot
-  | BindValueSlot
-  | BindBodySlot
-
-fn bind_positional_slot(ordinal: Int) -> BindSlot {
-  if ordinal == 0 {
-    BindBinderSlot
-  } else if ordinal == 1 {
-    BindValueSlot
-  } else {
-    BindBodySlot
-  }
-}
+// WHAT EACH POSITIONAL CHILD OF A Match IS -- the one table every stage reads. The Bind's slot table
+// MOVED to std.occurrence_identity (BindSlot, bind_positional_slot, bind_positional_slot_in_arity,
+// bind_slot_sees_binder), because the row that carries a slot (DeclarationOccurrence.bind_slot) is an
+// occurrence-identity fact; readers here and everywhere name it by full path. A Match's first
+// positional child is its scrutinee and every later positional child an arm (lower_match); a labeled
+// child of a Match is not in the table: a consumer holding a ChildSlot reads its ordinal first.
+// Reading the role off the slot rather than off the edge is what keeps two equal edges in different
+// roles apart.
 
 // THE POSITIONAL ARITIES A SLOT TABLE IS READ AT: its full arity, or one slot Absent. ONE ANSWER FOR BOTH
 // TABLES (v2.std.node bind_slot_target and branch_slot_target): three positionals, or two with the LAST
@@ -858,35 +843,13 @@ fn positional_arity_admitted_in(children: List<Edge>) -> Bool {
   (arity == 2) || (arity == 3)
 }
 
-// THE ROLE OF A Bind's POSITIONAL CHILD, given how many positionals the Bind has. A three-positional Bind
-// numbers binder, value, body. A TWO-positional Bind has NO BINDER: its first positional is the VALUE and its
-// second is the BODY, so the ordinals shift -- the binder is absent at this table, the way BranchElseSlot is
-// absent on a two-positional Branch. That is how a reader tells "no binder" from "malformed": a
-// binder-absent Bind answers Absent for BindBinderSlot and Present for value and body, a malformed Bind
-// (fewer than two positionals) answers Absent for EVERY slot.
-fn bind_positional_slot_in_arity(ordinal: Int, arity: Int) -> Optional<BindSlot> {
-  if arity == 2 {
-    if ordinal == 0 {
-      optional_present(value: BindValueSlot)
-    } else if ordinal == 1 {
-      optional_present(value: BindBodySlot)
-    } else {
-      optional_absent()
-    }
-  } else if arity == 3 {
-    optional_present(value: bind_positional_slot(ordinal: ordinal))
-  } else {
-    optional_absent()
-  }
-}
-
 // THE NODE A Bind OR A Match HOLDS IN A SLOT: its first positional child whose ordinal the table maps to
 // `slot` -- a Bind's binder, value or (first) body, a Match's scrutinee or first arm. Readers of a node's
 // parts read them here, so the tables are the only place those slots are numbered. One walk serves both:
 // it counts positional ordinals and stops at the first child the table selects. A Bind's walk numbers its
 // ordinals by its own arity (bind_positional_slot_in_arity), so a binder-absent Bind answers Absent at
 // BindBinderSlot and still answers Present for its value and body.
-fn bind_slot_target(n: Node, slot: BindSlot) -> Optional<Node> {
+fn bind_slot_target(n: Node, slot: std.occurrence_identity.BindSlot) -> Optional<Node> {
   if positional_arity_admitted(n: n) {
     bind_slot_target_in_arity(n: n, slot: slot)
   } else {
@@ -894,9 +857,9 @@ fn bind_slot_target(n: Node, slot: BindSlot) -> Optional<Node> {
   }
 }
 
-fn bind_slot_target_in_arity(n: Node, slot: BindSlot) -> Optional<Node> {
+fn bind_slot_target_in_arity(n: Node, slot: std.occurrence_identity.BindSlot) -> Optional<Node> {
   let arity = count(positional_child_target_nodes(node: n))
-  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { bind_positional_slot_in_arity(ordinal: i, arity: arity) == optional_present(value: slot) })
+  positional_target_where(edges: n.children, ordinal: 0, wanted: fn(i) { std.occurrence_identity.bind_positional_slot_in_arity(ordinal: i, arity: arity) == optional_present(value: slot) })
 }
 
 fn match_slot_target(n: Node, slot: MatchSlot) -> Optional<Node> {

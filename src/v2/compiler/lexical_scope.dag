@@ -28,13 +28,8 @@ import v2.std.node {
   arrow_first_positional_target,
   arrow_named_edge_is_metadata,
   edge_is_core,
-  BindBinderSlot,
-  BindBodySlot,
-  BindSlot,
-  BindValueSlot,
   MatchArmSlot,
   MatchScrutineeSlot,
-  bind_positional_slot,
   bind_slot_target,
   match_positional_slot
 }
@@ -203,7 +198,7 @@ type BindBinder {
 fn bind_binder(n: Node) -> Optional<BindBinder> {
   match n.kind {
     ComputationNode { behavior: Bind } =>
-      match bind_slot_target(n: n, slot: BindBinderSlot) {
+      match bind_slot_target(n: n, slot: std.occurrence_identity.BindBinderSlot) {
         Present { value: binder } =>
           match binder.kind {
             TypeNode { connective: Atom { identity: sym } } => optional_present(value: BindBinder { name: sym, atom: binder })
@@ -221,17 +216,7 @@ fn bind_binder(n: Node) -> Optional<BindBinder> {
 // value (v2.compiler.resolve bind_frame_binders) and the one a reader of the resolved tree takes as the
 // value a use of the binder waits on (v2.compiler.value_use_dependency).
 fn bind_value(n: Node) -> Optional<Node> {
-  bind_slot_target(n: n, slot: BindValueSlot)
-}
-
-// THE SLOT A BIND'S POSITIONAL CHILD OCCUPIES is v2.std.node bind_positional_slot, the one table every stage
-// reads. The binder is visible in the body and nowhere else.
-fn bind_slot_sees_binder(slot: BindSlot) -> Bool {
-  match slot {
-    BindBinderSlot => false
-    BindValueSlot => false
-    BindBodySlot => true
-  }
+  bind_slot_target(n: n, slot: std.occurrence_identity.BindValueSlot)
 }
 
 // ---- Match arm -----------------------------------------------------------------------------------------
@@ -393,7 +378,7 @@ fn child_value_scope(frame: ValueFrame, edge: Edge, ordinal: Int, positional_ord
         }
       BindValueFrame { binder: name, exits_arm: exits_arm } =>
         match edge.label {
-          Positional => bind_slot_child_scope(slot: bind_positional_slot(ordinal: positional_ordinal), binder: name, exits_arm: exits_arm)
+          Positional => bind_slot_child_scope(slot: std.occurrence_identity.bind_positional_slot(ordinal: positional_ordinal), binder: name, exits_arm: exits_arm)
           Authored { name: _ } => ChildSeesParentValues
           StructuralLabel { label: _ } => ChildSeesParentValues
         }
@@ -410,7 +395,7 @@ fn child_is_declaring_occurrence(frame: ValueFrame, edge: Edge, positional_ordin
   match frame {
     BindValueFrame { binder: _, exits_arm: _ } =>
       match edge.label {
-        Positional => bind_positional_slot(ordinal: positional_ordinal) == BindBinderSlot
+        Positional => std.occurrence_identity.bind_positional_slot(ordinal: positional_ordinal) == std.occurrence_identity.BindBinderSlot
         Authored { name: _ } => false
         StructuralLabel { label: _ } => false
       }
@@ -433,26 +418,26 @@ fn bind_carries_arm_scope_exit(n: Node) -> Bool {
   }
 }
 
-fn bind_slot_leaves_arm(slot: BindSlot) -> Bool {
+fn bind_slot_leaves_arm(slot: std.occurrence_identity.BindSlot) -> Bool {
   match slot {
-    BindBinderSlot => true
-    BindValueSlot => false
-    BindBodySlot => true
+    std.occurrence_identity.BindBinderSlot => true
+    std.occurrence_identity.BindValueSlot => false
+    std.occurrence_identity.BindBodySlot => true
   }
 }
 
-fn bind_slot_binder_names(slot: BindSlot, binder: Symbol) -> List<Symbol> {
-  if bind_slot_sees_binder(slot: slot) {
+fn bind_slot_binder_names(slot: std.occurrence_identity.BindSlot, binder: Symbol) -> List<Symbol> {
+  if std.occurrence_identity.bind_slot_sees_binder(slot: slot) {
     list_snoc_item(xs: [], item: binder)
   } else {
     []
   }
 }
 
-fn bind_slot_child_scope(slot: BindSlot, binder: Symbol, exits_arm: Bool) -> ChildValueScope {
+fn bind_slot_child_scope(slot: std.occurrence_identity.BindSlot, binder: Symbol, exits_arm: Bool) -> ChildValueScope {
   if exits_arm && bind_slot_leaves_arm(slot: slot) {
     ChildSeesParentValuesBeyondCurrentArm { names: bind_slot_binder_names(slot: slot, binder: binder) }
-  } else if bind_slot_sees_binder(slot: slot) {
+  } else if std.occurrence_identity.bind_slot_sees_binder(slot: slot) {
     ChildSeesParentValuesAnd { names: bind_slot_binder_names(slot: slot, binder: binder) }
   } else {
     ChildSeesParentValues
