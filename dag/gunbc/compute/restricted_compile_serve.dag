@@ -31,7 +31,7 @@ import gunbc.cli_wire { CliWireResponse }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, TermSeconds }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
-import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape,
+import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape, remote_build_claim_standing_members,
   ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, remote_build_serve_answer,
   remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused,
   remote_build_restricted_request_shape, remote_build_wall_of_arguments, remote_build_compile_word, remote_build_claims_word,
@@ -71,6 +71,8 @@ import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptProcessEnd, AttemptProc
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
   claim_route_termination, invocation_exit_status, claim_route_verdict_word,
+  ClaimRouteEvalStepStanding, ClaimEvalStepsUnjudged,
+  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
@@ -1433,13 +1435,15 @@ type RestrictedClaimRunMember {
   labels: List<String>
 }
 
-// ONE CLAIM'S VERDICT, as the run printed it: the label, the verdict, the closed outcome kind and the located line
-// itself. A module served from the store carries HELD with no outcome kind, because only a module whose every claim
-// held is ever stored and its lines were not printed by this run.
+// ONE CLAIM'S VERDICT, as the run printed it: the label, the verdict, the closed outcome kind, the eval-step standing
+// the run judged and the located line itself. A module served from the store carries HELD with no outcome kind and no
+// standing, because only a module whose every claim held and was admitted is ever stored and its lines were not printed
+// by this run.
 type RestrictedClaimVerdict {
   label: String
   verdict: ClaimRouteVerdict
   outcome: String?
+  eval_step_standing: ClaimRouteEvalStepStanding?
   line: String
 }
 
@@ -1489,18 +1493,35 @@ fn restricted_claim_run_ended_with_an_answer(ending: RestrictedUnitEnding) -> In
   }
 }
 
+// EACH LOCATED LINE, WITH THE STANDING IT CARRIES. The claim run asks the route to judge each held claim's eval steps
+// against the required floor (gunbc.compute.restricted_compile_units restricted_compile_claim_command), so a HELD line
+// without a standing word was not judged, and reads as unjudged rather than as admitted.
 fn restricted_claim_located_verdicts(body: String) -> List<RestrictedClaimVerdict> {
   let none_yet: List<RestrictedClaimVerdict> = []
   fold(split(s: body, delimiter: "\n"), init: none_yet, f: (acc, l) =>
     match claim_route_located_line(line: l) {
       Absent => acc
-      Present { value: v } => append(acc, items: [RestrictedClaimVerdict { label: v.label, verdict: v.verdict, outcome: Present { value: v.outcome }, line: l }])
+      Present { value: v } => append(acc, items: [RestrictedClaimVerdict { label: v.label, verdict: v.verdict, outcome: Present { value: v.outcome }, eval_step_standing: restricted_claim_line_standing(verdict: v.verdict, line: l), line: l }])
     }
   )
 }
 
+fn restricted_claim_line_standing(verdict: ClaimRouteVerdict, line: String) -> ClaimRouteEvalStepStanding? {
+  match claim_route_eval_step_standing_of_line(line: line) {
+    Present { value: s } => Present { value: s }
+    Absent => match verdict { ClaimHeld => Present { value: ClaimEvalStepsUnjudged }  _ => none }
+  }
+}
+
 fn restricted_claim_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteVerdict> {
   map(verdicts, v => v.verdict)
+}
+
+// THE VERDICTS A MODULE IS DECIDED BY: each claim's verdict under its eval-step standing
+// (gunbc.target_invocation claim_route_verdict_under_eval_step_standing), so a HELD claim whose standing blocks, or was
+// not judged, does not make its module a success.
+fn restricted_claim_standing_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<ClaimRouteVerdict> {
+  map(verdicts, v => claim_route_verdict_under_eval_step_standing(verdict: v.verdict, standing: v.eval_step_standing))
 }
 
 // A CLAIM RUN'S BODY, READ (pure). The body is the build's output followed by the claim run's, and only located
@@ -1510,9 +1531,12 @@ fn restricted_claim_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<
 //     that route's answer to this request, and that is no result, never a verdict;
 //   - the ending and the lines agree: 0 exactly when every claim held, 123 exactly when one did not -- a disagreement
 //     is no result;
-//   - each module's outcome is WorkSucceeded when every one of its claims held, and otherwise WorkFailed with the
-//     exit the claim route gives those verdicts (gunbc.target_invocation claim_route_termination): 1 when one did not
-//     hold, 2 when one is unobserved. 123 says only that one of the two happened, so the exit is re-derived.
+//   - each module's outcome is WorkSucceeded when every one of its claims held and its eval-step standing admits it, and
+//     otherwise WorkFailed with the exit the claim route gives those verdicts (gunbc.target_invocation
+//     claim_route_termination) once each is read under its standing (restricted_claim_standing_verdicts_of): 1 when one
+//     did not hold, 2 when one is unobserved, or held over its budget, or held unjudged. 123 says only that a claim did
+//     not hold or was unobserved, so the exit is re-derived. The ending is checked against the verdicts as printed,
+//     because the route's own exit does not read the standing.
 fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
   let labels = flat_map(members, m => m.labels)
   let located = restricted_claim_located_verdicts(body: body)
@@ -1589,7 +1613,7 @@ fn restricted_claim_run_cut_short(members: List<RestrictedClaimRunMember>, body:
 
 fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: List<RestrictedClaimVerdict>) -> RestrictedClaimModuleDecided {
   let verdicts = located |> filter(v => any(member.labels, w => w == v.label))
-  let status = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_verdicts_of(verdicts: verdicts)))
+  let status = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_standing_verdicts_of(verdicts: verdicts)))
   RestrictedClaimModuleDecided {
     member: member,
     outcome: if status == 0 {
@@ -1679,7 +1703,7 @@ fn restricted_claim_module_lookup(store: ComputeStore, subject: WorkSubject, too
           if !provide_result_succeeded(r: result) {
             RestrictedClaimLookupRefused { detail: concat("a stored claim result is not a success, and only a success is ever stored: ", entry) }
           } else {
-            RestrictedClaimLookupAttached { result: RestrictedClaimModuleResult { entry: entry, result: result, verdicts: map(labels, l => RestrictedClaimVerdict { label: l, verdict: ClaimHeld, outcome: none, line: "" }), consumption: "" } }
+            RestrictedClaimLookupAttached { result: RestrictedClaimModuleResult { entry: entry, result: result, verdicts: map(labels, l => RestrictedClaimVerdict { label: l, verdict: ClaimHeld, outcome: none, eval_step_standing: none, line: "" }), consumption: "" } }
           }
         }
       }
@@ -1719,10 +1743,17 @@ fn restricted_compile_claims_ending(modules: List<RestrictedClaimModuleResult>) 
   }
 }
 
+// ONE CLAIM IN THE CLAIMS DOCUMENT: its label, its verdict as printed, its outcome kind, and its eval-step standing --
+// the standing word under the route's own key, and beside a judged one the steps and the budget it was judged against.
+// A HELD claim whose standing blocks is the typed over-budget answer: its verdict stays the one the claim gave, and the
+// standing says why its module was not stored.
 fn restricted_claim_verdict_json(v: RestrictedClaimVerdict) -> JsonValue {
   json_object(members: concat(
-    [json_kv(key: "label", value: json_string(s: v.label)), json_kv(key: "verdict", value: json_string(s: claim_route_verdict_word(verdict: v.verdict)))],
-    match v.outcome { Present { value: o } => [json_kv(key: "outcome", value: json_string(s: o))]  Absent => [] },
+    concat(
+      [json_kv(key: "label", value: json_string(s: v.label)), json_kv(key: "verdict", value: json_string(s: claim_route_verdict_word(verdict: v.verdict)))],
+      match v.outcome { Present { value: o } => [json_kv(key: "outcome", value: json_string(s: o))]  Absent => [] },
+    ),
+    remote_build_claim_standing_members(standing: v.eval_step_standing),
   ))
 }
 
