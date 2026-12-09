@@ -1550,19 +1550,35 @@ impl MapCarrier {
         args: &[Value],
     ) -> InterpResult<Value> {
         let qualified = format!("{}.{}", f.0.as_ref(), f.1.as_ref());
-        let fn_node = ctx.lookup_fn_node(&qualified).ok_or_else(|| InterpError::NoSuchFunction {
-            name: format!(
-                "{} (declared key authority not loaded in this context; it is never re-implemented in the seed)",
-                qualified
-            ),
-        })?;
+        let fn_node = match ctx.lookup_fn_node(&qualified) {
+            Some(n) => n,
+            None => {
+                return Err(InterpError::NoSuchFunction {
+                    name: format!(
+                        "{} (declared key authority not loaded in this context; it is never re-implemented in the seed)",
+                        qualified
+                    ),
+                });
+            }
+        };
         let actuals: Vec<(Option<String>, Value)> =
             args.iter().cloned().map(|v| (None, v)).collect();
         call_function(ctx, &fn_node, &actuals, env)
     }
 
-    /// The declared hash of a key. A non-integer answer is a relation that does not say how to
-    /// bucket this key: a refusal, not a guess.
+    /// The declared hash of a key, bucketed by the SAME projection the emitted product hashes.
+    ///
+    /// THE CONVENTION IS THE EMITTER'S, NOT THE MAP'S (`v1.compiler.emit_rust
+    /// key_realization_delegating_impls`): the admitted carrier's `Hash` impl renders
+    /// `Hash::hash(&(<hash authority>(self).digest), state)` -- the authority's `digest` TEXT is what
+    /// decides the bucket there. So the interpreter folds that same digest text into its bucket index:
+    /// one authority for "which bucket", across both routes, and the map never reads any other field
+    /// of the returned carrier or invents its own hash of the key. Equal under the declared relation
+    /// implies equal digest (the admission's hash law, checked at the emit) implies the same bucket;
+    /// the converse is not required and exact equality settles every collision.
+    ///
+    /// Anything that is not a `{ digest: String }` carrier is a relation that does not say how to
+    /// bucket this key: a refusal at the operation, never a guess and never a structural fallback.
     fn admitted_hash_of(
         ctx: &InterpContext,
         env: &Rc<Env>,
@@ -1579,14 +1595,32 @@ impl MapCarrier {
                 ),
             }
         })?;
-        match v {
-            Value::Int(n) => Ok(n as u64),
-            other => Err(InterpError::TypeError {
+        // A Record specifically, not a Variant: the emitted side reads the projection as the field
+        // access `(<authority>(self).digest)`, which only a record answers, and the two routes must
+        // accept exactly the same carrier shape.
+        let digest = match &v {
+            Value::Record { .. } => match record_field(ctx, &v, "digest") {
+                Some(Value::Str(ref text)) => Some(text.as_ref().to_string()),
+                _ => None,
+            },
+            _ => None,
+        };
+        match digest {
+            Some(text) => {
+                // FNV-1a over the digest text: a total function of the digest alone, so the bucket
+                // evidence is the declared projection and nothing else about the carrier.
+                let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+                for b in text.as_bytes() {
+                    h = h.wrapping_mul(0x1000_0000_01b3).wrapping_add(*b as u64);
+                }
+                Ok(h)
+            }
+            None => Err(InterpError::TypeError {
                 msg: format!(
-                    "map key hash {}.{} returned {}, not an integer",
+                    "map key hash {}.{} did not answer a {{ digest: String }} carrier (got {}); the admitted hash and the emitted Hash impl share one digest projection, so this map refuses rather than bucketing on a relation it was not given",
                     r.hash.0.as_ref(),
                     r.hash.1.as_ref(),
-                    other.type_label()
+                    v.type_label()
                 ),
             }),
         }
@@ -17667,10 +17701,41 @@ fn eval_record_lit(
         }
     }
 
+    // THE CONSTRUCTION BOUNDARY FOR A RECORD FIELD. A map that a record literal puts into a field of
+    // declared keyed-collection type (`entries: Map<NodeOccurrence, Int>`) is created HERE, so this is
+    // where its key relation is established -- before any key operation, including the first lookup.
+    // The field list comes from the same authority the interpreter already trusts for a named record
+    // literal (`record_field_wire_key` reads the same index to pick a declared wire key), and the KEY
+    // DECLARATION IDENTITY is read off that field's RESOLVED type node, never from a spelled name: the
+    // name locates the record's declaration, the checker decides the key (`gunbc.design_argument::single_authority`).
+    let declared_record_item = if type_name.is_empty() {
+        None
+    } else {
+        lookup_type_item_across_modules(ctx, &type_name)
+    };
     let mut fields: Vec<(Symbol, Value)> = Vec::new();
     for child in node.children.iter() {
         let fname = field_init_node_name_at(child.clone(), ctx.si());
         let fval = eval_expr(&field_init_node_value(child.clone()), env, ctx)?;
+        if let Value::Map(carrier) = &fval {
+            if let Some(item) = &declared_record_item {
+                if let Some(field_decl) = item
+                    .children
+                    .iter()
+                    .find(|f| authored_name_at(ctx.si(), (*f).clone()) == fname)
+                {
+                    if let Some(InferredNode::Resolved { node: field_ty, .. }) =
+                        field_decl.inferred.as_deref()
+                    {
+                        carrier.establish_from_declared_map_type(
+                            ctx,
+                            &field_ty.clone(),
+                            &format!("record field {}.{}", type_name, fname),
+                        )?;
+                    }
+                }
+            }
+        }
         fields.push((ctx.sym(&fname), fval));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);

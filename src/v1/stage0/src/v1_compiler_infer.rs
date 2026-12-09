@@ -317,6 +317,7 @@ pub use crate::v1_compiler_infer_resolve::{
     reference_with_declaration, resolve_generic_use_decl, resolve_item_types, resolve_node,
     resolve_node_bounded, ItemResolveResult, NodeResolveResult,
 };
+use crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee;
 use crate::v1_compiler_infer_service::EffectIncompleteness::{
     ExpansionBudgetExhausted, FunctionValueEffectsUnresolved, LocalBindingEffectsUnresolved,
     ResolvedCalleeRegistryRowAbsent, UnresolvedCalleeEdge,
@@ -326,9 +327,10 @@ use crate::v1_compiler_infer_service::ServiceEndpointSupply::EndpointOperationPa
 pub use crate::v1_compiler_infer_service::{
     check_service_field_access_node, check_service_method_call_node, collect_typed_service_calls,
     expand_transitive_services, extract_typed_service_name, is_typed_service_call_receiver,
-    service_data_values, service_endpoint_answer, service_endpoint_supply, service_op_entry,
-    service_operation_is_rest, service_operation_items, EffectIncompleteness, OpEntry,
-    ServiceEffectAnalysis, ServiceEndpointSupply, ServiceMethodResult, UniqueAccum,
+    push_callee_edge_unique, service_data_values, service_endpoint_answer, service_endpoint_supply,
+    service_op_entry, service_operation_is_rest, service_operation_items, CalleeAccum, CalleeEdge,
+    EffectIncompleteness, OpEntry, ServiceEffectAnalysis, ServiceEndpointSupply,
+    ServiceMethodResult, UniqueAccum,
 };
 use crate::v1_compiler_infer_sigs::CallTargetOutcome::{
     BuiltinCallableResolved, CallableAmbiguous, CallableUnresolved,
@@ -5535,6 +5537,107 @@ pub fn map_key_evidence_from_key_type(key_child: Rc<Node>) -> Rc<MapKeyRealizati
             }
         }
     }
+}
+
+pub fn derived_key_realization_callee_edges(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>> {
+    modules.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CalleeEdge>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>, m: Rc<TypedModule>| {
+            m.items.clone().iter().cloned().fold(
+                acc,
+                |acc2: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>, item: Rc<Node>| {
+                    let edges = derived_key_realization_edges_for_item(
+                        item.clone(),
+                        m.type_env.source_indices.clone(),
+                    );
+                    if ((edges.clone().len() as i64) == 0) {
+                        acc2.clone()
+                    } else {
+                        v1_rt::rc_map_insert(
+                            acc2.clone(),
+                            crate::v1_std_core::callable_identity(Rc::new(
+                                DeclaredCallableIdentity {
+                                    owner_module_path: crate::v1_std_core::authored_name_at(
+                                        m.type_env.source_indices.clone(),
+                                        m.module.clone(),
+                                    ),
+                                    decl_name: crate::v1_std_core::authored_name_at(
+                                        m.type_env.source_indices.clone(),
+                                        item.clone(),
+                                    ),
+                                },
+                            )),
+                            edges.clone(),
+                        )
+                    }
+                },
+            )
+        },
+    )
+}
+
+pub fn derived_key_realization_edges_for_item(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<CalleeEdge>>> {
+    {
+        let keyed = keyed_collection_type_nodes(item, source_indices.clone(), Rc::new(vec![]));
+        let walked = keyed.iter().cloned().fold(
+            Rc::new(CalleeAccum {
+                seen: v1_rt::rc_empty_map::<String, bool>(),
+                result: Rc::new(vec![]),
+            }),
+            |acc: Rc<CalleeAccum>, map_node: Rc<Node>| match (*map_key_realization_evidence(
+                map_node.clone(),
+                source_indices.clone(),
+            ))
+            .clone()
+            {
+                MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
+                    comparison: c,
+                    hash: h,
+                    ..
+                } => crate::v1_compiler_infer_service::push_callee_edge_unique(
+                    crate::v1_compiler_infer_service::push_callee_edge_unique(
+                        acc.clone(),
+                        derived_key_authority_edge(c.clone(), map_node.span.clone()),
+                    ),
+                    derived_key_authority_edge(h.clone(), map_node.span.clone()),
+                ),
+                MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => acc.clone(),
+                MapKeyRealizationEvidence::MapKeyEvidenceStructural { basis: _, .. } => acc.clone(),
+                MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => acc.clone(),
+                MapKeyRealizationEvidence::MapKeyEvidenceRefused { .. } => acc.clone(),
+            },
+        );
+        walked.result.clone()
+    }
+}
+
+pub fn derived_key_authority_edge(
+    authority: Rc<DeclarationRef>,
+    at: Rc<SourceSpan>,
+) -> Rc<CalleeEdge> {
+    Rc::new(CalleeEdge::ResolvedCallee {
+        identity: Rc::new(DeclaredCallableIdentity {
+            owner_module_path: authority.module_path.clone(),
+            decl_name: authority.decl_name.clone(),
+        }),
+        call_site: at.clone(),
+    })
+}
+
+pub fn effect_analysis_with_key_realization(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> Rc<ServiceEffectAnalysis> {
+    crate::v1_compiler_infer_service::expand_transitive_services(
+        modules.clone(),
+        registry,
+        derived_key_realization_callee_edges(modules.clone()),
+    )
 }
 
 pub fn equality_root_refused_leaf_names() -> Rc<Vec<String>> {
@@ -31167,6 +31270,10 @@ pub enum RuntimeKeyReader {
     OperationReference {
         name: String,
     },
+    KeyRealizationAuthority {
+        name: String,
+        reader: String,
+    },
 }
 impl RuntimeKeyReader {
     pub fn name(&self) -> String {
@@ -31175,6 +31282,7 @@ impl RuntimeKeyReader {
             RuntimeKeyReader::DeclaredKeyRow { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::RestCarrier { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::OperationReference { name: __val, .. } => __val.clone(),
+            RuntimeKeyReader::KeyRealizationAuthority { name: __val, .. } => __val.clone(),
         }
     }
 }
@@ -31212,6 +31320,9 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         name: "rest_result_carrier".to_string(),
     }), Rc::new(RuntimeKeyReader::OperationReference {
         name: "operation_reference_service".to_string(),
+    }), Rc::new(RuntimeKeyReader::KeyRealizationAuthority {
+        name: "admitted_map_key_authority".to_string(),
+        reader: "key_realization".to_string(),
     })])
             };
         }
@@ -31391,6 +31502,45 @@ pub fn runtime_key_reader_seed_names(
                 }
             }
             RuntimeKeyReader::OperationReference { name: _, .. } => acc.clone(),
+            RuntimeKeyReader::KeyRealizationAuthority { .. } => v1_rt::concat(
+                acc.clone(),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for item in Rc::new({
+                        let mut __result = Vec::new();
+                        for m in modules.iter().cloned() {
+                            __result.extend(
+                                (*crate::v1_std_core::module_items(m.module.clone()))
+                                    .iter()
+                                    .cloned(),
+                            );
+                        }
+                        __result
+                    })
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend(
+                            (*Rc::new({
+                                let mut __result = Vec::new();
+                                for edge in realization_key_authority_edges(
+                                    item.clone(),
+                                    source_indices.clone(),
+                                )
+                                .iter()
+                                .cloned()
+                                {
+                                    __result.push(realization_wave_name(edge.name.clone()));
+                                }
+                                __result
+                            }))
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                }),
+            ),
         },
     )
 }
@@ -31446,6 +31596,7 @@ pub fn runtime_key_reader_row_edges(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::KeyRealizationAuthority { .. } => acc.clone(),
             RuntimeKeyReader::OperationReference { name: name, .. } => {
                 operation_reference_literals(item.clone(), source_indices.clone(), Rc::new(vec![]))
                     .iter()
@@ -31531,6 +31682,9 @@ pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
                 (hit || match (*r.clone()).clone() {
                     RuntimeKeyReader::DeclaredKeyRow { name: n, .. } => {
                         (n.clone() == edge.reader.clone())
+                    }
+                    RuntimeKeyReader::KeyRealizationAuthority { reader: r, .. } => {
+                        (r.clone() == edge.reader.clone())
                     }
                     RuntimeKeyReader::WireContractShape { name: _, .. } => false,
                     RuntimeKeyReader::RestCarrier { name: _, .. } => false,
@@ -32135,6 +32289,157 @@ pub fn realization_provider_row_edges(
         )
 }
 
+pub fn keyed_collection_type_nodes(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    acc: Rc<Vec<Rc<Node>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    keyed_collection_type_nodes_walk(n, source_indices, acc, true)
+}
+
+pub fn keyed_collection_type_nodes_walk(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    acc: Rc<Vec<Rc<Node>>>,
+    deep: bool,
+) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let with_self = if crate::v1_compiler_infer_types::node_is_keyed_collection(
+            n.clone(),
+            source_indices.clone(),
+        ) {
+            v1_rt::rc_list_push(acc.clone(), n.clone())
+        } else {
+            acc.clone()
+        };
+        let with_self = if !deep.clone() {
+            with_self.clone()
+        } else {
+            match n.inferred.clone().as_deref().cloned() {
+                Some(InferredNode::Resolved { node: rn, .. }) => keyed_collection_type_nodes_walk(
+                    rn.clone(),
+                    source_indices.clone(),
+                    with_self.clone(),
+                    false,
+                ),
+                _ => with_self.clone(),
+            }
+        };
+        let with_self = n.children.clone().iter().cloned().fold(
+            with_self.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                keyed_collection_type_nodes_walk(c.clone(), source_indices.clone(), a, true)
+            },
+        );
+        let with_self = n.params.clone().iter().cloned().fold(
+            with_self.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                keyed_collection_type_nodes_walk(c.clone(), source_indices.clone(), a, true)
+            },
+        );
+        let with_self = n.properties.clone().iter().cloned().fold(
+            with_self.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                keyed_collection_type_nodes_walk(c.clone(), source_indices.clone(), a, true)
+            },
+        );
+        let with_self = n.uses.clone().iter().cloned().fold(
+            with_self.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                keyed_collection_type_nodes_walk(c.clone(), source_indices.clone(), a, true)
+            },
+        );
+        let with_self = match n.body.clone() {
+            Some(b) => keyed_collection_type_nodes_walk(
+                b.clone(),
+                source_indices.clone(),
+                with_self.clone(),
+                true,
+            ),
+            std::option::Option::None => with_self.clone(),
+        };
+        let with_self = match n.type_annotation.clone() {
+            Some(b) => keyed_collection_type_nodes_walk(
+                b.clone(),
+                source_indices.clone(),
+                with_self.clone(),
+                true,
+            ),
+            std::option::Option::None => with_self.clone(),
+        };
+        match n.transport.clone() {
+            Some(b) => keyed_collection_type_nodes_walk(
+                b.clone(),
+                source_indices.clone(),
+                with_self.clone(),
+                true,
+            ),
+            std::option::Option::None => with_self.clone(),
+        }
+    })
+}
+
+pub fn realization_key_authority_edges(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<RealizationEdge>>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for map_node in keyed_collection_type_nodes(item, source_indices.clone(), Rc::new(vec![]))
+            .iter()
+            .cloned()
+        {
+            __result.extend(
+                (*match (*map_key_realization_evidence(map_node.clone(), source_indices.clone()))
+                    .clone()
+                {
+                    MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
+                        comparison: c,
+                        hash: h,
+                        ..
+                    } => Rc::new({
+                        let mut __result = Vec::new();
+                        for nm in v1_rt::concat(
+                            realization_authority_name(c.clone()),
+                            realization_authority_name(h.clone()),
+                        )
+                        .iter()
+                        .cloned()
+                        {
+                            __result.push(Rc::new(RealizationEdge {
+                                reader: "key_realization".to_string(),
+                                name: nm.clone(),
+                                span: map_node.span.clone(),
+                            }));
+                        }
+                        __result
+                    }),
+                    MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => Rc::new(vec![]),
+                    MapKeyRealizationEvidence::MapKeyEvidenceStructural { basis: _, .. } => {
+                        Rc::new(vec![])
+                    }
+                    MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => Rc::new(vec![]),
+                    MapKeyRealizationEvidence::MapKeyEvidenceRefused { .. } => Rc::new(vec![]),
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
+}
+
+pub fn realization_authority_name(authority: Rc<DeclarationRef>) -> Rc<Vec<String>> {
+    Rc::new(vec![v1_rt::concat(
+        v1_rt::concat(authority.module_path.clone(), ".".to_string()),
+        authority.decl_name.clone(),
+    )])
+}
+
+pub fn realization_wave_name(name: String) -> String {
+    realization_last_segment(name.clone(), 0, v1_rt::string_length(&name))
+}
+
 pub fn realization_row_names(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -32152,16 +32457,28 @@ pub fn realization_row_names(
                 }
                 __result
             }),
-            Rc::new({
-                let mut __result = Vec::new();
-                for e in realization_provider_row_edges(item.clone(), source_indices.clone())
-                    .iter()
-                    .cloned()
-                {
-                    __result.push(e.name.clone());
-                }
-                __result
-            }),
+            v1_rt::concat(
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for e in realization_provider_row_edges(item.clone(), source_indices.clone())
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(e.name.clone());
+                    }
+                    __result
+                }),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for e in realization_key_authority_edges(item.clone(), source_indices.clone())
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(realization_wave_name(e.name.clone()));
+                    }
+                    __result
+                }),
+            ),
         ),
     )
 }
@@ -32273,24 +32590,40 @@ pub fn realization_declared_names(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, bool>> {
     {
-        let by_item = modules
-            .iter()
-            .cloned()
-            .fold(Rc::new(vec![]), |acc: _, m: Rc<ResolvedModule>| {
-                v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
-            })
-            .iter()
-            .cloned()
-            .fold(
-                v1_rt::rc_empty_map::<String, bool>(),
-                |acc: Rc<HashMap<String, bool>>, item: _| {
-                    v1_rt::rc_map_insert(
-                        acc,
-                        crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
-                        true,
-                    )
-                },
-            );
+        let by_item = modules.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, bool>(),
+            |acc: Rc<HashMap<String, bool>>, m: Rc<ResolvedModule>| {
+                crate::v1_std_core::module_items(m.module.clone())
+                    .iter()
+                    .cloned()
+                    .fold(acc, |a: Rc<HashMap<String, bool>>, item: Rc<Node>| {
+                        v1_rt::rc_map_insert(
+                            v1_rt::rc_map_insert(
+                                a,
+                                crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    item.clone(),
+                                ),
+                                true,
+                            ),
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    crate::v1_std_core::authored_name_at(
+                                        source_indices.clone(),
+                                        m.module.clone(),
+                                    ),
+                                    ".".to_string(),
+                                ),
+                                crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    item.clone(),
+                                ),
+                            ),
+                            true,
+                        )
+                    })
+            },
+        );
         v1_rt::concat(
             Rc::new(v1_rt::map_keys(&symbol_index.entries.clone())),
             Rc::new(v1_rt::map_keys(&symbol_index.global_bare.clone())),
@@ -32387,6 +32720,15 @@ pub fn realization_name_variants(name: String) -> Rc<Vec<String>> {
     }
 }
 
+pub fn realization_census_has(names: Rc<HashMap<String, bool>>, name: String) -> bool {
+    realization_name_variants(name)
+        .iter()
+        .cloned()
+        .fold(false, |hit: bool, v: String| {
+            (hit || v1_rt::map_has(&names, v.clone()))
+        })
+}
+
 pub fn realization_audit(
     realization: Rc<Realization>,
     edges: Rc<Vec<Rc<RealizationEdge>>>,
@@ -32400,7 +32742,10 @@ pub fn realization_audit(
                 v1_rt::rc_empty_map::<String, Rc<RealizationEdge>>(),
                 |acc: Rc<HashMap<String, Rc<RealizationEdge>>>, edge: Rc<RealizationEdge>| {
                     if ((runtime_key_reader_designates(edge.clone())
-                        && !v1_rt::map_has(&realization.declared.clone(), edge.name.clone()))
+                        && !realization_census_has(
+                            realization.declared.clone(),
+                            edge.name.clone(),
+                        ))
                         && !v1_rt::map_has(&acc, edge.name.clone()))
                     {
                         v1_rt::rc_map_insert(acc.clone(), edge.name.clone(), edge.clone())
@@ -32415,25 +32760,13 @@ pub fn realization_audit(
                     if v1_rt::map_has(&unresolved, edge.name.clone()) {
                         acc.clone()
                     } else {
-                        if realization_name_variants(edge.name.clone())
-                            .iter()
-                            .cloned()
-                            .fold(false, |hit: bool, v: String| {
-                                (hit || v1_rt::map_has(&realization.realized.clone(), v.clone()))
-                            })
-                        {
+                        if realization_census_has(realization.realized.clone(), edge.name.clone()) {
                             acc.clone()
                         } else {
-                            if !realization_name_variants(edge.name.clone())
-                                .iter()
-                                .cloned()
-                                .fold(false, |hit: bool, v: String| {
-                                    (hit || v1_rt::map_has(
-                                        &realization.declared.clone(),
-                                        v.clone(),
-                                    ))
-                                })
-                            {
+                            if !realization_census_has(
+                                realization.declared.clone(),
+                                edge.name.clone(),
+                            ) {
                                 acc.clone()
                             } else {
                                 if v1_rt::map_has(&acc, edge.name.clone()) {
@@ -42638,9 +42971,22 @@ pub fn typecheck_module_demanded(
                         realization_typed_edges(item.clone(), source_indices.clone()),
                     )
                 });
+        let key_authority_edges =
+            typed_items
+                .iter()
+                .cloned()
+                .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
+                    v1_rt::concat(
+                        acc,
+                        realization_key_authority_edges(item.clone(), source_indices.clone()),
+                    )
+                });
         let audit_diags = realization_audit(
             realization,
-            v1_rt::concat(source_edges.clone(), typed_edges.clone()),
+            v1_rt::concat(
+                v1_rt::concat(source_edges.clone(), typed_edges.clone()),
+                key_authority_edges.clone(),
+            ),
             resolved_module_name.clone(),
         );
         let infer_emissions = infer_emissions_concat_all(Rc::new({
@@ -44138,10 +44484,8 @@ pub fn typecheck_with_provider_roots(
                 }
                 __result
             });
-            let analysis = crate::v1_compiler_infer_service::expand_transitive_services(
-                modules.clone(),
-                state.item_registry.clone(),
-            );
+            let analysis =
+                effect_analysis_with_key_realization(modules.clone(), state.item_registry.clone());
             let analysed_registry = match (*analysis.clone()).clone() {
                 ServiceEffectAnalysis::EffectsComplete {
                     registry: registry, ..
@@ -44524,6 +44868,8 @@ pub fn effect_incompleteness_diagnostics(
     name: name.clone(),
     span: call_site.clone(),
 }), caller.owner_module_path.clone()),
+    EffectIncompleteness::AdmittedKeyAuthorityUngrounded { authority, call_site, .. } => inference_error(v1_rt::concat(v1_rt::concat("key realization authority ungrounded: ".to_string(), crate::v1_std_core::callable_identity(authority.clone())), " is named by the key realization admission for a demanded Map key, but no declaration of that identity has a row in this run's registry, so the declared key relation cannot be executed (the authority is never re-implemented in the seed)".to_string()), call_site.clone(), authority.owner_module_path.clone()),
+    EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree { authority, service, call_site, .. } => inference_error(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("key realization authority is not effect free: ".to_string(), crate::v1_std_core::callable_identity(authority.clone())), " performs service '".to_string()), service.clone()), "', so it cannot realize a map key comparison or hash; a key operation must be total over the carrier's declared relation, not perform a service on the way to answering it".to_string()), call_site.clone(), authority.owner_module_path.clone()),
 });
         }
         __result

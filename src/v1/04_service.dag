@@ -264,6 +264,88 @@ fn collect_callee_edges(texpr: Node, source_indices: Map<String, NewlineIndex>) 
   result.result
 }
 
+// THE DERIVED CALLEE EDGES OF A DEMANDED KEY REALIZATION, MERGED INTO AN ITEM'S OWN.
+//
+// A declared position whose `Map` key type resolves to an ADMITTED carrier (v1.compiler.infer
+// map_key_realization_evidence, which is the ONE judgment) means this declaration's key operations
+// EXECUTE the carrier's declared comparison and hash -- but the source never spells those calls,
+// because the seed makes them on the program's behalf. So no `ExprCall` walk can see them, and the
+// effect summary of a function that performs key operations would publish a dependency on nothing.
+// Implicit execution is not an exception to the declared dependency graph: the CHECKER DERIVES the
+// edge, from the same admission rows the emitter's delegating Eq/Hash consume and the runtime's
+// establishment consumes, and THIS pass only merges the edges it is handed. It re-derives no
+// admission and consults no roster of its own: a second authority for "what relation does this key
+// use" would be the single-authority defect this node exists to remove.
+//
+// The call site carried is the DECLARED KEY TYPE POSITION, not a fabricated call span: it names the
+// place in the source whose type made the dependency true, which is where a reader looks to see why
+// the edge exists. Deduplication is the existing per-item grain (`callee_edge_dedup_key`), shared
+// with the body walk rather than run beside it, so an authored call to the same authority and its
+// derived edge are one edge, and the first site -- authored or declared -- is the one reported.
+fn push_callee_edge_unique(acc: CalleeAccum, edge: CalleeEdge) -> CalleeAccum {
+  match callee_edge_dedup_key(edge: edge) {
+    NotTracked => acc
+    Tracked { key: key } =>
+      if emit_map_has(m: acc.seen, key: key) { acc }
+      else { CalleeAccum { seen: map_insert(acc.seen, key, true), result: list_push(acc.result, edge) } }
+  }
+}
+
+fn merge_derived_callee_edges(called: List<CalleeEdge>, derived: List<CalleeEdge>) -> List<CalleeEdge> {
+  let walked = fold(called, init: CalleeAccum { seen: empty_map(), result: [] }, f: (acc, edge) => push_callee_edge_unique(acc: acc, edge: edge))
+  let merged = fold(derived, init: walked, f: (acc, edge) => push_callee_edge_unique(acc: acc, edge: edge))
+  merged.result
+}
+
+// A SEEN-SET OVER THE AUTHORITY IDENTITIES, paired with the findings it has produced. Distinct from
+// `UniqueAccum` (whose population is service-name strings) and from `CalleeAccum` (whose population is
+// edges): the accumulator's element type is what it collects, and reusing a sibling's shape for a third
+// population is how a fold quietly returns the wrong list.
+type AuthorityFindingAccum {
+  seen: Map<String, Bool>
+  result: List<EffectIncompleteness>
+}
+
+// THE DERIVED AUTHORITIES ARE NOT ALLOWED TO BE EFFECTFUL, AND THEY ARE NOT ALLOWED TO BE MISSING.
+// The judgment says a key operation executes these two declarations; that claim is only sound if the
+// declarations exist in this run's registry, have a summary the analysis actually completed, and say
+// they perform no service. `service_names` is the completed summary's own content: an EMPTY set is
+// purity only when it is the set the fixpoint published, which is what a `Present` row IS -- an item
+// the analysis never reached has no row, and is REPORTED, not read as empty (gunbc.design_argument::
+// fail_closed: absence of instances is not absence of effects). Refusing here is what makes a
+// malformed admission -- one naming an effectful or ungrounded authority -- refuse BEFORE any admitted
+// key operation executes, rather than at the first lookup.
+fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+  let callers = map_keys(derived)
+  let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
+  let walked = fold(callers, init: seeded, f: (acc, caller) =>
+    match map_get(derived, caller) {
+      Absent => acc
+      Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
+        match edge {
+          ResolvedCallee { identity: authority, call_site: call_site } =>
+            let key = callable_identity(id: authority)
+            if emit_map_has(m: a.seen, key: key) { a }
+            else {
+              let found = match map_get(registry, key: key) {
+                Present { value: info } =>
+                  match info.service_names |> first {
+                    Present { value: service } => list_push(a.result, AdmittedKeyAuthorityNotEffectFree { authority: authority, service: service, call_site: call_site })
+                    Absent => a.result
+                  }
+                Absent => list_push(a.result, AdmittedKeyAuthorityUngrounded { authority: authority, call_site: call_site })
+              }
+              AuthorityFindingAccum { seen: map_insert(a.seen, key, true), result: found }
+            }
+          PrimitiveCallee => a
+          FunctionValueCallee { call_site: _ } => a
+          LocalBindingCallee { name: _, call_site: _ } => a
+          UnresolvedCallee { spelling: _, call_site: _ } => a
+        })
+    })
+  walked.result
+}
+
 // THE CALLEE EDGES ARE LOOP-INVARIANT, and used to be recomputed on every pass. The fixpoint
 // updates only `registry.service_names`; `modules` is threaded through the recursion unchanged, so
 // an item's body and its module's source_indices are identical on pass 5 and pass 1 — yet the
@@ -287,27 +369,35 @@ type ModuleCallees {
   items: List<ItemCallees>
 }
 
-fn item_callees_for(m: TypedModule, module_name: String, item: Node) -> ItemCallees {
+fn item_callees_for(m: TypedModule, module_name: String, item: Node, derived: Map<String, List<CalleeEdge>>) -> ItemCallees {
   let item_identity = DeclaredCallableIdentity {
     owner_module_path: module_name,
     decl_name: authored_name_at(source_indices: m.type_env.source_indices, node: item)
   }
   let has_no_body = item.body == none
   if has_no_body {
+    // NO BODY, NO DERIVED EDGE. A declaration with no body executes nothing, so it cannot execute a
+    // key operation either: demanding the authorities is the closure's business (v1.compiler.infer
+    // realization_row_names), and this graph accounts only for what the declaration can execute.
     ItemCallees { item_identity: item_identity, has_body: false, called: [] }
   } else {
+    let own = collect_callee_edges(texpr: item.body.value, source_indices: m.type_env.source_indices)
+    let derived_for_item = match map_get(derived, callable_identity(id: item_identity)) {
+      Absent => []
+      Present { value: edges } => edges
+    }
     ItemCallees {
       item_identity: item_identity,
       has_body: true,
-      called: collect_callee_edges(texpr: item.body.value, source_indices: m.type_env.source_indices)
+      called: merge_derived_callee_edges(called: own, derived: derived_for_item)
     }
   }
 }
 
-fn build_module_callees(modules: List<TypedModule>) -> List<ModuleCallees> {
+fn build_module_callees(modules: List<TypedModule>, derived: Map<String, List<CalleeEdge>>) -> List<ModuleCallees> {
   modules |> map(m =>
     let module_name = authored_name_at(source_indices: m.type_env.source_indices, node: m.module)
-    ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item)) }
+    ModuleCallees { items: m.items |> map(item => item_callees_for(m: m, module_name: module_name, item: item, derived: derived)) }
   )
 }
 
@@ -428,6 +518,8 @@ type EffectIncompleteness
   | ResolvedCalleeRegistryRowAbsent { caller: DeclaredCallableIdentity, callee: DeclaredCallableIdentity, call_site: SourceSpan }
   | FunctionValueEffectsUnresolved { caller: DeclaredCallableIdentity, call_site: SourceSpan }
   | LocalBindingEffectsUnresolved { caller: DeclaredCallableIdentity, name: String, call_site: SourceSpan }
+  | AdmittedKeyAuthorityUngrounded { authority: DeclaredCallableIdentity, call_site: SourceSpan }
+  | AdmittedKeyAuthorityNotEffectFree { authority: DeclaredCallableIdentity, service: String, call_site: SourceSpan }
 
 // The unresolved edges are a property of the PRECOMPUTED callee lists, not of any iteration, so
 // they are read once from the same structure the fold consumes rather than re-derived per pass.
@@ -538,11 +630,17 @@ fn expansion_pass_bound(registry: Map<String, ItemInfo>) -> Int {
   item_count * (distinct_service_keys |> map_keys |> count) + 1
 }
 
-fn expand_transitive_services(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> ServiceEffectAnalysis {
-  let module_callees = build_module_callees(modules: modules)
+// `derived` is the checker-derived key-realization dependency, computed by v1.compiler.infer (the
+// owner of the ONE judgment) and handed over as data: this pass merges the edges, accounts for the
+// authorities, and refuses over them, but never decides what a key relation is.
+fn expand_transitive_services(modules: List<TypedModule>, registry: Map<String, ItemInfo>, derived: Map<String, List<CalleeEdge>>) -> ServiceEffectAnalysis {
+  let module_callees = build_module_callees(modules: modules, derived: derived)
   let unresolved = concat(
-    unresolved_callee_edges(module_callees: module_callees),
-    unjoinable_callee_edges(module_callees: module_callees, registry: registry)
+    concat(
+      unresolved_callee_edges(module_callees: module_callees),
+      unjoinable_callee_edges(module_callees: module_callees, registry: registry)
+    ),
+    admitted_key_authority_findings(derived: derived, registry: registry)
   )
   let closed = expand_transitive_services_loop(module_callees: module_callees, registry: registry, remaining_passes: expansion_pass_bound(registry: registry), before: total_service_count(registry: registry))
   match closed {
