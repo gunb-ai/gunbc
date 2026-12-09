@@ -454,6 +454,23 @@ test fn witness_exec_resume_absent_receipt_disagreeing_member_refuses() -> Bool 
   }
 }
 
+// The member-path obligation binds the RECEIPT-MATCHING arm too: a member verified under ANOTHER
+// selection with the agreeing digest is not this release's member — refusal even when the receipt matches.
+test fn witness_exec_resume_crosswired_member_with_matching_receipt_refuses() -> Bool {
+  match w_resume(
+    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    member: MemberVerified {
+      path: "/srv/another-deployment/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as NonEmptyStr,
+      digest: hex64_a() as NonEmptyStr,
+    },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumeRefused { cause: cause } => string_contains(s: cause, pattern: "another selection")
+    _ => false
+  }
+}
+
 // The member-path obligation: a member verified under ANOTHER selection, digest agreeing, is not this release's
 // member — even with the receipt absent it refuses rather than being adopted.
 test fn witness_exec_resume_crosswired_member_refuses() -> Bool {
