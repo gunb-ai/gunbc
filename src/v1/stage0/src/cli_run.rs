@@ -344,7 +344,7 @@ pub(crate) fn collect_dag_files_typed(
         // target is absent today. Record the target on the same read as the listing.
         if !named_dag
             && entry.file_type().is_ok_and(|kind| kind.is_symlink())
-            && std::env::var_os("GUNBC_READ_SET_OUT").is_some()
+            && demand_acquire::read_set_recording()
         {
             demand_acquire::read_set_record("dir", &module_index_path_key(&path));
         }
@@ -6088,7 +6088,7 @@ mod run_route_path_admission_tests {
             None,
         ) {
             Ok(_) => panic!("a path in another tree must not load"),
-            Err(cause) => cause,
+            Err(cause) => cause.to_string(),
         }
     }
 
@@ -14380,6 +14380,46 @@ pub(crate) fn bound_seed_build_identity() -> Option<&'static str> {
     SEED_BUILD_IDENTITY.get().copied()
 }
 
+/// Why [`load_entry_for_functions`] produced no program. Two causes, kept apart because they end the
+/// process differently: a closure that does not resolve is a failed run, and a resolved-program store
+/// that cannot be read, verified or decoded is a REFUSAL -- no observation was made, so the run stops
+/// with exit 2 and never resolves past the store (operator, 2026-12-09).
+#[derive(Debug)]
+pub enum LoadEntryRefusal {
+    /// The closure did not resolve; the resolve's own located cause.
+    Resolve(String),
+    /// The resolved-program store refused: a corrupt or unreadable entry, an unreadable store, or a
+    /// store whose key cannot be completed. Nothing was resolved.
+    Store(String),
+}
+
+impl LoadEntryRefusal {
+    /// The process status the run verb and the bootstrap operations end with.
+    pub fn exit_status(&self) -> i32 {
+        match self {
+            LoadEntryRefusal::Resolve(_) => 1,
+            LoadEntryRefusal::Store(_) => 2,
+        }
+    }
+}
+
+impl std::fmt::Display for LoadEntryRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadEntryRefusal::Resolve(cause) => f.write_str(cause),
+            LoadEntryRefusal::Store(cause) => write!(f, "resolved-program store: {cause}"),
+        }
+    }
+}
+
+/// The resolved-program store a run uses: the provisioned directory beside the running binary
+/// (`resolved_program_store::store_beside_running_binary`). The run verb and the bootstrap operations
+/// pass this; the instrument readers of `gunbc test` pass `None`.
+pub fn resolved_program_store_beside_running_binary(
+) -> Result<Option<std::path::PathBuf>, LoadEntryRefusal> {
+    resolved_program_store::store_beside_running_binary().map_err(LoadEntryRefusal::Store)
+}
+
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
 /// demand-acquired closure SCOPED to the requested functions, report where the pre-entry time
 /// went, and build the evaluation context. `gunbc run` (`main.rs` `run_verb`) and every
@@ -14407,7 +14447,7 @@ pub fn load_entry_for_functions(
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
     ),
-    String,
+    LoadEntryRefusal,
 > {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
     // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
@@ -14420,99 +14460,114 @@ pub fn load_entry_for_functions(
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
         .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
     {
-        return Err(refusal);
+        return Err(LoadEntryRefusal::Resolve(refusal));
     }
     let resolve_started = std::time::Instant::now();
     let requested: Vec<_> = functions
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
-    // THE RESOLVED-PROGRAM STORE LOOKUP (the one execution route carries the reuse;
-    // gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, host wiring approved
-    // by gunbc.design_ruling::resolved_program_store_host_wiring_operator_approved_2026_12_09).
-    // The resolve below is this store's MISS PATH: a run that passed `--materialization-store-root`
-    // (rendered by the caller from std.materialization_store_grant materialization_store_root_path,
-    // never derived here) and whose binary bound a seed build starts the stored program when the key
-    // -- seed build + closure content + scope -- matches, with no resolve and no typing, which the
-    // pre-entry receipt shows by recording neither phase. A corrupt entry is named on stderr and
-    // NEVER served: a read never mutates the store, this invocation resolves fresh and republishes
-    // over it. With no root passed every run resolves, as before.
-    let store_slot: Option<(&std::path::Path, resolved_program_store::ProgramKey)> = match (
-        resolved_program_store_root,
-        crate::cli_run::bound_seed_build_identity(),
-    ) {
-        (Some(root), Some(seed)) => {
-            match resolved_program_store::program_key(seed, root, source_roots, entry_file, &requested) {
-                Ok(k) => Some((root, k)),
-                Err(cause) => {
-                    return Err(format!(
-                        "resolved-program store: refusing the run because the key is incomplete: {cause}"
-                    ))
-                }
-            }
-        }
-        // No root declared, or a binary that bound no seed build: no store, every run resolves.
+    // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
+    // realization ruled by resolved_program_store_host_wiring_operator_approved_2026_12_09). The resolve
+    // below is this store's MISS PATH. A run with a store, whose binary bound a seed build, starts the
+    // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
+    // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
+    // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
+    let workspace_root = workspace_root();
+    let store_slot = match (resolved_program_store_root, bound_seed_build_identity()) {
+        (Some(root), Some(seed)) => match resolved_program_store::program_scope(
+            seed,
+            root,
+            &workspace_root,
+            source_roots,
+            entry_file,
+            &requested,
+        ) {
+            Ok(scope) => Some((root, scope)),
+            Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
+        },
+        // No store beside the binary, or a binary that bound no seed build: every run resolves.
         _ => None,
     };
-    let mut store_corrupt_seen = false;
-    if let Some((root, k)) = store_slot.as_ref() {
-        match resolved_program_store::lookup(root, k) {
-            resolved_program_store::Lookup::Hit(record) => {
+    if let Some((root, scope)) = store_slot.as_ref() {
+        match resolved_program_store::lookup(root, &workspace_root, scope) {
+            resolved_program_store::Lookup::Hit {
+                record,
+                key,
+                closure,
+                facts,
+            } => {
                 eprintln!(
-                    "[resolved-program] reuse key={} seed_build={} closure={} scope={}",
-                    k.digest, k.seed_build, k.closure, k.scope
+                    "[resolved-program] reuse key={key} seed_build={} closure={closure} scope={} \
+                     read_set_facts={facts} path={}",
+                    scope.seed_build,
+                    scope.scope,
+                    resolved_program_store::program_path(root, &key).display()
                 );
                 eprintln!(
-                    "[resolved-program] reused stored program: resolve 0 modules, typing 0 functions \
-                     (graph and source indices started from the stored product)"
+                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
                 let graph = Rc::unwrap_or_clone(record.graph);
                 let ctx = make_eval_context(&graph, record.source_indices, execution_mode);
                 return Ok((Rc::new(graph), ctx));
             }
-            resolved_program_store::Lookup::Corrupt { cause } => {
-                store_corrupt_seen = true;
-                eprintln!(
-                    "[resolved-program] refusing corrupt entry key={}: {cause}; \
-                     this invocation resolves the program and republishes, the entry is never served",
-                    k.digest
-                );
+            resolved_program_store::Lookup::Corrupt { entry, cause } => {
+                return Err(LoadEntryRefusal::Store(format!(
+                    "refusing the stored entry {}: {cause}. Nothing was resolved and the entry was \
+                     not rewritten; remove that file to let the next run resolve and store again",
+                    entry.display()
+                )));
             }
-            resolved_program_store::Lookup::Miss => {}
+            resolved_program_store::Lookup::Miss => {
+                eprintln!(
+                    "[resolved-program] miss seed_build={} scope={} store={}",
+                    scope.seed_build,
+                    scope.scope,
+                    root.display()
+                );
+                demand_acquire::read_set_collect_begin();
+            }
         }
     }
     let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &requested);
+    let recorded = if store_slot.is_some() {
+        demand_acquire::read_set_collect_take()
+    } else {
+        None
+    };
     report_pre_entry_phases(
         resolve_started.elapsed(),
         source_roots,
         resolved.as_ref().ok().map(|(_, si)| si.len()),
     );
-    let (graph, source_indices) = resolved?;
-    // THE STORE COMMIT (miss path only): publish the resolve's product under the key, create-new
-    // (a private sibling hard-linked into place, so an entry appears complete or not at all), or
-    // rename-over when a read had refused the previous entry as corrupt. A refused commit is named
-    // and the run proceeds -- the store never gates a run that resolved correctly.
-    if let Some((root, k)) = store_slot.as_ref() {
-        match resolved_program_store::commit(root, k, &graph, &source_indices, store_corrupt_seen) {
-            resolved_program_store::Commit::Stored { bytes } => eprintln!(
-                "[resolved-program] committed entry key={} bytes={} path={}",
-                k.digest,
+    let (graph, source_indices) = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
+    // published create-new, then its manifest, then the family budget is held. A commit that cannot
+    // complete is named and the run proceeds -- the run resolved correctly.
+    if let Some((root, scope)) = store_slot.as_ref() {
+        match resolved_program_store::commit(
+            root,
+            &workspace_root,
+            scope,
+            recorded,
+            &graph,
+            &source_indices,
+        ) {
+            resolved_program_store::Commit::Stored {
+                key,
                 bytes,
-                resolved_program_store::entry_path(root, k).display()
+                facts,
+                evicted,
+            } => eprintln!(
+                "[resolved-program] committed entry key={key} bytes={bytes} read_set_facts={facts} \
+                 evicted={evicted} path={}",
+                resolved_program_store::program_path(root, &key).display()
             ),
-            resolved_program_store::Commit::ReplacedCorrupt { bytes } => eprintln!(
-                "[resolved-program] replaced corrupt entry key={} bytes={} path={}",
-                k.digest,
-                bytes,
-                resolved_program_store::entry_path(root, k).display()
-            ),
-            resolved_program_store::Commit::Occupied => eprintln!(
-                "[resolved-program] entry key={} published by another writer; its entry stands",
-                k.digest
+            resolved_program_store::Commit::Occupied { key } => eprintln!(
+                "[resolved-program] entry key={key} published by another writer; its entry stands"
             ),
             resolved_program_store::Commit::Refused { cause } => eprintln!(
-                "[resolved-program] commit refused for key={}: {cause}; the run proceeds",
-                k.digest
+                "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
             ),
         }
     }
@@ -14672,17 +14727,26 @@ pub fn run_bootstrap_dag_operation(
     // fleet_converge_operator_cli_entry` finished in 13.2 min. A verb is a row bound to the one
     // execution route; what is this operation's own is only the receipt channel below.
     let qualified_declaration = format!("{declaration_module}.{declaration_name}");
+    // The bootstrap operations -- the remote client among them -- run on the same route as
+    // `gunbc run`, so they reuse a stored program from the store beside their binary the same way.
+    let store = match resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => {
+            eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
+            std::process::exit(cause.exit_status());
+        }
+    };
     let ctx = match load_entry_for_functions(
         source_roots,
         entry_path,
         std::slice::from_ref(&qualified_declaration),
         v1_interpreter::ExecutionMode::Wet,
-        None,
+        store.as_deref(),
     ) {
         Ok((_graph, ctx)) => ctx,
         Err(cause) => {
             eprintln!("REFUSED: bootstrap operation resolve failed at `{entry_path}`: {cause}");
-            std::process::exit(1);
+            std::process::exit(cause.exit_status());
         }
     };
     let terminal = match run_named_function(&ctx, &qualified_declaration, &public_operands) {

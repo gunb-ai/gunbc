@@ -600,15 +600,6 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     doc: Rc::new(vec!["Entry `.dag` file: load only this module and its transitive imports".to_string(), "(not every file under --source-root). Required for scoped TestClaim runs.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
-    field: "materialization_store_root".to_string(),
-    long: "materialization-store-root".to_string(),
-    value: Rc::new(CliOptionValue::CliTextValue {
-    text_default: std::option::Option::None,
-}),
-    arity: CliOptionArity::CliAtMostOne,
-    doc: Rc::new(vec!["Store the run's resolved program in this directory and reuse it across invocations".to_string(), "(gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05; hold lifted by".to_string(), "resolved_program_store_host_wiring_operator_approved_2026_12_09). The value is rendered".to_string(), "by the CALLER from std.materialization_store_grant materialization_store_root_path for".to_string(), "the caller's own scope: the seed never derives or defaults it. Absent means no store,".to_string(), "and every run resolves, as before.".to_string()]),
-    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
-}), Rc::new(CliOptionRow {
     field: "args".to_string(),
     long: "arg".to_string(),
     value: Rc::new(CliOptionValue::CliTextValue {

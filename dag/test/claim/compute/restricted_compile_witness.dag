@@ -84,6 +84,7 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_setup_step_line, restricted_compile_group_line_holds, restricted_compile_group_line_has_member, restricted_compile_passwd_line_holds,
   restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
   restricted_compile_host_admitted, serving_forced_command_line,
+  restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
 }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -1175,6 +1176,7 @@ fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
     slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
     bundle: w_bundle,
     units: w_units(limits: restricted_compile_limit_maximums()),
+    resolved_program_runs: restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times),
   ) {
     RestrictedCompileSetupPlanned { steps } => map(steps, st => restricted_compile_setup_step_line(step: st))
     RestrictedCompileSetupUnplannable { reason: _ } => []
@@ -1209,12 +1211,13 @@ fn w_ascending(xs: List<Int>) -> Bool {
 // a host off the restricted row has no plan at all.
 test fn the_setup_creates_what_the_route_needs() -> Bool {
   let lines = w_setup_plan(shell_declared: true, keys: Present { value: "restrict,command=\"x\" ssh-ed25519 AAAA fixture" })
-  let positions = map(["group ", "account ", "membership ", "directory ", "file /etc/systemd/system/", "serve binary ", "approved copy ", "linger ", "user manager "], p => w_position(lines: lines, prefix: p))
+  let positions = map(["group ", "account ", "membership ", "directory ", "file /etc/systemd/system/", "serve binary ", "approved copy ", "linger ", "user manager ", "resolved programs "], p => w_position(lines: lines, prefix: p))
   count(lines) > 0
     && all(positions, i => i >= 0)
     && w_ascending(xs: positions)
     && any(lines, l => string_contains(s: l, pattern: "/restricted-compile-consumption owned by gunbc-compile:gunbc-compile"))
     && any(lines, l => string_contains(s: l, pattern: "/restricted-compile-requests owned by gunbc-compile:gunbc-compile"))
+    && any(lines, l => string_contains(s: l, pattern: "/bin/resolved-programs owned by gunbc-compile:gunbc-compile"))
     && any(lines, l => starts_with(s: l, prefix: concat(concat("file ", fleet_posix_restricted_compile_home()), "/.ssh/authorized_keys owned by gunbc-compile")))
     && any(lines, l => starts_with(s: l, prefix: concat("directory ", restricted_compile_empty_root())))
     && any(lines, l => starts_with(s: l, prefix: "file /etc/systemd/user/"))
@@ -1224,6 +1227,29 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
+}
+
+// THE PRE-FLIGHT STORES THE PROGRAMS THE ROUTE WILL REUSE (roadmap node demand-serve-program-image). Its
+// runs are the door exactly as the forced command runs it and the child exactly as the door hands off --
+// the same binary, roots, entry and function, which is what the stored program is keyed by -- and the step
+// holds only on a run's own store line. GREEN: a committed, a reused and a concurrently published program.
+// RED: a run whose commit was refused, and a run with no store line at all (no store beside the binary,
+// or a resolve that failed), each fail the step rather than passing as prepared.
+test fn the_setup_preflight_runs_the_routes_entries_and_holds_only_on_a_stored_program() -> Bool {
+  let runs = restricted_compile_resolved_program_runs(host: operator_host_srv14, instance: remote_build_serving_instance(host: operator_host_srv14), times: w_times)
+  let door = match first(runs) { Present { value: words } => words  Absent => [] }
+  let child = match runs |> skip(n: 1) |> first { Present { value: words } => words  Absent => [] }
+  let bin = remote_build_serving_instance(host: operator_host_srv14).serve_binary as String
+  count(runs) == 2
+    && any(door, w => w == "remote_build_serve_front_door_cli")
+    && any(child, w => w == "restricted_compile_serve_cli")
+    && (match first(door) { Present { value: d } => d == bin  Absent => false })
+    && (match first(child) { Present { value: c } => c == bin  Absent => false })
+    && restricted_compile_run_stored_a_program(stderr: "[resolved-program] miss seed_build=x\n[resolved-program] committed entry key=k bytes=1\n")
+    && restricted_compile_run_stored_a_program(stderr: "[resolved-program] reuse key=k seed_build=x\n")
+    && restricted_compile_run_stored_a_program(stderr: "[resolved-program] entry key=k published by another writer; its entry stands\n")
+    && !restricted_compile_run_stored_a_program(stderr: "[resolved-program] commit refused: creating x: denied; the run proceeds with its own resolve\n")
+    && !restricted_compile_run_stored_a_program(stderr: "[pre-entry] phase=resolve_entry_graph_inclusive ms=81380\n")
 }
 
 // THE ACCOUNT AND GROUP READS: an existing account is accepted only with every declared id, home and

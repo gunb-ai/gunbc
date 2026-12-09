@@ -1,0 +1,27 @@
+module gunbc.roadmap.resolved_program_store_directory
+
+import std.types { NonEmptyStr, List }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, dashboard_path_is_under }
+import gunbc.owned_directory { OwnedDirectoryTarget, OwnedDirectoryDeclared, ForeignOwnershipRefuses }
+import gunbc.managed_directory { DirectoryOwnerOnly }
+import gunbc.resolved_program_store_root { resolved_program_store_root }
+
+// THE INSTANCE'S DEMAND: the store beside the instance's own serve binary, owned by the instance's directory
+// owner and owner-only -- the stored programs are the serving process's own state. Present only where the
+// binary sits under the instance root (dashboard_instance_serve_binary_directory's own condition); an instance
+// that borrows a binary it does not own has no store of its own to create.
+fn resolved_program_store_directory(instance: HostDashboardInstance) -> List<OwnedDirectoryTarget> {
+  if dashboard_path_is_under(path: instance.serve_binary, root: instance.instance_root) {
+    [
+      OwnedDirectoryDeclared {
+        member: "resolved-program-store" as NonEmptyStr,
+        path: resolved_program_store_root(serve_binary: instance.serve_binary),
+        owner: instance.directory_owner,
+        mode: DirectoryOwnerOnly,
+        group_adoption: ForeignOwnershipRefuses,
+      },
+    ]
+  } else {
+    []
+  }
+}

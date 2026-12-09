@@ -43,14 +43,51 @@ thread_local! {
     static READ_SET_SEEN: std::cell::RefCell<HashSet<String>> = std::cell::RefCell::new(HashSet::new());
 }
 
+// THE SAME RECEIPT, HELD IN PROCESS FOR THE RESOLVED-PROGRAM STORE (`resolved_program_store`). The
+// store keys a stored program by the facts its resolve consulted, and those facts are exactly the ones
+// this recorder sees -- so the store reads THIS receipt rather than keeping a second account of what a
+// resolve read (gunbc.design_argument::single_authority). A process-wide set, not a thread-local one,
+// so a fact recorded on another thread is not lost to the key. `None` when no store is collecting.
+static READ_SET_COLLECTOR: std::sync::Mutex<Option<BTreeSet<(String, String)>>> =
+    std::sync::Mutex::new(None);
+
+/// Start collecting every read-set fact this process records, until [`read_set_collect_take`].
+pub(crate) fn read_set_collect_begin() {
+    if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
+        *slot = Some(BTreeSet::new());
+    }
+}
+
+/// Stop collecting and hand back the facts as `(kind, workspace-relative path)` pairs. `None` when no
+/// collection was running, or when the collector's lock was poisoned -- a collection that may have lost
+/// facts is never answered as complete.
+pub(crate) fn read_set_collect_take() -> Option<BTreeSet<(String, String)>> {
+    READ_SET_COLLECTOR
+        .lock()
+        .ok()
+        .and_then(|mut slot| slot.take())
+}
+
+fn read_set_collecting() -> bool {
+    READ_SET_COLLECTOR
+        .lock()
+        .map_or(false, |slot| slot.is_some())
+}
+
+/// Whether any consumer of the read-set receipt is listening: the `GUNBC_READ_SET_OUT` file or the
+/// in-process collection. A recording site that does extra work only for the receipt asks this.
+pub(crate) fn read_set_recording() -> bool {
+    std::env::var_os("GUNBC_READ_SET_OUT").is_some_and(|o| !o.is_empty()) || read_set_collecting()
+}
+
 pub(crate) fn read_set_record(kind: &str, path: &str) {
-    let Ok(out) = std::env::var("GUNBC_READ_SET_OUT") else {
-        return;
-    };
-    if out.is_empty() {
+    let out = std::env::var("GUNBC_READ_SET_OUT")
+        .ok()
+        .filter(|o| !o.is_empty());
+    if out.is_none() && !read_set_collecting() {
         return;
     }
-    read_set_record_to(Some(out.clone()), kind, path);
+    read_set_record_to(out.clone(), kind, path);
     let root = workspace_root();
     let original = root.join(path);
     if original
@@ -79,11 +116,7 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
             _ => current.push(part.as_os_str()),
         }
         if let Ok(target) = current.read_link() {
-            read_set_record_to(
-                Some(out.clone()),
-                "file",
-                &super::module_index_path_key(&current),
-            );
+            read_set_record_to(out.clone(), "file", &super::module_index_path_key(&current));
             if !links.insert(current.clone())
                 && original.canonicalize().is_err_and(|e| {
                     !matches!(
@@ -101,12 +134,17 @@ pub(crate) fn read_set_record(kind: &str, path: &str) {
         }
     }
     if !links.is_empty() {
-        read_set_record_to(Some(out), kind, &super::module_index_path_key(&current));
+        read_set_record_to(out, kind, &super::module_index_path_key(&current));
     }
 }
 
 /// The recorder with its destination passed in, so a test never touches the process-wide variable.
 fn read_set_record_to(out: Option<String>, kind: &str, path: &str) {
+    if let Ok(mut slot) = READ_SET_COLLECTOR.lock() {
+        if let Some(facts) = slot.as_mut() {
+            facts.insert((kind.to_string(), path.to_string()));
+        }
+    }
     let Some(out) = out.filter(|o| !o.is_empty()) else {
         return;
     };

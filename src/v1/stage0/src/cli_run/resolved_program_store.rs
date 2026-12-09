@@ -1,53 +1,69 @@
 //! THE RESOLVED-PROGRAM STORE OF `gunbc run` (roadmap node demand-serve-program-image,
-//! gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, hold lifted by
-//! gunbc.design_ruling::resolved_program_store_host_wiring_operator_approved_2026_12_09).
+//! gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, hold lifted and its
+//! realization ruled by gunbc.design_ruling::resolved_program_store_host_wiring_operator_approved_2026_12_09).
 //!
 //! Every `gunbc run` resolves its entry closure before it evaluates anything, and the
 //! recurring-failure row `gunbc.recurring_failure_mode`
 //! `gunbc_run_pays_a_large_fixed_pre_entry_cost_per_invocation` measured that pre-entry resolve at
 //! about 175 of 176 s for the roadmap serve entry. The ruling stores the RESOLVED PROGRAM once and
-//! reuses it across invocations through the materialization ladder, keyed by seed build + closure
-//! content + scope; `load_entry_for_functions` -- the one execution route -- looks the program up
-//! here and commits it here, and the resolve survives only as this store's miss path.
+//! reuses it across invocations, keyed by seed build + closure content + scope; `load_entry_for_functions`
+//! -- the one execution route -- looks the program up here and commits it here, and the resolve
+//! survives only as this store's miss path.
 //!
-//! THE KEY IS THE RULING'S THREE AXES, in that declared order, as a seed-local SHA-256 fold under a
-//! fixed tag -- the same construction as `native_product_cache`'s product key for the same reason
-//! (gunbc.design_argument::conformance, diverges with a reason): a collision here serves a WRONG
-//! PROGRAM, so the store address is cryptographic, and `std.materialization_provider` `request_key`
-//! is not reachable from the seed (its module is not in the seed corpus). The key dissolves into
-//! `request_key`'s realization when the provider serves the resolved program as its only producer,
-//! which is `gunbc.resolved_program_materialization` `resolved_program_materialization_consumer_frontier`'s
-//! dissolution. Every axis errs toward a MISS: a miss costs one resolve; a stale hit serves a program
-//! that does not correspond to the tree. The closure axis is a content digest over EVERY file under
-//! every `--source-root` (an over-approximation of the read set: any change anywhere in the roots
-//! misses), the scope axis covers the entry file and the requested function designations, and the
-//! compiler axis is the seed build identity the binary bound at start -- a run that bound no seed
-//! identity has no store, because a program reused across unknown compilers is exactly the stale hit.
+//! A SEED-SIDE STORE, DIVERGING FROM THE `.dag` STORE WITH A STATED REASON
+//! (gunbc.design_argument::conformance; the operator's 2026-12-09 ruling on this node, Q4). The
+//! instance's materialization store (`extdeps.realization.materialization_store_local`) is the
+//! modeled provider for the family, but the lookup happens in the seed BEFORE any `.dag` program is
+//! resolved, and that store's own import closure is hundreds of modules the seed does not carry. So
+//! this store is the seed's own, with its own layout, at its own root -- never inside the `.dag`
+//! store's root, whose sweep owns every name under it. The precedent is `native_product_cache`, which
+//! diverges for the same reason. The family budget is the modeled row's, restated below and pinned by
+//! a claim. RETIREMENT TRIGGER: the resolved program of a run is produced and served by a self-emitted
+//! compiler through `std.materialization_provider` `provider_serve` against the instance store, so the
+//! seed no longer resolves an entry closure itself (`gunbc.resolved_program_store_seed_growth`); this
+//! module, its layout and its stated copies are deleted in that change.
 //!
-//! A MISS IS FINE; A CORRUPT READ IS A TYPED REFUSAL, AND THE RUN NEVER FALLS BACK TO RESOLVING
-//! WITHOUT SAYING SO (the ruling, as relayed). The corrupt entry is named on stderr with its cause
-//! before anything is decoded, the run resolves, and the fresh entry REPLACES the corrupt one --
-//! reuse heals its own store instead of leaving a poison pill under a live key; a read itself never
-//! mutates the store. `shared_codec`'s envelope already refuses a
-//! flipped byte, a foreign key, a foreign format version and a digest mismatch before one payload
-//! byte is decoded, and its decoder refuses every malformed payload.
+//! WHERE THE STORE IS: BESIDE THE RUNNING BINARY, AND ONLY IF IT WAS PROVISIONED. The store root is
+//! the directory `resolved-programs` next to the executable this process runs
+//! (`gunbc.resolved_program_materialization` `resolved_program_store_root`, restated here as
+//! `STORE_LEAF`). Every unit that runs `gunbc` already names its binary -- the forced command, the
+//! hand-off, a service's start line -- so naming the binary names the store, and no flag and no
+//! environment variable carries it (operator, 2026-12-09: no new flag, no hidden env-var surface). The
+//! directory is created by the instance's own provisioning (the setup plan's directory rows and the
+//! instance directory demands), never by this module: a binary with no such directory beside it has no
+//! store, and runs exactly as before this module existed.
+//!
+//! THE KEY. Three axes in declared order, as a seed-local SHA-256 fold under a fixed tag (the
+//! `native_product_cache` construction, for the same reason: a collision serves a WRONG PROGRAM, and
+//! `std.materialization_provider` `request_key` is not in the seed corpus):
+//! - SEED BUILD: the build identity the binary carries (`GUNBC_BUILD_IDENTITY`, bound by `main`), and
+//!   nothing else. A binary that bound none has no store.
+//! - CLOSURE: the facts the resolve CONSULTED, read off the seed's one read-set receipt
+//!   (`demand_acquire::read_set_record`): every file it read with its content digest, every path it
+//!   probed with the state it found, every directory it enumerated with its listing digest. A file the
+//!   resolve never read is not in the key, so editing it still hits; one byte of a file it did read
+//!   misses. The closure axis is the digest of that manifest.
+//! - SCOPE: what argv makes of the run -- the format version, the workspace root, the source roots in
+//!   order, the entry and the requested functions in order.
+//!
+//! The closure axis is known only after a resolve, so a lookup reads the MANIFESTS stored under the
+//! run's scope, re-observes each recorded fact against the filesystem, and takes the first manifest
+//! every fact of which still holds; its digest completes the key.
+//!
+//! A MISS IS FINE; A CORRUPT READ IS A TYPED REFUSAL AND THE RUN STOPS (operator, 2026-12-09, Q3). A
+//! stored program or manifest that cannot be opened, verified or decoded refuses the run with exit 2,
+//! the entry named; the run never resolves past it and never rewrites it. Removing the named entry is
+//! the remedy, and it is an operator's act.
 //!
 //! WRITES ARE CREATE-NEW. An entry appears complete or not at all: bytes are written to a private
-//! sibling of the destination and hard-linked into place, so a second writer of the same name gets
-//! AlreadyExists and a crash never leaves a half entry under an entry name. The store exists only
-//! when the run verb supplies `--materialization-store-root` for the caller's own scope: with the
-//! flag absent there is no store and no host-global fallback, and every run resolves exactly as
-//! before this module existed. The root is an explicit invocation argument and never an ambient
-//! default, because R1 (roadmap node deployment-stage-ladder) makes the store a stage value, and the
-//! seed never derives or defaults it (`gunbc.design_argument::single_authority`); per-scope roots are
-//! used, not the durable host volume, so a store never resets a frozen durable marker and never
-//! needs cross-user rights on `/var/lib`.
+//! sibling and hard-linked into place, so a second writer of the same name gets AlreadyExists and a
+//! crash never leaves a half entry under an entry name. A commit that cannot complete is named and the
+//! run proceeds: the run resolved correctly, so the answer it gives is not in question.
 //!
-//! THE FAMILY BUDGET IS A STATED COPY, NOT A SECOND POLICY. The authority is
-//! `gunbc.materialization_store_budgets` `materialization_store_resolved_program_family_budget`
-//! over `materialization_store_resolved_program_budget_policy` (4 GiB); the seed corpus cannot reach
-//! that module -- the same wall that makes the key a seed-local fold -- so `FAMILY_BUDGET_BYTES`
-//! restates it and
+//! RETENTION IS BOUNDED BY THE FAMILY BUDGET. After a commit, the least recently used programs are
+//! removed until the programs held fit `FAMILY_BUDGET_BYTES`; a hit refreshes its program's recency.
+//! `FAMILY_BUDGET_BYTES` restates `gunbc.materialization_store_budgets`
+//! `materialization_store_resolved_program_budget_policy`, and
 //! `test.claim.resolved_program_materialization_witness::the_store_entry_budget_is_the_modeled_family_budget`
 //! pins the copy to the row.
 
@@ -58,12 +74,19 @@ use crate::v1_compiler_compile::ResolvedGraph;
 use crate::v1_std_core::NewlineIndex;
 use im::HashMap;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-const STORE_DIR: &str = "resolved-programs";
-const ENTRY_SUFFIX: &str = "rp";
-const KEY_TAG: &[u8] = b"gunbc-resolved-program-v1\n";
+/// Mirrors `gunbc.resolved_program_materialization::resolved_program_store_leaf`.
+const STORE_LEAF: &str = "resolved-programs";
+const LAYOUT_DIR: &str = "v2";
+const SCOPES_DIR: &str = "scopes";
+const PROGRAMS_DIR: &str = "programs";
+const PROGRAM_SUFFIX: &str = "rp";
+const MANIFEST_SUFFIX: &str = "readset";
+const KEY_TAG: &[u8] = b"gunbc-resolved-program-v2\n";
+const MANIFEST_HEADER: &str = "gunbc-resolved-program-readset v2";
 /// Mirrors `gunbc.materialization_store_budgets::materialization_store_resolved_program_budget_policy`.
 const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;
 
@@ -93,273 +116,684 @@ fn hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Where entries live under a caller-supplied store root. THE ROOT IS NEVER DERIVED HERE: the
-/// run verb's `--materialization-store-root` carries it, always rendered by the caller from
-/// `std.materialization_store_grant` `materialization_store_root_path` for the caller's own scope
-/// (operator ruling, 2026-12-09 -- the model owns the path; the seed mirrors nothing). Absent,
-/// there is no store and every run resolves, exactly as before this module existed.
+// ── WHERE ────────────────────────────────────────────────────────────────────────────────────────────
 
-/// The key's three axes, each a SHA-256 hex digest, folded into one 64-hex address. `Debug` so a
-/// refused key can be named by the store's own unit tests.
-#[derive(Debug)]
-pub(super) struct ProgramKey {
-    pub digest: String,
-    pub seed_build: String,
-    pub closure: String,
-    pub scope: String,
+/// The store root beside an executable, as `gunbc.resolved_program_materialization`
+/// `resolved_program_store_root` derives it from a serve binary's path.
+pub(crate) fn store_root_beside(executable: &Path) -> Option<PathBuf> {
+    executable.parent().map(|dir| dir.join(STORE_LEAF))
 }
 
-fn walk_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir)
-        .map_err(|e| format!("incomplete key: listing {}: {e}", dir.display()))?;
-    for entry in entries {
-        let path = entry
-            .map_err(|e| format!("incomplete key: {}: {e}", dir.display()))?
-            .path();
-        if path.is_dir() {
-            if path.file_name().map(|n| n == "target").unwrap_or(false) {
-                continue;
-            }
-            walk_files(&path, out)?;
-        } else {
-            out.push(path);
-        }
+/// The store this process may use: the provisioned directory beside the running binary. `Ok(None)`
+/// when nothing is there -- no store, the run resolves as before. A path that is there and is not a
+/// directory, or that cannot be inspected, REFUSES: a store the instance provisioned and this process
+/// cannot read is not the same fact as no store, and treating it as absent would resolve silently past
+/// it.
+pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, String> {
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("the running binary's path could not be read: {e}"))?;
+    let Some(root) = store_root_beside(&exe) else {
+        return Ok(None);
+    };
+    match std::fs::metadata(&root) {
+        Ok(m) if m.is_dir() => Ok(Some(root)),
+        Ok(_) => Err(format!(
+            "{} is beside the running binary but is not a directory",
+            root.display()
+        )),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{} could not be inspected: {e}", root.display())),
     }
-    Ok(())
 }
 
-/// Compute the key over the three axes the ruling names: seed build, closure CONTENT, scope.
-/// `Err` when an axis could not be completed -- an incomplete key is a refusal, never a guess,
-/// because a partial digest is a collision waiting to serve a wrong program. `store_root` is taken
-/// so the fold can refuse a store nested inside the closure it keys; it is never hashed.
-pub(super) fn program_key(
+// ── THE SCOPE AXIS ───────────────────────────────────────────────────────────────────────────────────
+
+/// What argv makes of a run, plus the seed it ran under: the part of the key known BEFORE a resolve.
+#[derive(Debug, Clone)]
+pub(super) struct ProgramScope {
+    pub seed_build: String,
+    pub scope: String,
+    /// Directory name under `scopes/`: the seed and the scope folded, so manifests of other seeds are
+    /// never read.
+    pub slot: String,
+}
+
+fn field(h: &mut Sha256, bytes: &[u8]) {
+    h.update((bytes.len() as u64).to_le_bytes());
+    h.update(bytes);
+}
+
+/// The scope axis. `store_root` is taken so a store nested inside a source root it keys is refused:
+/// the store would then be enumerated by a resolve that reads that root, so the run that publishes an
+/// entry would change the facts that key it, and every later lookup would miss.
+pub(super) fn program_scope(
     seed_build: &str,
     store_root: &Path,
+    workspace_root: &Path,
     source_roots: &[String],
     entry_file: &str,
     functions: &[String],
-) -> Result<ProgramKey, String> {
-    let seed_build = seed_build.to_string();
-    // CLOSURE AXIS: every file under every root, sorted by path, hashed as path + content.
-    let mut files = Vec::new();
+) -> Result<ProgramScope, String> {
     for root in source_roots {
-        walk_files(Path::new(root), &mut files)?;
-    }
-    files.sort();
-    files.dedup();
-    // A STORE INSIDE ITS OWN CLOSURE CAN NEVER BE REUSED. The entries live under the store root, so
-    // nesting it under a source root hashes the published product into the digest that keys it: the run
-    // that publishes changes its own key, the next lookup misses, and the store looks dead while doing
-    // real work every time. Decided on the ROOTS, not on the walked files -- waiting for an entry to
-    // appear would let the first run publish and only refuse afterwards, which is the silent permanent
-    // miss this refusal exists to make impossible. Observed exactly that way in this witness before the
-    // probe and the store were staged as siblings.
-    if store_root != Path::new("") {
-        for root in source_roots {
-            if store_root.starts_with(Path::new(root)) {
-                return Err(format!(
-                    "the store root {} lies inside the source root {root}. Pass a store root outside \
-                     every --source-root: a store hashed into the closure it keys can never be hit, \
-                     because the run that publishes it changes the key it is looked up under.",
-                    store_root.display()
-                ));
-            }
+        let anchored = if Path::new(root).is_absolute() {
+            PathBuf::from(root)
+        } else {
+            workspace_root.join(root)
+        };
+        if store_root.starts_with(&anchored) {
+            return Err(format!(
+                "the store root {} lies inside the source root {root}. The store must sit outside \
+                 every --source-root: a store inside the closure it keys can never be hit, because \
+                 the run that publishes it changes the facts it is looked up under.",
+                store_root.display()
+            ));
         }
     }
-    let mut closure = Sha256::new();
-    for f in &files {
-        let bytes = std::fs::read(f)
-            .map_err(|e| format!("incomplete key: reading {}: {e}", f.display()))?;
-        closure.update(f.to_string_lossy().as_bytes());
-        closure.update([0u8]);
-        closure.update(&bytes);
-        closure.update([0u8]);
+    let mut h = Sha256::new();
+    field(&mut h, KEY_TAG);
+    field(&mut h, b"scope");
+    field(&mut h, workspace_root.to_string_lossy().as_bytes());
+    h.update((source_roots.len() as u64).to_le_bytes());
+    for root in source_roots {
+        field(&mut h, root.as_bytes());
     }
-    let closure = format!("{:x}", closure.finalize());
-    // SCOPE AXIS: the entry file and the requested designations, in the caller's order-pinned form.
-    let mut scope = Sha256::new();
-    scope.update(entry_file.as_bytes());
-    scope.update([0u8]);
+    field(&mut h, entry_file.as_bytes());
+    h.update((functions.len() as u64).to_le_bytes());
     for f in functions {
-        scope.update(f.as_bytes());
-        scope.update([0u8]);
+        field(&mut h, f.as_bytes());
     }
-    let scope = format!("{:x}", scope.finalize());
-    // THE FOLD: tag | seed build | closure | scope.
-    let mut fold = Vec::with_capacity(KEY_TAG.len() + 3 * 64 + 3);
-    fold.extend_from_slice(KEY_TAG);
-    fold.extend_from_slice(seed_build.as_bytes());
-    fold.push(b'\n');
-    fold.extend_from_slice(closure.as_bytes());
-    fold.push(b'\n');
-    fold.extend_from_slice(scope.as_bytes());
-    Ok(ProgramKey {
-        digest: hex(&fold),
-        seed_build,
-        closure,
+    let scope = format!("{:x}", h.finalize());
+    let mut s = Sha256::new();
+    field(&mut s, KEY_TAG);
+    field(&mut s, b"slot");
+    field(&mut s, seed_build.as_bytes());
+    field(&mut s, scope.as_bytes());
+    Ok(ProgramScope {
+        seed_build: seed_build.to_string(),
         scope,
+        slot: format!("{:x}", s.finalize()),
     })
 }
 
-pub(super) fn entry_path(root: &Path, key: &ProgramKey) -> PathBuf {
-    root.join(STORE_DIR)
-        .join(format!("{}.{}", key.digest, ENTRY_SUFFIX))
+/// THE FOLD: tag | seed build | closure | scope -> the program's address.
+pub(super) fn program_key(scope: &ProgramScope, closure: &str) -> String {
+    let mut fold = Vec::with_capacity(KEY_TAG.len() + 3 * 72);
+    fold.extend_from_slice(KEY_TAG);
+    fold.extend_from_slice(scope.seed_build.as_bytes());
+    fold.push(b'\n');
+    fold.extend_from_slice(closure.as_bytes());
+    fold.push(b'\n');
+    fold.extend_from_slice(scope.scope.as_bytes());
+    hex(&fold)
 }
 
-pub(super) enum Lookup {
-    /// The entry verified and decoded; the program is the stored one.
-    Hit(ResolvedProgramRecord),
-    /// No entry under this key. The run resolves and commits.
-    Miss,
-    /// An entry existed and refused verification or decoding. It is left in place (a read never
-    /// mutates the store) and the run resolves -- with the cause named by the caller.
-    Corrupt { cause: String },
-}
-
-pub(super) fn lookup(root: &Path, key: &ProgramKey) -> Lookup {
-    let path = entry_path(root, key);
-    let sealed = match std::fs::read(&path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Lookup::Miss,
-        Err(e) => {
-            return Lookup::Corrupt {
-                cause: format!("reading {}: {e}", path.display()),
-            }
-        }
-    };
-    if sealed.len() as u64 > FAMILY_BUDGET_BYTES {
-        return Lookup::Corrupt {
-            cause: format!(
-                "entry of {} bytes exceeds the family budget of {FAMILY_BUDGET_BYTES}",
-                sealed.len()
-            ),
-        };
+fn key_bytes(digest: &str) -> Result<[u8; 32], String> {
+    if digest.len() != 64 {
+        return Err(format!("program key {digest} is not a SHA-256"));
     }
-    let key32 = key_bytes(key);
-    let payload = match shared_codec::open(&key32, &sealed) {
-        Ok(p) => p,
-        Err(e) => {
-            return Lookup::Corrupt {
-                cause: format!("envelope: {e}"),
-            }
-        }
-    };
-    match decode_root::<ResolvedProgramRecord>(payload) {
-        Ok(record) => Lookup::Hit(record),
-        Err(e) => Lookup::Corrupt {
-            cause: format!("payload: {e}"),
-        },
-    }
-}
-
-fn key_bytes(key: &ProgramKey) -> [u8; 32] {
     let mut out = [0u8; 32];
-    // The digest is the hex rendering of a SHA-256; decode it back for the envelope. A malformed
-    // digest cannot happen (this module produced it), and a wrong length refuses rather than truncating.
-    if key.digest.len() != 64 {
-        // Unreachable by construction; fail as corrupt rather than serve.
-        return out;
+    for (i, byte) in out.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&digest[i * 2..i * 2 + 2], 16)
+            .map_err(|_| format!("program key {digest} is not hexadecimal"))?;
     }
-    for i in 0..32 {
-        out[i] = u8::from_str_radix(&key.digest[i * 2..i * 2 + 2], 16).unwrap_or(0);
+    Ok(out)
+}
+
+fn layout(root: &Path) -> PathBuf {
+    root.join(LAYOUT_DIR)
+}
+
+fn scope_dir(root: &Path, scope: &ProgramScope) -> PathBuf {
+    layout(root).join(SCOPES_DIR).join(&scope.slot)
+}
+
+pub(super) fn program_path(root: &Path, key: &str) -> PathBuf {
+    layout(root)
+        .join(PROGRAMS_DIR)
+        .join(format!("{key}.{PROGRAM_SUFFIX}"))
+}
+
+fn manifest_path(root: &Path, scope: &ProgramScope, closure: &str) -> PathBuf {
+    scope_dir(root, scope).join(format!("{closure}.{MANIFEST_SUFFIX}"))
+}
+
+// ── THE CLOSURE AXIS: THE READ SET, OBSERVED ──────────────────────────────────────────────────────────
+
+/// One fact the resolve consulted, with what it found. The kinds are the receipt's own
+/// (`demand_acquire::read_set_record`): a file it read, a path it probed, a directory it enumerated.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct ObservedFact {
+    pub kind: String,
+    pub observation: String,
+    pub path: String,
+}
+
+fn anchored(workspace_root: &Path, path: &str) -> PathBuf {
+    if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        workspace_root.join(path)
+    }
+}
+
+/// What a recorded path holds now. A FILE fact is its content digest, or the link text when the path
+/// itself is a link (a followed link is recorded as a file fact on the link); a PROBE fact is the
+/// path's kind; a DIRECTORY fact is the digest of the `.dag` listing beneath it as the resolve's own
+/// walker (`collect_dag_files_result`) enumerates it. `Err` when the observation could not be made.
+fn observe(workspace_root: &Path, kind: &str, path: &str) -> Result<String, String> {
+    let at = anchored(workspace_root, path);
+    match kind {
+        "file" => match std::fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let target = std::fs::read_link(&at)
+                    .map_err(|e| format!("reading the link {}: {e}", at.display()))?;
+                Ok(format!("link:{}", hex(target.to_string_lossy().as_bytes())))
+            }
+            Ok(m) if m.is_file() => {
+                let bytes =
+                    std::fs::read(&at).map_err(|e| format!("reading {}: {e}", at.display()))?;
+                Ok(format!("sha256:{}", hex(&bytes)))
+            }
+            Ok(_) => Ok("nonfile".to_string()),
+            Err(e) if is_absent(&e) => Ok("absent".to_string()),
+            Err(e) => Err(format!("inspecting {}: {e}", at.display())),
+        },
+        "probe" => Ok(path_kind(&at)?),
+        "dir" => match std::fs::metadata(&at) {
+            Ok(m) if m.is_dir() => {
+                let mut files = Vec::new();
+                super::collect_dag_files_result(&at, &mut files)
+                    .map_err(|e| format!("listing {}: {e}", at.display()))?;
+                let mut names: Vec<String> = files
+                    .iter()
+                    .map(|f| f.path().to_string_lossy().into_owned())
+                    .collect();
+                names.sort();
+                let mut h = Sha256::new();
+                for n in names {
+                    field(&mut h, n.as_bytes());
+                }
+                Ok(format!("listing:{:x}", h.finalize()))
+            }
+            Ok(_) => Ok("nondir".to_string()),
+            Err(e) if is_absent(&e) => Ok("absent".to_string()),
+            Err(e) => Err(format!("inspecting {}: {e}", at.display())),
+        },
+        other => Err(format!("unknown read-set kind `{other}` for {path}")),
+    }
+}
+
+fn is_absent(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
+fn path_kind(at: &Path) -> Result<String, String> {
+    match std::fs::metadata(at) {
+        Ok(m) if m.is_file() => Ok("file".to_string()),
+        Ok(m) if m.is_dir() => Ok("dir".to_string()),
+        Ok(_) => Ok("other".to_string()),
+        Err(e) if is_absent(&e) => Ok("absent".to_string()),
+        Err(e) => Err(format!("inspecting {}: {e}", at.display())),
+    }
+}
+
+/// The manifest's text: the header, the seed and scope it belongs to, then one line per fact in order.
+fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
+    let mut out = format!(
+        "{MANIFEST_HEADER}\nseed {}\nscope {}\n",
+        scope.seed_build, scope.scope
+    );
+    for f in facts {
+        out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
     }
     out
 }
 
-pub(super) enum Commit {
-    Stored {
-        bytes: usize,
-    },
-    /// Replaced an entry a read had refused as corrupt (the resolve republished over it so the key
-    /// cannot poison the store; a READ never mutates the store, this run resolved and may publish).
-    ReplacedCorrupt {
-        bytes: usize,
-    },
-    /// Another writer published first; its entry stands (create-new, never overwrite).
-    Occupied,
-    Refused {
-        cause: String,
-    },
+/// The closure axis: the digest of the facts, in order.
+pub(super) fn closure_digest(facts: &[ObservedFact]) -> String {
+    let mut h = Sha256::new();
+    field(&mut h, KEY_TAG);
+    field(&mut h, b"closure");
+    h.update((facts.len() as u64).to_le_bytes());
+    for f in facts {
+        field(&mut h, f.kind.as_bytes());
+        field(&mut h, f.observation.as_bytes());
+        field(&mut h, f.path.as_bytes());
+    }
+    format!("{:x}", h.finalize())
 }
 
-/// Encode, seal and publish the resolve's product under the key. Create-new by construction: a
-/// private sibling of the destination is written and hard-linked into place, so the name appears
-/// complete or not at all. `replace_corrupt` renames over an entry a read had refused -- only a run
-/// that resolved may do that.
+fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>, String> {
+    let mut lines = text.lines();
+    if lines.next() != Some(MANIFEST_HEADER) {
+        return Err("the manifest header is not this format's".to_string());
+    }
+    if lines.next() != Some(&format!("seed {}", scope.seed_build)) {
+        return Err("the manifest names another seed build".to_string());
+    }
+    if lines.next() != Some(&format!("scope {}", scope.scope)) {
+        return Err("the manifest names another scope".to_string());
+    }
+    let mut facts = Vec::new();
+    for line in lines {
+        let mut parts = line.splitn(3, ' ');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(kind), Some(observation), Some(path))
+                if matches!(kind, "file" | "probe" | "dir") && !path.is_empty() =>
+            {
+                facts.push(ObservedFact {
+                    kind: kind.to_string(),
+                    observation: observation.to_string(),
+                    path: path.to_string(),
+                })
+            }
+            _ => return Err(format!("the manifest line `{line}` is not a fact")),
+        }
+    }
+    if facts.windows(2).any(|w| w[0] >= w[1]) {
+        return Err("the manifest's facts are not in order".to_string());
+    }
+    Ok(facts)
+}
+
+/// Observe the recorded facts at commit. `Err` names why this resolve's read set cannot key a program:
+/// a fact that could not be observed, or a file whose bytes on disk are not the bytes the resolve read
+/// (the tree moved under the resolve), or a probe that now finds a regular file where the resolve
+/// found none. A program keyed by facts the resolve did not see would be served for a tree it never
+/// read, so such a resolve commits nothing.
+pub(super) fn observe_read_set(
+    workspace_root: &Path,
+    recorded: &BTreeSet<(String, String)>,
+    source_indices: &HashMap<String, Rc<NewlineIndex>>,
+) -> Result<Vec<ObservedFact>, String> {
+    let mut facts = Vec::with_capacity(recorded.len());
+    for (kind, path) in recorded {
+        if path.contains('\n') {
+            return Err(format!("the read-set path {path:?} cannot be recorded"));
+        }
+        let observation = observe(workspace_root, kind, path)?;
+        if kind == "file" {
+            if let Some(index) = source_indices.get(path) {
+                let read: String = index
+                    .char_codes
+                    .iter()
+                    .filter_map(|c| char::from_u32(*c as u32))
+                    .collect();
+                if observation != format!("sha256:{}", hex(read.as_bytes())) {
+                    return Err(format!(
+                        "{path} changed while it was being resolved; this resolve's program is not \
+                         keyed by what is on disk now"
+                    ));
+                }
+            }
+        }
+        if kind == "probe" && observation == "file" {
+            return Err(format!(
+                "{path} appeared while it was being resolved; this resolve's program is not keyed \
+                 by what is on disk now"
+            ));
+        }
+        facts.push(ObservedFact {
+            kind: kind.clone(),
+            observation,
+            path: path.clone(),
+        });
+    }
+    facts.sort();
+    Ok(facts)
+}
+
+/// Whether every fact of a manifest still holds. `Ok(false)` when one does not -- the tree moved, a
+/// miss for this manifest. `Err` when an observation cannot be made at all.
+fn manifest_holds(workspace_root: &Path, facts: &[ObservedFact]) -> Result<bool, String> {
+    for f in facts {
+        if observe(workspace_root, &f.kind, &f.path)? != f.observation {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+// ── LOOKUP ───────────────────────────────────────────────────────────────────────────────────────────
+
+pub(super) enum Lookup {
+    /// A manifest held and its program verified and decoded.
+    Hit {
+        record: ResolvedProgramRecord,
+        key: String,
+        closure: String,
+        facts: usize,
+    },
+    /// No manifest under this scope holds for the tree as it is now, or the one that holds has no
+    /// program (it was removed for the budget). The run resolves and commits.
+    Miss,
+    /// A stored manifest or program could not be read, verified or decoded. The run REFUSES: nothing
+    /// is resolved past it and nothing is rewritten. `entry` is the file to remove.
+    Corrupt { entry: PathBuf, cause: String },
+}
+
+fn manifests_newest_first(dir: &Path) -> Result<Vec<PathBuf>, (PathBuf, String)> {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(l) => l,
+        Err(e) if is_absent(&e) => return Ok(Vec::new()),
+        Err(e) => return Err((dir.to_path_buf(), format!("listing: {e}"))),
+    };
+    let mut found = Vec::new();
+    for entry in listing {
+        let entry = entry.map_err(|e| (dir.to_path_buf(), format!("listing: {e}")))?;
+        let path = entry.path();
+        if path.extension().is_some_and(|x| x == MANIFEST_SUFFIX) {
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .map_err(|e| (path.clone(), format!("reading its time: {e}")))?;
+            found.push((modified, path));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    Ok(found.into_iter().map(|(_, p)| p).collect())
+}
+
+pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -> Lookup {
+    let manifests = match manifests_newest_first(&scope_dir(root, scope)) {
+        Ok(m) => m,
+        Err((entry, cause)) => return Lookup::Corrupt { entry, cause },
+    };
+    for manifest in manifests {
+        let corrupt = |cause: String| Lookup::Corrupt {
+            entry: manifest.clone(),
+            cause,
+        };
+        let text = match std::fs::read_to_string(&manifest) {
+            Ok(t) => t,
+            // Removed between the listing and the read (the budget's sweep): not this lookup's answer.
+            Err(e) if is_absent(&e) => continue,
+            Err(e) => return corrupt(format!("reading: {e}")),
+        };
+        let facts = match parse_manifest(&text, scope) {
+            Ok(f) => f,
+            Err(cause) => return corrupt(cause),
+        };
+        let closure = closure_digest(&facts);
+        let named = manifest
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if named != closure {
+            return corrupt(format!(
+                "its facts digest to {closure}, not to the closure {named} it is stored under"
+            ));
+        }
+        match manifest_holds(workspace_root, &facts) {
+            Ok(false) => continue,
+            Ok(true) => {}
+            Err(cause) => return corrupt(format!("a recorded fact cannot be observed: {cause}")),
+        }
+        let key = program_key(scope, &closure);
+        let program = program_path(root, &key);
+        let sealed = match std::fs::read(&program) {
+            Ok(b) => b,
+            Err(e) if is_absent(&e) => return Lookup::Miss,
+            Err(e) => {
+                return Lookup::Corrupt {
+                    entry: program,
+                    cause: format!("reading: {e}"),
+                }
+            }
+        };
+        let corrupt_program = |cause: String| Lookup::Corrupt {
+            entry: program.clone(),
+            cause,
+        };
+        if sealed.len() as u64 > FAMILY_BUDGET_BYTES {
+            return corrupt_program(format!(
+                "{} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}",
+                sealed.len()
+            ));
+        }
+        let key32 = match key_bytes(&key) {
+            Ok(k) => k,
+            Err(cause) => return corrupt_program(cause),
+        };
+        let payload = match shared_codec::open(&key32, &sealed) {
+            Ok(p) => p,
+            Err(e) => return corrupt_program(format!("envelope: {e}")),
+        };
+        return match decode_root::<ResolvedProgramRecord>(payload) {
+            Ok(record) => {
+                // Recency for the budget's least-recently-used order. A program whose time cannot be
+                // refreshed is still the verified program; only its place in the eviction order is stale.
+                let _ = std::fs::File::options()
+                    .write(true)
+                    .open(&program)
+                    .and_then(|f| f.set_modified(std::time::SystemTime::now()));
+                Lookup::Hit {
+                    record,
+                    key,
+                    closure,
+                    facts: facts.len(),
+                }
+            }
+            Err(e) => corrupt_program(format!("payload: {e}")),
+        };
+    }
+    Lookup::Miss
+}
+
+// ── COMMIT ───────────────────────────────────────────────────────────────────────────────────────────
+
+pub(super) enum Commit {
+    Stored {
+        key: String,
+        bytes: usize,
+        facts: usize,
+        evicted: usize,
+    },
+    /// Another writer published this program first; its entry stands (create-new, never overwrite).
+    Occupied { key: String },
+    /// Nothing was committed, for the named reason. The run proceeds: it resolved correctly.
+    Refused { cause: String },
+}
+
+/// Publish `bytes` at `dest`, create-new: a private sibling is written and hard-linked into place.
+fn publish(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let staging = dest.with_extension(format!("staging.{}", std::process::id()));
+    std::fs::write(&staging, bytes)?;
+    let linked = std::fs::hard_link(&staging, dest);
+    let _ = std::fs::remove_file(&staging);
+    linked
+}
+
+/// Encode, seal and publish the resolve's product under the key its observed read set completes, then
+/// its manifest, then bound the programs held to the family budget.
 pub(super) fn commit(
     root: &Path,
-    key: &ProgramKey,
+    workspace_root: &Path,
+    scope: &ProgramScope,
+    recorded: Option<BTreeSet<(String, String)>>,
     graph: &Rc<ResolvedGraph>,
     source_indices: &Rc<HashMap<String, Rc<NewlineIndex>>>,
-    replace_corrupt: bool,
 ) -> Commit {
-    let dir = root.join(STORE_DIR);
-    if let Err(e) = std::fs::create_dir_all(&dir) {
+    let Some(recorded) = recorded else {
         return Commit::Refused {
-            cause: format!("creating {}: {e}", dir.display()),
+            cause: "the resolve's read set was not collected".to_string(),
         };
+    };
+    if recorded.is_empty() {
+        return Commit::Refused {
+            cause: "the resolve recorded no read set".to_string(),
+        };
+    }
+    let facts = match observe_read_set(workspace_root, &recorded, source_indices) {
+        Ok(f) => f,
+        Err(cause) => return Commit::Refused { cause },
+    };
+    let closure = closure_digest(&facts);
+    let key = program_key(scope, &closure);
+    let key32 = match key_bytes(&key) {
+        Ok(k) => k,
+        Err(cause) => return Commit::Refused { cause },
+    };
+    for dir in [layout(root).join(PROGRAMS_DIR), scope_dir(root, scope)] {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return Commit::Refused {
+                cause: format!("creating {}: {e}", dir.display()),
+            };
+        }
     }
     let record = ResolvedProgramRecord {
         graph: graph.clone(),
         source_indices: source_indices.clone(),
     };
-    let payload = encode_root(&record);
-    let sealed = shared_codec::seal(&key_bytes(key), &payload);
-    // ONE POLICY, ON THE ENTRY AS IT LANDS: a budget-exceeding entry is refused, never admitted.
+    let sealed = shared_codec::seal(&key32, &encode_root(&record));
     if sealed.len() as u64 > FAMILY_BUDGET_BYTES {
         return Commit::Refused {
             cause: format!(
-                "entry of {} bytes exceeds the family budget of {FAMILY_BUDGET_BYTES}",
+                "the program is {} bytes, over the family budget of {FAMILY_BUDGET_BYTES}",
                 sealed.len()
             ),
         };
     }
-    let dest = entry_path(root, key);
-    let staging = dir.join(format!(
-        "{}.{}.{}",
-        key.digest,
-        ENTRY_SUFFIX,
-        std::process::id()
-    ));
-    if let Err(e) = std::fs::write(&staging, &sealed) {
-        return Commit::Refused {
-            cause: format!("staging {}: {e}", staging.display()),
-        };
-    }
-    let published = if replace_corrupt {
-        std::fs::rename(&staging, &dest)
-    } else {
-        std::fs::hard_link(&staging, &dest)
+    let program = program_path(root, &key);
+    let occupied = match publish(&program, &sealed) {
+        Ok(()) => false,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
+        Err(e) => {
+            return Commit::Refused {
+                cause: format!("publishing {}: {e}", program.display()),
+            }
+        }
     };
-    let _ = std::fs::remove_file(&staging);
-    match published {
-        Ok(()) if replace_corrupt => Commit::ReplacedCorrupt {
-            bytes: sealed.len(),
-        },
-        Ok(()) => Commit::Stored {
-            bytes: sealed.len(),
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Commit::Occupied,
-        Err(e) => Commit::Refused {
-            cause: format!("publishing {}: {e}", dest.display()),
-        },
+    // The manifest is published AFTER the program, so a manifest names a program that was complete
+    // when it appeared. An existing manifest for these facts is the same text.
+    let manifest = manifest_path(root, scope, &closure);
+    match publish(manifest.as_path(), manifest_text(scope, &facts).as_bytes()) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => {
+            return Commit::Refused {
+                cause: format!("publishing {}: {e}", manifest.display()),
+            }
+        }
     }
+    if occupied {
+        return Commit::Occupied { key };
+    }
+    let evicted = match bound_to_budget(root, &key, FAMILY_BUDGET_BYTES) {
+        Ok(n) => n,
+        Err(cause) => {
+            return Commit::Refused {
+                cause: format!("the program was stored but the budget could not be held: {cause}"),
+            }
+        }
+    };
+    Commit::Stored {
+        key,
+        bytes: sealed.len(),
+        facts: facts.len(),
+        evicted,
+    }
+}
+
+/// Remove the least recently used programs until the programs held fit `budget`, never the one just
+/// committed; then remove every manifest whose program is gone, so a lookup does not observe a read set
+/// for a program that no longer exists. Answers how many programs were removed.
+pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<usize, String> {
+    let dir = layout(root).join(PROGRAMS_DIR);
+    let mut held = Vec::new();
+    let mut total: u64 = 0;
+    for entry in std::fs::read_dir(&dir).map_err(|e| format!("listing {}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| format!("listing {}: {e}", dir.display()))?;
+        let path = entry.path();
+        if path.extension().is_none_or(|x| x != PROGRAM_SUFFIX) {
+            continue;
+        }
+        let m = entry
+            .metadata()
+            .map_err(|e| format!("inspecting {}: {e}", path.display()))?;
+        let modified = m
+            .modified()
+            .map_err(|e| format!("reading the time of {}: {e}", path.display()))?;
+        total += m.len();
+        held.push((modified, m.len(), path));
+    }
+    held.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    let mut removed = 0;
+    for (_, size, path) in held {
+        if total <= budget {
+            break;
+        }
+        if path.file_stem().is_some_and(|s| s == keep) {
+            continue;
+        }
+        match std::fs::remove_file(&path) {
+            Ok(()) => {
+                total = total.saturating_sub(size);
+                removed += 1;
+            }
+            Err(e) if is_absent(&e) => total = total.saturating_sub(size),
+            Err(e) => return Err(format!("removing {}: {e}", path.display())),
+        }
+    }
+    if removed > 0 {
+        remove_orphan_manifests(root)?;
+    }
+    Ok(removed)
+}
+
+fn remove_orphan_manifests(root: &Path) -> Result<(), String> {
+    let scopes = layout(root).join(SCOPES_DIR);
+    let listing = match std::fs::read_dir(&scopes) {
+        Ok(l) => l,
+        Err(e) if is_absent(&e) => return Ok(()),
+        Err(e) => return Err(format!("listing {}: {e}", scopes.display())),
+    };
+    for slot in listing {
+        let slot = slot.map_err(|e| format!("listing {}: {e}", scopes.display()))?;
+        let Ok(manifests) = std::fs::read_dir(slot.path()) else {
+            continue;
+        };
+        for m in manifests.flatten() {
+            let path = m.path();
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let mut lines = text.lines().skip(1);
+            let (Some(seed), Some(scope)) = (
+                lines.next().and_then(|l| l.strip_prefix("seed ")),
+                lines.next().and_then(|l| l.strip_prefix("scope ")),
+            ) else {
+                continue;
+            };
+            let Some(closure) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
+                continue;
+            };
+            let owner = ProgramScope {
+                seed_build: seed.to_string(),
+                scope: scope.to_string(),
+                slot: String::new(),
+            };
+            if !program_path(root, &program_key(&owner, &closure)).exists() {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod key_algebra_tests {
-    use super::{entry_path, program_key, ProgramKey};
-    use std::hash::{Hash, Hasher};
+    use super::*;
 
     /// A private temporary directory per case, removed at the end of it.
-    struct Scratch(std::path::PathBuf);
+    struct Scratch(PathBuf);
     impl Scratch {
         fn new(name: &str) -> Self {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            name.hash(&mut hasher);
             let dir = std::env::temp_dir().join(format!(
-                "gunbc-resolved-program-key-{:x}-{}",
-                hasher.finish(),
+                "gunbc-resolved-program-{name}-{}",
                 std::process::id()
             ));
             let _ = std::fs::remove_dir_all(&dir);
@@ -380,157 +814,187 @@ mod key_algebra_tests {
         }
     }
 
-    fn key(store: &std::path::Path, root: &str, seed: &str, functions: &[&str]) -> ProgramKey {
-        program_key(
+    fn scope(ws: &Path, seed: &str, functions: &[&str]) -> ProgramScope {
+        program_scope(
             seed,
-            store,
-            std::slice::from_ref(&&root.to_string()),
-            "probe/serve.dag",
+            &ws.join("bin").join(STORE_LEAF),
+            ws,
+            &["dag".to_string()],
+            "dag/probe/serve.dag",
             &functions.iter().map(|f| f.to_string()).collect::<Vec<_>>(),
         )
-        .expect("key")
+        .expect("scope")
     }
 
-    /// THE SEED-BUILD (COMPILER) AXIS ALONE changes the address and nothing else. This is the axis a
-    /// redeploy moves: the same closure and scope under a different seed build must not find the
-    /// previous product, because the product was sealed by a compiler that no longer exists.
+    fn read_set(entries: &[(&str, &str)]) -> BTreeSet<(String, String)> {
+        entries
+            .iter()
+            .map(|(k, p)| (k.to_string(), p.to_string()))
+            .collect()
+    }
+
+    fn facts(ws: &Path, recorded: &BTreeSet<(String, String)>) -> Vec<ObservedFact> {
+        observe_read_set(ws, recorded, &HashMap::new()).expect("observed")
+    }
+
+    /// THE SEED-BUILD AXIS ALONE moves the address and the slot, and nothing else: the same closure
+    /// and scope under another build must not find the previous program.
     #[test]
     fn a_different_seed_build_moves_only_the_seed_axis() {
-        let scratch = Scratch::new("seed-axis");
-        let src = scratch.0.join("src").display().to_string();
-        scratch.write(
-            "src/probe/serve.dag",
-            "module probe.serve
-fn serve() -> Int { 1 }
-",
-        );
-        let store = scratch.0.join("store");
-        let before = key(&store, &src, "sha256:aaaa", &["serve"]);
-        let after = key(&store, &src, "sha256:bbbb", &["serve"]);
+        let s = Scratch::new("seed-axis");
+        s.write("dag/probe/serve.dag", "module probe.serve\n");
+        let recorded = read_set(&[("file", "dag/probe/serve.dag")]);
+        let closure = closure_digest(&facts(&s.0, &recorded));
+        let a = scope(&s.0, "sha256:aaaa", &["serve"]);
+        let b = scope(&s.0, "sha256:bbbb", &["serve"]);
+        assert_eq!(a.scope, b.scope, "the scope axis is build-independent");
         assert_ne!(
-            before.digest, after.digest,
-            "a new compiler must not address the old product"
+            a.slot, b.slot,
+            "another build reads none of this build's manifests"
         );
-        assert_eq!(
-            before.closure, after.closure,
-            "the closure axis is compiler-independent"
-        );
-        assert_eq!(
-            before.scope, after.scope,
-            "the scope axis is compiler-independent"
-        );
-        assert_eq!(before.seed_build, "sha256:aaaa");
-        assert_eq!(after.seed_build, "sha256:bbbb");
+        assert_ne!(program_key(&a, &closure), program_key(&b, &closure));
     }
 
-    /// THE CLOSURE-CONTENT AXIS: one byte anywhere under a source root moves the closure digest and
-    /// therefore the address, including a byte in a file the entry never imports -- the ruling keys on
-    /// closure content, not on what the entry happened to read.
+    /// THE CLOSURE AXIS IS THE READ SET: one byte of a file the resolve read moves it; a file it did
+    /// not read does not.
     #[test]
-    fn one_changed_byte_moves_the_closure_axis() {
-        let scratch = Scratch::new("closure-axis");
-        let src = scratch.0.join("src").display().to_string();
-        scratch.write(
-            "src/probe/serve.dag",
-            "module probe.serve
-fn serve() -> Int { 1 }
-",
+    fn only_a_consulted_file_moves_the_closure_axis() {
+        let s = Scratch::new("closure-axis");
+        s.write(
+            "dag/probe/serve.dag",
+            "module probe.serve\nfn serve() -> Int { 1 }\n",
         );
-        scratch.write(
-            "src/probe/helper.dag",
-            "module probe.helper
-fn helper() -> Int { 2 }
-",
+        s.write("dag/probe/unread.dag", "module probe.unread\n");
+        let recorded = read_set(&[
+            ("file", "dag/probe/serve.dag"),
+            ("probe", "dag/probe/absent.dag"),
+        ]);
+        let before = closure_digest(&facts(&s.0, &recorded));
+        s.write(
+            "dag/probe/unread.dag",
+            "module probe.unread\nfn x() -> Int { 2 }\n",
         );
-        let store = scratch.0.join("store");
-        let before = key(&store, &src, "sha256:aaaa", &["serve"]);
-        scratch.write(
-            "src/probe/helper.dag",
-            "module probe.helper
-fn helper() -> Int { 3 }
-",
-        );
-        let after = key(&store, &src, "sha256:aaaa", &["serve"]);
-        assert_ne!(
-            before.closure, after.closure,
-            "the closure axis must follow file content"
-        );
-        assert_ne!(before.digest, after.digest);
         assert_eq!(
-            before.scope, after.scope,
-            "the request itself did not change"
+            before,
+            closure_digest(&facts(&s.0, &recorded)),
+            "an unread file is not in the key"
+        );
+        s.write(
+            "dag/probe/serve.dag",
+            "module probe.serve\nfn serve() -> Int { 2 }\n",
+        );
+        assert_ne!(
+            before,
+            closure_digest(&facts(&s.0, &recorded)),
+            "one byte of a read file is"
         );
     }
 
-    /// THE SCOPE AXIS: the same closure asked for a different function is a different address. An
-    /// entry served for one scope must not answer for another, which is why the scope is a separate
-    /// axis instead of being folded away.
+    /// A PROBED PATH THAT APPEARS moves the closure axis: the resolve chose without it.
+    #[test]
+    fn a_probed_path_that_appears_invalidates_the_manifest() {
+        let s = Scratch::new("probe-axis");
+        s.write("dag/probe/serve.dag", "module probe.serve\n");
+        let recorded = read_set(&[("probe", "dag/probe/shadow")]);
+        let held = facts(&s.0, &recorded);
+        assert!(manifest_holds(&s.0, &held).expect("observable"));
+        s.write("dag/probe/shadow/x.dag", "module probe.shadow.x\n");
+        assert!(
+            !manifest_holds(&s.0, &held).expect("observable"),
+            "the probe now finds a directory"
+        );
+    }
+
+    /// THE SCOPE AXIS: the same closure asked for another function is another program.
     #[test]
     fn a_different_requested_function_moves_the_scope_axis() {
-        let scratch = Scratch::new("scope-axis");
-        let src = scratch.0.join("src").display().to_string();
-        scratch.write(
-            "src/probe/serve.dag",
-            "module probe.serve
-fn serve() -> Int { 1 }
-",
-        );
-        let store = scratch.0.join("store");
-        let one = key(&store, &src, "sha256:aaaa", &["serve"]);
-        let two = key(&store, &src, "sha256:aaaa", &["serve", "helper"]);
-        assert_ne!(
-            one.scope, two.scope,
-            "a wider request is a different program"
-        );
-        assert_ne!(one.digest, two.digest);
-        assert_eq!(one.closure, two.closure, "the closure is unchanged");
+        let s = Scratch::new("scope-axis");
+        let one = scope(&s.0, "sha256:aaaa", &["serve"]);
+        let two = scope(&s.0, "sha256:aaaa", &["serve", "helper"]);
+        assert_ne!(one.scope, two.scope);
+        assert_ne!(one.slot, two.slot);
     }
 
-    /// The same bytes are the same address, so a restart with an unchanged closure does hit. Without
-    /// this the two axes above could pass while every real lookup missed.
+    /// THE MANIFEST ROUND-TRIPS, and a manifest of another seed or with a flipped observation does not
+    /// parse as this scope's or does not digest to its name.
     #[test]
-    fn the_same_inputs_address_the_same_entry() {
-        let scratch = Scratch::new("determinism");
-        let src = scratch.0.join("src").display().to_string();
-        scratch.write(
-            "src/probe/serve.dag",
-            "module probe.serve
-fn serve() -> Int { 1 }
-",
+    fn a_manifest_parses_back_to_its_facts_and_nothing_else() {
+        let s = Scratch::new("manifest");
+        s.write("dag/probe/serve.dag", "module probe.serve\n");
+        let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
+        let f = facts(
+            &s.0,
+            &read_set(&[("file", "dag/probe/serve.dag"), ("dir", "dag/probe")]),
         );
-        let store = scratch.0.join("store");
-        let a = key(&store, &src, "sha256:aaaa", &["serve"]);
-        let b = key(&store, &src, "sha256:aaaa", &["serve"]);
-        assert_eq!(a.digest, b.digest, "the key must be reproducible");
-        assert_eq!(
-            entry_path(&store, &a),
-            entry_path(&store, &b),
-            "and name the same entry"
+        let text = manifest_text(&sc, &f);
+        assert_eq!(parse_manifest(&text, &sc).expect("parses"), f);
+        let other = scope(&s.0, "sha256:bbbb", &["serve"]);
+        assert!(
+            parse_manifest(&text, &other).is_err(),
+            "another seed's manifest is refused"
+        );
+        let mut flipped = f.clone();
+        flipped[0].observation.push('0');
+        assert_ne!(
+            closure_digest(&flipped),
+            closure_digest(&f),
+            "a flipped observation digests elsewhere"
         );
     }
 
-    /// A store nested inside the closure it keys is REFUSED with both paths named -- the shape that
-    /// would otherwise be a silent permanent miss, hit for real by the first revision of the witness.
+    /// A store nested inside a source root is REFUSED with both paths named.
     #[test]
     fn a_store_nested_in_a_source_root_is_refused() {
-        let scratch = Scratch::new("nested");
-        let src = scratch.0.join("src").display().to_string();
-        scratch.write(
-            "src/probe/serve.dag",
-            "module probe.serve
-fn serve() -> Int { 1 }
-",
-        );
-        let nested = scratch.0.join("src/store");
-        let err = program_key(
+        let s = Scratch::new("nested");
+        let err = program_scope(
             "sha256:aaaa",
-            &nested,
-            std::slice::from_ref(&&src.to_string()),
-            "probe/serve.dag",
+            &s.0.join("dag").join(STORE_LEAF),
+            &s.0,
+            &["dag".to_string()],
+            "dag/probe/serve.dag",
             &["serve".to_string()],
         )
         .expect_err("a nested store is refused");
         assert!(err.contains("store root"), "{err}");
-        assert!(err.contains("outside every --source-root"), "{err}");
+        assert!(err.contains("outside"), "{err}");
+    }
+
+    /// THE STORE IS BESIDE THE BINARY: the leaf next to the executable's own path.
+    #[test]
+    fn the_store_root_is_the_leaf_beside_the_executable() {
+        assert_eq!(
+            store_root_beside(Path::new("/srv/instance/bin/gunbc")),
+            Some(PathBuf::from("/srv/instance/bin/resolved-programs"))
+        );
+    }
+
+    /// THE BUDGET REMOVES THE LEAST RECENTLY USED PROGRAM, never the one just committed, and the
+    /// manifest of a removed program goes with it.
+    #[test]
+    fn the_budget_removes_the_least_recently_used_program_and_its_manifest() {
+        let s = Scratch::new("budget");
+        let root = s.0.join(STORE_LEAF);
+        let sc = scope(&s.0, "sha256:aaaa", &["serve"]);
+        std::fs::create_dir_all(layout(&root).join(PROGRAMS_DIR)).unwrap();
+        std::fs::create_dir_all(scope_dir(&root, &sc)).unwrap();
+        let old_key = program_key(&sc, "old");
+        let new_key = program_key(&sc, "new");
+        std::fs::write(program_path(&root, &old_key), vec![0u8; 600]).unwrap();
+        std::fs::write(manifest_path(&root, &sc, "old"), manifest_text(&sc, &[])).unwrap();
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(program_path(&root, &old_key))
+            .unwrap()
+            .set_modified(earlier)
+            .unwrap();
+        std::fs::write(program_path(&root, &new_key), vec![0u8; 600]).unwrap();
+        assert_eq!(bound_to_budget(&root, &new_key, 1000).expect("bounded"), 1);
+        assert!(!program_path(&root, &old_key).exists());
+        assert!(program_path(&root, &new_key).exists());
+        assert!(
+            !manifest_path(&root, &sc, "old").exists(),
+            "the orphan manifest is removed"
+        );
     }
 }

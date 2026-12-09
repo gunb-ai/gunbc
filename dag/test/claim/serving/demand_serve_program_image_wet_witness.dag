@@ -24,23 +24,26 @@ module test.claim.serving.demand_serve_program_image_wet_witness
 // number. The probe program declares its own record types so the codec's closure covers a real shape,
 // and it imports only std.process, so resolve and typing have genuine work to skip.
 //
-// RED ON MAIN, each of these claims: the run verb has no `--materialization-store-root`, so the child
-// refuses with the unknown-option exit 2 instead of answering 42, no line names the store, the two
-// phases are recorded on every run, and the dispatch surface declares no such row. An absent flag is a
-// refusal, never a silent pass: the seed admits the path only through the modeled dispatch surface
-// (gunbc.cli_dispatch_surface), and a claim that graded prose would grade nothing
-// (gunbc.design_argument::consumption).
+// WHERE THE STORE IS. A run's store is the directory `resolved-programs` beside the binary it runs
+// (gunbc.resolved_program_store_root), used only if it exists. So each claim hard-links the built binary
+// into a staging directory of its own (`w_bin`), creates the store directory beside the link or does not,
+// and runs the link: the store under test is that directory and nothing else. No flag and no environment
+// variable names it.
+//
+// RED ON MAIN, each of these claims: main's seed has no store, so no line names one, both phases are
+// recorded on every run, and the corrupt-entry claim answers 42 instead of refusing.
 
 import std.types { Bool, Int, String, List, FilePath }
 import std.optional { Present, Absent }
-import std.algebra { string_contains }
+import std.algebra { string_contains, skip, trim }
 import extdeps.gunbc
 import extdeps.git.inspect
 import extdeps.rust.cargo { cargo_default_release_dir }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.cli_dispatch_surface { gunbc_cli_subcommands, CliSubcommandRow, CliOptionRow, CliAtMostOne }
+import gunbc.cli_dispatch_surface { gunbc_cli_subcommands, CliSubcommandRow, CliOptionRow }
 import gunbc.design_ruling { design_rulings }
+import gunbc.resolved_program_store_root { resolved_program_store_root }
 
 // The probe's answer without reuse, and the mutated answer: `serve` folds the two `qty` literals it
 // reads from ITS OWN source, so editing the file changes the response and the key together.
@@ -66,50 +69,59 @@ type WChild {
   stderr: String
 }
 
-// One real child run: stage the probe at `qty`, then run the verb over the repo's own model roots
-// plus the staging directory, with the store root only when one is asked for. The artifact is this
-// checkout's built release binary and the spawn is the modeled witness route (extdeps.gunbc
-// gunbc.WitnessBin.Run), so every row here drives the same image the claim is served from.
-fn w_child(dir: String, root: String, qty: Int) -> WChild {
-  // THE STAGED PROGRAM AND THE STORE ARE SIBLINGS (`w_store`), never nested: see that row. The probe
-  // is written into the staging directory the caller made, which exists, so the write cannot fail on
-  // a missing parent.
+// One real child run: stage the probe at `qty`, then run the verb over the repo's own model roots plus
+// the staging directory, with the binary `bin` -- a link of this checkout's built release binary made by
+// `w_bin`, whose neighbouring store directory is the store under test. The spawn is the modeled witness
+// route (extdeps.gunbc gunbc.WitnessBin.Run), so every row here drives the same image the claim is served
+// from.
+fn w_child(dir: String, bin: String, qty: Int) -> WChild {
+  // THE STAGED PROGRAM AND THE BINARY'S DIRECTORY ARE SIBLINGS (`w_bin`), never nested: see that row.
   let entry = concat(dir, "/serve.dag")
   let wrote = Filesystem.Write(path: entry, content: w_probe_text(qty: qty))
-  let base = [
-    "run", "--source-root", "src/v1", "--source-root", "dag", "--source-root", dir,
-    "--entry", entry, "--function", "serve",
-  ]
-  let argv = if root == "" { base } else { concat(base, ["--materialization-store-root", root]) }
   if !wrote.success {
     WChild { code: -1, stdout: "", stderr: "witness could not stage the probe program" }
   } else {
-    let result = gunbc.WitnessBin.Run(
-      workdir: git.Inspect.Toplevel().path,
-      bin_path: concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc"),
-      args: argv
-    )
-    WChild { code: result.exit_code, stdout: result.stdout, stderr: result.stderr }
+    w_run(bin: bin, args: [
+      "run", "--source-root", "src/v1", "--source-root", "dag", "--source-root", dir,
+      "--entry", entry, "--function", "serve",
+    ])
   }
 }
 
+fn w_run(bin: String, args: List<String>) -> WChild {
+  let result = gunbc.WitnessBin.Run(workdir: git.Inspect.Toplevel().path, bin_path: bin as FilePath, args: args)
+  WChild { code: result.exit_code, stdout: result.stdout, stderr: result.stderr }
+}
+
+fn w_built_binary() -> String {
+  concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc")
+}
+
+// THE BINARY UNDER TEST, linked into `dir` (a hard link: the running image names its own path, so the
+// store it looks beside is this directory's), with the store directory beside it when `store` holds.
+// Answers the link's path, or "" when the link or the store directory could not be made -- a run of ""
+// is a refused spawn, never a run of another binary.
+fn w_bin(dir: String, store: Bool) -> String {
+  let bin = concat(dir, "/gunbc")
+  let linked = shell.Link.Hard(source: w_built_binary() as FilePath, destination: bin as FilePath).success
+  let stored = if store { shell.Mkdir.NewOwnerOnly(path: resolved_program_store_root(serve_binary: bin as FilePath)).success } else { true }
+  if linked && stored { bin } else { "" }
+}
+
 // mktemp answers with the CREATED path, which is what makes these two authorities usable as text in
-// argv and in file writes. Two separate mktemp calls, never a subdirectory of one: a store inside the
-// source root it keys is the refused shape (see `w_store`), and a subdirectory that does not exist yet
+// argv and in file writes. Two separate mktemp calls, never a subdirectory of one: a binary whose store sits inside the
+// source root it keys is the refused shape (see `w_bin_dir`), and a subdirectory that does not exist yet
 // is a write that fails.
 fn w_stage(label: String) -> String {
   shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-probe.", label, ".XXXXXX") as FilePath).path as String
 }
 
-// A STORE INSIDE THE CLOSURE IT KEYS CAN NEVER BE HIT, so the store gets its own sibling directory.
-// The published entries live under the store root; if that root sat under a source root, the run that
-// publishes an entry would be hashing that entry into the closure digest that keys it, changing its own
-// key, and the next lookup would miss -- a store that resolves every time while looking configured. A
-// first revision of this witness did exactly that, which is what found the hazard; the seed now refuses
-// the layout by name (`resolved_program_store::program_key`, witnessed by
-// `a_store_nested_in_a_source_root_is_refused_by_name` below), so the hazard cannot come back silently.
-fn w_store(label: String) -> String {
-  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-store.", label, ".XXXXXX") as FilePath).path as String
+// THE BINARY'S DIRECTORY -- and so its store -- IS A SIBLING OF THE STAGED PROGRAM, never inside it. A
+// store inside a source root it keys can never be hit: the run that publishes an entry would change the
+// facts that key it. The seed refuses that layout by name (`resolved_program_store::program_scope`,
+// witnessed by `a_store_nested_in_a_source_root_is_refused_by_name` below).
+fn w_bin_dir(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-bin.", label, ".XXXXXX") as FilePath).path as String
 }
 
 fn w_cleanup(dirs: List<String>) -> Bool {
@@ -151,20 +163,34 @@ fn w_paid_typing(stderr: String) -> Bool {
   string_contains(s: stderr, pattern: "phase=closure_typecheck")
 }
 
+fn w_line_value(stderr: String, marker: String, field: String) -> String {
+  let named = stderr.split(sep: "\n") |> filter(l => string_contains(s: l, pattern: marker))
+  match named |> first {
+    Present { value: line } =>
+      match line.split(sep: concat(" ", concat(field, "="))) |> skip(n: 1) |> first {
+        Present { value: tail } => match tail.split(sep: " ") |> first { Present { value: v } => v  Absent => "" }
+        Absent => ""
+      }
+    Absent => ""
+  }
+}
+
 // CONTROL 2 (the restart cost). The first run resolves, types and publishes -- its pre-entry receipt
 // records `resolve_entry_graph_inclusive` and `closure_typecheck`; the second run of the unchanged
-// closure over the same root STARTS THE STORED PRODUCT: it prints the reuse marker with the zero-work
+// closure with the same binary STARTS THE STORED PRODUCT: it prints the reuse marker with the zero-work
 // line and its receipt records NEITHER phase.
 // RED on main: with no store the second run pays both phases again and no reuse marker exists, which
 // is the per-invocation cost this node exists to remove (gunbc.recurring_failure_mode
 // gunbc_run_pays_a_large_fixed_pre_entry_cost_per_invocation).
 test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve() -> Bool {
   let dir = w_stage(label: "restart")
-  let root = w_store(label: "restart")
-  let first = w_child(dir: dir, root: root, qty: 40)
-  let again = w_child(dir: dir, root: root, qty: 40)
+  let bins = w_bin_dir(label: "restart")
+  let bin = w_bin(dir: bins, store: true)
+  let first = w_child(dir: dir, bin: bin, qty: 40)
+  let again = w_child(dir: dir, bin: bin, qty: 40)
   let kept =
-    first.code == w_expected_code(qty: 40)
+    bin != ""
+      && first.code == w_expected_code(qty: 40)
       && string_contains(s: first.stderr, pattern: "[resolved-program] committed entry key=")
       && w_paid_resolve(stderr: first.stderr)
       && w_paid_typing(stderr: first.stderr)
@@ -172,103 +198,154 @@ test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve
       && w_reused(stderr: again.stderr)
       && !w_paid_resolve(stderr: again.stderr)
       && !w_paid_typing(stderr: again.stderr)
-  let removed = w_cleanup(dirs: [dir, root])
+  let removed = w_cleanup(dirs: [dir, bins])
   kept && removed
 }
 
-// CONTROL 1 (same responses). The same program answers the same way with no store at all, on the
-// run that fills the store, and on the run that reuses it: the stored product is not a different
-// program. The comparison is against the value the probe's own source computes, so three matching
-// wrong answers (all children refusing) cannot pass -- a refusal exits 2, never 42.
+// CONTROL 1 (same responses). The same program answers the same way with no store beside its binary,
+// on the run that fills a store, and on the run that reuses it: the stored product is not a different
+// program, and a binary with no store directory beside it has no store at all. The comparison is
+// against the value the probe's own source computes, so three matching wrong answers cannot pass.
 test fn reuse_answers_exactly_as_a_resolve_does() -> Bool {
   let dir = w_stage(label: "same")
-  let root = w_store(label: "same")
-  let without = w_child(dir: dir, root: "", qty: 40)
-  let filled = w_child(dir: dir, root: root, qty: 40)
-  let reused = w_child(dir: dir, root: root, qty: 40)
+  let bare_dir = w_bin_dir(label: "same-bare")
+  let bins = w_bin_dir(label: "same")
+  let bare = w_bin(dir: bare_dir, store: false)
+  let bin = w_bin(dir: bins, store: true)
+  let without = w_child(dir: dir, bin: bare, qty: 40)
+  let filled = w_child(dir: dir, bin: bin, qty: 40)
+  let reused = w_child(dir: dir, bin: bin, qty: 40)
   let kept =
-    without.code == w_expected_code(qty: 40)
+    bare != "" && bin != ""
+      && without.code == w_expected_code(qty: 40)
+      && !string_contains(s: without.stderr, pattern: "[resolved-program]")
       && filled.code == w_expected_code(qty: 40)
       && reused.code == w_expected_code(qty: 40)
-      && string_contains(s: reused.stderr, pattern: "[resolved-program] reuse key=")
-  let removed = w_cleanup(dirs: [dir, root])
+      && w_reused(stderr: reused.stderr)
+  let removed = w_cleanup(dirs: [dir, bare_dir, bins])
   kept && removed
 }
 
-// CONTROL 3a (changed closure rebuilds, never serves stale). The key carries the closure CONTENT,
-// so a run whose probe source changed must not start the stored product: it resolves afresh and
-// answers the NEW number. A reuse that ignored content would answer 42 here, and 42 is exactly the
-// number this claim refuses.
+// CONTROL 3a (a consulted file changed: rebuild, never serve stale). The closure part of the key is the
+// set of files the resolve read, with their content, so one changed byte of the probe -- a file the resolve
+// read -- must not start the stored product: the run resolves afresh and answers the NEW number. A reuse that
+// ignored content would answer 42 here, and 42 is exactly the number this claim refuses.
 test fn a_changed_closure_rebuilds_and_never_serves_stale() -> Bool {
   let dir = w_stage(label: "closure")
-  let root = w_store(label: "closure")
-  let stored = w_child(dir: dir, root: root, qty: 40)
-  let changed = w_child(dir: dir, root: root, qty: 41)
+  let bins = w_bin_dir(label: "closure")
+  let bin = w_bin(dir: bins, store: true)
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let changed = w_child(dir: dir, bin: bin, qty: 41)
   let kept =
-    stored.code == w_expected_code(qty: 40)
+    bin != ""
+      && stored.code == w_expected_code(qty: 40)
       && changed.code == w_expected_code(qty: 41)
       && !w_reused(stderr: changed.stderr)
       && w_paid_resolve(stderr: changed.stderr)
       && string_contains(s: changed.stderr, pattern: "[resolved-program] committed entry key=")
-  let removed = w_cleanup(dirs: [dir, root])
+  let removed = w_cleanup(dirs: [dir, bins])
   kept && removed
 }
 
-// CONTROL 3b (corrupted product rebuilds, never serves stale). The entry the first run published is
-// overwritten with garbage -- a corrupt read is a typed refusal (Lookup::Corrupt), named on stderr,
-// and THIS invocation resolves the program itself and republishes over the bad entry. The response
-// is the right one, from a fresh resolve; the entry is repaired behind it.
-test fn a_corrupted_product_is_refused_by_name_rebuilt_and_never_served() -> Bool {
-  let dir = w_stage(label: "corrupt")
-  let root = w_store(label: "corrupt")
-  let stored = w_child(dir: dir, root: root, qty: 40)
-  let entry = w_committed_path(stderr: stored.stderr)
-  let corrupted = if entry == "" { false } else { Filesystem.Write(path: entry, content: "corrupted by witness\n").success }
-  let after = w_child(dir: dir, root: root, qty: 40)
+// CONTROL 3c (a file OUTSIDE the closure changed: still a hit; operator ruling relayed 2026-12-09, Q5). The
+// key is the DEMANDED closure, not every file under the source roots, so editing a module in the staged root
+// that the probe never imports leaves the stored program valid: the next run reuses it. RED for an
+// over-approximating key (every file under every root): the edit would miss and the run would resolve.
+test fn a_file_outside_the_closure_changed_still_hits() -> Bool {
+  let dir = w_stage(label: "outside")
+  let bins = w_bin_dir(label: "outside")
+  let bin = w_bin(dir: bins, store: true)
+  let other = concat(dir, "/unread.dag")
+  let before = Filesystem.Write(path: other, content: "module demand_serve_probe.unread\n\nfn unread() -> Int { 1 }\n").success
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let edited = Filesystem.Write(path: other, content: "module demand_serve_probe.unread\n\nfn unread() -> Int { 2 }\n").success
+  let again = w_child(dir: dir, bin: bin, qty: 40)
   let kept =
-    stored.code == w_expected_code(qty: 40)
-      && corrupted
-      && after.code == w_expected_code(qty: 40)
-      && string_contains(s: after.stderr, pattern: "[resolved-program] refusing corrupt entry")
-      && string_contains(s: after.stderr, pattern: "[resolved-program] replaced corrupt entry")
-      && !w_reused(stderr: after.stderr)
-      && w_paid_resolve(stderr: after.stderr)
-  let removed = w_cleanup(dirs: [dir, root])
+    bin != "" && before && edited
+      && stored.code == w_expected_code(qty: 40)
+      && string_contains(s: stored.stderr, pattern: "[resolved-program] committed entry key=")
+      && again.code == w_expected_code(qty: 40)
+      && w_reused(stderr: again.stderr)
+      && !w_paid_resolve(stderr: again.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
   kept && removed
 }
 
-// THE NESTED LAYOUT IS REFUSED, NOT SILENTLY MISSED. A store root inside a source root would hash
-// the published entry into the closure that keys it, so the publishing run changes its own key and
-// every later lookup misses -- a store that looks dead while resolving every time. The seed names
-// both paths and refuses; the run never pretends to have a store. This row exists because a first
-// revision of this witness hit exactly this refusal by accident, and an accident is not a control.
+// CONTROL 3b (a corrupted product is a typed refusal; operator ruling relayed 2026-12-09, Q3). The entry
+// the first run published is overwritten with garbage. The next run REFUSES with exit 2, names the entry,
+// resolves nothing and leaves the entry as it found it: a corrupt store is never resolved past and never
+// silently repaired. RED: a build that re-resolves on a corrupt entry answers 42 and records the resolve
+// phase; a build that rewrites the entry leaves other bytes in it.
+test fn a_corrupted_product_is_refused_typed_and_never_resolved_past() -> Bool {
+  let dir = w_stage(label: "corrupt")
+  let bins = w_bin_dir(label: "corrupt")
+  let bin = w_bin(dir: bins, store: true)
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let entry = w_committed_path(stderr: stored.stderr)
+  let garbage = "corrupted by witness\n"
+  let corrupted = if entry == "" { false } else { Filesystem.Write(path: entry, content: garbage).success }
+  let after = w_child(dir: dir, bin: bin, qty: 40)
+  let left = if entry == "" { "" } else { Filesystem.Read(path: entry).content }
+  let kept =
+    bin != ""
+      && stored.code == w_expected_code(qty: 40)
+      && corrupted
+      && after.code == 2
+      && string_contains(s: after.stderr, pattern: concat("refusing the stored entry ", entry))
+      && !w_reused(stderr: after.stderr)
+      && !w_paid_resolve(stderr: after.stderr)
+      && left == garbage
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+// THE NESTED LAYOUT IS REFUSED, NOT SILENTLY MISSED. A binary whose store sits inside a source root would
+// have its published entries enumerated by the resolve that keys them, so every later lookup would miss --
+// a store that looks dead while resolving every time. The seed names the store and refuses with exit 2; the
+// run never pretends to have a store.
 test fn a_store_nested_in_a_source_root_is_refused_by_name() -> Bool {
   let dir = w_stage(label: "nested")
-  // The store under the staged program's own root: the refused shape.
-  let root = concat(dir, "/store")
-  let nested = w_child(dir: dir, root: root, qty: 40)
+  // The binary, and so its store, under the staged program's own root: the refused shape.
+  let bin = w_bin(dir: dir, store: true)
+  let nested = w_child(dir: dir, bin: bin, qty: 40)
   let kept =
-    nested.code != w_expected_code(qty: 40)
+    bin != ""
+      && nested.code == 2
       && string_contains(s: nested.stderr, pattern: "the store root")
-      && string_contains(s: nested.stderr, pattern: "outside every --source-root")
+      && string_contains(s: nested.stderr, pattern: "must sit outside")
       && !w_reused(stderr: nested.stderr)
   let removed = w_cleanup(dirs: [dir])
   kept && removed
 }
 
-// THE FLAG IS ON THE MODELED SURFACE. `--materialization-store-root` is a declared row of the run
-// verb -- at most one value, carried by the generated dispatch -- because the seed admits paths only
-// through the dispatch surface; an env var or an ambient default would be a second, unmodeled door
-// (gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09).
-test fn the_run_verb_declares_the_store_root_flag() -> Bool {
+// THE SEED PART OF THE KEY IS THE BUILD STAMP AND NOTHING ELSE (operator ruling relayed 2026-12-09, Q1). The
+// `seed_build=` a run keys its program by is exactly the identity the binary reports for itself
+// (`gunbc --version`, the GUNBC_BUILD_IDENTITY stamp `main` binds). RED: a key that folded any other seed
+// input -- a binary digest, a path -- would print a value that is not the stamp.
+test fn the_seed_part_of_the_key_is_the_build_stamp() -> Bool {
+  let dir = w_stage(label: "seed")
+  let bins = w_bin_dir(label: "seed")
+  let bin = w_bin(dir: bins, store: true)
+  let version = w_run(bin: bin, args: ["--version"])
+  let run = w_child(dir: dir, bin: bin, qty: 40)
+  let keyed = w_line_value(stderr: run.stderr, marker: "[resolved-program] miss ", field: "seed_build")
+  let kept =
+    bin != ""
+      && version.code == 0
+      && keyed != ""
+      && trim(s: version.stdout) == concat("gunbc ", keyed)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+// NO FLAG NAMES THE STORE. The run verb declares no option for a store root: the binary's own path names
+// it (operator ruling relayed 2026-12-09, Q2: the flag is not approved). RED: a run option whose field or
+// long name names a store.
+test fn the_run_verb_declares_no_store_root_option() -> Bool {
   let run_sub = gunbc_cli_subcommands() |> filter(s => s.verb == "run")
   match run_sub |> first {
     Present { value: sub } =>
-      sub.options
-        |> filter(o => o.field == "materialization_store_root")
-        |> any(o => o.long == "materialization-store-root"
-          && match o.arity { CliAtMostOne => true  _ => false }
-          && any(o.doc, line => string_contains(s: line, pattern: "materialization_store_root_path")))
+      !(sub.options |> any(o => string_contains(s: o.field, pattern: "store") || string_contains(s: o.long, pattern: "store")))
     Absent => false
   }
 }
@@ -280,6 +357,5 @@ test fn the_lift_is_recorded_as_a_ruling_row() -> Bool {
     |> any(r =>
       string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_host_wiring_operator_approved_2026_12_09")
         && string_contains(s: r.provenance, pattern: "yes its lifted")
-        && string_contains(s: r.provenance, pattern: "materialization-store-root")
     )
 }

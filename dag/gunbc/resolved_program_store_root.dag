@@ -1,0 +1,26 @@
+module gunbc.resolved_program_store_root
+
+import std.types { String, NonEmptyStr, FilePath }
+
+// WHERE A `gunbc run` FINDS ITS RESOLVED-PROGRAM STORE: THE DIRECTORY BESIDE THE BINARY IT RUNS (roadmap node
+// demand-serve-program-image; operator ruling relayed 2026-12-09: no new CLI flag and no hidden environment
+// surface names the store). Every unit that runs gunbc already names its binary -- the forced command and the
+// hand-off (gunbc.compute.remote_build_wire remote_build_run_words), an instance's serve line
+// (HostDashboardInstance.serve_binary) -- so naming the binary names the store. The seed reads the same leaf
+// beside its own executable (v1_compiler.cli_run.resolved_program_store STORE_LEAF, a stated copy held to this
+// row by test.claim.resolved_program_materialization_witness), and it uses a store only where the directory
+// already exists: it never creates one. So the directory is a provisioning demand, and the two creators of an
+// instance's directories read it from here: the restricted-compile setup (gunbc.compute.restricted_compile_setup
+// rcs_account_directories) and the instance directory list
+// (gunbc.roadmap.dashboard_instance_directories dashboard_instance_directory_demands, through
+// gunbc.roadmap.resolved_program_store_directory).
+//
+// A leaf module with no imports beyond the base types, so the setup, the instance directory list and the
+// witness that pins the seed's copy all read the row without reaching the instance model through it.
+data resolved_program_store_leaf: NonEmptyStr = "resolved-programs"
+
+// The store beside a binary: the binary's directory joined with the leaf.
+fn resolved_program_store_root(serve_binary: FilePath) -> FilePath {
+  let parts = split(s: serve_binary as String, delimiter: "/")
+  join(concat(take(parts, count(parts) - 1), [resolved_program_store_leaf as String]), "/") as FilePath
+}
