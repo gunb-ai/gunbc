@@ -1,0 +1,216 @@
+module test.claim.canonical_introduction_head_synthetic
+
+// THE CANONICAL-INTRODUCTION CARRIAGE CLAIM (names_without_imports, PR-1 carriage lane; node
+// namespace-reference-derived-producer-bounded). A reference the LANGUAGE introduces carries
+// OccurrenceSynthetic by ARM, never an authored occurrence. The judgement is an EXPLICIT four-arm
+// match on std.occurrence_identity.NodeOccurrenceIdentity (the declaring home, not v2.std.node,
+// which only imports these): Minted, Projected and Pending answer to the owner question (false
+// here); Synthetic is reached ONLY through its own arm - no wildcard exists in this file - and the
+// authored-member count rides beside the predicate (cis_authored_member_count).
+// OccurrenceRoles.unminted is NOT cited anywhere here: it commingles reader gaps with unminted
+// heads at v2.compiler.reference_conservation:1017 (stern-ant-257).
+//
+// The projected/pending causes are TYPED as declared: OccurrenceProjected.caused_by is a
+// std.occurrence_identity.ScopedOccurrenceRef (an allocator-domain ordinal), OccurrencePending
+// .caused_by is an OccurrenceId - never a Node (stern-ant-257, P1-1).
+//
+// Every head-reading claim keeps the head's Option: an Absent head FAILS the claim (cis_head_of
+// returns Optional; the Synthetic legs demand Present AND the marked declaration-reference path
+// they expect, never bare Synthetic-on-nothing - stern-ant-257, P1-2).
+//
+// ZERO import lines: every name binds by its full path (the series rule exercised by its own test).
+// Match arms are BARE variant names - the form main's import-free claim files use; annotations and
+// expression-position constructions keep the full path.
+//
+// RED/TWIN (stern-ant-257, msg_0657226f + side chat P1-3):
+// - canonical_head_from_a_minted_source_is_authored_holds is the READER CONTROL over the list
+//   producer position: same producer, minted drive, answers as authored with the marked path.
+//   It is kept distinct from the rerouted sites (lower_list_introduction_at is not rerouted).
+// - THE PRODUCTION-FED ASSERTION is wrap_occupancy_head_is_a_canonical_introduction_reference_
+//   holds: it drives a producer THIS PR rerouted - v2.std.optional_layers.wrap_type_node_occupancy
+//   (src/v2/std/optional_layers.dag:83) - and reads its introduced head. The executed mutation
+//   (producer returns a minted head instead of the canonical introduction) makes THIS claim return
+//   FALSE - a value, not a refusal - and is reverted before the verdict ships.
+
+fn cis_minted_id() -> std.occurrence_identity.OccurrenceId {
+  std.occurrence_identity.OccurrenceId { value: 9 }
+}
+
+// The projected arm's cause: an ordinal inside a stated allocator domain, as DECLARED.
+fn cis_cause_ref() -> std.occurrence_identity.ScopedOccurrenceRef {
+  std.occurrence_identity.ScopedOccurrenceRef {
+    scope: std.content_hash.content_hash_atom(value: "cis-cause-scope"),
+    occurrence: cis_minted_id()
+  }
+}
+
+fn cis_plain() -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+  )
+}
+
+fn cis_source(kind: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [],
+    occurrence_id: kind
+  )
+}
+
+// The four-arm reader. No wildcard arm: every member of NodeOccurrenceIdentity is named.
+fn cis_is_synthetic(o: std.occurrence_identity.NodeOccurrenceIdentity) -> std.types.Bool {
+  match o {
+    OccurrenceMinted { id: _ } => false
+    OccurrenceProjected { id: _, caused_by: _ } => false
+    OccurrencePending { caused_by: _ } => false
+    OccurrenceSynthetic => true
+  }
+}
+
+// The excluded arms' witness: authored members count 1 on each authored arm, 0 on the Synthetic arm.
+fn cis_authored_member_count(o: std.occurrence_identity.NodeOccurrenceIdentity) -> v2.std.integer.Int {
+  match o {
+    OccurrenceMinted { id: _ } => 1
+    OccurrenceProjected { id: _, caused_by: _ } => 1
+    OccurrencePending { caused_by: _ } => 1
+    OccurrenceSynthetic => 0
+  }
+}
+
+// The head, as an Option. A node with no positional child has NO head - claims must say what they
+// demand of the head; Absent never satisfies a Synthetic leg (P1-2).
+fn cis_head_of(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+    Present { value: head } => std.optional.Present { value: head }
+    Absent => std.optional.Absent
+  }
+}
+
+// A Present head that is Synthetic by arm, counts zero authored members, and carries the marked
+// declaration-reference path the producer is required to stamp.
+fn cis_synthetic_head(n: v2.std.node.Node, expected: v2.std.qualified_name.QualifiedName) -> std.types.Bool {
+  match cis_head_of(n: n) {
+    Present { value: head } =>
+      cis_is_synthetic(o: head.occurrence_id)
+        && cis_authored_member_count(o: head.occurrence_id) == 0
+        && match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+             Present { value: p } => p == expected
+             Absent => false
+           }
+    Absent => false
+  }
+}
+
+// The authored twin of the same shape: a Present head, not Synthetic, one authored member, same
+// marked path requirement - the path is the producer's, whatever the identity drive.
+fn cis_authored_head(n: v2.std.node.Node, expected: v2.std.qualified_name.QualifiedName) -> std.types.Bool {
+  match cis_head_of(n: n) {
+    Present { value: head } =>
+      !cis_is_synthetic(o: head.occurrence_id)
+        && cis_authored_member_count(o: head.occurrence_id) == 1
+        && match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+             Present { value: p } => p == expected
+             Absent => false
+           }
+    Absent => false
+  }
+}
+
+// (1) THE CONSTRUCTOR: v2.std.qualified_name.canonical_introduction_reference writes OccurrenceSynthetic
+// by arm, and the node is a MARKED DECLARATION REFERENCE to the given path (never a bare spine: reading
+// the spine would be the identity-to-spelling fallback).
+test fn canonical_introduction_reference_head_is_synthetic_holds() -> std.types.Bool {
+  let head = v2.std.qualified_name.canonical_introduction_reference(t: v2.std.list_introduction.list_introduction_head_path())
+  cis_is_synthetic(o: head.occurrence_id)
+    && cis_authored_member_count(o: head.occurrence_id) == 0
+    && match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+         Present { value: p } => p == v2.std.list_introduction.list_introduction_head_path()
+         Absent => false
+       }
+}
+
+// (2) THE PRODUCER, LIST SIDE: lower_list_introduction_at over the Synthetic arm marks the head
+// Synthetic AND stamps the head path; no head, no pass.
+test fn list_head_from_synthetic_arm_is_synthetic_holds() -> std.types.Bool {
+  cis_synthetic_head(
+    n: v2.std.list_introduction.lower_list_introduction_at(
+      elements: [],
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
+    ),
+    expected: v2.std.list_introduction.list_introduction_head_path()
+  )
+}
+
+// (3) THE PRODUCER, MAP SIDE: lower_map_introduction over a Synthetic source marks its head
+// Synthetic AND stamps the map head path; no head, no pass.
+test fn map_head_from_synthetic_source_is_synthetic_holds() -> std.types.Bool {
+  let source = cis_source(kind: std.occurrence_identity.OccurrenceSynthetic)
+  let entry = v2.std.map_introduction.MapIntroductionEntryNodes {
+    key: cis_source(kind: std.occurrence_identity.OccurrenceSynthetic),
+    value: cis_source(kind: std.occurrence_identity.OccurrenceSynthetic),
+    source: source
+  }
+  cis_synthetic_head(
+    n: v2.std.map_introduction.lower_map_introduction(entries: [entry], source: source),
+    expected: v2.std.map_introduction.map_introduction_head_path()
+  )
+}
+
+// (4) THE FOUR-ARM EXCLUSION IS REAL: each authored arm answers to the owner question and counts as
+// authored; Synthetic is never reachable except through its own arm. Causes are typed as declared:
+// a ScopedOccurrenceRef for Projected, an OccurrenceId for Pending.
+test fn authored_arms_answer_to_the_owner_question_holds() -> std.types.Bool {
+  let minted = cis_source(kind: std.occurrence_identity.OccurrenceMinted { id: cis_minted_id() })
+  let projected = cis_source(kind: std.occurrence_identity.OccurrenceProjected { id: cis_minted_id(), caused_by: cis_cause_ref() })
+  let pending = cis_source(kind: std.occurrence_identity.OccurrencePending { caused_by: cis_minted_id() })
+  !cis_is_synthetic(o: minted.occurrence_id) && cis_authored_member_count(o: minted.occurrence_id) == 1
+    && !cis_is_synthetic(o: projected.occurrence_id) && cis_authored_member_count(o: projected.occurrence_id) == 1
+    && !cis_is_synthetic(o: pending.occurrence_id) && cis_authored_member_count(o: pending.occurrence_id) == 1
+}
+
+// (5) THE READER CONTROL (not a rerouted site): the list producer position, driven minted, answers as
+// authored WITH its marked head path - so a reversion of leg (2) moves this pair instead of being
+// absorbed silently.
+test fn canonical_head_from_a_minted_source_is_authored_holds() -> std.types.Bool {
+  cis_authored_head(
+    n: v2.std.list_introduction.lower_list_introduction_at(
+      elements: [],
+      occurrence_id: std.occurrence_identity.OccurrenceMinted { id: cis_minted_id() }
+    ),
+    expected: v2.std.list_introduction.list_introduction_head_path()
+  )
+}
+
+// (6) THE HINGE THE FOLD FLIPS MOVE DELIBERATELY: today the map producer's head BORROWS the source's
+// identity (map_introduction.dag:120/:146 pass source.occurrence_id), so a minted source yields a
+// minted head WITH the map head path. When the fold flips turn these heads Synthetic by arm, THIS
+// leg is the one that moves - in the same commit as the flip, consciously, with the manager reading
+// it.
+test fn map_head_borrows_a_minted_source_identity_today_holds() -> std.types.Bool {
+  let source = cis_source(kind: std.occurrence_identity.OccurrenceMinted { id: cis_minted_id() })
+  let entry = v2.std.map_introduction.MapIntroductionEntryNodes {
+    key: cis_source(kind: std.occurrence_identity.OccurrenceSynthetic),
+    value: cis_source(kind: std.occurrence_identity.OccurrenceSynthetic),
+    source: source
+  }
+  cis_authored_head(
+    n: v2.std.map_introduction.lower_map_introduction(entries: [entry], source: source),
+    expected: v2.std.map_introduction.map_introduction_head_path()
+  )
+}
+
+// (7) THE PRODUCTION-FED ASSERTION OVER A REROUTED PRODUCER: this PR routed
+// v2.std.optional_layers.wrap_type_node_occupancy (src/v2/std/optional_layers.dag:83) through
+// v2.std.qualified_name.canonical_introduction_reference; its introduced Optional head must answer
+// Synthetic WITH the optional declaration-identity path. The executed minted-head mutation of that
+// site makes THIS claim return FALSE (a value, not a refusal) - reported beside the clean run.
+test fn wrap_occupancy_head_is_a_canonical_introduction_reference_holds() -> std.types.Bool {
+  let wrapped = v2.std.optional_layers.wrap_type_node_occupancy(
+    base: cis_plain(),
+    depth: v2.std.optional_layers.one_optional_layer()
+  )
+  cis_synthetic_head(n: wrapped, expected: v2.std.qualified_name.optional_declaration_identity())
+}

@@ -24,7 +24,7 @@ import gunbc.compute.work_request {
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
-  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, UnitLaunchRefused,
+  SubjectUnresolved, ClaimRequestSubjectUnnameable, ToolchainMismatchRefused, UnitMemoryGrantExceeded, UnitEndingUnclassifiable, UnitEndedWithoutResult, ClaimModuleNotRun, UnitLaunchRefused,
   SeatStopObservationUnrenderable, SeatLeaseUnrenderable, IsolationUnrealized, IsolationRequirementDuplicated, DedicatedKernelRefused, ProviderClosedOnRestrictedHost,
 }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -48,7 +48,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
   remote_build_entry_admitted, remote_build_restricted_words_refusal,
-  remote_build_claims_word, remote_build_claims_module_limit, remote_build_claims_function_limit,
+  remote_build_claims_word, remote_build_claims_operand_limit,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -337,10 +337,14 @@ fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
   match op {
     RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
     RemoteRunClaims { modules } =>
-      fold(modules, init: [remote_build_claims_word as String], f: fn(acc, m) {
-        concat(acc, concat([m.entry as String], map(m.functions, name => name as String)))
-      })
+      fold(modules, init: [remote_build_claims_word as String], f: fn(acc, m) { concat(acc, remote_build_claim_module_words(m: m)) })
   }
+}
+
+// ONE MODULE'S OPERAND WORDS in a claims request: its entry, then its functions. Their count is what the module spends
+// of the request's operand bound (gunbc.compute.remote_build_wire remote_build_claims_operand_limit).
+fn remote_build_claim_module_words(m: RemoteClaimModule) -> List<String> {
+  concat([m.entry as String], map(m.functions, name => name as String))
 }
 
 fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
@@ -376,7 +380,7 @@ type RemoteBuildRequestRefusal
   | RequestClaimsEntryNotAClaimModule { entry: String, reason: String }
   | RequestClaimsFunctionUnnameable { entry: String, function: String, reason: String }
   | RequestClaimsDuplicate { entry: String, function: String? }
-  | RequestClaimsOverLimit { modules: Int, functions: Int }
+  | RequestClaimsOverLimit { operands: Int }
 
 type RemoteBuildRequestDecode
   = RemoteBuildWorkDecoded { work: RemoteBuildWork }
@@ -491,8 +495,8 @@ fn remote_build_decode_claims(operands: List<String>) -> RemoteBuildOperationDec
   if !remote_build_word_opens_claim_module(word: opening) {
     // A function before any module, or no operand at all: the first operand is where an entry belongs.
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: opening } }
-  } else if count(entries) > remote_build_claims_module_limit || count(tagged) > remote_build_claims_function_limit {
-    RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { modules: count(entries), functions: count(tagged) } }
+  } else if count(operands) > remote_build_claims_operand_limit {
+    RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { operands: count(operands) } }
   } else {
     match entries |> filter(e => !remote_build_entry_admitted(entry: e)) |> first {
       Present { value: outside } => RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: outside } }
@@ -570,9 +574,8 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
       Present { value: name } => join(["the function ", name, " is named twice for ", entry], "")
       Absent => concat("the claims module is named twice: ", entry)
     }
-    RequestClaimsOverLimit { modules, functions } => join([
-      "a claims request names at most ", to_string(value: remote_build_claims_module_limit), " modules and ", to_string(value: remote_build_claims_function_limit),
-      " functions; saw ", to_string(value: modules), " and ", to_string(value: functions),
+    RequestClaimsOverLimit { operands } => join([
+      "a claims request names at most ", to_string(value: remote_build_claims_operand_limit), " modules and functions together; saw ", to_string(value: operands),
     ], "")
   }
 }
@@ -1117,6 +1120,7 @@ fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBui
     UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => ServeWorkEndedUnsuccessfully
     UnitEndingUnclassifiable { exit_code: _, cause: _ } => ServeWorkEndedUnsuccessfully
     UnitEndedWithoutResult { result: _, process_end: _ } => ServeWorkEndedUnsuccessfully
+    ClaimModuleNotRun { killed_entry: _ } => ServeWorkEndedUnsuccessfully
   }
 }
 

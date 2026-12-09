@@ -121,6 +121,13 @@ import gunbc.harness.harness_tool { ValidationNotOffered }
 import std.decl_ref { DeclarationRef }
 import std.optional { Present, Absent }
 import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, census_exit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, row_census,
+}
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import v2.std.node { symbol_lexeme }
 import gunbc.serving.caller_retry_contract {
   DurableRetryProperty, PersistBeforeOffer, RetriableRefusal, StableTurnIdentity, IdempotentRetryDuplicateSuppression,
   NoExpiryOnLongWait, DurableCancellation, NoDoubleExecution, serving_route_caller_retry_rows, modeled_caller_retry_rows, modeled_caller_backlog,
@@ -509,6 +516,13 @@ data waiting_store_bypass_source: String = "module test.probe.caller_backlog_wai
 
 data waiting_idempotent_bypass_source: String = "module test.probe.caller_backlog_waiting_idempotent_bypass\nimport std.types { NonEmptyStr }\nimport gunbc.serving.caller_backlog { CallerWorkRecord, DurablePersistStanding, persist_waiting_idempotent_on_store }\nfn forge(root: NonEmptyStr, record: CallerWorkRecord) -> DurablePersistStanding {\n  persist_waiting_idempotent_on_store(root: root, record: record)\n}\n"
 
+// THE ADMITTED PUBLICATION PATH. Restored at the request of the layer-2 work item (it and its census
+// seed call were deleted by layer 0, gunbc #17517 squash 3839fd3e9b7). This is the one caller form of
+// `persist_waiting_durable` that is NOT a bypass: it routes a waiting persist through the admitted
+// durable-persist path, so its compile carries no `ConstructorCallAdmissionRefused`. The census half of
+// the restored claim reads this source; the keyed-read premise below reads the home module.
+data admitted_waiting_persist_source: String = "module test.probe.caller_backlog_admitted_waiting_persist\nimport std.types { NonEmptyStr, Int }\nimport gunbc.serving.caller_backlog { LogicalWorkId, CallerBacklogSnapshot, DurablePersistStanding, persist_waiting_durable }\nfn go(root: NonEmptyStr, snap: CallerBacklogSnapshot, work: LogicalWorkId, generation: Int) -> DurablePersistStanding {\n  persist_waiting_durable(root: root, snapshot: snap, work: work, seat: none, generation: generation)\n}\n"
+
 data rebind_bypass_source: String = "module test.probe.caller_backlog_rebind_bypass\nimport std.types { NonEmptyStr }\nimport gunbc.serving.caller_backlog { LogicalWorkId, SeatRef, DurableRebindStanding, rebind_reservation_durable }\nfn forge(root: NonEmptyStr, work: LogicalWorkId, next: SeatRef) -> DurableRebindStanding {\n  rebind_reservation_durable(root: root, work: work, expected: none, next: next)\n}\n"
 
 data rebind_pure_control_source: String = "module test.probe.caller_backlog_rebind_pure_control\nimport gunbc.serving.caller_backlog { LogicalWorkId, SeatRef, CallerBacklogSnapshot, RebindStanding, rebind_reservation }\nfn pure(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, next: SeatRef) -> RebindStanding {\n  rebind_reservation(snapshot: snapshot, work: work, expected: none, next: next)\n}\n"
@@ -557,6 +571,68 @@ test fn w_foreign_module_cannot_publish_an_initial_record() -> ProcessExit {
       wanted_subject: "persist_waiting_idempotent_on_store",
     ), holds: fn(n) { n == 1 }),
   ])
+}
+
+// THE RESTORED CLAIM (layer-2 handback of the census half deleted by layer 0, gunbc #17517 squash
+// 3839fd3e9b7). It was a `test fn -> ProcessExit` chaining `census_verdict_all` over three verdicts, two
+// of them compile-diagnostic census folds and one a decl_facts_at lookup premise. `census_verdict_all` is
+// a fold over the seed call; the ruling gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both
+// removes the seed, and a runner row can carry only what the runner compiles -- so the claim is restored
+// in its TWO honest halves, not one bundled `test fn`:
+//
+//   (1) THE CENSUS HALF, on the runner route, UNDER THE ORIGINAL IDENTITY. The two census verdicts were
+//       "the admitted publication path's compile has no blocking diagnostic" (total_blocking == 0) and
+//       "no ConstructorCallAdmissionRefused fires at persist_waiting_on_store on that source"
+//       (blocking_subject == 0). Both read the SAME thing -- the blocking histogram of one source is
+//       empty -- so they are one census row with `rows: []`, the runner compiling the fixture on the
+//       identical census fold (measure-armed, rendering nothing) the deleted seed call drove.
+//   (2) THE LOOKUP PREMISE, ported to the keyed read (its own claim, name suffixed -- see the fn below).
+//
+// The split into two claim identities is disclosed: the runner route recognizes a value whose type is
+// `CompileFixtureRow` and nothing else, so a Bool lookup premise cannot ride inside the same row, and a
+// second `test fn` is the honest place for it rather than re-introducing a fold over a deleted seed.
+test data w_typed_waiting_persist_is_the_admitted_publication_path: CompileFixtureRow =
+  row_census(
+    fixture: single_module_fixture(source: inline_fixture_module(content: admitted_waiting_persist_source)),
+    rows: []
+  )
+
+// THE PORTED PREMISE. The original was `census_premise("the pool holds no decl fact for
+// persist_record_cas", length(decl_facts_at(pool_roots:["dag"],
+// qualified_names:["gunbc.serving.caller_backlog.persist_record_cas"], type_names:[])) == 0)` -- a POOL-WIDE
+// absence (no module under `dag/` declares a binding that qualified name). `decl_facts_at` is deleted on
+// main (layer 0); the keyed read is its successor. This ports it as a read of the module the qualified
+// name NAMES AS ITS OWNER -- `gunbc.serving.caller_backlog`, read at its derived path through
+// v2.compiler.module_file_read home_module_read -- and asserts that home binds no `persist_record_cas`.
+//
+// THE NARROWING, STATED. A keyed read establishes absence IN THE READ FILE, not pool-wide: a home-module
+// absence is strictly weaker than the pool-wide absence the old premise stated. That narrowing is sound
+// HERE because of WHICH name is absent. The old premise's qualified name carried its owning module in
+// the name itself (`gunbc.serving.caller_backlog.persist_record_cas`); a fact under that name could only
+// be declared by that module, since a binding declared elsewhere is a DIFFERENT qualified name. So the
+// one home that could ever have carried the fact is `gunbc.serving.caller_backlog`, and reading that home
+// is the right place to look -- no pool scan is needed, and none is done. A fact `persist_record_cas` under
+// some OTHER module would not be the fact the premise named, so it is correctly outside the claim.
+//
+// FAIL CLOSED. A `HomeModuleUnread` (unreadable file, no derived file, refused grammar, tokenizer/parser
+// refusal, header disagreement) is NEVER read as absence: the arm returns `false` -- the claim does not
+// hold -- rather than counting a refused read as "the binding is not there" (gunbc.design_argument::fail_closed;
+// this is exactly the trap the public reader `home_module_bindings_named` does NOT avoid, answering `[]`
+// on the Unread arm, so the premise matches on `HomeModuleRead` directly instead of calling it).
+test fn w_typed_waiting_persist_home_binds_no_record_cas() -> Bool {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(
+        home: "gunbc.serving.caller_backlog",
+        prepared: prepared,
+        lex: dag_prepared_lex()
+      ) {
+        HomeModuleParsed { bindings: bs } =>
+          count(filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "persist_record_cas" })) == 0
+        HomeModuleUnread { home: _, file: _, cause: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // A serving seat is fenced on its LeaseGrant generation, not a money account. Stale generation

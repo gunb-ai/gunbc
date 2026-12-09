@@ -1,6 +1,7 @@
 module gunbc.instruments.multi_module_compile_fixture
 
 import std.types { String, NonEmptyStr, Bool, Int, List }
+import std.algebra { list_flat_map }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 
 // THE ISOLATED MULTI-MODULE COMPILE FIXTURE. A caller authors a MANIFEST of `.dag` modules and
@@ -348,4 +349,616 @@ fn compile_dag_multi_module_fixture(paths: List<String>, contents: List<String>,
 
 fn claim_scope_dag_multi_module_fixture(paths: List<String>, contents: List<String>, entry_module_path: String) -> ClaimScopeFixtureOutcome {
   claim_scope_dag_multi_module_fixture(paths: paths, contents: contents, entry_module_path: entry_module_path)
+}
+
+// ══════════════════════════════════════════════════════════════════════════════════════════
+// THE RUNNER-COMPILED FIXTURE ROW (gunbc.plans.interpreter_back_doors, layer 1:
+// emit-check-fixtures-are-compiled-by-the-test-runner; ruling
+// gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03 disposition D2).
+//
+// WHAT A ROW REPLACES. A claim used to write a call `f(source, path, includes, excludes) -> Bool`
+// whose name resolved to a Rust function that the interpreter answered from Rust: a `free_call.*` arm
+// that called the seed compiler synchronously. The claim's subject was therefore a host call the program could neither see nor
+// refuse -- the shape this plan exists to retire. Here the claim is DATA: the fixture source, the
+// path its bytes enter the compile at, and what the compile is expected to decide. `gunbc test`
+// reads the row, compiles the fixture with the compiler under test, and compares. Nothing in
+// `.dag` reaches the seed any more, and there is no interpreter arm to answer.
+//
+// WHY THE ROWS LIVE IN THIS MODULE AND NOT IN A NEW ONE. This module already owns the three facts
+// a fixture compile needs: a manifest of authored modules with an entry, an outcome that separates
+// the compile's verdict from the harness's, and `gunbc.compile_diagnostic_census
+// CompileDiagnosticCensusRow` as the vocabulary for what a compile reported. A second row family
+// beside it would be the same three facts authored twice, and the layer-2 item
+// (diagnostic-census-fixtures-are-compiled-by-the-test-runner) moves the multi-module fixtures and
+// the census expectations onto THESE rows -- which is why a manifest is a LIST of modules here even
+// though every layer-1 row is a one-module manifest, and why a refusal expectation is a list of
+// located diagnostics rather than a Bool.
+//
+// IDENTITY IS THE DECLARATION, NOT A FIELD. A row carries no id: its identity is the enrollment
+// the claim route already minted -- `<claim module path>::<declaration name>` -- which is the same
+// identity the `test fn` it replaced carried. An authored id beside that would be a second
+// authority over one fact, free to drift from the declaration naming it.
+//
+// THE EXPECTED OUTCOME IS ACCEPTED TEXT, A LOCATED REFUSAL, OR AN UNLOCATED ONE -- AND NOTHING
+// ELSE. There is
+// deliberately no arm meaning "the runner could not compile this": that is the RUNNER's verdict, a
+// typed refusal the route reports and which is never held (the red control of this work item is
+// exactly a cannot-compile read as a result). An author who could write it could make a fixture the
+// runner never compiled go green.
+// `UnnamedRefusalExpected` is not a wildcard: it asserts the compile was REFUSED, so a fixture that
+// compiles cleanly goes red on it. It exists because the untyped compile check answered a refusal
+// with `false` and no location at all, and about half the old negative claims asserted only "the
+// compile refused" -- a negated call of that check. Those claims carry
+// no diagnostic names to compare, and an arm says which fact they assert, where
+// `RefusalExpected { diagnostics: [] }` would read as "the compile must report no blocking
+// diagnostic" -- the opposite of what those claims mean. A refusal the compile reported anyway is
+// still printed beside the claim when such a check does not hold, so the names are one run away from
+// an author who wants to locate the expectation later.
+// ══════════════════════════════════════════════════════════════════════════════════════════
+
+// WHERE A FIXTURE MODULE'S BYTES COME FROM. `TreeFileFixtureContent` keeps the PATH and the runner
+// reads the tree; a row whose source is a file does not copy its content into the claim, so the
+// file stays the authority and the claim stays a reader of it. `InlineFixtureContent` is for a
+// fixture that must not be a corpus module -- a second `fn length` anywhere under dag/ or src/v2
+// makes every bare `length` an unimported two-declarer at the floor -- where the bytes ARE the
+// subject and there is no file to keep.
+type RunnerFixtureBody
+  = InlineFixtureContent { content: String }
+  | TreeFileFixtureContent { read_from: NonEmptyStr }
+
+// `path` is where the module's bytes ENTER THE COMPILE (the path diagnostics and the emitted-file
+// lookup key off), which for a tree-file module is not where its bytes were read from.
+type RunnerFixtureModule {
+  path: NonEmptyStr
+  body: RunnerFixtureBody
+}
+
+type RunnerFixtureManifest {
+  modules: List<RunnerFixtureModule>
+  entry: NonEmptyStr
+}
+
+// ONE LOCATED REFUSAL: the class half of the host's `compile_clean_diagnostic_histogram_key` and
+// that key's name half, exactly as `gunbc.compile_diagnostic_census` projects them. `count` and
+// `rendered_pair` are NOT here: at this layer the author states WHICH refusals fired, not how many
+// times nor what they rendered, and a field the comparison ignores would be a decoy -- the runner
+// reports blocking rows only, so `blocking` is not authorable either. Layer 2 extends this arm
+// with the whole census row when `compile_dag_diagnostic_census` moves onto these rows.
+type ExpectedBlockingDiagnostic {
+  diagnostic_class: NonEmptyStr
+  subject_name: String
+}
+
+// ONE ROW OF THE COMPILED GRAPH'S DIAGNOSTIC HISTOGRAM, in the grain `gunbc.compile_diagnostic_census`
+// projects it: the class half and the name half of the compiler's own
+// `compile_clean_diagnostic_histogram_key`, and the number of times that key occurred. `blocking` is
+// NOT here because the severity partition is the compiler's, not the author's
+// (`compile_clean_diagnostic_is_hard` is the single authority -- an authorable arm would let a row
+// declare its own severity, which is gunbc.design_argument::single_authority's meaning fork). This is
+// the arm the census corpus moves onto; `count` is the whole reason it is not the `RefusalExpected`
+// arm one layer up, which deliberately states WHICH refusals fired and not how many times.
+type ExpectedCensusRow {
+  diagnostic_class: NonEmptyStr
+  subject_name: String
+  count: Int
+}
+
+// THE KEY A DIFFERENTIAL NAMES: a diagnostic class at a subject, on the BLOCKING side. The runner
+// forces `blocking == true` at the target, reproducing `censuses_differ_by_exactly_the_target_key`.
+type CensusRelationKey {
+  diagnostic_class: NonEmptyStr
+  subject_name: String
+}
+
+// THE CLOSED RELATION between two censuses -- exactly the three the deleted accessors spelled, so a
+// fourth relation is a new variant here plus a new runner branch, never an accepted-by-shape surprise.
+// `HistogramsEqual` / `BlockingHistogramsEqual` are `census_histograms_equal` and
+// `census_blocking_histograms_equal`; `DifferByExactlyKey` is the directional red-minus-green-by-one at
+// `key`, all other keys of either side equal, over the union of keys.
+type CensusPairRelation
+  = HistogramsEqual
+  | BlockingHistogramsEqual
+  | DifferByExactlyKey { key: CensusRelationKey }
+  | CountDelta { selector: CensusSelector, cmp: CensusDeltaCmp, k: Int }
+
+// THE COMPARATORS the red-minus-baseline blocking delta uses in the corpus (`== 0`, `== 1`, `>= 1`,
+// `> 0`, `<= 0`). `AtMost` is present only for the `<= 0` not-positive use, which is genuinely different
+// from `Eq { 0 }` because a delta may be negative.
+type CensusDeltaCmp
+  = DeltaEq
+  | DeltaAtLeast
+  | DeltaAtMost
+
+// THE SINGLE-CENSUS PREDICATE, closed to two forms: the whole-histogram multiset pin and one counted
+// form whose selector + comparator subsume every `census_verdict` projection-and-predicate the corpus
+// used. Nothing else parses. A located `== k` at one `(class, subject)` is `Count { Located, Eq, k }`.
+type CensusPredicate
+  = ExactBlocking { rows: List<ExpectedCensusRow> }
+  | Count { selector: CensusSelector, cmp: CensusCmp, k: Int }
+
+// THE SEVERITY partition a selector sums over. `any_class_census` (a class filter with NO severity
+// filter) is `Either`; the blocking projections are `Blocking`; an advisory-only wall is `Advisory`. It
+// is a closed three-arm, not a Bool, so "no severity filter" is expressible and is not conflated with
+// "blocking only" (a Bool could not say Either).
+type Severity
+  = SeverityBlocking
+  | SeverityAdvisory
+  | SeverityEither
+
+// THE SELECTION a `Count` sums: every blocking row, every row, rows of some classes at a severity,
+// or a single `(class, subject)` key at a severity. `total_blocking_census` is `Classes { classes: [],
+// severity: Blocking }`; `total_rows_census` is `AllRows`; `blocking_class_census(c)` is `Classes {
+// classes: [c], severity: Blocking }`; `any_class_census(c)` is `Classes { classes: [c], severity: Either }`.
+type CensusSelector
+  = AllBlocking
+  | AllRows
+  | Classes { classes: List<String>, severity: Severity }
+  | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+
+// THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
+// bodies are `Eq { 0 }`; there is no `AtMost` because none is used.
+type CensusCmp
+  = CountEq
+  | CountAtLeast
+
+// WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
+// diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
+// `RefusalExpected` is the refused arm: the compile's BLOCKING diagnostic set is EXACTLY this set,
+// so a fixture that refuses for a different reason -- or for an additional one -- is not held.
+// Comparing the whole blocking set rather than membership is what makes the red control reachable:
+// the population is the whole compile's, imported closure included (see
+// gunbc.compile_diagnostic_census's note on the row set being the whole compile's), so a closure
+// that starts refusing is a change in what the fixture proves, not noise to be ignored.
+//
+// EVERY ARM CARRIES THE PATH THE FIXTURE IS COMPILED TO RENDER. It is not decoration, and it is
+// why the refused arms are not the deleted builtin's Bool: the builtin passed its `file_path` into
+// the compile itself (`compile_fixture_rendering_only_what_is_read` renders ONLY WHAT IS READ), so
+// the path chosen decided WHICH diagnostics the compile produced. A refusal row that dropped the
+// path would assert about a different compile than the claim did -- measured, not reasoned: with
+// the path dropped, the three refusal arms of test.claim.claim_cost_observation_type_wall_witness
+// (`undefined_name_refuses_to_compile`, `wrong_scalar_argument_refuses_to_compile`,
+// `censored_population_refuses_to_compile`) went from held to did-not-hold on an otherwise
+// unchanged row, because the unscoped render does not raise the diagnostics the scoped one does.
+// For an accepted arm the path is also the file whose text is read; for a refused arm it is the
+// render subject alone.
+type CompileExpectation
+  = EmittedTextExpected {
+      emitted_file: NonEmptyStr
+      includes: List<String>
+      excludes: List<String>
+    }
+  | RefusalExpected {
+      rendered_path: NonEmptyStr
+      diagnostics: List<ExpectedBlockingDiagnostic>
+    }
+  | UnnamedRefusalExpected { rendered_path: NonEmptyStr }
+  | CensusExpected { predicate: CensusPredicate }
+  | CensusPairExpected { source_b: String, relation: CensusPairRelation }
+
+// ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
+// row with two checks; the row is held when every check holds.
+type CompileFixtureCheck {
+  fixture: RunnerFixtureManifest
+  expectation: CompileExpectation
+}
+
+// THE ROW a claim declares with the authored `test` marker:
+//   `test data <name>: CompileFixtureRow = compile_fixture_row([...])`
+// Discovery enrolls a marked declaration by name whatever its form, so the row reaches the route
+// under the same `<module>::<name>` identity as the `test fn` it replaced, and the route -- never
+// the interpreter -- performs the compile.
+type CompileFixtureRow {
+  checks: List<CompileFixtureCheck>
+}
+
+// ── constructors ────────────────────────────────────────────────────────────────────────────
+// THE PATH A SINGLE-MODULE EMIT-CHECK FIXTURE ENTERS THE COMPILE AT. The deleted builtin compiled
+// every single-module fixture at this one path; a row states it as data rather than inheriting it
+// from the host, and `single_module_fixture` derives the entry from the module that carries it.
+data emit_check_fixture_entry_path: NonEmptyStr = "test.dag"
+
+fn inline_fixture_module(content: String) -> RunnerFixtureModule {
+  RunnerFixtureModule {
+    path: emit_check_fixture_entry_path,
+    body: InlineFixtureContent { content: content }
+  }
+}
+
+// A fixture whose bytes live in a tree file. `read_from` is that file; the bytes still enter the
+// compile at the emit-check entry path, so the check is over the same program the deleted builtin
+// compiled from a `filesystem_read` of the same file.
+fn tree_file_fixture_module(read_from: String) -> RunnerFixtureModule {
+  RunnerFixtureModule {
+    path: emit_check_fixture_entry_path,
+    body: TreeFileFixtureContent { read_from: read_from }
+  }
+}
+
+// A LAYER-1 MANIFEST: one module, which is the entry. Layer 2 adds the multi-module constructor to
+// this same family rather than starting a second one.
+fn single_module_fixture(source: RunnerFixtureModule) -> RunnerFixtureManifest {
+  RunnerFixtureManifest { modules: [source], entry: source.path }
+}
+
+fn emitted_text_expected(
+  emitted_file: String,
+  includes: List<String>,
+  excludes: List<String>
+) -> CompileExpectation {
+  EmittedTextExpected {
+    emitted_file: emitted_file,
+    includes: includes,
+    excludes: excludes
+  }
+}
+
+fn expected_blocking_diagnostic(class: String, subject: String) -> ExpectedBlockingDiagnostic {
+  ExpectedBlockingDiagnostic { diagnostic_class: class, subject_name: subject }
+}
+
+// A LOCATED REFUSAL: the compile's blocking diagnostic set must be exactly `rows`, and the fixture
+// is compiled rendering `rendered_path` -- the path the claim named when the check was a builtin
+// call, which is part of what the compile was (see `CompileExpectation`).
+fn refusal_expected(
+  rendered_path: String,
+  rows: List<ExpectedBlockingDiagnostic>
+) -> CompileExpectation {
+  RefusalExpected { rendered_path: rendered_path, diagnostics: rows }
+}
+
+// The compile must be REFUSED, and the claim names no diagnostic. What the old negated check
+// could say, and nothing less: a fixture that compiles cleanly goes red on this row. This is the
+// runner's verdict about a compile, not an author's escape hatch -- there is no arm meaning "the
+// runner could not compile this", and a row cannot hold by being uncompilable.
+fn unnamed_refusal_expected(rendered_path: String) -> CompileExpectation {
+  UnnamedRefusalExpected { rendered_path: rendered_path }
+}
+
+fn compile_fixture_check(
+  fixture: RunnerFixtureManifest,
+  expectation: CompileExpectation
+) -> CompileFixtureCheck {
+  CompileFixtureCheck { fixture: fixture, expectation: expectation }
+}
+
+fn compile_fixture_row(checks: List<CompileFixtureCheck>) -> CompileFixtureRow {
+  CompileFixtureRow { checks: checks }
+}
+
+// One check, spelled once: the overwhelmingly common row is a single fixture and a single
+// expectation, and wrapping it by hand at every call site is three lines of ceremony per claim.
+fn compile_fixture_row_for(fixture: RunnerFixtureManifest, expectation: CompileExpectation) -> CompileFixtureRow {
+  compile_fixture_row(checks: [compile_fixture_check(fixture: fixture, expectation: expectation)])
+}
+
+// THE THREE SHAPES A CLAIM ACTUALLY WRITES. Almost every moved claim is one fixture and one of: this
+// text came out, that compile was refused, or all of several rows hold. Naming them keeps a claim one
+// line and keeps the arms of `CompileExpectation` -- which are the compile's possible verdicts -- from
+// leaking into every claim as record literals.
+fn row_with_emitted_text(
+  fixture: RunnerFixtureManifest,
+  emitted_file: String,
+  includes: List<String>,
+  excludes: List<String>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: emitted_text_expected(
+      emitted_file: emitted_file,
+      includes: includes,
+      excludes: excludes
+    )
+  )
+}
+
+fn row_refused(
+  fixture: RunnerFixtureManifest,
+  rendered_path: String
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: unnamed_refusal_expected(rendered_path: rendered_path)
+  )
+}
+
+// THE SAME REFUSAL, LOCATED: the claim names WHICH diagnostics refuse the fixture, and the row is
+// held only when the compile's blocking set is exactly those. Use this for a negative control whose
+// fixture does not parse -- the class and subject are the halves of the compiler's own histogram key
+// (`gunbc.cli_run.compile_clean::compile_clean_diagnostic_histogram_key`), so they are read off one
+// run of the claim (`[fixture-row] ... arm=unnamed_refusal observed=[...]`) and are not invented. A
+// row written with `row_refused` where the compile's reason is known is a weaker assertion than the
+// author had: the unparseable fixture would still "refuse" if the compiler broke for another reason.
+//
+// THE SUBJECT IS COPIED, NOT RETYPED. It is the histogram key's subject half, which the compiler
+// clips at 80 characters with a trailing ellipsis (`truncate_histogram_label`); a
+// long parse message therefore appears in the row with that ellipsis, exactly as the run printed it.
+// Retyping the compiler's message from source would name a subject the host never produces, and the
+// row would go red for the author's transcription rather than for the compiler's behaviour.
+fn row_refused_named(
+  fixture: RunnerFixtureManifest,
+  rendered_path: String,
+  rows: List<ExpectedBlockingDiagnostic>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: refusal_expected(rendered_path: rendered_path, rows: rows)
+  )
+}
+
+// THE WHOLE HISTOGRAM, PINNED: the claim that used to call `compile_dag_diagnostic_census` and fold
+// its blocking rows now states the WHOLE blocking histogram -- every `(class, subject)` and how many
+// times each occurred -- and the runner compiles the fixture on the IDENTICAL census fold the deleted
+// seed call drove (`cli_run::compile_dag_diagnostic_census`, measure-armed, rendering nothing). The
+// comparison is a MULTISET over `(class, subject, count)`, not a set: two rows the author folded into
+// one `census_total_count` are two rows here, and a count that moved is a count the subject changed.
+// A fixture whose census cannot be taken (a compile that could not run) is the runner's refusal, never
+// a held histogram -- the census fold answers `CensusNotRunnable` and the route reports it as a typed
+// refusal, exactly as it does a fixture it cannot compile (the red control of this work item).
+fn row_census(
+  fixture: RunnerFixtureManifest,
+  rows: List<ExpectedCensusRow>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: census_expected(rows: rows)
+  )
+}
+
+fn expected_census_row(
+  diagnostic_class: String,
+  subject_name: String,
+  count: Int
+) -> ExpectedCensusRow {
+  ExpectedCensusRow {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    count: count
+  }
+}
+
+fn census_expected(rows: List<ExpectedCensusRow>) -> CompileExpectation {
+  CensusExpected { predicate: exact_blocking(rows: rows) }
+}
+
+// THE WHOLE-HISTOGRAM PIN and the ONE COUNTED FORM, plus the selectors/comparators `Count` takes. These
+// are the only census predicates the runner realizes; each mirrors a `census_verdict` shape the corpus
+// used, and a shape the corpus did not use has no constructor here.
+
+fn exact_blocking(rows: List<ExpectedCensusRow>) -> CensusPredicate {
+  ExactBlocking { rows: rows }
+}
+
+fn count(
+  selector: CensusSelector,
+  cmp: CensusCmp,
+  k: Int
+) -> CensusPredicate {
+  Count { selector: selector, cmp: cmp, k: k }
+}
+
+fn selector_all_blocking() -> CensusSelector {
+  AllBlocking
+}
+
+fn selector_all_rows() -> CensusSelector {
+  AllRows
+}
+
+fn selector_classes(classes: List<String>, severity: Severity) -> CensusSelector {
+  Classes { classes: classes, severity: severity }
+}
+
+fn selector_located(
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  Located {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    severity: severity
+  }
+}
+
+fn severity_blocking() -> Severity {
+  SeverityBlocking
+}
+
+fn severity_advisory() -> Severity {
+  SeverityAdvisory
+}
+
+fn severity_either() -> Severity {
+  SeverityEither
+}
+
+fn cmp_eq() -> CensusCmp {
+  CountEq
+}
+
+fn cmp_at_least() -> CensusCmp {
+  CountAtLeast
+}
+
+// THE COUNTED ROW. `fixture` is compiled with the census fold, the selector's sum is taken, and `cmp`
+// decides it against `k`. A census that cannot be taken is the runner's typed CensusNotRunnable, never a
+// sum read as clean.
+fn row_count(
+  fixture: RunnerFixtureManifest,
+  selector: CensusSelector,
+  cmp: CensusCmp,
+  k: Int
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: CensusExpected { predicate: count(selector: selector, cmp: cmp, k: k) }
+  )
+}
+
+// CONVENIENCE SUGAR over `row_count` for the two projections that dominate the corpus: "the blocking
+// sum over these classes is exactly/at-least k" and "the located (class, subject) blocking count is
+// exactly k". An empty `classes` list means every class (the whole blocking census).
+fn row_blocking_classes_eq(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+fn row_blocking_classes_at_least(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: k
+  )
+}
+
+fn row_located_blocking_eq(
+  fixture: RunnerFixtureManifest,
+  diagnostic_class: String,
+  subject_name: String,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_located(
+      diagnostic_class: diagnostic_class,
+      subject_name: subject_name,
+      severity: severity_blocking()
+    ),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+// THE GENERIC SUGAR, one severity axis. These carry the `Severity` the corpus's `any_class_census`
+// (severity-independent class selection) needs and the located `== k` at any severity; the blocking sugar
+// above is the `Blocking`-specialised form that already dominates the corpus.
+fn row_classes_eq(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  severity: Severity,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+fn row_classes_at_least(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  severity: Severity,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity),
+    cmp: cmp_at_least(),
+    k: k
+  )
+}
+
+fn row_located_eq(
+  fixture: RunnerFixtureManifest,
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_located(
+      diagnostic_class: diagnostic_class,
+      subject_name: subject_name,
+      severity: severity
+    ),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+// ONE CLAIM, TWO COMPILES. `fixture` is source_a (the row's own module) and `source_b` is the second
+// source carried in the expectation; the runner compiles BOTH with the same census fold inside the same
+// panic boundary and decides `relation` between them. A side that cannot be taken is the runner's typed
+// CensusPairNotRunnable naming which side, never an equal-or-differing verdict.
+fn row_census_pair(
+  fixture: RunnerFixtureManifest,
+  source_b: String,
+  relation: CensusPairRelation
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: census_pair_expected(source_b: source_b, relation: relation)
+  )
+}
+
+fn census_pair_expected(source_b: String, relation: CensusPairRelation) -> CompileExpectation {
+  CensusPairExpected { source_b: source_b, relation: relation }
+}
+
+fn census_relation_histograms_equal() -> CensusPairRelation {
+  HistogramsEqual
+}
+
+fn census_relation_blocking_histograms_equal() -> CensusPairRelation {
+  BlockingHistogramsEqual
+}
+
+fn census_relation_differ_by_exactly_key(
+  diagnostic_class: String,
+  subject_name: String
+) -> CensusPairRelation {
+  DifferByExactlyKey {
+    key: CensusRelationKey {
+      diagnostic_class: diagnostic_class as NonEmptyStr,
+      subject_name: subject_name
+    }
+  }
+}
+
+fn census_relation_count_delta(
+  selector: CensusSelector,
+  cmp: CensusDeltaCmp,
+  k: Int
+) -> CensusPairRelation {
+  CountDelta { selector: selector, cmp: cmp, k: k }
+}
+
+// `total blocking delta` is the `AllBlocking` selector over `CountDelta` -- sugar, not a distinct arm.
+fn census_relation_total_blocking_delta(cmp: CensusDeltaCmp, k: Int) -> CensusPairRelation {
+  CountDelta { selector: selector_all_blocking(), cmp: cmp, k: k }
+}
+
+fn delta_cmp_eq() -> CensusDeltaCmp {
+  DeltaEq
+}
+
+fn delta_cmp_at_least() -> CensusDeltaCmp {
+  DeltaAtLeast
+}
+
+fn delta_cmp_at_most() -> CensusDeltaCmp {
+  DeltaAtMost
+}
+
+// SEVERAL ROWS, ONE CLAIM: the claim that chained two emit checks with `&&` is one row whose checks
+// are the concatenation, in order. Held when every check holds; the route names the first that does
+// not, so ordering is also the order an author reads the failures in.
+fn rows_all(rows: List<CompileFixtureRow>) -> CompileFixtureRow {
+  CompileFixtureRow { checks: list_flat_map(xs: rows, f: row => row.checks) }
 }

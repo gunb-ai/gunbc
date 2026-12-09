@@ -8,7 +8,7 @@ import extdeps.bazel.target_pattern { SubtreeTargets, TargetPattern }
 import v2.compiler.native_test_vocabulary {
   NativeTestPassed, NativeTestReturnedOther,
   NativeTestStage, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
-  NativeRouteTestIdentity, NativeRouteMemberRow
+  NativeRouteTestIdentity, NativeRouteMemberRow,
 }
 import v2.workflow.v2_native_route {
   NativeRouteExclusionCause,
@@ -205,7 +205,7 @@ test fn w_RED_an_unrostered_divergence_is_new_debt() -> Bool {
   lost_with(
     v: judge(
       standing: minted(universe: [], rows: [], dispositions: []),
-      readings: [native_frontier_reading(row: NativeRouteMemberRow { identity: subject_b, verdict: NativeTestReturnedOther }, expected_red: [], route_gap: [])]
+      readings: [native_frontier_reading(row: NativeRouteMemberRow { identity: subject_b, verdict: NativeTestReturnedOther, module_frontier: optional_absent() }, expected_red: [], route_gap: [])]
     ),
     prefix: "NEW DEBT"
   )
@@ -412,8 +412,8 @@ test fn debt_clauses_are_not_integrity_refusals() -> Bool {
 // A PASS AGAINST THE FLOOR'S PASS EXPECTATION READS AS AGREEMENT. The reading goes through the
 // same disposition admission uses. A non-Boolean return reads as a divergence.
 test fn a_member_row_reads_through_admissions_disposition() -> Bool {
-  let pass = native_frontier_reading(row: NativeRouteMemberRow { identity: subject_a, verdict: NativeTestPassed }, expected_red: [], route_gap: [])
-  let other = native_frontier_reading(row: NativeRouteMemberRow { identity: subject_a, verdict: NativeTestReturnedOther }, expected_red: [], route_gap: [])
+  let pass = native_frontier_reading(row: NativeRouteMemberRow { identity: subject_a, verdict: NativeTestPassed, module_frontier: optional_absent() }, expected_red: [], route_gap: [])
+  let other = native_frontier_reading(row: NativeRouteMemberRow { identity: subject_a, verdict: NativeTestReturnedOther, module_frontier: optional_absent() }, expected_red: [], route_gap: [])
   let pass_agrees = match pass.row.attained { AttainAgreed => true  _ => false }
   let other_diverges = match other.row.attained { AttainDiverged { cause: _ } => true  _ => false }
   pass_agrees && other_diverges

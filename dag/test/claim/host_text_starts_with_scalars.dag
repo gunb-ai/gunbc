@@ -1,0 +1,59 @@
+module test.claim.host_text_starts_with_scalars
+
+import std.host_text { starts_with }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// std.host_text starts_with IS THE LEADING-SCALAR TEST, through the imported declaration. It is the control
+// for the seam's realization: the declaration's body is the self-call, so no case here can hold unless the
+// realization named by the std.primitive_projection row (primitive_starts_with, HostRealizedSeam) answers the
+// operation. Positions are UNICODE SCALARS, which is what separates the astral and the decomposed cases from a
+// leading-bytes reading: "e" + U+0301 is two positions, U+0301 alone is not its leading one, and U+1F600 is one
+// position whatever its encoding's width. Code points are spelled with \u{...} so a reader never has to guess
+// whether a glyph in this file is precomposed.
+
+test fn the_empty_prefix_is_a_prefix_of_every_text_holds() -> Bool {
+  starts_with(text: "abc", prefix: "")
+}
+
+test fn the_empty_text_takes_the_empty_prefix_holds() -> Bool {
+  starts_with(text: "", prefix: "")
+}
+
+test fn an_exact_ascii_text_is_its_own_prefix_holds() -> Bool {
+  starts_with(text: "abc", prefix: "abc")
+}
+
+test fn a_leading_ascii_run_is_a_prefix_holds() -> Bool {
+  starts_with(text: "abc", prefix: "ab")
+}
+
+test fn a_non_leading_ascii_run_is_not_a_prefix_holds() -> Bool {
+  !starts_with(text: "abc", prefix: "bc")
+}
+
+test fn a_prefix_longer_than_the_text_is_not_a_prefix_holds() -> Bool {
+  !starts_with(text: "ab", prefix: "abc")
+}
+
+test fn a_decomposed_accent_takes_its_leading_scalar_holds() -> Bool {
+  starts_with(text: "\u{65}\u{301}", prefix: "\u{65}")
+}
+
+test fn a_decomposed_accent_takes_both_of_its_scalars_holds() -> Bool {
+  starts_with(text: "\u{65}\u{301}", prefix: "\u{65}\u{301}")
+}
+
+test fn the_trailing_scalar_of_a_decomposed_accent_is_not_its_prefix_holds() -> Bool {
+  !starts_with(text: "\u{65}\u{301}", prefix: "\u{301}")
+}
+
+test fn an_astral_scalar_is_a_one_position_prefix_holds() -> Bool {
+  starts_with(text: "\u{1F600}a", prefix: "\u{1F600}")
+}
+
+test fn an_astral_scalar_after_a_leading_scalar_is_not_a_prefix_holds() -> Bool {
+  !starts_with(text: "a\u{1F600}", prefix: "\u{1F600}")
+}

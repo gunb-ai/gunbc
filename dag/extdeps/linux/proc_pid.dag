@@ -1,0 +1,151 @@
+module extdeps.linux.proc_pid
+
+import std.types { String, NonEmptyStr, Bool, List }
+import std.nat { Nat, nat_to_decimal_string }
+import std.algebra { trim, string_contains }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.external_authority { ExternalAuthority }
+import extdeps.uri { Uri, Https }
+import extdeps.tools.gnu_coreutils { readlink_command }
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "man7.org/linux/man-pages/man5/proc.5.html"
+  }
+}
+
+// THE /proc/<pid>/ LEAF GRAMMAR HAS ONE HOME, AND IT IS NOT IN A CONSUMER. Every repository reader that
+// wants a fact about a SPECIFIC process has to spell the same three things: the literal "/proc/", the
+// decimal pid, and the leaf name the kernel documents. That spelling was a private helper inside
+// gunbc.build_cache.build_cache_endpoint_observe, so the next reader had no admitted place to ask and the
+// natural alternative was a fresh literal — which is how a typo'd leaf ("exc") becomes a silent
+// "unreadable process" verdict rather than a located defect (gunbc.design_argument::single_authority: one place per
+// fact; gunbc.design_argument::fail_closed: a path this program cannot have meant must not be spellable).
+//
+// THE LEAF IS TYPED, NEVER A FREE STRING. A caller chooses a kernel-documented leaf or it gets no path. The
+// consequence is the point: the leaf roster below is the whole set of per-process leaves this repository
+// reads, so a new leaf is an admitted kernel fact with a citation and a name, not a string that compiles.
+//
+// WHAT LIVES HERE AND WHAT DOES NOT. This module owns the path grammar and the reads of the two SYMLINK
+// leaves — exe and cwd — because reading a symbolic link is readlink(2), not open(2): readlink(1) prints the
+// link's target text and refuses on a path that is not a symlink, which is a different kernel interface from
+// the plain-text reads the sibling field modules own (extdeps.linux.proc_stat owns /proc/stat's fields,
+// extdeps.linux.proc_pid_stat owns /proc/<pid>/stat's). A plain file read of a proc leaf stays the caller's
+// cat over the path this module gives it.
+
+// THE PER-PROCESS LEAVES THIS REPOSITORY READS, one arm per kernel-documented leaf, plus the process
+// DIRECTORY itself, which is what gunbc.build_cache.build_cache_endpoint_observe lists to read a process
+// owner without crossing the fleet SSH edge with a `%` (that module's own comment carries the reason).
+// exe and cwd are the symlink leaves; the activation observation
+// (gunbc.live_deploy.release_pair_activation) is the consumer that needs both.
+type ProcPidLeaf
+  = ProcPidDirectory
+  | ProcPidExe
+  | ProcPidCwd
+  | ProcPidStat
+  | ProcPidCgroup
+
+// THE ROSTER IS THE SUM, so a witness can enumerate every arm and no arm can be added without the roster
+// noticing.
+data proc_pid_leaf_roster: List<ProcPidLeaf> = [
+  ProcPidDirectory,
+  ProcPidExe,
+  ProcPidCwd,
+  ProcPidStat,
+  ProcPidCgroup,
+]
+
+// THE LEAF NAMES THE KERNEL DOCUMENTS. proc(5): the per-process directory holds `exe` (a symlink to the
+// pathname of the program executed), `cwd` (a symlink to the current working directory), `stat` and
+// `cgroup`. The process directory itself has no leaf name, so its spelling is the directory path with no
+// leaf appended — which is the byte-for-byte spelling its one consumer listed before this module existed.
+fn proc_pid_leaf_name(leaf: ProcPidLeaf) -> String {
+  match leaf {
+    ProcPidDirectory => ""
+    ProcPidExe => "exe"
+    ProcPidCwd => "cwd"
+    ProcPidStat => "stat"
+    ProcPidCgroup => "cgroup"
+  }
+}
+
+// THE LEAF IS READABLE ONLY BY THE PROCESS'S OWN REAL UID (or a privileged reader): proc(5) states it
+// for cwd and exe both. A reader in another account gets EACCES, which surfaces as LinkReadRefused below —
+// it is never a reason to fall back to a guess about what the process is running.
+
+fn proc_pid_dir_root(pid: Nat) -> String {
+  concat("/proc/", nat_to_decimal_string(value: pid))
+}
+
+// ONE SPELLING, ONE AUTHORITY: "/proc/<pid>/<leaf>", with the directory leaf spelled as "/proc/<pid>/" — the
+// trailing separator is what the consumer that lists the process directory was given before this home
+// existed, and ls(1) resolves it to the same inode, so homing the builder moved no bytes.
+fn proc_pid_dir_path(pid: Nat) -> String {
+  concat(proc_pid_dir_root(pid: pid), "/")
+}
+
+fn proc_pid_leaf_path(pid: Nat, leaf: ProcPidLeaf) -> String {
+  concat(proc_pid_dir_root(pid: pid), concat("/", proc_pid_leaf_name(leaf: leaf)))
+}
+
+// THE LINK LEAVES ARE READ WITH readlink(1), the admitted reader (extdeps.tools.gnu_coreutils): it prints the
+// target text on stdout and exits nonzero on a path that is not a symbolic link, so "not a symlink" and
+// "unreadable" arrive as one honest refusal rather than as an empty target.
+fn proc_pid_exe_readlink_command(pid: Nat) -> ArgvCommand {
+  readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe))
+}
+
+fn proc_pid_cwd_readlink_command(pid: Nat) -> ArgvCommand {
+  readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidCwd))
+}
+
+// WHAT readlink PRINTED ABOUT A LINK LEAF. proc(5) on exe: "if the file that was entered has already been
+// deleted, the string ' (deleted)' is appended to the pathname shown" — so a replaced or removed executable
+// is a DISTINCT kernel fact, never a target string a comparison can silently accept. The deleted arm is
+// therefore its own verdict, and an activation credit that requires the executable to be the one it admitted
+// must treat it as a refusal (gunbc.design_argument::fail_closed: the wrong state cannot be used, not merely warned
+// against). Empty or blank output is unreadable rather than "points at nothing": readlink(1) prints a
+// newline for a link it read, so a blank line is not a read.
+type ProcPidLinkReading
+  = LinkTargetObserved { target: NonEmptyStr }
+  | LinkTargetDeleted { target: NonEmptyStr }
+  | LinkReadRefused { detail: String }
+
+data proc_pid_link_deleted_suffix: String = " (deleted)"
+
+// THE DECODE IS PURE OVER THE TEXT THE READ PRODUCED, so the fold that credits activation can be witnessed
+// without a live process, and the live read is one call to the admitted reader above.
+fn proc_pid_link_reading(text: String) -> ProcPidLinkReading {
+  let line = trim(s: text)
+  if line == "" {
+    return LinkReadRefused { detail: concat("readlink printed no target: '", text, "'") }
+  }
+  if string_contains(s: line, pattern: "\n") {
+    return LinkReadRefused { detail: concat("readlink printed more than one line: '", text, "'") }
+  }
+  let suffix = proc_pid_link_deleted_suffix
+  let len = string_length(s: line)
+  let suffix_len = string_length(s: suffix)
+  if len > suffix_len && substring(s: line, start: len - suffix_len, end: len) == suffix {
+    let bare = trim(s: substring(s: line, start: 0, end: len - suffix_len))
+    if bare == "" {
+      LinkReadRefused { detail: concat("readlink printed only the deleted marker: '", text, "'") }
+    } else {
+      LinkTargetDeleted { target: bare as NonEmptyStr }
+    }
+  } else {
+    LinkTargetObserved { target: line as NonEmptyStr }
+  }
+}
+
+// THE ONE PREDICATE ON A LINK LEAF AN ACTIVATION CREDIT MAY USE: a target that is present and NOT deleted.
+// Everything else — refused, blank, deleted — is "this process is not provably the artifact you admitted",
+// which the caller reports as its own typed refusal rather than as a passing comparison.
+fn proc_pid_link_target_is_present(reading: ProcPidLinkReading) -> Bool {
+  match reading {
+    LinkTargetObserved { target: _ } => true
+    LinkTargetDeleted { target: _ } => false
+    LinkReadRefused { detail: _ } => false
+  }
+}

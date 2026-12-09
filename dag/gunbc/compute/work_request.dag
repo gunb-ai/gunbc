@@ -515,6 +515,10 @@ type WorkInfrastructureRefusal
   // wrapper's own failure). Both facts are the manager's -- its result word (systemd.exec(5) $SERVICE_RESULT) and the main
   // process's end as an exit WITH its status or a signal -- so a killed process is never reported as an exit it did not have.
   | UnitEndedWithoutResult { result: String, process_end: String }
+  // A CLAIM MODULE THAT NEVER STARTED, because the module run before it in the same unit was killed at the unit's memory
+  // limit and that kill stopped the unit (gunbc.compute.restricted_compile_serve restricted_claim_run_outcomes). It names
+  // the killed module. It is not a verdict about this module: the module was never run, and a caller may ask again.
+  | ClaimModuleNotRun { killed_entry: String }
   | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
   // THE SEAT WAS NOT STARTED BECAUSE ITS OWN END COULD NOT BE MADE OBSERVABLE. The stop-hook arm of the
   // unit's properties could not be rendered, and a seat started without one is a seat whose end no reading
@@ -600,6 +604,40 @@ fn work_outcome_ending(o: WorkOutcome) -> String {
   work_ending_wire(e: work_outcome_ending_of(o: o))
 }
 
+// WHICH REFUSAL IT IS, AS ONE WORD ON THE OUTCOME DOCUMENT, so a reader can tell refusals apart without reading the
+// prose of work_refusal_detail. One word per variant; the out-of-memory word is named data because a reader
+// (gunbc.compute.remote_build_client remote_test_module_answer) compares it.
+data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
+data work_refusal_claim_module_not_run_word: NonEmptyStr = "claim-module-not-run"
+
+fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
+  match r {
+    ProducerInFlight { lease_path: _ } => "producer-in-flight"
+    HostComputeCapacityFull { wire: _ } => "host-capacity-full"
+    HostBelowMemoryFloor { requested: _, available: _ } => "host-below-memory-floor"
+    ComputeCapacityLedgerUnavailable { detail: _ } => "capacity-ledger-unavailable"
+    CheckoutUnavailable { detail: _ } => "checkout-unavailable"
+    StoreUnavailable { detail: _ } => "store-unavailable"
+    MaterializationStoreUndeclared { instance_id: _ } => "materialization-store-undeclared"
+    ToolchainUnobserved { detail: _ } => "toolchain-unobserved"
+    DependencyNotSucceeded { dependency_identity: _, ending: _ } => "dependency-not-succeeded"
+    SubjectUnresolved { detail: _ } => "subject-unresolved"
+    ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
+    ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
+    UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
+    UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
+    UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
+    ClaimModuleNotRun { killed_entry: _ } => work_refusal_claim_module_not_run_word as String
+    UnitLaunchRefused { cause: _ } => "unit-launch-refused"
+    SeatStopObservationUnrenderable { detail: _ } => "seat-stop-observation-unrenderable"
+    SeatLeaseUnrenderable { detail: _ } => "seat-lease-unrenderable"
+    IsolationUnrealized { missing: _, reason: _ } => "isolation-unrealized"
+    IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
+    DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
+    ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+  }
+}
+
 fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
   match r {
     ProducerInFlight { lease_path } => join(["a producer already holds the lease at ", lease_path, "; attach later, do not start a second one"], "")
@@ -621,6 +659,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
       join(["the unit exited ", to_string(value: exit_code), " and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: ", cause], "")
     UnitEndedWithoutResult { result, process_end } =>
       join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
+    ClaimModuleNotRun { killed_entry } =>
+      join(["this module never started: the module run before it in the same unit, ", killed_entry, ", was killed at the unit's memory limit, and that stopped the unit"], "")
     UnitLaunchRefused { cause } =>
       join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", systemd_run_option_words_refused_cause_detail(cause: cause)], "")
     SeatStopObservationUnrenderable { detail } =>
@@ -680,6 +720,7 @@ fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, o
       json_kv(key: "log_path", value: json_string(s: log_path)),
     ]
     WorkRefusedByInfrastructure { identity: _, cause } => [
+      json_kv(key: "refusal", value: json_string(s: work_refusal_kind_word(r: cause))),
       json_kv(key: "cause", value: json_string(s: work_refusal_detail(r: cause))),
     ]
     WorkCancelled { identity: _, detail } => [

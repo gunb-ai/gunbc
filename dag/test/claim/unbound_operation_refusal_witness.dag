@@ -2,6 +2,12 @@ module test.claim.unbound_operation_refusal_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing witness for v1.compiler.emit emit_unbound_operation_refusal. An operation whose service
@@ -13,11 +19,5 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // The RED is the must-not list: the fabricated call and its "Local binding" banner. The positive
 // half is the refusal naming the operation, in the error-expression template every target shares.
 
-test fn undeclared_transport_operation_refuses_by_name() -> Bool {
-  compile_dag_rust_emit_check(
-    "module unbound_operation_witness.process\n\ntype SpawnOutcome = Spawned { pid: Int } | SpawnRefused { reason: String }\n\nservice probe.Process {\n  operation StartDetached {\n    requires opaque\n    input {\n      program: String\n    }\n    output { spawn: SpawnOutcome }\n  }\n}\n",
-    "src/unbound_operation_witness_process.rs",
-    ["panic!(\"operation 'StartDetached' has no realization for target rust: its service declares no transport\")"],
-    ["start_detached()", "Local binding"]
-  )
-}
+test data undeclared_transport_operation_refuses_by_name: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module unbound_operation_witness.process\n\ntype SpawnOutcome = Spawned { pid: Int } | SpawnRefused { reason: String }\n\nservice probe.Process {\n  operation StartDetached {\n    requires opaque\n    input {\n      program: String\n    }\n    output { spawn: SpawnOutcome }\n  }\n}\n")), "src/unbound_operation_witness_process.rs", ["panic!(\"operation 'StartDetached' has no realization for target rust: its service declares no transport\")"], ["start_detached()", "Local binding"])

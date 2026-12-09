@@ -12,7 +12,12 @@ import gunbc.instruments.multi_module_compile_fixture {
   fixture_source,
   compile_fixture,
   fixture_blocking_rows,
-  fixture_has_class
+  fixture_has_class,
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -84,20 +89,8 @@ test fn the_live_git_worktree_shape_compiles_with_two_symbols() -> Bool {
     && !refused_with_class(live_shape_run(), "EmittedSymbolCollision")
 }
 
-test fn the_reserved_space_collision_is_refused_as_a_fixture() -> Bool {
-  compile_dag_rust_emit_check(
-    collide_source,
-    "src/esc_probe.rs",
-    [],
-    []
-  ) == false
-}
+test data the_reserved_space_collision_is_refused_as_a_fixture: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(collide_source)), "src/esc_probe.rs")
 
-test fn the_live_git_worktree_shape_emits_both_structs() -> Bool {
-  compile_dag_rust_emit_check(
-    live_shape_source,
-    "src/esc_probe.rs",
-    ["pub struct GitWorktree ", "#[allow(non_camel_case_types)]\npub struct Git__Worktree "],
-    []
-  )
-}
+test data the_live_git_worktree_shape_emits_both_structs: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(live_shape_source)), "src/esc_probe.rs", ["pub struct GitWorktree ", "#[allow(non_camel_case_types)]\npub struct Git__Worktree "], [])

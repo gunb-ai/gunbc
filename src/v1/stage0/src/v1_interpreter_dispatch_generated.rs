@@ -69,13 +69,16 @@ pub enum EvalBuiltinArm {
     FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
+    FreeCallImportResolutionFacts,
+    FreeCallReferenceResolutionFacts,
+    FreeCallDependencyResolutionFacts,
     FreeCallDependencyResolutionFactsAt,
+    FreeCallModuleDeclarationFacts,
     FreeCallModuleDeclarationFactsAt,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallParsedImportStatements,
     FreeCallNamespaceStructuralObservationAdmissions,
-    FreeCallCompileDagRustEmitCheck,
     FreeCallCompileDagDiagnosticCensus,
     FreeCallCompileDagMultiModuleFixture,
     FreeCallClaimScopeDagMultiModuleFixture,
@@ -152,13 +155,16 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
+        "import_resolution_facts" => Some(EvalBuiltinArm::FreeCallImportResolutionFacts),
+        "reference_resolution_facts" => Some(EvalBuiltinArm::FreeCallReferenceResolutionFacts),
+        "dependency_resolution_facts" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFacts),
         "dependency_resolution_facts_at" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAt),
+        "module_declaration_facts" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFacts),
         "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
-        "compile_dag_rust_emit_check" => Some(EvalBuiltinArm::FreeCallCompileDagRustEmitCheck),
         "compile_dag_diagnostic_census" => Some(EvalBuiltinArm::FreeCallCompileDagDiagnosticCensus),
         "compile_dag_multi_module_fixture" => Some(EvalBuiltinArm::FreeCallCompileDagMultiModuleFixture),
         "claim_scope_dag_multi_module_fixture" => Some(EvalBuiltinArm::FreeCallClaimScopeDagMultiModuleFixture),
@@ -233,13 +239,16 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
+    ("free_call.import_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallImportResolutionFacts };
+    ("free_call.reference_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallReferenceResolutionFacts };
+    ("free_call.dependency_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFacts };
     ("free_call.dependency_resolution_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAt };
+    ("free_call.module_declaration_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFacts };
     ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
-    ("free_call.compile_dag_rust_emit_check") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagRustEmitCheck };
     ("free_call.compile_dag_diagnostic_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagDiagnosticCensus };
     ("free_call.compile_dag_multi_module_fixture") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagMultiModuleFixture };
     ("free_call.claim_scope_dag_multi_module_fixture") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallClaimScopeDagMultiModuleFixture };
@@ -407,6 +416,7 @@ pub enum EvalCallBridgeStdHostTextArm {
     V4BridgeHostTextTextOfChars,
     V4BridgeHostTextCharAt,
     V4BridgeHostTextConcatSeparated,
+    V4BridgeHostTextTextConcat,
 }
 
 #[rustfmt::skip]
@@ -416,6 +426,7 @@ pub fn lookup_eval_call_bridge_std_host_text(spelling: &str) -> Option<EvalCallB
         "text_of_chars" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextOfChars),
         "char_at" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextCharAt),
         "concat_separated" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextConcatSeparated),
+        "text_concat" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextConcat),
         _ => None,
     }
 }
@@ -426,6 +437,7 @@ macro_rules! eval_call_bridge__std_host_text_arm {
     ("v4_bridge.host_text_text_of_chars") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextOfChars };
     ("v4_bridge.host_text_char_at") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextCharAt };
     ("v4_bridge.host_text_concat_separated") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextConcatSeparated };
+    ("v4_bridge.host_text_text_concat") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextConcat };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

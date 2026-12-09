@@ -1,0 +1,1185 @@
+module test.claim.host_seam_eval_realization
+//
+// ROUTE: this file sits at the `dag` root, so `gunbc test` adjudicates it on the v1 (interpreted) route, which
+// evaluates the .dag source of `src/v2/compiler/eval.dag` directly -- the code under test IS that .dag arm. Many
+// evaluator claims live here for the same reason (`dag/test/claim/action_use_admission_witness.dag` and its
+// siblings import `v2.compiler.*`). NATIVE PREPARATION OF THIS FILE WAS NOT ATTEMPTED at this head, and the two
+// causes on record for why its closure does not prepare natively at main are pre-existing and unrelated to this
+// change: (1) `v2.compiler.eval` does not bind the `QualifiedName` TYPE it uses (resolve_reason_unbound_symbol @
+// src/v2/compiler/eval.dag bytes 50911..50924; fixed on an unmerged branch of the literal-elaboration lane, not on
+// main), and (2) `fold` is unbound at v2:std/map_introduction.dag 4359..4363, which the selective-import rule
+// explains (a module with a selective `std.algebra` import binds only the names it lists). The interpretation above
+// is that this route, not the native one, is where an evaluator arm written in `.dag` is adjudicated.
+
+// EVAL REALIZES A HOST SEAM BY DECLARATION IDENTITY -- the executed acceptance cases, on the evaluator's side of
+// the join, for gunbc.plans.host_seams_realize_by_identity::host_seams_realize_by_identity_plan.
+//
+// WHAT THESE CONTROLS ESTABLISH, stated at the width they establish and no wider:
+//  * the DECISION half of done-when (c): the question "is this callee a rostered `HostRealizedSeam`, and which
+//    primitive does it realize" is answered by `std.host_seam_realization::host_seam_select_declaration` over the
+//    population that module owns -- the SAME query the emitter's two selectors use -- and it is asked BEFORE ordinary
+//    body admission; `case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path` EXECUTES a
+//    seam through the evaluator's own transform step, and
+//    `case_a_walkable_rostered_seam_is_decided_before_its_body_can_be_walked` pins the placement that makes it the
+//    decision rather than the body that answers.
+//  * that EXECUTED positive is a REALIZATION UNDER SUPPLIED, MATCHING TYPE FACTS, and is claimed at exactly that
+//    width. The carrier's primitive type and the arrow's declared parameter type are the SAME fixture atom
+//    (`bytes_carrier_type`), handed to both constructors by this file, so the admission is a real executed
+//    comparison against the callee's own signature -- but it is NOT a canonically typed `std.bytes::bytes_octets`
+//    call run through resolve, infer and eval, and it is not claimed as one: `std.bytes::bytes` still has no v2
+//    value-type node -- the row named on its own line just below carries that gap, it stays unresolved, and it is
+//    NOT built here. What the case
+//    establishes is that the arm realizes -- shape, locus, and octets -- once the type facts it admits against are
+//    supplied and agree.
+//    #gunbc.recurring_failure_mode.kernel_type_bytes_has_no_v2_value_type_node::kernel_type_bytes_has_no_v2_value_type_node
+//  * the application is the ONE BINDING AUTHORITY'S, not this arm's: the argument is read through
+//    `v2.std.arrow_signature::application_binding_plan` at the bound slot, so a surplus positional actual and an
+//    unknown label refuse with the plan's own reasons (`case_a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it`,
+//    `case_an_unknown_argument_label_refuses_rather_than_reading_a_carrier`) instead of being answered with the
+//    first actual's octets. Reading `args[0]` here would have been a second binding authority beside the one
+//    (ruling neat-boar-16), and both cases are RED under that shape.
+//  * the identity, not the leaf: `case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity`.
+//  * the identity, not the MINTED name either: `case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization`
+//    takes a callee that is the call site's own module path plus the realized primitive's spelling, and shows the
+//    authority declines it, the dynamic call refuses located at the callee with the binding-lookup miss, and the same
+//    shape on the real identity still realizes.
+//  * the ambiguity discipline on BOTH populations that can be malformed -- the supplied projection roster, in both
+//    fidelity orders, and this target's own realization inventory -- each with the valid single-row control beside it.
+//
+// WHAT THEY DO NOT ESTABLISH, so no reader has to discover it:
+//  * done-when (d), refusal AT GENERATION of a row whose realization cannot be produced, is NOT claimed by any case
+//    here. Every refusal below is a runtime refusal at the call, located and naming its declaration; generation-time
+//    refusal is owned by `gunbc.roadmap.roadmap_authority`'s host-seams-realized-or-refused-at-emission row and
+//    stays open there. Any claim that reads these controls as (d) is a misreading of this file.
+//  * done-when (c) AS A WHOLE is NOT established: the plan's section 1 asks for one implementation binding generated
+//    once into a table both realizers consume, and the ANSWER BODY is still authored twice -- this file's exercised
+//    fold for `std.bytes::bytes_octets` beside the `bytes_octets` literal in src/v1/runtime_rust.dag that the emitter
+//    renders for the same roster row. The selection is one table; the implementation is not. That is a capability gap
+//    with no home yet (gunbc.integration_concern::host_seam_evaluator_answer_body_has_no_shared_binding), and this
+//    slice is groundwork on the evaluator's route, not the plan's completion.
+//  * the realization INVENTORY is authored per target and is incomplete by construction, under the same trigger the
+//    emitter's bridge inventory carries (`gunbc.rust_item_scan`). 50 of 51 rostered seams have no authored evaluator
+//    implementation. When their resolved calls reach this decision boundary, they refuse rather than walking the seam
+//    body. Incompleteness is a refusal (`eval_rejected_host_seam_without_eval_implementation`),
+//    never a silence; the answer a selected identity owes is computed here, and the Rust target renders its own
+//    body for the same roster row (the `bytes_octets` literal in src/v1/runtime_rust.dag), which is the per-target half of the
+//    plan's design and is stated rather than papered over.
+//
+// Every case asks the ONE AUTHORITY and then this target's realization inventory, keyed ONLY by `PrimitiveIdentity`
+// (the plan's condition (a)): no case selects on a spelling a call site carried, and no case mints an identity from
+// a string either -- every key handed to the inventory is read out of the authority's own row, so both sides of
+// every comparison below are the same identity read twice.
+//
+// The pair that makes condition (b) bite is asserted in the SAME claim: `std.host_text::string_length` IS a
+// rostered `HostRealizedSeam` (the decision answers Present) and the evaluator has NOT authored a realization
+// for it (the inventory is incomplete by construction; its trigger is `gunbc.rust_item_scan`). So the answer
+// must be a located refusal that NAMES the identity -- never a silence, never a fabricated value
+// (gunbc.design_argument::fail_closed).
+//
+// And the inventory is held to the emitter's ambiguity discipline -- count the matching population, answer the
+// unique one, REFUSE above one (the rule std.host_seam_realization's selection was held to, applied to this
+// target's own realization inventory so a duplicated identity cannot silently select a winner). Both of its cases
+// run against SUPPLIED populations: a duplicated identity, which must refuse with a typed located reason naming
+// the identity and must run no realization, and the single entry, which must still answer the realization
+// itself. Neither the roster nor the authored inventory carries a planted defect to be refused.
+
+import std.types { Bool, Int, List, String }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.algebra { Cons, Empty, PartialFunction, list_append, list_at_optional, list_snoc_item }
+import std.optional { Absent, Optional, Present }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.primitive_projection {
+  HostRealizedSeam,
+  ModeledProjection,
+  PrimitiveIdentity,
+  PrimitiveProjection
+}
+import std.host_seam_realization {
+  AmbiguousProjectionRows,
+  HostSeamDeclarationSelection,
+  HostSeamRealization,
+  NotAHostRealizedSeam,
+  SeamSelected,
+  host_seam_declaration_is_host_realized,
+  host_seam_primitive_eq,
+  host_seam_realization_for_declaration
+}
+import v2.compiler.eval {
+  EffectIoEvalAbsent,
+  empty_evaluation_environment,
+  eval_callee_host_seam_decision,
+  eval_callee_host_seam_decision_with_rows,
+  eval_host_seam_ambiguity_refusal,
+  eval_runtime,
+  eval_transform_node,
+  V2EvalHostSeamImplementation,
+  V2EvalHostSeamSelection,
+  AmbiguousHostSeamImplementations,
+  NoHostSeamRealization,
+  SeamRealizationSelected,
+  v2_eval_host_seam_implementations,
+  v2_eval_host_seam_implementation_optional,
+  v2_eval_host_seam_realize,
+  v2_eval_host_seam_selection,
+  v2_eval_realize_bytes_octets
+}
+import v2.compiler.infer { InferredFacts }
+import v2.extdeps.runtimes.v2_evaluator {
+  v2_eval_int_runtime_value,
+  v2_eval_runtime_value_as_int,
+  v2_evaluator_interpretation
+}
+import v2.std.cardinality { RankingComponent, TerminationProof }
+import v2.std.diagnostic { Accepted, DeclarerRefused, Diagnostic, Outcome, Rejected, Unavailable, node_locus }
+import v2.std.integer { integer_u8_to_byte }
+import v2.std.arrow_signature { declared_signature_arrow }
+import v2.std.node {
+  Authored,
+  ComputationNode,
+  Edge,
+  Node,
+  NotADeclaration,
+  Positional,
+  Symbol,
+  Transform,
+  node_equal_ignoring_provenance,
+  symbol_lexeme
+}
+import v2.std.qualified_name { QualifiedName, declaration_reference_node, qualified_name_from_dotted_string }
+import v2.std.runtime {
+  RuntimeAggregate,
+  RuntimeFieldValue,
+  RuntimePrimitive,
+  RuntimePrimitiveValue,
+  RuntimeUnit,
+  RuntimeUnitValue,
+  RuntimeValue,
+  interpretation_behavior_dispatch
+}
+import v2.std.witness { Holds }
+import v2.test.lens_common.infer_fixture {
+  ClaimParam,
+  claim_callable_arrow,
+  claim_inferred_facts_from_nodes,
+  claim_int_literal,
+  claim_minted_atom
+}
+import v2.compiler.inferred_tree { InferredTree }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// ─────────────────────────── fixtures ───────────────────────────
+
+fn callee_node(dotted: String) -> Node {
+  declaration_reference_node(
+    qn: qualified_name_from_dotted_string(dotted: dotted),
+    occurrence_id: OccurrenceSynthetic
+  )
+}
+
+fn bytes_octets_callee() -> Node {
+  callee_node(dotted: "std.bytes.bytes_octets")
+}
+
+fn string_length_callee() -> Node {
+  callee_node(dotted: "std.host_text.string_length")
+}
+
+// A path the roster carries no row for, and which is no real declaration either: the case the guard's surviving
+// force is for, seen from the identity authority's side -- it answers `none`, so the arm leaves the refusal to
+// the guard rather than realizing anything.
+fn unrostered_callee() -> Node {
+  callee_node(dotted: "test.fixture.host_seam.no_row_here")
+}
+
+// THE MINTED CALL-SITE IDENTITY: what the checker gives a call head that is priced and in the builtin registry's
+// surface names but has NO declaration anywhere -- the CALLER'S module path plus the spelling, rather than a
+// declaring path (stern-ant-257's `scan_to_eol` datum, recorded on
+// #gunbc.integration_concern.v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope::v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope). Its leaf is
+// deliberately the name of the ONE primitive this target realizes, so a route that keyed a realization on the
+// spelling would answer here; the identity route does not.
+fn minted_bytes_octets_callee() -> Node {
+  callee_node(dotted: "test.fixture.host_seam.bytes_octets")
+}
+
+fn seam_facts(node: Node) -> InferredFacts {
+  claim_inferred_facts_from_nodes(
+    resolved: node,
+    algebra: node,
+    descent: Holds {
+      value: TerminationProof {
+        non_increasing: [],
+        strict: RankingComponent { measured: ^host_seam_eval_realization_descent }
+      }
+    }
+  )
+}
+
+// THE LOOKUP KEY IS READ FROM THE AUTHORITY, NEVER TYPED HERE. A case that queries the realization inventory hands
+// it the very `PrimitiveIdentity` the GENERATED table carries for that declaration -- the same object the emitter's
+// bridges answer with -- so neither side of any comparison below is a spelling, and no case can probe the inventory
+// under an identity the roster does not carry. Had this file minted the key from a string, a roster rename would
+// have left the claim green while production went dark; reading it from the authority makes that impossible.
+fn rostered_primitive_identity(module_path: String, decl_name: String) -> Optional<PrimitiveIdentity> {
+  match host_seam_realization_for_declaration(
+    declaration: decl_ref(module_path: module_path, decl_name: decl_name)
+  ) {
+    Present { value: row } => Present { value: row.primitive }
+    Absent => Absent
+  }
+}
+
+// DeclarerRefused carries the identity as a qualified path of Segments; reading it back to dotted text keeps the
+// assertion about the IDENTITY and not about refusal prose.
+fn segments_to_dotted(segments: QualifiedName) -> String {
+  match segments {
+    Empty => ""
+    Cons { head: h, tail: t } =>
+      if segments_to_dotted(segments: t) == "" {
+        symbol_lexeme(sym: h)
+      } else {
+        concat(symbol_lexeme(sym: h), concat(".", segments_to_dotted(segments: t)))
+      }
+  }
+}
+
+// ─────────────────────────── the cases ───────────────────────────
+
+// THE CALLEE'S DECLARATION REACHES ITS ROW THROUGH THE ONE AUTHORITY, addressed by its declaring path -- never by
+// what a call site spelled -- and the row that comes back is the roster's own, carrying the declaration the
+// plan's done-when (b) names.
+fn case_a_rostered_seam_callee_reaches_its_identity_row() -> Bool {
+  match eval_callee_host_seam_decision(callee_reference: bytes_octets_callee()) {
+    SeamSelected { realization: row } =>
+      row.declaration.module_path as String == "std.bytes"
+        && row.declaration.decl_name as String == "bytes_octets"
+        && declaration_ref_eq(a: row.declaration, b: row.declaration)
+    NotAHostRealizedSeam { declaration: _ } => false
+    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  }
+}
+
+// NO ROW, NO REALIZATION: a declaration the roster does not carry is answered `none`, which is the evaluator-side
+// form of the plan's "a declaration with no row still refuses" control.
+fn case_an_unrostered_callee_has_no_row_to_realize_from() -> Bool {
+  match eval_callee_host_seam_decision(callee_reference: unrostered_callee()) {
+    NotAHostRealizedSeam { declaration: _ } => true
+    SeamSelected { realization: _ } => false
+    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  }
+}
+
+// THE INVENTORY ANSWERS BY IDENTITY for the one realization this target has authored: the key the roster carries
+// for `std.bytes::bytes_octets` finds the row, and the row's own key is the same identity.
+fn case_the_inventory_answers_bytes_octets_by_identity() -> Bool {
+  match rostered_primitive_identity(module_path: "std.bytes", decl_name: "bytes_octets") {
+    Absent => false
+    Present { value: key } =>
+      match v2_eval_host_seam_implementation_optional(primitive: key) {
+        Present { value: implementation } => host_seam_primitive_eq(left: implementation.primitive, right: key)
+        Absent => false
+      }
+  }
+}
+
+// THE PAIR THAT MAKES COMPLETENESS A REFUSAL AND NOT A SILENCE (condition (b)). Both halves are asserted in one
+// claim, because the refusal only means something while the first half is true: the decision says this callee IS
+// a realized seam, and this target has not authored it.
+fn case_a_rostered_seam_without_an_eval_implementation_is_absent_from_the_inventory() -> Bool {
+  let row = string_length_row()
+  match row {
+    Absent => false
+    Present { value: seam } =>
+      host_seam_declaration_is_host_realized(declaration: seam.declaration)
+        && match rostered_primitive_identity(module_path: "std.host_text", decl_name: "string_length") {
+          Absent => false
+          Present { value: key } =>
+            match v2_eval_host_seam_implementation_optional(primitive: key) {
+              Absent => true
+              Present { value: _ } => false
+            }
+        }
+  }
+}
+
+fn string_length_row() -> Optional<HostSeamRealization> {
+  seam_row_of(callee_reference: string_length_callee())
+}
+
+// THE DECISION READ AS A ROW, for the cases that only need the selected realization. The DECIDING cases match the
+// sum directly (`case_a_rostered_seam_callee_reaches_its_identity_row`), so the arm is what is asserted where the
+// arm is the point; this projection exists so a case about something else cannot accidentally re-introduce an
+// `Optional`-shaped reading of the authority.
+fn seam_row_of(callee_reference: Node) -> Optional<HostSeamRealization> {
+  match eval_callee_host_seam_decision(callee_reference: callee_reference) {
+    SeamSelected { realization: row } => Present { value: row }
+    _ => Absent
+  }
+}
+
+// THE REFUSAL IS LOCATED AND NAMES THE IDENTITY: a typed reason, the callee as its locus, and the seam
+// declaration's qualified path as segments in DeclarerRefused -- the carrier `v2.std.diagnostic` provides for
+// "the fix lives in another declaration", so a census joins on the identity instead of reading refusal text.
+fn case_the_missing_implementation_refusal_names_the_identity() -> Bool {
+  match string_length_row() {
+    Absent => false
+    Present { value: row } =>
+      match v2_eval_host_seam_realize(
+        decision: SeamSelected { realization: row },
+        rows: v2_eval_host_seam_implementations(),
+        callee_reference: string_length_callee(),
+        callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+        node: string_length_callee(),
+        args: [],
+        environment: empty_evaluation_environment(),
+        facts: seam_facts(node: string_length_callee())
+      ) {
+        Rejected { diagnostics: ds } =>
+          ds.head.reason == ^eval_rejected_host_seam_without_eval_implementation
+            && match ds.head.correction {
+                Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+                  segments_to_dotted(segments: declarer) == "std.host_text.string_length"
+                _ => false
+              }
+            && diagnostic_locus_is_callee(diagnostic: ds.head, callee: string_length_callee())
+        Accepted { value: _, diagnostics: _ } => false
+      }
+  }
+}
+
+// THE REALIZATION COMPUTES: the octets are read off the argument's own bits by the one byte reader, and the
+// answer's aggregate type is the type infer already gave the call node -- a node this claim never mints.
+fn case_bytes_octets_realization_computes_the_octets_from_the_argument() -> Bool {
+  let declared_type = seam_result_type()
+  // A REAL CALL SITE, with the one actual edge the one declared parameter needs: the realization reads its argument
+  // through v2.std.arrow_signature::application_binding_plan, which counts the site's actual edges -- a site without
+  // them is a positional deficit to the plan, which is the point, not an inconvenience to be papered over.
+  match v2_eval_realize_bytes_octets(
+    node: seam_call_node_with_actuals(callee: bytes_octets_callee(), args: [bytes_carrier_value(octets: [104, 105])]),
+    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+    args: [bytes_carrier_value(octets: [104, 105])],
+    environment: empty_evaluation_environment(),
+    facts: seam_facts(node: declared_type)
+  ) {
+    Accepted { value: value, diagnostics: _ } =>
+      match value {
+        RuntimeAggregate { value: aggregate } =>
+          node_equal_ignoring_provenance(a: aggregate.aggregate_type, b: declared_type)
+            && count(aggregate.fields) == 2
+            && octet_at(fields: aggregate.fields, index: 0) == 104
+            && octet_at(fields: aggregate.fields, index: 1) == 105
+        _ => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+fn octet_at(fields: List<RuntimeFieldValue>, index: Int) -> Int {
+  match list_at_optional(xs: fields, index: index) {
+    Absent => -1
+    Present { value: field } =>
+      match v2_eval_runtime_value_as_int(value: field.value) {
+        Accepted { value: octet, diagnostics: _ } => octet
+        Rejected { diagnostics: _ } => -1
+      }
+  }
+}
+
+// A value the realization cannot read REFUSES rather than inventing an octet
+// (gunbc.design_argument::fail_closed).
+fn case_a_non_primitive_argument_refuses_rather_than_fabricating_octets() -> Bool {
+  match v2_eval_realize_bytes_octets(
+    node: seam_call_node_with_actuals(
+      callee: bytes_octets_callee(),
+      args: [RuntimeUnit { value: RuntimeUnitValue { unit_type: bytes_octets_callee() } }]
+    ),
+    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+    args: [RuntimeUnit { value: RuntimeUnitValue { unit_type: bytes_octets_callee() } }],
+    environment: empty_evaluation_environment(),
+    facts: seam_facts(node: bytes_octets_callee())
+  ) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^eval_rejected_host_seam_argument_unrepresentable
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// ─────────────── the inventory's ambiguity discipline (supplied populations) ───────────────
+
+// THE SAME DISCIPLINE THE EMITTER'S SELECTION WAS HELD TO, exercised on this target's own inventory: count the
+// matching population, answer the unique one, REFUSE above one. The populations are SUPPLIED, not planted -- the
+// authored inventory stays one row, and nothing here needs a second seam in `std.primitive_projection`. That is
+// what lets the malformed case be executed at all: it is a property of the selection's shape, so a roster row
+// would be the wrong place to prove it (and would plant a defect in production to test its refusal).
+fn bytes_octets_row() -> Optional<HostSeamRealization> {
+  seam_row_of(callee_reference: bytes_octets_callee())
+}
+
+fn duplicated_inventory(row: HostSeamRealization) -> List<V2EvalHostSeamImplementation> {
+  [
+    V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets },
+    V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets }
+  ]
+}
+
+fn single_inventory(row: HostSeamRealization) -> List<V2EvalHostSeamImplementation> {
+  [V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets }]
+}
+
+// THE DUPLICATED INVENTORY REFUSES RATHER THAN CHOOSING A WINNER. Both the decision and the dispatch that consumes
+// it are exercised: the selection answers its ambiguity arm carrying the count (a first-match-wins fold answers
+// `SeamRealizationSelected` here, which is what this control is red for), and realizing the seam under that
+// population refuses with the typed, located ambiguity reason naming the identity -- it runs NO realization.
+fn case_a_duplicated_inventory_refuses_rather_than_choosing_a_winner() -> Bool {
+  match bytes_octets_row() {
+    Absent => false
+    Present { value: row } =>
+      match v2_eval_host_seam_selection(rows: duplicated_inventory(row: row), primitive: row.primitive) {
+        AmbiguousHostSeamImplementations { row_count: count } =>
+          count == 2
+            && match v2_eval_host_seam_realize(
+                 decision: SeamSelected { realization: row },
+                 rows: duplicated_inventory(row: row),
+                 callee_reference: bytes_octets_callee(),
+                 callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+                 node: bytes_octets_callee(),
+                 args: [],
+                 environment: empty_evaluation_environment(),
+                 facts: seam_facts(node: bytes_octets_callee())
+               ) {
+                 Rejected { diagnostics: ds } =>
+                   ds.head.reason == ^eval_rejected_host_seam_implementation_ambiguous
+                     && diagnostic_locus_is_node(diagnostic: ds.head, at_node: bytes_octets_callee())
+                     && match ds.head.correction {
+                         Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+                           segments_to_dotted(segments: declarer) == "std.bytes.bytes_octets"
+                         _ => false
+                       }
+                 Accepted { value: _, diagnostics: _ } => false
+               }
+        SeamRealizationSelected { implementation: _ } => false
+        NoHostSeamRealization { primitive: _ } => false
+      }
+  }
+}
+
+// THE VALID CONTROL next to it, so the refusal above cannot be bought by a selector that always answers
+// ambiguity: the single-entry population answers the realization itself, carrying the identity it was queried by.
+fn case_the_single_entry_inventory_answers_the_unique_realization() -> Bool {
+  match bytes_octets_row() {
+    Absent => false
+    Present { value: row } =>
+      match v2_eval_host_seam_selection(rows: single_inventory(row: row), primitive: row.primitive) {
+        SeamRealizationSelected { implementation: implementation } =>
+          host_seam_primitive_eq(left: implementation.primitive, right: row.primitive)
+        AmbiguousHostSeamImplementations { row_count: _ } => false
+        NoHostSeamRealization { primitive: _ } => false
+      }
+  }
+}
+
+// ─────────────── the fixtures the admission and the dynamic route need ───────────────
+
+// THE ARROW THE SEAM DECLARES, built by the corpus' own callable-arrow constructor (v2.test.lens_common.infer_fixture
+// claim_callable_arrow, which lowers the domain and its declared order through v2.std.arrow_signature
+// declared_signature -- one mint, so a domain and its order cannot disagree). The parameter's TYPE NODE is supplied
+// by the case, which is what makes the Bytes admission an executed comparison rather than a prose claim: the
+// argument's carrier type and the declaration's declared parameter type are the same node the case handed to the
+// arrow, so the admission is checking the callee's own signature and not a node this file minted to stand in for
+// Bytes (no such node exists -- the failure mode this realization's comment cites).
+fn seam_arrow(param_type: Node, body: Node) -> Node {
+  claim_callable_arrow(
+    site: 73,
+    params: [ClaimParam { name: ^host_seam_seam_argument, type_node: param_type }],
+    codomain: seam_result_type(),
+    body: body
+  )
+}
+
+fn bytes_carrier_type() -> Node {
+  claim_minted_atom(identity: ^host_seam_fixture_bytes_carrier, n: 71)
+}
+
+fn seam_result_type() -> Node {
+  claim_minted_atom(identity: ^host_seam_fixture_result_type, n: 72)
+}
+
+// THE ADMITTED ARGUMENT: a Bytes-shaped carrier whose primitive type IS the node the seam's declaration declares
+// for its parameter. Every positive below routes through this one constructor, so the typed-call claim cannot be
+// satisfied by a value built ad hoc beside it.
+fn bytes_carrier_value(octets: List<Int>) -> RuntimeValue {
+  RuntimePrimitive {
+    value: RuntimePrimitiveValue {
+      primitive_type: bytes_carrier_type(),
+      bytes: fold(
+        octets,
+        init: [],
+        f: fn(acc, octet) { list_snoc_item(xs: acc, item: integer_u8_to_byte(value: octet)) }
+      )
+    }
+  }
+}
+
+// THE CALL SITE THE DYNAMIC ROUTE READS: a Transform node whose first positional child is the callee REFERENCE --
+// the shape v2.compiler.eval::eval_transform_has_callee_reference admits, and whose path is what the authority is
+// asked about. Nothing here spells a primitive name into the call: the reference carries a module path and a
+// declaration name, which is the identity the plan keys on.
+fn seam_call_node(callee: Node) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: [Edge { label: Positional, target: callee, declaration: NotADeclaration }],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// THE SAME CALL SITE WITH ITS ACTUALS. v2.std.arrow_signature::application_actual_edges excludes the HEAD (the
+// callee reference) and calls the rest the actuals, so a call that passes one argument carries one positional edge
+// BEYOND the callee -- a site without it is a positional deficit to the one binding authority
+// (v2.std.arrow_signature::application_binding_plan), which is the shape the ordinary route refuses. The actuals'
+// VALUES come from `args`, which eval binds by the plan's `actual_index`; their targets are minted atoms because
+// this file is exercising the callee's dispatch and this plan's decision, not the lowering of an expression.
+fn seam_call_node_with_actuals(callee: Node, args: List<RuntimeValue>) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: fold(args, init: [Edge { label: Positional, target: callee, declaration: NotADeclaration }], f: fn(acc, _a) {
+      list_snoc_item(
+        xs: acc,
+        item: Edge {
+          label: Positional,
+          target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: count(acc)),
+          declaration: NotADeclaration
+        }
+      )
+    }),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// THE CALL SITE WITH ITS ACTUAL EDGES SUPPLIED. Which actual fills which declared parameter is decided by
+// v2.std.arrow_signature::application_binding_plan, which reads the SITE's edges -- so a case that wants to exercise
+// a malformed application (a surplus positional, an unknown label) has to supply edges, not just values: the values
+// arrive as `args` and the edges are what the plan counts, labels, and refuses on. Supplying both is what makes the
+// binding authority, rather than this file, the thing under test.
+fn seam_call_node_with_edges(callee: Node, actuals: List<Edge>) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: list_append(
+      left: [Edge { label: Positional, target: callee, declaration: NotADeclaration }],
+      right: actuals
+    ),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// AN ACTUAL EDGE, positional or under a label, whose target is a minted atom: this file exercises the callee's
+// dispatch and the binding plan's answer, not the lowering of an expression, so the target carries no meaning --
+// the plan refuses on SHAPE (count, labels, slots) before any value is read.
+fn positional_actual_edge(n: Int) -> Edge {
+  Edge {
+    label: Positional,
+    target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: n),
+    declaration: NotADeclaration
+  }
+}
+
+fn labelled_actual_edge(name: Symbol, n: Int) -> Edge {
+  Edge {
+    label: Authored { name: name },
+    target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: n),
+    declaration: NotADeclaration
+  }
+}
+
+// AN ARROW THAT DECLARES THE PARAMETER BUT CARRIES NO READABLE BINDER UNDER ITS LABEL: the label is in the declared
+// order (one mint, through the same v2.std.arrow_signature authority), so the binding plan binds a slot for it -- but
+// the edge's target is a bare atom, not a binder, so v2.std.node_query::binder_node_parts has nothing to read and
+// the Bytes interpretation is UNESTABLISHED. This is the only shape that reaches that refusal: every real signature
+// mints its domain and its order together, so a declaration the corpus can produce either has a readable binder or
+// no order for the plan to bind at all.
+fn seam_arrow_with_unreadable_binder() -> Node {
+  declared_signature_arrow(
+    params: [
+      Edge {
+        label: Authored { name: ^host_seam_seam_argument },
+        target: claim_minted_atom(identity: ^host_seam_fixture_not_a_binder, n: 79),
+        declaration: NotADeclaration
+      }
+    ],
+    codomain: seam_result_type(),
+    source: claim_minted_atom(identity: ^host_seam_fixture_unreadable_site, n: 80)
+  )
+}
+
+fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
+  let base = claim_inferred_facts_from_nodes(
+    resolved: node,
+    algebra: node,
+    descent: Holds {
+      value: TerminationProof {
+        non_increasing: [],
+        strict: RankingComponent { measured: ^host_seam_eval_realization_descent }
+      }
+    }
+  )
+  InferredFacts {
+    grounding: base.grounding,
+    descent: base.descent,
+    denotation: denotation,
+    type_instances: [],
+    refinement_carrier: none
+  }
+}
+
+// THE TREE THAT RESOLVES THE CALLEE TO ITS DECLARATION: v2.compiler.eval::eval_callee_declaration_optional reads
+// the callee reference's facts and takes their `denotation`, which is how the ordinary route reaches the callee's
+// arrow. Supplying it here is what lets the dynamic cases exercise the SAME dispatch the evaluator uses --
+// eval_callee_dispatch_node, then the body-form classification, then this plan's decision -- instead of calling
+// the realization helper directly.
+fn seam_tree(callee: Node, arrow: Node, call: Node) -> InferredTree {
+  InferredTree {
+    root: call,
+    facts: PartialFunction {
+      lookup: fn(n) {
+        if node_equal_ignoring_provenance(a: n, b: callee) {
+          seam_facts_with(node: n, denotation: Present { value: arrow })
+        } else {
+          seam_facts_with(node: n, denotation: none)
+        }
+      }
+    }
+  }
+}
+
+// THE DYNAMIC CALL ITSELF, at the evaluator's own transform step (v2.compiler.eval::eval_transform_node), under
+// the evaluator's own interpretation and runtime. This is the route the six stopped N7 members walk: the call node
+// is dispatched, its callee resolved, and the seam decision taken. A control that called
+// `v2_eval_host_seam_realize` directly could not see a MOVE of that decision -- restoring the pre-2026-12-08
+// placement, which asked the authority only after ordinary body admission, leaves those green and reddens the
+// three cases below, which is why they exist.
+fn dynamic_call(callee: Node, arrow: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
+  dynamic_call_site(
+    callee: callee,
+    arrow: arrow,
+    call: seam_call_node_with_actuals(callee: callee, args: args),
+    args: args
+  )
+}
+
+// THE SAME DYNAMIC CALL WITH THE SITE AND ITS ACTUAL EDGES SUPPLIED, for the cases that exercise the binding
+// authority's own refusals: the site is what the plan reads, and it must be visible to the case that asserts where
+// the refusal is located.
+fn dynamic_call_edges(
+  callee: Node,
+  arrow: Node,
+  args: List<RuntimeValue>,
+  actuals: List<Edge>
+) -> Outcome<RuntimeValue> {
+  dynamic_call_site(
+    callee: callee,
+    arrow: arrow,
+    call: seam_call_node_with_edges(callee: callee, actuals: actuals),
+    args: args
+  )
+}
+
+fn dynamic_call_site(
+  callee: Node,
+  arrow: Node,
+  call: Node,
+  args: List<RuntimeValue>
+) -> Outcome<RuntimeValue> {
+  let interpretation = v2_evaluator_interpretation()
+  eval_transform_node(
+    node: call,
+    args: args,
+    facts: seam_facts_with(node: seam_result_type(), denotation: none),
+    tree: seam_tree(callee: callee, arrow: arrow, call: call),
+    interpretation: interpretation,
+    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
+    environment: empty_evaluation_environment(),
+    runtime: eval_runtime(),
+    effect_io: EffectIoEvalAbsent
+  )
+}
+
+// THE CALLEE WITH NOTHING BEHIND IT. A minted identity names no declaration, so the tree supplies no denotation for
+// it and `v2.compiler.eval::eval_callee_dispatch_node` falls back to the callee reference itself: no arrow can be
+// found, which is the v2 shape of "priced, spelled, declared nowhere". The arrow-supplied fixtures above stand for a
+// real declaration, so the two shapes stay distinguishable in this file.
+fn minted_seam_tree(callee: Node, call: Node) -> InferredTree {
+  InferredTree {
+    root: call,
+    facts: PartialFunction {
+      lookup: fn(n) { seam_facts_with(node: n, denotation: none) }
+    }
+  }
+}
+
+fn dynamic_call_unbound_callee(callee: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
+  let interpretation = v2_evaluator_interpretation()
+  let call = seam_call_node_with_actuals(callee: callee, args: args)
+  eval_transform_node(
+    node: call,
+    args: args,
+    facts: seam_facts_with(node: seam_result_type(), denotation: none),
+    tree: minted_seam_tree(callee: callee, call: call),
+    interpretation: interpretation,
+    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
+    environment: empty_evaluation_environment(),
+    runtime: eval_runtime(),
+    effect_io: EffectIoEvalAbsent
+  )
+}
+
+// THE LOCUS IS ASSERTED, NOT ASSERTED-AWAY: where a case claims a LOCATED refusal it compares the diagnostic's
+// `at` against the locus of the node the refusal is claimed to be anchored at.
+fn diagnostic_locus_is_node(diagnostic: Diagnostic, at_node: Node) -> Bool {
+  diagnostic.at == node_locus(node: at_node)
+}
+
+// The refusal a callee-shaped argument produces is located at that node.
+fn diagnostic_locus_is_callee(diagnostic: Diagnostic, callee: Node) -> Bool {
+  diagnostic.at == node_locus(node: callee)
+}
+
+// A SUPPLIED MALFORMED POPULATION for one declaration: a `HostRealizedSeam` row and a `ModeledProjection` row,
+// both keyed to the SAME `DeclarationRef`, in either order. The identities are READ FROM THE ROSTER (two real
+// seam identities), never minted from strings, and nothing is planted in the authored roster: the population is
+// handed to the deciding boundary, which is the only place a malformed roster can be exercised without shipping
+// a defect. The pair matters because the two realizers' joins used to disagree about fidelity -- the selector
+// that filtered to `HostRealizedSeam` rows BEFORE counting let a caller and a definition emit two different,
+// type-compatible realizations of one declaration with no located refusal.
+fn mixed_projection_rows(seam_row: HostSeamRealization, modeled_first: Bool) -> List<PrimitiveProjection> {
+  let seam = PrimitiveProjection {
+    primitive: seam_row.primitive,
+    declaration: seam_row.declaration,
+    fidelity: HostRealizedSeam
+  }
+  match rostered_primitive_identity(module_path: "std.host_text", decl_name: "string_length") {
+    Absent => []
+    Present { value: other } =>
+      if modeled_first {
+        [
+          PrimitiveProjection {
+            primitive: other,
+            declaration: seam_row.declaration,
+            fidelity: ModeledProjection
+          },
+          seam
+        ]
+      } else {
+        [
+          seam,
+          PrimitiveProjection {
+            primitive: other,
+            declaration: seam_row.declaration,
+            fidelity: ModeledProjection
+          }
+        ]
+      }
+  }
+}
+
+fn single_seam_projection_row(seam_row: HostSeamRealization) -> List<PrimitiveProjection> {
+  [
+    PrimitiveProjection {
+      primitive: seam_row.primitive,
+      declaration: seam_row.declaration,
+      fidelity: HostRealizedSeam
+    }
+  ]
+}
+
+fn single_modeled_projection_row(seam_row: HostSeamRealization) -> List<PrimitiveProjection> {
+  match rostered_primitive_identity(module_path: "std.host_text", decl_name: "string_length") {
+    Absent => []
+    Present { value: other } =>
+      [
+        PrimitiveProjection {
+          primitive: other,
+          declaration: seam_row.declaration,
+          fidelity: ModeledProjection
+        }
+      ]
+  }
+}
+
+// ─────────────── the dynamic route: the decision runs BEFORE ordinary body admission ───────────────
+
+// A WALKABLE ROSTERED SEAM IS DECIDED, NOT WALKED. `std.host_text::string_length` carries a call body -- walkable
+// by this evaluator's own admission (arrow_body_admits_eval_entry) -- and the roster rosters it, but this target
+// has authored no evaluator realization for it. Under the pre-2026-12-08 placement the walkable arm admitted the
+// body first and the authority was never asked, so this call walked the supplied body and answered its value.
+// Now the decision comes first and the call refuses with the typed missing-realization reason, naming the
+// identity. This is the control that makes the PLACEMENT -- not just the existence of the arm -- an executed claim.
+fn case_a_walkable_rostered_seam_is_decided_before_its_body_can_be_walked() -> Bool {
+  let callee = string_length_callee()
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 76))
+  match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104])]) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^eval_rejected_host_seam_without_eval_implementation
+        && match ds.head.correction {
+            Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+              segments_to_dotted(segments: declarer) == "std.host_text.string_length"
+            _ => false
+          }
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// A SUCCESSFUL DYNAMIC CALL, EXECUTED THROUGH THE EVALUATOR'S CALL PATH -- not through the helper. A rostered
+// seam whose realization this target HAS authored, called with an argument admitted by the declaration's own
+// declared parameter type: the call is dispatched, the authority selects the row by the callee's identity, the
+// inventory answers it, and the octets come back. This is the DYNAMIC leg of the plan's acceptance line "A retained
+// seam EXECUTES with the expected typed result on both routes: the emitted route and the dynamic evaluator", for the
+// one seam this target authors. The line is not discharged by this case alone: the emitted leg of the SAME row is the
+// emitter inventory's business (trigger `gunbc.rust_item_scan`), and until the implementation binding is generated
+// once and shared (the gap this file's header names), "both routes" means two authored answers that happen to agree.
+fn case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path() -> Bool {
+  let callee = bytes_octets_callee()
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 77))
+  match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104, 105])]) {
+    Accepted { value: value, diagnostics: _ } =>
+      match value {
+        RuntimeAggregate { value: aggregate } =>
+          count(aggregate.fields) == 2
+            && octet_at(fields: aggregate.fields, index: 0) == 104
+            && octet_at(fields: aggregate.fields, index: 1) == 105
+        _ => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// THE APPLICATION IS THE BINDING AUTHORITY'S, NOT THE REALIZATION'S. `v2_eval_realize_bytes_octets` used to read
+// `args[0]` after reading the parameter's declared type, which quietly made it a SECOND binding authority beside
+// v2.std.arrow_signature::application_binding_plan (ruling neat-boar-16: infer and eval consume ONE binding plan).
+// The plan refuses a surplus positional actual, an unknown label, a slot bound twice, and a deficit, each with its
+// own reason located at the offending actual; reading the head of `args` answered all four with the FIRST actual's
+// octets. So both cases below are RED under that defect: they would have come back ACCEPTED with [104]. They go
+// through the evaluator's call path, so the refusal is the one a real dynamic call answers with, and neither adds a
+// local arity or label check -- the reason asserted is the plan's own symbol, verbatim.
+fn case_a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it() -> Bool {
+  let callee = bytes_octets_callee()
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 81))
+  match dynamic_call_edges(
+    callee: callee,
+    arrow: arrow,
+    args: [bytes_carrier_value(octets: [104]), bytes_carrier_value(octets: [105])],
+    actuals: [positional_actual_edge(n: 1), positional_actual_edge(n: 2)]
+  ) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^application_positional_surplus
+        && diagnostic_locus_is_node(
+          diagnostic: ds.head,
+          at_node: seam_call_node_with_edges(
+            callee: callee,
+            actuals: [positional_actual_edge(n: 1), positional_actual_edge(n: 2)]
+          )
+        )
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn case_an_unknown_argument_label_refuses_rather_than_reading_a_carrier() -> Bool {
+  let callee = bytes_octets_callee()
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 82))
+  match dynamic_call_edges(
+    callee: callee,
+    arrow: arrow,
+    args: [bytes_carrier_value(octets: [104])],
+    actuals: [labelled_actual_edge(name: ^host_seam_not_a_parameter, n: 1)]
+  ) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^application_argument_label_unknown
+        && diagnostic_locus_is_node(
+          diagnostic: ds.head,
+          at_node: seam_call_node_with_edges(
+            callee: callee,
+            actuals: [labelled_actual_edge(name: ^host_seam_not_a_parameter, n: 1)]
+          )
+        )
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// THE NO-ROW CASE BESIDE IT: a callee the roster carries no row for, with a walkable body, still WALKS -- the
+// decision's `NotAHostRealizedSeam` arm is ordinary admission, and the plan's "a declaration with no row still
+// refuses" control stays where tidy-wren-636 put it (the self-relation arm, pinned next). Without this control the
+// refusal above could be bought by an arm that refuses every call.
+fn case_an_unrostered_ordinary_body_still_walks_through_the_same_arm() -> Bool {
+  let callee = unrostered_callee()
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 78))
+  match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104])]) {
+    Accepted { value: value, diagnostics: _ } =>
+      match v2_eval_runtime_value_as_int(value: value) {
+        Accepted { value: answered, diagnostics: _ } => answered == 7
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// AND THE SELF-CALL KEEPS ITS TYPED REFUSAL. An unrostered declaration whose body is a self-call to its own path
+// meets the surviving force of the shape-only guard -- tidy-wren-636's typed refusal reason -- rather than
+// diverging into its own body. The decision ran first (answering `NotAHostRealizedSeam`); the guard is what stops
+// the walk.
+fn case_a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal() -> Bool {
+  let callee = unrostered_callee()
+  let arrow = seam_arrow(param_type: bytes_carrier_type(), body: seam_call_node(callee: callee))
+  match dynamic_call(callee: callee, arrow: arrow, args: [bytes_carrier_value(octets: [104])]) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^eval_rejected_host_realized_seam_self_call_unrealized
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// THE IDENTITY IS THE WHOLE PATH, NOT THE LEAF. `std.prelude::bytes_octets` shares its leaf spelling with the
+// realized seam and carries no row; the authority answers `NotAHostRealizedSeam` for it. A lookup on the leaf
+// would realize it under the std.bytes identity -- which is the same class of defect the plan retired on the
+// emitter side, seen from the evaluator.
+fn case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity() -> Bool {
+  match eval_callee_host_seam_decision(callee_reference: callee_node(dotted: "std.prelude.bytes_octets")) {
+    NotAHostRealizedSeam { declaration: _ } => true
+    SeamSelected { realization: _ } => false
+    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  }
+}
+
+// A MINTED CALL-SITE IDENTITY BUYS NOTHING, NOT EVEN THE LEAF'S REALIZATION. Three facts, all executed. (i) Asked
+// about the minted path -- the fixture's own module path plus the spelling `bytes_octets` -- the identity authority
+// answers `NotAHostRealizedSeam`: there is no declaration to key, so there is no row and no selection. (ii) The
+// dynamic call then REFUSES rather than folding octets, and the refusal is LOCATED at the callee reference with the
+// existing binding-lookup-miss reason -- the v2 counterpart of the interpreter's `no host realization for
+// <owner>.<head> (<primitive>)` for such a head -- and it is explicitly NOT the shape-only self-relation refusal, so
+// the guard is not what answers and the arm has not become a blanket refusal of unrostered names. (iii) It is not a
+// blanket refusal either: the same call shape on the declaration the roster actually carries realizes, conjoined
+// here, which is what makes the IDENTITY and never the leaf spelling the difference between an answer and a refusal.
+// This is the control the plan's owner ruled on for `stern-ant-257`'s class: the dynamic arm does not decide it, and
+// no spelling-keyed table answers it.
+fn case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization() -> Bool {
+  let callee = minted_bytes_octets_callee()
+  let decision_is_not_a_seam = match eval_callee_host_seam_decision(callee_reference: callee) {
+    NotAHostRealizedSeam { declaration: _ } => true
+    SeamSelected { realization: _ } => false
+    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  }
+  decision_is_not_a_seam
+    && match dynamic_call_unbound_callee(callee: callee, args: [bytes_carrier_value(octets: [104])]) {
+         Rejected { diagnostics: ds } =>
+           ds.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+             && diagnostic_locus_is_callee(diagnostic: ds.head, callee: callee)
+         Accepted { value: _, diagnostics: _ } => false
+       }
+    && case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path()
+}
+
+// ─────────────── the admission, and the ambiguity of the supplied population ───────────────
+
+// A CARRIER OF ANOTHER PRIMITIVE REFUSES. The value is exactly what the defect produced: an Int runtime value,
+// whose bytes are a signed-i32 little-endian encoding. Reading them as octets would have answered [1,0,0,0] for a
+// call that was never given a Bytes. The refusal is located at the call.
+fn case_a_wrong_primitive_argument_refuses_rather_than_reading_its_encoding() -> Bool {
+  let site = seam_call_node_with_actuals(
+    callee: bytes_octets_callee(),
+    args: [v2_eval_int_runtime_value(value: 1)]
+  )
+  match v2_eval_realize_bytes_octets(
+    node: site,
+    callee_arrow: seam_arrow(param_type: bytes_carrier_type(), body: claim_int_literal(lexeme: "7", n: 74)),
+    args: [v2_eval_int_runtime_value(value: 1)],
+    environment: empty_evaluation_environment(),
+    facts: seam_facts(node: seam_result_type())
+  ) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^eval_rejected_host_seam_argument_unrepresentable
+        && diagnostic_locus_is_node(diagnostic: ds.head, at_node: site)
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// AND AN UNREADABLE PARAMETER REFUSES TOO: with no binder to read, the Bytes interpretation the realization depends
+// on is unestablished, so nothing is read off the carrier -- the refusal is a different typed reason, so a
+// selector that refused everything for one reason would not pass both this and the case above.
+fn case_an_unestablished_parameter_type_refuses_rather_than_assuming_bytes() -> Bool {
+  let site = seam_call_node_with_actuals(callee: bytes_octets_callee(), args: [bytes_carrier_value(octets: [104])])
+  match v2_eval_realize_bytes_octets(
+    node: site,
+    callee_arrow: seam_arrow_with_unreadable_binder(),
+    args: [bytes_carrier_value(octets: [104])],
+    environment: empty_evaluation_environment(),
+    facts: seam_facts(node: seam_result_type())
+  ) {
+    Rejected { diagnostics: ds } =>
+      ds.head.reason == ^eval_rejected_host_seam_argument_type_unestablished
+        && diagnostic_locus_is_node(diagnostic: ds.head, at_node: site)
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// A CONTESTED POPULATION REFUSES IN EITHER ORDER. Two rows for ONE declaration -- a `HostRealizedSeam` beside a
+// `ModeledProjection` -- reach the deciding boundary through the supplied-roster route, both orders, and the
+// answer is `AmbiguousProjectionRows` naming the contested declaration. Order must not decide: a selector that
+// filtered by fidelity before counting saw one host row in one order and answered a realization, while the
+// fidelity-agnostic join beside it read the other row -- two type-compatible realizations of one declaration,
+// with no refusal anywhere. The single-row controls below are what stop this from being bought by a selector that
+// always answers ambiguity.
+fn case_a_contested_projection_population_refuses_in_either_order() -> Bool {
+  match bytes_octets_row() {
+    Absent => false
+    Present { value: row } =>
+      contested_refuses(rows: mixed_projection_rows(seam_row: row, modeled_first: true), expected: row)
+        && contested_refuses(rows: mixed_projection_rows(seam_row: row, modeled_first: false), expected: row)
+  }
+}
+
+fn contested_refuses(rows: List<PrimitiveProjection>, expected: HostSeamRealization) -> Bool {
+  match eval_callee_host_seam_decision_with_rows(callee_reference: bytes_octets_callee(), rows: rows) {
+    AmbiguousProjectionRows { declaration: contested, row_count: count, host_row_count: _ } =>
+      count == 2
+        && declaration_ref_eq(a: contested, b: expected.declaration)
+        && match eval_host_seam_ambiguity_outcome(rows: rows, expected: expected) {
+            Rejected { diagnostics: ds } =>
+              ds.head.reason == ^eval_rejected_host_seam_selection_not_delegable
+                && diagnostic_locus_is_node(diagnostic: ds.head, at_node: bytes_octets_callee())
+                && match ds.head.correction {
+                    Unavailable { reason: DeclarerRefused { declarer: declarer } } =>
+                      segments_to_dotted(segments: declarer) == "std.bytes.bytes_octets"
+                    _ => false
+                  }
+            Accepted { value: _, diagnostics: _ } => false
+          }
+    SeamSelected { realization: _ } => false
+    NotAHostRealizedSeam { declaration: _ } => false
+  }
+}
+
+// THE CALL-SIDE REFUSAL of that contested population, at the call: no realization runs, no body is walked.
+fn eval_host_seam_ambiguity_outcome(
+  rows: List<PrimitiveProjection>,
+  expected: HostSeamRealization
+) -> Outcome<RuntimeValue> {
+  eval_host_seam_ambiguity_refusal(
+    decision: eval_callee_host_seam_decision_with_rows(callee_reference: bytes_octets_callee(), rows: rows),
+    node: bytes_octets_callee()
+  )
+}
+
+// THE VALID CONTROLS next to the contested case: one `HostRealizedSeam` row selects the realization, and one
+// non-seam row is not a host realization at all (the fidelity-agnostic population keeps the behaviour it has
+// today, which is the documented reading, not a silence).
+fn case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not() -> Bool {
+  match bytes_octets_row() {
+    Absent => false
+    Present { value: row } =>
+      match eval_callee_host_seam_decision_with_rows(
+        callee_reference: bytes_octets_callee(),
+        rows: single_seam_projection_row(seam_row: row)
+      ) {
+        SeamSelected { realization: selected } => host_seam_primitive_eq(left: selected.primitive, right: row.primitive)
+        _ => false
+      }
+        && match eval_callee_host_seam_decision_with_rows(
+             callee_reference: bytes_octets_callee(),
+             rows: single_modeled_projection_row(seam_row: row)
+           ) {
+             NotAHostRealizedSeam { declaration: _ } => true
+             _ => false
+           }
+  }
+}
+
+// THE WHOLE CASE SET, as one executable conjunction: the `test fn` wrappers below are what the claim
+// runner reports per case; this is what a developer runs directly (gunbc run --function
+// host_seam_eval_realization_all_cases) to see the whole surface in one pass.
+fn host_seam_eval_realization_all_cases() -> Bool {
+  case_a_rostered_seam_callee_reaches_its_identity_row()
+    && case_an_unrostered_callee_has_no_row_to_realize_from()
+    && case_the_inventory_answers_bytes_octets_by_identity()
+    && case_a_rostered_seam_without_an_eval_implementation_is_absent_from_the_inventory()
+    && case_the_missing_implementation_refusal_names_the_identity()
+    && case_bytes_octets_realization_computes_the_octets_from_the_argument()
+    && case_a_non_primitive_argument_refuses_rather_than_fabricating_octets()
+    && case_a_duplicated_inventory_refuses_rather_than_choosing_a_winner()
+    && case_the_single_entry_inventory_answers_the_unique_realization()
+    && case_a_wrong_primitive_argument_refuses_rather_than_reading_its_encoding()
+    && case_an_unestablished_parameter_type_refuses_rather_than_assuming_bytes()
+    && case_a_walkable_rostered_seam_is_decided_before_its_body_can_be_walked()
+    && case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path()
+    && case_a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it()
+    && case_an_unknown_argument_label_refuses_rather_than_reading_a_carrier()
+    && case_an_unrostered_ordinary_body_still_walks_through_the_same_arm()
+    && case_a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal()
+    && case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity()
+    && case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization()
+    && case_a_contested_projection_population_refuses_in_either_order()
+    && case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not()
+}
+
+test fn a_rostered_seam_callee_reaches_its_identity_row() -> Bool {
+  case_a_rostered_seam_callee_reaches_its_identity_row()
+}
+test fn an_unrostered_callee_has_no_row_to_realize_from() -> Bool {
+  case_an_unrostered_callee_has_no_row_to_realize_from()
+}
+test fn the_inventory_answers_bytes_octets_by_identity() -> Bool {
+  case_the_inventory_answers_bytes_octets_by_identity()
+}
+test fn a_rostered_seam_without_an_eval_implementation_is_absent_from_the_inventory() -> Bool {
+  case_a_rostered_seam_without_an_eval_implementation_is_absent_from_the_inventory()
+}
+test fn the_missing_implementation_refusal_names_the_identity() -> Bool {
+  case_the_missing_implementation_refusal_names_the_identity()
+}
+test fn bytes_octets_realization_computes_the_octets_from_the_argument() -> Bool {
+  case_bytes_octets_realization_computes_the_octets_from_the_argument()
+}
+test fn a_non_primitive_argument_refuses_rather_than_fabricating_octets() -> Bool {
+  case_a_non_primitive_argument_refuses_rather_than_fabricating_octets()
+}
+test fn a_duplicated_inventory_refuses_rather_than_choosing_a_winner() -> Bool {
+  case_a_duplicated_inventory_refuses_rather_than_choosing_a_winner()
+}
+test fn the_single_entry_inventory_answers_the_unique_realization() -> Bool {
+  case_the_single_entry_inventory_answers_the_unique_realization()
+}
+test fn a_wrong_primitive_argument_refuses_rather_than_reading_its_encoding() -> Bool {
+  case_a_wrong_primitive_argument_refuses_rather_than_reading_its_encoding()
+}
+test fn an_unestablished_parameter_type_refuses_rather_than_assuming_bytes() -> Bool {
+  case_an_unestablished_parameter_type_refuses_rather_than_assuming_bytes()
+}
+test fn a_walkable_rostered_seam_is_decided_before_its_body_can_be_walked() -> Bool {
+  case_a_walkable_rostered_seam_is_decided_before_its_body_can_be_walked()
+}
+test fn a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path() -> Bool {
+  case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path()
+}
+test fn a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it() -> Bool {
+  case_a_surplus_positional_argument_refuses_as_the_binding_plan_refuses_it()
+}
+
+test fn an_unknown_argument_label_refuses_rather_than_reading_a_carrier() -> Bool {
+  case_an_unknown_argument_label_refuses_rather_than_reading_a_carrier()
+}
+
+test fn an_unrostered_ordinary_body_still_walks_through_the_same_arm() -> Bool {
+  case_an_unrostered_ordinary_body_still_walks_through_the_same_arm()
+}
+test fn a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal() -> Bool {
+  case_a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal()
+}
+test fn a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity() -> Bool {
+  case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity()
+}
+
+test fn a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization() -> Bool {
+  case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization()
+}
+test fn a_contested_projection_population_refuses_in_either_order() -> Bool {
+  case_a_contested_projection_population_refuses_in_either_order()
+}
+test fn a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not() -> Bool {
+  case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not()
+}

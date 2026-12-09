@@ -10,6 +10,13 @@ import std.algebra { trim, skip, list_append, string_contains }
 import std.optional { Present, Absent }
 import std.process { ExitSuccess, ExitFailure }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
+import gunbc.target_invocation {
+  ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged,
+  claim_route_eval_step_standing_word, claim_route_eval_step_standing_key, claim_route_eval_step_budget_key,
+  claim_route_eval_step_standing_word_admits, claim_route_eval_step_standing_word_blocks, claim_route_eval_step_standing_word_unjudged,
+}
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_int }
+import extdeps.languages.json.parse { json_field_string, json_field_int, FieldAbsent, FieldRead, FieldMalformed }
 
 // THE REMOTE-BUILD WIRE CONTRACT: what a leg SENDS that names no work, and what a leg PRINTS.
 //
@@ -193,15 +200,15 @@ data remote_build_delivery_bundle_word: NonEmptyStr = "bundle"
 data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
 data remote_build_compile_word: NonEmptyStr = "compile"
 
-// THE HERMETIC CLAIM RUN'S VERB, and its two bounds. A claims request names one or more witness modules, each
-// followed by its test functions (gunbc.compute.remote_build remote_build_decode_claims). The run is one process
-// over all of them, so the request is bounded where it is read: at most this many modules and this many functions
-// in one request. The function bound is the one root's fixed claim line forces into a single invocation, so a
-// request the decode admits is never split across two runs (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07).
+// THE HERMETIC CLAIM RUN'S VERB, and its one bound. A claims request names witness modules, each followed by its
+// test functions (gunbc.compute.remote_build remote_build_decode_claims); the client packs whole modules into as few
+// requests as this bound admits (gunbc.compute.remote_build_client remote_test_packs, gunbc.design_ruling
+// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08). The bound is the WIRE's: the most
+// operand words -- modules and functions together -- the door and the decode admit, kept at the value the operator's
+// first ruling put on the request (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07).
+// It is not a claim-run size: a run's size is answered by the run, under the build's own limits.
 data remote_build_claims_word: NonEmptyStr = "claims"
-data remote_build_claims_module_limit: Int = 32
-data remote_build_claims_function_limit: Int = 256
+data remote_build_claims_operand_limit: Int = 288
 
 // A CLAIMS OPERAND THAT CONTAINS A '/' OPENS A MODULE; every other operand is a function of the module before it.
 // The label authority admits no '/' in a target name (extdeps.bazel.label parse_target_name), so a function can
@@ -282,8 +289,8 @@ fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
   let operands = words |> skip(n: remote_build_restricted_operation_word_index + 1)
   if !claims && count(words) != remote_build_restricted_request_word_count {
     Present { value: join(["this host accepts only a one-entry compile request of ", to_string(value: remote_build_restricted_request_word_count), " words, or a claims request, not ", to_string(value: count(words)), " words"], "") }
-  } else if claims && (count(operands) < 2 || count(operands) > remote_build_claims_module_limit + remote_build_claims_function_limit) {
-    Present { value: join(["a claims request names between 2 and ", to_string(value: remote_build_claims_module_limit + remote_build_claims_function_limit), " modules and functions, not ", to_string(value: count(operands))], "") }
+  } else if claims && (count(operands) < 2 || count(operands) > remote_build_claims_operand_limit) {
+    Present { value: join(["a claims request names between 2 and ", to_string(value: remote_build_claims_operand_limit), " modules and functions, not ", to_string(value: count(operands))], "") }
   } else if remote_build_restricted_word(words: words, i: 0) != (remote_build_protocol_word as String) {
     Present { value: "the request does not name the remote-build contract" }
   } else if remote_build_restricted_word(words: words, i: 1) == "" || remote_build_restricted_word(words: words, i: 2) == "" {
@@ -567,6 +574,54 @@ fn remote_build_retry_hint_of_body(body: String) -> RetryHint {
       match checked_int_to_nat(n: n) {
         Absent => retry_hint_unresolved(cause: "retry_after was not a non-negative count" as NonEmptyStr)
         Present { value: k } => retry_hint_from_delta(delay: second(count: k))
+      }
+  }
+}
+
+// ONE CLAIM'S EVAL-STEP STANDING IN THE CLAIMS DOCUMENT, written by the serving route
+// (gunbc.compute.restricted_compile_serve restricted_claim_verdict_json) and read by the client
+// (gunbc.compute.remote_build_client remote_test_module_claims): the standing word under the claim route's own key and,
+// beside a judged word, the eval steps and the budget it was judged against. No standing writes no field.
+data remote_build_claim_eval_steps_key: String = "eval_steps"
+
+fn remote_build_claim_standing_members(standing: ClaimRouteEvalStepStanding?) -> List<JsonKeyValue> {
+  match standing {
+    Absent => []
+    Present { value: s } => concat(
+      [json_kv(key: claim_route_eval_step_standing_key, value: json_string(s: claim_route_eval_step_standing_word(s: s)))],
+      match s {
+        ClaimEvalStepsAdmitted { eval_steps, budget_steps } => [json_kv(key: remote_build_claim_eval_steps_key, value: json_int(n: eval_steps)), json_kv(key: claim_route_eval_step_budget_key, value: json_int(n: budget_steps))]
+        ClaimEvalStepsBlocked { eval_steps, budget_steps } => [json_kv(key: remote_build_claim_eval_steps_key, value: json_int(n: eval_steps)), json_kv(key: claim_route_eval_step_budget_key, value: json_int(n: budget_steps))]
+        ClaimEvalStepsUnjudged => []
+      },
+    )
+  }
+}
+
+// THE SAME FIELDS, READ: no standing word is no standing; one of the three words is that standing, and a judged word must
+// carry both counts; anything else is malformed, and the claim carrying it is not read.
+type RemoteBuildClaimStandingRead
+  = RemoteBuildClaimStandingOf { standing: ClaimRouteEvalStepStanding? }
+  | RemoteBuildClaimStandingMalformed
+
+fn remote_build_claim_standing_of(claim: JsonValue) -> RemoteBuildClaimStandingRead {
+  match json_field_string(obj: claim, key: claim_route_eval_step_standing_key) {
+    FieldAbsent => RemoteBuildClaimStandingOf { standing: none }
+    FieldMalformed { cause: _ } => RemoteBuildClaimStandingMalformed
+    FieldRead { value: word } =>
+      if word == claim_route_eval_step_standing_word_unjudged {
+        RemoteBuildClaimStandingOf { standing: Present { value: ClaimEvalStepsUnjudged } }
+      } else {
+        match json_field_int(obj: claim, key: remote_build_claim_eval_steps_key) {
+          FieldRead { value: steps } => match json_field_int(obj: claim, key: claim_route_eval_step_budget_key) {
+            FieldRead { value: budget } =>
+              if word == claim_route_eval_step_standing_word_admits { RemoteBuildClaimStandingOf { standing: Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } } } }
+              else if word == claim_route_eval_step_standing_word_blocks { RemoteBuildClaimStandingOf { standing: Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } } } }
+              else { RemoteBuildClaimStandingMalformed }
+            _ => RemoteBuildClaimStandingMalformed
+          }
+          _ => RemoteBuildClaimStandingMalformed
+        }
       }
   }
 }

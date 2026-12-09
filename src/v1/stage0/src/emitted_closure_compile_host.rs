@@ -27,7 +27,7 @@
 //! TWO ROUTES REACH RUSTC FROM HERE, AND THE SECOND IS WHY THE HEADER ABOVE IS NOT THE WHOLE
 //! FILE. The required phase's subject is a rostered `.dag` ENTRY FILE, so nothing a fixture can
 //! author is a subject for it. `fixture_closure_rustc_verdict` is the second route: the same
-//! in-memory `.dag` source shape a witness already hands `compile_dag_rust_emit_check`, emitted
+//! in-memory `.dag` source shape a witness hands the fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row), emitted
 //! through the same `compile_sources`, written by the same crate writer, handed to the same cargo
 //! invocation. It exists because a substring oracle over emitted TEXT cannot see a meaning-level
 //! emitter defect, and rustc can. The two routes share `write_probe_crate_files`
@@ -1961,7 +1961,7 @@ pub fn run_emit_compile_entry(
 
 /// WHAT A FIXTURE CAN ASK RUSTC, AND WHY NOTHING COULD ASK IT BEFORE.
 ///
-/// `compile_dag_rust_emit_check` compiles an in-memory `.dag` source and lets a fixture assert on
+/// The fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) compiles an in-memory `.dag` source and lets a fixture assert on
 /// the emitted TEXT — substring includes and excludes. That is a SPELLING oracle: it answers
 /// "does this byte sequence occur", never "does the emitted program MEAN what the source said".
 /// The required `emit-compile` phase does reach rustc, but only over the eight `.dag` ENTRY files
@@ -1969,7 +1969,7 @@ pub fn run_emit_compile_entry(
 ///
 /// So the two capabilities sat on opposite sides of a gap: fixture-authorable subjects with no
 /// compiler behind them, and a real compiler with no fixture-authorable subjects. This function
-/// closes it — the SAME in-memory source shape `compile_dag_rust_emit_check` takes, emitted
+/// closes it — the SAME in-memory source shape the fixture-row compile (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) takes, emitted
 /// through the same `compile_sources`, written by the same crate writer the required phase uses,
 /// and handed to the same cargo invocation.
 ///
@@ -2115,7 +2115,7 @@ fn fixture_rust_module(source: &str) -> Result<String, String> {
 /// Emit one in-memory `.dag` fixture's closure and hand it to rustc.
 ///
 /// The fixture's imports are resolved transitively against the live tree by
-/// `resolve_virtual_source_with_imports` — the same resolver `compile_dag_rust_emit_check` uses,
+/// `resolve_virtual_source_with_imports` — the same resolver the fixture-row compile uses,
 /// so a fixture that compiles under one reaches the same closure under the other.
 #[cfg(test)]
 pub(crate) fn fixture_closure_rustc_verdict(
@@ -2427,7 +2427,7 @@ pub(crate) fn run_local_true_false_coproduct_discrimination(
 /// than from the syntactic position that happened to render it. `test.claim`
 /// `phantom_marker_type_argument_identity_witness` already adjudicates the SPELLING half of that
 /// decision, across every outer renderer, and stays enrolled — this pair is the half that witness
-/// declares it cannot reach, because `compile_dag_rust_emit_check` stops at emitted TEXT and never
+/// declares it cannot reach, because the fixture-row compile stops at emitted TEXT and never
 /// invokes rustc.
 ///
 /// WHAT THE TWO ARMS ARE, AND WHAT THEY DO NOT ISOLATE. Both declare the same

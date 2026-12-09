@@ -15,6 +15,12 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.languages.rust.capabilities { phantom_opaque_carrier_derive_traits }
 import extdeps.languages.rust.emit { rust_trait_derive_attr_from_traits }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // RED/control pair for Never / absurd inhabitance (gunbc.design_argument::guarantee_ladder). Never has no producer. absurd
@@ -71,14 +77,8 @@ test fn empty_match_on_never_is_admitted() -> Bool {
 // scrutinee + braces with zero arms, and the scrutinee is emitted as `n.clone()`. The pin is the
 // real emitted form with ZERO arms between the braces; it must not become unreachable!/panic!/todo!. dissolve-on: none -- permanent
 // regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
-test fn empty_uninhabited_match_emits_match_on_empty_enum() -> Bool {
-  compile_dag_rust_emit_check(
-    empty_match_never_source,
-    "src/neverprobe_nv.rs",
-    ["match n.clone() {\n\n}"],
-    ["unreachable!(", "todo!(", "panic!("]
-  )
-}
+test data empty_uninhabited_match_emits_match_on_empty_enum: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(empty_match_never_source)), "src/neverprobe_nv.rs", ["match n.clone() {\n\n}"], ["unreachable!(", "todo!(", "panic!("])
 
 data empty_match_opaque_host_source: String = "module neverprobe.opaque\n\ntype Handle\n\nfn f(h: Handle) -> Int {\n  match (h) {\n  }\n}\n"
 
@@ -136,29 +136,23 @@ test fn deleted_never_producer_is_unbound() -> Bool {
 
 data never_emit_source: String = "module neverprobe.emit_never\n\nimport std.error_primitives { Never }\n\nfn f(n: Never) -> Never {\n  n\n}\n"
 
-test fn emitted_never_is_empty_enum() -> Bool {
-  compile_dag_rust_emit_check(
-    never_emit_source,
-    "src/std_error_primitives.rs",
-    ["enum Never {}"],
-    ["pub struct Never(", "type Never = !"]
-  )
-}
+test data emitted_never_is_empty_enum: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(never_emit_source)), "src/std_error_primitives.rs", ["enum Never {}"], ["pub struct Never(", "type Never = !"])
 
 // Never is emitted as `enum Never {}` with phantom_opaque_carrier_derive_traits(). That roster
 // must not include Default (or any derive that needs a variant); rustc would refuse the empty
-// enum. compile_dag_rust_emit_check is a text oracle; the roster spelling is the build-facing
-// control that would go red if Default joined the list used on this enum.
-test fn emitted_never_empty_enum_derive_roster_needs_no_variant() -> Bool {
-  let attr = rust_trait_derive_attr_from_traits(traits: phantom_opaque_carrier_derive_traits())
-  !string_contains(s: attr, pattern: "Default")
-    && compile_dag_rust_emit_check(
-      never_emit_source,
-      "src/std_error_primitives.rs",
-      ["enum Never {}", attr],
-      ["Default"]
-    )
-}
+// enum. The row is the text oracle now, and the roster spelling is the build-facing control: the
+// derive attribute is one of the required substrings of the emitted text and `Default` is a
+// forbidden one, so the row goes red -- a refusal on the emitted file -- if Default joins the list
+// used on this enum. That is the same fact the deleted `!string_contains` conjunct asserted, so it
+// is carried here rather than kept as a second claim.
+test data emitted_never_empty_enum_derive_roster_needs_no_variant: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(never_emit_source)),
+    "src/std_error_primitives.rs",
+    ["enum Never {}", rust_trait_derive_attr_from_traits(traits: phantom_opaque_carrier_derive_traits())],
+    ["Default"]
+  )
 
 // The seed does not enforce the arrow-body-only rule for an empty match (gunbc.rung_drop
 // seed_empty_match_arrow_body_only_not_enforced); the claim that stood here passed through an
@@ -172,11 +166,5 @@ test fn empty_uninhabited_match_two_declared_returns_admit() -> Bool {
 
 data handle_emit_source: String = "module neverprobe.emit_handle\n\ntype Handle\n\nfn id(h: Handle) -> Handle {\n  h\n}\n"
 
-test fn emitted_opaque_handle_is_not_an_empty_enum() -> Bool {
-  compile_dag_rust_emit_check(
-    handle_emit_source,
-    "src/neverprobe_emit_handle.rs",
-    ["struct Handle"],
-    ["enum Handle {}"]
-  )
-}
+test data emitted_opaque_handle_is_not_an_empty_enum: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(handle_emit_source)), "src/neverprobe_emit_handle.rs", ["struct Handle"], ["enum Handle {}"])

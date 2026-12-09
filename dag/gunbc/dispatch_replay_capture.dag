@@ -34,12 +34,14 @@ import gunbc.roadmap.roadmap_belt_actuate {
 }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
   attempt_exit_record_observe,
-  AttemptWorkerRole,
+  AttemptUnitRole,
+  attempt_worker_role_of,
   AttemptExitRecordFound,
   AttemptExitRecordNone,
   AttemptExitRecordWriterUnsubstituted,
   AttemptExitRecordUnreadable,
 }
+import gunbc.roadmap.roadmap_session_placement { session_current_worker_ordinal }
 import gunbc.dispatch_replay_recording {
   recording_capture,
   recording_prepare,
@@ -61,7 +63,8 @@ import gunbc.dispatch_replay_recording {
 //   - the result commit: the head the commit step's record says it left the worktree at, admitted only when that
 //     step SETTLED (belt_commit_record_decode and the kind's capture disposition), so a failed or deferred commit is
 //     never recorded as the attempt's result;
-//   - the end: the worker unit's exit record from the exit spool (attempt_exit_record_observe, worker role).
+//   - the end: the worker unit's exit record from the exit spool (attempt_exit_record_observe, the role of the
+//     attempt's current worker invocation: a resumed attempt's result is paired with the resume's exit).
 // The recording is written into the instance's controller repository (its repo_root), and capture is admitted on
 // the instance where replay is (dispatch_replay_instance_admission), so a live repository never gains a recording.
 // Success exits 0 and the RecordingId's ref, refs/gunbc/recordings/<id>, is the printed receipt of the create; every
@@ -118,6 +121,16 @@ fn replay_prepare_refused(reason: String) -> ProcessExit {
   ExitFailure { code: 1, reason: join(["recording prepare refused: ", reason], "") }
 }
 
+// THE ROLE OF THE RUN THAT PRODUCED THE RESULT: the attempt's current worker invocation, from its placement
+// slots. Absent when the slots cannot be read, and the capture refuses on that: the first run's exit is not
+// the exit of a result a resume produced.
+fn replay_capture_worker_role(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> AttemptUnitRole? {
+  match session_current_worker_ordinal(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    Absent => none
+    Present { value: ordinal } => attempt_worker_role_of(invocation: ordinal)
+  }
+}
+
 fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> ProcessExit {
   match dispatch_replay_instance_admission(instance: instance) {
     ReplayRefusedOffLab { instance_id } =>
@@ -126,7 +139,10 @@ fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: Stri
       match replay_capture_result_commit(instance: instance, node_id: node_id, attempt_key: attempt_key) {
         ReplayCaptureInputsRefused { reason } => replay_capture_refused(reason: reason)
         ReplayCaptureInputsRead { base_sha, result_commit } =>
-          match attempt_exit_record_observe(instance_root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key, role: AttemptWorkerRole) {
+          match replay_capture_worker_role(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+            Absent => replay_capture_refused(reason: "which worker invocation produced this result cannot be read from the attempt's placement slots")
+            Present { value: role } =>
+          match attempt_exit_record_observe(instance_root: instance.instance_root as String, node_id: node_id, attempt_key: attempt_key, role: role) {
             AttemptExitRecordNone => replay_capture_refused(reason: "the exit spool holds no exit record for this attempt's worker unit")
             AttemptExitRecordUnreadable { reason } => replay_capture_refused(reason: join(["the exit spool could not be read: ", reason], ""))
             // #15482's contract for this arm: an entry EXISTS, but its name still spells the stop
@@ -140,6 +156,7 @@ fn recording_capture_for_instance(instance: HostDashboardInstance, node_id: Stri
                 RecordingCaptured { id: _, ref_name: _ } => ExitSuccess
                 RecordingCaptureRefused { cause } => replay_capture_refused(reason: replay_capture_refusal_reason(cause: cause))
               }
+          }
           }
       }
   }

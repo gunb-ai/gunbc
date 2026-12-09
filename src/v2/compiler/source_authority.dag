@@ -1479,7 +1479,12 @@ fn segment_count(segments: List<String>) -> Int {
 // anything else is refused with its cause, before any path is derived. The namespace a layout elides is a directory that does
 // not exist, so a name made of only that namespace has no file.
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
-  let segments = split(s: name, delimiter: ".")
+  // The carrier is host text, so the home is the host-text split: everything downstream of this line --
+  // `module_file_relative_path`, `repository_path_of_module_file` -- composes these segments with the host joins.
+  // The structural `v2.std.text.string_split` compiles here and then answers differently; that measurement, and
+  // why a bare `split` has no bindable home, is recorded on the recurring-failure-mode row
+  // `a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. Full path, and no import.
+  let segments = std.host_text.string_split_on(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
   } else {

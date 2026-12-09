@@ -719,6 +719,11 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
         passes_by_ref: false,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
+        primitive: crate::std_primitive_projection::primitive_identity_slug("text_concat".to_string()),
+        bridge_name: "concat".to_string(),
+        passes_by_ref: false,
+        wraps_result: false,
+    }), Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("char_at".to_string()),
         bridge_name: "char_at".to_string(),
         passes_by_ref: true,

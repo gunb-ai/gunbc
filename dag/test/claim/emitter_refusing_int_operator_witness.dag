@@ -1,5 +1,12 @@
 module test.claim.emitter_refusing_int_operator_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // ROUTE-SELECTION control for gunbc.recurring_failure_mode
 // emitted_int_arithmetic_wraps_where_the_interpreter_refuses, and ONLY that. It asserts that every
 // Int operator is SPELLED as the refusing helper named by extdeps.languages.rust.emit
@@ -12,59 +19,35 @@ module test.claim.emitter_refusing_int_operator_witness
 // by the executed matrix the row records and by no enrolled witness; the row names the
 // build-and-run witness its climb requires.
 
-fn w_int_binary_operators_route_through_refusing_helpers() -> Bool {
-  compile_dag_rust_emit_check(
-    "module int_refuse_bin\n\nimport std.types { Int }\n\nfn bump(x: Int) -> Int {\n  x + 1\n}\n\nfn dec(x: Int) -> Int {\n  x - 1\n}\n\nfn dbl(x: Int) -> Int {\n  x * 2\n}\n\nfn quot(x: Int, y: Int) -> Int {\n  x / y\n}\n\nfn rem(x: Int, y: Int) -> Int {\n  x % y\n}\n",
-    "src/int_refuse_bin.rs",
-    ["v1_rt::int_add(", "v1_rt::int_sub(", "v1_rt::int_mul(", "v1_rt::int_div(", "v1_rt::int_rem("],
-    ["(x.clone() + 1)", "(x.clone() - 1)", "(x.clone() * 2)", "(x.clone() / y.clone())", "(x.clone() % y.clone())"]
-  )
+fn w_int_binary_operators_route_through_refusing_helpers() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module int_refuse_bin\n\nimport std.types { Int }\n\nfn bump(x: Int) -> Int {\n  x + 1\n}\n\nfn dec(x: Int) -> Int {\n  x - 1\n}\n\nfn dbl(x: Int) -> Int {\n  x * 2\n}\n\nfn quot(x: Int, y: Int) -> Int {\n  x / y\n}\n\nfn rem(x: Int, y: Int) -> Int {\n  x % y\n}\n"))
 }
 
 // std.nat Nat is declared inductively (Zero | Succ) and grounded to the kernel integer, so its type
 // reference has no checkpoint of its own. Its operators must still route through the refusing
 // helpers: the red is the wrapping infix spelling the Nat de-fork first emitted.
-fn w_nat_binary_operators_route_through_refusing_helpers() -> Bool {
-  compile_dag_rust_emit_check(
-    "module nat_refuse_bin\n\nimport std.nat { Nat }\n\nfn bump(x: Nat) -> Nat {\n  x + 1\n}\n\nfn dbl(x: Nat) -> Nat {\n  x * 2\n}\n\nfn cube(k: Nat) -> Nat {\n  k * k * k\n}\n",
-    "src/nat_refuse_bin.rs",
-    ["v1_rt::int_add(", "v1_rt::int_mul("],
-    ["(x.clone() + 1)", "(x.clone() * 2)", "(k.clone() * k.clone())"]
-  )
+fn w_nat_binary_operators_route_through_refusing_helpers() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module nat_refuse_bin\n\nimport std.nat { Nat }\n\nfn bump(x: Nat) -> Nat {\n  x + 1\n}\n\nfn dbl(x: Nat) -> Nat {\n  x * 2\n}\n\nfn cube(k: Nat) -> Nat {\n  k * k * k\n}\n"))
 }
 
-fn w_int_negation_routes_through_refusing_helper() -> Bool {
-  compile_dag_rust_emit_check(
-    "module int_refuse_neg\n\nimport std.types { Int }\n\nfn negate(x: Int) -> Int {\n  -x\n}\n",
-    "src/int_refuse_neg.rs",
-    ["v1_rt::int_neg("],
-    ["-x.clone()"]
-  )
+fn w_int_negation_routes_through_refusing_helper() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module int_refuse_neg\n\nimport std.types { Int }\n\nfn negate(x: Int) -> Int {\n  -x\n}\n"))
 }
 
 // POSITIVE CONTROL: the route is taken for Int and only Int. Float keeps its IEEE infix operators,
 // which is also what the interpreter's float arm computes, so a helper here would be wrong.
-fn w_float_operators_keep_infix() -> Bool {
-  compile_dag_rust_emit_check(
-    "module int_refuse_float\n\nimport std.types { Float }\n\nfn fadd(a: Float, b: Float) -> Float {\n  a + b\n}\n\nfn fneg(a: Float) -> Float {\n  -a\n}\n",
-    "src/int_refuse_float.rs",
-    ["+"],
-    ["v1_rt::int_"]
-  )
+fn w_float_operators_keep_infix() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module int_refuse_float\n\nimport std.types { Float }\n\nfn fadd(a: Float, b: Float) -> Float {\n  a + b\n}\n\nfn fneg(a: Float) -> Float {\n  -a\n}\n"))
 }
 
-test fn int_binary_operators_route_through_refusing_helpers() -> Bool {
-  w_int_binary_operators_route_through_refusing_helpers()
-}
+test data int_binary_operators_route_through_refusing_helpers: CompileFixtureRow =
+  row_with_emitted_text(w_int_binary_operators_route_through_refusing_helpers(), "src/int_refuse_bin.rs", ["v1_rt::int_add(", "v1_rt::int_sub(", "v1_rt::int_mul(", "v1_rt::int_div(", "v1_rt::int_rem("], ["(x.clone() + 1)", "(x.clone() - 1)", "(x.clone() * 2)", "(x.clone() / y.clone())", "(x.clone() % y.clone())"])
 
-test fn int_negation_routes_through_refusing_helper() -> Bool {
-  w_int_negation_routes_through_refusing_helper()
-}
+test data int_negation_routes_through_refusing_helper: CompileFixtureRow =
+  row_with_emitted_text(w_int_negation_routes_through_refusing_helper(), "src/int_refuse_neg.rs", ["v1_rt::int_neg("], ["-x.clone()"])
 
-test fn float_operators_keep_infix() -> Bool {
-  w_float_operators_keep_infix()
-}
+test data float_operators_keep_infix: CompileFixtureRow =
+  row_with_emitted_text(w_float_operators_keep_infix(), "src/int_refuse_float.rs", ["+"], ["v1_rt::int_"])
 
-test fn nat_binary_operators_route_through_refusing_helpers() -> Bool {
-  w_nat_binary_operators_route_through_refusing_helpers()
-}
+test data nat_binary_operators_route_through_refusing_helpers: CompileFixtureRow =
+  row_with_emitted_text(w_nat_binary_operators_route_through_refusing_helpers(), "src/nat_refuse_bin.rs", ["v1_rt::int_add(", "v1_rt::int_mul("], ["(x.clone() + 1)", "(x.clone() * 2)", "(k.clone() * k.clone())"])

@@ -1,10 +1,18 @@
 module test.claim.annotation_erasure_emission_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture
+}
 // Migrated from src/v1/tests/claim/v1_annotation_target_emission_test.dag (dead witness tree
 // triage, dashboard node adhoc-9b80ec49-d63). That file's own NEXT TRIGGER named exactly what was
 // missing: 'a .dag-reachable surface returning emitted files for a synthetic source... then all
-// three arms enroll together in this file and this receipt dissolves.' compile_dag_rust_emit_check
-// is that surface: it compiles a synthetic source through the real v1 pipeline and lets a witness
+// three arms enroll together in this file and this receipt dissolves.' The rows below
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) are that surface: the test
+// runner compiles a synthetic source through the real v1 pipeline and lets a witness
 // assert on the emitted Rust text via includes/excludes. It does not hand back raw bytes for a
 // diff, so this is not a byte-identical replay of the 2026-08-05 host-execution receipt (annotated
 // vs bare fixtures, `diff -r` reporting zero difference) — that receipt stands as historical
@@ -19,23 +27,18 @@ data annotated_source_alpha_marker_b: String = "module emit_probe_two\n\n// pros
 
 // Arm one (erasure): the authored prose never reaches the emitted program —
 // neither comment string appears anywhere in the emitted Rust.
-test fn w_annotation_prose_is_erased_from_emission_test() -> Bool {
-  compile_dag_rust_emit_check(
-    annotated_source_alpha_marker_a,
-    "src/emit_probe_one.rs",
-    [],
-    ["prose about alpha", "prose about probe"]
-  )
-}
+test data w_annotation_prose_is_erased_from_emission_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_source_alpha_marker_a)), "src/emit_probe_one.rs", [], ["prose about alpha", "prose about probe"])
 
 // Arm two (non-vacuity): the check is not satisfiable by any emission
 // whatsoever — a real semantic change (alpha's distinctive marker value) is
 // observable past the erased prose, so an emitter that ignored its input
 // entirely, or one that always answers true, would fail this pair.
-test fn w_semantic_change_is_observable_past_the_erased_prose_test() -> Bool {
-  compile_dag_rust_emit_check(annotated_source_alpha_marker_a, "src/emit_probe_one.rs", ["424242"], ["909192"])
-    && compile_dag_rust_emit_check(annotated_source_alpha_marker_b, "src/emit_probe_two.rs", ["909192"], ["424242"])
-}
+test data w_semantic_change_is_observable_past_the_erased_prose_test: CompileFixtureRow =
+  rows_all([
+    row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_source_alpha_marker_a)), "src/emit_probe_one.rs", ["424242"], ["909192"]),
+    row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_source_alpha_marker_b)), "src/emit_probe_two.rs", ["909192"], ["424242"])
+  ])
 
 // Arm three (anywhere in a body): comments inside a function body -- between statements, trailing
 // a statement, between call arguments and before the closing brace -- compile through the real
@@ -43,11 +46,5 @@ test fn w_semantic_change_is_observable_past_the_erased_prose_test() -> Bool {
 // parse-comment-gap-attachment these positions were hard compile errors.
 data annotated_body_source: String = "module emit_probe_three\n\nfn helper(a: Int, b: Int) -> Int \{\n  a + b\n\}\n\nfn probe(x: Int) -> Int \{\n  let y = x + 515253 // prose trailing a statement\n  // prose between statements\n  helper(\n    y,\n    // prose between arguments\n    x\n  )\n  // prose before the closing brace\n\}\n"
 
-test fn w_body_annotations_compile_and_are_erased_from_emission_test() -> Bool {
-  compile_dag_rust_emit_check(
-    annotated_body_source,
-    "src/emit_probe_three.rs",
-    ["515253"],
-    ["prose trailing a statement", "prose between statements", "prose between arguments", "prose before the closing brace"]
-  )
-}
+test data w_body_annotations_compile_and_are_erased_from_emission_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(annotated_body_source)), "src/emit_probe_three.rs", ["515253"], ["prose trailing a statement", "prose between statements", "prose between arguments", "prose before the closing brace"])

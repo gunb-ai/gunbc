@@ -10,6 +10,12 @@ import gunbc.compile_diagnostic_census {
   census_total_count,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A BARE VARIANT IN VALUE POSITION IS ELECTED BY THE EXPECTED COPRODUCT'S DECLARATION, NEVER BY ITS
 // SPELLING (neat-boar-16 ruling, 2026-10-01). The authority is v1.compiler.infer
 // expected_deciding_variant_owner: a Required expected type whose expansion declares the arm elects
@@ -45,15 +51,8 @@ fn expected_decides_source() -> String {
 }
 
 // (1) THE EXPECTED COPRODUCT DECIDES: Absent at a VerdictV parameter is VerdictV's arm.
-test fn a_bare_variant_at_a_declared_coproduct_parameter_is_that_coproducts_arm() -> Bool {
-  blocking_count(source: expected_decides_source(), class: "DeclaredTypeNotInhabited") == 0
-    && compile_dag_rust_emit_check(
-      expected_decides_source(),
-      "src/vex_expected.rs",
-      ["VerdictV::Absent"],
-      ["None"]
-    )
-}
+test data a_bare_variant_at_a_declared_coproduct_parameter_is_that_coproducts_arm: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(expected_decides_source())), "src/vex_expected.rs", ["VerdictV::Absent"], ["None"])
 
 // (2) WITHIN THE DECLARED TIER, TWO OWNERS OF ONE SPELLING REFUSE: importing both verdict coproducts
 // into one module is a VariantCollision, located -- no first-wins.
@@ -71,14 +70,8 @@ fn kernel_arm_source() -> String {
   "module vex.kernel\n\nimport std.types { Int }\n\nfn probe() -> Int? {\n  Absent\n}\n"
 }
 
-test fn the_kernel_arm_applies_where_no_declared_owner_exists() -> Bool {
-  compile_dag_rust_emit_check(
-    kernel_arm_source(),
-    "src/vex_kernel.rs",
-    ["None"],
-    ["VerdictV"]
-  )
-}
+test data the_kernel_arm_applies_where_no_declared_owner_exists: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(kernel_arm_source())), "src/vex_kernel.rs", ["None"], ["VerdictV"])
 
 // (4) THE REAL ROUTE, BY EXECUTION: this module imports only the two labelling functions, so each bare
 // Absent below is decided by its parameter's coproduct. Elected to the kernel Optional instead, this

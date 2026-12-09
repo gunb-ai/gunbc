@@ -3,13 +3,12 @@ module v2.test.claim.infer_not_derived_site
 import v2.compiler.source_root_eval {
   native_infer_accepted_frontier,
   native_infer_not_derived_site_counts,
-  NativeInferSiteCount,
   native_test_context_from_ingest,
   native_test_infer_resolved,
   native_test_resolve_module,
   NativeTestPreparedModule
 }
-import v2.compiler.inferred_tree { DeclarationWrapperEvidenceEdgesAbsent, DerivedGrounding, GroundingNotDerived, NotDerivedSite }
+import v2.compiler.inferred_tree { DeclarationWrapperEvidenceEdgesAbsent, DerivedGrounding, GroundingNoValue, GroundingNotDerived, NotDerivedSite }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.cross_tree.import_model { DagTree }
@@ -20,6 +19,19 @@ import std.algebra { fold_list, contains, length, Cons }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { Bool, Int, List, String }
 import extdeps.communication.medium { Lossless, Medium }
+
+// Control imports for the per-identity module_frontier field (literal-elaboration blind-spot PR).
+import v2.compiler.native_test_vocabulary {
+  NativeRouteMemberRow, NativeTestVerdict, NativeTestPassed, NativeTestRefused, NativeTestStagePrepare, NativeTestStageEntry,
+  NativeInferAcceptedFrontier, NativeInferSiteCount, native_infer_accepted_frontier_empty
+}
+import v2.compiler.source_root_eval {
+  native_infer_accepted_frontier_from_sites, native_infer_advisory_count_for, native_lane_member_row,
+  native_lane_identity_row, native_lane_module_refusal_rows, NativeLaneUniverseModule
+}
+import v2.compiler.inferred_tree { MatchFrontier }
+import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, Some, Unavailable, CorrectionNotModeled, declaration_locus }
+import std.algebra { freemonoid_empty }
 
 // WHICH SITE LEFT EACH NODE ON THE GROUNDING FRONTIER. The advisory is one reason; the site on the
 // GroundingNotDerived fact is the cause identity (v2.compiler.inferred_tree NotDerivedSite). Each
@@ -63,6 +75,9 @@ fn nds_sites(prepared: Optional<NativeTestPreparedModule>) -> List<NotDerivedSit
             Present { value: facts } =>
               match facts.grounding {
                 GroundingNotDerived { node: _, site: s } => Cons { head: s, tail: acc }
+                // A DECIDED no-value node is not a not-derived frontier site (DESIGN 5); it is skipped,
+                // exactly as the census compute fn native_infer_not_derived_site_counts does.
+                GroundingNoValue { node: _ } => acc
                 DerivedGrounding { grounding: _ } => acc
               }
           }
@@ -170,5 +185,183 @@ test fn nds_a_mutated_row_count_is_refused() -> Bool {
         sites: nds_sites(prepared: Present { value: p }),
         site: DeclarationWrapperEvidenceEdgesAbsent
       ) == false
+  }
+}
+
+// ---- per-identity module_frontier control (literal-elaboration blind-spot PR) ----
+// The eval-stage per-identity row now carries its DECLARING MODULE's accepted-infer frontier as structured
+// DATA (NativeRouteMemberRow.module_frontier), so an eval refusal -- whose verdict carries only eval's own
+// diagnostics -- is corroborated by infer's separate site census + advisory-by-reason WITHOUT being fused into
+// the verdict chain. The driver PERSISTS the row with serde_json::to_string(row) (src/v1/05_emit_rust.dag),
+// NOT through v2_std_serialization::term; Optional<T> emits to Rust Option<Rc<T>> so an Absent frontier lands on
+// the wire as JSON null and a Present one as an object carrying site/reason/count. The three wire states were
+// established by an executed one-run read of the real serde_json output at #17630 (Absent observed as null on a
+// prepare-refused module; Present-populated deferred to jolly-eagle-502's next paired N7 reading; Present-empty
+// covered by mrf_empty_frontier_row_reports_no_arm_body_advisory) -- there is no separate serde-workspace control.
+// These controls exercise the two
+// PRODUCTION row constructors (native_lane_identity_row -> Present, native_lane_module_refusal_rows -> Absent)
+// so a repair that drops prepared.frontier, or that supplies Present(empty) where Absent belongs, goes red here
+// rather than staying green behind a pre-made Optional. The real per-module POPULATION (MatchFrontier site + a
+// nonzero arm-body advisory) is read by jolly-eagle-502's next paired N7 reading on the merge commit.
+
+fn mrf_arm_body_diag() -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_match_arm_body_type_underived,
+    at: declaration_locus(declaration: freemonoid_empty()),
+    correction: Unavailable { reason: CorrectionNotModeled }
+  }
+}
+
+// A refused verdict for the refusal-rows control: a Prepare-stage refusal (infer never reached acceptance),
+// which is exactly the producer that must yield Absent frontier rows.
+fn mrf_refused_verdict() -> NativeTestVerdict {
+  NativeTestRefused {
+    stage: NativeTestStagePrepare,
+    diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [] }
+  }
+}
+
+// The carrier row builder, used only by the synthetic advisory-GROUPING control below (which exercises the
+// frontier BUILDER's reason grouping, a property of native_infer_accepted_frontier_from_sites, not of a
+// production constructor). The verdict is not the subject; NativeTestPassed keeps it out of the way.
+fn mrf_row_with(frontier: NativeInferAcceptedFrontier) -> NativeRouteMemberRow {
+  native_lane_member_row(
+    module: "v2.test.claim.infer_not_derived_site",
+    declaration: "mrf_subject",
+    verdict: NativeTestPassed,
+    module_frontier: optional_present(value: frontier)
+  )
+}
+
+// PRODUCTION CONSTRUCTOR #1 (accepted path -> Present). The real row for an accepted module is minted by
+// native_lane_identity_row, which attaches optional_present(prepared.frontier). Driving that constructor (not a
+// pre-made Optional) means a repair that drops prepared.frontier to Absent, or collapses it to an empty frontier,
+// makes this go red: the row's frontier must EQUAL the prepared module's own frontier and be non-zero.
+test fn mrf_identity_row_accepted_carries_present_module_frontier() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      match native_lane_identity_row(
+        prepared: p,
+        module: "v2.test.nds_q1",
+        declaration: "f0"
+      ).module_frontier {
+        Present { value: mf } =>
+          mf.grounding_not_derived == p.frontier.grounding_not_derived
+            && mf.grounding_not_derived > 0
+        Absent => false
+      }
+  }
+}
+
+// PRODUCTION CONSTRUCTOR #1, ENTRY-REFUSAL SUB-CASE. An Entry refusal raised AFTER infer was accepted
+// (native_test_eval_one's declaration-not-found check on a real prepared module) still rides a PRESENT frontier:
+// the frontier was computed by the accepted infer, so an entry-stage refusal must not erase it. Proves the row
+// is Present(prepared.frontier) even when the verdict is a refusal, not only when it passes.
+test fn mrf_identity_row_entry_refusal_still_carries_module_frontier() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      match native_lane_identity_row(
+        prepared: p,
+        module: "v2.test.nds_q1",
+        declaration: "mrf_no_such_declaration"
+      ) {
+        r =>
+          match r.verdict {
+            NativeTestRefused { stage: NativeTestStageEntry, diagnostics: _ } =>
+              match r.module_frontier {
+                Present { value: mf } => mf.grounding_not_derived == p.frontier.grounding_not_derived
+                Absent => false
+              }
+            _ => false
+          }
+      }
+  }
+}
+
+// PRODUCTION CONSTRUCTOR #2 (no accepted frontier -> Absent). Every row native_lane_module_refusal_rows mints
+// for a refused module carries Absent, never an empty Present: a Prepare refusal has no accepted frontier to
+// report, and an empty frontier would be misread by a census as a clean infer. Discriminates a repair that
+// supplied Present(empty) here.
+test fn mrf_module_refusal_rows_report_absent_frontier() -> Bool {
+  let rows = native_lane_module_refusal_rows(
+    entry: NativeLaneUniverseModule {
+      module: "v2.test.nds_refused",
+      path: ^nds_refused_path,
+      declarations: ["a", "b", "c"]
+    },
+    verdict: mrf_refused_verdict()
+  )
+  length(xs: rows) == 3
+    && fold_list(
+         xs: rows,
+         empty: true,
+         cons: fn(acc, r) {
+           acc && match r.module_frontier {
+             Absent => true
+             Present { value: _ } => false
+           }
+         }
+       )
+}
+
+// Synthetic advisory-GROUPING check (kept, per review): the frontier BUILDER groups advisories by reason and
+// carries the site census. This is the property native_infer_advisory_count_for reads off the Present frontier;
+// it is exercised through a synthetic frontier because no module-infer fixture yields the arm-body advisory TODAY
+// (the source route that once did was fixed; see
+// gunbc.recurring_failure_mode::underived_scrutinee_arm_has_no_source_route_inhabitance).
+test fn mrf_synthetic_frontier_groups_the_arm_body_advisory_with_nonzero_count() -> Bool {
+  let f = native_infer_accepted_frontier_from_sites(
+    sites: [NativeInferSiteCount { site: MatchFrontier, count: 1 }],
+    diagnostics: Some { diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [mrf_arm_body_diag()] } }
+  )
+  let row = mrf_row_with(f)
+  match row.module_frontier {
+    Present { value: mf } =>
+      native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 2
+        && contains(
+             xs: mf.not_derived_sites,
+             item: NativeInferSiteCount { site: MatchFrontier, count: 1 },
+             eq: fn(a, b) { a.site == b.site && a.count == b.count }
+           )
+    Absent => false
+  }
+}
+
+// Present-but-empty: an ACCEPTED infer that found nothing carries an empty frontier inside a Present and must
+// NOT report the advisory, so the grouping control above cannot pass vacuously. Distinct from Absent: emptiness
+// is a real "accepted infer found none" read, not a missing one.
+test fn mrf_empty_frontier_row_reports_no_arm_body_advisory() -> Bool {
+  let row = mrf_row_with(native_infer_accepted_frontier_empty())
+  match row.module_frontier {
+    Present { value: mf } =>
+      native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 0
+        && length(xs: mf.not_derived_sites) == 0
+    Absent => false
+  }
+}
+
+// ABSENCE IS NOT EMPTINESS (gunbc.design_ruling::dag_absence_is_one_meaning): a row with NO accepted
+// module-inference frontier reports module_frontier as ABSENT, never as an empty Present. If a repair defaulted
+// a no-accepted-frontier stage to an empty frontier (the fabricated-clean-infer defect), this goes red -- it
+// would see Present. The production no-accepted-frontier producer is covered by
+// mrf_module_refusal_rows_report_absent_frontier; this pins the carrier contract directly.
+test fn mrf_pre_infer_row_reports_absent_not_empty() -> Bool {
+  let row = native_lane_member_row(
+    module: "v2.test.claim.infer_not_derived_site",
+    declaration: "mrf_absent_subject",
+    verdict: NativeTestPassed,
+    module_frontier: optional_absent()
+  )
+  match row.module_frontier {
+    Absent => true
+    Present { value: _ } => false
   }
 }

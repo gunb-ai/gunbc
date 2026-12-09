@@ -10,6 +10,12 @@ import gunbc.compile_diagnostic_census {
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // Permanent regression control for `Nat as Int` (#14545: extdeps.units.iso8601_calendar failed rustc
@@ -50,27 +56,15 @@ test fn w_nat_as_int_compiles() -> Bool {
 }
 
 // CONTROL through emit: the declared route is realized as the identity, no abort spelling.
-test fn w_nat_as_int_is_the_identity() -> Bool {
-  compile_dag_rust_emit_check(
-    nat_int_source(),
-    "src/nat_int_cast.rs",
-    ["pub fn widen"],
-    ["unsupported cast", "panic!"]
-  )
-}
+test data w_nat_as_int_is_the_identity: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(nat_int_source())), "src/nat_int_cast.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
 data cross_module_nat_int_source: String = "module probe_cross_module_nat_int\n\nimport std.types { Int }\nimport extdeps.units.iso8601 { iso8601_minutes_per_hour }\n\nfn widen() -> Int {\n  (iso8601_minutes_per_hour() as Int) * 2\n}\n"
 
 // CONTROL, the #14545 shape: the operand is a call whose Nat comes from ANOTHER module and this module
 // never imports Nat, so the source's declaration is read from the carried type, not from this module's names.
-test fn w_cross_module_nat_as_int_is_the_identity() -> Bool {
-  compile_dag_rust_emit_check(
-    cross_module_nat_int_source,
-    "src/probe_cross_module_nat_int.rs",
-    ["pub fn widen"],
-    ["unsupported cast", "panic!"]
-  )
-}
+test data w_cross_module_nat_as_int_is_the_identity: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cross_module_nat_int_source)), "src/probe_cross_module_nat_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
 data structural_int_onto_nat_source: String = "module probe_structural_int_onto_nat\n\nimport std.integer { Int }\nimport std.nat { Nat }\n\nfn narrow(i: Int) -> Nat {\n  i as Nat\n}\n"
 
@@ -91,14 +85,8 @@ test fn w_nat_onto_structural_int_compiles() -> Bool {
 }
 
 // CONTROL through emit: the derived widening is realized as the identity.
-test fn w_nat_onto_structural_int_is_the_identity() -> Bool {
-  compile_dag_rust_emit_check(
-    nat_onto_structural_int_source,
-    "src/probe_nat_onto_structural_int.rs",
-    ["pub fn widen"],
-    ["unsupported cast", "panic!"]
-  )
-}
+test data w_nat_onto_structural_int_is_the_identity: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(nat_onto_structural_int_source)), "src/probe_nat_onto_structural_int.rs", ["pub fn widen"], ["unsupported cast", "panic!"])
 
 // RED, IDENTITY KEYING: a user-declared coproduct spelled Nat has no grounding row, so no crossing admits it
 // onto the kernel Int, and it refuses as a nominal value with no declared conversion.

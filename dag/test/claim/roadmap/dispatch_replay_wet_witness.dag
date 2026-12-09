@@ -34,7 +34,7 @@ import extdeps.filesystem.filesystem_io { Filesystem, FilesystemWritten, Filesys
 import extdeps.systemd.service_exec { ServiceResultExitCode }
 import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
 import gunbc.roadmap.roadmap_belt_actuate { belt_exec, ExecOk, ExecFailed, ExecRefused }
-import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecord, AttemptProcessExitedWith }
+import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecord, AttemptProcessExitedWith, RoadmapAttemptExit, AttemptWorkerRole }
 import gunbc.dispatch_replay_recording {
   recording_capture, RecordingCaptured, RecordingCaptureRefused, RecordingCaptureExitUnreplayable, RecordedEndCollidesWithReplayRefusal, RecordingCaptureObjectUnusable,
   RecordingCaptureAlreadyRecorded, recording_prepare, recording_ref_of, recording_id_part, recording_id_separator, recording_peel_to_tree_suffix,
@@ -53,7 +53,14 @@ import gunbc.roadmap.roadmap_attempt_state_store {
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_commit_outcome_receipt_json, belt_commit_outcome_receipt, CommitRecorded, CommitDeferred, BeltCommitOutcome,
 }
-import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_spool_prepare, attempt_exit_record_put_worker_exited, AttemptExitRecordPutOk, AttemptExitRecordPutFailed }
+import gunbc.compute.attempt_lifecycle { attempt_open, AttemptAdvanced }
+import gunbc.compute.host_capacity { compute_capacity_directories }
+import gunbc.owned_directory { owned_directory_path }
+import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
+import gunbc.roadmap.roadmap_session_placement { session_unit_wire, session_attempt_record }
+import std.measure { kibibyte }
+import std.optional { Present, Absent }
+import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_record_put_mkdir_name, attempt_exit_spool_prepare, attempt_exit_record_put_worker_exited, AttemptExitRecordPutOk, AttemptExitRecordPutFailed }
 import extdeps.languages.json.emit { serialize_json }
 
 fn git_out(dir: String, args: List<String>) -> String {
@@ -95,9 +102,8 @@ fn commit_all(dir: String, message: String) -> Bool {
 
 fn exit_record(status: Int) -> AttemptExitRecord {
   AttemptExitRecord {
-    node_id: "n",
-    attempt_key: "k",
-    role: "worker",
+    subject: RoadmapAttemptExit { node_id: "n", attempt_key: "k", role: AttemptWorkerRole },
+    unit: "gunbc-attempt-n-k.service" as NonEmptyStr,
     invocation_id: "i",
     result: ServiceResultExitCode,
     end: AttemptProcessExitedWith { status: status },
@@ -371,6 +377,77 @@ fn capture_records_written(instance: HostDashboardInstance, base: String, outcom
     )
 }
 
+// The placement stores the capture reads the current run from, provisioned through the production rows.
+fn capture_placement_ready(instance: HostDashboardInstance) -> Bool {
+  shell.Mkdir.Parents(path: session_attempt_slots_path(instance: instance) as FilePath).success
+    && all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d)).success)
+}
+
+fn capture_run_slot(instance: HostDashboardInstance, ordinal: Int) -> Bool {
+  match session_attempt_slots_store(instance: instance) {
+    SessionAttemptSlotsStoreUnready { detail: _ } => false
+    SessionAttemptSlotsStoreReady { store } =>
+      match session_unit_wire(node_id: capture_node, attempt_key: capture_attempt, ordinal: ordinal) {
+        Absent => false
+        Present { value: unit } =>
+          match attempt_open(store: store.slots, record: session_attempt_record(node_id: capture_node, attempt_key: capture_attempt, unit: unit, granted: kibibyte(count: 1), now: 99999999999)) {
+            AttemptAdvanced { state: _, generation: _ } => true
+            _ => false
+          }
+      }
+  }
+}
+
+// A RESUMED ATTEMPT'S RESULT IS CAPTURED WITH THE RESUME'S EXIT. The first run exited 3 and resume 1 is the
+// current run: with no record of its own the capture refuses, and never takes the first run's; once it has
+// exited 0 the recording is captured and its id carries 0, not 3. Where the slots cannot be read at all the
+// capture refuses, naming them.
+fn capture_over_resumed(root: String) -> Bool {
+  let instance = capture_instance(root: root)
+  let repo = instance.repo_root as String
+  let built = git_ok(dir: root, args: ["init", "-q", repo])
+    && account_holds_no_identity(dir: repo)
+    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "one").success
+    && commit_all(dir: repo, message: "base")
+  let base = git_out(dir: repo, args: ["rev-parse", "HEAD"])
+  let second = built
+    && Filesystem.Write(path: join([repo, "/a.txt"], ""), content: "two").success
+    && commit_all(dir: repo, message: "result")
+  let result = git_out(dir: repo, args: ["rev-parse", "HEAD"])
+  let recorded = second
+    && attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
+    && (match attempt_exit_record_put_worker_exited(instance_root: instance.instance_root as String, node_id: capture_node, attempt_key: capture_attempt, status: 3) {
+      AttemptExitRecordPutOk => true
+      AttemptExitRecordPutFailed { reason: _ } => false
+    })
+    && capture_records_written(instance: instance, base: base, outcome: CommitRecorded { node_id: capture_node, message: "result" }, head: result)
+  let unplaced = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let placed = capture_placement_ready(instance: instance)
+    && capture_run_slot(instance: instance, ordinal: 0)
+    && capture_run_slot(instance: instance, ordinal: 1)
+  let running = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let resumed = match attempt_exit_record_put_mkdir_name(
+    instance_root: instance.instance_root as String,
+    entry_name: join([capture_node, "+", capture_attempt, "+worker-resumed-1+inv1+success+exited+0"], ""),
+  ) {
+    AttemptExitRecordPutOk => true
+    AttemptExitRecordPutFailed { reason: _ } => false
+  }
+  let captured = recording_capture_for_instance(instance: instance, node_id: capture_node, attempt_key: capture_attempt)
+  let refs = git_out(dir: repo, args: ["for-each-ref", "--format=%(refname)", "refs/gunbc/recordings/"])
+  recorded && exit_code_of(exit: unplaced) != 0 && string_contains(s: reason_of(exit: unplaced), pattern: "placement slots")
+    && placed && exit_code_of(exit: running) != 0 && string_contains(s: reason_of(exit: running), pattern: "holds no exit record")
+    && resumed && exit_code_of(exit: captured) == 0
+    && string_contains(s: refs, pattern: ".0.success.") && !string_contains(s: refs, pattern: ".3.exit-code.")
+}
+
+test fn the_capture_entry_pairs_a_resumed_result_with_the_resumes_exit() -> Bool {
+  let root = shell.Mktemp.Dir()
+  let observed = root.success && capture_over_resumed(root: root.path as String)
+  let cleaned = shell.Remove.RecursiveForce(path: root.path)
+  observed && cleaned.success
+}
+
 fn capture_over(root: String) -> Bool {
   let instance = capture_instance(root: root)
   let repo = instance.repo_root as String
@@ -385,6 +462,8 @@ fn capture_over(root: String) -> Bool {
   let result = git_out(dir: repo, args: ["rev-parse", "HEAD"])
   let result_tree = git_out(dir: repo, args: ["rev-parse", concat(result, recording_peel_to_tree_suffix)])
   let spooled = attempt_exit_spool_prepare(instance_root: instance.instance_root as String)
+    && capture_placement_ready(instance: instance)
+    && capture_run_slot(instance: instance, ordinal: 0)
     && (match attempt_exit_record_put_worker_exited(instance_root: instance.instance_root as String, node_id: capture_node, attempt_key: capture_attempt, status: 3) {
       AttemptExitRecordPutOk => true
       AttemptExitRecordPutFailed { reason: _ } => false

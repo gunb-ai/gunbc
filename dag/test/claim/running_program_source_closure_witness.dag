@@ -1,20 +1,22 @@
 module test.claim.running_program_source_closure_witness
 
-import std.algebra { FreeMonoid, contains, fold_list }
 import std.types { String, Bool, List }
-import v2.lens.module_graph { import_closure_live, running_program_source_closure }
+import v2.lens.module_graph { module_import_names, running_program_source_closure }
 
 // THE COMPILER-SUPPLIED CLOSURE, CHECKED AS A COMPILED-IN FACT (gunbc.plans.interpreter_back_doors /
 // running_program_closure_is_compiler_generated -- the closure's red control). v2.lens.module_graph
 // running_program_source_closure is authored as a native-segment carrier; the realization pass REPLACES
 // it with an ordinary function whose body is the literal list the LOADER handed in for THIS program --
-// the entry being the claim module itself, as the claim route loads it. These two claims are the
+// the entry being the claim module itself, as the claim route loads it. The first two claims are the
 // discriminating pair the roadmap red_control demands: the first goes RED when the compiled-in closure
 // OMITS an imported module (the pass or the loader dropped an import edge); the second goes RED when
-// the closure INCLUDES a module this program never imported (a corpus scan sneaking back in). Neither
+// the closure INCLUDES a module this program never imported (a corpus scan sneaking back in). The
+// third, below, is the bounded real differential (its own executed red on the -r3 probe ref). Neither
 // can answer by re-reading the tree: the item is a literal, so a wrong hand-in is a wrong fact, not a
 // wrong read. If the loader had handed nothing in, the synthesis would have REFUSED and this module
-// would not compile at all -- absent never reads as retired.
+// would not compile at all -- absent never reads as retired. The fleet-scale set equality against
+// the .dag keyed fold is WITHHELD on both trees (measured cgroup-envelope kill; see the bounded
+// differential's comment for the full cause record).
 
 data expected_member: String = "src/v2/lens/module_graph.dag"
   // Imported by THIS module directly: it must be in the closure of the program this claim runs in.
@@ -44,31 +46,49 @@ test fn the_compiled_in_closure_excludes_an_unimported_module() -> Bool {
 data self_entry: String = "dag/test/claim/running_program_source_closure_witness.dag"
   // The entry the claim route loads for THIS module; the loader's walk starts here.
 
-fn closure_eq(a: String, b: String) -> Bool {
-  a == b
+data self_entry_module: String = "test.claim.running_program_source_closure_witness"
+  // The same entry as the module NAME the keyed door takes; module_source_read derives self_entry
+  // from it (the one reader), so this claim reads exactly the file the loader walked from.
+
+// THE BOUNDED REAL DIFFERENTIAL (ruling keen-otter-775 msg_3bd534de, item (b); replacing the
+// fleet-scale live-fold set equality, withheld on both trees under
+// gunbc.design_ruling::bad_process_is_worse_than_no_process with the measured cause -- cgroup
+// 24GiB envelope kill, ~65 min CPU still inside the per-file fold over ~240 frontier files;
+// NOT a repeat of the per-read grammar preparation #17614 fixed: the witness log shows 19
+// DISTINCT reads and no repeated grammar preparation).
+//
+// The entry's own file is read ONCE through the keyed door (module_import_names ->
+// v2.compiler.module_file_read module_source_read: the one reader, real admission) and every
+// direct import it reports must be in the compiler-supplied compiled-in closure. The dotted->
+// path table below is fixed by THIS fixture's own import lines -- a controlled fixture, not a
+// list copied from the tree. WHAT THIS DOES NOT CATCH, plainly: a compiler walk that drops an
+// edge DEEPER than depth 1 (an import of an import) is invisible to it; that direction is the
+// withheld full-population differential's, and the excludes claim above keeps only the no-scan
+// sentinel. This claim is bounded on purpose; it is not worded as full-closure coverage.
+
+data import_leg_one_dotted: String = "std.algebra"
+data import_leg_one_path: String = "dag/std/algebra.dag"
+data import_leg_two_dotted: String = "std.types"
+data import_leg_two_path: String = "dag/std/types.dag"
+data import_leg_three_dotted: String = "v2.lens.module_graph"
+data import_leg_three_path: String = "src/v2/lens/module_graph.dag"
+
+fn live_has(direct: List<String>, name: String) -> Bool {
+  any(direct, m => m == name)
 }
 
-fn every_compiled_in_is_live(closure: List<String>, live: FreeMonoid<String>) -> Bool {
-  fold_list(
-    xs: closure,
-    empty: true,
-    cons: fn(acc, p) { acc && contains(xs: live, item: p, eq: closure_eq) }
-  )
+fn compiled_has_path(closure: List<String>, path: String) -> Bool {
+  any(closure, p => p == path)
 }
 
-fn every_live_is_compiled_in(live: FreeMonoid<String>, closure: List<String>) -> Bool {
-  fold_list(
-    xs: live,
-    empty: true,
-    cons: fn(acc, p) { acc && contains(xs: closure, item: p, eq: closure_eq) }
-  )
+fn leg_is_inhabited(direct: List<String>, closure: List<String>, dotted: String, path: String) -> Bool {
+  live_has(direct: direct, name: dotted) && compiled_has_path(closure: closure, path: path)
 }
 
-// THE DIFFERENTIAL ORACLE (ruling keen-otter-775 msg_67dece25, item (1)): the compiled-in list is
-// computed only in Rust (the loader's per-importer walk in the host); the .dag keyed fold over the
-// same entry is its oracle. Equal as sets -- two directions, no third reader.
-test fn the_compiled_in_closure_equals_the_live_keyed_fold() -> Bool {
-  let live = import_closure_live(entry_path: self_entry, pool_roots: [])
-  every_compiled_in_is_live(closure: running_program_source_closure(), live: live)
-    && every_live_is_compiled_in(live: live, closure: running_program_source_closure())
+test fn the_bounded_direct_import_differential_holds() -> Bool {
+  let direct = module_import_names(module_name: self_entry_module)
+  let closure = running_program_source_closure()
+  leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_one_dotted, path: import_leg_one_path)
+    && leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_two_dotted, path: import_leg_two_path)
+    && leg_is_inhabited(direct: direct, closure: closure, dotted: import_leg_three_dotted, path: import_leg_three_path)
 }

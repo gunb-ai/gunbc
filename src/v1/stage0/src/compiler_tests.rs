@@ -1646,7 +1646,7 @@ mod compiler_tests {
     /// `phantom_marker_type_argument_identity_witness` already adjudicates the SPELLING half of
     /// that decision across every outer renderer and STAYS ENROLLED (gunbc.design_argument::guarantee_ladder (dissolution on climb): a climb deletes
     /// lower-rung production machinery, never the evidence). This arm is the half that witness
-    /// declares it cannot reach -- `compile_dag_rust_emit_check` stops at emitted TEXT and never
+    /// declares it cannot reach -- the Bool emit check, since deleted, stopped at emitted TEXT and never
     /// invokes rustc, which is what pinned that class at SourceToEmittedTextHonestyOnly.
     ///
     /// WHAT THE TWO ARMS ARE, AND WHAT THEY DO NOT ISOLATE. Both declare the same coproduct

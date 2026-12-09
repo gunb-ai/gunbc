@@ -1,5 +1,12 @@
 module test.claim.qualified_arm_start_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // WHERE AN UNBRACED MATCH-ARM BODY ENDS. parse_match_arm_stmts consumes statements until
 // looks_like_arm_start reports that the next tokens open a new arm, and that predicate recognised
 // only a bare `_` and an UPPERCASE-start leaf. A NAMESPACE-QUALIFIED pattern begins with its
@@ -21,15 +28,9 @@ module test.claim.qualified_arm_start_witness
 // v1_compiler_parse.rs, this repair itself. dissolve-on: never -- permanent regression control for
 // qualified arm starts.
 
-fn w_qualified_arm_start_ends_the_previous_body() -> Bool {
-  compile_dag_rust_emit_check(
-    "module armstart_probe\n\nimport test.fixture.armstart_provider \{ ArmStartKind \}\n\nfn armstart_pick(k: ArmStartKind) -> String \{\n  match k \{\n    test.fixture.armstart_provider.ArmStartAlpha =>\n      let a = \"alpha\"\n      a\n    test.fixture.armstart_provider.ArmStartBeta => \"beta\"\n  \}\n\}\n",
-    "src/armstart_probe.rs",
-    ["pub fn armstart_pick", "\"alpha\"", "\"beta\""],
-    []
-  )
+fn w_qualified_arm_start_ends_the_previous_body() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module armstart_probe\n\nimport test.fixture.armstart_provider \{ ArmStartKind \}\n\nfn armstart_pick(k: ArmStartKind) -> String \{\n  match k \{\n    test.fixture.armstart_provider.ArmStartAlpha =>\n      let a = \"alpha\"\n      a\n    test.fixture.armstart_provider.ArmStartBeta => \"beta\"\n  \}\n\}\n"))
 }
 
-test fn qualified_arm_start_ends_the_previous_body() -> Bool {
-  w_qualified_arm_start_ends_the_previous_body()
-}
+test data qualified_arm_start_ends_the_previous_body: CompileFixtureRow =
+  row_with_emitted_text(w_qualified_arm_start_ends_the_previous_body(), "src/armstart_probe.rs", ["pub fn armstart_pick", "\"alpha\"", "\"beta\""], [])

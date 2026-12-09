@@ -127,8 +127,8 @@ pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64,
 /// virtual module sharing an existing module's name cannot change the next fixture's result.
 ///
 /// Host realization backing the `compile_dag_diagnostic_census` builtin: compile an in-memory
-/// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline
-/// [`compile_dag_rust_emit_check`] uses), and report the full per-class diagnostic census the
+/// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline the
+/// fixture rows compile through), and report the full per-class diagnostic census the
 /// compile produced.
 ///
 /// MEASUREMENT ONLY. Nothing here judges acceptance and nothing is filtered: every diagnostic the
@@ -143,7 +143,7 @@ pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64,
 /// `CompileAccept` × `V1Pipeline` in `GuaranteePath` axes — **with**
 /// [`crate::v1_rt::with_type_ref_hit_ne_bind_measure`] armed for the nested compile (N1a). That
 /// bracket is census-only: for masked, pool-present, non-authority type refs it can emit blocking
-/// `UnresolvedType` while [`compile_dag_rust_emit_check`] (measure off) stays on the production
+/// `UnresolvedType` while the fixture-row compile (measure off) stays on the production
 /// fail-open / `UnlistedImportUse` advisory path. Census receipts therefore must not be read as
 /// production compile-clean behavior for those type positions. It observes nothing about the
 /// interpreter's disposition of the same program and nothing about other emission targets.
@@ -673,6 +673,8 @@ pub(crate) fn observed_occurrence_transport_and_bindings(
                     module_path.clone(),
                     declaration.containment.clone(),
                     candidates::DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+                    // the row's own bind-slot fact; this grounding does not consult it
+                    declaration.bind_slot.clone(),
                 ),
             }));
         }
@@ -835,98 +837,94 @@ pub(crate) fn observed_occurrence_transport_and_bindings(
     }
 }
 
-/// `(hits, misses)` for the `compile_dag_rust_emit_check` memo across the whole process.
-/// Report-only; no consumer branches on it.
-pub fn compile_dag_rust_emit_check_memo_counts() -> (u64, u64) {
-    (
-        COMPILE_DAG_RUST_EMIT_CHECK_MEMO_HITS.load(std::sync::atomic::Ordering::Relaxed),
-        COMPILE_DAG_RUST_EMIT_CHECK_MEMO_MISSES.load(std::sync::atomic::Ordering::Relaxed),
-    )
+// ══════════════════════════════════════════════════════════════════════════════════════════
+// THE RUNNER'S FIXTURE COMPILE (gunbc.plans.interpreter_back_doors, layer 1:
+// emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
+// gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
+//
+// THE SAME COMPILE, REPORTED AS DATA. This drives the identical route the deleted untyped
+// compile-check builtin drove -- resolve the authored fixture's imports against the
+// corpus pool, compile to the Rust render target, read the emitted files -- and returns what the
+// compile DECIDED (its blocking rows, or the bytes it emitted) instead of the single Bool the
+// builtin returned to `.dag`. That inversion is the whole of the item: the claim is now a row
+// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the compiler runs under
+// the test runner, so the program never names a host function to compile its own subject.
+//
+// WHY THE BLOCKING ROWS ARE RETURNED RATHER THAN COUNTED. The builtin answered `false` for every
+// nonzero hard count, so a probe refusing for a typo in its own source read exactly like the wall
+// firing (gunbc.compile_diagnostic_census's header records the three costs of that). The runner
+// compares the located set the author recorded against the located set the compile produced, which
+// is what makes "refused for a different reason" a DID-NOT-HOLD rather than a green.
+//
+// WHY THIS DOES NOT REACH THE INTERPRETER. Nothing here is dispatched from `.dag`: `cli_run`'s
+// claim route calls it directly, under the same `FixtureRenderRefusal` vocabulary, and a refusal is
+// reported as the route's own typed refusal -- never as a held claim.
+// ══════════════════════════════════════════════════════════════════════════════════════════
+
+/// ONE BLOCKING DIAGNOSTIC OF A FIXTURE COMPILE, in the two halves of the host's own
+/// `compile_clean_diagnostic_histogram_key`: the class names the variant, the subject names what it
+/// fired on. Severity is not carried because only hard rows reach this type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixtureBlockingRow {
+    pub diagnostic_class: String,
+    pub subject_name: String,
+    /// The module the compiler located the diagnostic in. Carried for the report, never compared:
+    /// it is what tells an author whether a fixture refused because of ITS source or because of
+    /// something the fixture imports — a distinction that decides whether to fix the fixture, the
+    /// runner, or nothing.
+    pub located_in: String,
+    /// The diagnostic's own text, clipped for one line of output. Report only, never compared.
+    pub detail: String,
 }
 
-/// WHAT ONE FIXTURE COMPILE ESTABLISHES, independent of what a caller asserts about it.
-/// The memo key is (source, read path, prepared inventory): the inputs the compile and render
-/// depend on. `includes`/`excludes` are assertions evaluated AFTER compilation over the emitted
-/// text, so they are not inputs of the compile and key nothing; each call evaluates its own
-/// against the shared read (`emit_check_verdict`).
-#[derive(Clone)]
-pub(crate) enum EmitCheckRead {
-    /// At least one compile-clean hard diagnostic: every assertion set reads `false`.
-    HardDiagnostics,
-    /// The emitted text at the read path.
-    Content(Rc<str>),
-}
-
-fn emit_check_verdict(read: &EmitCheckRead, includes: &[String], excludes: &[String]) -> bool {
-    match read {
-        EmitCheckRead::HardDiagnostics => false,
-        EmitCheckRead::Content(content) => {
-            includes.iter().all(|n| content.contains(n.as_str()))
-                && excludes.iter().all(|n| !content.contains(n.as_str()))
-        }
+impl FixtureBlockingRow {
+    /// ONE LINE, for a verdict detail: the pair an expectation names, then where and what.
+    pub fn located(&self) -> String {
+        format!(
+            "({:?}, {:?}) in {} -- {}",
+            self.diagnostic_class, self.subject_name, self.located_in, self.detail
+        )
     }
 }
 
-pub(crate) fn compile_dag_rust_emit_check_memo_key(
-    source: &str,
-    file_path: &str,
-    inventory_digest: &str,
-) -> String {
-    use crate::v1_rt::{atom_identity_hash, hash_combine};
-    let mut h = atom_identity_hash(source.to_string());
-    h = hash_combine(h, atom_identity_hash(file_path.to_string()));
-    h = hash_combine(h, atom_identity_hash(inventory_digest.to_string()));
-    h
+/// WHAT A FIXTURE COMPILE DECIDED. Two arms, and the third state the builtin conflated with both
+/// is absent by construction: a harness refusal is the `Err` below, never a `Refused` (could-not
+/// measure standing in for a verdict is the absorbing fallback gunbc.design_argument::fail_closed refuses).
+#[derive(Debug, Clone)]
+pub enum FixtureCheckReadout {
+    /// Zero hard diagnostics. `files` are the emitted `(path, content)` pairs the selection
+    /// rendered, in the order the emit produced them.
+    Compiled { files: Vec<(String, String)> },
+    /// The compile reported hard diagnostics; every one of them, located.
+    Refused { rows: Vec<FixtureBlockingRow> },
 }
 
-/// Host realization backing the `compile_dag_rust_emit_check` builtin: compile an in-memory
-/// `.dag` program to Rust and check that the named emitted file contains every string in
-/// `includes` and none of `excludes`, with zero **compile-clean hard** diagnostics
-/// (`compile_clean_diagnostic_is_hard` — the same authority as the CI compile-clean gate).
-/// Advisory diagnostics (including `WhereRefinementUnenforced` deferrals) do not fail this
-/// check. A real, green-by-execution consumer of the v1 Rust emitter (gunbc.design_argument::fail_closed) — not a
-/// re-derivation of the emitter's own formula, so it can go red on a real emission regression.
-pub fn compile_dag_rust_emit_check(
+/// THE RUNNER'S FIXTURE COMPILE. `entry_path` is the path the fixture's bytes enter the source
+/// vector at (the emit-check surface's is `FIXTURE_SOURCE_PATH`); `read_path` is the emitted file a
+/// text expectation will read, and is `None` for a refusal expectation, which reads nothing and so
+/// must not widen the render selection to buy a file nobody looks at.
+pub fn compile_fixture_check_readout(
     source: &str,
-    file_path: &str,
-    includes: &[String],
-    excludes: &[String],
-) -> Result<bool, FixtureRenderRefusal> {
-    // The floor prepared-inventory memo is deleted with `run_required_floor`.
-    compile_dag_rust_emit_check_uncached(source, file_path)
-        .map(|read| emit_check_verdict(&read, includes, excludes))
-}
-
-pub(crate) fn compile_dag_rust_emit_check_uncached(
-    source: &str,
-    file_path: &str,
-) -> Result<EmitCheckRead, FixtureRenderRefusal> {
+    entry_path: &str,
+    read_path: Option<&str>,
+) -> Result<FixtureCheckReadout, FixtureRenderRefusal> {
     let module_index = fixture_acquisition()
         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, source, &module_index)
+    let sources = resolve_virtual_source_with_imports(entry_path, source, &module_index)
         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
     record_fixture_closure(&sources);
-    let result =
-        compile_fixture_rendering_only_what_is_read(sources, Some(file_path), &module_index)?;
-    let hard_diagnostics = result
-        .diagnostics
-        .iter()
-        .filter(|d| compile_clean_diagnostic_is_hard(d))
-        .count();
-    if hard_diagnostics != 0 {
-        return Ok(EmitCheckRead::HardDiagnostics);
+    let result = compile_fixture_rendering_only_what_is_read(sources, read_path, &module_index)?;
+    let rows = fixture_blocking_rows(&result.diagnostics);
+    if !rows.is_empty() {
+        return Ok(FixtureCheckReadout::Refused { rows });
     }
-    match result.files.iter().find(|f| f.path == file_path) {
-        Some(f) => Ok(EmitCheckRead::Content(Rc::from(f.content.as_str()))),
-        // A CLEAN COMPILE THAT DID NOT PRODUCE THE READ PATH IS NOT A RED VERDICT ABOUT ITS TEXT.
-        // The path named no module of the compiled closure and no crate-level file the emitter
-        // writes, so there was nothing to read; answering `false` would let a misspelled path pass
-        // as a discriminating red. Under the full render this was the same absence, read as false.
-        None => Err(FixtureRenderRefusal::ReadPathNotEmitted {
-            read_path: file_path.to_string(),
-            emitted: result.files.iter().map(|f| f.path.clone()).collect(),
-        }),
-    }
+    Ok(FixtureCheckReadout::Compiled {
+        files: result
+            .files
+            .iter()
+            .map(|f| (f.path.clone(), f.content.clone()))
+            .collect(),
+    })
 }
 
 /// The path the census and the emit check give the caller's fixture source in the source vector.
@@ -1130,18 +1128,95 @@ fn compile_fixture_rendering_only_what_is_read(
     pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
     // The witness-root module index is this surface's pool for generated providers.
-    let resolved = super::provider_acquire::compile_to_provider_fixed_point(
-        sources,
-        &|module: &str| fixture_pool_answer(module, pool),
-        &|module: &str| fixture_pool_closure_of(module, pool),
-    )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
+    let resolved = fixture_fixed_point(sources, pool)?;
+    // A COMPILE THAT ALREADY REFUSED IS ANSWERED BEFORE ANY RENDER IS ASKED FOR (mgr ruling
+    // msg_13bc1b98, on this route's unparseable negative controls).
+    //
+    // `fixture_render_selection` derives the render subject from the COMPILED graph, and a module
+    // that failed to parse never joins it. Asked for a subject on such a compile it refuses --
+    // "none of the 0 compiled module(s) is declared in fixture source" -- and the located parse
+    // diagnostic the compile had ALREADY PRODUCED goes on the floor with the refusal. That is the
+    // RUNNER being unable to compile, delivered as if it were a verdict about the fixture; keeping
+    // the two separate is the whole point of `FixtureCheckRefusal` in the route, and of
+    // gunbc.design_argument::fail_closed (refuse, and name what you refused, rather than answer a question you
+    // did not ask). The census route reached the same place from the other side and says it outright
+    // in [`compile_fixture_rendering_nothing`]: a parse-error fixture must REPORT its parse
+    // diagnostics rather than refuse for lack of a render subject.
+    //
+    // So the diagnostics of the compile are read FIRST, and when it produced any the emit request is
+    // the EMPTY selection: no module renders, no whole-graph render is bought (the counters at
+    // `emit_resolved_for_target_counting` keep that a control failure rather than a slower pass), and
+    // the caller reads the refusal off the diagnostics the compile itself attached. Nothing is
+    // fabricated -- the rows are `compile_clean_diagnostic_histogram_key` over the compile's own
+    // `ErrorNode`s, the same two halves the located expectations are written against.
+    if !fixture_blocking_rows(&resolved.diagnostics).is_empty() {
+        return Ok(emit_fixture_rendering_nothing(resolved));
+    }
     let selection = fixture_render_selection(&resolved, read_path)?;
     Ok(emit_resolved_for_target_counting(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
         selection,
     ))
+}
+
+/// THE FIXED-POINT COMPILE BOTH FIXTURE INSTRUMENTS SHARE: identical pool, identical closure
+/// authority, identical resolve. Split out only so the row route can look at the compile's
+/// diagnostics before a render subject is derived from what the compile managed to build.
+fn fixture_fixed_point(
+    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
+    pool: &impl FixtureSources,
+) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
+    super::provider_acquire::compile_to_provider_fixed_point(
+        sources,
+        &|module: &str| fixture_pool_answer(module, pool),
+        &|module: &str| fixture_pool_closure_of(module, pool),
+    )
+    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })
+}
+
+/// THE EMPTY-SELECTION EMIT of a compile that already refused, mirroring the selection
+/// [`compile_fixture_rendering_nothing`] asks for: crate-level scans run, no module renders. It goes
+/// through the counted seam, so a widening to `RenderEveryModule` here would move the whole-graph
+/// counter the census control test reads.
+fn emit_fixture_rendering_nothing(
+    resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
+) -> Rc<v1_compiler_compile::PipelineResult> {
+    emit_resolved_for_target_counting(
+        resolved,
+        crate::v1_compiler_artifact::RenderTarget::Rust,
+        Rc::new(
+            crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
+                basenames: Rc::new(Vec::<String>::new().into()),
+            },
+        ),
+    )
+}
+
+/// THE HARD BLOCKING ROWS OF ONE COMPILE'S DIAGNOSTICS, in the same two halves a located
+/// expectation names: the class names the variant, the subject names what it fired on. Soft
+/// diagnostics are not refusals and are not carried (`gunbc.rung_drop.compile_clean_soft_hard_erosion`
+/// is why the hardness test is this function's and not the caller's).
+fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<FixtureBlockingRow> {
+    diagnostics
+        .iter()
+        .filter(|d| compile_clean_diagnostic_is_hard(d))
+        .map(|d| {
+            let (diagnostic_class, subject_name) =
+                super::compile_clean::compile_clean_diagnostic_histogram_key(d);
+            let detail: String = format!("{:?}", d.diagnostic)
+                .chars()
+                .filter(|c| *c != '\n' && *c != '\r')
+                .take(200)
+                .collect();
+            FixtureBlockingRow {
+                diagnostic_class,
+                subject_name,
+                located_in: d.module_name.clone(),
+                detail,
+            }
+        })
+        .collect()
 }
 
 // RENDER-REQUEST COUNTERS AT THE HOST SEAM (floor repair C1 control, mgr ruling msg_546ed998).
@@ -2605,48 +2680,6 @@ mod fixture_closure_union_tests {
         fixture_closure_union_emit_receipt(&union).unwrap_or_else(|refusal| {
             panic!("a compile-probe reach of extdeps.gunbc must emit: {refusal}");
         });
-    }
-}
-
-#[cfg(test)]
-mod emit_check_read_tests {
-    use super::*;
-
-    fn strings(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    /// One shared read answers every assertion set independently: the memo key no longer
-    /// carries `includes`/`excludes`, so this is what keeps a hit from lying about them.
-    #[test]
-    fn one_read_discriminates_each_assertion_set() {
-        let read = EmitCheckRead::Content(Rc::from("pub fn alpha() {}"));
-        assert!(emit_check_verdict(&read, &strings(&["alpha"]), &[]));
-        assert!(!emit_check_verdict(&read, &strings(&["beta"]), &[]));
-        assert!(!emit_check_verdict(&read, &[], &strings(&["alpha"])));
-        assert!(emit_check_verdict(&read, &[], &strings(&["beta"])));
-        assert!(!emit_check_verdict(
-            &EmitCheckRead::HardDiagnostics,
-            &[],
-            &[]
-        ));
-    }
-
-    #[test]
-    fn memo_key_is_over_source_and_render_only() {
-        let a = compile_dag_rust_emit_check_memo_key("s", "src/a.rs", "inv");
-        assert_eq!(
-            a,
-            compile_dag_rust_emit_check_memo_key("s", "src/a.rs", "inv")
-        );
-        assert_ne!(
-            a,
-            compile_dag_rust_emit_check_memo_key("s", "src/b.rs", "inv")
-        );
-        assert_ne!(
-            a,
-            compile_dag_rust_emit_check_memo_key("t", "src/a.rs", "inv")
-        );
     }
 }
 

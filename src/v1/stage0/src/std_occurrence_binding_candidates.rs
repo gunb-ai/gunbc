@@ -47,6 +47,8 @@ use crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::{
 pub use crate::std_occurrence_binding_resolve::{
     resolve_reference_occurrence_binding_validated, OccurrenceReferenceBindingOutcome,
 };
+pub use crate::std_occurrence_identity::BindSlot;
+use crate::std_occurrence_identity::BindSlot::*;
 use crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence;
 use crate::std_occurrence_identity::OccurrenceCategoryClauseEDependencyInducingVerdict::{
     OccurrenceCategoryClauseEDependencyInducing, OccurrenceCategoryClauseEDependencyNotInducing,
@@ -249,7 +251,7 @@ pub struct DeclarationExposureIndexBuild {
 pub fn declaration_exposure_from_containment_note() -> String {
     thread_local! {
         static CACHED: String = {
-            "Single authority for declaration exposure from containment prefix shape and module path. OccurrenceCategory is never consulted. DeclarationExposureGrounding selects how module-root and direct-module-child shapes map to DeclarationExposure: NamespaceStructuralRootExposure (N2 resolve path — empty ancestors => RootExposure); ModuleLocalMemberExposure (in-module binding walk — module-root and direct-module-child => ModuleExposure); CrossFileProviderExportedExposure (cross-file provider declarations exported to consumers — module-root and direct-module-child => RootExposure at derivation, never via a post-hoc upgrade). Nested declarations always derive LexicalExposure via occurrence_containment_parent_scope.".to_string()
+            "Single authority for declaration exposure from containment prefix shape, module path, grounding, and (only where it is load-bearing) the declaration row's OWN bind_slot fact. bind_slot is consulted in EXACTLY ONE arm: ModuleLocalMemberExposure on a row the ONE slot table stamps as the Bind's BINDER slot -- the LEXICAL BINDER CASE. A value binder is visible in its own BODY scope and nowhere else; that is not this file's rule to own, it is the answer of std.occurrence_identity bind_slot_sees_binder (the one visibility question, consulted here, never re-encoded), and the row fact comes from the one producer that stamps transport rows (v2.compiler.occurrence_transport_assembly walk_declarations), which asks the same table the reference-side descent already asks (child_sees_container_binders) -- declaration side and reference side share ONE vocabulary, asked by full path, never a second encoding. The arm's LexicalExposure carries the binder's OWN path (ancestors + binder as terminal) as exposing_scope, and the candidate authority's prefix rule then EXCLUDES a mention in the binder's own initializer (whose containment never carries the binder) while INCLUDING body mentions. Under every other grounding, and for every row the table does not number as a binder slot (a param under a param_list, an annotated sibling, a row under a non-Bind parent, a v1-parsed row, a hand-built fixture row), bind_slot is NOT consulted and behavior is containment-only as before: NamespaceStructuralRootExposure (N2 resolve path -- empty ancestors => RootExposure); ModuleLocalMemberExposure (in-module binding walk -- module-root and direct-module-child => ModuleExposure; nested non-binder => LexicalExposure via occurrence_containment_parent_scope); CrossFileProviderExportedExposure (cross-file provider declarations exported to consumers -- module-root and direct-module-child => RootExposure at derivation, never via a post-hoc upgrade; the binder-body arm NEVER fires here, binder visibility is an in-module lexical claim).".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
@@ -286,6 +288,7 @@ pub fn occurrence_containment_parent_scope(
 pub fn declaration_exposure_module_local_member(
     module_path: String,
     containment: Rc<OccurrenceContainmentPath>,
+    binder_body_scope: bool,
 ) -> Rc<DeclarationExposure> {
     match occurrence_containment_parent_scope(containment.ancestors.clone()) {
         std::option::Option::None => Rc::new(DeclarationExposure::ModuleExposure {
@@ -298,9 +301,21 @@ pub fn declaration_exposure_module_local_member(
                     module: module_path.clone(),
                 })
             } else {
-                Rc::new(DeclarationExposure::LexicalExposure {
-                    exposing_scope: exposing_scope.clone(),
-                })
+                if binder_body_scope.clone() {
+                    Rc::new(DeclarationExposure::LexicalExposure {
+                        exposing_scope: Rc::new(OccurrenceContainmentPath {
+                            ancestors: v1_rt::rc_list_push(
+                                containment.ancestors.clone(),
+                                containment.terminal.clone(),
+                            ),
+                            terminal: containment.terminal.clone(),
+                        }),
+                    })
+                } else {
+                    Rc::new(DeclarationExposure::LexicalExposure {
+                        exposing_scope: exposing_scope.clone(),
+                    })
+                }
             }
         }
     }
@@ -327,22 +342,38 @@ pub fn declaration_exposure_namespace_structural_root(
     }
 }
 
+pub fn binder_body_scope_answers(bind_slot: crate::std_optional::Optional<BindSlot>) -> bool {
+    match bind_slot.clone() {
+        Some(slot) => {
+            ((slot.clone() == BindSlot::BindBinderSlot)
+                && crate::std_occurrence_identity::bind_slot_sees_binder(BindSlot::BindBodySlot))
+        }
+        std::option::Option::None => false,
+    }
+}
+
 pub fn declaration_exposure_from_containment(
     module_path: String,
     containment: Rc<OccurrenceContainmentPath>,
     grounding: DeclarationExposureGrounding,
+    bind_slot: crate::std_optional::Optional<BindSlot>,
 ) -> Rc<DeclarationExposure> {
     match grounding.clone() {
         DeclarationExposureGrounding::NamespaceStructuralRootExposure => {
             declaration_exposure_namespace_structural_root(module_path.clone(), containment.clone())
         }
         DeclarationExposureGrounding::ModuleLocalMemberExposure => {
-            declaration_exposure_module_local_member(module_path.clone(), containment.clone())
+            declaration_exposure_module_local_member(
+                module_path.clone(),
+                containment.clone(),
+                binder_body_scope_answers(bind_slot),
+            )
         }
         DeclarationExposureGrounding::CrossFileProviderExportedExposure => {
             match (*declaration_exposure_module_local_member(
                 module_path.clone(),
                 containment.clone(),
+                false,
             ))
             .clone()
             {
@@ -2151,6 +2182,7 @@ pub fn rekey_occurrence_transport(
                                 containment: remapped_containment.path.clone(),
                                 category: declaration.category.clone(),
                                 diagnostic_span: declaration.diagnostic_span.clone(),
+                                bind_slot: declaration.bind_slot.clone(),
                             })]),
                             acc.declarations_reversed,
                         ),

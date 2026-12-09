@@ -1,0 +1,132 @@
+module test.claim.compute.restricted_compile_eval_step_standing_wet_witness
+
+import extdeps.git
+import extdeps.git.inspect
+import extdeps.gunbc
+import extdeps.rust.cargo { cargo_default_release_dir }
+import std.types { Bool, Int, String, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { skip }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.measure { eval_step_count_value }
+import gunbc.compute.restricted_compile_units { restricted_compile_claim_command }
+import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
+import gunbc.compute.restricted_compile_serve {
+  RestrictedClaimRunMember, RestrictedClaimRunOutcomes, RestrictedClaimRunDecided, RestrictedClaimVerdict,
+  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_claim_run_outcomes,
+}
+import gunbc.compute.work_request { WorkSucceeded, WorkFailed }
+import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged }
+import v2.workflow.required_floor { claim_eval_step_budget_for_identity, corpus_census_eval_step_allowance, CensusAllowanceDerived, CensusAllowanceRefused }
+import extdeps.filesystem.filesystem_io { Filesystem }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE STANDING ON THE REAL ROUTE (gunbc.design_ruling
+// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08). The other witnesses supply the
+// claim lines; this one is their inhabitance claim. It runs the built gunbc with the build's own claim words (gunbc.compute.restricted_compile_units
+// restricted_compile_claim_command, after its program) over a module, hands what it printed to the serving side's
+// reader (gunbc.compute.restricted_compile_serve restricted_claim_run_outcomes), and checks the ROUTE as well as the
+// answer: the budget each line carries is the one the required floor's chain gives that identity in this tree, so a
+// line that read the right word by another mechanism would not pass.
+
+fn w_gunbc(labels: List<String>) -> String? {
+  let toplevel = git.Inspect.Toplevel()
+  let result = gunbc.WitnessBin.Run(
+    workdir: toplevel.path,
+    bin_path: concat(cargo_default_release_dir(build_root: toplevel.path), "/gunbc"),
+    args: concat(restricted_compile_claim_command() |> skip(n: 1), labels),
+  )
+  if result.exit_code == 0 { Present { value: result.stdout } } else { none }
+}
+
+fn w_decided(entry: String, functions: List<String>, labels: List<String>, stdout: String) -> RestrictedClaimRunOutcomes? {
+  let member = RestrictedClaimRunMember {
+    entry: entry,
+    op: remote_build_claim_module_operation(claim_module: RemoteClaimModule { entry: entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }),
+    identity: concat("identity-", entry),
+    labels: labels,
+  }
+  match restricted_unit_ending_of_markers(service_result: "success", exit_code: "exited", exit_status: "0") {
+    RestrictedUnitEndingUnread { reason: _ } => none
+    RestrictedUnitEndingRead { ending } => Present { value: restricted_claim_run_outcomes(members: [member], body: stdout, ending: ending) }
+  }
+}
+
+// One claim's standing as a word, with its budget and whether its steps exceed it.
+fn w_standing(v: RestrictedClaimVerdict) -> String {
+  match v.eval_step_standing {
+    Absent => "none"
+    Present { value: s } => match s {
+      ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: budget_steps), if eval_steps > budget_steps { "over" } else { "within" }], " ")
+      ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: budget_steps), if eval_steps > budget_steps { "over" } else { "within" }], " ")
+      ClaimEvalStepsUnjudged => "unjudged"
+    }
+  }
+}
+
+fn w_label_standing(verdicts: List<RestrictedClaimVerdict>, label: String) -> String {
+  let answered = verdicts |> filter(c => c.label == label)
+  if count(answered) == 1 { join(map(answered, c => w_standing(v: c)), "") } else { "unanswered" }
+}
+
+// The module's outcome, then each named label's standing, in the order named; a label the run did not answer once is
+// "unanswered".
+fn w_module_words(o: RestrictedClaimRunOutcomes?, labels: List<String>) -> String {
+  match o {
+    Present { value: v } => match v {
+      RestrictedClaimRunDecided { modules } => join(map(modules, m => join(concat(
+        [match m.outcome { WorkSucceeded { identity: _, outputs: _, log_path: _ } => "succeeded"  WorkFailed { identity: _, exit_code, log_path: _ } => concat("failed:", to_string(value: exit_code))  _ => "other" }],
+        map(labels, l => w_label_standing(verdicts: m.verdicts, label: l)),
+      ), ", ")), "; ")
+      _ => "undecided"
+    }
+    Absent => "unread"
+  }
+}
+
+fn w_budget(identity: String) -> String {
+  to_string(value: eval_step_count_value(s: claim_eval_step_budget_for_identity(identity: identity)))
+}
+
+// GREEN AND RED IN ONE RUN OF THE REAL ROUTE: the fixture's two claims both hold. The one within its budget is admitted
+// and the one over it blocks, each against the budget the floor gives its identity, so the module is not a success: the
+// serving side answers it failed with exit 2 and does not store it.
+test fn the_built_route_judges_each_held_claim_by_the_floors_budget() -> Bool {
+  let fixture = "dag/test/claim/compute/eval_step_standing_fixture.dag"
+  let labels = ["//test/claim/compute/eval_step_standing_fixture:holds_within_its_budget", "//test/claim/compute/eval_step_standing_fixture:holds_over_its_budget"]
+  match w_gunbc(labels: labels) {
+    Absent => false
+    Present { value: stdout } =>
+      w_module_words(o: w_decided(entry: fixture, functions: ["holds_within_its_budget", "holds_over_its_budget"], labels: labels, stdout: stdout), labels: labels)
+        == join([
+          "failed:2",
+          join(["admits", w_budget(identity: "test.claim.compute.eval_step_standing_fixture.holds_within_its_budget"), "within"], " "),
+          join(["blocks", w_budget(identity: "test.claim.compute.eval_step_standing_fixture.holds_over_its_budget"), "over"], " "),
+        ], ", ")
+  }
+}
+
+// A CORPUS-CENSUS IDENTITY IS JUDGED BY ITS CENSUS ALLOWANCE ON THE REAL ROUTE, never by the flat tier: the budget its
+// line carries is the floor's allowance over the subject its roster row names, read from this tree, and it differs
+// from the tier budget the same identity would get, so a route that fell back to the tier would not pass.
+test fn the_built_route_judges_a_census_identity_by_its_allowance() -> Bool {
+  let identity = "test.claim.action_use_admission_witness.census_fleet_converge_uses_are_modeled_and_executed_exactly"
+  let label = "//test/claim/action_use_admission_witness:census_fleet_converge_uses_are_modeled_and_executed_exactly"
+  let subject = Filesystem.Read(path: concat(git.Inspect.Toplevel().path, "/.github/workflows/fleet-converge.yml"))
+  let allowance = if !subject.success { "unread" } else {
+    match corpus_census_eval_step_allowance(identity: identity, subject_content: subject.content) {
+      CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps } => to_string(value: eval_step_count_value(s: budget_steps))
+      CensusAllowanceRefused { identity: _, reason: _ } => "refused"
+    }
+  }
+  match w_gunbc(labels: [label]) {
+    Absent => false
+    Present { value: stdout } => {
+      let words = w_module_words(o: w_decided(entry: "dag/test/claim/action_use_admission_witness.dag", functions: ["census_fleet_converge_uses_are_modeled_and_executed_exactly"], labels: [label], stdout: stdout), labels: [label])
+      allowance != "unread" && allowance != "refused" && allowance != w_budget(identity: identity)
+        && (words == join(["succeeded", join(["admits", allowance, "within"], " ")], ", ")
+          || words == join(["failed:2", join(["blocks", allowance, "over"], " ")], ", "))
+    }
+  }
+}

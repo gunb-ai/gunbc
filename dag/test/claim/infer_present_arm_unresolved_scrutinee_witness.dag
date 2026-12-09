@@ -1,9 +1,11 @@
 module test.claim.infer_present_arm_unresolved_scrutinee_witness
 
-import gunbc.compile_census_probe { blocking_class_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit}
-import std.process { ProcessExit }
 import std.types { Bool, Int, List, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_blocking_classes_eq, row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq, rows_all,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -19,6 +21,21 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 //
 // Fixture type names carry a Probe prefix: bare names resolve by global uniqueness, so `Ok` or
 // `Cause` could bind a corpus declaration instead of the fixture's own.
+
+// MOVED ONTO THE RUNNER ROUTE (gunbc.plans.interpreter_back_doors, layer 2:
+// diagnostic-census-fixtures-are-compiled-by-the-test-runner). These used to be `test fn -> ProcessExit`
+// that folded a host census builtin the INTERPRETER answered from Rust; the ruling
+// gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both forbids that shape. Each is
+// now a `test data : CompileFixtureRow` the RUNNER compiles with the IDENTICAL census fold the deleted
+// seed call drove (`cli_run::compile_dag_diagnostic_census`, measure-armed and rendering nothing), so
+// the verdict is equal to the claim's before the move by construction. The single-class RED asserted a
+// blocking count of `PresentArmScrutineeTypeUnresolved` == 1 (kept as the blocking-class sum == 1, not a
+// pinned histogram); the accepted shape asserted that same class == 0 on the typed source, and the delta
+// asserted the red adds EXACTLY ONE blocking diagnostic over the typed control (`CountDelta { AllBlocking,
+// Eq, 1 }`). Every one of these held on the seed and holds here. The claim `the_typed_producer_is_accepted`
+// chained two checks with `census_verdict_all`; per one-claim-identity-one-row both checks stay under the
+// original identity via `rows_all` (a row carries a `List<CompileFixtureCheck>`), never a split sibling.
+
 data present_arm_unresolved_red_source: String = "module probe_present_arm_unresolved\ntype ProbeCause = | ProbeBad { detail: String }\ntype ProbeAttempt<T, E> = ProbeKept { observed: T } | ProbeRefused { cause: E }\nfn f() -> String {\n  let attempts = [ProbeRefused { cause: ProbeBad { detail: \"x\" } }]\n  let causes = flat_map(attempts, a => match a { ProbeRefused { cause: c } => [c]  _ => [] })\n  match first(causes) { Present { value: c } => \"present\"  _ => \"absent\" }\n}\n"
 
 // THE REMEDY THE REFUSAL NAMES, WRITTEN: the same program with the producing let given its declared
@@ -28,16 +45,33 @@ data present_arm_unresolved_green_source: String = "module probe_present_arm_unr
 
 data present_arm_unresolved_class: String = "PresentArmScrutineeTypeUnresolved"
 
-test fn a_present_arm_over_an_unresolved_scrutinee_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: present_arm_unresolved_red_source, wanted_class: present_arm_unresolved_class), holds: fn(n) { n == 1 }))
-}
+// THE RED. The unresolved-scrutinee shape is refused: the blocking sum over its own class is exactly one.
+test data a_present_arm_over_an_unresolved_scrutinee_refuses: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_red_source)),
+    classes: [present_arm_unresolved_class],
+    k: 1
+  )
 
-test fn the_typed_producer_is_accepted() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_class_census(source: present_arm_unresolved_green_source, wanted_class: present_arm_unresolved_class), holds: fn(n) { n == 0 }),
-    census_delta_verdict(red: total_blocking_census(source: present_arm_unresolved_red_source), control: total_blocking_census(source: present_arm_unresolved_green_source), holds: fn(n) { n == 1 }),
+// THE CONTROL, ONE IDENTITY. The typed producer is accepted (the blocking sum over the same class on
+// the typed source is exactly zero) AND the red adds EXACTLY ONE blocking diagnostic over the typed
+// control (the refusal the remedy names, counted on the whole blocking census). The original
+// `census_verdict_all` chained both under one identity, so they stay one claim identity via `rows_all`
+// — one row, both checks, compiled once per source and ranked as one conjunction (a disagreement outranks
+// an unobserved check), never split into a sibling that could go green while its delta conjunct fails.
+test data the_typed_producer_is_accepted: CompileFixtureRow =
+  rows_all(rows: [
+    row_blocking_classes_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_green_source)),
+      classes: [present_arm_unresolved_class],
+      k: 0
+    ),
+    row_census_pair(
+      fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_red_source)),
+      source_b: present_arm_unresolved_green_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+    )
   ])
-}
 
 // THE ROUTE, NOT ONLY THE VERDICT (gunbc.design_argument::witness_one_interface, the pairing obligation). The accepted shape is
 // executed here by the interpreter and must take the Present arm for a one-element list whose

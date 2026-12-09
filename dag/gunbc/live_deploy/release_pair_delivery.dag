@@ -53,8 +53,9 @@ import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.live_deploy.release_locus {
   ReleaseRevisionBinding, RevisionBoundAtEmission, RevisionNotInstalled,
   ReleasePairDelivery, PairInstalled, PairRefused,
-  deliver_release_pair, delivered_pair_revision, VerifiedPack,
-  release_locus_member_path, release_locus_tree_receipt_path, release_locus_dir,
+  deliver_release_pair, delivered_pair_revision, VerifiedPack, DeliveredReleasePair,
+  release_locus_member_path, release_locus_tree_receipt_path, release_locus_dir, release_locus_binary_path,
+  release_locus_releases_dir,
 }
 import gunbc.live_deploy.operations { systemctl_restart_command }
 import extdeps.filesystem.filesystem_io { FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused }
@@ -228,11 +229,142 @@ fn release_pair_incoming_serve_source(base_root: String, revision: String) -> St
   release_bins_promoted_member_path(root: release_pair_incoming_pack_dir(base_root: base_root, revision: revision), member: gunbc_release_bin_name)
 }
 
+// THE SINGLE AUTHORITY for the segment a revision's source tree occupies inside its release locus. The locus
+// spelling below and the SELECTOR spelling further down both read this one row, so the directory the service is
+// started in and the directory the delivery places the tree in cannot drift apart.
+data release_pair_source_dir_name: NonEmptyStr = "source"
+
 // THE SINGLE AUTHORITY for where a revision's source tree is placed: the release locus of that revision, /source.
 // The placement legs write it, the lab consumer admits the pack against it, and the install stage requires the
 // verdict to name it.
 fn release_pair_source_dir(base_root: String, revision: CommitSha) -> String {
-  join([release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: revision }), "/source"], "")
+  join([release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: revision }), "/", release_pair_source_dir_name as String], "")
+}
+
+// THE DELIVERY-OWNED SELECTOR, AND THE ONE HOME FOR ITS PATH. Pair delivery activates a release by moving ONE
+// symbolic link: <base_root>/serving/current -> <base_root>/releases/<head>. The serve unit's ExecStart argv[0] and
+// WorkingDirectory name the SELECTOR's members, never a per-revision path, so nothing has to be re-emitted when a
+// new pair is delivered, and the executable, the source tree and the revision the process starts in all resolve
+// through the same rename — a start that mixes one release's executable with another's source tree has no path to
+// happen by (node://deploy-pair-delivery-activates-delivered-pair). It lives here, beside the other base_root-
+// relative locus paths, because these paths are one family: whoever moves the incoming dir or the source segment
+// must see this one move with them.
+data release_pair_serving_dir_name: NonEmptyStr = "serving"
+data release_pair_selector_link_name: NonEmptyStr = "current"
+
+// THE SIBLING THE ATOMIC PUBLISH RENAMES FROM, named by the same family so a publisher cannot leave its staging
+// link where a later tick's cleanup sweeps it (gunbc.serving.serving_artifact_placement::serving_link_next_path is
+// the model this spelling follows).
+data release_pair_selector_next_link_name: NonEmptyStr = "current.next"
+
+fn release_pair_serving_dir(base_root: String) -> String {
+  join([base_root, "/", release_pair_serving_dir_name as String], "")
+}
+
+fn release_pair_selector_path(base_root: String) -> String {
+  join([release_pair_serving_dir(base_root: base_root), "/", release_pair_selector_link_name as String], "")
+}
+
+fn release_pair_selector_next_path(base_root: String) -> String {
+  join([release_pair_serving_dir(base_root: base_root), "/", release_pair_selector_next_link_name as String], "")
+}
+
+// THE LAUNCH SPELLING OF THE LOCUS'S OWN MEMBERS. A symbolic link is resolved by the kernel at open time, so
+// <selector>/gunbc and <selector>/source are the SAME two members the locus spelling names, addressed through the
+// selection instead of through a revision string. Both spellings are produced here, from the member name the CI
+// release-bin roster owns and the source segment row above, so the file placement writes and the file the service
+// runs are named by one pair of authorities (gunbc.design_argument::single_authority).
+fn release_pair_selector_member_path(base_root: String, name: String) -> String {
+  join([release_pair_selector_path(base_root: base_root), "/", name], "")
+}
+
+fn release_pair_selector_executable_path(base_root: String) -> String {
+  release_pair_selector_member_path(base_root: base_root, name: gunbc_release_bin_name)
+}
+
+fn release_pair_selector_source_root(base_root: String) -> String {
+  release_pair_selector_member_path(base_root: base_root, name: release_pair_source_dir_name as String)
+}
+
+// THE ONE MEMBER DERIVATION, FOR PLACEMENT AND FOR LAUNCH. Until now placement wrote the member named by the
+// admitted digest (release_locus_member_path with name = binaries_sha256) while the launch path came from
+// release_locus_binary_path, whose member name is the CI release-bin name — two derivations of one fact, so the
+// bytes that landed and the bytes that ran could differ and nothing downstream could see it. This record is the
+// single answer: minted from (base_root, pair) alone, it carries the admitted digest, the content-addressed member
+// the placement legs create, and every path the selection resolves to. A caller cannot pair the selector's
+// executable with another revision's locus, because every field comes out of this one mint
+// (the guarantee release_locus_record already states for its own shape).
+//
+// AND IT DERIVES ITS MEMBER PATHS THROUGH THE INVOCATION SELECTION, NOT BESIDE IT. The three placed paths below
+// (member, executable, source root) are the SAME facts a start checks the running process against; deriving them
+// twice — once for placement, once for launch — and trusting a witness to notice drift was the single-authority
+// fork this closes. pair_invocation_selection is the one derivation; this consumes it.
+// THE ONE RESOLVED SELECTION — WHAT A START MUST RUN, NOT WHAT A TICK PLACED. The member binding above answers
+// "where do these bytes go"; this answers "what must a service invocation be running to count as the admitted
+// release", which is what gunbc.live_deploy.release_pair_activation checks a process against. It is minted from the
+// TWO FACTS THAT IDENTIFY A DELIVERED RELEASE AND NOTHING ELSE — the head and the digest the CI pack manifest
+// declared for the serve member (the same digest the delivery writes into the locus receipt) — and every path is
+// produced by the locus authorities above, so a caller cannot hand the activation verdict an executable paired with
+// a revision it was not minted for, and the startup admission and the post-start readback check one spelled
+// expectation rather than two that happen to agree.
+type PairInvocationSelection sole_constructor {
+  head: CommitSha
+  digest: NonEmptyStr
+  locus: String
+  member: String
+  executable: String
+  source_root: String
+}
+
+fn pair_invocation_selection(base_root: String, head: CommitSha, digest: NonEmptyStr) -> PairInvocationSelection {
+  let rev = RevisionBoundAtEmission { revision: head }
+  PairInvocationSelection {
+    head: head,
+    digest: digest,
+    locus: release_locus_dir(root: base_root, revision: rev),
+    member: release_locus_member_path(root: base_root, revision: rev, name: digest as String),
+    executable: release_locus_binary_path(root: base_root, revision: rev),
+    source_root: release_pair_source_dir(base_root: base_root, revision: head),
+  }
+}
+
+
+type ReleasePairMemberBinding sole_constructor {
+  base_root: String
+  head: CommitSha
+  releases_dir: String
+  digest: NonEmptyStr
+  locus: String
+  placed_member: String
+  placed_executable: String
+  placed_source_root: String
+  selector: String
+  served_executable: String
+  served_source_root: String
+}
+
+fn release_pair_member_binding(base_root: String, pair: DeliveredReleasePair) -> ReleasePairMemberBinding {
+  let selection = pair_invocation_selection(base_root: base_root, head: pair.head, digest: pair.binaries_sha256)
+  ReleasePairMemberBinding {
+    base_root: base_root,
+    head: pair.head,
+    releases_dir: release_locus_releases_dir(root: base_root),
+    digest: pair.binaries_sha256,
+    locus: selection.locus,
+    placed_member: selection.member,
+    placed_executable: selection.executable,
+    placed_source_root: selection.source_root,
+    selector: release_pair_selector_path(base_root: base_root),
+    served_executable: release_pair_selector_executable_path(base_root: base_root),
+    served_source_root: release_pair_selector_source_root(base_root: base_root),
+  }
+}
+
+// THE DELIVERY'S OWN SELECTION FOR THE PAIR IT ADMITTED — the same mint, fed from the member binding the install
+// plan was built from. One mint on both sides is what lets the activation readback say "the same thing" instead of
+// "two things that agree".
+fn release_pair_selection_of_binding(binding: ReleasePairMemberBinding) -> PairInvocationSelection {
+  pair_invocation_selection(base_root: binding.base_root, head: binding.head, digest: binding.digest)
 }
 
 // STAGE 1 (fetch, DRY): the argv to fetch the head's release-bins pack into its OWN per-revision directory, built
@@ -317,10 +449,14 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
       // The placement source is the pair's OWN observed fetched file (not a re-derived path); the destination is the
       // locus member its digest names. The receipt records the same bound revision. All three read from one authority.
       let rev = delivered_pair_revision(pair: p)
+      // THE PLACEMENT AND THE LAUNCH READ ONE DERIVATION: the destination below and the executable the serve unit
+      // names are fields of the same release_pair_member_binding, so the member this tick places is the member the
+      // selector points at and the digest that admitted it is the digest the activation read must find.
+      let binding = release_pair_member_binding(base_root: base_root, pair: p)
       PlanToInstall {
         place_binary: FilePlacement {
           source: p.binary_source,
-          destination: release_locus_member_path(root: base_root, revision: rev, name: p.binaries_sha256 as String),
+          destination: binding.placed_member,
         },
         write_source_receipt: SourceReceiptWrite {
           destination: release_locus_tree_receipt_path(root: base_root, revision: rev),

@@ -1,7 +1,7 @@
 module std.host_text
 
 import std.types { Char, List, char_eq }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, is_prefix_of, list_head, list_reverse, skip, split_on }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, fold_list_right, list_head, list_reverse, skip, split_on }
 import std.nat { Nat, Zero, Succ }
 import std.optional { Absent, Optional, Present }
 import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
@@ -100,14 +100,14 @@ fn string_length(text: HostText) -> Nat {
 // A HOST SEAM, LIKE string_length: the realization binds by THIS declaration's identity
 // (std.primitive_projection primitive_starts_with, a HostRealizedSeam row added with this declaration), and a
 // target without that realization refuses at realization rather than falling back to a name.
-// THE BODY IS DEAD UNTIL THE ROW IS ON MAIN, as string_length's was: heal round 1 builds its generator from
-// main's stage0 mirrors, which carry no primitive_starts_with row until this lands, so a self-call here would
-// emit as bare Rust recursion. The fold keeps the emitted body total meanwhile -- it is the scalar-sequence
-// prefix test, the declared answer computed over chars rather than the host's bytes; every call routes through
-// the row, so nothing executes it. Trigger: primitive_starts_with is on main; the follow-up replaces the body
-// with the self-call starts_with(text: text, prefix: prefix) and drops is_prefix_of from the std.algebra import.
+// THE SELF-CALL IS THE DECLARATION OF THE REALIZATION, exactly as at chars and text_of_chars above: the
+// row named above is on main since #17525, so the emitter selects the host realization by this declaration's
+// identity and the body is never evaluated -- a target without that realization refuses instead of evaluating
+// it. The fold that stood here while the row was still unborn (the scalar-sequence prefix test over chars,
+// the declared answer rather than the host's bytes) is gone: keeping it would have pinned the module's import
+// of is_prefix_of for a body nothing runs.
 fn starts_with(text: HostText, prefix: HostText) -> Bool {
-  is_prefix_of(prefix: chars(text: prefix), xs: chars(text: text), eq: char_eq)
+  starts_with(text: text, prefix: prefix)
 }
 
 // THE WINDOW OF A HOST TEXT BETWEEN TWO SCALAR POSITIONS (tidy-ant-251 ruling msg_870db9ee, 2026-11-07, the
@@ -307,4 +307,49 @@ fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
     Empty => ""
     Cons { head: first, tail: rest } => fold_list(xs: rest, empty: first, cons: fn(acc, field) { concat(concat(acc, separator), field) })
   }
+}
+
+// THE CONCATENATION OF TWO HOST TEXTS (native-seven seed-only class, ad hoc under quiet-bear-113,
+// 2026-12-07): left followed by right, the answer the seed's own runtime gives the ambient spelling --
+// src/v1/runtime_rust.dag's v1_rt::concat, its impl V2Concat for String. Host text only, the same ruling
+// as string_length, starts_with and concat_separated above: the carriers at the call sites are the kernel
+// String this module is the home of (dag/extdeps/languages/json/emit.dag spells bare String and imports no
+// String authority at all), so the structural FreeMonoid twin is the wrong carrier and fails the emitted
+// cargo build with E0308 -- the class measured on #17516 with string_substring. std.algebra declares no
+// String monoid and this module declared no binary concatenation, so this mints no duplicate.
+//
+// WHY THE DECLARATION IS NOT NAMED concat. This very module spells bare concat on the kernel carrier, in
+// concat_separated's fold below, which builds its answer as concat of an accumulator with a separator and
+// a field. A module-scope declaration of that name would rebind those calls to a HostText operation and
+// fork the carrier INSIDE the home whose whole purpose is to close that fork -- the E0308 class again, one
+// line away. So the operation is declared as text_concat and the BRIDGE KEEPS THE SYMBOL IT ALREADY HAS:
+// extdeps.languages.rust.emit's rust_host_bridge_shapes row for the identity below names bridge_name
+// concat, passes_by_ref false, which is the bridge the bare spelling reaches today. No new bridge symbol is
+// minted, so there is nothing to collide with v1_rt's generic concat for V1. Call sites spell the full path
+// std.host_text.text_concat, so the roster's bare concat rung -- std.algebra's, counted over
+// v2.compiler.fold_lowering's roster table -- is unaffected either way.
+//
+// A HOST SEAM LIKE THE THREE ABOVE: the realization binds by THIS declaration's identity. Its realization
+// authority is the same three tables concat_separated records: std.primitive_projection primitive_text_concat
+// (the HostRealizedSeam row), extdeps.languages.rust.emit rust_host_bridge_shapes (the shape row keyed by
+// that PrimitiveIdentity, bridge_name concat), and gunbc.v1.v1_interpreter_primitive_surface's arm
+// v4_bridge.host_text_text_concat in the std.host_text family.
+// THE BODY IS DEAD ON A REALIZING TARGET and stays total because heal builds from main's mirrors, which
+// carry no primitive_text_concat row yet -- a self-call would emit as Rust recursion. It crosses to the
+// scalar sequence on both sides through the declared crossing (chars, text_of_chars) and lays the two
+// halves down in the order it was handed them: VALUE-EQUIVALENT to the join, and NOT cost-equivalent -- the fold
+// puts each scalar of the left half at the FRONT of the accumulating right half, one front insertion per
+// scalar, where the bridge's v1_rt::concat is a single host append. Nothing reaches the body on a realizing
+// target, which is why that difference is recorded here rather than repaired.
+// COST: the runtime cost is the bridge's (one append over the two lengths). The DECLARATION-KEYED association is
+// UNMODELED: dag/std/primitive_identity.dag's primitive_d0_cost_facts carries no row for primitive_text_concat, so
+// the declaration-keyed lookup answers DeclarationPrimitiveCostUnmodeled { primitive: primitive_text_concat } for
+// this seam. Deriving that row from the existing authority is the follow-up's work; no formula is authored here.
+// TRIGGER: the row baked on main; a follow-up replaces the body with the self-call.
+fn text_concat(left: HostText, right: HostText) -> HostText {
+  text_of_chars(scalars: fold_list_right(
+    xs: chars(text: left),
+    empty: chars(text: right),
+    snoc: fn(acc, c) { Cons { head: c, tail: acc } }
+  ))
 }

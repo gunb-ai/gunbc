@@ -12,39 +12,35 @@ module gunbc.integration_concern.qualified_variant_reference_has_no_tagged_runti
 // spine-descent refusal (v2.compiler.infer infer_facts_lookup_miss_diagnostic) to this honest
 // named refusal; the gap itself predates that change and is not caused by it.
 
-import std.algebra { FreeSemigroup }
-import std.content_hash { Sha256Digest, Sha256DigestHex }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
 
-data qualified_variant_reference_has_no_tagged_runtime_value: IntegrationConcern = IntegrationConcern {
+data qualified_variant_reference_has_no_tagged_runtime_value: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "qualified_variant_reference_has_no_tagged_runtime_value",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "v2.std.runtime", decl_name: "RuntimeValue"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v2.std.runtime", decl_name: "RuntimeValue"),
     requirement: "a fully qualified variant reference used as a value — passed as an argument the callee binds, constructed with fields, matched on — must be able to denote a runtime value that preserves CONSTRUCTOR IDENTITY: this slice does not implement variant construction and evaluation that preserve constructor identity, and encoding distinct constructors with the same aggregate type and fields would erase that distinction, so this slice leaves the value demand refused. TRIGGER: as soon as the runtime model carries the constructor tag where equality reads it, the executing fixture for a qualified variant in a demanded argument becomes writable and the control legs of //v2/test/claim/callexec/qualified_variant_reference_exec:all can turn from named refusal to pass.",
-    standing: RequirementUnestablished { decided_by: "a semantic-owner ruling on v2.std.runtime (does RuntimeValue gain a tagged-constructor case whose equality is constructor identity?) and on v2.compiler.eval (does the callee-boundary demand materialize such a value, or is the named refusal the standing answer until it does?); recorded as pressure from the declaration-identity-switchover slices, not ruled a defect here" },
+    standing: gunbc.integration_concern.RequirementUnestablished { decided_by: "a semantic-owner ruling on v2.std.runtime (does RuntimeValue gain a tagged-constructor case whose equality is constructor identity?) and on v2.compiler.eval (does the callee-boundary demand materialize such a value, or is the named refusal the standing answer until it does?); recorded as pressure from the declaration-identity-switchover slices, not ruled a defect here" },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "v2.std.runtime", decl_name: "RuntimeValue"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v2.std.runtime", decl_name: "RuntimeValue"),
     tail: [
-      decl_ref(module_path: "v2.std.runtime", decl_name: "runtime_value_projected_equality"),
-      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_reference_leaf_child_state"),
-      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_runtime_binding_lookup"),
-      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_edge_is_runtime_argument"),
-      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_step"),
+      std.decl_ref.decl_ref(module_path: "v2.std.runtime", decl_name: "runtime_value_projected_equality"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_reference_leaf_child_state"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_runtime_binding_lookup"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_edge_is_runtime_argument"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_step"),
     ]
   },
   question: "Should the runtime model admit a tagged-constructor value so a qualified variant reference can denote the arm it names? RuntimeAggregateValue has an aggregate_type and runtime_value_projected_equality compares that projection, but the aggregate names the TYPE, not the CONSTRUCTOR: two arms of one coproduct share the aggregate type, so encoding distinct constructors as aggregates of the same aggregate type and fields erases the distinction — that is not a value for an arm. This slice does not implement variant construction and evaluation that preserve constructor identity; it leaves the value demand refused. Meanwhile every position that demands the value refuses with a name and a place, not a silence: the value-walk leaf arm records v2.compiler.eval eval_rejected_runtime_binding_lookup_miss on the carrier (eval_fold_reference_leaf_child_state) and eval_fold_step propagates it for edges that supply a runtime argument (eval_edge_is_runtime_argument), the same diagnostic name eval_runtime_binding_lookup mints when a demanded binding lookup misses.",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "4db9ffb7551a5717c94d23837177a4afaadbc22f",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_runtime_binding_lookup") },
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_runtime_binding_lookup") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_reference_leaf_child_state") },
-          CitesArtifact {
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_reference_leaf_child_state") },
+          gunbc.integration_concern.CitesArtifact {
             label: "control label //v2/test/claim/callexec/qualified_variant_reference_exec:all, native route, executed at head tree 4db9ffb7551a5717c94d23837177a4afaadbc22f (seed dd22bc88249c102adc0744e69ed2e383c994953d5b632d3450cbb9bf4d7f8031): both qualified-variant value legs refuse eval_rejected_runtime_binding_lookup_miss @ NativeTestStageEval / NodeLocus on the carrier's Conj node (callee-does-not-read and callee-matches-on-it), the construction leg refuses eval_rejected_grounding_not_derived; at base 19980c596e58358608259c24e13c070ed10686b1 the same two value legs refused infer_facts_lookup_miss. No leg can pass while the constructor-tagged value is absent: for edges supplying a runtime argument, eval_fold_step appends the carrier value, propagating this refusal into the fold.",
-            sha256: Sha256Digest { hex: "f129c4f62186abcb9208e0857f6e8cd36e91d4d1240ec975eacddfee97d589b6" as Sha256DigestHex }
+            sha256: std.content_hash.Sha256Digest { hex: "f129c4f62186abcb9208e0857f6e8cd36e91d4d1240ec975eacddfee97d589b6" as std.content_hash.Sha256DigestHex }
           },
         ]
       },
@@ -52,5 +48,5 @@ data qualified_variant_reference_has_no_tagged_runtime_value: IntegrationConcern
     },
     tail: [],
   },
-  disposition: Open
+  disposition: gunbc.integration_concern.Open
 }

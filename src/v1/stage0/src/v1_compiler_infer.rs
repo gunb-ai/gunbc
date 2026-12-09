@@ -19750,8 +19750,19 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
             let scrut_typed = scrut_result.typed.clone();
             let scrut_emissions = scrut_result.emissions.clone();
             let scrut_rt = crate::v1_compiler_infer_types::resolved_type(scrut_typed.clone());
+            let scrut_subject_inner = match scrut_typed.inferred.clone().as_deref().cloned() {
+                Some(InferredNode::Resolved { node: inner, .. }) => {
+                    Some(Rc::new(InferredNode::Resolved {
+                        node: carry_instantiated_coproduct_declaration(
+                            inner.clone(),
+                            scope.type_env.clone(),
+                        ),
+                    }))
+                }
+                _ => scrut_typed.inferred.clone(),
+            };
             let scrut_subject = crate::v1_compiler_infer_patterns::pattern_subject_from_inferred(
-                scrut_typed.inferred.clone(),
+                scrut_subject_inner,
             );
             let scrut_provenance = classify_binding_provenance(scrut.clone(), scope.clone());
             let absent_arm_index = match_unguarded_absent_arm_index(arm_nodes.clone());
@@ -33322,6 +33333,75 @@ pub fn unify_record_lit_generics(
     }
 }
 
+pub fn carry_instantiated_coproduct_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
+    match n.declaration.clone() {
+        Some(_) => n.clone(),
+        std::option::Option::None => {
+            if !((n.connective.clone() == Connective::NoConnective)
+                && ((n.children.clone().len() as i64) > 0))
+            {
+                n.clone()
+            } else {
+                match n.inferred.clone().as_deref().cloned() {
+                    Some(InferredNode::CompilerError { .. }) => n.clone(),
+                    Some(InferredNode::TypeVariable { id: _, .. }) => n.clone(),
+                    Some(InferredNode::Divergent) => n.clone(),
+                    _ => match carry_candidate(n.clone(), env) {
+                        Some(d) => Rc::new(Node {
+                            ident: n.ident.clone(),
+                            occurrence_identity: n.occurrence_identity.clone(),
+                            name: n.name.clone(),
+                            span: n.span.clone(),
+                            ident_span: n.ident_span.clone(),
+                            children: n.children.clone(),
+                            connective: n.connective.clone(),
+                            params: n.params.clone(),
+                            inferred: n.inferred.clone(),
+                            return_cardinality: n.return_cardinality.clone(),
+                            uses: n.uses.clone(),
+                            body: n.body.clone(),
+                            transport: n.transport.clone(),
+                            properties: n.properties.clone(),
+                            type_annotation: n.type_annotation.clone(),
+                            is_self_recursive: n.is_self_recursive.clone(),
+                            has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                            match_pattern: n.match_pattern.clone(),
+                            module_item_kind: n.module_item_kind.clone(),
+                            declaration_marker: n.declaration_marker.clone(),
+                            declaration: Some(d.clone()),
+                            expr_data: n.expr_data.clone(),
+                        }),
+                        std::option::Option::None => n.clone(),
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn carry_candidate(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+    match crate::v1_compiler_infer_env::declaration_ref_of_type_node(
+        n.clone(),
+        env.source_indices.clone(),
+        env.clone(),
+    ) {
+        Some(d) => Some(d.clone()),
+        std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
+                crate::v1_compiler_infer_env::declaration_ref_of_type_node(
+                    rt.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                )
+            }
+            Some(InferredNode::CompilerError { .. }) => std::option::Option::None,
+            Some(InferredNode::TypeVariable { id: _, .. }) => std::option::Option::None,
+            Some(InferredNode::Divergent) => std::option::Option::None,
+            std::option::Option::None => std::option::Option::None,
+        },
+    }
+}
+
 pub fn substitute_generics(
     n: Rc<Node>,
     subst: Rc<HashMap<String, Rc<Node>>>,
@@ -41361,13 +41441,12 @@ pub fn compiler_realized_synthesized_items(
     items: Rc<Vec<Rc<Node>>>,
     module_name: String,
     env: Rc<TypeEnv>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    program_source_closure: Rc<Vec<String>>,
 ) -> Rc<Vec<Rc<Node>>> {
     {
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
-            program_source_closure: program_source_closure.clone(),
+            entry: "".to_string(),
+            pool_roots: Rc::new(vec![]),
             env: env.clone(),
         });
         let equality_keys = Rc::new({
@@ -41390,18 +41469,11 @@ pub fn compiler_realized_synthesized_items(
             __result
         });
         let rows = v1_rt::concat(equality_rows.clone(), compiler_realization_rows());
-        let outcomes = Rc::new({
+        Rc::new({
             let mut __result = Vec::new();
             for row in rows.iter().cloned() {
-                __result.push(synthesize_realization(row.clone(), scope.clone()));
-            }
-            __result
-        });
-        let synthesized_items = Rc::new({
-            let mut __result = Vec::new();
-            for o in outcomes.iter().cloned() {
                 __result.extend(
-                    (*match (*o.clone()).clone() {
+                    (*match (*synthesize_realization(row.clone(), scope.clone())).clone() {
                         RealizeOutcome::Synthesized {
                             item: synthesized_item,
                             ..
@@ -41413,50 +41485,7 @@ pub fn compiler_realized_synthesized_items(
                 );
             }
             __result
-        });
-        let replaced_names = Rc::new({
-            let mut __result = Vec::new();
-            for o in outcomes.iter().cloned() {
-                __result.extend(
-                    (*match (*o.clone()).clone() {
-                        RealizeOutcome::Synthesized { realized_ref, .. } => {
-                            if (realized_ref.module_path.clone() == module_name.clone()) {
-                                Rc::new(vec![realized_ref.decl_name.clone()])
-                            } else {
-                                Rc::new(vec![])
-                            }
-                        }
-                        RealizeOutcome::Refused { reason: _, .. } => Rc::new(vec![]),
-                    })
-                    .iter()
-                    .cloned(),
-                );
-            }
-            __result
-        });
-        let kept = Rc::new({
-            let mut __result = Vec::new();
-            for item in items.iter().cloned() {
-                if !{
-                    let mut __found = false;
-                    for n in replaced_names.iter().cloned() {
-                        if (crate::v1_std_core::authored_name_at(
-                            source_indices.clone(),
-                            item.clone(),
-                        ) == n.clone())
-                        {
-                            __found = true;
-                            break;
-                        }
-                    }
-                    __found
-                } {
-                    __result.push(item);
-                }
-            }
-            __result
-        });
-        v1_rt::concat(kept.clone(), synthesized_items.clone())
+        })
     }
 }
 
@@ -41483,17 +41512,13 @@ pub enum RealizeOutcome {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RealizeScope {
     pub module_name: String,
-    pub program_source_closure: Rc<Vec<String>>,
+    pub entry: String,
+    pub pool_roots: Rc<Vec<String>>,
     pub env: Rc<TypeEnv>,
 }
 
 pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
-    Rc::new(vec![Rc::new(RealizeRow::ArgumentFreeRow {
-        key: crate::std_decl_ref::decl_ref(
-            "v2.lens.module_graph".to_string(),
-            "running_program_source_closure".to_string(),
-        ),
-    })])
+    Rc::new(vec![])
 }
 
 pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
@@ -41528,76 +41553,12 @@ pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> R
                 scope.module_name.clone(),
             ),
         }),
-        RealizeRow::ArgumentFreeRow { key: k, .. } => {
-            if (k.module_path.clone() != scope.module_name.clone()) {
-                Rc::new(RealizeOutcome::Refused {
-    reason: v1_rt::concat("argument-free realization row answers only in its declaring module, not in ".to_string(), scope.module_name.clone()),
-})
-            } else {
-                if ((scope.program_source_closure.clone().len() as i64) == 0) {
-                    Rc::new(RealizeOutcome::Refused {
-                        reason: v1_rt::concat(
-                            "running-program source closure not handed in by the loader for "
-                                .to_string(),
-                            scope.module_name.clone(),
-                        ),
-                    })
-                } else {
-                    Rc::new(RealizeOutcome::Synthesized {
-                        item: closure_list_declaration(
-                            scope.module_name.clone(),
-                            k.decl_name.clone(),
-                            scope.program_source_closure.clone(),
-                        ),
-                        realized_ref: k.clone(),
-                    })
-                }
-            }
-        }
-    }
-}
-
-pub fn closure_list_declaration(
-    module_name: String,
-    decl_name: String,
-    members: Rc<Vec<String>>,
-) -> Rc<Node> {
-    {
-        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
-        let list_build =
-            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
-        let list_ty = list_build.ty.clone();
-        let literals = Rc::new({
-            let mut __result = Vec::new();
-            for m in members.iter().cloned() {
-                __result.push(crate::v1_std_core::make_expr_node(
-                    Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                    Rc::new(ExprData::ExprLiteral {
-                        value: Rc::new(LiteralValue::LitStr { value: m.clone() }),
-                    }),
-                    Rc::new(vec![]),
-                    Some(Rc::new(InferredNode::Resolved {
-                        node: string_type(),
-                    })),
-                    sp.clone(),
-                ));
-            }
-            __result
-        });
-        let body = elaborated_expr_node(
-            "<running-program-closure>".to_string(),
-            Rc::new(ExprData::ExprListLit),
-            literals,
-            list_ty.clone(),
-            sp.clone(),
-        );
-        equality_synthetic_fn(
-            module_name.clone(),
-            decl_name.clone(),
-            Rc::new(vec![]),
-            list_ty.clone(),
-            body,
-        )
+        RealizeRow::ArgumentFreeRow { key: _, .. } => Rc::new(RealizeOutcome::Refused {
+            reason: v1_rt::concat(
+                "compiler-realized argument-free row pending author in ".to_string(),
+                scope.module_name.clone(),
+            ),
+        }),
     }
 }
 
@@ -42226,7 +42187,6 @@ pub fn typecheck_module(
         Rc::new(DeclarationDemand::AllDeclarations),
         std::option::Option::None,
         true,
-        Rc::new(vec![]),
     )
 }
 
@@ -42242,7 +42202,6 @@ pub fn typecheck_module_demanded(
     demand: Rc<DeclarationDemand>,
     service_census: Option<Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>>,
     equality_key_census: bool,
-    program_source_closure: Rc<Vec<String>>,
 ) -> Rc<TypecheckModuleResult> {
     {
         let realization = declaration_demand_realization(demand.clone());
@@ -42343,16 +42302,17 @@ pub fn typecheck_module_demanded(
         }
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
-        let module_items_out = compiler_realized_synthesized_items(
+        let synthesized_items = compiler_realized_synthesized_items(
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
-            source_indices.clone(),
-            program_source_closure,
         );
         let contributions = Rc::new({
             let mut __result = Vec::new();
-            for item in module_items_out.iter().cloned() {
+            for item in v1_rt::concat(realized_items.clone(), synthesized_items.clone())
+                .iter()
+                .cloned()
+            {
                 __result.push(analyze_item(
                     item.clone(),
                     env.clone(),
@@ -43692,7 +43652,6 @@ pub fn typecheck(
         intern_table,
         Rc::new(DeclarationScope::EveryDeclaration),
         true,
-        Rc::new(vec![]),
     )
 }
 
@@ -43719,7 +43678,6 @@ pub fn typecheck_scoped(
     intern_table: Rc<InternTable>,
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
-    program_source_closure: Rc<Vec<String>>,
 ) -> Rc<TypecheckPass> {
     typecheck_with_provider_roots(
         graph,
@@ -43728,7 +43686,6 @@ pub fn typecheck_scoped(
         scope,
         Rc::new(vec![]),
         equality_key_census,
-        program_source_closure,
     )
 }
 
@@ -43776,7 +43733,6 @@ pub fn typecheck_with_provider_roots(
     mut __tco_loop_scope: Rc<DeclarationScope>,
     mut __tco_loop_providers: Rc<Vec<Rc<GeneratedDeclarationRoot>>>,
     mut __tco_loop_equality_key_census: bool,
-    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
 ) -> Rc<TypecheckPass> {
     {
         loop {
@@ -43792,8 +43748,6 @@ pub fn typecheck_with_provider_roots(
             let mut providers = __tco_loop_providers;
             #[allow(unused_mut)]
             let mut equality_key_census = __tco_loop_equality_key_census;
-            #[allow(unused_mut)]
-            let mut program_source_closure = __tco_loop_program_source_closure;
             let provider_roots = providers.iter().cloned().fold(
                 v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
                 |by_module: _, root: Rc<GeneratedDeclarationRoot>| {
@@ -43892,7 +43846,6 @@ pub fn typecheck_with_provider_roots(
                         demand.clone(),
                         service_census.clone(),
                         equality_key_census.clone(),
-                        program_source_closure.clone(),
                     )
                 },
             );
@@ -43909,7 +43862,6 @@ pub fn typecheck_with_provider_roots(
                 global_variant_base.clone(),
                 service_census.clone(),
                 equality_key_census.clone(),
-                program_source_closure.clone(),
             );
             let modules = Rc::new({
                 let mut __result = Vec::new();
@@ -44078,14 +44030,12 @@ if already_typed.clone() {
                     let __tco_3 = scope;
                     let __tco_4 = v1_rt::concat(providers, more.clone());
                     let __tco_5 = equality_key_census;
-                    let __tco_6 = program_source_closure;
                     __tco_loop_graph = __tco_0;
                     __tco_loop_source_indices = __tco_1;
                     __tco_loop_intern_table = __tco_2;
                     __tco_loop_scope = __tco_3;
                     __tco_loop_providers = __tco_4;
                     __tco_loop_equality_key_census = __tco_5;
-                    __tco_loop_program_source_closure = __tco_6;
                     continue;
                 }
             }
@@ -44355,7 +44305,6 @@ pub fn realize_module(
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
-    program_source_closure: Rc<Vec<String>>,
 ) -> Rc<RealizeState> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match v1_rt::map_get(&state.module_index.clone(), name.clone()) {
@@ -44378,7 +44327,6 @@ pub fn realize_module(
                                 demand.clone(),
                                 service_census.clone(),
                                 equality_key_census.clone(),
-                                program_source_closure.clone(),
                             )
                         },
                     );
@@ -44399,7 +44347,6 @@ pub fn realize_module(
                         scoped_module_demand(demand.clone(), name.clone(), provider_roots.clone()),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
-                        program_source_closure.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -44530,7 +44477,6 @@ pub fn realization_retype(
     demand: Rc<DeclarationDemand>,
     service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     equality_key_census: bool,
-    program_source_closure: Rc<Vec<String>>,
 ) -> Rc<RealizeState> {
     names
         .iter()
@@ -44553,7 +44499,6 @@ pub fn realization_retype(
                         scoped_module_demand(demand.clone(), key.clone(), provider_roots.clone()),
                         Some(service_census.clone()),
                         equality_key_census.clone(),
-                        program_source_closure.clone(),
                     );
                     let typed = tc_result.typed.clone();
                     let typed_path = crate::v1_std_core::authored_name_at(
@@ -44620,7 +44565,6 @@ pub fn realization_fixpoint(
     mut __tco_loop_global_variant_base: Rc<HashMap<String, Rc<GlobalBareLookupState>>>,
     mut __tco_loop_service_census: Rc<HashMap<String, Rc<Vec<Rc<OpEntry>>>>>,
     mut __tco_loop_equality_key_census: bool,
-    mut __tco_loop_program_source_closure: Rc<Vec<String>>,
 ) -> Rc<RealizeState> {
     {
         loop {
@@ -44648,8 +44592,6 @@ pub fn realization_fixpoint(
             let mut service_census = __tco_loop_service_census;
             #[allow(unused_mut)]
             let mut equality_key_census = __tco_loop_equality_key_census;
-            #[allow(unused_mut)]
-            let mut program_source_closure = __tco_loop_program_source_closure;
             if !realization.active.clone() {
                 break state.clone();
             } else {
@@ -44686,7 +44628,6 @@ pub fn realization_fixpoint(
                             demand,
                             service_census.clone(),
                             equality_key_census.clone(),
-                            program_source_closure.clone(),
                         );
                         {
                             let __tco_0 = provider_roots;
@@ -44701,7 +44642,6 @@ pub fn realization_fixpoint(
                             let __tco_9 = global_variant_base;
                             let __tco_10 = service_census;
                             let __tco_11 = equality_key_census;
-                            let __tco_12 = program_source_closure;
                             __tco_loop_provider_roots = __tco_0;
                             __tco_loop_round = __tco_1;
                             __tco_loop_state = __tco_2;
@@ -44714,7 +44654,6 @@ pub fn realization_fixpoint(
                             __tco_loop_global_variant_base = __tco_9;
                             __tco_loop_service_census = __tco_10;
                             __tco_loop_equality_key_census = __tco_11;
-                            __tco_loop_program_source_closure = __tco_12;
                             continue;
                         }
                     }
@@ -45083,7 +45022,6 @@ pub fn reconcile(
         intern_table,
         Rc::new(DeclarationScope::EveryDeclaration),
         true,
-        Rc::new(vec![]),
     )
 }
 
@@ -45093,7 +45031,6 @@ pub fn reconcile_scoped(
     intern_table: Rc<InternTable>,
     scope: Rc<DeclarationScope>,
     equality_key_census: bool,
-    program_source_closure: Rc<Vec<String>>,
 ) -> Rc<ReconciledPass> {
     {
         let pass = typecheck_scoped(
@@ -45102,7 +45039,6 @@ pub fn reconcile_scoped(
             intern_table,
             scope,
             equality_key_census,
-            program_source_closure,
         );
         let typed = pass.graph.clone();
         let index_seed = v1_rt::rc_empty_map::<String, Rc<TypedModule>>();

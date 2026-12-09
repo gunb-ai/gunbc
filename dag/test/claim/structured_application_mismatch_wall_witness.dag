@@ -2,39 +2,35 @@ module test.claim.structured_application_mismatch_wall_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Permanent regression controls for the structured application mismatch wall (PR #8262). The
 // pre-wall decl_facts missing_variant specimen inlined Terminal at a ConstructionMechanism field
 // (dissolves_to); compile-clean now refuses that state, so reflection MissingProjection probes were
 // converted per gunbc.design_argument::guarantee_ladder dissolution-on-climb — not deleted without replacement.
-// compile_dag_rust_emit_check pins the old specimen source; if the wall loosens, the RED greens and
+// The row pins the old specimen source; if the wall loosens, the RED greens and
 // this witness fails. Record-literal call-arg handoff controls live in
 // record_literal_call_arg_handoff_witness.dag plus diagnostics_witness
 // record_literal_field_walls.
 
-fn w_missing_variant_terminal_at_mechanism_field_red() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fieldwall_missing_variant\nimport std.types { String }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nimport std.disposition { Disposition, Scaffold, Terminal, SingleAuthority }\n\ndata whole_declaration_anchor: String = \"anchor\"\n\ndata missing_variant_specimen: Disposition = Scaffold {\n  dissolves_to: Terminal { reason: \"phantom-mechanism\" },\n  bind: DeclarationRef {\n    module_path: \"fieldwall_missing_variant\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n",
-    "src/fieldwall_missing_variant.rs",
-    [],
-    []
-  )
+fn w_missing_variant_terminal_at_mechanism_field_red() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fieldwall_missing_variant\nimport std.types { String }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nimport std.disposition { Disposition, Scaffold, Terminal, SingleAuthority }\n\ndata whole_declaration_anchor: String = \"anchor\"\n\ndata missing_variant_specimen: Disposition = Scaffold {\n  dissolves_to: Terminal { reason: \"phantom-mechanism\" },\n  bind: DeclarationRef {\n    module_path: \"fieldwall_missing_variant\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n"))
 }
 
-fn w_single_authority_at_mechanism_field_green() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fieldwall_missing_variant_green\nimport std.types { String }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nimport std.disposition { Disposition, Scaffold, SingleAuthority }\n\ndata whole_declaration_anchor: String = \"anchor\"\n\ndata missing_variant_specimen: Disposition = Scaffold {\n  dissolves_to: SingleAuthority,\n  bind: DeclarationRef {\n    module_path: \"fieldwall_missing_variant_green\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n",
-    "src/fieldwall_missing_variant_green.rs",
-    [],
-    []
-  )
+fn w_single_authority_at_mechanism_field_green() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fieldwall_missing_variant_green\nimport std.types { String }\nimport std.decl_ref { DeclarationRef, WholeDeclaration }\nimport std.disposition { Disposition, Scaffold, SingleAuthority }\n\ndata whole_declaration_anchor: String = \"anchor\"\n\ndata missing_variant_specimen: Disposition = Scaffold {\n  dissolves_to: SingleAuthority,\n  bind: DeclarationRef {\n    module_path: \"fieldwall_missing_variant_green\",\n    decl_name: \"whole_declaration_anchor\",\n    field: WholeDeclaration,\n  },\n}\n"))
 }
 
-test fn structured_missing_variant_terminal_at_mechanism_field_refuses() -> Bool {
-  !w_missing_variant_terminal_at_mechanism_field_red()
-}
+test data structured_missing_variant_terminal_at_mechanism_field_refuses: CompileFixtureRow =
+  row_refused(w_missing_variant_terminal_at_mechanism_field_red(), "src/fieldwall_missing_variant.rs")
 
-test fn structured_single_authority_at_mechanism_field_accepts() -> Bool {
-  w_single_authority_at_mechanism_field_green()
-}
+test data structured_single_authority_at_mechanism_field_accepts: CompileFixtureRow =
+  row_with_emitted_text(w_single_authority_at_mechanism_field_green(), "src/fieldwall_missing_variant_green.rs", [], [])
