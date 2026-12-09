@@ -4857,71 +4857,15 @@ pub fn infer_expr(
     scope: Rc<InferScope>,
     expected: Option<Rc<Node>>,
 ) -> Rc<InferResult> {
-    {
-        let base = with_expected_where_refinement_diags(
-            infer_expr_body(
-                nullary_redirect_call(texpr.clone(), scope.clone()),
-                scope.clone(),
-                expected.clone(),
-            ),
-            expected.clone(),
+    with_expected_where_refinement_diags(
+        infer_expr_body(
+            nullary_redirect_call(texpr, scope.clone()),
             scope.clone(),
-        );
-        match nullary_call_refusal_error(scope.clone(), texpr.clone()) {
-            std::option::Option::None => base.clone(),
-            Some(e) => Rc::new(InferResult {
-                typed: base.typed.clone(),
-                emissions: infer_emissions_concat(
-                    base.emissions.clone(),
-                    infer_emissions_of_diagnostics(Rc::new(vec![e.clone()])),
-                ),
-            }),
-        }
-    }
-}
-
-pub fn nullary_call_refusal_error(scope: Rc<InferScope>, call: Rc<Node>) -> Option<Rc<ErrorNode>> {
-    if ((scope.module_name.clone() == nullary_callee_module())
-        || !nullary_row_in_scope(scope.type_env.clone()))
-    {
-        std::option::Option::None
-    } else {
-        if !nullary_call_admits(scope.clone(), call.clone()) {
-            std::option::Option::None
-        } else {
-            match (*nullary_site_reading(
-                call.clone(),
-                scope.type_env.clone(),
-                scope.module_name.clone(),
-            ))
-            .clone()
-            {
-                NullarySite::NullarySiteTypeParameter {
-                    subject: subject, ..
-                } => Some(crate::v1_std_core::make_error_node(
-                    Rc::new(CompilerDiagnostic::TypeParameterInValuePosition {
-                        name: subject.clone(),
-                        span: call.span.clone(),
-                    }),
-                    scope.module_name.clone(),
-                )),
-                NullarySite::NullarySiteMismatch { subject, cause, .. } => {
-                    Some(crate::v1_std_core::make_error_node(
-                        Rc::new(CompilerDiagnostic::TypeMismatch {
-                            expected: subject.clone(),
-                            got: v1_rt::concat(
-                                v1_rt::concat(nullary_callee_name(), ": ".to_string()),
-                                cause.clone(),
-                            ),
-                            span: call.span.clone(),
-                        }),
-                        scope.module_name.clone(),
-                    ))
-                }
-                NullarySite::NullarySiteOk { .. } => std::option::Option::None,
-            }
-        }
-    }
+            expected.clone(),
+        ),
+        expected.clone(),
+        scope.clone(),
+    )
 }
 
 pub fn match_unguarded_absent_arm_index(arm_nodes: Rc<Vec<Rc<Node>>>) -> i64 {
@@ -41992,11 +41936,36 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
         } else {
             Rc::new(vec![])
         };
+        let descent = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprLet => shadow_scope(
+                scope.clone(),
+                crate::v1_std_core::let_binding_name_at(
+                    n.clone(),
+                    scope.type_env.source_indices.clone(),
+                ),
+            ),
+            _ => {
+                if ((n.params.clone().len() as i64) > 0) {
+                    shadow_scope_all(
+                        scope.clone(),
+                        Rc::new({
+                            let mut __result = Vec::new();
+                            for p in n.params.clone().iter().cloned() {
+                                __result.push(p.name.clone());
+                            }
+                            __result
+                        }),
+                    )
+                } else {
+                    scope.clone()
+                }
+            }
+        };
         let under = Rc::new({
             let mut __result = Vec::new();
             for c in n.children.clone().iter().cloned() {
                 __result.extend(
-                    (*nullary_call_sites(c.clone(), scope.clone()))
+                    (*nullary_call_sites(c.clone(), descent.clone()))
                         .iter()
                         .cloned(),
                 );
@@ -42005,13 +41974,73 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
         });
         let under_body = match n.body.clone() {
             std::option::Option::None => Rc::new(vec![]),
-            Some(b) => nullary_call_sites(b.clone(), scope.clone()),
+            Some(b) => nullary_call_sites(b.clone(), descent.clone()),
         };
         v1_rt::concat(
             v1_rt::concat(here.clone(), under.clone()),
             under_body.clone(),
         )
     })
+}
+
+pub fn shadow_scope(scope: Rc<InferScope>, name: String) -> Rc<InferScope> {
+    {
+        let __rb_0_0 = scope.type_env.clone();
+        let __rb_1_0 = scope.func_env.clone();
+        let __rb_2_0 = scope.locals.clone();
+        let __rb_3_0 = v1_rt::rc_map_insert(scope.body_locals.clone(), name.clone(), true);
+        let __rb_4_0 = scope.match_bound_names.clone();
+        let __rb_5_0 = scope.module_name.clone();
+        let __rb_6_0 = scope.service_registry.clone();
+        let __rb_7_0 = scope.item_registry.clone();
+        let __rb_8_0 = scope.lambda_param_provenance.clone();
+        let __rb_9_0 = scope.caller_decl_name.clone();
+        let __rb_10_0 = scope.in_flight_lambda_param_names.clone();
+        let __rb_11_0 = scope.enclosing_declared_type_param_names.clone();
+        let mut __rb_h = scope;
+        match Rc::get_mut(&mut __rb_h) {
+            Some(__rb_r) => {
+                __rb_r.type_env = __rb_0_0;
+                __rb_r.func_env = __rb_1_0;
+                __rb_r.locals = __rb_2_0;
+                __rb_r.body_locals = __rb_3_0;
+                __rb_r.match_bound_names = __rb_4_0;
+                __rb_r.module_name = __rb_5_0;
+                __rb_r.service_registry = __rb_6_0;
+                __rb_r.item_registry = __rb_7_0;
+                __rb_r.lambda_param_provenance = __rb_8_0;
+                __rb_r.caller_decl_name = __rb_9_0;
+                __rb_r.in_flight_lambda_param_names = __rb_10_0;
+                __rb_r.enclosing_declared_type_param_names = __rb_11_0;
+            }
+            None => {
+                __rb_h = Rc::new(InferScope {
+                    type_env: __rb_0_0,
+                    func_env: __rb_1_0,
+                    locals: __rb_2_0,
+                    body_locals: __rb_3_0,
+                    match_bound_names: __rb_4_0,
+                    module_name: __rb_5_0,
+                    service_registry: __rb_6_0,
+                    item_registry: __rb_7_0,
+                    lambda_param_provenance: __rb_8_0,
+                    caller_decl_name: __rb_9_0,
+                    in_flight_lambda_param_names: __rb_10_0,
+                    enclosing_declared_type_param_names: __rb_11_0,
+                });
+            }
+        }
+        __rb_h
+    }
+}
+
+pub fn shadow_scope_all(scope: Rc<InferScope>, names: Rc<Vec<String>>) -> Rc<InferScope> {
+    names
+        .iter()
+        .cloned()
+        .fold(scope.clone(), |acc: Rc<InferScope>, name: String| {
+            shadow_scope(acc, name.clone())
+        })
 }
 
 pub fn nullary_call_argument(call: Rc<Node>, arg_name: String) -> Option<Rc<Node>> {
@@ -42161,6 +42190,80 @@ pub fn nullary_distinct_refs(
                     }
                 }
             }
+        }
+    }
+}
+
+pub fn compiler_realized_nullary_refusals(
+    items: Rc<Vec<Rc<Node>>>,
+    module_name: String,
+    env: Rc<TypeEnv>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    if ((module_name.clone() == nullary_callee_module()) || !nullary_row_in_scope(env.clone())) {
+        Rc::new(vec![])
+    } else {
+        {
+            let scope = equality_synthesis_scope(env.clone(), module_name.clone());
+            Rc::new({
+                let mut __result = Vec::new();
+                for item in items.iter().cloned() {
+                    __result.extend(
+                        (*Rc::new({
+                            let mut __result = Vec::new();
+                            for s in nullary_call_sites(item.clone(), scope.clone())
+                                .iter()
+                                .cloned()
+                            {
+                                __result.extend(
+                                    (*match (*nullary_site_reading(
+                                        s.clone(),
+                                        env.clone(),
+                                        module_name.clone(),
+                                    ))
+                                    .clone()
+                                    {
+                                        NullarySite::NullarySiteTypeParameter {
+                                            subject: subject,
+                                            ..
+                                        } => Rc::new(vec![crate::v1_std_core::make_error_node(
+                                            Rc::new(
+                                                CompilerDiagnostic::TypeParameterInValuePosition {
+                                                    name: subject.clone(),
+                                                    span: s.span.clone(),
+                                                },
+                                            ),
+                                            module_name.clone(),
+                                        )]),
+                                        NullarySite::NullarySiteMismatch {
+                                            subject, cause, ..
+                                        } => Rc::new(vec![crate::v1_std_core::make_error_node(
+                                            Rc::new(CompilerDiagnostic::TypeMismatch {
+                                                expected: subject.clone(),
+                                                got: v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        nullary_callee_name(),
+                                                        ": ".to_string(),
+                                                    ),
+                                                    cause.clone(),
+                                                ),
+                                                span: s.span.clone(),
+                                            }),
+                                            module_name.clone(),
+                                        )]),
+                                        NullarySite::NullarySiteOk { .. } => Rc::new(vec![]),
+                                    })
+                                    .iter()
+                                    .cloned(),
+                                );
+                            }
+                            __result
+                        }))
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            })
         }
     }
 }
@@ -43237,6 +43340,11 @@ pub fn typecheck_module_demanded(
             },
         );
         let realized_env = type_env_over_symbol_index(env.clone(), realized_index);
+        let nullary_refusal_diags = compiler_realized_nullary_refusals(
+            realized_items.clone(),
+            resolved_module_name.clone(),
+            env.clone(),
+        );
         let contributions = Rc::new({
             let mut __result = Vec::new();
             for item in v1_rt::concat(realized_items.clone(), synthesized_items.clone())
@@ -43447,12 +43555,15 @@ pub fn typecheck_module_demanded(
                         v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    v1_rt::concat(env_diags.clone(), ctx.diagnostics.clone()),
-                                    infer_emissions.diagnostics.clone(),
+                                    v1_rt::concat(
+                                        v1_rt::concat(env_diags.clone(), ctx.diagnostics.clone()),
+                                        infer_emissions.diagnostics.clone(),
+                                    ),
+                                    grounded.diagnostics.clone(),
                                 ),
-                                grounded.diagnostics.clone(),
+                                audit_diags.clone(),
                             ),
-                            audit_diags.clone(),
+                            nullary_refusal_diags.clone(),
                         ),
                         kernel_mint_shape_diagnostics(
                             env.clone(),
