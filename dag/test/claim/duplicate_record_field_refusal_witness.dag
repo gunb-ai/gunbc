@@ -1,9 +1,10 @@
 module test.claim.duplicate_record_field_refusal_witness
 
 import std.types { String, Int, Bool }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_exit }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, row_count, row_located_blocking_eq, selector_classes, severity_blocking, cmp_eq, cmp_at_least,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -54,26 +55,28 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // NOT-RUNNABLE IS NOT ZERO. A census that could not run has observed nothing: it is
 // CensusUnobserved, neither the control's zero nor the red's positive count, so a harness that stops
 // working fails in BOTH directions instead of passing by silence.
-fn blocking_parse_error_verdict(source: String, holds: fn(Int) -> Bool) -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: source, wanted_class: "ParseError"), holds: holds))
-}
 
 data red_duplicate_field_source: String = "module probe_duplicate_record_field\ntype DupPair {\n  a: Int\n  b: Int\n}\nfn answers() -> Int {\n  let p = DupPair { a: 1, a: 2, b: 3 }\n  p.a\n}\n"
 
 data green_each_field_once_source: String = "module probe_single_record_field\ntype DupPair {\n  a: Int\n  b: Int\n}\nfn answers() -> Int {\n  let p = DupPair { a: 1, b: 3 }\n  p.a\n}\n"
 
-test fn a_record_literal_assigning_one_field_twice_refuses() -> ProcessExit {
-  blocking_parse_error_verdict(source: red_duplicate_field_source, holds: fn(n) { n >= 1 })
-}
+test data a_record_literal_assigning_one_field_twice_refuses: CompileFixtureRow =
+  row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: red_duplicate_field_source)),
+      selector: selector_classes(classes: ["ParseError"], severity: severity_blocking()),
+      cmp: cmp_at_least(), k: 1)
 
 // THE REFUSAL IS ABOUT THE REPEATED KEY AND NAMES BOTH POSITIONS. A ParseError count alone is
 // satisfied by any malformed source; this reads the refusal's own subject, which for a parse error
 // is its message, and requires the field name and the line:col of BOTH assignments -- line 7,
 // columns 21 and 27 in the fixture above.
-test fn the_refusal_names_the_field_and_both_positions() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: red_duplicate_field_source, wanted_class: "ParseError", wanted_subject: "duplicate field 'a' in record literal: first at 7:21, again at 7:27"), holds: fn(n) { n == 1 }))
-}
+test data the_refusal_names_the_field_and_both_positions: CompileFixtureRow =
+  row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(content: green_each_field_once_source)),
+      diagnostic_class: "ParseError", subject_name: "duplicate field 'a' in record literal: first at 7:21, again at 7:27", k: 1)
 
-test fn the_same_literal_assigning_each_field_once_is_accepted() -> ProcessExit {
-  blocking_parse_error_verdict(source: green_each_field_once_source, holds: fn(n) { n == 0 })
-}
+test data the_same_literal_assigning_each_field_once_is_accepted: CompileFixtureRow =
+  row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: green_each_field_once_source)),
+      selector: selector_classes(classes: ["ParseError"], severity: severity_blocking()),
+      cmp: cmp_eq(), k: 0)
