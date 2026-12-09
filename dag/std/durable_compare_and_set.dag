@@ -314,20 +314,6 @@ fn cas_generation_first() -> CasGeneration {
   1
 }
 
-// THE ONE WIRE ENCODING for a CasGeneration persisted as an integer that starts at 0. In the
-// model the first generation is cas_generation_first() (value 1); the wire carries it as 0. So
-// encode is count-minus-1 and decode is stored-plus-1, refusing a negative stored value. This
-// is declared ONCE here and called at EVERY persisted boundary that stores a generation as an
-// integer (gunbc.workspace_money_codec MoneyLease, gunbc.workspace_allocation money_generation),
-// so there is one authority for the offset, not one per boundary. A record written when the wire
-// held 0 decodes to the first generation and re-encodes to 0 byte-for-byte.
-fn cas_generation_to_wire(g: CasGeneration) -> Int {
-  cas_generation_count(g: g) - 1
-}
-
-fn cas_generation_from_wire(n: Int) -> CasGeneration? {
-  if n < 0 { none } else { cas_generation(n: n + 1) }
-}
 
 // The generation after an integer prior. prior 0 is "no generation yet" and yields first.
 // A negative prior or an exhausted successor is none — not first (gunbc.design_argument::fail_closed).
