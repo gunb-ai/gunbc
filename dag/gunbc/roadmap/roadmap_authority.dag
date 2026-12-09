@@ -7444,19 +7444,115 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "contributor-findings-reach-a-replan", contribution: "A change is reviewed by the criteria it reaches, not by all of them."),
     ),
     roadmap_node(
+      identity: "rn_S27ZTFKRDRY7353EI61SQN0PK4",
+      id: "deployment-stage-ladder",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_dashboard_instance.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "Every instance declares one stage -- prod, stage, test or dev -- and its spawn mode, approval class, dispatch admission, store, worker account and acceptance source come from that stage",
+        boundary: "gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08: the stages are prod, stage, test and dev (the operator: google terms; dev is the session's pick for the local stage). Home checked: gunbc.roadmap.roadmap_dashboard_instance declares six instances (macbook-local, srv1-live, srv1-lab, srv2-preview, srv2-deploy, srv2-lab) as hand-written HostDashboardInstance rows with no stage, so every default is restated per row and the srv1 lab's differences -- its persistent store, its admission to operator dispatch (belt_dispatch_admitted_instance_ids, a list its own annotation calls a placeholder) and its spawn mode -- live as commits on a lab branch rather than as values on main. An instance row states its stage, host, root and bind address, and only what differs from its stage. The test stage's spawn mode is AutomaticReady (decision 2), so when this lands it supersedes gunbc.design_ruling::lab_is_paused_under_one_operator_order_2026_12_02 for the srv1 lab. Approvals follow from the stage's risk class (the 2026-11-26 operator ruling that lab approvals are derived from risk class). srv1-live is prod, the srv1 lab is test, macbook-local is dev; srv2-preview, srv2-deploy and srv2-lab are each assigned a stage from what is observed live or retired. The stage named stage has no instance yet (decision 4). The lab's local-validation values (store, session bus, unsandboxed service-user worker) land as test-stage values with their planned cutover at lab-workers-validate-on-the-remote-compile-route (decision 3). section 9 of gunbc.plans.factory_dogfood, R1.",
+        displaced_cost: "Configuration differences live on a branch, so the lab cannot be deployed from main, every merge from main conflicts on them, and an instance's policy is read by comparing its id to a literal.",
+        first_slice: "The stage carrier with its four rows and the srv1 lab and srv1-live on it, the lab's store, admission and spawn mode moved from the lab branch to the test stage, and belt_dispatch_admitted_instance_ids derived from the stage.",
+        red_control: "An instance whose stage admits operator dispatch is admitted with no list entry and one whose stage does not is refused; a test-stage instance reads AutomaticReady and a prod one ManualReady with no per-row literal; no policy decision compares an instance id to a literal; an instance with no stage does not compile.",
+        out_of_scope: "The release record (lab-source-artifact-and-acceptance-explicit); the deploy route (instances-deploy-only-through-the-release-pair-route); a staging instance.",
+        handback: "The stage carrier, the instances on it, the lab-branch commits deleted, and the red controls run on main."
+      ) },
+      parent: in_project(project: "convergence-coverage", contribution: "Every instance is one stage plus what differs, so an instance's policy is read, not restated."),
+    ),
+    roadmap_node(
+      identity: "rn_LF7WE44ZRT22K7WSU80IVZXMOS",
+      id: "instances-deploy-only-through-the-release-pair-route",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/live_deploy/release_locus.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "The lab and then prod deploy only through the release-pair delivery, with a front-end pre-flight, declared provisioning and rollback, and the hand deploy scripts are deleted",
+        boundary: "Cut step 4 of section 7 of gunbc.plans.factory_dogfood, and section 9 of gunbc.plans.factory_dogfood R3. Observed 2026-12-08: lab-converges-release-pair, deploy-intent-owns-artifact-closure and deploy-converge-serve-quiesced are accepted, yet both srv1 instances were deployed by hand-run scripts outside the repository -- two routes to one fact. Reading, to be confirmed by this item before it changes anything: the delivery ships artifacts CI builds from main, the lab served a branch, so only the hand route could deploy it; deployment-stage-ladder removes the branch. The route: a front-end check of the served closure before anything is installed (not a full compile, whose long-standing emit refusals are not deploy refusals); every declared directory, stage and ACL provisioned and read back (prod lacked two declared exit-spool stages and a publication ACL was set by hand); unit text rendered from source with its diff in the receipt; rollback is re-applying the previous release record. gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08 decision 5: a deploy never waits for an idle window and never stops an instance's triggers; restart safety comes from the attempt standing fold. Only live deployment waits on it: this item's decomposition consumes stage 0 of factory-attempt-execution-on-fabric-lease (cut 1, the standing fold's handback) into its live-deployment stages, so the probe, the artifact-source decision and the route's implementation proceed meanwhile. A standing staging instance is not needed for a production-shaped rehearsal: the route is rehearsed on a disposable instance at exactly main before it deploys either srv1 instance (decision 4 defers only the standing instance).",
+        displaced_cost: "Every deploy costs 30 to 60 minutes of operator wall clock and a hand step that has already gone to the wrong instance and left declared directories missing.",
+        first_slice: "Establish why the accepted delivery does not deploy the srv1 lab, then deploy the lab once through it from main, and delete the lab's move, advance and trigger-hold scripts in the same change.",
+        red_control: "A candidate whose served closure fails the front-end check is not installed and the running pair is unchanged; a host missing a declared spool stage or ACL is converged and read back, not reported healthy; a rollback restores the previous record's pair by readback; a deploy started while a worker runs leaves that worker's invocation standing readable and its exit recorded; a disposable instance at exactly main is deployed, read back and torn down through the route before either srv1 instance is, and a rehearsal at any other revision does not count.",
+        out_of_scope: "Restart cost (demand-serve-program-image); a standing staging instance; the deploy deadline and lost-receipt reconciliation, carried by their own items.",
+        handback: "The rehearsal at exactly main, the lab and prod deployed through the route with receipts, the hand scripts deleted, and the pre-flight, provisioning and rollback controls."
+      ) },
+      parent: in_project(project: "convergence-coverage", contribution: "Deploying is one modeled route, so no deploy depends on a person at a terminal."),
+    ),
+    roadmap_node(
+      identity: "rn_VA8F8R5JXOAG9NZVCSAXROXY90",
+      id: "served-roadmap-surfaces-say-what-they-read",
+      owner: "harness",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_serve.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "Each served roadmap surface states the snapshot age, source and acceptance log it read, tells an accepted node from an unknown one, and readiness is a typed probe",
+        boundary: "section 9 of gunbc.plans.factory_dogfood R6. Observed: / and /standings.json are served from the last refresh, up to about 25 minutes old, and say nothing about it; an accepted node's /issue/ page returns 404 by design, the same as an unknown node; / answers 200 while rendering that the roadmap is unavailable; a criteria edit that invalidates an acceptance is visible nowhere at edit time; and every post-deploy check is a text search over a page. The acceptance source an instance reads is lab-source-artifact-and-acceptance-explicit's; #17542 already narrows a mismatched acceptance to its node.",
+        displaced_cost: "A reader cannot tell a stale, refused or accepted answer from a current one, so every check after a deploy or a revocation is a guess or a wait.",
+        first_slice: "The snapshot age and the read source on /standings.json and /, and a readiness probe whose typed result the deploy reads.",
+        red_control: "A surface served from a snapshot older than its declared freshness says so; an accepted node and an unknown node answer differently; a refused projection makes readiness refuse rather than answer ready; a node whose acceptance was voided by a criteria edit is shown as voided.",
+        out_of_scope: "The refresh cost itself; the page design.",
+        handback: "The surface fields, the probe, and the controls."
+      ) },
+      parent: in_project(project: "factory", contribution: "The operator reads what each surface saw, not a guess about it."),
+    ),
+    roadmap_node(
+      identity: "rn_CPTHYAKLCXHIHGT8TAFKCJA1V1",
+      id: "wet-claims-run-on-a-declared-lane",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/compute/restricted_compile_serve.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "Wet claims run in a declared lane, and a fixture supplies the host facts it depends on as values",
+        boundary: "section 9 of gunbc.plans.factory_dogfood R7. Observed 2026-12-08 while landing #17346: no lane executes --wet claims, so main's dispatch_replay_wet_witness capture claim had decayed unnoticed; its fixture resolves the host's real capacity ledger, so it holds on srv1 and refuses on srv2; and the list of claims that must never run on srv1 because they touch live state is kept in notes. A wet claim is hermetic over a declared temporary root, with host facts supplied as values. The lane is the remote claims route once claims-run-on-the-remote-compile-route lands.",
+        displaced_cost: "The claims that guard host effects -- spools, units, placement -- decay silently between the hand runs that happen to execute them.",
+        first_slice: "Supply the capacity ledger to the replay capture fixture as a value, then enrol the roadmap wet witnesses on the remote claims route.",
+        red_control: "A wet claim whose subject regresses fails in the lane; a wet fixture that reads a live host path outside its declared root refuses rather than holding on one host.",
+        out_of_scope: "Which wet claims exist.",
+        handback: "The lane, the hermetic fixtures, and one decayed claim caught by it."
+      ) },
+      parent: in_project(project: "remote-build-bandwidth", contribution: "Claims over host effects execute on every change, not when someone remembers."),
+    ),
+    roadmap_node(
+      identity: "rn_WPCYAJT1DXTSPVI5WSN4WOKXTF",
+      id: "host-held-state-has-declared-retention",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/persistent_instance_roots.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "Every class of state an instance leaves on its host has a declared retention and a collector",
+        boundary: "section 9 of gunbc.plans.factory_dogfood S7. Observed on srv1 2026-12-08: 214 failed reviewer user units with nothing to collect them; 1221 exit records in the spool's done stage; unit backups and old binaries from every hand deploy; per-check compile output. Each class of retained host state names its retention and the reader that collects it; a collector removes only what its retention has released, reports what it removed, and refuses rather than guessing on an unreadable entry.",
+        displaced_cost: "Host state grows without bound and every investigation reads through every past run's leftovers.",
+        first_slice: "Retention and a collector for the exit spool's done stage and for failed attempt units.",
+        red_control: "An entry inside its retention is kept; an entry past it is collected and reported; an unreadable entry is reported, never removed.",
+        out_of_scope: "Attempt workspaces (attempt-workspace-keyed-and-fenced); release bins (release-bins-retention-witness-18-failures).",
+        handback: "The retention declarations, the collector, and its receipt on srv1."
+      ) },
+      parent: in_project(project: "fabric-storage", contribution: "What a run leaves behind is storage with a lifetime, not litter."),
+    ),
+    roadmap_node(
+      identity: "rn_3WOM1ZLZVZ2K8BFBKQ2SNZ8EHL",
+      id: "review-and-hand-in-outcomes-are-typed",
+      owner: "harness",
+      carriers: carrier(path: "dag/gunbc/roadmap/roadmap_review_role.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "A reviewer's typed verdict is joined to its process-exit observation, and a hand-in's executed population and a refusal's cause are typed fields",
+        boundary: "Section 9 of gunbc.plans.factory_dogfood, step S8. Observed 2026-12-08: a reviewer that requested changes and a reviewer that crashed both end as exit-code, exited 1 in the exit record, so telling them apart needs the issue page; a goal audit ended with no verdict at all; a hand-in that executed nothing carries no field saying so; and a test receipt can say refused by infrastructure with an empty host record and no cause. Two authorities already exist and stay separate: gunbc.roadmap.roadmap_review_role HeadVerdict (ReviewApproved, ReviewChangesRequested, ReviewCannotJudge) is the review's verdict, and gunbc.roadmap.roadmap_attempt_exit_spool AttemptExitRecord is systemd's observation of the process end under its invocation identity. This item joins them; it does not put a verdict on the exit record or a process outcome on the verdict. The events themselves are fabric-worker-event-log's.",
+        displaced_cost: "Every operator and automated reader must open a page or a log to learn whether a review found something or broke.",
+        first_slice: "Join the reviewer's typed verdict receipt to the host's process-exit observation under the same attempt, criterion, head and invocation identity. A process that exited without an admitted verdict remains no verdict, with its located cause; an admitted changes-requested verdict remains distinct from an infrastructure failure. Neither record independently re-declares the other's fact.",
+        red_control: "A reviewer that requests changes and one that crashes are told apart by the join, not by an exit code; a process exit with no admitted verdict reads as no verdict with its cause, never as changes requested; a verdict and an exit under different invocation identities are not joined; a receipt refused by infrastructure without a cause does not parse.",
+        out_of_scope: "Publishing the events (fabric-worker-event-log); reviewer selection.",
+        handback: "The join and its readers, the hand-in's executed-population field and the refusal cause field."
+      ) },
+      parent: in_project(project: "factory", contribution: "A run's result is read from fields, not from prose or exit codes."),
+    ),
+    roadmap_node(
       identity: "rn_9BAHSN1XB6A8DYD27FGGC7WE4B",
       id: "lab-source-artifact-and-acceptance-explicit",
       owner: "fleet",
       carriers: carrier(path: "dag/gunbc/live_deploy/release_locus.dag"),
-      line: TicketLine { ticket: fields(
+      line: ticket(t: updated(t: fields(
         headline: "An instance states its desired and running source and artifact, the acceptance source it reads, where it writes and its stage, and the running pair is established by readback",
         boundary: "Operator, 2026-12-07: the lab is mostly so we can iterate quickly; it should be arbitrary to point it at either acceptance log, ideally through a real deployment process, test, stage and prod. The model identifies separately: the desired source and artifact; the running source and artifact, established by readback; the acceptance source read; where results may be written; the stage and policy. A stage gives a default, and explicit per-instance selection of the acceptance source stays available. Home checked: gunbc.live_deploy.release_locus and release_binding carry the release pair but no acceptance source or stage; lab-standings-track-main (accepted) binds the lab to origin/main and is one stage's default under this model. A full test, stage and prod system is not a prerequisite.",
         displaced_cost: "Which log and which revision an instance serves are implicit, so the lab cannot be pointed at another acceptance source and nobody can say what it is running except by its branch name.",
-        first_slice: "Make the srv1 lab's source, artifact and acceptance source explicit on its instance row, with the running pair read back.",
-        red_control: "The lab reports which acceptance source it used; the deployed revision is established by readback, not by branch name; an instance whose readback disagrees with its desired pair refuses to serve.",
+        first_slice: "Make the srv1 lab's source, artifact and acceptance source explicit on its instance row, with the running pair read back, and in the same change make that record the only authority for which revision the lab runs: the admitted ref, both units' release_revision arguments, the drain helper's snapshot and the node-digest tool's checkout are derived from it or deleted.",
+        red_control: "The lab reports which acceptance source it used; the deployed revision is established by readback, not by branch name; an instance whose readback disagrees with its desired pair refuses to serve; no reader of the running revision consults a copy that a deploy writes separately from the record.",
         out_of_scope: "A full test, stage and prod system; the lab base's catch-up operation (gunbc.plans.factory_dogfood section 7).",
-        handback: "The stage carrier and the lab instance on it."
-      ) },
+        handback: "The release record, the lab instance on it, and the revision copies derived or deleted."
+      ), on: "2026-12-08", note: "Amended under gunbc.design_ruling::rollout_and_state_consolidation_decisions_2026_12_08 (section 9 of gunbc.plans.factory_dogfood, step R2): the srv1 lab's running revision was held in seven places that a deploy updated by hand, and the admitted ref sat stale for two weeks, so the record becomes the only authority in the same change rather than an eighth copy. The stage carrier moved to deployment-stage-ladder, which this item now waits on. No acceptance was recorded for this node on refs/heads/roadmap-events (585d3490f6f) when it was amended.")),
       parent: in_project(project: "convergence-coverage", contribution: "Every running instance says which stage it is, and what it reads follows from that."),
     ),
     roadmap_node(
@@ -12030,6 +12126,11 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "gunbhub-authoritative-cutover", parent: "first-change-landed-through-gunbc-scm"),
     edge(child: "github-actions-deleted", parent: "lab-workers-validate-on-the-remote-compile-route"),
     edge(child: "lab-workers-validate-on-the-remote-compile-route", parent: "claims-run-on-the-remote-compile-route"),
+    edge(child: "lab-source-artifact-and-acceptance-explicit", parent: "deployment-stage-ladder"),
+    edge(child: "instances-deploy-only-through-the-release-pair-route", parent: "lab-source-artifact-and-acceptance-explicit"),
+    edge(child: "instances-deploy-only-through-the-release-pair-route", parent: "factory-attempt-execution-on-fabric-lease"),
+    edge(child: "wet-claims-run-on-a-declared-lane", parent: "claims-run-on-the-remote-compile-route"),
+    edge(child: "review-and-hand-in-outcomes-are-typed", parent: "fabric-worker-event-log"),
     edge(child: "claims-run-on-the-remote-compile-route", parent: "remote-compile-reuses-the-compiler-build"),
     edge(child: "remote-compile-reuses-the-compiler-build", parent: "compiler-identity-from-sources"),
     edge(child: "mtcollins1-boot-duty-retirement", parent: "srv4-pxe-edge-binds-from-its-interface"),
