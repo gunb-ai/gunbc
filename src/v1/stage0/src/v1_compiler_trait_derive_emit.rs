@@ -2,6 +2,7 @@
 // Source module: v1.compiler.trait_derive_emit
 
 use self::KeyedMapVerdict::*;
+use self::SharedCodecLeafState::*;
 use self::V1FreeMonoidSupplementalRoute::*;
 use crate::extdeps_languages_rust_capabilities::RustCapability::{
     RustClone, RustDebug, RustDeserialize, RustPartialEq, RustSerialize,
@@ -21,8 +22,18 @@ pub use crate::extdeps_languages_rust_emit::{
     rust_supplemental_impls_group_completion, rust_trait_derive_attr_from_traits,
     rust_trait_derive_spelling,
 };
+pub use crate::gunbc_rust_source_type_bindings::rust_host_option_carrier_declarations;
+pub use crate::gunbc_structural_realization_bindings::{
+    kernel_mint_declaration_rows, kernel_optional_mint_name,
+};
+pub use crate::std_decl_ref::{decl_ref, declaration_ref_in_list, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
+pub use crate::std_host_text::{replace, string_length};
+use crate::std_literal_elaboration::KernelMintOwnership::{
+    DeclarationDoesNotOwnTheMint, DeclarationOwnsTheMint, KernelMintOwnershipAmbiguous,
+};
+pub use crate::std_literal_elaboration::{kernel_mint_ownership, KernelMintOwnership};
 use crate::std_trait_derive_shape::ReprGroundingDeriveElemShape::{
     ReprDeriveElemKernelInt, ReprDeriveElemNullaryEnumCopy, ReprDeriveElemPayloadCoproduct,
     ReprDeriveElemSymbolWrappedOrdCarrier, ReprDeriveElemUnknown,
@@ -31,13 +42,18 @@ pub use crate::std_trait_derive_shape::{
     repr_grounding_derive_completeness_predicate, repr_grounding_group_completion_carrier,
     ReprGroundingDeriveElemShape,
 };
-pub use crate::std_types::{container_template_algebra, is_container_type};
+pub use crate::std_types::{
+    container_expected_arity, container_spelling_is_algebra, container_template_algebra,
+    is_container_type, is_kernel_type,
+};
 pub use crate::v1_compiler_artifact::RenderTarget;
 use crate::v1_compiler_artifact::RenderTarget::Rust;
 pub use crate::v1_compiler_coercion::{declaration_realization, realized_checkpoint};
 pub use crate::v1_compiler_emit::emit_ident;
 pub use crate::v1_compiler_emit_core_support::to_pascal;
-pub use crate::v1_compiler_emit_core_support::{is_type_alias_item, unique_strings};
+pub use crate::v1_compiler_emit_core_support::{
+    is_type_alias_item, is_type_alias_return_node, unique_strings,
+};
 use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{
     TypeDeclKernelSpellingUndecided, TypeDeclLeafAmbiguous, TypeDeclNotDeclared, TypeDeclResolved,
 };
@@ -56,10 +72,13 @@ use crate::v1_std_core::ContainerSpellingVerdict::{
     ContainerSpellingDeclared, ContainerSpellingUnknown, NotAContainerSpelling,
 };
 use crate::v1_std_core::InferredNode::Resolved;
+use crate::v1_std_core::LeafOwner::SingleOwner;
+use crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration;
 pub use crate::v1_std_core::{
-    authored_container_spelling_verdict, authored_name_at, generic_param_name_at,
-    item_generic_param_names, param_node_type_expr, qualified_last_segment, Connective,
-    ContainerSpellingVerdict, InferredNode, NewlineIndex, Node,
+    authored_container_spelling_verdict, authored_name_at, field_node_name_at,
+    field_node_type_expr, generic_param_name_at, item_generic_param_names, param_node_type_expr,
+    qualified_last_segment, Connective, ContainerSpellingVerdict, InferredNode, LeafOwner,
+    NewlineIndex, Node, ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -5142,6 +5161,1031 @@ pub fn trait_derive_emit_v1_coproduct_shape_dissolve_on() -> Rc<DissolutionCondi
         };
     }
     CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())
+}
+
+pub fn v1_shared_codec_derive_root() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("v1.compiler.infer_items".to_string(), "ResolvedGraph".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn v1_shared_codec_derive_roots() -> Rc<Vec<Rc<DeclarationRef>>> {
+    Rc::new(vec![v1_shared_codec_derive_root()])
+}
+
+pub fn v1_shared_codec_bounded_generics(generic_param_names: Rc<Vec<String>>) -> String {
+    if ((generic_param_names.clone().len() as i64) == 0) {
+        "".to_string()
+    } else {
+        v1_rt::concat(
+            v1_rt::concat(
+                "<".to_string(),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for p in generic_param_names.iter().cloned() {
+                        __result.push(v1_rt::concat(
+                            p.clone(),
+                            ": crate::shared_codec::SharedCodec".to_string(),
+                        ));
+                    }
+                    __result
+                })
+                .join(&", ".to_string()),
+            ),
+            ">".to_string(),
+        )
+    }
+}
+
+pub fn v1_shared_codec_bare_generics(generic_param_names: Rc<Vec<String>>) -> String {
+    if ((generic_param_names.clone().len() as i64) == 0) {
+        "".to_string()
+    } else {
+        v1_rt::concat(
+            v1_rt::concat(
+                "<".to_string(),
+                generic_param_names.clone().join(&", ".to_string()),
+            ),
+            ">".to_string(),
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum SharedCodecLeafState {
+    CodecCovered,
+    CodecNeedsMember { leaf: String },
+    CodecUncovered { leaf: String },
+}
+impl SharedCodecLeafState {
+    pub fn leaf(&self) -> String {
+        match self {
+            SharedCodecLeafState::CodecCovered => panic!("no leaf on unit variant"),
+            SharedCodecLeafState::CodecNeedsMember { leaf: __val, .. } => __val.clone(),
+            SharedCodecLeafState::CodecUncovered { leaf: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+pub fn v1_shared_codec_is_alias_item(
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    (((((item.module_item_kind.clone() == ParsedModuleItemKind::ModuleItemTypeDeclaration)
+        && (item.connective.clone() == Connective::NoConnective))
+        && (item.body.clone() == std::option::Option::None))
+        && ((item.children.clone().len() as i64) == 0))
+        && crate::v1_compiler_emit_core_support::is_type_alias_return_node(
+            crate::v1_compiler_infer_types::resolved_type(item.clone()),
+            source_indices,
+        ))
+}
+
+pub fn v1_shared_codec_is_host_carrier_declaration(module_path: String, leaf: String) -> bool {
+    ((crate::std_types::container_spelling_is_algebra(leaf.clone(), "FreeMonoid".to_string())
+        || crate::std_decl_ref::declaration_ref_in_list(
+            crate::std_decl_ref::decl_ref(module_path.clone(), leaf.clone()),
+            rust_host_option_carrier_declarations(),
+        ))
+        || match (*crate::std_literal_elaboration::kernel_mint_ownership(
+            kernel_mint_declaration_rows(),
+            kernel_optional_mint_name(),
+            crate::std_decl_ref::decl_ref(module_path.clone(), leaf.clone()),
+        ))
+        .clone()
+        {
+            KernelMintOwnership::DeclarationOwnsTheMint => true,
+            KernelMintOwnership::DeclarationDoesNotOwnTheMint => false,
+            KernelMintOwnership::KernelMintOwnershipAmbiguous { row_count: _, .. } => false,
+        })
+}
+
+pub fn v1_shared_codec_alias_state(
+    leaf: String,
+    members: Rc<BTreeSet<String>>,
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<SharedCodecLeafState> {
+    match crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(
+        type_decl_items.clone(),
+        leaf,
+    )
+    .first()
+    .cloned()
+    {
+        Some(id) => match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
+            Some(item) => {
+                if v1_shared_codec_is_alias_item(item.clone(), source_indices.clone()) {
+                    {
+                        let target = crate::v1_compiler_infer_types::resolved_type(item.clone());
+                        let target_head =
+                            crate::v1_std_core::authored_name_at(source_indices.clone(), target);
+                        let target_leaf =
+                            crate::v1_std_core::qualified_last_segment(target_head.clone());
+                        if (target_leaf.clone() == "".to_string()) {
+                            Rc::new(SharedCodecLeafState::CodecCovered)
+                        } else {
+                            if (match crate::std_types::container_expected_arity(
+                                target_head.clone(),
+                            ) {
+                                Some(_) => true,
+                                std::option::Option::None => false,
+                            } || match crate::std_types::container_expected_arity(
+                                target_leaf.clone(),
+                            ) {
+                                Some(_) => true,
+                                std::option::Option::None => false,
+                            }) {
+                                Rc::new(SharedCodecLeafState::CodecCovered)
+                            } else {
+                                if (crate::std_types::is_kernel_type(target_head.clone())
+                                    || crate::std_types::is_kernel_type(target_leaf.clone()))
+                                {
+                                    Rc::new(SharedCodecLeafState::CodecCovered)
+                                } else {
+                                    if v1_rt::set_contains(&members, target_leaf.clone()) {
+                                        Rc::new(SharedCodecLeafState::CodecCovered)
+                                    } else {
+                                        if ((crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), target_leaf.clone()).len() as i64) > 0) {
+                                Rc::new(SharedCodecLeafState::CodecNeedsMember {
+    leaf: target_leaf.clone(),
+})
+                            } else {
+                                Rc::new(SharedCodecLeafState::CodecUncovered {
+    leaf: target_leaf.clone(),
+})
+                            }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Rc::new(SharedCodecLeafState::CodecUncovered {
+                        leaf: "__not-alias__".to_string(),
+                    })
+                }
+            }
+            std::option::Option::None => Rc::new(SharedCodecLeafState::CodecUncovered {
+                leaf: "__no-identity__".to_string(),
+            }),
+        },
+        std::option::Option::None => Rc::new(SharedCodecLeafState::CodecUncovered {
+            leaf: "__no-identity__".to_string(),
+        }),
+    }
+}
+
+pub fn v1_shared_codec_node_state(
+    node: Rc<Node>,
+    generic_param_names: Rc<Vec<String>>,
+    members: Rc<BTreeSet<String>>,
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<SharedCodecLeafState> {
+    {
+        let head = crate::v1_std_core::authored_name_at(source_indices.clone(), node);
+        let leaf = crate::v1_std_core::qualified_last_segment(head.clone());
+        if {
+            let mut __found = false;
+            for p in generic_param_names.iter().cloned() {
+                if (p.clone() == leaf.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        } {
+            Rc::new(SharedCodecLeafState::CodecCovered)
+        } else {
+            if (leaf.clone() == "".to_string()) {
+                Rc::new(SharedCodecLeafState::CodecCovered)
+            } else {
+                if (leaf.clone() == "PhantomData".to_string()) {
+                    Rc::new(SharedCodecLeafState::CodecCovered)
+                } else {
+                    if match (*v1_shared_codec_alias_state(
+                        leaf.clone(),
+                        members.clone(),
+                        type_decl_items.clone(),
+                        source_indices.clone(),
+                    ))
+                    .clone()
+                    {
+                        SharedCodecLeafState::CodecCovered => true,
+                        SharedCodecLeafState::CodecNeedsMember { leaf: _, .. } => true,
+                        SharedCodecLeafState::CodecUncovered { leaf: _, .. } => false,
+                    } {
+                        Rc::new(SharedCodecLeafState::CodecCovered)
+                    } else {
+                        if (match crate::std_types::container_expected_arity(head.clone()) {
+                            Some(_) => true,
+                            std::option::Option::None => false,
+                        } || match crate::std_types::container_expected_arity(leaf.clone()) {
+                            Some(_) => true,
+                            std::option::Option::None => false,
+                        }) {
+                            Rc::new(SharedCodecLeafState::CodecCovered)
+                        } else {
+                            if (crate::std_types::is_kernel_type(head.clone())
+                                || crate::std_types::is_kernel_type(leaf.clone()))
+                            {
+                                Rc::new(SharedCodecLeafState::CodecCovered)
+                            } else {
+                                if v1_rt::set_contains(&members, leaf.clone()) {
+                                    Rc::new(SharedCodecLeafState::CodecCovered)
+                                } else {
+                                    if ((crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), leaf.clone()).len() as i64) > 0) {
+                                        Rc::new(SharedCodecLeafState::CodecNeedsMember {
+    leaf: leaf.clone(),
+})
+                                    } else {
+                                        Rc::new(SharedCodecLeafState::CodecUncovered {
+    leaf: leaf.clone(),
+})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn v1_shared_codec_type_expr_nodes(
+    type_expr: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let nested = Rc::new({
+            let mut __result = Vec::new();
+            for c in type_expr.children.clone().iter().cloned() {
+                __result.extend(
+                    (*v1_shared_codec_type_expr_nodes(
+                        v1_wf_child_type_node(c.clone(), source_indices.clone()),
+                        source_indices.clone(),
+                    ))
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::rc_list_push(nested.clone(), type_expr.clone())
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SharedCodecRound {
+    pub members: Rc<BTreeSet<String>>,
+    pub names: Rc<Vec<String>>,
+    pub uncovered: Rc<Vec<String>>,
+    pub next: Rc<Vec<String>>,
+    pub grew: bool,
+}
+
+pub fn v1_shared_codec_absorb_round(
+    pending: Rc<Vec<String>>,
+    round: Rc<SharedCodecRound>,
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<SharedCodecRound> {
+    {
+        let fresh = Rc::new({
+            let mut __result = Vec::new();
+            for l in crate::v1_compiler_emit_core_support::unique_strings(pending)
+                .iter()
+                .cloned()
+            {
+                if !v1_rt::set_contains(&round.members.clone(), l.clone()) {
+                    __result.push(l);
+                }
+            }
+            __result
+        });
+        if ((fresh.clone().len() as i64) == 0) {
+            Rc::new(SharedCodecRound {
+                members: round.members.clone(),
+                names: round.names.clone(),
+                uncovered: round.uncovered.clone(),
+                next: Rc::new(vec![]),
+                grew: false,
+            })
+        } else {
+            {
+                let grown_members = fresh.iter().cloned().fold(
+                    round.members.clone(),
+                    |acc: Rc<BTreeSet<String>>, l: String| v1_rt::rc_set_insert(acc, l.clone()),
+                );
+                let states = Rc::new({
+                    let mut __result = Vec::new();
+                    for l in fresh.iter().cloned() {
+                        __result.extend((*Rc::new({ let mut __result = Vec::new(); for id in crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), l.clone()).iter().cloned() { __result.extend((*match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
+    Some(item) => {
+                    let param_names = Rc::new({ let mut __result = Vec::new(); for p in item.params.clone().iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
+let declaring_module = crate::v1_compiler_infer_emit_info::type_decl_declaring_module(type_decl_items.clone(), item.clone());
+Rc::new({ let mut __result = Vec::new(); for n in Rc::new({ let mut __result = Vec::new(); for te in v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module.clone()).iter().cloned() { __result.extend((*v1_shared_codec_type_expr_nodes(te.clone(), source_indices.clone())).iter().cloned()); } __result }).iter().cloned() { __result.push(v1_shared_codec_node_state(n.clone(), param_names.clone(), grown_members.clone(), type_decl_items.clone(), source_indices.clone())); } __result })
+},
+    std::option::Option::None => Rc::new(vec![]),
+}).iter().cloned()); } __result })).iter().cloned());
+                    }
+                    __result
+                });
+                let next_pending = Rc::new({
+                    let mut __result = Vec::new();
+                    for s in states.iter().cloned() {
+                        __result.extend(
+                            (*match (*s.clone()).clone() {
+                                SharedCodecLeafState::CodecNeedsMember { leaf: leaf, .. } => {
+                                    Rc::new(vec![leaf.clone()])
+                                }
+                                SharedCodecLeafState::CodecCovered => Rc::new(vec![]),
+                                SharedCodecLeafState::CodecUncovered { leaf: _, .. } => {
+                                    Rc::new(vec![])
+                                }
+                            })
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                });
+                let new_uncovered = Rc::new({
+                    let mut __result = Vec::new();
+                    for s in states.iter().cloned() {
+                        __result.extend(
+                            (*match (*s.clone()).clone() {
+                                SharedCodecLeafState::CodecUncovered { leaf: leaf, .. } => {
+                                    Rc::new(vec![leaf.clone()])
+                                }
+                                SharedCodecLeafState::CodecCovered => Rc::new(vec![]),
+                                SharedCodecLeafState::CodecNeedsMember { leaf: _, .. } => {
+                                    Rc::new(vec![])
+                                }
+                            })
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                });
+                Rc::new(SharedCodecRound {
+                    members: grown_members.clone(),
+                    names: crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
+                        round.names.clone(),
+                        fresh.clone(),
+                    )),
+                    uncovered: crate::v1_compiler_emit_core_support::unique_strings(v1_rt::concat(
+                        round.uncovered.clone(),
+                        new_uncovered.clone(),
+                    )),
+                    next: next_pending.clone(),
+                    grew: true,
+                })
+            }
+        }
+    }
+}
+
+pub fn v1_shared_codec_member_fixpoint(
+    mut __tco_loop_pending: Rc<Vec<String>>,
+    mut __tco_loop_round: Rc<SharedCodecRound>,
+    mut __tco_loop_type_decl_items: Rc<TypeDeclIndex>,
+    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    mut __tco_loop_remaining: i64,
+) -> Rc<SharedCodecRound> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut pending = __tco_loop_pending;
+            #[allow(unused_mut)]
+            let mut round = __tco_loop_round;
+            #[allow(unused_mut)]
+            let mut type_decl_items = __tco_loop_type_decl_items;
+            #[allow(unused_mut)]
+            let mut source_indices = __tco_loop_source_indices;
+            #[allow(unused_mut)]
+            let mut remaining = __tco_loop_remaining;
+            let next_round = v1_shared_codec_absorb_round(
+                pending,
+                round,
+                type_decl_items.clone(),
+                source_indices.clone(),
+            );
+            if ((!next_round.grew.clone() || ((next_round.next.clone().len() as i64) == 0))
+                || (remaining.clone() <= 0))
+            {
+                break next_round.clone();
+            } else {
+                {
+                    let __tco_0 = next_round.next.clone();
+                    let __tco_1 = Rc::new(SharedCodecRound {
+                        members: next_round.members.clone(),
+                        names: next_round.names.clone(),
+                        uncovered: next_round.uncovered.clone(),
+                        next: Rc::new(vec![]),
+                        grew: true,
+                    });
+                    let __tco_2 = type_decl_items;
+                    let __tco_3 = source_indices;
+                    let __tco_4 = v1_rt::int_sub(remaining, 1);
+                    __tco_loop_pending = __tco_0;
+                    __tco_loop_round = __tco_1;
+                    __tco_loop_type_decl_items = __tco_2;
+                    __tco_loop_source_indices = __tco_3;
+                    __tco_loop_remaining = __tco_4;
+                    continue;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SharedCodecDerivation {
+    pub members: Rc<BTreeSet<String>>,
+    pub member_names: Rc<Vec<String>>,
+    pub roots: Rc<BTreeSet<String>>,
+    pub uncovered: Rc<Vec<String>>,
+    pub refused_roots: Rc<Vec<String>>,
+}
+
+pub fn v1_shared_codec_derive(
+    roots: Rc<Vec<Rc<DeclarationRef>>>,
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<SharedCodecDerivation> {
+    {
+        let seed_leaves = Rc::new({
+            let mut __result = Vec::new();
+            for r in roots.iter().cloned() {
+                __result.push(crate::v1_compiler_emit_core_support::to_pascal(
+                    (r.decl_name.clone()).to_string(),
+                ));
+            }
+            __result
+        });
+        let root_set = seed_leaves
+            .iter()
+            .cloned()
+            .fold(v1_rt::rc_empty_set::<_>(), |acc: _, l: String| {
+                v1_rt::rc_set_insert(acc, l.clone())
+            });
+        let fuel = v1_rt::int_add(
+            (Rc::new(v1_rt::map_keys(&type_decl_items.by_identity.clone())).len() as i64),
+            2,
+        );
+        let round = v1_shared_codec_member_fixpoint(
+            seed_leaves.clone(),
+            Rc::new(SharedCodecRound {
+                members: v1_rt::rc_empty_set::<String>(),
+                names: Rc::new(vec![]),
+                uncovered: Rc::new(vec![]),
+                next: Rc::new(vec![]),
+                grew: true,
+            }),
+            type_decl_items.clone(),
+            source_indices,
+            fuel,
+        );
+        let refused = Rc::new({
+            let mut __result = Vec::new();
+            for r in roots.iter().cloned() {
+                __result.extend(
+                    (*if (v1_rt::set_contains(
+                        &round.members.clone(),
+                        crate::v1_compiler_emit_core_support::to_pascal(
+                            (r.decl_name.clone()).to_string(),
+                        ),
+                    ) && ((round.uncovered.clone().len() as i64) == 0))
+                    {
+                        Rc::new(vec![])
+                    } else {
+                        Rc::new(vec![v1_rt::concat(
+                            v1_rt::concat((r.module_path.clone()).to_string(), ".".to_string()),
+                            (r.decl_name.clone()).to_string(),
+                        )])
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        Rc::new(SharedCodecDerivation {
+            members: if ((round.uncovered.clone().len() as i64) > 0) {
+                v1_rt::rc_empty_set::<String>()
+            } else {
+                round.members.clone()
+            },
+            member_names: Rc::new({
+                let mut __keyed: Vec<_> = round
+                    .names
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .map(|__e: String| {
+                        let __k = (|key: String| key.clone())(__e.clone());
+                        (__k, __e)
+                    })
+                    .collect();
+                __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
+                __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
+            }),
+            roots: root_set.clone(),
+            uncovered: round.uncovered.clone(),
+            refused_roots: crate::v1_compiler_emit_core_support::unique_strings(refused),
+        })
+    }
+}
+
+pub fn v1_shared_codec_derived_type_names(
+    roots: Rc<Vec<Rc<DeclarationRef>>>,
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<BTreeSet<String>> {
+    v1_shared_codec_derive(roots, type_decl_items, source_indices)
+        .members
+        .clone()
+}
+
+pub fn v1_shared_codec_refusal_text(derivation: Rc<SharedCodecDerivation>) -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("SHARED-CODEC DERIVE REFUSED: the stored resolved program cannot be built for this program. Uncovered type head(s) [".to_string(), derivation.uncovered.clone().join(&", ".to_string())), "]; refused root(s) [".to_string()), derivation.refused_roots.clone().join(&", ".to_string())), "]. The codec reaches kernel scalars, containers over reached types, and generated data declarations whose fields are all reached; give the missing head a codec row, or make the field expressible.".to_string())
+}
+
+pub fn v1_shared_codec_struct_impl(
+    name: String,
+    children: Rc<Vec<Rc<Node>>>,
+    generic_param_names: Rc<Vec<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    {
+        let tp = v1_shared_codec_bounded_generics(generic_param_names.clone());
+        let args = v1_shared_codec_bare_generics(generic_param_names.clone());
+        let field_names = Rc::new({
+            let mut __result = Vec::new();
+            for f in children.iter().cloned() {
+                __result.push(crate::v1_compiler_emit::emit_ident(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
+                    RenderTarget::Rust,
+                ));
+            }
+            __result
+        });
+        let data_fields = Rc::new({
+            let mut __result = Vec::new();
+            for f in Rc::new({
+                let mut __result = Vec::new();
+                for f in children.iter().cloned() {
+                    if (crate::v1_std_core::qualified_last_segment(
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            crate::v1_std_core::field_node_type_expr(f.clone()),
+                        ),
+                    ) != "PhantomData".to_string())
+                    {
+                        __result.push(f);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(v1_rt::concat(
+                    crate::v1_compiler_emit::emit_ident(
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
+                        RenderTarget::Rust,
+                    ),
+                    ": crate::shared_codec::SharedCodec::decode(dec)?".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&", ".to_string());
+        let marker_fields = Rc::new({
+            let mut __result = Vec::new();
+            for f in Rc::new({
+                let mut __result = Vec::new();
+                for f in children.iter().cloned() {
+                    if (crate::v1_std_core::qualified_last_segment(
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            crate::v1_std_core::field_node_type_expr(f.clone()),
+                        ),
+                    ) == "PhantomData".to_string())
+                    {
+                        __result.push(f);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(v1_rt::concat(
+                    crate::v1_compiler_emit::emit_ident(
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
+                        RenderTarget::Rust,
+                    ),
+                    ": std::default::Default::default()".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&", ".to_string());
+        let has_data = {
+            let mut __found = false;
+            for f in children.iter().cloned() {
+                if (crate::v1_std_core::qualified_last_segment(
+                    crate::v1_std_core::authored_name_at(
+                        source_indices.clone(),
+                        crate::v1_std_core::field_node_type_expr(f.clone()),
+                    ),
+                ) != "PhantomData".to_string())
+                {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
+        let encode_fields = Rc::new({
+            let mut __result = Vec::new();
+            for f in Rc::new({
+                let mut __result = Vec::new();
+                for f in children.iter().cloned() {
+                    if (crate::v1_std_core::qualified_last_segment(
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            crate::v1_std_core::field_node_type_expr(f.clone()),
+                        ),
+                    ) != "PhantomData".to_string())
+                    {
+                        __result.push(f);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat(
+                        "        self.".to_string(),
+                        crate::v1_compiler_emit::emit_ident(
+                            crate::v1_std_core::authored_name_at(source_indices.clone(), f.clone()),
+                            RenderTarget::Rust,
+                        ),
+                    ),
+                    ".encode(enc);\n".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let enc_stmts = if !has_data.clone() {
+            v1_rt::concat("        enc.byte(0);\n".to_string(), encode_fields.clone())
+        } else {
+            encode_fields.clone()
+        };
+        let brace_fields = if (data_fields.clone() == "".to_string()) {
+            marker_fields.clone()
+        } else {
+            if (marker_fields.clone() == "".to_string()) {
+                data_fields.clone()
+            } else {
+                v1_rt::concat(
+                    v1_rt::concat(data_fields.clone(), ", ".to_string()),
+                    marker_fields.clone(),
+                )
+            }
+        };
+        let root_expr = if ((children.clone().len() as i64) == 0) {
+            name.clone()
+        } else {
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(v1_rt::concat(name.clone(), args.clone()), " { ".to_string()),
+                    brace_fields.clone(),
+                ),
+                " }".to_string(),
+            )
+        };
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\n\nimpl".to_string(), tp.clone()), " crate::shared_codec::SharedCodec for ".to_string()), name.clone()), args.clone()), " {\n".to_string()), "    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n".to_string()), enc_stmts.clone()), "    }\n".to_string()), "    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n".to_string()), "        Ok(".to_string()), root_expr.clone()), ")\n".to_string()), "    }\n".to_string()), "}".to_string())
+    }
+}
+
+pub fn v1_shared_codec_enum_impl(
+    name: String,
+    children: Rc<Vec<Rc<Node>>>,
+    generic_param_names: Rc<Vec<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    {
+        let tp = v1_shared_codec_bounded_generics(generic_param_names.clone());
+        let args = v1_shared_codec_bare_generics(generic_param_names.clone());
+        let enc_arms = Rc::new({
+            let mut __result = Vec::new();
+            for pair in Rc::new(
+                children
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                __result.push({
+                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            pair.1.clone(),
+                        ),
+                    );
+                    let tag = (pair.0.clone()).to_string();
+                    if ((pair.1.clone().children.clone().len() as i64) == 0) {
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat("            Self::".to_string(), vname.clone()),
+                                    " => { enc.byte(".to_string(),
+                                ),
+                                tag.clone(),
+                            ),
+                            "); }".to_string(),
+                        )
+                    } else {
+                        {
+                            let fields = Rc::new({
+                                let mut __result = Vec::new();
+                                for f in pair.1.clone().children.clone().iter().cloned() {
+                                    __result.push(crate::v1_compiler_emit::emit_ident(
+                                        crate::v1_std_core::authored_name_at(
+                                            source_indices.clone(),
+                                            f.clone(),
+                                        ),
+                                        RenderTarget::Rust,
+                                    ));
+                                }
+                                __result
+                            });
+                            let bindings = fields.clone().join(&", ".to_string());
+                            let encodes = Rc::new({
+                                let mut __result = Vec::new();
+                                for fi in fields.iter().cloned() {
+                                    __result.push(v1_rt::concat(
+                                        v1_rt::concat(" ".to_string(), fi.clone()),
+                                        ".encode(enc);".to_string(),
+                                    ));
+                                }
+                                __result
+                            })
+                            .join(&"".to_string());
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        v1_rt::concat(
+                                                            "            Self::".to_string(),
+                                                            vname.clone(),
+                                                        ),
+                                                        " { ".to_string(),
+                                                    ),
+                                                    bindings.clone(),
+                                                ),
+                                                " } => { enc.byte(".to_string(),
+                                            ),
+                                            tag.clone(),
+                                        ),
+                                        ");".to_string(),
+                                    ),
+                                    encodes.clone(),
+                                ),
+                                " }".to_string(),
+                            )
+                        }
+                    }
+                });
+            }
+            __result
+        });
+        let dec_arms = Rc::new({
+            let mut __result = Vec::new();
+            for pair in Rc::new(
+                children
+                    .clone()
+                    .iter()
+                    .cloned()
+                    .enumerate()
+                    .map(|(i, v)| (i as i64, v))
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                __result.push({
+                    let vname = crate::v1_compiler_emit_core_support::to_pascal(
+                        crate::v1_std_core::authored_name_at(
+                            source_indices.clone(),
+                            pair.1.clone(),
+                        ),
+                    );
+                    let tag = (pair.0.clone()).to_string();
+                    if ((pair.1.clone().children.clone().len() as i64) == 0) {
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat("            ".to_string(), tag.clone()),
+                                    " => Ok(Self::".to_string(),
+                                ),
+                                vname.clone(),
+                            ),
+                            "),".to_string(),
+                        )
+                    } else {
+                        {
+                            let fields = Rc::new({
+                                let mut __result = Vec::new();
+                                for f in pair.1.clone().children.clone().iter().cloned() {
+                                    __result.push(crate::v1_compiler_emit::emit_ident(
+                                        crate::v1_std_core::authored_name_at(
+                                            source_indices.clone(),
+                                            f.clone(),
+                                        ),
+                                        RenderTarget::Rust,
+                                    ));
+                                }
+                                __result
+                            });
+                            let inits = Rc::new({
+                                let mut __result = Vec::new();
+                                for fi in fields.iter().cloned() {
+                                    __result.push(v1_rt::concat(
+                                        fi.clone(),
+                                        ": crate::shared_codec::SharedCodec::decode(dec)?"
+                                            .to_string(),
+                                    ));
+                                }
+                                __result
+                            })
+                            .join(&", ".to_string());
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    "            ".to_string(),
+                                                    tag.clone(),
+                                                ),
+                                                " => Ok(Self::".to_string(),
+                                            ),
+                                            vname.clone(),
+                                        ),
+                                        " { ".to_string(),
+                                    ),
+                                    inits.clone(),
+                                ),
+                                " }),".to_string(),
+                            )
+                        }
+                    }
+                });
+            }
+            __result
+        });
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\n\nimpl".to_string(), tp.clone()), " crate::shared_codec::SharedCodec for ".to_string()), name.clone()), args.clone()), " {\n".to_string()), "    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {\n".to_string()), "        match self {\n".to_string()), enc_arms.clone().join(&"\n".to_string())), "\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "    fn decode(dec: &mut crate::shared_codec::Decoder<'_>) -> Result<Self, crate::shared_codec::DecodeError> {\n".to_string()), "        match dec.tag(".to_string()), ((children.clone().len() as i64)).to_string()), ", \"".to_string()), name.clone()), "\")? {\n".to_string()), dec_arms.clone().join(&"\n".to_string())), "\n".to_string()), "            t => Err(crate::shared_codec::DecodeError::UnknownTag { at: 0, tag: t, decoding: \"".to_string()), name.clone()), "\" }),\n".to_string()), "        }\n".to_string()), "    }\n".to_string()), "}".to_string())
+    }
+}
+
+pub fn v1_shared_codec_node_mentions(
+    n: Rc<Node>,
+    target: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if (crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone())
+            == target.clone())
+        {
+            true
+        } else {
+            {
+                let mut __found = false;
+                for c in n.children.clone().iter().cloned() {
+                    if v1_shared_codec_node_mentions(
+                        c.clone(),
+                        target.clone(),
+                        source_indices.clone(),
+                    ) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            }
+        }
+    })
+}
+
+pub fn v1_shared_codec_impls_source(
+    type_decl_items: Rc<TypeDeclIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    {
+        let derivation = v1_shared_codec_derive(
+            v1_shared_codec_derive_roots(),
+            type_decl_items.clone(),
+            source_indices.clone(),
+        );
+        let member_names = derivation.member_names.clone();
+        let uncovered_marks = Rc::new({
+            let mut __result = Vec::new();
+            for l in derivation.uncovered.clone().iter().cloned() {
+                __result.push(v1_rt::concat(
+                    v1_rt::concat("// UNCOVERED: ".to_string(), l.clone()),
+                    "\n".to_string(),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let refusal = if ((derivation.refused_roots.clone().len() as i64) > 0) {
+            v1_rt::concat(
+                v1_rt::concat(
+                    "compile_error!(\"".to_string(),
+                    v1_shared_codec_refusal_text(derivation.clone()),
+                ),
+                "\");\n".to_string(),
+            )
+        } else {
+            "".to_string()
+        };
+        let bodies = Rc::new({
+            let mut __result = Vec::new();
+            for name in member_names.iter().cloned() {
+                __result.extend((*if ((crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).len() as i64) == 0) {
+            Rc::new(vec![v1_trait_derive_refuse(v1_rt::concat(v1_rt::concat("SHARED-CODEC DERIVE: member ".to_string(), name.clone()), " names no type declaration in the graph.".to_string()))])
+        } else {
+            Rc::new({ let mut __result = Vec::new(); for id in crate::v1_compiler_infer_emit_info::type_decl_identities_of_leaf(type_decl_items.clone(), name.clone()).iter().cloned() { __result.extend((*match v1_rt::map_get(&type_decl_items.by_identity.clone(), id.clone()) {
+    Some(item) => if v1_shared_codec_is_alias_item(item.clone(), source_indices.clone()) {
+                Rc::new(vec![])
+            } else {
+                {
+                    let owner_module = crate::v1_compiler_infer_emit_info::type_decl_declaring_module(type_decl_items.clone(), item.clone());
+if (owner_module.clone() == "".to_string()) {
+                        Rc::new(vec![v1_trait_derive_refuse(v1_rt::concat(v1_rt::concat("SHARED-CODEC DERIVE: member ".to_string(), name.clone()), " has a declaration whose identity carries no declaring module; its codec impl cannot name a path.".to_string()))])
+                    } else {
+                        if v1_shared_codec_is_host_carrier_declaration(owner_module.clone(), name.clone()) {
+                            Rc::new(vec![])
+                        } else {
+                            {
+                                let qualified = v1_rt::concat(v1_rt::concat(v1_rt::concat("crate::".to_string(), v1_rt::replace(owner_module.clone(), ".".to_string(), "_".to_string())), "::".to_string()), name.clone());
+let param_names = Rc::new({ let mut __result = Vec::new(); for p in item.params.clone().iter().cloned() { __result.push(crate::v1_std_core::generic_param_name_at(p.clone(), source_indices.clone())); } __result });
+let is_coproduct = crate::v1_compiler_infer_types::is_coproduct_type(item.clone());
+let unused = Rc::new({ let mut __result = Vec::new(); for p in param_names.iter().cloned() { if !{ let mut __found = false; for child in item.children.clone().iter().cloned() { if { let mut __found = false; for f in child.children.clone().iter().cloned() { if ((crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), crate::v1_std_core::field_node_type_expr(f.clone()))) != "PhantomData".to_string()) && v1_shared_codec_node_mentions(crate::v1_std_core::field_node_type_expr(f.clone()), p.clone(), source_indices.clone())) { __found = true; break; } } __found } { __found = true; break; } } __found } { __result.push(p); } } __result });
+let positional = (is_coproduct.clone() && { let mut __found = false; for v in item.children.clone().iter().cloned() { if (((v.children.clone().len() as i64) == 1) && match v.children.clone().first().cloned() {
+    Some(f) => (crate::v1_std_core::field_node_name_at(f.clone(), source_indices.clone()) == "0".to_string()),
+    std::option::Option::None => false,
+}) { __found = true; break; } } __found });
+if ((unused.clone().len() as i64) > 0) {
+                                    Rc::new(vec![v1_trait_derive_refuse(v1_rt::concat(v1_rt::concat("SHARED-CODEC DERIVE: ".to_string(), name.clone()), " carries an unused generic parameter outside its marker fields (no data names it); it cannot be stored.".to_string()))])
+                                } else {
+                                    if positional.clone() {
+                                        Rc::new(vec![v1_trait_derive_refuse(v1_rt::concat(v1_rt::concat("SHARED-CODEC DERIVE: ".to_string(), name.clone()), " has a positional payload variant (its field names are synthetic); the codec writes named fields only.".to_string()))])
+                                    } else {
+                                        if is_coproduct.clone() {
+                                            Rc::new(vec![v1_shared_codec_enum_impl(qualified.clone(), item.children.clone(), param_names.clone(), source_indices.clone())])
+                                        } else {
+                                            Rc::new(vec![v1_shared_codec_struct_impl(qualified.clone(), item.children.clone(), param_names.clone(), source_indices.clone())])
+                                        }
+                                    }
+                                }
+}
+                        }
+                    }
+}
+            },
+    std::option::Option::None => Rc::new(vec![v1_trait_derive_refuse(v1_rt::concat(v1_rt::concat("SHARED-CODEC DERIVE: member ".to_string(), name.clone()), " has a declaration this index cannot render.".to_string()))]),
+}).iter().cloned()); } __result })
+        }).iter().cloned());
+            }
+            __result
+        });
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("// GENERATED by the shared-codec derive (v1.compiler.trait_derive_emit) -- do not edit.\n".to_string(), "// One file, mounted into the crate the codec family belongs to -- v1-stage0-v1-infer for the\n".to_string()), "// stage0 seed tree (v2.workflow.rust_crate_partition stage0_resolved_program_codec_modules):\n".to_string()), "// the crate whose re-export surface reaches every module the closure names, and the crate the\n".to_string()), "// trait is local to, which is what coherence asks of implementations whose type arguments are\n".to_string()), "// all foreign. Never the foundation crate (it cannot reference the layered crates the graph\n".to_string()), "// types are declared in) and never the host shell (there the trait would be foreign too).\n".to_string()), "// Family: the codec closure of the resolved-program roots (gunbc.design_ruling\n".to_string()), "// resolved_program_reuse_operator_ruled_2026_12_05, hold released by\n".to_string()), "// resolved_program_store_host_wiring_hold_lifted_2026_12_09).\n".to_string()), uncovered_marks.clone()), refusal.clone()), bodies.clone().join(&"".to_string()))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

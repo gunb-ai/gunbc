@@ -600,6 +600,15 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     doc: Rc::new(vec!["Entry `.dag` file: load only this module and its transitive imports".to_string(), "(not every file under --source-root). Required for scoped TestClaim runs.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
+    field: "materialization_store_root".to_string(),
+    long: "materialization-store-root".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: std::option::Option::None,
+}),
+    arity: CliOptionArity::CliAtMostOne,
+    doc: Rc::new(vec!["Store the run's resolved program in this directory and reuse it across invocations".to_string(), "(gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05). The value is".to_string(), "rendered by the CALLER from std.materialization_store_grant".to_string(), "materialization_store_root_path for the caller's own scope: the seed never derives or".to_string(), "defaults it, so no ambient constant becomes a second authority for a path the model".to_string(), "owns. PENDING THE OPERATOR: how the store root reaches the seed is a question put".to_string(), "through the coordinating lane (gunbc.resolved_program_store_seed_growth".to_string(), "resolved_program_store_seed_growth_justification current_boundary), not a ruling this".to_string(), "row claims. Absent means no store, and every run resolves, as before.".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
     field: "args".to_string(),
     long: "arg".to_string(),
     value: Rc::new(CliOptionValue::CliTextValue {

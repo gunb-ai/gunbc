@@ -61,6 +61,17 @@ pub enum Commands {
         /// (not every file under --source-root). Required for scoped TestClaim runs.
         #[arg(long)]
         entry: Option<String>,
+        /// Store the run's resolved program in this directory and reuse it across invocations
+        /// (gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05). The value is
+        /// rendered by the CALLER from std.materialization_store_grant
+        /// materialization_store_root_path for the caller's own scope: the seed never derives or
+        /// defaults it, so no ambient constant becomes a second authority for a path the model
+        /// owns. PENDING THE OPERATOR: how the store root reaches the seed is a question put
+        /// through the coordinating lane (gunbc.resolved_program_store_seed_growth
+        /// resolved_program_store_seed_growth_justification current_boundary), not a ruling this
+        /// row claims. Absent means no store, and every run resolves, as before.
+        #[arg(long)]
+        materialization_store_root: Option<String>,
         /// Named argument for the entry function, repeatable: `--arg name=value`.
         /// Bound against the parameter's resolved type identity: kernel String, Int, and Bool, and std.types NonEmptyStr (String where string_non_empty). Other types refuse.
         #[arg(long = "arg")]
@@ -199,6 +210,7 @@ pub trait CliDispatchHost {
         source_roots: Vec<String>,
         functions: Vec<String>,
         entry: Option<String>,
+        materialization_store_root: Option<String>,
         args: Vec<String>,
     ) -> !;
     fn stage0_verb(
@@ -252,10 +264,17 @@ pub fn dispatch<H: CliDispatchHost>(
                 source_roots,
                 functions,
                 entry,
+                materialization_store_root,
                 args,
             },
             _,
-        ) => __gunbc_dispatch_executor_0.run_verb(source_roots, functions, entry, args),
+        ) => __gunbc_dispatch_executor_0.run_verb(
+            source_roots,
+            functions,
+            entry,
+            materialization_store_root,
+            args,
+        ),
         (
             Commands::Stage0 {
                 operation_and_paths,

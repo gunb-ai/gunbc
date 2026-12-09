@@ -632,12 +632,19 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         source_roots: Vec<String>,
         functions: Vec<String>,
         entry: Option<String>,
+        materialization_store_root: Option<String>,
         args: Vec<String>,
     ) -> ! {
         run_verb(
             &source_roots,
             &functions,
             entry.as_deref(),
+            // The store root is an explicit invocation argument, always rendered by the caller
+            // from std.materialization_store_grant materialization_store_root_path for its own
+            // scope; the seed never derives or defaults it (gunbc.design_ruling
+            // resolved_program_store_host_wiring_hold_lifted_2026_12_09). Absent means no
+            // store, and the run resolves exactly as before.
+            materialization_store_root.as_deref(),
             self.dry_run,
             &args,
         )
@@ -952,6 +959,7 @@ fn run_verb(
     source_roots: &[String],
     functions: &[String],
     entry: Option<&str>,
+    materialization_store_root: Option<&str>,
     dry_run: bool,
     args: &[String],
 ) -> Verdict {
@@ -1039,6 +1047,7 @@ fn run_verb(
         entry_file,
         &to_run,
         execution_mode,
+        materialization_store_root.map(std::path::Path::new),
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
