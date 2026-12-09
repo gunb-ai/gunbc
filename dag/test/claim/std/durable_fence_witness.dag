@@ -26,10 +26,10 @@ import std.types { NonEmptyStr, String, Bool, Int }
 import std.content_hash { ContentHash, content_hash_of_value }
 import std.durable_compare_and_set { CasGeneration }
 import std.durable_fence {
-  Fence, ClaimedFence, FenceVerdict, fence_verdict, claimed_fence_verdict,
+  Fence, ClaimedFence, FenceVerdict, ClaimedFenceVerdict, fence_verdict, claimed_fence_verdict,
   fence_generation_count,
-  FenceCurrent, FenceForeignScope, FenceForeignResource, FenceClaimDifferent,
-  FenceClaimIncomparable, FenceGenerationStale,
+  FenceCurrent, FenceForeignScope, FenceForeignResource, FenceGenerationStale,
+  FenceUnclaimed, FenceClaimDifferent, FenceClaimIncomparable,
   FenceScope, FenceResource,
 }
 
@@ -81,9 +81,19 @@ fn verdict_label(v: FenceVerdict) -> String {
     FenceCurrent => "current"
     FenceForeignScope { presented: _, current: _ } => "foreign-scope"
     FenceForeignResource { presented: _, current: _ } => "foreign-resource"
+    FenceGenerationStale { presented: _, current: _ } => "generation-stale"
+  }
+}
+
+// The claimed comparison returns ClaimedFenceVerdict: a claim outcome is its own arm, and a
+// non-claim outcome (identity refusal or the generation result after a matched claim) is a
+// core verdict wrapped in FenceUnclaimed. Flattening it here keeps the claimed claims reading
+// the same labels as the core ones while the two verdict types stay distinct.
+fn claimed_verdict_label(v: ClaimedFenceVerdict) -> String {
+  match v {
+    FenceUnclaimed { verdict: core } => verdict_label(v: core)
     FenceClaimDifferent => "claim-different"
     FenceClaimIncomparable => "claim-incomparable"
-    FenceGenerationStale { presented: _, current: _ } => "generation-stale"
   }
 }
 
@@ -128,7 +138,7 @@ test fn the_generation_count_is_the_shared_counter() -> Bool {
 
 // POSITIVE CONTROL (claimed route): the real route admits its own current claimed fence.
 test fn a_matching_claimed_fence_is_current() -> Bool {
-    verdict_label(
+    claimed_verdict_label(
       v: claimed_fence_verdict(current: current_claimed(), presented: current_claimed()),
     ) == "current"
   }
@@ -144,7 +154,7 @@ test fn a_different_claim_is_refused() -> Bool {
       generation: 9,
       claim: "srv3-slot-7",
     )
-    verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other_slice)) == "claim-different"
+    claimed_verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other_slice)) == "claim-different"
   }
 
 // The ORDER law: the identity is matched BEFORE the claim. A presentation of a foreign
@@ -158,7 +168,7 @@ test fn a_claimed_fence_of_a_foreign_scope_is_refused_before_its_claim() -> Bool
       generation: 9,
       claim: "srv3-slot-7",
     )
-    verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other)) == "foreign-scope"
+    claimed_verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other)) == "foreign-scope"
   }
 
 // The claim, once matched, does not mask a moved counter: same identity and same claim but
@@ -170,5 +180,5 @@ test fn a_claimed_fence_is_stale_only_after_identity_and_claim_match() -> Bool {
       generation: 8,
       claim: "srv3-slot-2",
     )
-    verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: stale)) == "generation-stale"
+    claimed_verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: stale)) == "generation-stale"
   }

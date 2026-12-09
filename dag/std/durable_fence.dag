@@ -118,18 +118,27 @@ type ClaimedFence {
   claim: ContentHash
 }
 
-// What a whole-fence comparison concludes. ONE coproduct for both the core and the claimed
-// comparison, so there is no second verdict type: every presentable difference has an arm,
-// so a caller cannot collapse "different claim", "different scope" and "stale" into one
-// Bool that says only no. The claim arms fire only for ClaimedFence; the identity and
-// generation arms fire for both.
+// What a whole-fence comparison concludes, in TWO verdicts so no consumer is forced to spell
+// arms it can never reach. The CORE verdict covers a claim-less form: identity and generation
+// only. A claim difference is a property of a CLAIMED form, so those arms live only on
+// ClaimedFenceVerdict below -- putting them in the core coproduct would make every claim-less
+// consumer (capacity, the money arm, an exclusive hold) write unreachable arms, a sentinel
+// copied into each. A caller still cannot collapse "different scope" and "stale" into one Bool
+// that says only no: every presentable core difference has an arm.
 type FenceVerdict
   = FenceCurrent
   | FenceForeignScope { presented: FenceScope, current: FenceScope }
   | FenceForeignResource { presented: FenceResource, current: FenceResource }
+  | FenceGenerationStale { presented: Int, current: Int }
+
+// The verdict of a claimed-fence comparison. The claim arms exist ONLY here. Order is identity,
+// then claim, then generation: an identity mismatch and a post-claim generation result are both
+// reported as a whole core verdict wrapped in FenceUnclaimed (the claim is not what distinguishes
+// those two fences), while a differing claim or a cross-family incomparable claim is its own arm.
+type ClaimedFenceVerdict
+  = FenceUnclaimed { verdict: FenceVerdict }
   | FenceClaimDifferent
   | FenceClaimIncomparable
-  | FenceGenerationStale { presented: Int, current: Int }
 
 // THE IDENTITY STEP: the whole identity (scope, resource), matched BEFORE any claim or
 // generation. Returns none when the identity matches (the caller then continues to the
@@ -183,19 +192,22 @@ fn fence_verdict(current: Fence, presented: Fence) -> FenceVerdict {
   }
 }
 
-// THE CLAIMED COMPARISON: identity, then claim, then generation -- the same two core steps
-// with the claim inserted between them, not a restatement. A difference in the claim
-// refuses before the generation is ever compared, and a cross-family claim comparison
-// REFUSES as incomparable rather than reporting a definite difference.
-fn claimed_fence_verdict(current: ClaimedFence, presented: ClaimedFence) -> FenceVerdict {
+// THE CLAIMED COMPARISON: identity, then claim, then generation -- the same two core steps with
+// the claim inserted between them, not a restatement. A difference in the claim refuses before
+// the generation is ever compared, and a cross-family claim comparison REFUSES as incomparable
+// rather than reporting a definite difference. When the claim matches, the outcome is a whole
+// core verdict (current or stale) wrapped in FenceUnclaimed; an identity mismatch is reported the
+// same way. The claim arms therefore live only on ClaimedFenceVerdict, and the core arms are
+// reached only through FenceUnclaimed.
+fn claimed_fence_verdict(current: ClaimedFence, presented: ClaimedFence) -> ClaimedFenceVerdict {
   match fence_identity_verdict(current: current.fence, presented: presented.fence) {
-    Present { value: refusal } => refusal
+    Present { value: refusal } => FenceUnclaimed { verdict: refusal }
     none =>
       match compare_content_hash(left: presented.claim, right: current.claim) {
         ContentHashCrossFamilyIncomparable => FenceClaimIncomparable
         ContentHashDifferent => FenceClaimDifferent
         ContentHashEqual =>
-          fence_generation_verdict(current: current.fence, presented: presented.fence)
+          FenceUnclaimed { verdict: fence_generation_verdict(current: current.fence, presented: presented.fence) }
       }
   }
 }

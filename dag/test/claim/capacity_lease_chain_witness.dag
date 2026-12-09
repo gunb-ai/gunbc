@@ -14,7 +14,7 @@ import std.durable_compare_and_set { cas_generation, cas_generation_first, cas_g
 import std.durable_exclusive_hold { DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable }
 import std.resource_release_law { ReleaseLaw, FencedResource, QuiescenceRequired, LeaseNotExpired, CapacityFreed, CapacityHeldPendingQuiescence }
 import product.capacity.lease { lease_fence_of, LeasePolicy, LeaseGrant, lease_grant, capacity_after_expiry, quiescence_as_holder_liveness }
-import std.durable_fence { fence_verdict, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope, FenceClaimDifferent, FenceClaimIncomparable }
+import std.durable_fence { fence_verdict, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
 import product.capacity.pool_events {
   PoolEvent, PoolAcquired, PoolSettled, PoolReleased, PoolLapsed, PoolUpstreamObserved, PoolResetObserved,
   PoolFold, PoolFolded, PoolFoldRefused, pool_fold,
@@ -142,10 +142,10 @@ test fn the_fence_rejects_obsolete_and_foreign_grants_and_expiry_frees_only_unde
   let grant = lease_grant(reference: "turn-1" as NonEmptyStr, fence: current, granted_at: 1000, policy: w_policy())
   let unobserved = quiescence_as_holder_liveness(quiescent: false, evidence: "unobserved" as NonEmptyStr)
   let dead = quiescence_as_holder_liveness(quiescent: true, evidence: "quiescent" as NonEmptyStr)
-  (match fence_verdict(current: current, presented: current) { FenceCurrent => true  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false  FenceClaimDifferent => false  FenceClaimIncomparable => false })
-    && (match fence_verdict(current: current, presented: older) { FenceGenerationStale { presented: p, current: c } => p == 3 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false  FenceClaimDifferent => false  FenceClaimIncomparable => false })
-    && (match fence_verdict(current: current, presented: foreign) { FenceForeignResource { presented: _, current: _ } => true  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false  FenceClaimDifferent => false  FenceClaimIncomparable => false })
-    && (match fence_verdict(current: current, presented: newer) { FenceGenerationStale { presented: p, current: c } => p == 7 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false  FenceClaimDifferent => false  FenceClaimIncomparable => false })
+  (match fence_verdict(current: current, presented: current) { FenceCurrent => true  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false })
+    && (match fence_verdict(current: current, presented: older) { FenceGenerationStale { presented: p, current: c } => p == 3 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false })
+    && (match fence_verdict(current: current, presented: foreign) { FenceForeignResource { presented: _, current: _ } => true  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceGenerationStale { presented: _, current: _ } => false })
+    && (match fence_verdict(current: current, presented: newer) { FenceGenerationStale { presented: p, current: c } => p == 7 && c == 5  FenceCurrent => false  FenceForeignScope { presented: _, current: _ } => false  FenceForeignResource { presented: _, current: _ } => false })
     && grant.expires_at == 1300
     && (match capacity_after_expiry(law: FencedResource, grant: grant, at: 1299, holder: unobserved) { LeaseNotExpired { until: u } => u == 1300  CapacityFreed => false  CapacityHeldPendingQuiescence => false })
     && (match capacity_after_expiry(law: FencedResource, grant: grant, at: 1300, holder: unobserved) { CapacityFreed => true  LeaseNotExpired { until: _ } => false  CapacityHeldPendingQuiescence => false })
