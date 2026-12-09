@@ -1,8 +1,9 @@
 module test.claim.outcome_laundering_seal_witness
 
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict, deleted_callable_route_is_gone, retained_callable_route_resolves }
-import std.process { ProcessExit }
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, row_callable_route_is_gone, row_callable_route_resolves,
+}
 
 // THE OUTCOME-LAUNDERING FOLDS ARE GONE, each held by a keyed RED beside a lawful-path control.
 // Outcome types (CasOutcome, FilesystemCreateNew, FileHoldReleaseOutcome, ...) are unsealed and .dag has no
@@ -21,7 +22,7 @@ import std.process { ProcessExit }
 // EXACTLY ONE blocking MissingExport keyed on that name, with the same-closure delta on top. Restore any fold
 // and its keyed row goes to zero and its claim reds, whatever else the closure carries. Each control imports
 // the lawful callable that stays (the refusal-only folds, the effectful release) and draws no MissingExport.
-// The RED and control helpers are shared: gunbc.compile_census_probe deleted_callable_route_is_gone.
+// The RED and control helpers are shared, now route-side in this module (deleted_gone / retained_resolves).
 
 fn cas_probe(name: String, callable: String, body: String) -> String {
   join([
@@ -74,26 +75,26 @@ data host_lawful_source: String = host_probe(name: "probe_outcome_laundering_hos
 
 data host_baseline_source: String = host_probe(name: "probe_outcome_laundering_host_baseline", callable: "probe_hold_release_refused", body: "fn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n")
 
-test fn no_outcome_can_be_folded_into_a_cas_commit() -> ProcessExit {
-  deleted_callable_route_is_gone(source: cas_fold_route_source, baseline: cas_baseline_source, deleted_callable: "cas_outcome_from_create")
-}
+// THE CALLABLE-ROUTE RULE (the keyed MissingExport on the callable plus the same-closure
+// total-blocking delta against the baseline) is homed ONCE on the runner route as
+// row_callable_route_is_gone / row_callable_route_resolves in
+// gunbc.instruments.multi_module_compile_fixture; this witness and every later port consume those.
+// The seed helpers gunbc.compile_census_probe {deleted_callable_route_is_gone,
+// retained_callable_route_resolves} stay only for the not-yet-ported consumers until step E.
+test data no_outcome_can_be_folded_into_a_cas_commit: CompileFixtureRow =
+  row_callable_route_is_gone(source: cas_fold_route_source, baseline: cas_baseline_source, callable: "cas_outcome_from_create")
 
-test fn the_cas_refusal_only_fold_still_resolves() -> ProcessExit {
-  retained_callable_route_resolves(source: cas_lawful_source, baseline: cas_baseline_source, callable: "cas_create_refusal")
-}
+test data the_cas_refusal_only_fold_still_resolves: CompileFixtureRow =
+  row_callable_route_resolves(source: cas_lawful_source, baseline: cas_baseline_source, callable: "cas_create_refusal")
 
-test fn no_outcome_can_be_folded_into_a_lease_release() -> ProcessExit {
-  deleted_callable_route_is_gone(source: release_fold_route_source, baseline: release_baseline_source, deleted_callable: "transition_lease_release_committed")
-}
+test data no_outcome_can_be_folded_into_a_lease_release: CompileFixtureRow =
+  row_callable_route_is_gone(source: release_fold_route_source, baseline: release_baseline_source, callable: "transition_lease_release_committed")
 
-test fn the_effectful_lease_release_still_resolves() -> ProcessExit {
-  retained_callable_route_resolves(source: release_lawful_source, baseline: release_baseline_source, callable: "transition_lease_release")
-}
+test data the_effectful_lease_release_still_resolves: CompileFixtureRow =
+  row_callable_route_resolves(source: release_lawful_source, baseline: release_baseline_source, callable: "transition_lease_release")
 
-test fn no_outcome_can_be_folded_into_a_probe_hold_release() -> ProcessExit {
-  deleted_callable_route_is_gone(source: host_fold_route_source, baseline: host_baseline_source, deleted_callable: "probe_hold_release_committed")
-}
+test data no_outcome_can_be_folded_into_a_probe_hold_release: CompileFixtureRow =
+  row_callable_route_is_gone(source: host_fold_route_source, baseline: host_baseline_source, callable: "probe_hold_release_committed")
 
-test fn the_probe_hold_refusal_classifier_still_resolves() -> ProcessExit {
-  retained_callable_route_resolves(source: host_lawful_source, baseline: host_baseline_source, callable: "probe_hold_release_refused")
-}
+test data the_probe_hold_refusal_classifier_still_resolves: CompileFixtureRow =
+  row_callable_route_resolves(source: host_lawful_source, baseline: host_baseline_source, callable: "probe_hold_release_refused")

@@ -1,0 +1,69 @@
+module gunbc.instruments.roster_kind_index_key_realization_native
+
+import std.types { Int, List, String, Bool }
+import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
+import test.fixture.roster_kind_index_key_realization {
+  rki_roster_root_finds_its_denotation_kind, rki_provenance_rewritten_probe_still_finds_the_kind,
+  rki_foreign_node_is_absent, rki_record_fact_node_takes_type_fact_kind,
+  rki_subject_edge_target_stays_type_denotation_kind, rki_distinct_members_settle_apart,
+  rki_collision_pair_shares_a_bucket_and_is_not_equal, rki_collision_sibling_in_the_same_bucket_is_absent,
+  rki_collision_entries_in_one_bucket_keep_their_own_kinds,
+  rki_declaration_only_rewrite_still_finds_the_kind, rki_occurrence_only_rewrite_still_finds_the_kind
+}
+
+// THE EMITTED ARM of the roster key-realization fixture (test.fixture.roster_kind_index_key_realization):
+// v2.std.kind RosterKindIndex is the THIRD keyed consumer of the routed-carrier key realization (node row
+// routed-carrier-key-equality-realization; inference and program-partition are migrated in the prerequisite PR).
+// Its index is now Map<Hash, List<RosterKindEntry>> - a provenance-free v2.std.node content_hash bucket whose
+// membership settles EXACTLY by the declared v2.std.node node_equal_ignoring_provenance - because bare
+// v2.std.node Node is NOT an admitted key carrier (its equality_route_declarations row keeps admitted_at_root
+// false and it gets no unrestricted host Eq/Hash). So this instrument runs, in seed-emitted Rust, the settlement
+// the roster actually performs: RED if membership were decided by hash alone (the foreign-node and
+// settle-apart cases), by a provenance-reading field equality (the rewritten-provenance case), or if the
+// TypeFactKind precedence the old Map<Node, _> gave by key were lost (the precedence case). The interpreted arm
+// is test.claim.roster_kind_index_key_realization with the same expectations; their agreement is the executed
+// two-route comparison. Consumer: v2.compiler.infer infer_roster_kind_first_declared, which consults this index
+// for every node query during ingest.
+//
+// THE FIRST STDOUT LINE IS A PROTOCOL LINE, NOT PROSE: the native-claim harness refuses a report whose first
+// line does not begin with "roster " ("no observation: the first line is not a roster"), so the case-name list
+// below is prefixed exactly that way, as every other instrument in this module family does.
+
+data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "roster_root_finds_its_denotation_kind", observed: rki_roster_root_finds_its_denotation_kind(), expected: true },
+    FixtureCase { name: "provenance_rewritten_probe_still_finds_the_kind", observed: rki_provenance_rewritten_probe_still_finds_the_kind(), expected: true },
+    FixtureCase { name: "foreign_node_is_absent", observed: rki_foreign_node_is_absent(), expected: true },
+    FixtureCase { name: "record_fact_node_takes_type_fact_kind", observed: rki_record_fact_node_takes_type_fact_kind(), expected: true },
+    FixtureCase { name: "subject_edge_target_stays_type_denotation_kind", observed: rki_subject_edge_target_stays_type_denotation_kind(), expected: true },
+    FixtureCase { name: "distinct_members_settle_apart", observed: rki_distinct_members_settle_apart(), expected: true },
+    FixtureCase { name: "collision_pair_shares_a_bucket_and_is_not_equal", observed: rki_collision_pair_shares_a_bucket_and_is_not_equal(), expected: true },
+    FixtureCase { name: "colliding_sibling_in_the_same_bucket_is_absent", observed: rki_collision_sibling_in_the_same_bucket_is_absent(), expected: true },
+    FixtureCase { name: "colliding_entries_in_one_bucket_keep_their_own_kinds", observed: rki_collision_entries_in_one_bucket_keep_their_own_kinds(), expected: true },
+    FixtureCase { name: "declaration_only_rewrite_still_finds_the_kind", observed: rki_declaration_only_rewrite_still_finds_the_kind(), expected: true },
+    FixtureCase { name: "occurrence_only_rewrite_still_finds_the_kind", observed: rki_occurrence_only_rewrite_still_finds_the_kind(), expected: true },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
+  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}
