@@ -41687,6 +41687,9 @@ pub enum NullarySite {
         subject: String,
         cause: String,
     },
+    NullarySiteUnreadable {
+        subject: String,
+    },
 }
 
 pub fn nullary_site_reading(
@@ -41703,7 +41706,7 @@ pub fn nullary_site_reading(
             },
         };
         match nullary_type_argument_name(call.clone(), env.clone(), module_name) {
-            std::option::Option::None => Rc::new(NullarySite::NullarySiteTypeParameter {
+            std::option::Option::None => Rc::new(NullarySite::NullarySiteUnreadable {
                 subject: nullary_callee_name(),
             }),
             Some(t_name) => {
@@ -42034,13 +42037,57 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
             std::option::Option::None => Rc::new(vec![]),
             Some(b) => nullary_call_sites(b.clone(), descent.clone()),
         };
-        v1_rt::concat(
+        if (n.expr_data.clone() == Rc::new(ExprData::ExprBlock)) {
+            nullary_block_sites(
+                n.children.clone(),
+                scope.clone(),
+                scope.type_env.source_indices.clone(),
+            )
+        } else {
             v1_rt::concat(
-                v1_rt::concat(here.clone(), under.clone()),
-                under_rest.clone(),
-            ),
-            under_body.clone(),
-        )
+                v1_rt::concat(
+                    v1_rt::concat(here.clone(), under.clone()),
+                    under_rest.clone(),
+                ),
+                under_body.clone(),
+            )
+        }
+    })
+}
+
+pub fn nullary_block_sites(
+    children: Rc<Vec<Rc<Node>>>,
+    scope: Rc<InferScope>,
+    si: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match children.clone().first().cloned() {
+            std::option::Option::None => Rc::new(vec![]),
+            Some(h) => {
+                let here = nullary_call_sites(h.clone(), scope.clone());
+                let next = match (*h.expr_data.clone()).clone() {
+                    ExprData::ExprLet => {
+                        if ((h.children.clone().len() as i64) <= 1) {
+                            shadow_scope(
+                                scope.clone(),
+                                crate::v1_std_core::let_binding_name_at(h.clone(), si.clone()),
+                            )
+                        } else {
+                            scope.clone()
+                        }
+                    }
+                    _ => scope.clone(),
+                };
+                v1_rt::concat(
+                    here.clone(),
+                    nullary_block_sites(
+                        Rc::new(v1_rt::list_skip(&children.clone(), 1)),
+                        next,
+                        si.clone(),
+                    ),
+                )
+            }
+        }
     })
 }
 
@@ -42192,6 +42239,7 @@ pub fn compiler_nullary_rows(
     NullarySite::NullarySiteOk { t_ref, .. } => Rc::new(vec![t_ref.clone()]),
     NullarySite::NullarySiteTypeParameter { subject: _, .. } => Rc::new(vec![]),
     NullarySite::NullarySiteMismatch { .. } => Rc::new(vec![]),
+    NullarySite::NullarySiteUnreadable { subject: _, .. } => Rc::new(vec![]),
 }).iter().cloned());
                 }
                 __result
@@ -42268,60 +42316,23 @@ pub fn compiler_realized_nullary_refusals(
             Rc::new({
                 let mut __result = Vec::new();
                 for item in items.iter().cloned() {
-                    __result.extend(
-                        (*Rc::new({
-                            let mut __result = Vec::new();
-                            for s in nullary_call_sites(item.clone(), scope.clone())
-                                .iter()
-                                .cloned()
-                            {
-                                __result.extend(
-                                    (*match (*nullary_site_reading(
-                                        s.clone(),
-                                        env.clone(),
-                                        module_name.clone(),
-                                    ))
-                                    .clone()
-                                    {
-                                        NullarySite::NullarySiteTypeParameter {
-                                            subject: subject,
-                                            ..
-                                        } => Rc::new(vec![crate::v1_std_core::make_error_node(
-                                            Rc::new(
-                                                CompilerDiagnostic::TypeParameterInValuePosition {
-                                                    name: subject.clone(),
-                                                    span: s.span.clone(),
-                                                },
-                                            ),
-                                            module_name.clone(),
-                                        )]),
-                                        NullarySite::NullarySiteMismatch {
-                                            subject, cause, ..
-                                        } => Rc::new(vec![crate::v1_std_core::make_error_node(
-                                            Rc::new(CompilerDiagnostic::TypeMismatch {
-                                                expected: subject.clone(),
-                                                got: v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        nullary_callee_name(),
-                                                        ": ".to_string(),
-                                                    ),
-                                                    cause.clone(),
-                                                ),
-                                                span: s.span.clone(),
-                                            }),
-                                            module_name.clone(),
-                                        )]),
-                                        NullarySite::NullarySiteOk { .. } => Rc::new(vec![]),
-                                    })
-                                    .iter()
-                                    .cloned(),
-                                );
-                            }
-                            __result
-                        }))
-                        .iter()
-                        .cloned(),
-                    );
+                    __result.extend((*Rc::new({ let mut __result = Vec::new(); for s in nullary_call_sites(item.clone(), scope.clone()).iter().cloned() { __result.extend((*match (*nullary_site_reading(s.clone(), env.clone(), module_name.clone())).clone() {
+    NullarySite::NullarySiteTypeParameter { subject: subject, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeParameterInValuePosition {
+    name: subject.clone(),
+    span: s.span.clone(),
+}), module_name.clone())]),
+    NullarySite::NullarySiteMismatch { subject, cause, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeMismatch {
+    expected: subject.clone(),
+    got: v1_rt::concat(v1_rt::concat(nullary_callee_name(), ": ".to_string()), cause.clone()),
+    span: s.span.clone(),
+}), module_name.clone())]),
+    NullarySite::NullarySiteUnreadable { subject: subject, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeMismatch {
+    expected: v1_rt::concat("a statically readable T at '".to_string(), v1_rt::concat(subject.clone(), "': named arguments type_name and discriminant_of".to_string())),
+    got: v1_rt::concat(subject.clone(), " called with arguments the route cannot read statically".to_string()),
+    span: s.span.clone(),
+}), module_name.clone())]),
+    NullarySite::NullarySiteOk { .. } => Rc::new(vec![]),
+}).iter().cloned()); } __result })).iter().cloned());
                 }
                 __result
             })
@@ -42634,6 +42645,7 @@ pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node>
                     }
                     NullarySite::NullarySiteTypeParameter { subject: _, .. } => texpr.clone(),
                     NullarySite::NullarySiteMismatch { .. } => texpr.clone(),
+                    NullarySite::NullarySiteUnreadable { subject: _, .. } => texpr.clone(),
                 }
             }
         }
