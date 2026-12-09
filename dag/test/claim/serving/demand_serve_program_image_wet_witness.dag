@@ -204,7 +204,8 @@ test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve
 
 // CONTROL 1 (same responses). The same program answers the same way with no store beside its binary,
 // on the run that fills a store, and on the run that reuses it: the stored product is not a different
-// program, and a binary with no store directory beside it has no store at all. The comparison is
+// program, and a binary with no store directory beside it has no store at all -- and says so, naming the
+// path it looked for (operator, 2026-12-09: a missing store is visible on every run). The comparison is
 // against the value the probe's own source computes, so three matching wrong answers cannot pass.
 test fn reuse_answers_exactly_as_a_resolve_does() -> Bool {
   let dir = w_stage(label: "same")
@@ -218,7 +219,9 @@ test fn reuse_answers_exactly_as_a_resolve_does() -> Bool {
   let kept =
     bare != "" && bin != ""
       && without.code == w_expected_code(qty: 40)
-      && !string_contains(s: without.stderr, pattern: "[resolved-program]")
+      && string_contains(s: without.stderr, pattern: "[resolved-program] no store: ")
+      && string_contains(s: without.stderr, pattern: concat(resolved_program_store_root(serve_binary: bare as FilePath) as String, " does not exist"))
+      && !string_contains(s: without.stderr, pattern: "[resolved-program] committed")
       && filled.code == w_expected_code(qty: 40)
       && reused.code == w_expected_code(qty: 40)
       && w_reused(stderr: reused.stderr)

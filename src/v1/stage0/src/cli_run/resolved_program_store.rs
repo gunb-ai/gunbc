@@ -125,23 +125,33 @@ pub(crate) fn store_root_beside(executable: &Path) -> Option<PathBuf> {
 }
 
 /// The store this process may use: the provisioned directory beside the running binary. `Ok(None)`
-/// when nothing is there -- no store, the run resolves as before. A path that is there and is not a
-/// directory, or that cannot be inspected, REFUSES: a store the instance provisioned and this process
-/// cannot read is not the same fact as no store, and treating it as absent would resolve silently past
-/// it.
+/// when nothing is there -- no store, the run resolves as before -- and then a `no store` line naming the
+/// derived path is printed, on every run, so a missing store is visible and countable rather than silent
+/// (operator, 2026-12-09, approving this route). A path that is there and is not a directory, or that
+/// cannot be inspected, REFUSES: a store the instance provisioned and this process cannot read is not the
+/// same fact as no store, and treating it as absent would resolve silently past it.
 pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("the running binary's path could not be read: {e}"))?;
-    let Some(root) = store_root_beside(&exe) else {
-        return Ok(None);
-    };
+    let root = store_root_beside(&exe).ok_or_else(|| {
+        format!(
+            "the running binary's path {} has no directory to look for a store in",
+            exe.display()
+        )
+    })?;
     match std::fs::metadata(&root) {
         Ok(m) if m.is_dir() => Ok(Some(root)),
         Ok(_) => Err(format!(
             "{} is beside the running binary but is not a directory",
             root.display()
         )),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!(
+                "[resolved-program] no store: {} does not exist; this run resolves and stores nothing",
+                root.display()
+            );
+            Ok(None)
+        }
         Err(e) => Err(format!("{} could not be inspected: {e}", root.display())),
     }
 }
