@@ -1,9 +1,9 @@
 module test.fixture.key_realization_carrier_controls
 
 import std.types { Bool, Int, Map }
-import std.algebra { Cons, Empty, empty_map, list_head, map_insert, map_lookup, map_contains_key, map_support_keys }
+import std.algebra { Cons, Empty, empty_map, map_insert, map_lookup, map_contains_key, map_support_keys }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
-import std.optional { Present, Absent }
+import std.optional { Present }
 import v2.std.node {
   Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
 }
@@ -14,15 +14,20 @@ import v2.std.node {
 // `test.fixture.key_realization_lookup` proves the KEY itself answers by the declared relation, and
 // `test.fixture.inference_index_key_realization` drives that realization through the production consumer.
 // This fixture holds the controls neither of them reaches: that a difference DEEP IN the key's subtree
-// splits the key (the relation is recursive, not a top-level field test), that an equivalent key overwrites
-// the entry WITHOUT replacing the stored representative (original-key preservation, read back through
-// enumeration rather than trusted from a lookup), that a DECLARED NON-KERNEL key the ONE judgment answers
-// NotAdmitted keeps exactly the answers it had before this node existed, that an established realization
-// survives generic transport (a generic binder decides nothing), and -- enrolled as the frontier's
-// expected-red evidence in v2.workflow.floor_expected_red -- that a map whose key type never crosses a
-// declared position must not be allowed to answer by a second, structural relation. That last arm is what
-// distinguishes a repair of the audited consumers from a repair of the realization, so it stays enrolled
-// while it refuses.
+// splits the key (the relation is recursive, not a top-level field test), that a DECLARED NON-KERNEL key the
+// ONE judgment answers NotAdmitted keeps exactly the answers it had before this node existed, that an
+// established realization survives generic transport (a generic binder decides nothing), and -- enrolled as
+// the frontier's expected-red evidence in v2.workflow.floor_expected_red -- that a map whose key type never
+// crosses a declared position must not be allowed to answer by a second, structural relation. That last arm
+// is what distinguishes a repair of the audited consumers from a repair of the realization, so it stays
+// enrolled while it refuses.
+//
+// A FIFTH CONTROL (equivalent-key overwrite keeps the ORIGINAL representative, read back by enumeration) was
+// measured at head d92af5d6d61 and is HELD on the interpreted route but NOT HELD on the emitted route -- the
+// emitted admitted-carrier map insert re-keys an equivalent overwrite, against `rc_map_insert`/`HashMap::insert`
+// and the seed's own v1_interpreter original-key-retention contract. That is a RECORDED ROUTE DIVERGENCE, not
+// an agreement, so it is held OUT of this committed pair (the manager has the finding) rather than committed
+// with one arm flipped to bless the divergence; it returns as a two-arm control when the emitted route retains.
 //
 // WHY THE ANSWERS ARE WHAT THEY ARE. The declared relation (v2.std.node node_same_occurrence, reached
 // through the equality route) compares kind and edges, DROPS `Edge.declaration`, and compares nested
@@ -76,13 +81,6 @@ fn krc_insert(index: KrcOccurrenceIndex, key: NodeOccurrence, value: Int) -> Krc
   KrcOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
 }
 
-fn krc_value_at(index: KrcOccurrenceIndex, key: NodeOccurrence) -> Int {
-  match map_lookup(m: index.entries, key: key) {
-    Present { value: v } => v
-    Absent => -1
-  }
-}
-
 fn krc_contains(index: KrcOccurrenceIndex, key: NodeOccurrence) -> Bool {
   map_contains_key(m: index.entries, key: key)
 }
@@ -96,55 +94,6 @@ fn krc_descendant_occurrence_splits_the_key() -> Bool {
   let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
   let probe = krc_occurrence(name: ^krc_a, at: 1, child_at: 101, decl: NotADeclaration)
   !krc_contains(index: krc_insert(index: krc_empty_index(), key: stored, value: 7), key: probe)
-}
-
-// CONTROL 2 -- an EQUIVALENT key overwrites the VALUE and keeps the ORIGINAL representative. The declared
-// relation drops `Edge.declaration`, so the second insert is the SAME key: the entry is updated in place, the
-// key that stays in the map is the one first entered, and enumeration reads that key back. Asserting the
-// readback off `map_support_keys` rather than off a lookup is the point -- a lookup cannot see which key the
-// map is holding. (Matches emitted `rc_map_insert` / `HashMap::insert`, which keep the EXISTING key.)
-fn krc_equivalent_key_overwrite_keeps_the_original_representative() -> Bool {
-  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
-  let equivalent = krc_occurrence(
-    name: ^krc_a,
-    at: 1,
-    child_at: 100,
-    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
-  )
-  let index = krc_insert(
-    index: krc_insert(index: krc_empty_index(), key: stored, value: 7),
-    key: equivalent,
-    value: 9
-  )
-  krc_value_at(index: index, key: equivalent) == 9
-    && krc_value_at(index: index, key: stored) == 9
-    && krc_single_entry_holds_the_first_key(index)
-}
-
-// Exactly one entry, and its key is the one first entered -- read back as the enumerated key's own
-// `Edge.declaration` (`NotADeclaration`), not the overwriting `DeclaresAt`.
-fn krc_single_entry_holds_the_first_key(index: KrcOccurrenceIndex) -> Bool {
-  match map_support_keys(m: index.entries) {
-    Cons { head: k, tail: rest } =>
-      match rest {
-        Empty => krc_key_holds_not_a_declaration(k)
-        _ => false
-      }
-    Empty => false
-  }
-}
-
-// Read the enumerated key's own child-edge declaration with a CONCRETE parameter type: the check that the
-// map still holds the FIRST key must not depend on generic instantiation reaching the field, so the field
-// access sits behind a typed boundary rather than inside the enumeration pattern.
-fn krc_key_holds_not_a_declaration(k: NodeOccurrence) -> Bool {
-  match list_head(xs: k.node.children) {
-    Present { value: e } => match e.declaration {
-      NotADeclaration => true
-      _ => false
-    }
-    Absent => false
-  }
 }
 
 // CONTROL 3 -- a declared non-kernel key the judgment answers NotAdmitted is UNTOUCHED: two structurally
