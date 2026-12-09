@@ -262,15 +262,20 @@ fn minted_source_decl_witness(node: Node) -> CallTargetIdentity? {
   }
 }
 
-// THE PLAIN-ONLY WITNESS READER. Takes the semantics by PARAMETER (CallSemantics?) so the Rc the field
+// THE PLAIN-ONLY, ROW-ONLY WITNESS READER. Takes the semantics by PARAMETER (CallSemantics?) so the Rc the field
 // stores is unwrapped by the same mechanism call_semantics_target relies on -- matching the nested
 // `call_semantics` FIELD inline would bind an `Rc<CallSemantics>` and refuse to match the variant. Only
 // PlainCallSemantics (what the mint constructs) yields a witness; a SourceDeclarationCall carried under
-// ResolvedDirect/Lookup is resolution-produced, not a mint origin, and answers Absent.
+// ResolvedDirect/Lookup is resolution-produced, not a mint origin, and answers Absent. And the target must BE the
+// row (declaration_ref_eq to std_reflection_discriminant_row): the caret mint only ever stamps that one target, so
+// a SourceDeclarationCall naming anything else is not a genuine caret discriminant mint and answers Absent -- the
+// witness is trusted ONLY for the row, never for an arbitrary minted SourceDeclarationCall.
 fn minted_plain_source_target(cs: CallSemantics?) -> CallTargetIdentity? {
   match cs {
     Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: om, decl_name: dn } } } =>
-      Present { value: SourceDeclarationCall { owner_module_path: om, decl_name: dn } }
+      if declaration_ref_eq(a: decl_ref(module_path: om, decl_name: dn), b: std_reflection_discriminant_row) {
+        Present { value: SourceDeclarationCall { owner_module_path: om, decl_name: dn } }
+      } else { Absent }
     _ => Absent
   }
 }
@@ -307,37 +312,25 @@ fn discriminant_bare_legacy_exception(target: CallTargetIdentity) -> Bool {
   }
 }
 
-// ONE FAIL-CLOSED DECISION OVER TWO WITNESSES THAT MUST AGREE -- NOT a fallback. The waiver admits a
-// discriminant empty-record probe only when the present witnesses all resolve, BY IDENTITY, to the ONE
-// std_reflection_discriminant_row: neither present => refuse; exactly one present => it decides; both
-// present => BOTH must say discriminant, else refuse (fail closed -> the probe keeps MissingField). The
-// two witnesses cover DISJOINT populations by construction: the parse-minted ^Tag call is the only node
-// with a present source-decl witness (`s`), and there its other witness (`c`, the resolved call target)
-// derives from the SAME row, so they agree; authored calls answer on `c` alone. A disagreement -- one
-// witness pointing elsewhere -- is impossible from authoring and fails closed if ever manufactured. THE
-// ONE NON-IDENTITY ADMITTANCE: for an authored call with no mint witness, the `b`-only branch also
-// consults discriminant_bare_legacy_exception -- the bounded, spelling-keyed compatibility arm for the
-// legacy ambient-bare `discriminant` head (RuntimePrimitiveCall{primitive_name, projected_from: Absent}),
+// THE WAIVER DECISION OVER THE RESOLVED TARGET (amendment B: the two-witness agreement predicate is retired).
+// A discriminant empty-record probe is waived only when its RESOLVED call target names the ONE
+// std_reflection_discriminant_row (identity), OR it is the bounded legacy ambient-bare spelling exception. The
+// old second witness -- the parse-mint source-decl -- and its disagreement arm are GONE: once the caret's
+// CallTargetOutcome is derived FROM the mint through call_target_outcome_for_declaration (04_lookup), the resolved
+// target IS the minted row identity by construction, so "mint and resolution disagree" is now unreachable and the
+// arm was dead machinery (stern-ant-257 amendment B). Absent target (no resolved callee) => refuse. THE ONE
+// NON-IDENTITY ADMITTANCE is discriminant_bare_legacy_exception -- the bounded, spelling-keyed compatibility arm
+// for the legacy ambient-bare `discriminant` head (RuntimePrimitiveCall{primitive_name, projected_from: Absent}),
 // authorized by the names-series ruling, carried as a sighting on integration concern
-// v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope, and bounded to the same
-// structural scope the identity branch reaches (one actual, empty record literal, waiver-listed bare arm).
-// Every other path is a pure identity decision; the spelling arm never admits a homonym or a local binding.
-fn discriminant_waiver_eligible(a: CallTargetIdentity?, b: CallTargetIdentity?) -> Bool {
-  match a {
-    Present { value: x } =>
-      match b {
-        Present { value: y } => callee_is_std_reflection_discriminant(target: x) && callee_is_std_reflection_discriminant(target: y)
-        Absent => callee_is_std_reflection_discriminant(target: x)
-      }
-    Absent =>
-      match b {
-        // Authored call, no mint witness: an IDENTITY-resolved discriminant admits (SourceDeclarationCall
-        // from the resolver, or a RuntimePrimitiveCall whose projected_from Present names it); otherwise
-        // ONLY the bounded legacy ambient-bare spelling exception may -- nothing else. homonym/local
-        // bindings answer SourceDeclarationCall{other}/LocallyBoundCall, which neither branch admits.
-        Present { value: y } => callee_is_std_reflection_discriminant(target: y) || discriminant_bare_legacy_exception(target: y)
-        Absent => false
-      }
+// v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope, and bounded to the same structural
+// scope the identity branch reaches (one actual, empty record literal, waiver-listed bare arm). Every other path is
+// a pure identity decision; the spelling arm never admits a homonym (SourceDeclarationCall{other}) or a local
+// binding (LocallyBoundCall).
+fn discriminant_waiver_eligible(target: CallTargetIdentity?) -> Bool {
+  match target {
+    // A resolved discriminant admits by IDENTITY; otherwise ONLY the bounded legacy ambient-bare spelling arm may.
+    Present { value: y } => callee_is_std_reflection_discriminant(target: y) || discriminant_bare_legacy_exception(target: y)
+    Absent => false
   }
 }
 

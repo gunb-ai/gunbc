@@ -309,6 +309,22 @@ pub fn resolved_plain_call_target_for_outcome(
     }
 }
 
+pub fn call_target_outcome_for_declaration(
+    declared: Rc<DeclaredCallableIdentity>,
+) -> Option<Rc<CallTargetOutcome>> {
+    match (*resolved_declaration_call_target(declared)).clone() {
+        CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name: n,
+            projected_from: Some(d),
+            ..
+        } => Some(Rc::new(CallTargetOutcome::BuiltinCallableResolved {
+            primitive_name: n.clone(),
+            declared: Some(d.clone()),
+        })),
+        _ => std::option::Option::None,
+    }
+}
+
 pub fn census_fallback_skips_non_declaration_binding(name: String) -> bool {
     match crate::v1_compiler_infer_method::bare_call_non_declaration_binding(name) {
         NonDeclarationBinding::EmptyCollectionConstructor => true,

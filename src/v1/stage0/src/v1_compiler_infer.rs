@@ -6,6 +6,7 @@ use self::BrandNominalVerdict::*;
 use self::BuiltinResultArguments::*;
 use self::BuiltinResultAtCall::*;
 use self::CallArgumentFormalSelection::*;
+use self::CaretMintAuthority::*;
 use self::CarrierMatch::*;
 use self::DeclarationDemand::*;
 use self::DeclarationScope::*;
@@ -277,15 +278,15 @@ use crate::v1_compiler_infer_lookup::DeclaredArgContract::{
     ContractKnown, ContractUnavailable, MethodUnresolved,
 };
 pub use crate::v1_compiler_infer_lookup::{
-    census_declaration_identity, constructor_declaration_for_admission,
-    declared_arg_types_for_method, field_summary_for_type, func_env_declared_func_sig,
-    func_sig_from_global_bare, global_bare_callable_node, lookup_coproduct_common_field_node,
-    lookup_field_type_node, lookup_func_sig, lookup_in_scope, lookup_structural_method,
-    map_key_type_in_env, map_value_type_in_env, product_field_result_type,
-    resolve_known_method_node, resolve_method_receiver_type, resolve_scrutinee_type_node,
-    resolved_declaration_call_target, resolved_plain_call_target_for_outcome,
-    set_element_type_in_env, ConstructorDeclarationLookup, DeclarationLookupFailure,
-    DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
+    call_target_outcome_for_declaration, census_declaration_identity,
+    constructor_declaration_for_admission, declared_arg_types_for_method, field_summary_for_type,
+    func_env_declared_func_sig, func_sig_from_global_bare, global_bare_callable_node,
+    lookup_coproduct_common_field_node, lookup_field_type_node, lookup_func_sig, lookup_in_scope,
+    lookup_structural_method, map_key_type_in_env, map_value_type_in_env,
+    product_field_result_type, resolve_known_method_node, resolve_method_receiver_type,
+    resolve_scrutinee_type_node, resolved_declaration_call_target,
+    resolved_plain_call_target_for_outcome, set_element_type_in_env, ConstructorDeclarationLookup,
+    DeclarationLookupFailure, DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
 };
 use crate::v1_compiler_infer_method::NonDeclarationBinding::{
     BuiltinFunction, DeclarationOnly, EmptyCollectionConstructor, KernelMethodOnly,
@@ -446,42 +447,42 @@ use crate::v1_std_core::VarBindingKind::{
 pub use crate::v1_std_core::{
     admit_callers_entry_coords, admit_callers_entry_uninterpretable_spans, arg_name_at, arg_value,
     arm_body, arm_guard, arm_pattern, authored_name_at, binop_left, binop_right, bool_type,
-    build_newline_index, call_semantics_target, callable_identity,
-    callee_is_std_reflection_discriminant, cast_expr, cast_target, decl_ref_coords_label,
-    declaration_provenance_of, default_ident_span, diagnostic_frontier_occurrence_key,
-    diagnostic_to_span, discriminant_waiver_eligible, divergent_type, empty_intern_table,
-    error_type, expr_call_func_at, expr_has_non_tail_self_call, expr_has_self_call,
-    expr_is_any_literal, expr_literal_int_optional, expr_literal_string_optional,
-    expr_literal_symbol_optional, expr_method_name_at, expr_var_name_at, field_access_base,
-    field_access_field_at, field_access_spine, field_binding_name_at, field_binding_pattern,
-    field_init_node_name_at, field_init_node_value, field_node_name_at, field_node_type_expr,
-    find_child_named, find_property_string, float_type, fn_admit_callers, foreach_body,
-    foreach_collection, foreach_variable_at, generic_param_name_at, has_child_named, has_inferred,
-    if_condition, if_else_branch, if_then_branch, import_is_all, import_specific_names_at,
-    index_base, index_expr, int_type, intern, intern_str, is_child_accessor_in_model,
-    is_compiler_error, is_error_diagnostic, is_interpreter_blocking_diagnostic,
-    is_property_contraction, is_shell_transport, is_tree_size_reducing, lambda_body,
-    lambda_param_names_at, leaf_node_with_span, let_binding_name_at, let_body, let_value,
-    make_arg_node, make_arm_node, make_error_node, make_expr_error_node, make_expr_node,
-    make_field_binding_node, make_field_init_node, make_interp_part_node, make_named_expr_node,
-    make_param_node, make_pattern_binder_declaration_node, make_text_part_node,
-    make_transport_node, map_children, match_arm_nodes, match_scrutinee, method_arg_nodes,
-    method_receiver, minted_source_decl_witness, module_imports, module_items, module_node,
-    module_path_segments, no_span, node_name_span, none_type, param_node_default_value,
-    param_node_name_at, param_node_type_expr, preserve_outer_optional_cardinality,
-    qualified_last_segment, record_lit_expr_optional, record_lit_named_field_value_optional,
-    record_lit_type_name_at, resolved_node_is_kernel_identity_for_name, resource_use_name_at,
-    resource_use_resource, return_value, service_config_field_for_property_name,
-    service_config_field_property_name, slice_base, slice_end, slice_start, string_type,
-    symbol_type, type_name_compatible, type_reference_provenance, type_variable_binder_name,
-    unaryop_operand, undeclared_transport_node, unit_type, variant_node_fields,
-    with_optional_cardinality, with_required_cardinality, AdmitCallersEntry, CallSemantics,
-    CallTargetIdentity, Cardinality, CompilerDiagnostic, Connective, DeclRefCoords,
-    DeclarationMarker, DeclaredCallableIdentity, DeclaredFuncEnv, DeclaredFuncSig, ErrorNode,
-    ExprData, ExprErrorKind, FieldAccessSpine, FieldAccessStyle, FieldSummary, FieldValueShape,
-    FrontierOccurrenceKey, InferredNode, InternTable, MatchPattern, MethodSemantics, NewlineIndex,
-    Node, ParsedModuleItemKind, ResolvedCallFormal, ResolvedFormal, ServiceConfigField, StringPart,
-    UnaryOpKind, VarBindingKind,
+    build_newline_index, call_semantics_target, callable_identity, cast_expr, cast_target,
+    decl_ref_coords_label, declaration_provenance_of, default_ident_span,
+    diagnostic_frontier_occurrence_key, diagnostic_to_span, discriminant_waiver_eligible,
+    divergent_type, empty_intern_table, error_type, expr_call_func_at, expr_has_non_tail_self_call,
+    expr_has_self_call, expr_is_any_literal, expr_literal_int_optional,
+    expr_literal_string_optional, expr_literal_symbol_optional, expr_method_name_at,
+    expr_var_name_at, field_access_base, field_access_field_at, field_access_spine,
+    field_binding_name_at, field_binding_pattern, field_init_node_name_at, field_init_node_value,
+    field_node_name_at, field_node_type_expr, find_child_named, find_property_string, float_type,
+    fn_admit_callers, foreach_body, foreach_collection, foreach_variable_at, generic_param_name_at,
+    has_child_named, has_inferred, if_condition, if_else_branch, if_then_branch, import_is_all,
+    import_specific_names_at, index_base, index_expr, int_type, intern, intern_str,
+    is_child_accessor_in_model, is_compiler_error, is_error_diagnostic,
+    is_interpreter_blocking_diagnostic, is_property_contraction, is_shell_transport,
+    is_tree_size_reducing, lambda_body, lambda_param_names_at, leaf_node_with_span,
+    let_binding_name_at, let_body, let_value, make_arg_node, make_arm_node, make_error_node,
+    make_expr_error_node, make_expr_node, make_field_binding_node, make_field_init_node,
+    make_interp_part_node, make_named_expr_node, make_param_node,
+    make_pattern_binder_declaration_node, make_text_part_node, make_transport_node, map_children,
+    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
+    minted_source_decl_witness, module_imports, module_items, module_node, module_path_segments,
+    no_span, node_name_span, none_type, param_node_default_value, param_node_name_at,
+    param_node_type_expr, preserve_outer_optional_cardinality, qualified_last_segment,
+    record_lit_expr_optional, record_lit_named_field_value_optional, record_lit_type_name_at,
+    resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
+    return_value, service_config_field_for_property_name, service_config_field_property_name,
+    slice_base, slice_end, slice_start, string_type, symbol_type, type_name_compatible,
+    type_reference_provenance, type_variable_binder_name, unaryop_operand,
+    undeclared_transport_node, unit_type, variant_node_fields, with_optional_cardinality,
+    with_required_cardinality, AdmitCallersEntry, CallSemantics, CallTargetIdentity, Cardinality,
+    CompilerDiagnostic, Connective, DeclRefCoords, DeclarationMarker, DeclaredCallableIdentity,
+    DeclaredFuncEnv, DeclaredFuncSig, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine,
+    FieldAccessStyle, FieldSummary, FieldValueShape, FrontierOccurrenceKey, InferredNode,
+    InternTable, MatchPattern, MethodSemantics, NewlineIndex, Node, ParsedModuleItemKind,
+    ResolvedCallFormal, ResolvedFormal, ServiceConfigField, StringPart, UnaryOpKind,
+    VarBindingKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -2019,66 +2020,58 @@ pub fn scope_map_disagreement_refusal(
 })
 }
 
-pub fn minted_identity_disagreement_refusal(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum CaretMintAuthority {
+    OrdinaryCall,
+    AuthorizedCaret { outcome: Rc<CallTargetOutcome> },
+    UnrealizableCaret,
+}
+impl CaretMintAuthority {
+    pub fn outcome(&self) -> Rc<CallTargetOutcome> {
+        match self {
+            CaretMintAuthority::OrdinaryCall => panic!("no outcome on unit variant"),
+            CaretMintAuthority::AuthorizedCaret { outcome: __val, .. } => __val.clone(),
+            CaretMintAuthority::UnrealizableCaret => panic!("no outcome on unit variant"),
+        }
+    }
+}
+
+pub fn caret_mint_authority(node: Rc<Node>) -> Rc<CaretMintAuthority> {
+    match crate::v1_std_core::minted_source_decl_witness(node)
+        .as_deref()
+        .cloned()
+    {
+        Some(CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: om,
+            decl_name: dn,
+            ..
+        }) => match crate::v1_compiler_infer_lookup::call_target_outcome_for_declaration(Rc::new(
+            DeclaredCallableIdentity {
+                owner_module_path: om.clone(),
+                decl_name: dn.clone(),
+            },
+        )) {
+            Some(o) => Rc::new(CaretMintAuthority::AuthorizedCaret { outcome: o.clone() }),
+            std::option::Option::None => Rc::new(CaretMintAuthority::UnrealizableCaret),
+        },
+        Some(_) => Rc::new(CaretMintAuthority::OrdinaryCall),
+        std::option::Option::None => Rc::new(CaretMintAuthority::OrdinaryCall),
+    }
+}
+
+pub fn caret_mint_unrealizable_refusal(
     name: String,
     span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
 ) -> Rc<InferResult> {
     Rc::new(InferResult {
-    typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("minted caret call '".to_string(), name.clone()), "' disagrees with its resolved declaration".to_string()), span.clone()),
+    typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("minted caret call '".to_string(), name.clone()), "' does not realize through its declaration projection".to_string()), span.clone()),
     emissions: infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::InternalError {
-    message: v1_rt::concat(v1_rt::concat("compiler-minted caret call '".to_string(), name.clone()), "' carries the minted std.reflection::discriminant identity, but its resolution did not denote that declaration (a same-spelled lexical binding captured the bare spelling); refusing rather than apply another declaration's application plan to the minted target".to_string()),
+    message: v1_rt::concat(v1_rt::concat("compiler-minted caret call '".to_string(), name.clone()), "' carries the minted std.reflection::discriminant identity, but call_target_outcome_for_declaration found no projected-primitive realization for it; refusing rather than guess a target or fall through to a spelling-based resolution".to_string()),
     span: span.clone(),
 }), scope.module_name.clone())])),
 })
-}
-
-pub fn minted_identity_disagreement_for_outcome(
-    func_name: String,
-    outcome: Rc<CallTargetOutcome>,
-    node: Rc<Node>,
-    span: Rc<SourceSpan>,
-    scope: Rc<InferScope>,
-) -> Option<Rc<InferResult>> {
-    match crate::v1_std_core::minted_source_decl_witness(node) {
-        Some(m) => {
-            if (crate::v1_std_core::callee_is_std_reflection_discriminant(m.clone())
-                && !crate::v1_std_core::callee_is_std_reflection_discriminant(
-                    crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(
-                        outcome,
-                    ),
-                ))
-            {
-                Some(minted_identity_disagreement_refusal(func_name, span, scope))
-            } else {
-                std::option::Option::None
-            }
-        }
-        std::option::Option::None => std::option::Option::None,
-    }
-}
-
-pub fn minted_then_constructor_admission(
-    func_name: String,
-    call_target: Rc<CallTargetOutcome>,
-    node: Rc<Node>,
-    span: Rc<SourceSpan>,
-    scope: Rc<InferScope>,
-) -> Option<Rc<InferResult>> {
-    match minted_identity_disagreement_for_outcome(
-        func_name,
-        call_target.clone(),
-        node,
-        span.clone(),
-        scope.clone(),
-    ) {
-        Some(r) => Some(r.clone()),
-        std::option::Option::None => constructor_reference_admission_for_outcome(
-            call_target.clone(),
-            span.clone(),
-            scope.clone(),
-        ),
-    }
 }
 
 pub fn constructor_reference_admission_enforced() -> bool {
@@ -18499,7 +18492,22 @@ Rc::new(InferResult {
             );
             let span = texpr.span.clone();
             let call_args = texpr.children.clone();
-            let call_target = call_target_for_direct_call(scope.clone(), func_name.clone());
+            let caret_authority = caret_mint_authority(texpr.clone());
+            let caret_unrealizable = match (*caret_authority.clone()).clone() {
+                CaretMintAuthority::UnrealizableCaret => true,
+                _ => false,
+            };
+            if caret_unrealizable.clone() {
+                return caret_mint_unrealizable_refusal(
+                    func_name.clone(),
+                    span.clone(),
+                    scope.clone(),
+                );
+            }
+            let call_target = match (*caret_authority.clone()).clone() {
+                CaretMintAuthority::AuthorizedCaret { outcome: o, .. } => o.clone(),
+                _ => call_target_for_direct_call(scope.clone(), func_name.clone()),
+            };
             match (*call_target.clone()).clone() {
                 CallTargetOutcome::CallableAmbiguous {
                     candidates: ambiguous_fn_candidates,
@@ -18520,10 +18528,8 @@ Rc::new(InferResult {
                     span.clone(),
                     scope.clone(),
                 ),
-                _ => match minted_then_constructor_admission(
-                    func_name.clone(),
+                _ => match constructor_reference_admission_for_outcome(
                     call_target.clone(),
-                    texpr.clone(),
                     span.clone(),
                     scope.clone(),
                 ) {
@@ -18780,7 +18786,7 @@ Rc::new(InferResult {
                                 }
                             }
                         };
-                        let arg_infer_results = payload_arm_tag_reference_waiver_results(crate::v1_std_core::minted_source_decl_witness(texpr.clone()), Some(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone())), arg_call.results.clone(), scope.clone());
+                        let arg_infer_results = payload_arm_tag_reference_waiver_results(Some(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone())), arg_call.results.clone(), scope.clone());
                         let call_subst = arg_call.subst.clone();
                         let typed_args = Rc::new({
                             let mut __result = Vec::new();
@@ -18976,16 +18982,10 @@ Rc::new(InferResult {
                                         );
                                     Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
-    call_semantics: match crate::v1_std_core::minted_source_decl_witness(texpr.clone()) {
-    Some(mint_target) => Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
-    target: mint_target.clone(),
-    application_plan: call_application_plan.clone(),
-})),
-    std::option::Option::None => Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
+    call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
     application_plan: call_application_plan.clone(),
 })),
-},
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
@@ -22700,12 +22700,11 @@ pub fn payload_arm_tag_reference_is_waived(arm_name: String, scope: Rc<InferScop
 }
 
 pub fn payload_arm_tag_reference_waiver_results(
-    a: Option<Rc<CallTargetIdentity>>,
-    b: Option<Rc<CallTargetIdentity>>,
+    target: Option<Rc<CallTargetIdentity>>,
     results: Rc<Vec<Rc<ArgInferResult>>>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<ArgInferResult>>> {
-    if (!crate::v1_std_core::discriminant_waiver_eligible(a, b)
+    if (!crate::v1_std_core::discriminant_waiver_eligible(target)
         || ((results.clone().len() as i64) != 1))
     {
         results.clone()

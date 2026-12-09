@@ -392,6 +392,26 @@ fn resolved_plain_call_target_for_outcome(outcome: CallTargetOutcome) -> CallTar
   }
 }
 
+// THE REVERSE OF resolved_plain_call_target_for_outcome FOR THE BY-IDENTITY CASE. The consumer above turns a
+// resolution OUTCOME into an identity; this turns a declaration IDENTITY back into the outcome the ExprCall arm
+// runs on, for a target the COMPILER itself minted and already knows (the caret `^(v)` discriminant call). It
+// asks the SAME by-identity authority every other identity answer uses -- resolved_declaration_call_target, which
+// reads the std.primitive_projection row -- so the primitive key and signature come from THE ROW, never spelled at
+// the consumer. It maps ONLY the arm that authority actually yields for such a declaration: a RuntimePrimitiveCall
+// whose projected_from is Present (a HostRealizedSeam / ModeledProjection of a real declaration) becomes
+// BuiltinCallableResolved -- the very outcome a bare call to the same primitive resolves to, so the caret and the
+// bare head realize identically and a same-spelled lexical binding can never divert the mint. EVERY other answer
+// (no projection row, a bare SourceDeclarationCall, projected_from Absent, LocallyBoundCall, Undetermined) is
+// Absent: this authority never GUESSES an outcome. Absent is the caller's signal that the minted identity does not
+// realize, which the ExprCall arm refuses located (it is not a fallback to the spelling route).
+fn call_target_outcome_for_declaration(declared: DeclaredCallableIdentity) -> CallTargetOutcome? {
+  match resolved_declaration_call_target(declared: declared) {
+    RuntimePrimitiveCall { primitive_name: n, projected_from: Present { value: d } } =>
+      Present { value: BuiltinCallableResolved { primitive_name: n, declared: Present { value: d } } }
+    _ => Absent
+  }
+}
+
 
 
 // COLLECT EVERY ADMISSIBLE CANDIDATE, THEN DECIDE.

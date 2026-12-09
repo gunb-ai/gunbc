@@ -382,10 +382,17 @@ pub fn minted_plain_source_target(cs: Option<Rc<CallSemantics>>) -> Option<Rc<Ca
             else {
                 unreachable!()
             };
-            Some(Rc::new(CallTargetIdentity::SourceDeclarationCall {
-                owner_module_path: om.clone(),
-                decl_name: dn.clone(),
-            }))
+            if crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(om.clone(), dn.clone()),
+                std_reflection_discriminant_row(),
+            ) {
+                Some(Rc::new(CallTargetIdentity::SourceDeclarationCall {
+                    owner_module_path: om.clone(),
+                    decl_name: dn.clone(),
+                }))
+            } else {
+                std::option::Option::None
+            }
         }
         _ => std::option::Option::None,
     }
@@ -402,25 +409,13 @@ pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> boo
     }
 }
 
-pub fn discriminant_waiver_eligible(
-    a: Option<Rc<CallTargetIdentity>>,
-    b: Option<Rc<CallTargetIdentity>>,
-) -> bool {
-    match a.clone() {
-        Some(x) => match b.clone() {
-            Some(y) => {
-                (callee_is_std_reflection_discriminant(x.clone())
-                    && callee_is_std_reflection_discriminant(y.clone()))
-            }
-            std::option::Option::None => callee_is_std_reflection_discriminant(x.clone()),
-        },
-        std::option::Option::None => match b.clone() {
-            Some(y) => {
-                (callee_is_std_reflection_discriminant(y.clone())
-                    || discriminant_bare_legacy_exception(y.clone()))
-            }
-            std::option::Option::None => false,
-        },
+pub fn discriminant_waiver_eligible(target: Option<Rc<CallTargetIdentity>>) -> bool {
+    match target.clone() {
+        Some(y) => {
+            (callee_is_std_reflection_discriminant(y.clone())
+                || discriminant_bare_legacy_exception(y.clone()))
+        }
+        std::option::Option::None => false,
     }
 }
 
