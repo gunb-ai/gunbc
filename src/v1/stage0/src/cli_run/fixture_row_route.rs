@@ -2326,7 +2326,7 @@ mod tests {
         };
         // CONTROL (1): two predicates over BYTE-IDENTICAL operands plan to the SAME slot, so the caller
         // folds that operand exactly once and both read the same acquired observation.
-        let mut operands: Vec<String> = Vec::new();
+        let mut operands: Vec<FixtureOperand> = Vec::new();
         let first = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         let second = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         assert_eq!(
@@ -2340,7 +2340,7 @@ mod tests {
         }
         // CONTROL (2): two operands that DIFFER IN BYTES under the SAME module path get independent
         // slots (independent folds) -- grouping is by content, not by the module name.
-        let mut operands: Vec<String> = Vec::new();
+        let mut operands: Vec<FixtureOperand> = Vec::new();
         let a = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         let b = plan_check(&census_check("module std.x; let a = 2;"), &mut operands);
         assert_eq!(
@@ -2354,7 +2354,7 @@ mod tests {
         }
         // A readout check carries its own source and registers NO census operand (it drives the readout,
         // not the fold), so it is never mistaken for a duplicate census compile.
-        let mut operands: Vec<String> = Vec::new();
+        let mut operands: Vec<FixtureOperand> = Vec::new();
         let readout = ParsedCheck {
             modules: vec![ParsedModule {
                 path: FIXTURE_SOURCE_PATH.to_string(),
@@ -2370,6 +2370,42 @@ mod tests {
             CheckPlan::Readout { .. }
         ));
         assert!(operands.is_empty(), "a readout registers no census operand");
+
+        // MULTI-MODULE (layer 2): acquisition-once holds ACROSS THE MODULE LIST, keyed on the canonical
+        // (entry, [(path, content)]) form. Two byte-identical manifests intern to ONE operand (one host
+        // fold); two that differ in ANY module's bytes get independent operands -- the manifest is its
+        // bytes, not its module names, exactly as for a single source.
+        let paths = vec!["m/peer.dag".to_string(), "m/entry.dag".to_string()];
+        let mut manifest_operands: Vec<FixtureOperand> = Vec::new();
+        let c1 = intern_manifest(
+            &mut manifest_operands,
+            &paths,
+            &["peer".to_string(), "entry".to_string()],
+            "m/entry.dag",
+        );
+        let c2 = intern_manifest(
+            &mut manifest_operands,
+            &paths,
+            &["peer".to_string(), "entry".to_string()],
+            "m/entry.dag",
+        );
+        assert_eq!(c1, c2, "byte-identical manifests share one acquired fold");
+        assert_eq!(manifest_operands.len(), 1, "one manifest, one operand");
+        let c3 = intern_manifest(
+            &mut manifest_operands,
+            &paths,
+            &["peer".to_string(), "entry CHANGED".to_string()],
+            "m/entry.dag",
+        );
+        assert_ne!(
+            c1, c3,
+            "a differing module byte is a different subject, so an independent fold"
+        );
+        assert_eq!(
+            manifest_operands.len(),
+            2,
+            "the differing manifest is a second operand"
+        );
     }
 
     /// A CENSUS THAT COULD NOT BE TAKEN IS NEVER READ AS AN EMPTY CENSUS, not even by a predicate that
