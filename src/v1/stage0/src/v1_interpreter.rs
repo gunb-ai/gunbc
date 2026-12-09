@@ -1354,10 +1354,18 @@ impl MapCarrier {
     ///
     /// `Ok(())` covers "already stands exactly like this" (an idempotent re-establishment is not a
     /// second decision) and "nothing to establish yet" (`NoOpinion`, a generic binder): those maps
-    /// stay unbound, and an unbound map REFUSES a key operation rather than answering structurally.
-    /// A map that has already answered a key operation, or a map being offered a DIFFERENT
-    /// established relation, refuses -- the earlier answers were given by another relation, and
-    /// re-keying them now would claim the later relation had decided them (no re-keying).
+    /// stay unbound. An UNBOUND map is the draft's legacy population: it answers key operations by
+    /// the structural spine and its standing is UNJUDGED -- it is not "established Structural", which
+    /// is a positive decision only a construction boundary can make, and the enrolled free-standing
+    /// and generic-construction controls keep that population visible.
+    ///
+    /// A map that has already answered a key operation, or already holds entries, does not QUALIFY
+    /// for a first establishment (empty-and-unused is necessary, not sufficient): an ADMITTED offer
+    /// then FAILS CLOSED rather than letting the map go on answering an admitted carrier by the
+    /// spine, and a structural offer to a still-unbound map is dropped rather than retroactively
+    /// labelling those legacy answers. A map being offered a DIFFERENT established relation refuses:
+    /// the earlier answers were given by another relation, and re-keying them now would claim the
+    /// later relation had decided them (no re-keying).
     pub(crate) fn try_establish(
         &self,
         ev: Rc<crate::v1_compiler_infer::MapKeyRealizationEvidence>,
@@ -1397,11 +1405,6 @@ impl MapCarrier {
             }
             _ => {}
         }
-        if self.used.get() || !self.entries.is_empty() {
-            return Err(refused(
-                "a map that has already answered a key operation, or already holds entries, cannot have its key relation established afterwards",
-            ));
-        }
         let want = match &*ev {
             Ev::MapKeyEvidenceStructural { .. } => MapKeyEstablishment::Structural,
             Ev::MapKeyEvidenceAdmitted {
@@ -1426,17 +1429,49 @@ impl MapCarrier {
             }
             _ => unreachable!("handled above"),
         };
+        // One establishment per map, and it is IDEMPOTENT: the same map crossing two declared
+        // positions, or a generic body instantiated twice at the same key type, is one decision and
+        // not a second one. Agreement is therefore checked before any gate on the map's history.
+        {
+            let cur = self.establishment();
+            let agrees = match (&cur, &want) {
+                (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => true,
+                (MapKeyEstablishment::Admitted(a), MapKeyEstablishment::Admitted(b)) => {
+                    a.same_authority(b)
+                }
+                _ => false,
+            };
+            if agrees {
+                return Ok(());
+            }
+        }
+        // A map that has already answered a key operation, or already holds entries, does not qualify
+        // for a FIRST establishment. What the offered relation then does is the ruling's distinction:
+        //  - an ADMITTED offer fails closed. The answers this map has already given were structural,
+        //    and a map whose key type is an admitted carrier must not silently go on answering by
+        //    the spine (a refusal that disagrees with a success elsewhere is recorded as a refusal,
+        //    never as route agreement);
+        //  - a STRUCTURAL offer to a map whose standing is still Unbound is DROPPED, not adopted:
+        //    those answers are legacy and their standing is unjudged, so adopting would claim the
+        //    later evidence had decided them;
+        //  - anything else -- a different relation on a map that already carries one -- refuses.
+        if self.used.get() || !self.entries.is_empty() {
+            return match (&*self.establishment.borrow(), &want) {
+                (MapKeyEstablishment::Unbound, MapKeyEstablishment::Structural) => Ok(()),
+                (_, MapKeyEstablishment::Admitted(_)) => Err(refused(
+                    "this map has already answered a key operation (or already holds entries) by the structural spine, so its admitted key relation cannot be established afterwards",
+                )),
+                _ => Err(refused(
+                    "this map has already answered a key operation, or already holds entries, so its key relation cannot be established afterwards",
+                )),
+            };
+        }
         let mut cur = self.establishment.borrow_mut();
-        match (&*cur, &want) {
-            (MapKeyEstablishment::Unbound, _) => {
+        match &*cur {
+            MapKeyEstablishment::Unbound => {
                 *cur = want;
                 Ok(())
             }
-            (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => Ok(()),
-            (
-                MapKeyEstablishment::Admitted(a),
-                MapKeyEstablishment::Admitted(b),
-            ) if a.same_authority(b) => Ok(()),
             _ => Err(refused(
                 "this map's key relation is already established; a map keeps one relation for its lifetime",
             )),
