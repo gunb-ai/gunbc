@@ -307,8 +307,11 @@ fn lcr_is_record_payload(index: SymbolIndex) -> Bool {
 // reached through its production consumer -- the reference-derived pool of v2.lens.module_graph filled
 // each located root with symbol_index_fill_module_root -- and that consumer is gone: no consumer in
 // the edge fold reads an index out of the pool, so the pool stopped carrying one. The door itself is
-// unchanged and still has a production consumer elsewhere (v2.compiler.body_lowering_fold calls
-// symbol_index_fill_module_root), which is what makes this a door rather than a test-only helper.
+// unchanged; its remaining threaded consumer, v2.compiler.body_lowering_fold, terminates in a parity
+// CLAIM, not in production (stern-ant-257 nit on 1a3c284af4), so it is not the door's claim to
+// production. What keeps this a door rather than a test-only helper is its contract position in the
+// fill family: production fills the same declaration records through the multi-root step
+// symbol_index_fill_module_roots when it builds the resolver context the pool retains.
 // NULLARY AND PURE so the floor prepares it once (v2.workflow.floor_pure_producer_share), as
 // lcr_loaded_roots is: the ingest is the whole cost and neither claim is about it.
 fn lcr_located_roots() -> Outcome<List<LocatedModuleRoot>> {
@@ -332,7 +335,7 @@ fn lcr_single_root_fill_index(items: List<LocatedModuleRoot>) -> SymbolIndex {
   )
 }
 
-test fn a_record_through_the_located_pool_is_a_declared_payload_holds() -> Bool {
+test fn a_record_through_the_single_root_fill_is_a_declared_payload_holds() -> Bool {
   match lcr_located_roots() {
     Rejected { diagnostics: _ } => false
     Accepted { value: items, diagnostics: _ } =>

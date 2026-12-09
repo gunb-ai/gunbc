@@ -533,10 +533,11 @@ fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.len
     field: "carrier_trees_subtree_nodes",
     value: to_string(value: retained_tree_nodes(items: items))
   )
-  // No carrier_index_* row: ReferenceDerivedPool stopped carrying a keyed declaration index. The
-  // static fact is what removed it -- no consumer in the edge fold reads an index out of the pool --
-  // and index_only below still measures the fill step the producer no longer performs. Its memory
-  // contribution is UNMEASURED; these legs never claimed to separate carriers.
+  // No carrier_index_* row: ReferenceDerivedPool stopped carrying a DIRECT keyed declaration index.
+  // The static fact is what removed it -- no consumer in the edge fold reads an index out of the pool
+  // -- and index_only below still measures that DIRECT fill step the producer no longer performs (the
+  // context-owned SymbolIndex fill is separate and stays covered by qualification_carriers). Its
+  // memory contribution is UNMEASURED; these legs never claimed to separate carriers.
   let _roster_line = mark(field: "carrier_roster", value: to_string(value: std.algebra.length(xs: pool.roster)))
   let _qn_line = mark(field: "carrier_qn_by_path", value: to_string(value: count_keys(m: pool.qn_by_path)))
   true
@@ -1528,14 +1529,26 @@ type QualificationCarrier {
   decl_name: String
 }
 
-// THE CARRIERS ARE WHAT THE PRODUCER BUILDS, not what a similar producer once built. The keyed
-// declaration index (v2.std.symbol_index SymbolIndex) used to be filled here, member by member, and
-// was listed as a third carrier on that footing; the producer no longer builds it -- no consumer in
-// the edge fold reads an index out of the pool -- so listing it would put a carrier in `constructed`
-// that the subject does not construct, which is the lie this reading exists to refuse. A rewrite that
-// moves retention from one carrier to another is still refused: `constructed` lists every carrier the
-// producer builds, a threaded argument included (stern-ant-257, R1 ruling 2), so the surviving pair
-// below is checked as the producer's own, not as a selection.
+// THE CARRIERS ARE WHAT THE PRODUCER BUILDS, not what a similar producer once built. TWO keyed
+// declaration indexes must not be conflated (stern-ant-257, REQUEST_CHANGES P1 on 1a3c284af4):
+//  - the DELETED direct index: ReferenceDerivedPool used to carry `index: SymbolIndex` and fill it
+//    member by member. That field is gone and the producer builds it nowhere; no consumer in the
+//    edge fold reads an index out of the pool. Listing THAT would put a carrier in `constructed`
+//    the subject does not construct - the lie this reading exists to refuse.
+//  - the RETAINED context-owned indexes: the pool keeps its resolution context, which holds
+//    `symbol_index: SymbolIndex` and `closure_declarations: Optional<ClosureIndex>` (whose
+//    `declarations` is a SymbolIndex), both built through symbol_index_fill_module_roots, and the
+//    pool prewarms the closure (v2.compiler.name_resolve ~250-329). The producer still builds
+//    SymbolIndex - transitively, inside the retained context - so its lifecycle stays COVERED in
+//    this report. Dropping it here on "the pool has no index field" grounds would under-report
+//    residency exactly where the keyed Map still materialises.
+// The reading is honest about its sight lines: it qualifies a carrier when the declaration resolves
+// and refuses otherwise; it does NOT see through an opaque Outcome-typed field to what the host
+// parked behind it (its own unrecognized:Outcome row), so completeness is claimed over the carriers
+// the producer builds directly or transitively-as-carrier, not over host-internal values behind
+// Outcome. A rewrite that moves retention from one carrier to another is still refused:
+// `constructed` lists every carrier the producer builds, a threaded argument included
+// (stern-ant-257, R1 ruling 2).
 data qualification_carriers: List<QualificationCarrier> = [
   QualificationCarrier {
     module_path: "v2.lens.module_graph",
@@ -1546,6 +1559,11 @@ data qualification_carriers: List<QualificationCarrier> = [
     module_path: "v2.lens.module_graph",
     file_path: "src/v2/lens/module_graph.dag",
     decl_name: "LocatedModuleRoot"
+  },
+  QualificationCarrier {
+    module_path: "v2.std.symbol_index",
+    file_path: "src/v2/std/symbol_index.dag",
+    decl_name: "SymbolIndex"
   }
 ]
 
@@ -2341,8 +2359,8 @@ fn carrier_occurrence_field(occurrence: v2.lens.reference_derived_residency_read
   }
 }
 
-// The declaration node, from the located module root, through the fill the producer no longer performs
-// itself: the fill is used here as the door into the module's own declarations.
+// The declaration node, from the located module root, through the DIRECT pool fill the producer no
+// longer performs itself: the fill is used here as the door into the module's own declarations.
 fn carrier_declaration_node(
   item: v2.lens.module_graph.LocatedModuleRoot,
   decl_name: String
@@ -2396,6 +2414,26 @@ fn carrier_shape_verdict_text(
       subject: _,
       failure: failure
     } => concat("refused:", qualification_failure_text(failure: failure))
+  }
+}
+
+// THE SHAPED REFUSAL, TYPED (stern-ant-257, REQUEST_CHANGES P2 on 1a3c284af4): an unbounded carrier
+// must be refused with EXACTLY whole_corpus_syntax_at_construction_peak naming the ReferenceDerivedPool
+// declaration identity. Accepting "any refusal" would let an unrelated failure (an unreadable member,
+// an absent reading) certify the same shape for the wrong reason.
+fn carrier_shape_refusal_is_whole_corpus_peak_on_pool(
+  verdict: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyQualification
+) -> std.types.Bool {
+  match verdict {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused {
+      subject: _,
+      failure: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: carrier }
+    } =>
+      std.decl_ref.declaration_ref_display_key(ref: carrier)
+        == std.decl_ref.declaration_ref_display_key(
+             ref: std.decl_ref.decl_ref(module_path: carrier_shape_module, decl_name: carrier_shape_decl_name)
+           )
+    _ => false
   }
 }
 
@@ -2503,8 +2541,11 @@ fn carrier_shape_invoked(
             into: violations4
           )
           let violations6 = carrier_shape_check(
-            satisfied: (carrier_shape_verdict_text(verdict: verdict) != "qualified"),
-            stipulation: "the qualification QUALIFIED on an unbounded carrier; the retained syntax has moved where this reading cannot see",
+            satisfied: carrier_shape_refusal_is_whole_corpus_peak_on_pool(verdict: verdict),
+            stipulation: concat(
+              "the qualification must refuse with whole_corpus_syntax_at_construction_peak on the ReferenceDerivedPool declaration identity; verdict read: ",
+              carrier_shape_verdict_text(verdict: verdict)
+            ),
             into: violations5
           )
           if std.algebra.length(xs: violations6) > 0 {
