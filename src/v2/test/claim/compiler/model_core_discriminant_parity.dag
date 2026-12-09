@@ -5,56 +5,77 @@ module v2.test.claim.compiler.model_core_discriminant_parity
 // ways -- statically lowered at emit (zero-field fold, synthesized coproduct match, type-name arm)
 // and, through the identity-keyed host bridge, by v1_rt::discriminant over the Debug rendering.
 // Twelve members below pin the six ModelCorePrimitiveFactAxis constructors against
-// model_core_primitive_fact_axis_is_surface / _is_core with NO literal atom at the member root
-// (each body is a call, or a negated call), so acceptance is the functions' own answers rather than
-// a comparison whose atoms the claim-route eval gate today grounds. The pair leg runs the SAME
+// model_core_primitive_fact_axis_is_surface / _is_core with every member root a Str == Str literal comparison against a claim-local reader
+// (the shape the native lane admits; Bool literal roots meet the recorded eval grounding rung),
+// so acceptance is the functions' own answers routed through the discriminant tag. The pair leg runs the SAME
 // twelve through the interpreter (gunbc run --function) and the twelve must answer true on both
 // routes. ZERO imports (import-cut rule): every head is a full path.
 
+// Claim-local readers: each renders one model_core axis read as a verdict string, so
+// every member root is a Str == Str literal comparison -- the shape the native lane
+// admits through to the emitted runtime (the dbp probe's Str roots reached v1_rt;
+// Bool literal roots meet the eval grounding rung for literal atoms). The answers
+// still come from model_core, which computes them from the discriminant tag.
+fn surface_read(axis: v2.std.node.Symbol) -> String {
+  if v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: axis) {
+    "yes"
+  } else {
+    "no"
+  }
+}
+
+fn core_read(axis: v2.std.node.Symbol) -> String {
+  if v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: axis) {
+    "yes"
+  } else {
+    "no"
+  }
+}
+
 test fn mcdp_surface_is_true_for_surface_spelling() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisSurfaceSpelling) == true
+  surface_read(axis: ^ModelCoreFactAxisSurfaceSpelling) == "yes"
 }
 
 test fn mcdp_surface_is_false_for_width() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisWidth) == false
+  surface_read(axis: ^ModelCoreFactAxisWidth) == "no"
 }
 
 test fn mcdp_surface_is_false_for_signedness() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisSignedness) == false
+  surface_read(axis: ^ModelCoreFactAxisSignedness) == "no"
 }
 
 test fn mcdp_surface_is_false_for_range() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisRange) == false
+  surface_read(axis: ^ModelCoreFactAxisRange) == "no"
 }
 
 test fn mcdp_surface_is_false_for_encoding() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisEncoding) == false
+  surface_read(axis: ^ModelCoreFactAxisEncoding) == "no"
 }
 
 test fn mcdp_surface_is_false_for_overflow_disposition() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisOverflowDisposition) == false
+  surface_read(axis: ^ModelCoreFactAxisOverflowDisposition) == "no"
 }
 
 test fn mcdp_core_is_true_for_width() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisWidth) == true
+  core_read(axis: ^ModelCoreFactAxisWidth) == "yes"
 }
 
 test fn mcdp_core_is_true_for_signedness() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisSignedness) == true
+  core_read(axis: ^ModelCoreFactAxisSignedness) == "yes"
 }
 
 test fn mcdp_core_is_true_for_range() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisRange) == true
+  core_read(axis: ^ModelCoreFactAxisRange) == "yes"
 }
 
 test fn mcdp_core_is_true_for_encoding() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisEncoding) == true
+  core_read(axis: ^ModelCoreFactAxisEncoding) == "yes"
 }
 
 test fn mcdp_core_is_true_for_overflow_disposition() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisOverflowDisposition) == true
+  core_read(axis: ^ModelCoreFactAxisOverflowDisposition) == "yes"
 }
 
 test fn mcdp_core_is_false_for_surface_spelling() -> Bool {
-  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisSurfaceSpelling) == false
+  core_read(axis: ^ModelCoreFactAxisSurfaceSpelling) == "no"
 }
