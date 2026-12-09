@@ -1,0 +1,297 @@
+module v2.test.claim.infer_construct_type_settlement
+
+// WHICH EXIT CLOSED A CONSTRUCTION'S TYPE (construct-settlement observation, 2026-12-09).
+// `infer_record_construct_type` decided a construction's type through two Absent exits and reported both as the one
+// `ConstructTypeAbsent` site, so a vanishing construct type could not be attributed: one exit means the formal-argument
+// judgments were not complete, the other means a declared type parameter had no recorded instance, and those are
+// different lanes' repairs. The settlement now says which, as DATA beside its own decision
+// (`v2.compiler.infer::ConstructTypeSettlement`), and the not-derived fact carries it
+// (`v2.compiler.inferred_tree::ConstructTypeAbsentCause` on the `GroundingNotDerived` arm).
+//
+// THESE CONTROLS SUPPLY THEIR INPUTS. The settlement is a pure function of (type_path, type_params, instances,
+// decided), so each exit is driven directly at that interface -- no fixture tree, no route, nothing that could agree
+// with the instrument by luck. What they pin: (a) the DECISION is today's, arm for arm -- a settled construction still
+// yields the instantiation node, an unsettled one still yields nothing; (b) `InstanceMissing` names THE BINDER THAT
+// STOPPED THE FOLD and only that one, which the two-order pair below measures; (c) the not-derived fact built with a
+// cause is the SAME counted site with the SAME diagnostic as the ordinary door, so the census cannot move.
+//
+// What they deliberately do not claim: that `decided` proves every obligation was met. `decided` is
+// `infer_diagnostics_none(jd)` -- no judging diagnostics came back -- which is weaker than "all obligations satisfied".
+// `ObligationsUndecided` is named for exactly that: the judgments were not established, not that they were refuted.
+
+import std.types { Bool, List }
+import std.optional { Absent, Optional, Present }
+import std.algebra { length, zip_eq }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.diagnostic { Accepted, Diagnostics, None, Rejected, Some }
+import v2.std.inhabitance { TypeVariableInstance }
+import v2.std.node {
+  Atom, Edge, Instantiation, NotADeclaration, Node, Positional, Symbol, TypeNode,
+  canonicalize_node_strip_provenance, node_equal_ignoring_provenance
+}
+import v2.std.qualified_name { QualifiedName, canonical_introduction_reference }
+import v2.compiler.inferred_tree {
+  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, InferredFacts, InstanceMissing,
+  NotDerivedSite, ObligationsUndecided
+}
+import v2.compiler.infer {
+  ConstructTypeDerived, ConstructTypeNotSettled, ConstructTypeAbsent,
+  infer_descent_witness_for_node, infer_record_construct_type, inferred_facts_not_derived,
+  inferred_facts_not_derived_with_construct_cause
+}
+
+// THE INPUTS, AS SMALL AS THEY CAN BE. A nominal type path, its declared parameters, and instances keyed by binder.
+fn cts_type_path() -> QualifiedName {
+  [^Box]
+}
+
+fn cts_int_instance_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^Int } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn cts_instance(binder: Symbol) -> TypeVariableInstance {
+  TypeVariableInstance { binder: binder, instance: cts_int_instance_node() }
+}
+
+// A construction node. The settlement never reads it -- it is the identity the not-derived fact below is recorded
+// against -- so its shape carries no weight in any control here.
+fn cts_construction() -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^construction } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// The counted class a fact carries, read off the arm. `Absent` means "not a not-derived answer at all", which none of
+// these controls produce -- the controls compare the two doors' classes through this one reader, never a field copy.
+fn cts_site_of(f: InferredFacts) -> Optional<NotDerivedSite> {
+  match f.grounding {
+    GroundingNotDerived { node: _, site: s, cause: _ } => Present { value: s }
+    DerivedGrounding { grounding: _ } => Absent
+    GroundingNoValue { node: _ } => Absent
+  }
+}
+
+fn cts_cause_of(f: InferredFacts) -> Optional<ConstructTypeAbsentCause> {
+  match f.grounding {
+    GroundingNotDerived { node: _, site: _, cause: c } => c
+    DerivedGrounding { grounding: _ } => Absent
+    GroundingNoValue { node: _ } => Absent
+  }
+}
+
+// (a) THE DECISION, UNCHANGED FROM TODAY. No declared parameters: the settlement is the canonical introduction
+// reference itself, exactly what the old `optional_present(reference)` returned.
+test fn cts_a_no_parameters_settle_to_the_canonical_introduction_reference() -> Bool {
+  match infer_record_construct_type(
+    type_path: cts_type_path(),
+    type_params: [],
+    instances: [],
+    decided: true
+  ) {
+    ConstructTypeDerived { type_node: t } =>
+      node_equal_ignoring_provenance(a: t, b: canonical_introduction_reference(t: cts_type_path()))
+    ConstructTypeNotSettled { cause: _ } => false
+  }
+}
+
+// (a, continued) Parameters WITH instances: the same Instantiation node, the reference first and each canonicalized
+// instance after it, in declaration order.
+// (a, continued) Parameters WITH instances: the same Instantiation node, the reference first and each canonicalized
+// instance after it, in DECLARATION ORDER. The sequence is compared elementwise against the edges the old function
+// built -- label by label, target structurally (`zip_eq` with an element question, because `Node` has no `==`).
+fn cts_expected_edges() -> List<Edge> {
+  [
+    Edge {
+      label: Positional,
+      target: canonical_introduction_reference(t: cts_type_path()),
+      declaration: NotADeclaration
+    },
+    Edge {
+      label: Positional,
+      target: canonicalize_node_strip_provenance(n: cts_int_instance_node()),
+      declaration: NotADeclaration
+    },
+    Edge {
+      label: Positional,
+      target: canonicalize_node_strip_provenance(n: cts_int_instance_node()),
+      declaration: NotADeclaration
+    }
+  ]
+}
+
+fn cts_edge_eq(a: Edge, b: Edge) -> Bool {
+  a.label == b.label
+    && a.declaration == b.declaration
+    && node_equal_ignoring_provenance(a: a.target, b: b.target)
+}
+
+test fn cts_a_settled_instantiation_is_the_reference_then_each_instance_in_order() -> Bool {
+  match infer_record_construct_type(
+    type_path: cts_type_path(),
+    type_params: [^T, ^U],
+    instances: [cts_instance(^T), cts_instance(^U)],
+    decided: true
+  ) {
+    ConstructTypeDerived { type_node: t } =>
+      t.kind == TypeNode { connective: Instantiation }
+        && length(xs: t.children) == 3
+        && zip_eq(a: t.children, b: cts_expected_edges(), eq: fn(x, y) { cts_edge_eq(a: x, b: y) })
+    ConstructTypeNotSettled { cause: _ } => false
+  }
+}
+
+// (b) THE BINDER THAT STOPPED THE FOLD, NOT EVERY REMAINING ONE. Nothing is instantiated, so the walk stops at the
+// FIRST declared parameter: the cause names `T`. It cannot also name `U`, because an `InstanceMissing` carries exactly
+// one binder -- and the fold never reached `U`, so naming it would be a claim about an obligation this walk never saw.
+test fn cts_a_missing_instance_names_the_first_parameter_the_fold_could_not_instantiate() -> Bool {
+  match infer_record_construct_type(
+    type_path: cts_type_path(),
+    type_params: [^T, ^U],
+    instances: [],
+    decided: true
+  ) {
+    ConstructTypeDerived { type_node: _ } => false
+    ConstructTypeNotSettled { cause: cause } =>
+      match cause {
+        InstanceMissing { binder: binder } => binder == ^T
+        ObligationsUndecided => false
+      }
+  }
+}
+
+// (b, the pair) With `T` instantiated the fold advances and stops at `U`. Same shape, different binder: the name
+// follows the walk, not the parameter list.
+test fn cts_a_missing_instance_follows_the_walk_when_the_first_parameter_is_instantiated() -> Bool {
+  match infer_record_construct_type(
+    type_path: cts_type_path(),
+    type_params: [^T, ^U],
+    instances: [cts_instance(^T)],
+    decided: true
+  ) {
+    ConstructTypeDerived { type_node: _ } => false
+    ConstructTypeNotSettled { cause: cause } =>
+      match cause {
+        InstanceMissing { binder: binder } => binder == ^U
+        ObligationsUndecided => false
+      }
+  }
+}
+
+// (b, the exits' order) The two exits are not interchangeable: the judgment gate is checked BEFORE the fold, so an
+// undecided judgment is the cause this function reports even when every parameter HAS an instance. Driving it with a
+// complete instance list is what makes this a claim about ORDER and not about the fold.
+test fn cts_a_undecided_judgments_are_the_exit_before_any_missing_instance() -> Bool {
+  match infer_record_construct_type(
+    type_path: cts_type_path(),
+    type_params: [^T, ^U],
+    instances: [cts_instance(^T), cts_instance(^U)],
+    decided: false
+  ) {
+    ConstructTypeDerived { type_node: _ } => false
+    ConstructTypeNotSettled { cause: cause } =>
+      match cause {
+        ObligationsUndecided => true
+        InstanceMissing { binder: _ } => false
+      }
+  }
+}
+
+// (c) THE DISPOSITION IS TODAY'S, EXACTLY. The not-derived fact built through the cause-carrying door is the same
+// counted site, with the same descent, the same denotation/instances/carrier, and the SAME diagnostics as the ordinary
+// door -- the only difference is the cause field on the arm. That is what "refines the existing `ConstructTypeAbsent`
+// class, is not a newly counted site" means operationally: nothing that COUNTS changed, and nothing new is emitted.
+test fn cts_a_the_cause_door_keeps_the_same_counted_site_and_diagnostic() -> Bool {
+  let node = cts_construction()
+  let descent = infer_descent_witness_for_node(n: node)
+  match inferred_facts_not_derived(node: node, site: ConstructTypeAbsent, descent: descent) {
+    Accepted { value: ordinary, diagnostics: od } =>
+      match inferred_facts_not_derived_with_construct_cause(
+        node: node,
+        site: ConstructTypeAbsent,
+        descent: descent,
+        cause: InstanceMissing { binder: ^T }
+      ) {
+        Accepted { value: caused, diagnostics: cd } =>
+          cts_site_is(f: ordinary, expected: ConstructTypeAbsent)
+            && cts_site_is(f: caused, expected: ConstructTypeAbsent)
+            // the ordinary door records NO settlement cause: this not-derived answer is not a construct settlement.
+            && cts_cause_is_absent(f: ordinary)
+            // the cause door records exactly the cause it was handed, nothing more.
+            && cts_cause_is_missing_binder(f: caused, binder: ^T)
+            // neither door emits anything the other does not: one diagnostic, the standing not-derived reason, no tail.
+            && cts_emits_only_the_standing_not_derived_diagnostic(d: od)
+            && cts_emits_only_the_standing_not_derived_diagnostic(d: cd)
+            // and the remaining fact fields are the ordinary empty answers on both sides.
+            && cts_fields_are_empty_answers(f: ordinary)
+            && cts_fields_are_empty_answers(f: caused)
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// Read off the arm, never by comparing whole facts: this language refuses `==` on `Node` (it carries provenance) and
+// on an `Optional`/`List` whose content reaches such an equality, so every question below is asked of the arm itself.
+fn cts_site_is(f: InferredFacts, expected: NotDerivedSite) -> Bool {
+  match f.grounding {
+    GroundingNotDerived { node: _, site: s, cause: _ } => s == expected
+    DerivedGrounding { grounding: _ } => false
+    GroundingNoValue { node: _ } => false
+  }
+}
+
+fn cts_cause_is_absent(f: InferredFacts) -> Bool {
+  match f.grounding {
+    GroundingNotDerived { node: _, site: _, cause: c } =>
+      match c {
+        Absent => true
+        Present { value: _ } => false
+      }
+    DerivedGrounding { grounding: _ } => false
+    GroundingNoValue { node: _ } => false
+  }
+}
+
+fn cts_cause_is_missing_binder(f: InferredFacts, binder: Symbol) -> Bool {
+  match f.grounding {
+    GroundingNotDerived { node: _, site: _, cause: c } =>
+      match c {
+        Absent => false
+        Present { value: cause } =>
+          match cause {
+            InstanceMissing { binder: named } => named == binder
+            ObligationsUndecided => false
+          }
+      }
+    DerivedGrounding { grounding: _ } => false
+    GroundingNoValue { node: _ } => false
+  }
+}
+
+// EXACTLY ONE diagnostic, and it is the standing one (`^infer_grounding_not_derived`, the diagnostic
+// `inferred_facts_not_derived` has always emitted). A cause-carrying door that added a diagnostic would show up here
+// as a tail, or as a reason this does not name -- which is how "the census of sites AND advisories cannot move" is
+// checked at the door, rather than asserted.
+fn cts_emits_only_the_standing_not_derived_diagnostic(d: Diagnostics) -> Bool {
+  match d {
+    None => false
+    Some { diagnostics: ned } => ned.head.reason == ^infer_grounding_not_derived && length(xs: ned.tail) == 0
+  }
+}
+
+fn cts_fields_are_empty_answers(f: InferredFacts) -> Bool {
+  match f.denotation {
+    Absent =>
+      match f.refinement_carrier {
+        Absent => length(xs: f.type_instances) == 0
+        Present { value: _ } => false
+      }
+    Present { value: _ } => false
+  }
+}
