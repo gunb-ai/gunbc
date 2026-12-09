@@ -1,29 +1,52 @@
 module tmp.barecall_measure
 
-// BARE-CALL gap measurement (manager msg_93188684 (b)). Builds the production resolution context
-// over the located fixture population (module_graph authorities), runs the resolver's OWN closure
-// demand (name_resolve), and prints module_outcomes declarations for tmp.bc_case.
-// Blocked rows surface as DeclarationRefused; expected-if-gap:
-//   bc_y refused (seed), bc_xq refused (qualified callee edge), bc_x AVAILABLE (bare edge missing),
-//   bc_z available. Prints via the ExitFailure reason channel (probe-verified route).
+// BARE-CALL gap measurement (manager msg_b5744597). Production route: module_graph authorities
+// locate the FULL corpus (dag, src/v2) exactly as the ordinary compile route does, then the
+// resolver's OWN closure demand (name_resolve::closure_declarations_demand) runs over that
+// population with the production context builder. Prints per-declaration availability for
+// test.tmp_bc_case2 (twins first) and test.tmp_bc_case, plus full diagnostic loci when a stage
+// refuses. Twins bc_x2 (bare call to bc_z2) and bc_xq2 (qualified call to bc_z2) must both be
+// Available before the bc_x/bc_xq rows count.
 
 import v2.std.text { String, string_eq }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item, empty_map }
-import std.integer { int_to_decimal_string }
-
-data fixture_path: String = "tmp_barecall/fixture/bc_case.dag"
-
-data pool_roots_value: List<String> = ["dag", "src/v2", "tmp_barecall"]
+import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item }
+import v2.std.node { symbol_lexeme }
 
 fn fail(reason: String) -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: reason }
 }
 
-fn located() -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+fn locus_text(d: v2.std.diagnostic.Diagnostic) -> String {
+  match d.at {
+    Textual { file: f, extent: _ } =>
+      concat(symbol_lexeme(sym: d.reason), concat("@", symbol_lexeme(sym: f)))
+    SourcePortLocus { anchor: _, file: f, extent: _ } =>
+      concat(symbol_lexeme(sym: d.reason), concat("@port@", symbol_lexeme(sym: f)))
+    InvariantPortLocus { anchor: a, invariant: _ } =>
+      concat(symbol_lexeme(sym: d.reason), concat("@inv@", symbol_lexeme(sym: a.at)))
+    NodeLocus { anchor: _ } =>
+      concat(symbol_lexeme(sym: d.reason), "@node")
+    DeclarationLocus { declaration: _ } =>
+      concat(symbol_lexeme(sym: d.reason), "@decl")
+  }
+}
+
+fn diags_text(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  concat(
+    locus_text(d: ds.head),
+    fold_list(
+      xs: ds.tail,
+      empty: "",
+      cons: fn(a, d) { concat(a, concat(" | ", locus_text(d: d))) }
+    )
+  )
+}
+
+fn located_full() -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
   v2.std.diagnostic.bind_outcome(
     o: v2.lens.module_graph.source_refs_from_declared(
-      declared: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag/test/tmp_bc_case"]),
-      pool_roots: ["dag"]
+      declared: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag", "src/v2"]),
+      pool_roots: ["dag", "src/v2"]
     ),
     f: fn(refs) {
       v2.std.diagnostic.bind_outcome(
@@ -53,8 +76,8 @@ fn dotted(qn: v2.std.qualified_name.QualifiedName) -> String {
 
 fn outcome_text(o: v2.compiler.resolve.ModuleOutcome) -> String {
   match o {
-    v2.compiler.resolve.ModuleUnavailable { module: m, refusal: _ } =>
-      concat("UNAVAIL(", concat(dotted(qn: m), ")"))
+    v2.compiler.resolve.ModuleUnavailable { module: m, refusal: r } =>
+      concat("UNAVAIL(", concat(dotted(qn: m), concat("!", diags_text(ds: r), ")")))
     v2.compiler.resolve.ModuleObserved { module: m, declarations: ds } =>
       concat(
         "OBS(",
@@ -72,7 +95,7 @@ fn outcome_text(o: v2.compiler.resolve.ModuleOutcome) -> String {
                     v2.compiler.resolve.DeclarationAvailable { path: p } =>
                       concat("+", concat(dotted(qn: p), ","))
                     v2.compiler.resolve.DeclarationRefused { path: p, refusal: r } =>
-                      concat("-", concat(dotted(qn: p), concat("!", concat(v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: r), ","))))
+                      concat("-", concat(dotted(qn: p), concat("!", concat(diags_text(ds: r), ",")))))
                   }
                 )
               }
@@ -83,50 +106,16 @@ fn outcome_text(o: v2.compiler.resolve.ModuleOutcome) -> String {
   }
 }
 
-test fn bc_run() -> std.process.ProcessExit {
-  match located() {
-    v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      fail(concat("BC|locrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
-    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
-      let ts = trees_of(items: items)
-      match v2.compiler.name_resolve.resolution_context(
-        lm: v2.extdeps.languages.dag.dag_language_model(),
-        roots: ts,
-        index: v2.std.cross_tree.resolution.source_root_index_empty(),
-        active_roots: Empty,
-        policy: v2.std.resolution_policy.default_name_resolution_policy()
-      ) {
-        Rejected { diagnostics: ds } =>
-          fail(concat("BC|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
-        Accepted { value: ctx, diagnostics: _ } => {
-          let cd = v2.compiler.name_resolve.closure_declarations_demand(shared: ctx)
-          let mine = fold_list(xs: cd.module_outcomes, empty: Empty as FreeMonoid<v2.compiler.resolve.ModuleOutcome>, cons: fn(acc, o) { if string_eq(a: dotted(qn: v2.compiler.resolve.module_outcome_module(o: o)), b: "tmp.bc_case") { list_snoc_item(xs: acc, item: o) } else { acc } })
-          fail(concat("BC|n=", concat(int_to_decimal_string(value: fold_list(xs: mine, empty: 0, cons: fn(acc, _o) { acc + 1 })), concat("|", fold_list(xs: mine, empty: "", cons: fn(a, o) { concat(a, concat(outcome_text(o: o), ";")) })))))
-        }
-      }
-    }
-  }
-}
-
-test fn bc_dump() -> std.process.ProcessExit {
-  fail(concat("BC|dump|", fold_list(
-    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["tmp_barecall"]),
+fn module_line(outcomes: FreeMonoid<v2.compiler.resolve.ModuleOutcome>, name: String) -> String {
+  fold_list(
+    xs: outcomes,
     empty: "",
-    cons: fn(acc, f) { concat(acc, concat(f.path, concat("=>", concat(f.module, ";")))) }
-  )))
-}
-
-fn located_full() -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
-  v2.std.diagnostic.bind_outcome(
-    o: v2.lens.module_graph.source_refs_from_declared(
-      declared: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag", "src/v2"]),
-      pool_roots: ["dag", "src/v2"]
-    ),
-    f: fn(refs) {
-      v2.std.diagnostic.bind_outcome(
-        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
-        f: fn(ingest) { v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) }
-      )
+    cons: fn(acc, o) {
+      if string_eq(a: dotted(qn: v2.compiler.resolve.module_outcome_module(o: o)), b: name) {
+        concat(acc, outcome_text(o: o))
+      } else {
+        acc
+      }
     }
   )
 }
@@ -134,7 +123,7 @@ fn located_full() -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.Located
 test fn bc_full() -> std.process.ProcessExit {
   match located_full() {
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      fail(concat("BCF|locrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
+      fail(concat("BCF|locrejected|", diags_text(ds: ds)))
     v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
       let ts = trees_of(items: items)
       match v2.compiler.name_resolve.resolution_context(
@@ -144,12 +133,11 @@ test fn bc_full() -> std.process.ProcessExit {
         active_roots: Empty,
         policy: v2.std.resolution_policy.default_name_resolution_policy()
       ) {
-        Rejected { diagnostics: ds } =>
-          fail(concat("BCF|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
-        Accepted { value: ctx, diagnostics: _ } => {
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
+          fail(concat("BCF|ctxrejected|", diags_text(ds: ds)))
+        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
           let cd = v2.compiler.name_resolve.closure_declarations_demand(shared: ctx)
-          let m1 = fold_list(xs: cd.module_outcomes, empty: "", cons: fn(acc, o) { if string_eq(a: dotted(qn: v2.compiler.resolve.module_outcome_module(o: o)), b: "tmp.bc_case2") { concat(acc, outcome_text(o: o)) } else { if string_eq(a: dotted(qn: v2.compiler.resolve.module_outcome_module(o: o)), b: "tmp.bc_case") { concat(acc, outcome_text(o: o)) } else { acc } } })
-          fail(concat("BCF|", m1))
+          fail(concat("BCF|case2:", module_line(outcomes: cd.module_outcomes, name: "test.tmp_bc_case2"), concat("||case:", module_line(outcomes: cd.module_outcomes, name: "test.tmp_bc_case"))))
         }
       }
     }
