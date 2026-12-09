@@ -786,9 +786,56 @@ fn reference_derived_edges_for_importer_over_population(
   population: List<LocatedModuleRoot>,
   importer_path: String
 ) -> Outcome<ReferenceDerivedEdgeFold> {
+  // Delegates through the pool seam (still-crab-611/still-cat-267 hunk agreement): ONE pool
+  // construction and the identical emit_reference_edges_for_importer call as before the split,
+  // so the single-importer route is call-identical to its pre-hoist body.
+  let pool = reference_derived_pool_from_located_roots(items: population)
+  reference_derived_edges_for_importer_with_pool(pool: pool, importer_path: importer_path)
+}
+
+// One pool, one importer, pool supplied by the caller. The emitter, the keyed lookups and the
+// fail-closed arms are the untouched emit_reference_edges_for_importer; splitting pool
+// construction from the fold is the residency change of
+// gunbc.plans.names_without_imports / namespace-reference-derived-producer-bounded: the fold
+// entry below used to rebuild the whole pool (keyed index, retained trees, resolution context
+// and its once-computed closure) on EVERY importer call, which is work no consumer demands.
+fn reference_derived_edges_for_importer_with_pool(
+  pool: ReferenceDerivedPool,
+  importer_path: String
+) -> Outcome<ReferenceDerivedEdgeFold> {
   emit_reference_edges_for_importer(
     fact: ModuleDeclarationFact { module: "", path: importer_path },
-    pool: reference_derived_pool_from_located_roots(items: population)
+    pool: pool
+  )
+}
+
+// The whole-support-population / MANY-importer split. ONE pool over the population is read by
+// every importer fold, so N importers cost one pool build instead of N; each fold call is the
+// identical emit_reference_edges_for_importer call the single-importer entry makes, so the edge
+// projection is unchanged by construction (controls: edge_digest equality over the corpus and
+// the residency qualification passing by INVOCATION on this producer). A refused importer
+// refuses the fold, matching the existing single-importer Outcome contract (fail closed).
+fn reference_derived_edges_over_population(
+  population: List<LocatedModuleRoot>,
+  importer_paths: List<String>
+) -> Outcome<List<ReferenceDerivedEdgeFold>> {
+  let pool = reference_derived_pool_from_located_roots(items: population)
+  fold_list(
+    xs: importer_paths,
+    empty: outcome_accepted(value: []),
+    cons: fn(acc, p) {
+      bind_outcome(
+        o: acc,
+        f: fn(folds) {
+          bind_outcome(
+            o: reference_derived_edges_for_importer_with_pool(pool: pool, importer_path: p),
+            f: fn(piece) {
+              outcome_accepted(value: list_snoc_item(xs: folds, item: piece))
+            }
+          )
+        }
+      )
+    }
   )
 }
 
