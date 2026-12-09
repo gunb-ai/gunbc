@@ -2,7 +2,7 @@ module test.claim.cloudflare_r2_origin_object
 
 import std.types { Bool, String, NonEmptyStr, List, FilePath, Int }
 import std.optional { Present, Absent }
-import std.delivery { Answered }
+import std.delivery { Answered, Uncertain, Delivery, settled_by_answer }
 import std.decl_ref { decl_ref, DeclarationRef, declaration_ref_eq }
 import std.roster_frontier { FrontierRow, DeclSubject, PathSubject, frontier_rows_well_formed }
 import extdeps.shell.exec { process_observation }
@@ -72,11 +72,11 @@ import gunbc.cloudflare.r2_staged_transfer {
 import gunbc.cloudflare.r2_origin_object {
   classify_origin_put,
   classify_origin_fetch,
-  OriginPutOutcome,
+  OriginPutAnswer,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
-  OriginPutRefused,
-  OriginPutOutcomeUnknown,
+  OriginPutStoreRefused,
+  OriginPutUnanswered,
   OriginFetchVerdict,
   OriginFetchStagedAt,
   OriginFetchAbsent,
@@ -307,37 +307,37 @@ test fn s3_transfer_status_is_read_from_stdout_and_000_is_not_an_answer() -> Boo
     && not_answered(stdout: "99")
 }
 
-fn put_of(answer: S3TransferAnswer) -> OriginPutOutcome {
+fn put_of(answer: S3TransferAnswer) -> Delivery<OriginPutAnswer, OriginPutUnanswered> {
   classify_origin_put(key: "k", answer: answer, stderr: "")
 }
 
-// FOUR PUT ARMS, EACH REACHED FROM A FIXTURE: 2xx stored, 412 present, 4xx refused, 5xx and
-// no-status unknown. The 5xx-is-unknown arm is the discriminating one -- an earlier shape of the
-// token mint mapped every non-2xx to refused and classified a possibly-committed write as safely
-// retryable.
+// FOUR DELIVERY STATES, EACH REACHED FROM A FIXTURE: 2xx stored (Answered), 412 present (Answered),
+// 4xx a target refusal (Answered with a refused answer -- not a re-send licence), 5xx and no-status
+// Uncertain. The 5xx-is-uncertain arm is the discriminating one -- an earlier shape of the token mint
+// mapped every non-2xx to refused and classified a possibly-committed write as safely retryable.
 test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
   match put_of(answer: S3Answered { status: 200, tag: none }) {
-       OriginObjectStored { key: k } => k == "k"
+       Answered { answer: OriginObjectStored { key: k }, running: _ } => k == "k"
        other => false
      }
     && match put_of(answer: S3Answered { status: 412, tag: none }) {
-         OriginObjectAlreadyPresent { key: _ } => true
+         Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } => true
          other => false
        }
     && match put_of(answer: S3Answered { status: 403, tag: none }) {
-         OriginPutRefused { key: _, cause: _ } => true
+         Answered { answer: OriginPutStoreRefused { key: _, cause: _ }, running: _ } => true
          other => false
        }
     && match put_of(answer: S3Answered { status: 500, tag: none }) {
-         OriginPutOutcomeUnknown { key: _, cause: _ } => true
+         Uncertain { cause: _ } => true
          other => false
        }
     && match put_of(answer: S3Answered { status: 503, tag: none }) {
-         OriginPutOutcomeUnknown { key: _, cause: _ } => true
+         Uncertain { cause: _ } => true
          other => false
        }
     && match put_of(answer: S3NotAnswered { cause: "no status" }) {
-         OriginPutOutcomeUnknown { key: _, cause: _ } => true
+         Uncertain { cause: _ } => true
          other => false
        }
 }
@@ -347,11 +347,11 @@ test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
 // cause string; a consumer that then confirmed the object by fetch published success over a leaked
 // token (gunbc#11157 review 64512). Custody is its own field, and a stored verdict stays stored.
 test fn origin_put_with_credential_residue_is_never_clean_and_keeps_its_verdict() -> Bool {
-  let leaked = OriginPut { verdict: OriginObjectStored { key: "k" }, credential: WriteCredentialResidueRemains { cause: "left on disk" } }
-  let clean = OriginPut { verdict: OriginObjectStored { key: "k" }, credential: WriteCredentialShredded }
+  let leaked = OriginPut { verdict: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }), credential: WriteCredentialResidueRemains { cause: "left on disk" } }
+  let clean = OriginPut { verdict: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }), credential: WriteCredentialShredded }
   (put_is_clean(put: leaked) == false)
     && put_is_clean(put: clean)
-    && (match leaked.verdict { OriginObjectStored { key: _ } => true  other => false })
+    && (match leaked.verdict { Answered { answer: OriginObjectStored { key: _ }, running: _ } => true  other => false })
 }
 
 fn fetch_of(answer: S3TransferAnswer) -> OriginFetchVerdict {

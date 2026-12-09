@@ -15,8 +15,8 @@ import gunbc.cloudflare.r2_staged_transfer {
   R2ObjectStored, R2ObjectAlreadyPresent, R2PutStoreRefused, r2_put_verdict_needs_readback,
 }
 import gunbc.cloudflare.r2_origin_object {
-  OriginObjectStored, OriginObjectAlreadyPresent, OriginPutRefused, OriginPutOutcomeUnknown,
-  origin_put_outcome_delivery, origin_put_outcome_admitted,
+  OriginObjectStored, OriginObjectAlreadyPresent, OriginPutStoreRefused, OriginPutUnanswered,
+  origin_put_outcome_admitted,
 }
 
 // A lost PUT reply is Uncertain: NOT settled, NOT re-issuable (reconcile by fetching), and it DOES open a
@@ -62,14 +62,17 @@ test fn stored_is_settled_and_already_present_owes_a_content_readback() -> Bool 
 // The origin "admitted" fact is the carrier's is_settled: stored/already-present establish the key; a
 // refusal or a lost reply do not (the latter is reconciled by reading the key back, never by re-putting).
 test fn origin_admitted_is_the_carriers_settled_fact() -> Bool {
-  let stored = OriginObjectStored { key: "k" as NonEmptyStr }
-  let occupied = OriginObjectAlreadyPresent { key: "k" as NonEmptyStr }
-  let refused = OriginPutRefused { key: "k" as NonEmptyStr, cause: "refused" as NonEmptyStr }
-  let lost = OriginPutOutcomeUnknown { key: "k" as NonEmptyStr, cause: "lost" as NonEmptyStr }
-  origin_put_outcome_admitted(outcome: stored)
-    && origin_put_outcome_admitted(outcome: occupied)
-    && !origin_put_outcome_admitted(outcome: refused)
-    && !origin_put_outcome_admitted(outcome: lost)
-    && !may_resend_non_idempotent(d: origin_put_outcome_delivery(outcome: lost))
-    && may_resend_non_idempotent(d: origin_put_outcome_delivery(outcome: refused))
+  let stored = settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr })
+  let occupied = settled_by_answer(answer: OriginObjectAlreadyPresent { key: "k" as NonEmptyStr })
+  let target_refused = settled_by_answer(answer: OriginPutStoreRefused { key: "k" as NonEmptyStr, cause: "refused" as NonEmptyStr })
+  let not_sent = proven_not_sent(cause: OriginPutUnanswered { key: "k" as NonEmptyStr, cause: "absent" as NonEmptyStr })
+  let lost = uncertain(cause: OriginPutUnanswered { key: "k" as NonEmptyStr, cause: "lost" as NonEmptyStr })
+  origin_put_outcome_admitted(d: stored)
+    && origin_put_outcome_admitted(d: occupied)
+    && !origin_put_outcome_admitted(d: target_refused)
+    && !origin_put_outcome_admitted(d: not_sent)
+    && !origin_put_outcome_admitted(d: lost)
+    && !may_resend_non_idempotent(d: lost)
+    && may_resend_non_idempotent(d: not_sent)
+    && !may_resend_non_idempotent(d: target_refused)
 }

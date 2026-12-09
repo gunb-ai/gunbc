@@ -3,7 +3,7 @@ module gunbc.cloudflare.r2_origin_object
 import extdeps.object_storage { ObjectPutPrecondition, PutIfAbsent }
 import extdeps.tools.curl { ReportStatus }
 import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain, is_settled }
+import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain }
 import std.decl_ref { DeclarationRef }
 import extdeps.cloud.gcp.secret_ref { SecretRef }
 import gunbc.cloudflare.r2_staged_transfer {
@@ -97,48 +97,48 @@ import gunbc.fabric.fabric_m0_origin_readback {
 //
 // The four put arms are the transfer's (gunbc.cloudflare.r2_staged_transfer R2PutVerdict) restated
 // under the KEY the origin was asked for; the status reading lives in the transfer module.
-type OriginPutOutcome
+// THE ORIGIN PUT IS ONE DELIVERY (node execution-uncertainty-one-carrier). The three answers the origin
+// gives are the domain (stored / already-present / a refusal the target itself returned); the transport
+// that proves the request never left is ProvenNotSent, and a lost answer is Uncertain -- reconcile by
+// reading the key back, never by re-putting. The non-answered states carry their key and cause as the
+// carrier's typed N (OriginPutUnanswered), so they ride only where they are meaningful. The old
+// OriginPutRefused arm meant BOTH a transport-absence and a target refusal; the migration splits it: the
+// transport-absence becomes ProvenNotSent (the request never left) and the store's non-ambiguous 4xx
+// becomes Answered{OriginPutStoreRefused} -- a refusal, not a re-send licence, because re-putting gets
+// the same answer. The content readback stays the probe's own obligation beside the carrier.
+type OriginPutAnswer
   = OriginObjectStored { key: NonEmptyStr }
   | OriginObjectAlreadyPresent { key: NonEmptyStr }
-  | OriginPutRefused { key: NonEmptyStr, cause: NonEmptyStr }
-  | OriginPutOutcomeUnknown { key: NonEmptyStr, cause: NonEmptyStr }
+  | OriginPutStoreRefused { key: NonEmptyStr, cause: NonEmptyStr }
 
-// THE ORIGIN PUT AS ONE DELIVERY (node execution-uncertainty-one-carrier). Stored / AlreadyPresent are
-// answered-and-finished (the object is established under the key); a definite refusal is ProvenNotSent;
-// a lost answer is Uncertain -- reconcile by reading the key back, never by re-putting. The consumer
-// (instruments/fabric_m0_origin_object_probe) reads the "was the put admitted" fact off this carrier via
-// origin_put_outcome_admitted, deleting its duplicated per-arm match. The content readback stays the
-// probe's own obligation beside the carrier.
-type OriginPutOutcomeDelivery = Delivery<OriginPutOutcome, NonEmptyStr>
-
-fn origin_put_outcome_delivery(outcome: OriginPutOutcome) -> OriginPutOutcomeDelivery {
-  match outcome {
-    OriginObjectStored { key: _ } => settled_by_answer(answer: outcome)
-    OriginObjectAlreadyPresent { key: _ } => settled_by_answer(answer: outcome)
-    OriginPutRefused { key: _, cause } => proven_not_sent(cause: cause)
-    OriginPutOutcomeUnknown { key: _, cause } => uncertain(cause: cause)
-  }
+type OriginPutUnanswered {
+  key: NonEmptyStr
+  cause: NonEmptyStr
 }
 
 // The put established the object under its key (stored or already-present): the probe's "admitted" fact,
-// now the carrier's is_settled.
-fn origin_put_outcome_admitted(outcome: OriginPutOutcome) -> Bool {
-  is_settled(d: origin_put_outcome_delivery(outcome: outcome))
+// read off the carrier. A target refusal, a not-sent, or a lost answer is not admission.
+fn origin_put_outcome_admitted(d: Delivery<OriginPutAnswer, OriginPutUnanswered>) -> Bool {
+  match d {
+    Answered { answer: OriginObjectStored { key: _ }, running: _ } => true
+    Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } => true
+    _ => false
+  }
 }
 
-fn origin_put_of(key: NonEmptyStr, verdict: R2PutVerdict) -> OriginPutOutcome {
+fn origin_put_of(key: NonEmptyStr, verdict: R2PutVerdict) -> Delivery<OriginPutAnswer, OriginPutUnanswered> {
   match verdict {
-    Answered { answer: R2ObjectStored { tag: _ }, running: _ } => OriginObjectStored { key: key }
-    Answered { answer: R2ObjectAlreadyPresent, running: _ } => OriginObjectAlreadyPresent { key: key }
-    Answered { answer: R2ObjectTagMoved, running: _ } => OriginPutRefused { key: key, cause: "the store answered that an If-Match precondition failed; the origin never sends one, so this is not its protocol" }
-    Answered { answer: R2PutStoreRefused { cause: cause }, running: _ } => OriginPutRefused { key: key, cause: cause }
-    ProvenNotSent { cause: cause } => OriginPutRefused { key: key, cause: cause }
-    Uncertain { cause: cause } => OriginPutOutcomeUnknown { key: key, cause: cause }
+    Answered { answer: R2ObjectStored { tag: _ }, running: _ } => settled_by_answer(answer: OriginObjectStored { key: key })
+    Answered { answer: R2ObjectAlreadyPresent, running: _ } => settled_by_answer(answer: OriginObjectAlreadyPresent { key: key })
+    Answered { answer: R2ObjectTagMoved, running: _ } => settled_by_answer(answer: OriginPutStoreRefused { key: key, cause: "the store answered that an If-Match precondition failed; the origin never sends one, so this is not its protocol" })
+    Answered { answer: R2PutStoreRefused { cause: cause }, running: _ } => settled_by_answer(answer: OriginPutStoreRefused { key: key, cause: cause })
+    ProvenNotSent { cause: cause } => proven_not_sent(cause: OriginPutUnanswered { key: key, cause: cause })
+    Uncertain { cause: cause } => uncertain(cause: OriginPutUnanswered { key: key, cause: cause })
   }
 }
 
 // THE PUT VERDICT IS PURE so both its unknown arms and its refused arm are reachable from a fixture.
-fn classify_origin_put(key: NonEmptyStr, answer: S3TransferAnswer, stderr: String) -> OriginPutOutcome {
+fn classify_origin_put(key: NonEmptyStr, answer: S3TransferAnswer, stderr: String) -> Delivery<OriginPutAnswer, OriginPutUnanswered> {
   origin_put_of(key: key, verdict: classify_r2_put(precondition: PutIfAbsent, answer: answer, stderr: stderr))
 }
 
@@ -232,7 +232,7 @@ fn resolve_origin_target_under(
 // said with is gone. A consumer that wants durability reads verdict; one that decides whether the
 // process may exit clean reads both.
 type OriginPut {
-  verdict: OriginPutOutcome
+  verdict: Delivery<OriginPutAnswer, OriginPutUnanswered>
   credential: WriteCredentialCustody
 }
 
@@ -253,7 +253,7 @@ fn put_origin_object(
 ) -> OriginPut {
   match resolve_origin_target(direction: OriginWrite, key: key) {
     OriginTargetRefused { cause: cause } =>
-      OriginPut { verdict: OriginPutRefused { key: key, cause: cause }, credential: WriteCredentialShredded }
+      OriginPut { verdict: proven_not_sent(cause: OriginPutUnanswered { key: key, cause: cause }), credential: WriteCredentialShredded }
     OriginTargetReady { locator: locator, access_key_id: access_key_id, token_value: token_value, precondition: precondition } => {
       let put = r2_put_staged_file(
         target: R2TransferTarget { locator: locator, access_key_id: access_key_id, token_value: token_value, precondition: precondition, report: ReportStatus },

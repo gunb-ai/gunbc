@@ -48,14 +48,14 @@ import gunbc.fabric.fabric_m0_job_ending { end_required_job }
 import gunbc.cloudflare.r2_staged_transfer {
   WriteCredentialShredded, WriteCredentialResidueRemains,
 }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.cloudflare.r2_origin_object {
   OriginPut,
   put_is_clean,
-  OriginPutOutcome, origin_put_outcome_admitted,
+  origin_put_outcome_admitted,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
-  OriginPutRefused,
-  OriginPutOutcomeUnknown,
+  OriginPutStoreRefused,
   put_origin_object,
   OriginFetch,
   fetch_origin_object,
@@ -153,10 +153,11 @@ fn put_admitted(put: OriginPut) -> Bool {
 
 fn put_cause(put: OriginPut) -> String {
   let verdict = match put.verdict {
-    OriginObjectStored { key: _ } => "stored"
-    OriginObjectAlreadyPresent { key: _ } => "already present"
-    OriginPutRefused { key: _, cause: cause } => concat("PUT REFUSED: ", cause as String)
-    OriginPutOutcomeUnknown { key: _, cause: cause } => concat("PUT OUTCOME UNKNOWN: ", cause as String)
+    Answered { answer: OriginObjectStored { key: _ }, running: _ } => "stored"
+    Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } => "already present"
+    Answered { answer: OriginPutStoreRefused { key: _, cause: cause }, running: _ } => concat("PUT REFUSED: ", cause as String)
+    ProvenNotSent { cause: u } => concat("PUT NOT SENT: ", u.cause as String)
+    Uncertain { cause: u } => concat("PUT OUTCOME UNKNOWN: ", u.cause as String)
   }
   match put.credential {
     WriteCredentialShredded => verdict
