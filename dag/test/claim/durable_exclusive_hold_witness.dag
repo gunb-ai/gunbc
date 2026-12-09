@@ -375,6 +375,7 @@ test fn a_dead_verdict_recovers_only_the_hold_it_was_taken_of() -> Bool {
 test fn named_window_head_moved_release_does_not_claim_an_observed_current_generation() -> Bool {
   match windowed_hold_release_from_verify(
     verify: NamedWindowHeadMoved { named_generation: 3 },
+    hold: "demand-7|offer-1",
     owner: eh_owner(text: "demand-7|offer-1"),
     acquired_generation: 3,
   ) {
@@ -387,7 +388,7 @@ test fn named_window_head_moved_release_does_not_claim_an_observed_current_gener
 
 test fn named_window_head_moved_recovery_does_not_claim_an_observed_current_generation() -> Bool {
   let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)
-  match windowed_hold_recovery_from_verify(verify: NamedWindowHeadMoved { named_generation: 3 }, report: dead) {
+  match windowed_hold_recovery_from_verify(verify: NamedWindowHeadMoved { named_generation: 3 }, hold: "test-hold", report: dead) {
     WindowedHoldRecoveryNamedHeadMoved { named: n } =>
       cas_generation_count(g: n) == 3
     WindowedHoldRecoveryProtocol { assessment: _ } => false
