@@ -208,17 +208,24 @@ type CallTargetIdentity
 // THE ONE SPELLING OF THE DISCRIMINANT DECLARATION IDENTITY, AND THE SEED PREDICATE OVER IT.
 //
 // `discriminant` is a declared callable (std.reflection::discriminant) whose per-target realization
-// reaches a host seam. Four gates along the infer/emit route used to admit its empty-record tag probe
-// by testing the AUTHORED SPELLING of the callee (`func == "discriminant"`) -- a by-spelling waiver.
-// That route reads the callee's raw text, so it admits every lexical `discriminant` (a user homonym,
-// a local `let`) and REFUSES the fully-pathed reference `std.reflection.discriminant` (whose spelling
-// is not "discriminant"), the inverse of correctness. These two bindings replace that route: THE ONE
-// data row spells the declaration identity once, and the predicate answers "does this RESOLVED call
-// target reach that declaration" by reading only the identity-bearing arms of `CallTargetIdentity` --
-// the resolved declaration (`SourceDeclarationCall`), or a builtin's `projected_from` when PRESENT.
-// It never reads `primitive_name` (the by-spelling route being retired), and a `LocallyBoundCall` or
-// `CallableTargetUndetermined` answers false, which is why the separate `callee_is_body_binding` test
-// is subsumed: a local binding answers `LocallyBoundCall`, not a declaration identity.
+// reaches a host seam. Gates along the infer/emit route used to admit its empty-record tag probe by
+// testing the AUTHORED SPELLING of the callee (`func == "discriminant"`) -- a by-spelling waiver. THIS
+// change folds the INFER-route waiver (`v1.compiler.infer::payload_arm_tag_reference_waiver_results`)
+// onto the resolved identity and stamps the parse mint; the EMIT-route gate that keys on the primitive
+// spelling in `v1.compiler.emit_rust` is a NAMED REMAINING SITE (the seed naming its own runtime
+// primitive, same carve-out as the builtin registry key), carried and retired in #17565 -- recorded as
+// a sighting on integration concern
+// `v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope` with its trigger. That
+// by-spelling route reads the callee's raw text, so it admits every lexical `discriminant` (a user
+// homonym, a local `let`) and REFUSES the fully-pathed reference `std.reflection.discriminant` (whose
+// spelling is not "discriminant"), the inverse of correctness. These two bindings replace the infer
+// route: THE ONE data row spells the declaration identity once, and the predicate answers "does this
+// RESOLVED call target reach that declaration" by reading only the identity-bearing arms of
+// `CallTargetIdentity` -- the resolved declaration (`SourceDeclarationCall`), or a builtin's
+// `projected_from` when PRESENT. It never reads `primitive_name` (the by-spelling route being retired),
+// and a `LocallyBoundCall` or `CallableTargetUndetermined` answers false, which is why the separate
+// `callee_is_body_binding` test is subsumed: a local binding answers `LocallyBoundCall`, not a
+// declaration identity.
 data std_reflection_discriminant_row: DeclarationRef = decl_ref(module_path: "std.reflection", decl_name: "discriminant")
 
 fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
@@ -276,10 +283,17 @@ fn minted_plain_source_target(cs: CallSemantics?) -> CallTargetIdentity? {
 // resolved declaration -- it never feeds `.declared` or `projected_from`, and `callee_is_std_reflection_discriminant`
 // stays false on this shape so the honest identity predicate is unpolluted. A homonym or a local binding
 // never produces a RuntimePrimitiveCall, so this arm structurally cannot admit them.
-// DEBT CARRIER: integration concern v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope
-// (a sighting names this arm, the bounded 57 target_model.dag bare discriminant sites, and the trigger).
-// REMOVAL TRIGGER: the routing PR qualifies those 57 sites to std.reflection.discriminant; at latest
-// import-cut PR 7 under gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06.
+// DEBT CARRIER: a sighting on integration concern
+// v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope names this arm by symbol
+// (v1.std.core::discriminant_bare_legacy_exception), its population, and the removal trigger. THE BOUND
+// IS STRUCTURAL, NOT A LIST OF SITES: it admits any bare ambient head meeting the shape (RuntimePrimitiveCall{
+// primitive_name == row.decl_name, projected_from: Absent}) whose call ALSO meets the structural scope
+// conditions above -- exactly one actual, an empty record literal, a waiver-listed bare arm. So today it
+// is exercised by the bare discriminant sites in src/v2/std/compilers/target_model.dag, but ANY other
+// bare head meeting that shape is admitted too, until removal -- this is the honest reach of the exception.
+// REMOVAL TRIGGER: the follow-on routing PR qualifies the target_model.dag bare discriminant sites to
+// std.reflection.discriminant (and deletes this arm as its trigger); at latest import-cut PR 7 under
+// gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06.
 fn discriminant_bare_legacy_exception(target: CallTargetIdentity) -> Bool {
   match target {
     RuntimePrimitiveCall { primitive_name: pn, projected_from: Absent } =>

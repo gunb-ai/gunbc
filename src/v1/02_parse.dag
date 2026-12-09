@@ -1,7 +1,7 @@
 module v1.compiler.parse
 
 import v1.std.core { field_init_node_name_at, make_file_span }
-import v1.std.core { std_reflection_discriminant_row }
+import v1.std.core { std_reflection_discriminant_row, CallSemantics }
 import std.target_representation { VariantParentBeforeInference }
 import v1.std.core { Unmarked, TestMarked,
   module_node, import_node,
@@ -5698,9 +5698,9 @@ fn parse_caret_expr(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
       // IDENTITY-AT-THE-MINT (manager Q1): the compiler constructs this `discriminant` callee and KNOWS
       // which declaration it means, so the minted call carries the resolved identity from THE ONE row
       // (std_reflection_discriminant_row) rather than leaving it to be guessed from the bare spelling.
-      // Built directly (not via make_call_expr) because make_call_expr hardcodes `call_semantics: none`;
-      // everything else mirrors make_call_expr's ExprVar arm so the node is otherwise byte-identical.
-      let call = make_named_expr_node(occurrence_identity: call_mint.identity, name: expr_var_name_at(texpr: callee, source_indices: ctx.source_indices), expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: std_reflection_discriminant_row.module_path, decl_name: std_reflection_discriminant_row.decl_name } } }, descent_evidence: none }, children: [r.expr], inferred: none, span: callee.span, name_span: node_name_span(n: callee))
+      // Built through make_call_expr with the minted call_semantics as PARAMETER -- the one call-expr
+      // builder, so there is no hand-copied ExprVar arm to drift (stern-ant-257 review msg_a2a3003c).
+      let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices, call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: std_reflection_discriminant_row.module_path, decl_name: std_reflection_discriminant_row.decl_name } } })
       ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
     }
     _ => {
@@ -5917,7 +5917,7 @@ fn try_postfix(tokens: TokenStream, ctx: ParseContext, lhs: Node, lhs_from: Toke
         let r = parse_call_args(tokens: tokens, ctx: ctx)
         if has_err(err: r.err) { return PostfixResult { expr: lhs, changed: false, tokens: r.tokens, ctx: r.ctx, err: r.err } }
         let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
-        let call_expr = make_call_expr(occurrence_identity: minted.identity, lhs: lhs, args: r.args, span: span, source_indices: ctx.source_indices)
+        let call_expr = make_call_expr(occurrence_identity: minted.identity, lhs: lhs, args: r.args, span: span, source_indices: ctx.source_indices, call_semantics: none)
         PostfixResult { expr: call_expr, changed: true, tokens: r.tokens, ctx: parse_context_record_absorbed(ctx: minted.ctx, absorbed: lhs, into: minted.identity), err: none }
       }
     }
@@ -6055,11 +6055,15 @@ fn try_constraint_annotations(tokens: TokenStream, ctx: ParseContext) -> Constra
   }
 }
 
-fn make_call_expr(occurrence_identity: NodeOccurrenceIdentity, lhs: Node, args: List<Node>, span: SourceSpan, source_indices: Map<String, NewlineIndex>) -> Node {
+// ONE CALL-EXPR BUILDER, semantics-as-parameter. `call_semantics` is a PARAMETER so the parse ^Tag
+// discriminant mint (parse_caret_expr) can stamp identity-at-the-mint through THIS builder rather than
+// hand-copying the ExprVar arm (which would be a second copy that drifts). Every ordinary authored call
+// passes `none` and is byte-identical to before; only the minted caret call passes a Present{...}.
+fn make_call_expr(occurrence_identity: NodeOccurrenceIdentity, lhs: Node, args: List<Node>, span: SourceSpan, source_indices: Map<String, NewlineIndex>, call_semantics: CallSemantics?) -> Node {
   match lhs.expr_data {
-    ExprVar { binding_kind: _ } => make_named_expr_node(occurrence_identity: occurrence_identity, name: expr_var_name_at(texpr: lhs, source_indices: source_indices), expr_data: ExprCall { call_semantics: none, descent_evidence: none }, children: args, inferred: none, span: lhs.span, name_span: node_name_span(n: lhs))
+    ExprVar { binding_kind: _ } => make_named_expr_node(occurrence_identity: occurrence_identity, name: expr_var_name_at(texpr: lhs, source_indices: source_indices), expr_data: ExprCall { call_semantics: call_semantics, descent_evidence: none }, children: args, inferred: none, span: lhs.span, name_span: node_name_span(n: lhs))
     ExprFieldAccess { summary: _ } => make_named_expr_node(occurrence_identity: occurrence_identity, name: field_access_field_at(texpr: lhs, source_indices: source_indices), expr_data: ExprMethodCall { method_semantics: none }, children: concat([first(lhs.children).value], args), inferred: none, span: lhs.span, name_span: node_name_span(n: lhs))
-    _ => make_named_expr_node(occurrence_identity: occurrence_identity, name: "<expr>", expr_data: ExprCall { call_semantics: none, descent_evidence: none }, children: args, inferred: none, span: lhs.span, name_span: no_span())
+    _ => make_named_expr_node(occurrence_identity: occurrence_identity, name: "<expr>", expr_data: ExprCall { call_semantics: call_semantics, descent_evidence: none }, children: args, inferred: none, span: lhs.span, name_span: no_span())
   }
 }
 
@@ -6261,7 +6265,7 @@ fn parse_expr_loop_no_brace(tokens: TokenStream, ctx: ParseContext, lhs: Node, l
       if has_err(err: r.err) { return ExprResult { expr: lhs, tokens: r.tokens, ctx: r.ctx, err: r.err } }
       let span = token_span(tok: token_stream_first(stream: tokens))
       let minted = mint_parsed_node_identity(ctx: r.ctx, at: ConsumedWindow { from: lhs_from, to: r.tokens })
-      let new_lhs = make_call_expr(occurrence_identity: minted.identity, lhs: lhs, args: r.args, span: span, source_indices: ctx.source_indices)
+      let new_lhs = make_call_expr(occurrence_identity: minted.identity, lhs: lhs, args: r.args, span: span, source_indices: ctx.source_indices, call_semantics: none)
       parse_expr_loop_no_brace(tokens: r.tokens, ctx: parse_context_record_absorbed(ctx: minted.ctx, absorbed: lhs, into: minted.identity), lhs: new_lhs, lhs_from: lhs_from, min_bp: min_bp)
     } else if tok_is_lbracket(tok: token_stream_first(stream: tokens)) && declared_postfix_gate_admits(ops: ctx.env.syntax_spec.postfix_operators, symbol: "[", min_bp: min_bp) {
       let span = token_span(tok: token_stream_first(stream: tokens))
