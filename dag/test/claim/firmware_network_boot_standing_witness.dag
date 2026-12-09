@@ -15,9 +15,16 @@ import std.optional { Optional, Present, Absent }
 // blocking diagnostics by class AND subject, so a probe can name WHICH mint refused rather than merely
 // that something refused.
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, rows_all, row_count, row_located_blocking_eq, row_census_pair,
+  CompileFixtureRow, CensusSelector, rows_all, row_count, row_located_blocking_eq, row_census_pair,
   selector_classes, selector_located, severity_blocking, cmp_eq, cmp_at_least,
   census_relation_count_delta, delta_cmp_at_least, single_module_fixture, inline_fixture_module,
+}
+
+// ONE authority for which population the seal measures: the SoleConstructorViolation blocking
+// census. Every row_count and the pair delta consume this, so the counts and the delta cannot
+// drift apart. Comparator and k stay explicit at each site.
+fn sole_ctor_selector() -> CensusSelector {
+  selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking())
 }
 // THE FRONTIER IS WITNESSED, NOT ASSERTED IN PROSE: the witness reads the bound triggers and
 // states what their status is TODAY, so the day the probe lands, this is the thing that changes.
@@ -2267,9 +2274,9 @@ data lawful_verdict_source: String = verdict_probe_hdr + "\nfn honest_observatio
 // have been rung inflation inside my own evidence -- the exact defect, so the claim here is written to what a probe executed rather than to what the type appears to say.
 test data no_foreign_module_may_write_a_verdict_by_hand: CompileFixtureRow =
   rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0)
   ])
 
 // THE THREE-SOURCE SEAL MEASUREMENT, asserted as a DELTA. What is claimed is
@@ -2281,12 +2288,12 @@ test data no_foreign_module_may_write_a_verdict_by_hand: CompileFixtureRow =
 // SOMETHING before this change and can tell how much of the refusal the change added.
 test data the_conclusion_seal_is_a_wall_measured_as_a_delta_not_a_lone_count: CompileFixtureRow =
   rows_all(rows: [
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: passthrough_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0),
-    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), source_b: passthrough_source, relation: census_relation_count_delta(selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: delta_cmp_at_least(), k: 1)),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1),
-    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_evidence_only_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: passthrough_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0),
+    row_census_pair(fixture: single_module_fixture(inline_fixture_module(content: rewrap_source)), source_b: passthrough_source, relation: census_relation_count_delta(selector: sole_ctor_selector(), cmp: delta_cmp_at_least(), k: 1)),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: forge_ready_source)), selector: sole_ctor_selector(), cmp: cmp_at_least(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: lawful_verdict_source)), selector: sole_ctor_selector(), cmp: cmp_eq(), k: 0)
   ])
 
 // (2) CUSTODY OF THE CALL ROUTE, and the swapped-conclusion case in one: a caller that RESPECTS
