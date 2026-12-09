@@ -1,6 +1,6 @@
 module test.claim.fleet.fleet_health_read_only_witness
 
-import std.types { Bool, List, String }
+import std.types { Bool, Int, List, String }
 import std.algebra { contains, for_all }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.node { Node, symbol_lexeme }
@@ -124,8 +124,8 @@ type HealthRequiredEntry {
 }
 
 data health_required_entries: List<HealthRequiredEntry> = [
-  HealthRequiredEntry { home: "product.host_health", declaration: "observe_host_health" },
-  HealthRequiredEntry { home: "extdeps.bmc.redfish_telemetry", declaration: "health_redfish_read" },
+  HealthRequiredEntry { home: "gunbc.fleet.fleet_health_observe", declaration: "observe_host_health" },
+  HealthRequiredEntry { home: "gunbc.fleet.fleet_health_observe", declaration: "health_redfish_read" },
   HealthRequiredEntry { home: "gunbc.auth.netrc_binding", declaration: "with_private_netrc_binding" },
   HealthRequiredEntry { home: "gunbc.auth.private_secret_file", declaration: "with_private_secret_file" },
   HealthRequiredEntry { home: "gunbc.auth.private_secret_file", declaration: "remove_private_secret_file" },
@@ -133,32 +133,47 @@ data health_required_entries: List<HealthRequiredEntry> = [
 ]
 
 // What ONE keyed read of ONE named home establishes. `read` is false only when the read itself refused;
-// an unread home then contributes no spellings and no declarations, so the claim below fails on
-// `read` rather than crediting an absence the read never established.
+// an unread home then contributes nothing, so the claim below fails on `read` rather than crediting an
+// absence the read never established (a refusal is never an observed absence). `atoms_scanned` is the
+// scan's own non-vacuity witness: how many atom occurrences the walk actually ranged over in that home, so
+// a home that was read but not scanned cannot pass. `forbidden_found` carries the roster members the home
+// spells, and `declarations` the names it declares as values.
 type HealthHomeObservation {
   home: String
   read: Bool
-  spellings: List<String>
+  atoms_scanned: Int
+  forbidden_found: List<String>
   declarations: List<String>
 }
 
-// The scan accumulates DISTINCT lexemes only. A module's parse tree is large and its distinct atom
-// vocabulary is small, so carrying duplicates through the fold would make the forbidden-name search
-// quadratic in tree size for no gain: the wall asks whether a spelling APPEARS, not how often.
-fn health_seen_snoc(acc: List<String>, text: String) -> List<String> {
-  if contains(xs: acc, item: text, eq: fn(a, b) { a == b }) {
-    acc
+// The scan's accumulator: how far it ranged, and which roster members it has met.
+type HealthScanState {
+  scanned: Int
+  found: List<String>
+}
+
+// One atom met: counted always (that is what makes the scan's range observable), and carried into the
+// found list only when it is a roster member the wall is about. The found list is bounded by the roster and
+// the counter is one increment, so ranging over a whole module's parse tree costs one pass over it rather
+// than a set built node by node -- the same observation, at the cost of the roster rather than of the tree.
+fn health_scan_meet(state: HealthScanState, text: String) -> HealthScanState {
+  if contains(xs: forbidden_spellings, item: text, eq: fn(a, b) { a == b }) {
+    if contains(xs: state.found, item: text, eq: fn(a, b) { a == b }) {
+      HealthScanState { scanned: state.scanned + 1, found: state.found }
+    } else {
+      HealthScanState { scanned: state.scanned + 1, found: Cons { head: text, tail: state.found } }
+    }
   } else {
-    Cons { head: text, tail: acc }
+    HealthScanState { scanned: state.scanned + 1, found: state.found }
   }
 }
 
-fn health_atoms_below(node: Node, seen: List<String>) -> List<String> {
-  let with_own = fold(atom_identities_in_node(node: node), init: seen, f: fn(acc, sym) {
-    health_seen_snoc(acc: acc, text: symbol_lexeme(sym: sym))
+fn health_scan_below(node: Node, state: HealthScanState) -> HealthScanState {
+  let with_own = fold(atom_identities_in_node(node: node), init: state, f: fn(acc, sym) {
+    health_scan_meet(state: acc, text: symbol_lexeme(sym: sym))
   })
   fold(node.children, init: with_own, f: fn(acc, edge) {
-    health_atoms_below(node: edge.target, seen: acc)
+    health_scan_below(node: edge.target, state: acc)
   })
 }
 
@@ -187,14 +202,17 @@ fn health_forbidden_found(spellings: List<String>) -> List<String> {
 fn health_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HealthHomeObservation {
   match home_module_read(home: home, prepared: prepared, lex: lex) {
     HomeModuleUnread { home: h, file: _, cause: _ } =>
-      HealthHomeObservation { home: h, read: false, spellings: [], declarations: [] }
-    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: bindings } =>
+      HealthHomeObservation { home: h, read: false, atoms_scanned: 0, forbidden_found: [], declarations: [] }
+    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: bindings } => {
+      let scan = health_scan_below(node: root, state: HealthScanState { scanned: 0, found: [] })
       HealthHomeObservation {
         home: h,
         read: true,
-        spellings: health_atoms_below(node: root, seen: []),
+        atoms_scanned: scan.scanned,
+        forbidden_found: scan.found,
         declarations: health_binding_names(bindings: bindings)
       }
+    }
   }
 }
 
@@ -224,7 +242,10 @@ test fn no_mutation_is_reachable_from_the_health_entry() -> Bool {
       length(xs: pool) == 12
         && for_all(xs: pool, predicate: fn(observation) { observation.read })
         && for_all(xs: pool, predicate: fn(observation) {
-          length(xs: health_forbidden_found(spellings: observation.spellings)) == 0
+          observation.atoms_scanned > 0
+        })
+        && for_all(xs: pool, predicate: fn(observation) {
+          length(xs: observation.forbidden_found) == 0
         })
         && health_pool_is_complete(observations: pool)
     }
@@ -239,8 +260,17 @@ test fn no_mutation_is_reachable_from_the_health_entry() -> Bool {
 // like the observation the read hands over -- including the two that must be able to fail, which is what
 // makes the live wall more than a walk that collected nothing.
 
-fn health_supplied_home(home: String, read: Bool, spellings: List<String>, declarations: List<String>) -> HealthHomeObservation {
-  HealthHomeObservation { home: home, read: read, spellings: spellings, declarations: declarations }
+// A supplied observation, shaped exactly like what `health_observe_home` returns: the controls below hand
+// the shared decision functions populations of these, so what they judge is the same shape the live
+// acquisition produces.
+fn health_supplied_home(home: String, read: Bool, atoms_scanned: Int, forbidden_found: List<String>, declarations: List<String>) -> HealthHomeObservation {
+  HealthHomeObservation {
+    home: home,
+    read: read,
+    atoms_scanned: atoms_scanned,
+    forbidden_found: forbidden_found,
+    declarations: declarations
+  }
 }
 
 // RESTORED identity. The derivation is discriminating: the same scan that reports the health modules clean
@@ -278,17 +308,16 @@ test fn the_same_derivation_finds_the_fixtures_bare_call_mutations() -> Bool {
 // route must enter refuses, and the identical roster with that member restored admits. Live half:
 // `health_pool_is_complete` over the acquired observations.
 data health_required_probe_pool_missing: List<HealthHomeObservation> = [
-  health_supplied_home("gunbc.fleet.fleet_health", true, ["fleet_health_entry"], ["fleet_health_entry"]),
-  health_supplied_home("product.host_health", true, ["observe_host_health"], ["observe_host_health"])
+  health_supplied_home("gunbc.fleet.fleet_health", true, 24, [], ["fleet_health_entry"]),
+  health_supplied_home("gunbc.fleet.fleet_health_observe", true, 24, [], ["observe_host_health", "health_redfish_read"])
 ]
 
 data health_required_probe_pool_complete: List<HealthHomeObservation> = [
-  health_supplied_home("gunbc.fleet.fleet_health", true, ["fleet_health_entry"], ["fleet_health_entry"]),
-  health_supplied_home("product.host_health", true, ["observe_host_health"], ["observe_host_health"]),
-  health_supplied_home("extdeps.bmc.redfish_telemetry", true, ["health_redfish_read"], ["health_redfish_read"]),
-  health_supplied_home("gunbc.auth.netrc_binding", true, ["with_private_netrc_binding"], ["with_private_netrc_binding"]),
-  health_supplied_home("gunbc.auth.private_secret_file", true, ["with_private_secret_file"], ["with_private_secret_file", "remove_private_secret_file"]),
-  health_supplied_home("gunbc.auth.access_token_source", true, ["ensure_access_token"], ["ensure_access_token"])
+  health_supplied_home("gunbc.fleet.fleet_health", true, 24, [], ["fleet_health_entry"]),
+  health_supplied_home("gunbc.fleet.fleet_health_observe", true, 24, [], ["observe_host_health", "health_redfish_read"]),
+  health_supplied_home("gunbc.auth.netrc_binding", true, 24, [], ["with_private_netrc_binding"]),
+  health_supplied_home("gunbc.auth.private_secret_file", true, 24, [], ["with_private_secret_file", "remove_private_secret_file"]),
+  health_supplied_home("gunbc.auth.access_token_source", true, 24, [], ["ensure_access_token"])
 ]
 
 test fn the_walk_reaches_the_collector_and_the_credential_modules() -> Bool {

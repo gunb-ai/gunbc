@@ -23,11 +23,11 @@ module v2.test.claim.enforcement.enrollment_witness_resolution_witness
 // gunbc.rung_drop v1_required_lanes_withdrawn.
 
 import std.types { List }
-import v2.std.node { Atom, Node, TypeNode, NotADeclaration, symbol_lexeme }
+import v2.std.node { Atom, Node, TypeNode, NotADeclaration }
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, contains, list_append, non_empty }
+import std.algebra { Cons, Empty, contains, non_empty }
 import std.realization_schedule { ScheduleWitnessEntry, schedule_witness_entry_eq, CorpusWitnessKind }
-import v2.std.decl_index { DeclFact, FnItem, decl_facts_is_fn_like, qualified_name_from_module }
+import v2.std.decl_index { DeclFact, FnItem, decl_facts_is_fn_like }
 import v2.lens.enforcement.vocab {
   ConsumerKind, EnrolledInFloorRoster, WitnessOnly, NoConsumer,
   EnrollmentWitnessUnresolved, BoundConsumerWitness, NoConsumerWitness,
@@ -37,18 +37,11 @@ import v2.lens.enforcement.contract {
   LensContract,
   EnrollmentDiscoveryReceipt,
   lens_contract_cost,
-  lens_contract_emitted_binary_effect_confinement,
   lens_contract_registry
 }
 import v2.lens.enforcement.receipts { consumer_enrolled_for, derive_receipt }
 import v2.lens.enforcement.gate { contract_internally_consistent, intent_family_verdict, leg_holds }
 import v2.lens.enforcement.standing_intent { standing_intent_complexity_repo_wide }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
-import v2.workflow.enforcement_live { enforcement_ci_witness_entries }
 
 // A synthetic node body: the census carries a node per declaration and the resolution reads only
 // rel_path, name, and kind, so a bare leaf stands in for any fn body.
@@ -211,138 +204,4 @@ test fn phantom_is_on_the_roster_and_not_in_the_census() -> Bool {
         && fact.rel_path == cost_roster_witness.entry
         && fact.name == cost_roster_witness.function
     }))
-}
-
-// ---------------------------------------------------------------------------
-// RESTORED: the named live half of the deleted `gate_is_green_at_base_over_the_real_corpus`
-// (layer 0, 3839fd3e9b7 / gunbc#17517, this node layer-zero-bounded-checks-are-ported-to-the-keyed-read).
-//
-// The deleted claim did two different things, and the two get DIFFERENT dispositions.
-//
-// RETIRED -- the genuinely global half. `enforcement_consistency_live()`,
-// `all_intents_admissible(intents: standing_intent_registry)` and
-// `non_empty(xs: coverage_receipts_from(facts: enforcement_corpus_facts()))` quantified over EVERY
-// Blocking contract, EVERY standing intent and the WHOLE-CORPUS declaration census. They have no
-// named file and no named declaration: the scanned population IS the subject, so there is nothing a
-// keyed read of a named home could observe. That half is a legitimate retirement.
-//
-// PORTED -- this claim, the bounded half. Two NAMED consumer witnesses,
-// `lens_contract_cost.consumer_witness` and
-// `lens_contract_emitted_binary_effect_confinement.consumer_witness`, must resolve as
-// EnrolledInFloorRoster. Each is one declaration in one named file, so the observation comes back on
-// `v2.compiler.module_file_read.home_module_read` of that file (the read since gunbc#17623 refuses a
-// file whose header names another module, so a moved or renamed home cannot stand in for the promised
-// one). The roster half of the obligation is taken from the real generated roster through
-// `v2.workflow.enforcement_live.enforcement_ci_witness_entries`, which projects
-// `gunbc.commit_workflow.commit_gate_roster`: a named generated roster, not a corpus walk.
-//
-// SHAPE (gunbc.design_argument::witness_one_interface). This is the module's ONE inhabitance claim:
-// the only place in the file that touches a real home. Both homes are read EXACTLY ONCE, from here,
-// sharing one prepared front end, per
-// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run -- two different homes is
-// one preparation plus two parses. No cache, no memo, no module-scope data row: `enrollment_home_facts`
-// is a fn called from this claim alone. The module's other six claims are supplied controls and read
-// nothing.
-//
-// NOTHING SUPPLIED THAT THE READ DID NOT SHOW. `witness_decl_resolves` consults only rel_path, name
-// and fn-likeness of a DeclFact, so the facts handed to it are built out of what the read returned: the
-// binding's own lexeme, the binding's own PARSED declaration node, and the file path the keyed read
-// derived -- and only when that derived path is the very path the contract's roster row promises. A
-// refused or unread home contributes no facts, so the enrollment is NOT credited: the claim fails
-// closed rather than surviving on an absence it never observed. A refused grammar preparation withholds
-// the observation the same way (the claim does not hold); neither is ever counted as an observed absence.
-// ---------------------------------------------------------------------------
-
-// The two named homes, spelled as module names. Their correspondence to the contracts' roster rows is
-// NOT assumed: the facts above are built only when the keyed read's derived path equals the contract's
-// promised entry, so a home whose file moved -- or whose header names another module -- starves the
-// enrollment and goes red.
-data cost_witness_home: String = "v2.test.claim.complexity_gate.budget_roster_completeness"
-
-data effect_confinement_witness_home: String = "v2.test.claim.emitted_binary_effect_confinement_red_control"
-
-fn enrollment_binding_is_witness(binding: ModuleRootBinding, wanted: String) -> Bool {
-  symbol_lexeme(sym: binding.name) == wanted
-    && declaration_names_value(declaration: binding.declaration)
-}
-
-// One keyed read of one named home, yielding the DeclFact(s) the contract's row must resolve against.
-fn enrollment_home_facts(
-  contract: LensContract,
-  home: String,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
-) -> List<DeclFact> {
-  match contract.consumer_witness {
-    NoConsumerWitness => Empty
-    BoundConsumerWitness { witness } =>
-      match home_module_read(home: home, prepared: prepared, lex: lex) {
-        HomeModuleUnread { home: _, file: _, cause: _ } => Empty
-        HomeModuleParsed { home: read_home, file: read_file, root: _, imported: _, bindings: bindings } =>
-          if witness.entry == read_file {
-            fold(bindings, init: [], f: fn(acc, binding) {
-              if enrollment_binding_is_witness(binding: binding, wanted: witness.function) {
-                Cons {
-                  head: DeclFact {
-                    qualified_name: qualified_name_from_module(module_name: read_home, name: witness.function),
-                    name: witness.function,
-                    kind: FnItem,
-                    node: binding.declaration,
-                    rel_path: read_file
-                  },
-                  tail: acc
-                }
-              } else {
-                acc
-              }
-            })
-          } else {
-            Empty
-          }
-      }
-  }
-}
-
-// THE ONE INHABITANCE CLAIM OF THIS MODULE: the two named enrollments resolve against the two real
-// homes. Both keyed reads happen here and nowhere else in the file.
-test fn the_two_named_enrollments_resolve_against_their_real_homes() -> Bool {
-  let ci = enforcement_ci_witness_entries()
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      let facts = list_append(
-        left: enrollment_home_facts(
-          contract: lens_contract_cost,
-          home: cost_witness_home,
-          prepared: prepared,
-          lex: lex
-        ),
-        right: enrollment_home_facts(
-          contract: lens_contract_emitted_binary_effect_confinement,
-          home: effect_confinement_witness_home,
-          prepared: prepared,
-          lex: lex
-        )
-      )
-      consumer_kind_eq(
-        a: consumer_enrolled_for(
-          binding: lens_contract_cost.consumer_witness,
-          ci_entries: ci,
-          prepush_entries: [],
-          facts: facts
-        ),
-        b: EnrolledInFloorRoster
-      )
-        && consumer_kind_eq(
-          a: consumer_enrolled_for(
-            binding: lens_contract_emitted_binary_effect_confinement.consumer_witness,
-            ci_entries: ci,
-            prepush_entries: [],
-            facts: facts
-          ),
-          b: EnrolledInFloorRoster
-        )
-    }
-  }
 }

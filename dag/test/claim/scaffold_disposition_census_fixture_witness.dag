@@ -251,6 +251,20 @@ fn scaffold_census_pool_facts() -> List<DeclFact> {
   }
 }
 
+// The IDENTITY set of a name list, in first-appearance order. Completeness here is an identity join, so
+// the claim ranges over distinct identities: whether the front end binds a lowered member alongside the
+// declaration it lowers is the front end's business, not this claim's. (`unique` is the predicate that
+// ASKS whether a list is duplicate-free; this is the projection that makes one.)
+fn scaffold_census_distinct(names: List<String>) -> List<String> {
+  fold(names, init: [], f: fn(acc, name) {
+    if contains(xs: acc, item: name, eq: str_eq) {
+      acc
+    } else {
+      Cons { head: name, tail: acc }
+    }
+  })
+}
+
 fn scaffold_census_facts_of_names(names: List<String>) -> List<DeclFact> {
   list_map(xs: names, f: fn(name) {
     DeclFact {
@@ -270,7 +284,7 @@ test fn scaffold_disposition_census_fixture_pool_is_nonempty() -> Bool {
   let facts = scaffold_census_pool_facts()
   // The IDENTITY set, not the multiset: completeness here is an identity join, and whether the front end
   // binds a lowered member alongside its declaration is the front end's business, not this claim's.
-  let names = unique(xs: qualified_names_of(facts: facts), eq: str_eq)
+  let names = scaffold_census_distinct(names: qualified_names_of(facts: facts))
   let expected = scaffold_census_expected_pool_names()
   length(xs: facts) > 0
     // non-emptiness of the real pool, the deleted claim's own words
@@ -279,7 +293,7 @@ test fn scaffold_disposition_census_fixture_pool_is_nonempty() -> Bool {
     && for_all(xs: scaffold_disposition_census_oracle_qualified_names, predicate: fn(name) {
       contains(xs: names, item: name, eq: str_eq)
     })
-    // ... and the pool declares nothing beyond the oracle and the four authored remainder names
+    // ... and the pool declares nothing beyond the oracle and the two authored remainder names
     && for_all(xs: names, predicate: fn(name) {
       contains(xs: expected, item: name, eq: str_eq)
     })
