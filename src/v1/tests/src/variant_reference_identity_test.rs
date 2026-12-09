@@ -35,11 +35,12 @@ use v1_compiler::v1_std_core::{
 
 use crate::helpers::workspace_root;
 
-const ROOTS: [&str; 4] = [
+const ROOTS: [&str; 5] = [
     "dag",
     "src/v2",
     "fixtures/kernel_spelling_variant",
     "fixtures/kernel_spelling_generic",
+    "fixtures/sk11_regression",
 ];
 
 fn compile(entry: &str) -> v1_compiler::cli_run::CompileRun {
@@ -207,6 +208,194 @@ fn qualified_reference_to_foreign_optional_spelling_is_refused_by_census_both_si
         "fx_client_optional_spelled_foreign.dag",
         1,
         1,
+    );
+}
+
+#[test]
+fn qualified_variant_arms_over_inferred_cross_module_generic_coproduct_are_accepted() {
+    // #17586 REGRESSION, reported by still-crab-611 with executed repros (manager msg_d20362a9).
+    // A module-qualified variant arm on a scrutinee whose type is INFERRED from a cross-module
+    // call returning a generic coproduct refused with "variant not found": the identity gate
+    // landed in front of a producer that did not carry identity -- the instantiated call return
+    // type. fx_gen_use is the permanent RED (refused on the regressed compiler, must accept on
+    // any fixed one); fx_gen_let is the annotated-let twin that already passed. Observed
+    // acceptance, not silence: the emitted output must contain the probe.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use.dag",
+        "inferred generic coproduct scrutinee",
+        "fn probe",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_let.dag",
+        "annotated-let generic coproduct scrutinee",
+        "fn probe_let",
+    );
+    // sc611 repro_c shape: the ENUM-qualified head spelling (Module.Outcome.Rejected) over the
+    // same inferred scrutinee -- accepted on the seed binary 55c6ac8ed764, refused on b2-only
+    // 93bafabe5e77 (2 hard diagnostics); the same carried-identity fix covers it.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use_enumq.dag",
+        "enum-qualified head over inferred generic coproduct",
+        "fn probe",
+    );
+}
+
+#[test]
+fn qualified_arms_over_any_cross_module_generic_coproduct_result_are_accepted() {
+    // THE CLASS (manager msg_5edc421f, still-cat-267 measured at dcaa4bbe): qualified variant
+    // and constructor arms over ANY cross-module generic coproduct CALL RESULT -- production
+    // doors included (std.occurrence_identity.authored_occurrence_of -> Optional<OccurrenceId>,
+    // OccurrenceBindingResult<OccurrenceId>). Each fixture below is a leg of that class,
+    // refused on the regressed compiler and accepted by the carried-identity fix; acceptance
+    // is observed as emitted text, not silence.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use3.dag",
+        "qualified declared return, full-path spelling",
+        "fn probe3",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use4.dag",
+        "non-generic cross-module coproduct (control class)",
+        "fn probe4",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_same.dag",
+        "same-module full-path call and arms",
+        "fn probe_same",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_filter_use.dag",
+        "bare kernel helper with zero imports (consequence control)",
+        "fn only_pos",
+    );
+    // sc611 legs 1-2: three nested qualified matches over instantiated coproduct doors plus
+    // qualified std.optional.Present/Absent arms over a cross-module Optional door (the manager
+    // msg_d68f2100 RED class: qualified OPTIONAL arms over a cross-module Optional call result).
+    accepted(
+        "fixtures/sk11_regression/fx_gen_doors_use.dag",
+        "nested qualified arms over generic and optional doors",
+        "fn probe",
+    );
+}
+
+#[test]
+fn qualified_arm_over_call_result_without_declaration_reading_refuses() {
+    // THE KEPT REFUSAL (manager check): a cross-module call whose result the identity reading
+    // declaration_ref_of_type_node DECLINES -- here pass<Int> returns the instantiated type
+    // argument position, read as the kernel Int, which names no corpus declaration. The carry
+    // leaves such a node untouched (it never stamps a kernel or binder), and the qualified arm
+    // still refuses, located at the arm (executed: "variant
+    // 'fixtures.sk11_regression.fx_gen_tv_mod.Leaf' not found in type 'Int'" at fx_gen_tv_use.dag:8:5).
+    refused(
+        "fixtures/sk11_regression/fx_gen_tv_use.dag",
+        "RED reading declines: qualified arm over a call result naming no declaration",
+        "variant 'fixtures.sk11_regression.fx_gen_tv_mod.Leaf' not found in type 'Int'",
+        "fx_gen_tv_use.dag",
+        8,
+        5,
+    );
+}
+
+// P1-a (side-chat review): a callable is never treated as its result. An Arrow's inferred is
+// its CODOMAIN (child_type_node / make_callable_type, 04_types), so the carry is restricted to
+// the nominal-application subject shape (NoConnective with arguments -- the existing
+// pattern_subject_from_node authority); Arrow and other shapes are never stamped. Matching a
+// function value that returns Outcome<Int> (cross-module Holder.go handed back by get_fn)
+// against qualified Outcome arms REFUSES, both arms located, subject named 'fn'. The accepted
+// pair lives in fx_gen_fn_boundary.dag (same arms, declared nominal-application subject).
+// The applied-callable twins hit earlier walls OUTSIDE this carry and are documented in
+// fx_gen_fn_use.dag rather than asserted: (a) get_fn(h)(k) is refused before the carry (callee
+// expression without an established callee identity); (b) a let-bound callable's return is
+// minted per call without a carried declaration -- widening the carry to that mint is a
+// separate change.
+#[test]
+fn qualified_arms_over_a_function_value_refuse_not_its_codomain() {
+    refused(
+        "fixtures/sk11_regression/fx_gen_fn_use.dag",
+        "RED P1-a: callable subject against qualified codomain arms",
+        "variant 'fixtures.sk11_regression.fx_gen_mod.Rejected' not found in type 'fn'",
+        "fx_gen_fn_use.dag",
+        10,
+        5,
+    );
+    refused(
+        "fixtures/sk11_regression/fx_gen_fn_use.dag",
+        "RED P1-a: callable subject against qualified codomain arms (second arm)",
+        "variant 'fixtures.sk11_regression.fx_gen_mod.Accepted' not found in type 'fn'",
+        "fx_gen_fn_use.dag",
+        11,
+        5,
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_fn_boundary.dag",
+        "P1-a boundary control: declared qualified Outcome<Int> subject, same arms accept",
+        "boundary_outcome",
+    );
+}
+
+// P1-b (side-chat review): accepted controls over the homonym provider's OWN declarations
+// prove symbol_index_lookup FINDS fx_gen_hom_mod.Rejected/Accepted/Present/Absent. The gate
+// does not distinguish an identity refusal from a lookup miss diagnostically (both paths call
+// variant_not_found_result in 04_patterns), so these accepted rows carry that proof; without
+// them the homonym negatives below could be an empty-census artifact.
+#[test]
+fn homonym_provider_own_constructors_resolve_and_accept() {
+    accepted(
+        "fixtures/sk11_regression/fx_gen_hom_own.dag",
+        "P1-b own controls: homonym provider's constructors over subjects of their own module",
+        "own_outcome",
+    );
+}
+
+#[test]
+fn qualified_homonym_head_over_inferred_generic_call_result_refuses() {
+    // THE OVER-STAMP GUARD (manager #17628 review item 1). Same producer as the accepted
+    // inferred-scrutinee row above (fx_gen_mod.compute -> Outcome<Int>), but the arms name a
+    // DIFFERENT module's same-leaf homonym variants: fx_gen_hom_mod declares Outcome<T> =
+    // Accepted | Rejected, leaf-for-leaf identical to fx_gen_mod.Outcome. The new carry takes
+    // identity from the callee's declared signature (fx_gen_mod only), so the homonym heads
+    // must keep refusing, located at the arm, with the same "variant ... not found in type
+    // ..." diagnostic shape. If this accepts, the carry is stamping by leaf name and the
+    // identity gate has been widened from behind. (fx_gen_same.dag is the SAME-MODULE ACCEPT
+    // control, not this guard.)
+    refused(
+        "fixtures/sk11_regression/fx_gen_hom_use.dag",
+        "RED over-stamp guard: cross-module homonym heads over an instantiated call result",
+        "variant 'fixtures.sk11_regression.fx_gen_hom_mod.Rejected' not found in type",
+        "fx_gen_hom_use.dag",
+        13,
+        5,
+    );
+}
+
+#[test]
+fn qualified_arms_over_optional_field_of_cross_module_record_are_accepted() {
+    // THE FIELD CLASS (still-cat-267, #17628 round 2, executed RED on origin/main-with-#17586:
+    // "variant 'std.optional.Absent' not found in type 'std.optional.Optional'" at both arms --
+    // the field materialization of an instantiated coproduct member never passes a direct-call
+    // arm, so the inner node reached the gate bare). The subject-boundary carry stamps the inner
+    // instantiated node that pattern_subject_from_inferred hands the gate, from the same
+    // resolver-left authorities; the qualified std.optional arms now bind by identity.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_field_use.dag",
+        "field class: qualified arms over an Optional field of a cross-module returned record",
+        "fn use_field",
+    );
+}
+
+#[test]
+fn qualified_homonym_heads_over_optional_field_refuse() {
+    // OVER-STAMP GUARD, field-class twin (manager condition 2): same instantiated coproduct
+    // FIELD scrutinee, arms name fx_gen_hom_mod's same-leaf homonym (Opt = Present | Absent
+    // declared in that module). The subject carry reads std.optional.Optional's identity; the
+    // homonym heads must keep refusing, located at the arm.
+    refused(
+        "fixtures/sk11_regression/fx_gen_field_hom_use.dag",
+        "RED over-stamp guard (field class): homonym heads over a carried field subject",
+        "variant 'fixtures.sk11_regression.fx_gen_hom_mod.Absent' not found in type 'std.optional.Optional'",
+        "fx_gen_field_hom_use.dag",
+        11,
+        5,
     );
 }
 

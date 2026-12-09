@@ -1,5 +1,12 @@
 module test.claim.match_arm_join_disjoint_coproduct_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A MATCH JOIN ANSWERED WITH ONE ARM AND NEVER JUDGED THE REST, SO THE VERDICT FLIPPED WITH ARM
 // ORDER. v1.compiler.infer builds a match expression's type by folding every arm's body type through
 // v1.compiler.infer_types prefer_specific_type, whose tie-break for two disjoint coproducts is the
@@ -79,102 +86,48 @@ fn maj_matching_ground_element_collection_arms_fixture_source() -> String {
 // THE DISCRIMINATING RED. The join answers MajRes because MajRes is the FIRST arm, and the MajOth
 // second arm reaches a formal declared MajRes unjudged. This is the arm order that COMPILED CLEAN
 // before the wall; it is the whole subject.
-test fn maj_satisfying_arm_first_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    maj_satisfying_arm_first_fixture_source(),
-    "src/maj_probe_a.rs",
-    [],
-    []
-  )
-}
+test data maj_satisfying_arm_first_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(maj_satisfying_arm_first_fixture_source())), "src/maj_probe_a.rs")
 
 // THE ORDER-INDEPENDENCE HALF OF THE SAME RED. This order already refused before the wall, at the
 // direct-call argument seam rather than at the join, so it is carried as the row that says the two
 // orders now agree -- not as a second measurement of the same fact.
-test fn maj_satisfying_arm_later_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    maj_satisfying_arm_later_fixture_source(),
-    "src/maj_probe_b.rs",
-    [],
-    []
-  )
-}
+test data maj_satisfying_arm_later_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(maj_satisfying_arm_later_fixture_source())), "src/maj_probe_b.rs")
 
 // POSITIVE CONTROL 1. Two arms of the DECLARED coproduct must still compile, or the reds above are
 // satisfied by a compiler that refuses every match.
-test fn maj_both_arms_declared_type_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    maj_both_arms_declared_type_fixture_source(),
-    "src/maj_control_same.rs",
-    [],
-    []
-  )
-}
+test data maj_both_arms_declared_type_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_both_arms_declared_type_fixture_source())), "src/maj_control_same.rs", [], [])
 
 // POSITIVE CONTROL 2, THE DIVERGING ARM. An arm that returns produces no value of the match's type
 // at all -- its body's inferred type is the ENCLOSING FUNCTION'S return type, which answers to the
 // return seam and not to the join. Judging it here refused extdeps.uri_path path_segment_tokens,
 // which is correct code; this row is what says that stays admitted.
-test fn maj_diverging_arm_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    maj_diverging_arm_fixture_source(),
-    "src/maj_control_diverging.rs",
-    [],
-    []
-  )
-}
+test data maj_diverging_arm_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_diverging_arm_fixture_source())), "src/maj_control_diverging.rs", [], [])
 
 // POSITIVE CONTROL 3, THE OPTIONAL CARRIER. A `Present { value: T }` arm beside an `Absent` arm is
 // two spellings of one `T?`, not two coproducts; `Optional` is the language's own cardinality
 // carrier and is excluded on both sides by the same authority the declared-type walls at this stage
 // use. Judging it refused std.observation observation_subject_module_path and gunbc.output_policy
 // surface_effect_stream.
-test fn maj_optional_carrier_arms_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    maj_optional_carrier_arms_fixture_source(),
-    "src/maj_control_optional.rs",
-    [],
-    []
-  )
-}
+test data maj_optional_carrier_arms_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_optional_carrier_arms_fixture_source())), "src/maj_control_optional.rs", [], [])
 
 // The join selects the first, conforming Int arm, so the enclosing declared-return check sees
 // Int-vs-Int. The losing String arm must be refused here, where every arm is still present.
-test fn maj_kernel_arm_mismatch_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    maj_kernel_arm_mismatch_fixture_source(),
-    "src/maj_control_kernel_red.rs",
-    [],
-    []
-  )
-}
+test data maj_kernel_arm_mismatch_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(maj_kernel_arm_mismatch_fixture_source())), "src/maj_control_kernel_red.rs")
 
 // A scalar widening is discriminating only if two inhabitants of the same kernel type remain valid.
-test fn maj_matching_kernel_arms_still_compile() -> Bool {
-  compile_dag_rust_emit_check(
-    maj_matching_kernel_arms_fixture_source(),
-    "src/maj_control_kernel_green.rs",
-    [],
-    []
-  )
-}
+test data maj_matching_kernel_arms_still_compile: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_matching_kernel_arms_fixture_source())), "src/maj_control_kernel_green.rs", [], [])
 
 // conformance_ground_type also establishes one level of non-keyed ground element collection.
 // Enroll that half explicitly so a later scalar-only narrowing cannot satisfy this wall.
-test fn maj_ground_element_collection_mismatch_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    maj_ground_element_collection_mismatch_fixture_source(),
-    "src/maj_control_collection_red.rs",
-    [],
-    []
-  )
-}
+test data maj_ground_element_collection_mismatch_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(maj_ground_element_collection_mismatch_fixture_source())), "src/maj_control_collection_red.rs")
 
-test fn maj_matching_ground_element_collection_arms_still_compile() -> Bool {
-  compile_dag_rust_emit_check(
-    maj_matching_ground_element_collection_arms_fixture_source(),
-    "src/maj_control_collection_green.rs",
-    [],
-    []
-  )
-}
+test data maj_matching_ground_element_collection_arms_still_compile: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(maj_matching_ground_element_collection_arms_fixture_source())), "src/maj_control_collection_green.rs", [], [])

@@ -1,0 +1,418 @@
+module test.claim.variant_field_nested_pattern
+
+// SUBJECT: gunbc.rung_drop variant_fields_unlowered_on_the_native_route, the field-slot half of
+// its subject ("variant fields, named and positional, into declared field identities and pattern
+// binders from them"). A variant field's pattern slot holds a value of the type that field DECLARES,
+// so the pattern there is an arm pattern one position down: `TypeNode { connective: Disj }` matches
+// the nullary arm `Disj` of the coproduct `connective` declares, and `Atom { identity: sym }` matches
+// the `Atom` arm and binds its field. v2.compiler.infer infer_coproduct_arm_fields_check now reads it
+// with the one arm-pattern reader against the coproduct the field's declared type names; before that
+// it admitted only a binder or a wildcard there, so every claim whose arm matched a variant field
+// down one level — including this drop's own specimen, the `Present { value: node }` arms of
+// v2.std.symbol_index symbol_index_candidates_at — refused at prepare with infer_match_pattern_unread
+// and the module's identities never reached execution.
+//
+// THE PAIR AND ITS COVERAGE HALVES. The positive row is the shape the drop's specimen uses; the
+// negative row changes ONE
+// fact — the tag the field's coproduct does not declare — so the positive is not satisfied by a
+// reader that stopped checking. Both read AUTHORED SOURCE through the real front end
+// (v2.compiler.program_assembly assemble_program_from_ingest, then v2.compiler.infer infer on the
+// resolved tree), the same route the executed witnesses in v2.test.claim.variant_field_native_binding
+// and v2.test.claim.variant_field_native_specimen take; the refusal is asserted BY REASON, so neither
+// row is satisfied by a fixture that broke for an unrelated cause.
+//
+// WHY THE POSITIVE IS ASSERTED AS ACCEPTANCE AND NOT AS A GROUNDED FACT. A one-module program
+// assembled from authored text grounds nothing at infer (gunbc.recurring_failure_mode
+// authored_text_fixtures_ground_nothing_at_infer, a filed ceiling with its own owner lane): its every
+// fact reading is underived, so a grounded-fact assertion here would measure that ceiling and not
+// this capability. What this row discriminates is refusal versus acceptance — the wall the drop was
+// standing over — and the executed witnesses carry the grounding: their arms bind, project and
+// compare, and the native route executes them.
+
+import v2.compiler.infer { infer }
+import v2.compiler.resolve { ResolvedTree }
+import v2.compiler.name_resolve { Admission, ResolutionSubject }
+import v2.compiler.program_assembly { assemble_program_from_ingest }
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.extdeps.languages.dag { dag_language_model }
+import extdeps.communication.medium { Lossless, Medium }
+import std.algebra { Cons, Empty, contains, list_map }
+import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.diagnostic { Accepted, Diagnostics, NonEmptyDiagnostics, None, Outcome, Rejected, Some }
+import v2.std.node { Node, Symbol }
+import v2.std.text { String }
+import std.types { List }
+
+// THE ONE SHAPE THE FIXTURES DECLARE: a coproduct `Conn` with a nullary arm, another nullary arm and
+// a fielded arm, carried by a `Holder` whose single arm names the field `connective`. The variant
+// names are the kernel's (`TypeNode`, `Disj`, `Conj`, `Atom`) because that is the specimen's shape —
+// an arm pattern over a field whose type is itself a coproduct — restated locally so the fixture
+// assembles as one module and needs no import.
+// THE POSITIVE: every arm of `Conn` matched in its own field slot, once nullary and once constructed
+// with a binder — the specimen's two shapes in one program.
+data vfn_positive_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    TypeNode { connective: Conj } => false\n    TypeNode { connective: Atom { identity: i } } => i == 1\n  }\n}\n"
+
+// THE NEGATIVE: the SAME program with one tag the field's coproduct does not declare. One fact
+// changes, so the positive above is the discriminating control for this refusal.
+data vfn_negative_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    TypeNode { connective: TypeNode } => false\n    TypeNode { connective: Conj } => false\n    TypeNode { connective: Atom { identity: i } } => i == 1\n  }\n}\n"
+
+fn vfn_assemble(src: String) -> Outcome<ResolvedTree> {
+  assemble_program_from_ingest(
+    ingest: Cons {
+      head: DagSourceReadWitness {
+        source: Medium { carried: src, fidelity: Lossless },
+        artifact: Artifact { kind: SourceFile, id: ^vfn_fixture, file_path: "src/v2/test/claim/vfn_fixture.dag" },
+        compilation_unit: ^vfn_fixture,
+        source_root: V2Tree
+      },
+      tail: Empty
+    },
+    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^vfn_fixture, tail: Empty } }, imports: Empty },
+    lm: dag_language_model()
+  )
+}
+
+fn vfn_reasons(r: NonEmptyDiagnostics) -> List<Symbol> {
+  Cons { head: r.head.reason, tail: list_map(xs: r.tail, f: fn(d) { d.reason }) }
+}
+
+// WHAT ONE FIXTURE ESTABLISHES, decided once: `accepted` is the infer verdict and `reasons` the whole
+// chain in order — a refusal's reasons, or an accepted inference's advisories. One producer per
+// program, so no row re-executes the front end (v2.workflow.floor_pure_producer_share).
+type VfnReading {
+  accepted: Bool
+  reasons: List<Symbol>
+}
+
+fn vfn_reading(src: String) -> VfnReading {
+  match vfn_assemble(src: src) {
+    Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
+    Accepted { value: resolved, diagnostics: _ } =>
+      match infer(tree: resolved) {
+        Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
+        Accepted { value: _, diagnostics: d } =>
+          VfnReading {
+            accepted: true,
+            reasons: match d {
+              None => []
+              Some { diagnostics: r } => vfn_reasons(r: r)
+            }
+          }
+      }
+  }
+}
+
+fn vfn_positive_reading() -> VfnReading { vfn_reading(src: vfn_positive_src) }
+
+fn vfn_negative_reading() -> VfnReading { vfn_reading(src: vfn_negative_src) }
+
+fn vfn_reports(r: VfnReading, reason: Symbol) -> Bool {
+  contains(xs: r.reasons, item: reason, eq: fn(a, b) { a == b })
+}
+
+// THE POSITIVE CONTROL, THE SHAPE THE DROP'S SPECIMEN USES: nullary and constructed patterns in the
+// field slot of a constructor arm are ACCEPTED — and, discriminating against the reader's old
+// behaviour, the chain carries no infer_match_pattern_unread anywhere: that reason is what the field
+// slot's every non-binder used to draw, so a reader that still refused the shape reports it here.
+test fn vfn_nested_field_patterns_of_a_declared_variant_are_accepted_holds() -> Bool {
+  vfn_positive_reading().accepted && !vfn_reports(r: vfn_positive_reading(), reason: ^infer_match_pattern_unread)
+}
+
+// THE DISCRIMINATING RED FOR THAT CONTROL: the same program with a tag the field's coproduct does not
+// declare refuses, and refuses BY THE TAG — the nested pattern is checked against the declaration,
+// not waved through. Deleting the nested check to make the shape readable would red this row and
+// leave the positive green only by not checking, which is why both are enrolled.
+test fn vfn_a_nested_field_pattern_the_field_coproduct_does_not_declare_refuses_holds() -> Bool {
+  !vfn_negative_reading().accepted
+    && vfn_reports(r: vfn_negative_reading(), reason: ^infer_match_pattern_variant_not_declared)
+}
+
+// ---- NESTED COVERAGE: READING A PATTERN IS NOT COVERING IT (the P1 the review of this repair
+// raised). An arm that puts a constructor pattern in a field slot eliminates only the values whose
+// field holds THAT alternative, so the alternative of the OUTER coproduct is credited only when the
+// arms naming it spell every alternative the field's own coproduct declares. The three rows below
+// hold that line at the one shape the drop's specimen uses: `connective` declares `Disj`, `Conj` and
+// `Atom`, so a match whose arms name all three is accepted, the same match narrowed to the catch-all
+// is accepted (the catch-all takes what the arms above leave), and the same match narrowed to ONE
+// alternative REFUSES — by the nested-coverage cause, not by an unrelated break, and not silently,
+// which is precisely what made readability alone a fail-open change.
+
+// THE SAME SHAPE, ONE ALTERNATIVE SHORT: only `Disj` is matched, so a `TypeNode` carrying `Conj` or
+// `Atom` reaches no body.
+data vfn_incomplete_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n  }\n}\n"
+
+// THE SAME SHAPE, THE REST TAKEN BY A CATCH-ALL: the arms above need not exhaust the field's
+// coproduct because the catch-all arm reaches every value they leave.
+data vfn_catch_all_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    _ => false\n  }\n}\n"
+
+fn vfn_incomplete_reading() -> VfnReading { vfn_reading(src: vfn_incomplete_src) }
+
+fn vfn_catch_all_reading() -> VfnReading { vfn_reading(src: vfn_catch_all_src) }
+
+// A NESTED MATCH THAT LEAVES A DECLARED ALTERNATIVE UNHANDLED REFUSES, by the coverage cause: the
+// discriminating control for the readability repair above. Deleting the coverage judgment — or
+// crediting a restricted arm with its whole tag, the reading that made this shape a silent admission
+// — reds this row while the rows above stay green, because nothing else in the compiler refuses it.
+test fn vfn_a_nested_field_pattern_that_leaves_a_declared_alternative_unhandled_refuses_holds() -> Bool {
+  !vfn_incomplete_reading().accepted
+    && vfn_reports(r: vfn_incomplete_reading(), reason: ^infer_match_coverage_nested_incomplete)
+}
+
+// THE SAME PROGRAM WITH THE CATCH-ALL IS ACCEPTED: the refusal above is about the missing coverage,
+// not about the nested pattern being unread — and the catch-all is a real control for that, because
+// the compiler's own catch-all reachability judgment (infer_coproduct_arm_after_catch_all) still
+// stands behind it.
+test fn vfn_nested_field_patterns_under_a_catch_all_arm_are_accepted_holds() -> Bool {
+  vfn_catch_all_reading().accepted
+    && !vfn_reports(r: vfn_catch_all_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_catch_all_reading(), reason: ^infer_match_coverage_nested_undecidable)
+}
+
+// THE FULL NESTED MATCH COVERS ITS FIELD'S COPRODUCT AND IS ACCEPTED, with no coverage cause of
+// either kind: the positive that keeps the enumeration honest — a judgment that refused every nested
+// pattern would red this row and the one above together.
+test fn vfn_nested_field_patterns_that_cover_the_field_coproduct_are_accepted_holds() -> Bool {
+  vfn_positive_reading().accepted
+    && !vfn_reports(r: vfn_positive_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_positive_reading(), reason: ^infer_match_coverage_nested_undecidable)
+}
+
+// ---- THE CATCH-ALL BINDER'S REMAINDER IS ESTABLISHED COVERAGE, NOT MENTION (raised in the review of
+// this repair). Each fixture's binder arm READS its binder (`remaining => remaining`), which is what
+// takes the program past v2.compiler.resolve resolve_catch_all_binder_read_gate — an unread catch-all
+// binder refuses there (gunbc.design_ruling unread_catch_all_binder_refuses), and the ruling is
+// explicit that a binder its arm reads is the one judged in infer against the remainder the earlier
+// arms leave it. A read catch-all binder takes whatever the arms above it leave it, so the ruling of
+// 2026-10-25 exempts it only when the remainder is a SINGLE alternative (v2.compiler.infer
+// infer_coproduct_catch_all_binder_widening_over_a_nullary). Counting an outer tag as gone the moment an
+// arm named it treated `Wrapped { inner: A }` as taking every `Wrapped`, so the binder silently widened
+// over `Wrapped { inner: B }` together with the nullary `Missing`. The remainder now asks the SAME
+// question the coverage obligation asks — v2.compiler.infer infer_coproduct_tag_coverage_verdict — so
+// the two judgments cannot drift apart, and there is no second nested-coverage algorithm. THE TWO ROWS
+// differ by one arm.
+
+data vfn_binder_over_an_uncovered_nested_alternative_src: String = "module vfn_fixture\n\ntype Inner = A | B\n\ntype Outer = Wrapped { inner: Inner } | Missing\n\nfn vfn_binder_takes_the_rest(o: Outer) -> Outer {\n  match o {\n    Wrapped { inner: A } => o\n    remaining => remaining\n  }\n}\n"
+
+data vfn_binder_over_an_established_alternative_src: String = "module vfn_fixture\n\ntype Inner = A | B\n\ntype Outer = Wrapped { inner: Inner } | Missing\n\nfn vfn_binder_takes_the_rest(o: Outer) -> Outer {\n  match o {\n    Wrapped { inner: A } => o\n    Wrapped { inner: B } => o\n    remaining => remaining\n  }\n}\n"
+
+fn vfn_binder_over_an_uncovered_nested_alternative_reading() -> VfnReading {
+  vfn_reading(src: vfn_binder_over_an_uncovered_nested_alternative_src)
+}
+
+fn vfn_binder_over_an_established_alternative_reading() -> VfnReading {
+  vfn_reading(src: vfn_binder_over_an_established_alternative_src)
+}
+
+// THE SAME BINDER AFTER AN ARM THAT BINDS THE FIELD: the arm `Wrapped { inner: i }` takes every
+// `Wrapped`, so the verdict for `Wrapped` is established, the remainder is the single `Missing`, and
+// the binder is exempt. This is the 2026-10-25 ruling's singleton case carried to the nested shape;
+// a remainder judgment that asked the arms for a mention rather than an established coverage reds the
+// row below, and one that refused every binder reds this one.
+data vfn_binder_after_an_unrestricted_nested_arm_src: String = "module vfn_fixture\n\ntype Inner = A | B\n\ntype Outer = Wrapped { inner: Inner } | Missing\n\nfn vfn_binder_takes_the_rest(o: Outer) -> Outer {\n  match o {\n    Wrapped { inner: i } => o\n    remaining => remaining\n  }\n}\n"
+
+fn vfn_binder_after_an_unrestricted_nested_arm_reading() -> VfnReading {
+  vfn_reading(src: vfn_binder_after_an_unrestricted_nested_arm_src)
+}
+
+test fn vfn_a_catch_all_binder_after_an_unrestricted_nested_arm_is_accepted_holds() -> Bool {
+  vfn_binder_after_an_unrestricted_nested_arm_reading().accepted
+    && !vfn_reports(
+      r: vfn_binder_after_an_unrestricted_nested_arm_reading(),
+      reason: ^infer_match_catch_all_binder_widens_over_a_nullary_variant
+    )
+}
+
+// A BINDER LEFT WITH A RESTRICTED PAYLOAD AND A NULLARY ALTERNATIVE REFUSES, by the binder cause. The
+// arms above pin `inner` to `A`, so `Wrapped { inner: B }` is still in the remainder alongside
+// `Missing`: two alternatives, one of them nullary, and the binder would widen over both. Before the
+// remainder consumed established coverage the guard saw `Wrapped` mentioned, judged `Missing` the whole
+// remainder, and admitted the program — which is why this row is enrolled next to the one below.
+test fn vfn_a_catch_all_binder_after_a_restricted_nested_arm_refuses_holds() -> Bool {
+  !vfn_binder_over_an_uncovered_nested_alternative_reading().accepted
+    && vfn_reports(
+      r: vfn_binder_over_an_uncovered_nested_alternative_reading(),
+      reason: ^infer_match_catch_all_binder_widens_over_a_nullary_variant
+    )
+}
+
+// THE SAME BINDER OVER AN ESTABLISHED ALTERNATIVE IS ACCEPTED. With both of the field's alternatives
+// matched by arms above, only `Missing` is left, and the binder binds exactly the value the intended
+// `Missing =>` arm would have matched, so the ruling keeps the singleton exempt; the explicit `_`
+// wildcard control above keeps the non-binder catch-all accepted too. A guard that simply always
+// refused would red this row while the one above stayed green.
+test fn vfn_a_catch_all_binder_over_an_established_alternative_is_accepted_holds() -> Bool {
+  vfn_binder_over_an_established_alternative_reading().accepted
+    && !vfn_reports(
+      r: vfn_binder_over_an_established_alternative_reading(),
+      reason: ^infer_match_catch_all_binder_widens_over_a_nullary_variant
+    )
+}
+
+// ---- THE ENUMERATION'S BOUND IS WORK, NOT DEPTH (raised in the review of this repair). A per-call
+// fuel that each sibling alternative received afresh bounded how deep the walk could go, so a wide
+// product of declared alternatives could enumerate without ever paying for it. `fuel` is now one account
+// for the whole obligation: every drawn sibling alternative and every alternative the obligation asks
+// about charges it, and an unfinished walk returns the same undecided refusal as a shallow one —
+// nothing is admitted on a walk that ran out (v2.compiler.infer infer_nested_slots_sweep,
+// infer_coproduct_nested_coverage_check; the bound itself is the one authority
+// infer_nested_coverage_fuel). THE TWO ROWS share one declaration and differ only in how many of its
+// slots their arms pin, so the wide one is not refused for a shape the narrow one lacks.
+
+data vfn_bound_tags: List<String> = ["S0", "S1", "S2", "S3", "S4", "S5"]
+
+// THE ARMS PINNING ONE SLOT TO EACH OF THE FIELD'S ALTERNATIVES. An arm that pins only `a` is a
+// don't-care for every other slot, so the arms together admit every combination — the program is
+// genuinely covered — while each slot the arms mention stays restricted inside every narrowed set the
+// walk visits. The enumeration therefore has to walk the whole product of the pinned slots to answer
+// the obligation, and each further pinned slot multiplies that walk by the field's six alternatives.
+fn vfn_slot_arms(field: String) -> String {
+  fold(vfn_bound_tags, init: "", f: fn(acc, tag) {
+    acc + "    WideRow { " + field + ": " + tag + " } => true\n"
+  })
+}
+
+fn vfn_wide_src(arms: String) -> String {
+  "module vfn_fixture\n\ntype Six = S0 | S1 | S2 | S3 | S4 | S5\n\ntype Wide = WideRow { a: Six, b: Six, c: Six, d: Six, e: Six }\n\nfn vfn_wide_walk(w: Wide) -> Bool {\n  match w {\n" + arms + "  }\n}\n"
+}
+
+// THREE PINNED SLOTS: 6 + 6*6 + 6*6*6 = 258 enumeration steps, well inside the bound.
+fn vfn_within_bound_src() -> String {
+  vfn_wide_src(arms: vfn_slot_arms(field: "a") + vfn_slot_arms(field: "b") + vfn_slot_arms(field: "c"))
+}
+
+// FIVE PINNED SLOTS: the same walk multiplied by six again twice over — 9330 steps, beyond
+// infer_nested_coverage_fuel. Every value IS matched by an arm (the `a` arm of its own alternative
+// takes it), so what the judgment refuses is its own unfinished walk, not a gap.
+fn vfn_beyond_bound_src() -> String {
+  vfn_wide_src(
+    arms: vfn_slot_arms(field: "a")
+      + vfn_slot_arms(field: "b")
+      + vfn_slot_arms(field: "c")
+      + vfn_slot_arms(field: "d")
+      + vfn_slot_arms(field: "e")
+  )
+}
+
+fn vfn_within_bound_reading() -> VfnReading { vfn_reading(src: vfn_within_bound_src()) }
+
+fn vfn_beyond_bound_reading() -> VfnReading { vfn_reading(src: vfn_beyond_bound_src()) }
+
+// A PRODUCT INSIDE THE BOUND IS PROVED AND ACCEPTED, with no coverage cause of either kind: the
+// control that keeps the bound from being a blanket refusal.
+test fn vfn_a_nested_product_inside_the_coverage_bound_is_accepted_holds() -> Bool {
+  vfn_within_bound_reading().accepted
+    && !vfn_reports(r: vfn_within_bound_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_within_bound_reading(), reason: ^infer_match_coverage_nested_undecidable)
+}
+
+// A PRODUCT BEYOND THE BOUND REFUSES BY THE UNDECIDED CAUSE, and NOT by the incomplete one: the walk
+// ran out, it did not find a gap. Under a bound that charged only depth this program was admitted on an
+// enumeration that had not finished, which is the fail-open this row holds shut; a bound charged
+// anywhere else (per sibling, per alternative) reds this row or the one above.
+test fn vfn_a_nested_product_beyond_the_coverage_bound_refuses_as_undecidable_holds() -> Bool {
+  !vfn_beyond_bound_reading().accepted
+    && vfn_reports(r: vfn_beyond_bound_reading(), reason: ^infer_match_coverage_nested_undecidable)
+    && !vfn_reports(r: vfn_beyond_bound_reading(), reason: ^infer_match_coverage_nested_incomplete)
+}
+
+// ---- THE BOUND IS ONE ACCOUNT FOR THE MATCH, NOT ONE BOUND PER ALTERNATIVE (P2-3).
+// infer_nested_coverage_fuel is opened once for a match and threaded: every declared alternative is
+// asked of the balance its predecessors left and returns the balance it did not draw. Two properties
+// hold together and neither implies the other — what the MATCH enumerates in total is what the bound
+// bounds, and an alternative answered without enumerating pays nothing for being a declared
+// alternative — so two rows pin them, one at each end of the account.
+//
+// THE ARITHMETIC IS THE WALK'S OWN. infer_nested_slots_sweep charges a step at each slot it enters and
+// a step for each declared alternative of that slot it visits, so a tag with four restricted slots of
+// six alternatives each costs 1 + 6*(1 + 6*(1 + 6*(1 + 6*1))) = 1813 steps, and one whose last slot
+// carries seven costs 1 + 6*(1 + 6*(1 + 6*(1 + 7*1))) = 2029. Those are the numbers the rows below are
+// built on, against the production bound of 4096.
+
+fn vfn_join(tags: List<String>) -> String {
+  fold(tags, init: "", f: fn(acc, t) { acc + (if acc == "" { "" } else { " | " }) + t })
+}
+
+data vfn_joint_outer_tags: List<String> = ["T0", "T1", "T2"]
+
+data vfn_joint_slots: List<String> = ["a", "b", "c", "d"]
+
+// THE ARMS PINNING ONE OUTER ALTERNATIVE'S SLOTS TO THE FIELD COPRODUCT'S ALTERNATIVES. An arm that
+// pins only `a` leaves the other slots free, so any combination has a: S0 reaching a body and the
+// alternative is covered; establishing that is what makes the walk visit the whole tree.
+fn vfn_slot_arms_of(tag: String, field: String, domain: List<String>) -> String {
+  fold(domain, init: "", f: fn(acc, slot_tag) {
+    acc + "    " + tag + " { " + field + ": " + slot_tag + " } => true\n"
+  })
+}
+
+fn vfn_pinned_arms(tag: String, last_domain: List<String>) -> String {
+  fold(vfn_joint_slots, init: "", f: fn(acc, field) {
+    acc + vfn_slot_arms_of(
+      tag: tag,
+      field: field,
+      domain: if field == "d" { last_domain } else { vfn_bound_tags }
+    )
+  })
+}
+
+// THREE OUTER ALTERNATIVES OF ONE SHAPE, each four slots of six alternatives: 1813 steps apiece, each
+// one inside the 4096 bound on its own. The three together ask for 5439 — over it. Under the accounting
+// this repair replaced, where every alternative was handed the bound afresh, each walk finished inside a
+// budget of its own and the match was admitted on three enumerations nobody had paid for together.
+fn vfn_joint_src() -> String {
+  "module vfn_fixture\n\ntype Six = " + vfn_join(tags: vfn_bound_tags)
+    + "\n\ntype Joint = T0 { a: Six, b: Six, c: Six, d: Six } | T1 { a: Six, b: Six, c: Six, d: Six } | T2 { a: Six, b: Six, c: Six, d: Six }"
+    + "\n\nfn vfn_joint_walk(j: Joint) -> Bool {\n  match j {\n"
+    + fold(vfn_joint_outer_tags, init: "", f: fn(acc, tag) { acc + vfn_pinned_arms(tag: tag, last_domain: vfn_bound_tags) })
+    + "  }\n}\n"
+}
+
+fn vfn_joint_reading() -> VfnReading { vfn_reading(src: vfn_joint_src()) }
+
+// A MATCH WHOSE ALTERNATIVES EACH FIT THE BOUND, TOGETHER DO NOT, REFUSES AS UNDECIDED — and not by the
+// incomplete cause: nothing was found unhandled, the shared account ran out. The row above this section
+// (one alternative, 258 visited combinations, proved inside the bound) is what keeps this refusal from
+// being a blanket over any nested product.
+test fn vfn_a_match_whose_alternatives_each_fit_the_bound_but_together_exceed_it_refuses_holds() -> Bool {
+  !vfn_joint_reading().accepted
+    && vfn_reports(r: vfn_joint_reading(), reason: ^infer_match_coverage_nested_undecidable)
+    && !vfn_reports(r: vfn_joint_reading(), reason: ^infer_match_coverage_nested_incomplete)
+}
+
+// THE OTHER END OF THE ACCOUNT: A WIDE FLAT COPRODUCT PAYS NOTHING FOR ITS BREADTH. Two alternatives
+// whose arms do require a walk — 2029 steps each, 4058 of the 4096 — sit either side of one hundred and
+// twenty nullary alternatives that each answer from their own arm without enumerating anything. The
+// nullary arms are declared BETWEEN the two walks, not beside them: an accounting that charged every
+// declared alternative a step whether or not it walked would spend one hundred and twenty on the
+// alternatives that did nothing and then starve the walk that came after (4058 + 120 = 4178, over the
+// bound), whichever order the coproduct is walked in. Under the repair the breadth is free, the pair
+// fits with 38 to spare, and the match is accepted.
+data vfn_flat_tags: List<String> = ["F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35", "F36", "F37", "F38", "F39", "F40", "F41", "F42", "F43", "F44", "F45", "F46", "F47", "F48", "F49", "F50", "F51", "F52", "F53", "F54", "F55", "F56", "F57", "F58", "F59", "F60", "F61", "F62", "F63", "F64", "F65", "F66", "F67", "F68", "F69", "F70", "F71", "F72", "F73", "F74", "F75", "F76", "F77", "F78", "F79", "F80", "F81", "F82", "F83", "F84", "F85", "F86", "F87", "F88", "F89", "F90", "F91", "F92", "F93", "F94", "F95", "F96", "F97", "F98", "F99", "F100", "F101", "F102", "F103", "F104", "F105", "F106", "F107", "F108", "F109", "F110", "F111", "F112", "F113", "F114", "F115", "F116", "F117", "F118", "F119"]
+
+data vfn_seven_field_tags: List<String> = ["V0", "V1", "V2", "V3", "V4", "V5", "V6"]
+
+data vfn_wide_outer_tags: List<String> = ["WideFirst", "WideLast"]
+
+fn vfn_wide_flat_src() -> String {
+  "module vfn_fixture\n\ntype Six = " + vfn_join(tags: vfn_bound_tags)
+    + "\n\ntype Seven = " + vfn_join(tags: vfn_seven_field_tags)
+    + "\n\ntype FlatWide = WideFirst { a: Six, b: Six, c: Six, d: Seven } | "
+    + vfn_join(tags: vfn_flat_tags)
+    + " | WideLast { a: Six, b: Six, c: Six, d: Seven }"
+    + "\n\nfn vfn_flat_wide_walk(w: FlatWide) -> Bool {\n  match w {\n"
+    + fold(vfn_wide_outer_tags, init: "", f: fn(acc, tag) {
+        acc + vfn_pinned_arms(tag: tag, last_domain: vfn_seven_field_tags)
+      })
+    + fold(vfn_flat_tags, init: "", f: fn(acc, t) { acc + "    " + t + " => true\n" })
+    + "  }\n}\n"
+}
+
+fn vfn_wide_flat_reading() -> VfnReading { vfn_reading(src: vfn_wide_flat_src()) }
+
+// THE WIDE FLAT MATCH IS ACCEPTED, with no coverage cause of either kind.
+test fn vfn_a_wide_flat_coproduct_match_is_accepted_holds() -> Bool {
+  vfn_wide_flat_reading().accepted
+    && !vfn_reports(r: vfn_wide_flat_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_wide_flat_reading(), reason: ^infer_match_coverage_nested_undecidable)
+}

@@ -17,6 +17,39 @@ import v2.workflow.floor2_prepared_subject { witness_identity_qualified_name }
 import v2.workflow.floor_expected_red_coherence {
   ChunkDeclRef
 }
+import v2.workflow.floor_expected_red_coherence {
+  AuthoredIdentityMissingFromRoster,
+  ChunkCoherenceCoherent,
+  ChunkCoherenceRefused,
+  ChunkNotLinkedIntoAggregator,
+  floor_expected_red_chunk_coherence_check,
+}
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.std.decl_index { DeclFact, FnItem }
+import v2.std.decl_facts_skeleton { skeleton_contains_marshal_atom_lexeme }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.node {
+  Atom,
+  Found,
+  NamedEdgeTargetLookup,
+  NotFound,
+  ComputationNode,
+  Edge,
+  Node,
+  NotADeclaration,
+  Positional,
+  Transform,
+  TypeNode,
+  symbol_intern_lexeme,
+  symbol_lexeme,
+  arrow_body_target_lookup,
+}
+import std.algebra { string_contains }
+import std.optional { Absent, Optional, Present }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import test.fixture.floor_expected_red_coherence.severed_chunk_fixture { severed_fixture_roster }
 
 data fixture_pool_roots: List<String> = ["dag/test/fixture/floor_expected_red_coherence"]
 data fixture_module: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture"
@@ -132,4 +165,468 @@ test fn the_dry_lane_hold_still_wins_and_the_wet_enrolment_is_load_bearing() -> 
     && wet_reads_expected_red == not_in_gap
     // and no enrolled red may ever read as an expected PASS on either lane
     && (count_where(xs: wet_reds_under_test, predicate: fn(q) { reading_of(q) == FloorExpectedPass }) == 0)
+}
+
+
+// ── the severed-fixture coherence rows, ported onto the keyed read ─────────────────────────────
+//
+// #17517 (squash 3839fd3e9b7) deleted five rows from this file --
+// `w_severed_fixture_refuses_with_named_causes`, `w_severed_fixture_names_the_orphaned_identities`,
+// `w_severed_fixture_names_the_broken_link`,
+// `w_severed_fixture_refusal_message_names_the_derivation_not_an_exclusion`, and
+// `w_severed_fixture_linked_chunks_only_is_coherent` -- because they answered from
+// `decl_facts(pool_roots: ["dag/test/fixture/floor_expected_red_coherence"])`, a pool scan. The scan
+// was never the subject: every fact those rows resolved was a declaration of the ONE module
+// `test.fixture.floor_expected_red_coherence.severed_chunk_fixture`, named by string in this very file
+// (`fixture_pool_roots` has exactly one root, `fixture_aggregator_qn` and the three chunk names are
+// that module's declarations spelled out). A pool root with one directory under it is a keyed read
+// that forgot to be one. Restored here on `v2.compiler.module_file_read.home_module_read` of that one
+// home -- which since #17623 (squash c341ca8b2de) also REFUSES a file whose header names another
+// module, an answer the pool scan never gave. No deleted host reader (`decl_facts`, `decl_facts_at`)
+// and no whole-corpus scan comes back: `DeclFact` is the plain carrier v2.std.decl_index always
+// exposed, and the facts the check consumes are now BUILT from what the read admits.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface): ONE claim,
+// `w_severed_fixture_refuses_with_named_causes`, performs the read; every other claim here is decided
+// by the SAME `ferc_verdict` over SUPPLIED `DeclFact` populations shaped like its output. One read per
+// module, so the whole section costs one front-end preparation (cited to
+// `keyed-module-reads-prepare-the-front-end-once-per-run`); no cache, no memo, no module-scope data
+// row -- the previous version's `data fixture_facts = decl_facts(...)` module row is gone and is not
+// replaced by anything at module scope.
+
+data ferc_home: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture"
+
+data ferc_home_file: String = "dag/test/fixture/floor_expected_red_coherence/severed_chunk_fixture.dag"
+
+data ferc_chunk_a_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_chunk_linked_a"
+
+data ferc_chunk_b_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_chunk_linked_b"
+
+data ferc_chunk_severed_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_chunk_severed"
+
+data ferc_chunk_severed_short: String = "severed_fixture_chunk_severed"
+
+data ferc_aggregator_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.severed_fixture_chunks"
+
+data ferc_orphaned_first: String = "fixture.severed.orphaned_first"
+
+data ferc_orphaned_second: String = "fixture.severed.orphaned_second"
+
+data ferc_no_facts: List<DeclFact> = []
+
+// THE THREE CHUNKS THE CHECK IS GIVEN. The check's own SCOPE comment is explicit that which
+// declarations count as chunks is the CALLER's assignment, not something derivable from facts, so this
+// list is this witness's own claim about the fixture -- spelled once, here, and used by every claim
+// through the shared verdict.
+fn ferc_all_chunks() -> List<ChunkDeclRef> {
+  [
+    ChunkDeclRef { qualified_name: ferc_chunk_a_qn, short_name: "severed_fixture_chunk_linked_a" },
+    ChunkDeclRef { qualified_name: ferc_chunk_b_qn, short_name: "severed_fixture_chunk_linked_b" },
+    ChunkDeclRef { qualified_name: ferc_chunk_severed_qn, short_name: ferc_chunk_severed_short }
+  ]
+}
+
+fn ferc_linked_only_chunks() -> List<ChunkDeclRef> {
+  [
+    ChunkDeclRef { qualified_name: ferc_chunk_a_qn, short_name: "severed_fixture_chunk_linked_a" },
+    ChunkDeclRef { qualified_name: ferc_chunk_b_qn, short_name: "severed_fixture_chunk_linked_b" }
+  ]
+}
+
+// THE READ TYPED. An unread home or a home that answers with no value at all REFUSES; it never reads
+// as "nothing to check" -- that empty-observation shape is exactly what this check exists to catch.
+type FercFacts
+  = FercFactsRead { home: String, file: String, facts: List<DeclFact> }
+  | FercFactsUnread { cause: String }
+
+fn ferc_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
+// THE BODY, TAKEN BY THE HOST'S OWN MARKER. `floor_expected_red_chunk_coherence_check` walks a
+// declaration's SKELETON for authored identities and for the aggregator's marshal atoms, so the fact it
+// resolves must carry the body, exactly as the census-era DeclFact did. The body is not guessed at from
+// the node's shape: it is the child under the substrate's `ArrowBodyEdge` marker, read through
+// v2.std.node `arrow_body_target_lookup` -- the shared accessor every arrow-body reader in the tree uses
+// (v2.lens.cost.copied_port_derivation, v2.test.claim.namespace_xl0.value_position_whole_read). A local
+// walk over positional children would be a private classifier of production's node shape, and is what
+// gunbc.design_argument::closed_grounded_substrate forbids.
+fn ferc_body_of(declaration: Node) -> Node? {
+  match arrow_body_target_lookup(children: declaration.children) {
+    Found { target: t } => Present { value: t }
+    _ => Absent
+  }
+}
+
+fn ferc_body_or_declaration(declaration: Node) -> Node {
+  match ferc_body_of(declaration: declaration) {
+    Present { value: b } => b
+    Absent => declaration
+  }
+}
+
+// A `DeclFact` built from one binding the read admitted. `kind` is `FnItem` because the filter below
+// keeps exactly the value-naming bindings, which in this fixture are the chunk and aggregator
+// functions; `node` is the read's own BODY node -- the same grain the census carried -- and the read
+// below refuses the whole home if any kept binding has no arrow-body edge, so the fallback in
+// `ferc_body_or_declaration` is never what a claim sees.
+fn ferc_fact(home: String, file: String, binding: ModuleRootBinding) -> DeclFact {
+  let name = symbol_lexeme(sym: binding.name)
+  DeclFact {
+    qualified_name: concat(home, ".", name),
+    name: name,
+    kind: FnItem,
+    node: ferc_body_or_declaration(declaration: binding.declaration),
+    rel_path: file
+  }
+}
+
+// EVERY VALUE-NAMING BINDING MUST HAVE A BODY EDGE. A value-naming declaration with no body is not a
+// population this check can judge -- its skeleton would answer "no authored identities", the exact
+// empty-observation shape `floor_expected_red_chunk_coherence_check` exists to refuse -- so the read
+// refuses the home instead of handing one over.
+fn ferc_bindings_without_bodies(bindings: List<ModuleRootBinding>) -> Int {
+  count_where(
+    xs: bindings,
+    predicate: fn(b) {
+      declaration_names_value(declaration: b.declaration)
+        && match ferc_body_of(declaration: b.declaration) {
+          Present { value: _ } => false
+          Absent => true
+        }
+    }
+  )
+}
+
+// THE ONE ACQUISITION THIS MODULE HAS. It is called from exactly one place -- the inhabitance
+// claim below -- which decides every live obligation of these rows over the population it returns, so
+// the home is keyed-read once per run of this witness (gunbc.design_argument::witness_one_interface,
+// and the cost note gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run).
+fn ferc_facts_read() -> FercFacts {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: ferc_home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+          if ferc_bindings_without_bodies(bindings: bs) > 0 {
+            FercFactsUnread {
+              cause: concat(h, ": a value-naming binding carries no ArrowBodyEdge child")
+            }
+          } else {
+            FercFactsRead {
+              home: h,
+              file: f,
+              facts: map(
+                filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+                b => ferc_fact(home: h, file: f, binding: b)
+              )
+            }
+          }
+        HomeModuleUnread { home: h, file: f, cause: c } =>
+          FercFactsUnread { cause: ferc_unread_cause(home: h, file: f, cause: c) }
+      }
+    Rejected { diagnostics: d } =>
+      FercFactsUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+  }
+}
+
+// THE ONE VERDICT every claim in this section is decided by. The five deleted rows' assertions, in one
+// place: the check must REFUSE, and the refusal must NAME -- both orphaned identities, the severed
+// chunk's broken link, and the derivation the fix belongs to (not an exclusion lexeme, which is the
+// heuristic the check exists to prevent). An empty population is refused rather than coherent.
+fn ferc_verdict(facts: List<DeclFact>) -> Bool {
+  count(xs: facts) > 0
+    && match floor_expected_red_chunk_coherence_check(
+      facts: facts,
+      chunks: ferc_all_chunks(),
+      aggregator_qualified_name: ferc_aggregator_qn,
+      evaluated_roster: severed_fixture_roster()
+    ) {
+      ChunkCoherenceCoherent { checked_chunk_count: _, checked_identity_count: _ } => false
+      ChunkCoherenceRefused { causes } =>
+        count(xs: causes) > 0
+          && count_where(xs: causes, predicate: fn(c) {
+            match c {
+              AuthoredIdentityMissingFromRoster { identity, source_chunk_qualified_name: _, message: _ } =>
+                identity == ferc_orphaned_first
+              _ => false
+            }
+          }) == 1
+          && count_where(xs: causes, predicate: fn(c) {
+            match c {
+              AuthoredIdentityMissingFromRoster { identity, source_chunk_qualified_name: _, message: _ } =>
+                identity == ferc_orphaned_second
+              _ => false
+            }
+          }) == 1
+          && count_where(xs: causes, predicate: fn(c) {
+            match c {
+              ChunkNotLinkedIntoAggregator {
+                chunk_qualified_name, chunk_short_name: _, aggregator_qualified_name: _
+              } => chunk_qualified_name == ferc_chunk_severed_qn
+              _ => false
+            }
+          }) > 0
+          && count_where(xs: causes, predicate: fn(c) {
+            match c {
+              AuthoredIdentityMissingFromRoster { identity: _, source_chunk_qualified_name: _, message } =>
+                string_contains(s: message, pattern: "node_skeleton_authored_non_construction_atom_lexemes")
+                  && string_contains(s: message, pattern: "NOT to add an exclusion lexeme")
+              _ => false
+            }
+          }) > 0
+    }
+}
+
+// THE LIVE LINKAGE OBLIGATION, decided over a population this module's ONE acquisition handed over. The
+// aggregator resolves uniquely, each of the two chunks the aggregator is supposed to link resolves
+// uniquely, and the aggregator's OWN BODY carries each chunk's short name as a MARSHAL ATOM -- read
+// through the shared v2.std.decl_facts_skeleton.skeleton_contains_marshal_atom_lexeme, the same helper
+// the check's own link conjunct uses. This is the conjunct the first port lacked: break the REAL
+// aggregator's link to a chunk and the inhabitance claim below goes red, where the supplied-facts-only
+// version stayed green. It takes the facts as an argument -- it never reads the home itself.
+fn ferc_live_linkage_holds(facts: List<DeclFact>) -> Bool {
+  count_where(xs: facts, predicate: fn(x) { x.qualified_name == ferc_aggregator_qn }) == 1
+    && all(
+      xs: ferc_linked_only_chunks(),
+      predicate: fn(chunk) {
+        count_where(xs: facts, predicate: fn(x) { x.qualified_name == chunk.qualified_name }) == 1
+          && any(
+            xs: facts,
+            predicate: fn(x) {
+              x.qualified_name == ferc_aggregator_qn
+                && skeleton_contains_marshal_atom_lexeme(node: x.node, lexeme: chunk.short_name)
+            }
+          )
+      }
+    )
+}
+
+// THE INHABITANCE CLAIM -- THE ONLY CLAIM IN THIS MODULE THAT READS, AND THE ONLY ACQUISITION THESE
+// ROWS HAVE (gunbc.design_argument::witness_one_interface). The fixture's severed chunk really is
+// authored and really is severed: the refusal the coherence check owes this shape comes out of the
+// module the keyed read admits, with the two orphaned identities, the broken link and the
+// derivation-naming message all present. EVERY LIVE OBLIGATION THIS MODULE CARRIES runs over this one
+// acquired population -- the named refusal (`ferc_verdict`) and the real aggregator's links
+// (`ferc_live_linkage_holds`) are both decided on the same `fs`; no other test identity in this module
+// opens the home. Red if the home does not read, if it answers with no declarations at all, if any half
+// of the named refusal stops being named, or if the real aggregator stops linking a chunk it links.
+test fn w_severed_fixture_refuses_with_named_causes() -> Bool {
+  match ferc_facts_read() {
+    FercFactsUnread { cause: _ } => false
+    FercFactsRead { home: h, file: f, facts: fs } =>
+      h == ferc_home
+        && f == ferc_home_file
+        && ferc_verdict(facts: fs)
+        && ferc_live_linkage_holds(facts: fs)
+  }
+}
+
+// SUPPLIED POPULATIONS, shaped exactly like the read's output: the three chunks and the aggregator as
+// the fixture authors them. The chunk facts carry the identities their bodies author as the atoms the
+// skeleton walk reads; the aggregator carries the two LINKED chunks' short names and not the severed
+// one, which is the fixture's whole point.
+fn ferc_atom_node(lexeme: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn ferc_body_node(atoms: List<String>) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: map(atoms, a => Edge {
+      label: Positional,
+      target: ferc_atom_node(lexeme: a),
+      declaration: NotADeclaration
+    }),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn ferc_supplied_fact(qualified_name: String, name: String, atoms: List<String>) -> DeclFact {
+  DeclFact {
+    qualified_name: qualified_name,
+    name: name,
+    kind: FnItem,
+    node: ferc_body_node(atoms: atoms),
+    rel_path: ferc_home_file
+  }
+}
+
+fn ferc_faithful_facts() -> List<DeclFact> {
+  [
+    ferc_supplied_fact(
+      qualified_name: ferc_chunk_a_qn,
+      name: "severed_fixture_chunk_linked_a",
+      atoms: ["fixture.severed.linked_a_first", "fixture.severed.linked_a_second"]
+    ),
+    ferc_supplied_fact(
+      qualified_name: ferc_chunk_b_qn,
+      name: "severed_fixture_chunk_linked_b",
+      atoms: ["fixture.severed.linked_b_only"]
+    ),
+    ferc_supplied_fact(
+      qualified_name: ferc_chunk_severed_qn,
+      name: ferc_chunk_severed_short,
+      atoms: [ferc_orphaned_first, ferc_orphaned_second]
+    ),
+    ferc_supplied_fact(
+      qualified_name: ferc_aggregator_qn,
+      name: "severed_fixture_chunks",
+      atoms: ["severed_fixture_chunk_linked_a", "severed_fixture_chunk_linked_b"]
+    )
+  ]
+}
+
+// CONTROL (the row `w_severed_fixture_names_the_orphaned_identities`): the identity conjuncts judge.
+// The faithful population is accepted; drop the severed chunk's facts -- the identities then come from
+// nowhere -- and the verdict goes false, even though the check still refuses for the missing
+// declarations. A verdict that accepted any refusal at all would sit green through this deletion.
+test fn w_severed_fixture_names_the_orphaned_identities() -> Bool {
+  let severed_identities_gone = filter(
+    xs: ferc_faithful_facts(),
+    predicate: fn(f) { f.qualified_name != ferc_chunk_severed_qn }
+  )
+  let renamed = map(
+    ferc_faithful_facts(),
+    fn(f) {
+      if f.qualified_name == ferc_chunk_severed_qn {
+        ferc_supplied_fact(
+          qualified_name: ferc_chunk_severed_qn,
+          name: ferc_chunk_severed_short,
+          atoms: ["fixture.severed.orphaned_first_renamed", "fixture.severed.orphaned_second_renamed"]
+        )
+      } else {
+        f
+      }
+    }
+  )
+  ferc_verdict(facts: ferc_faithful_facts())
+    && ferc_verdict(facts: severed_identities_gone) == false
+    && ferc_verdict(facts: renamed) == false
+}
+
+// CONTROL (the row `w_severed_fixture_names_the_broken_link`): the link conjunct judges. Re-linking the
+// severed chunk in a SUPPLIED aggregator -- everything else untouched -- takes the broken link out of
+// the causes, so the verdict goes false while the orphaned identities are still named. And dropping the
+// aggregator's link to a LINKED chunk, while the severed one stays severed, still holds: the named
+// severed link is what the claim demands, not a count of causes.
+test fn w_severed_fixture_names_the_broken_link() -> Bool {
+  let linked_aggregator = map(
+    ferc_faithful_facts(),
+    fn(f) {
+      if f.qualified_name == ferc_aggregator_qn {
+        ferc_supplied_fact(
+          qualified_name: ferc_aggregator_qn,
+          name: "severed_fixture_chunks",
+          atoms: [
+            "severed_fixture_chunk_linked_a",
+            "severed_fixture_chunk_linked_b",
+            ferc_chunk_severed_short
+          ]
+        )
+      } else {
+        f
+      }
+    }
+  )
+  let both_severed = map(
+    ferc_faithful_facts(),
+    fn(f) {
+      if f.qualified_name == ferc_aggregator_qn {
+        ferc_supplied_fact(
+          qualified_name: ferc_aggregator_qn,
+          name: "severed_fixture_chunks",
+          atoms: ["nothing_linked_here"]
+        )
+      } else {
+        f
+      }
+    }
+  )
+  ferc_verdict(facts: ferc_faithful_facts())
+    && ferc_verdict(facts: linked_aggregator) == false
+    && ferc_verdict(facts: both_severed)
+}
+
+// CONTROL (the row `w_severed_fixture_refusal_message_names_the_derivation_not_an_exclusion`): the
+// message conjunct is judged, not assumed. It holds over the faithful population; a population whose
+// ONLY cause is the aggregator being absent altogether -- a refusal with causes, none of them carrying
+// the derivation message -- is refused, so the claim cannot be satisfied by "any refusal at all".
+test fn w_severed_fixture_refusal_message_names_the_derivation_not_an_exclusion() -> Bool {
+  let no_aggregator = filter(
+    xs: ferc_faithful_facts(),
+    predicate: fn(f) { f.qualified_name != ferc_aggregator_qn }
+  )
+  ferc_verdict(facts: ferc_faithful_facts())
+    && ferc_verdict(facts: no_aggregator) == false
+}
+
+// CONTROL (the row `w_severed_fixture_linked_chunks_only_is_coherent`): the COHERENT arm still answers,
+// with the counts it owes -- TWO checked chunks and THREE checked identities -- when the severed chunk is
+// not among the chunks the caller hands the check. Without this half the verdict could be satisfied by a
+// function that always refuses. THE ROW IS SUPPLIED-INPUT ONLY, AND IT IS THEREFORE ONLY PARTIALLY
+// RESTORED: its real-population half is withheld at the named prerequisite below.
+//
+// WHAT THE DELETED ROW ACTUALLY DID, CORRECTED (a previous version of this comment got this wrong and
+// claimed the row needed the fixture to be coherent -- it did not). The deleted row handed the SAME
+// acquired facts to the checker and chose a different CHUNK SELECTION: over the acquired nodes,
+// (chunk_linked_a, chunk_linked_b, chunk_severed) gives Refused, and (chunk_linked_a, chunk_linked_b)
+// gives Coherent with two checked chunks and three checked identities. So neither the fixture's refusal
+// nor the selection is the obstacle.
+//
+// THE OBSTACLE IS REPRESENTATION CONSERVATION, and this is the prerequisite the restoration waits on:
+// the keyed read hands over NORMALIZED PARSE NODES, so a chunk's `Cons` and `Empty` CONSTRUCTOR spellings
+// appear among its authored identities. Measured at this head, probes deleted: the check's authored-
+// identity census counts SEVEN lexemes for `severed_fixture_chunk_linked_a` -- its two authored identities
+// plus the constructor spellings. The exclusion that is supposed to remove constructor spellings
+// subtracts the targets of edges labelled `record_construction_spelling` (v2.std.decl_facts_skeleton,
+// skeleton_atom_lexeme_census_fold), and NO code in the tree writes that label: `grep -rl
+// record_construction_spelling` hits only this module's own comment and its comparison arm. So a chunk
+// fact acquired from the keyed read's parse can only ever refuse. The census-era row was green because
+// `decl_facts` carried a host-marshal node that surfaced only the literal atoms; the keyed read carries
+// the normalized parse node instead. This is the same shape as the shared-head-reader exhaustiveness
+// prerequisite this series already carries for the ambient-absence row, and it is a PREREQUISITE OF THE
+// OWNING PRODUCER OR THE SHARED READER -- no witness-local `Cons`/`Empty` exclusion is added here, because
+// an exclusion invented by the witness is exactly the heuristic the check exists to prevent.
+//
+// WHAT IS LIVE INSTEAD: the deleted row's real obligation -- that the REAL aggregator links the chunks it
+// is supposed to link -- runs over the acquired population in the inhabitance claim above
+// (`ferc_live_linkage_holds`), under that claim's single read. The check's coherent arm on the acquired
+// population returns with the prerequisite above, in PR 3.
+test fn w_severed_fixture_linked_chunks_only_is_coherent() -> Bool {
+  match floor_expected_red_chunk_coherence_check(
+    facts: filter(
+      xs: ferc_faithful_facts(),
+      predicate: fn(x) { x.qualified_name != ferc_chunk_severed_qn }
+    ),
+    chunks: ferc_linked_only_chunks(),
+    aggregator_qualified_name: ferc_aggregator_qn,
+    evaluated_roster: severed_fixture_roster()
+  ) {
+    ChunkCoherenceCoherent { checked_chunk_count, checked_identity_count } =>
+      checked_chunk_count == 2 && checked_identity_count == 3
+    ChunkCoherenceRefused { causes: _ } => false
+  }
+}
+
+// VACUITY IS REFUSED, not passed: an empty population refuses, and a population that names no authored
+// identity -- the shape an unread or empty home would leave behind -- refuses. The pool-scan version
+// could answer from a directory that yielded nothing; the keyed read answers with the file it read or
+// with the cause it refused for, and neither is survived. NO SECOND KEYED READ HERE
+// (gunbc.design_argument::witness_one_interface): that the read home yields a NON-EMPTY population is
+// asserted by the inhabitance claim above, which refuses on an empty one, so this row carries only the
+// supplied shapes.
+test fn ferc_verdict_refuses_an_empty_population_and_an_unread_home() -> Bool {
+  ferc_verdict(facts: ferc_no_facts) == false
+    && ferc_verdict(facts: [ferc_supplied_fact(
+      qualified_name: ferc_chunk_a_qn,
+      name: "severed_fixture_chunk_linked_a",
+      atoms: []
+    )]) == false
 }

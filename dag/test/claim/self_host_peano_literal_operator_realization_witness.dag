@@ -2,10 +2,17 @@ module test.claim.self_host_peano_literal_operator_realization_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE EMITTED-BYTES HALF OF THE STRUCTURAL PEANO NAT FALSIFIERS (XL-0N, adhoc-aec65f93-b00).
-// Each row compiles a virtual module through the PRODUCTION v1 emitter (compile_dag_rust_emit_check)
+// Each row compiles a virtual module through the PRODUCTION v1 emitter, the route the test runner
+// drives (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row)
 // and asserts on the Rust it writes. The interpreter-executed half -- the declared structural
 // operations on nontrivial Succ values and the generic decisions by row and identity -- is
 // v2.test.claim.self_host.peano_nat_structural_realization.
@@ -25,78 +32,36 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // A kernel integer literal at a test.fixture.structural_peano_nat.StructuralNat ARGUMENT boundary elaborates to its Zero/Succ
 // image (std.literal_elaboration PeanoUnfold, the row in gunbc.structural_realization_bindings).
-test fn w_literal_at_peano_argument_boundary_emits_its_image() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_arg_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat, structural_nat_add }\nfn probe(n: StructuralNat) -> StructuralNat { structural_nat_add(a: n, b: 2) }\n",
-    "src/test_claim_peano_arg_probe.rs",
-    ["StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralZero),\n})"],
-    [", 2)"]
-  )
-}
+test data w_literal_at_peano_argument_boundary_emits_its_image: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_arg_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat, structural_nat_add }\nfn probe(n: StructuralNat) -> StructuralNat { structural_nat_add(a: n, b: 2) }\n")), "src/test_claim_peano_arg_probe.rs", ["StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralZero),\n})"], [", 2)"])
 
 // The same at a declared RETURN boundary.
-test fn w_literal_at_peano_return_boundary_emits_its_image() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_return_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe() -> StructuralNat { 2 }\n",
-    "src/test_claim_peano_return_probe.rs",
-    ["StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralZero),\n})"],
-    ["{\n    2\n}"]
-  )
-}
+test data w_literal_at_peano_return_boundary_emits_its_image: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_return_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe() -> StructuralNat { 2 }\n")), "src/test_claim_peano_return_probe.rs", ["StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralZero),\n})"], ["{\n    2\n}"])
 
 // The other OPERAND of a binary operator is a boundary: `a == 3` with a: Nat introduces 3 at Nat,
 // and equality on the Peano operand is structural (the emitted enum derives PartialEq).
-test fn w_literal_operand_of_peano_equality_emits_its_image() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_literal_eq_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat) -> Bool { a == 3 }\n",
-    "src/test_claim_peano_literal_eq_probe.rs",
-    ["== Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralZero),\n})"],
-    ["== 3)"]
-  )
-}
+test data w_literal_operand_of_peano_equality_emits_its_image: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_literal_eq_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat) -> Bool { a == 3 }\n")), "src/test_claim_peano_literal_eq_probe.rs", ["== Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralSucc {\n    prev: Rc::new(StructuralNat::StructuralZero),\n})"], ["== 3)"])
 
 // Zero is the image of 0: the nullary constructor, not a digit.
-test fn w_zero_literal_emits_the_nullary_constructor() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_zero_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe() -> StructuralNat { 0 }\n",
-    "src/test_claim_peano_zero_probe.rs",
-    ["Rc::new(StructuralNat::StructuralZero)"],
-    ["{\n    0\n}"]
-  )
-}
+test data w_zero_literal_emits_the_nullary_constructor: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_zero_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe() -> StructuralNat { 0 }\n")), "src/test_claim_peano_zero_probe.rs", ["Rc::new(StructuralNat::StructuralZero)"], ["{\n    0\n}"])
 
 // An ORDERING on Peano operands is a call to the declared comparison tested against std.algebra
 // Ordering (std.operator_realization StructuralComparison), never the host `<`.
-test fn w_ordering_on_peano_operands_calls_the_declared_comparison() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_lt_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat, b: StructuralNat) -> Bool { a < b }\n",
-    "src/test_claim_peano_lt_probe.rs",
-    ["(crate::test_fixture_structural_peano_nat::structural_nat_compare(a.clone(), b.clone()) == crate::std_algebra::Ordering::Less)"],
-    [" < "]
-  )
-}
+test data w_ordering_on_peano_operands_calls_the_declared_comparison: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_lt_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat, b: StructuralNat) -> Bool { a < b }\n")), "src/test_claim_peano_lt_probe.rs", ["(crate::test_fixture_structural_peano_nat::structural_nat_compare(a.clone(), b.clone()) == crate::std_algebra::Ordering::Less)"], [" < "])
 
 // A non-strict ordering negates the opposite variant: `<=` is `!= Greater`.
-test fn w_non_strict_ordering_negates_the_opposite_variant() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_le_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat, b: StructuralNat) -> Bool { a <= b }\n",
-    "src/test_claim_peano_le_probe.rs",
-    ["(crate::test_fixture_structural_peano_nat::structural_nat_compare(a.clone(), b.clone()) != crate::std_algebra::Ordering::Greater)"],
-    [" <= "]
-  )
-}
+test data w_non_strict_ordering_negates_the_opposite_variant: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_le_probe\nimport std.types { Bool }\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat, b: StructuralNat) -> Bool { a <= b }\n")), "src/test_claim_peano_le_probe.rs", ["(crate::test_fixture_structural_peano_nat::structural_nat_compare(a.clone(), b.clone()) != crate::std_algebra::Ordering::Greater)"], [" <= "])
 
 // FORCING HOST ARITHMETIC ONTO PEANO OPERANDS REDS IN THE BYTES: infix `/` on Nat is refused by
 // a typed compile_error naming the declaration and the operator, not emitted as a token rustc
 // refuses later under E0369.
-test fn w_host_arithmetic_on_peano_operands_refuses_in_the_bytes() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_div_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat, b: StructuralNat) -> StructuralNat { a / b }\n",
-    "src/test_claim_peano_div_probe.rs",
-    ["compile_error!(\"operator realization: host operator `/` on structural operand test.fixture.structural_peano_nat.StructuralNat"],
-    [" / "]
-  )
-}
+test data w_host_arithmetic_on_peano_operands_refuses_in_the_bytes: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_div_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\nfn probe(a: StructuralNat, b: StructuralNat) -> StructuralNat { a / b }\n")), "src/test_claim_peano_div_probe.rs", ["compile_error!(\"operator realization: host operator `/` on structural operand test.fixture.structural_peano_nat.StructuralNat"], [" / "])
 
 // w_kernel_bool_at_structural_bool_spelling_boundary_stays_the_keyword is RETIRED as dissolution
 // (gunbc.design_argument::guarantee_ladder (dissolution on climb)): it pinned v2.std.logic Bool winning over the kernel Bool by ancestry leak, and the
@@ -107,85 +72,37 @@ test fn w_host_arithmetic_on_peano_operands_refuses_in_the_bytes() -> Bool {
 
 // HOST CONTROL for the Bool row: the prelude std.types Bool realizes natively and keeps the host
 // keyword -- a rule keyed on the spelling `Bool` cannot pass this row and the one above together.
-test fn w_kernel_bool_at_native_bool_boundary_stays_the_keyword() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.native_bool_probe\nimport std.types { Bool }\nfn probe() -> Bool { true }\n",
-    "src/test_claim_native_bool_probe.rs",
-    ["{\n    true\n}"],
-    ["Bool::True"]
-  )
-}
+test data w_kernel_bool_at_native_bool_boundary_stays_the_keyword: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.native_bool_probe\nimport std.types { Bool }\nfn probe() -> Bool { true }\n")), "src/test_claim_native_bool_probe.rs", ["{\n    true\n}"], ["Bool::True"])
 
 // HOST CONTROL: the same ordering on a native i64 operand keeps the host token. Without this row
 // a realization that routed EVERY `<` through a comparison call would pass the Peano rows.
-test fn w_ordering_on_native_operands_keeps_the_host_operator() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.native_lt_probe\nimport std.types { Bool, Int }\nfn probe(a: Int, b: Int) -> Bool { a < b }\n",
-    "src/test_claim_native_lt_probe.rs",
-    ["(a.clone() < b.clone())"],
-    ["nat_compare", "compile_error!"]
-  )
-}
+test data w_ordering_on_native_operands_keeps_the_host_operator: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.native_lt_probe\nimport std.types { Bool, Int }\nfn probe(a: Int, b: Int) -> Bool { a < b }\n")), "src/test_claim_native_lt_probe.rs", ["(a.clone() < b.clone())"], ["nat_compare", "compile_error!"])
 
 // HOST CONTROL: a literal at a native Int boundary stays the bare digit (DirectLiteral).
-test fn w_literal_at_native_boundary_stays_direct() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.native_literal_probe\nimport std.types { Int }\nfn probe(a: Int) -> Int { a + 2 }\n",
-    "src/test_claim_native_literal_probe.rs",
-    ["(a.clone() + 2)"],
-    ["Succ", "Zero"]
-  )
-}
+test data w_literal_at_native_boundary_stays_direct: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.native_literal_probe\nimport std.types { Int }\nfn probe(a: Int) -> Int { a + 2 }\n")), "src/test_claim_native_literal_probe.rs", ["(a.clone() + 2)"], ["Succ", "Zero"])
 
 // SAME SPELLING, DIFFERENT DECLARATION: std.nat Nat is the native-realizing semiring alias, and a
 // literal at ITS boundary stays direct while the host `<` stays the host token. This is the row a
 // spelling-keyed decision cannot pass together with the Peano rows above.
-test fn w_native_nat_declaration_keeps_direct_literal_and_host_operator() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.native_nat_probe\nimport std.types { Bool }\nimport std.nat { Nat }\nfn probe(a: Nat) -> Bool { a < 2 }\n",
-    "src/test_claim_native_nat_probe.rs",
-    ["(a.clone() < 2)"],
-    ["Succ", "nat_compare", "compile_error!"]
-  )
-}
+test data w_native_nat_declaration_keeps_direct_literal_and_host_operator: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.native_nat_probe\nimport std.types { Bool }\nimport std.nat { Nat }\nfn probe(a: Nat) -> Bool { a < 2 }\n")), "src/test_claim_native_nat_probe.rs", ["(a.clone() < 2)"], ["Succ", "nat_compare", "compile_error!"])
 
 // A TYPE ALIAS IS THE DECLARATION IT NAMES. Inference stamps OperandDeclaration with the alias
 // (std.integer.NonNegativeInt, or a local `type Count = Nat`). binop_operator_realization hops that
 // stamped identity through symbol_index_lookup and rust_operand_realization_of_type, so Mul on the
 // alias is the host token — the same decision as Nat — not a structural refusal. The Peano `/` row
 // above stays the RED: hopping must not turn a structural coproduct into host arithmetic.
-test fn w_arithmetic_on_a_nat_alias_keeps_the_host_operator() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.nat_alias_mul_probe\nimport std.types { Bool }\nimport std.nat { Nat }\ntype Count = Nat\nfn probe(n: Count) -> Bool { n * 2 == 0 }\n",
-    "src/test_claim_nat_alias_mul_probe.rs",
-    [" * "],
-    ["no host realization", "compile_error!"]
-  )
-}
+test data w_arithmetic_on_a_nat_alias_keeps_the_host_operator: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.nat_alias_mul_probe\nimport std.types { Bool }\nimport std.nat { Nat }\ntype Count = Nat\nfn probe(n: Count) -> Bool { n * 2 == 0 }\n")), "src/test_claim_nat_alias_mul_probe.rs", [" * "], ["no host realization", "compile_error!"])
 
-test fn w_arithmetic_on_std_integer_non_negative_int_keeps_the_host_operator() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.non_negative_int_mul_probe\nimport std.types { Bool }\nimport std.integer { NonNegativeInt }\nfn probe(n: NonNegativeInt) -> Bool { n * 2 == 0 }\n",
-    "src/test_claim_non_negative_int_mul_probe.rs",
-    [" * "],
-    ["no host realization", "compile_error!"]
-  )
-}
+test data w_arithmetic_on_std_integer_non_negative_int_keeps_the_host_operator: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.non_negative_int_mul_probe\nimport std.types { Bool }\nimport std.integer { NonNegativeInt }\nfn probe(n: NonNegativeInt) -> Bool { n * 2 == 0 }\n")), "src/test_claim_non_negative_int_mul_probe.rs", [" * "], ["no host realization", "compile_error!"])
 
-test fn w_ordering_on_std_integer_non_negative_int_keeps_the_host_operator() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.non_negative_int_ge_probe\nimport std.types { Bool }\nimport std.integer { NonNegativeInt }\nfn probe(n: NonNegativeInt) -> Bool { n >= 2 }\n",
-    "src/test_claim_non_negative_int_ge_probe.rs",
-    [" >= "],
-    ["no host realization", "compile_error!"]
-  )
-}
+test data w_ordering_on_std_integer_non_negative_int_keeps_the_host_operator: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.non_negative_int_ge_probe\nimport std.types { Bool }\nimport std.integer { NonNegativeInt }\nfn probe(n: NonNegativeInt) -> Bool { n >= 2 }\n")), "src/test_claim_non_negative_int_ge_probe.rs", [" >= "], ["no host realization", "compile_error!"])
 
-test fn w_alias_of_a_structural_coproduct_still_refuses_host_arithmetic() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.peano_alias_div_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\ntype Count = StructuralNat\nfn probe(a: Count, b: Count) -> Count { a / b }\n",
-    "src/test_claim_peano_alias_div_probe.rs",
-    ["compile_error!(\"operator realization: host operator `/` on structural operand test.fixture.structural_peano_nat.StructuralNat"],
-    [" / "]
-  )
-}
+test data w_alias_of_a_structural_coproduct_still_refuses_host_arithmetic: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.peano_alias_div_probe\nimport test.fixture.structural_peano_nat { StructuralNat }\ntype Count = StructuralNat\nfn probe(a: Count, b: Count) -> Count { a / b }\n")), "src/test_claim_peano_alias_div_probe.rs", ["compile_error!(\"operator realization: host operator `/` on structural operand test.fixture.structural_peano_nat.StructuralNat"], [" / "])

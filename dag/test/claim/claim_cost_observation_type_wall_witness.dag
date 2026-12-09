@@ -3,6 +3,15 @@ module test.claim.claim_cost_observation_type_wall_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE EXECUTING EVIDENCE FOR `v2.workflow.claim_cost_observation`'S TYPE WALL, and the reason it
@@ -24,10 +33,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // authored, nothing executed it, and it aged out. The two arms below are what make the revival a
 // landed wall rather than a second copy of that draft.
 
-// THE EMITTED FILE PATH IS DERIVED FROM THE MODULE NAME AND IS NOT FREE TO CHOOSE. `compile_dag_
-// rust_emit_check` looks the path up in the emitted file set and answers FALSE when nothing
-// matches, so an invented path makes BOTH arms answer false -- the negative one "correctly", for
-// the wrong reason. `module fixture.cost_exact` emits `src/fixture_cost_exact.rs`.
+// THE EMITTED FILE PATH IS DERIVED FROM THE MODULE NAME AND IS NOT FREE TO CHOOSE. The runner reads
+// a text expectation over the one file the fixture emitted
+// (#gunbc.instruments.multi_module_compile_fixture::row_with_emitted_text), and a row whose
+// expectation names a file the compile did not produce simply does not hold -- so an invented path
+// once made BOTH arms answer false, the negative one "correctly", for the wrong reason. `module
+// fixture.cost_exact` emits `src/fixture_cost_exact.rs`.
 //
 // That is how draft gunbc#9029 authored this probe: with invented paths, never executed, so its
 // refusal arm was green on a lookup miss rather than on the wall. Inheriting it unverified is what
@@ -51,15 +62,9 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // permanent regression control that the wall stays real. Observed on integration, before this
 // edit: `probe_censored_arm_only` FAILED while BOTH calibration arms and the exact-population
 // control stayed green, so the refusal is this wall firing and not the probe breaking.
-fn censored_population_refuses_to_compile() -> Bool {
-  !compile_dag_rust_emit_check(
-    "module fixture.cost_censored\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { RightCensoredCost, RemedyPartition, remedy_partition }\nfn size(xs: List<RightCensoredCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n",
-    "src/fixture_cost_censored.rs",
-    [],
-    []
-  )
+fn censored_population_refuses_to_compile() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fixture.cost_censored\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { RightCensoredCost, RemedyPartition, remedy_partition }\nfn size(xs: List<RightCensoredCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n"))
 }
-
 
 // THE POSITIVE CONTROL, AND IT IS LOAD-BEARING RATHER THAN CEREMONIAL. A refusal arm alone cannot
 // distinguish "the wall rejected the censored type" from "this fixture does not compile for some
@@ -67,20 +72,15 @@ fn censored_population_refuses_to_compile() -> Bool {
 // everything would all satisfy the negative arm. The two fixtures differ in ONE TOKEN, the element
 // type of the list, so anything that breaks both is a defect in the probe rather than evidence
 // about the wall.
-fn exact_population_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fixture.cost_exact\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { ExactCompletionCost, RemedyPartition, remedy_partition }\nfn size(xs: List<ExactCompletionCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n",
-    "src/fixture_cost_exact.rs",
-    [],
-    []
-  )
+fn exact_population_compiles() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fixture.cost_exact\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { ExactCompletionCost, RemedyPartition, remedy_partition }\nfn size(xs: List<ExactCompletionCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n"))
 }
 
 // THE CALIBRATION ARM. Before either result above means anything, the probe must be shown to
 // REFUSE SOMETHING NOBODY DISPUTES, through the same call, the same module shape and the same
 // emitted-path derivation. An undefined name is the least arguable refusal available.
 //
-// WHY THIS IS NOT PARANOIA: `compile_dag_rust_emit_check` collapses THREE distinct outcomes into
+// WHY THIS IS NOT PARANOIA: one Bool answer to "did this fixture compile clean" collapses THREE distinct outcomes into
 // one Bool -- hard diagnostics exist, no emitted file matches the path, and a content assertion
 // failed -- so a false has three readings and only one of them is "refused". This probe has
 // already produced a false for the WRONG reason once tonight (an invented emitted path), and that
@@ -91,19 +91,15 @@ fn exact_population_compiles() -> Bool {
 // So a program that "compiles" here has EMITTED, and a wall enforced in a later phase would be
 // invisible to it. A green calibration arm establishes only that refusals of THIS kind reach the
 // Bool -- it does not license reading silence about types as absence of a type wall.
-fn undefined_name_refuses_to_compile() -> Bool {
-  !compile_dag_rust_emit_check(
-    "module fixture.cost_calibration
+fn undefined_name_refuses_to_compile() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fixture.cost_calibration
 import v2.workflow.claim_cost_observation { RemedyPartition }
 fn size() -> RemedyPartition { this_name_does_not_exist_anywhere }
-",
-    "src/fixture_cost_calibration.rs",
-    [],
-    []
-  )
+"))
 }
 
-test fn probe_calibration_undefined_name_only() -> Bool { undefined_name_refuses_to_compile() }
+test data probe_calibration_undefined_name_only: CompileFixtureRow =
+  row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs")
 
 // THE SECOND CALIBRATION, AND IT IS THE ONE THAT DECIDES WHAT THE CENSORED RESULT MEANS.
 //
@@ -122,33 +118,32 @@ test fn probe_calibration_undefined_name_only() -> Bool { undefined_name_refuses
 // compat arm is demonstrably live here, and the censored-list result cannot be explained by the
 // exemption. If it is ADMITTED, then the compat arm is not reaching these fixtures at all and the
 // censored result says nothing about the wall -- the same lookup-miss lesson one level up.
-fn wrong_scalar_argument_refuses_to_compile() -> Bool {
-  !compile_dag_rust_emit_check(
-    "module fixture.cost_scalar_calibration
+fn wrong_scalar_argument_refuses_to_compile() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fixture.cost_scalar_calibration
 import v2.std.integer { Int }
 import v2.std.text { String }
 fn takes_int(n: Int) -> Int { n }
 fn passes_string(s: String) -> Int { takes_int(n: s) }
-",
-    "src/fixture_cost_scalar_calibration.rs",
-    [],
-    []
-  )
+"))
 }
 
-test fn probe_calibration_wrong_scalar_only() -> Bool { wrong_scalar_argument_refuses_to_compile() }
+test data probe_calibration_wrong_scalar_only: CompileFixtureRow =
+  row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs")
 
 // THE COMPOSITE, ASSERTING THE FULL STATE OF THE `.dag` PATH IN ONE PLACE: the probe refuses what
 // nobody disputes, it refuses the drop's own known-refusing scalar shape, the exact population is
 // ADMITTED, and the censored population is REFUSED. The last of those four flipped when
 // gunbc#10226 wired `PositionGenericTypeArgument`; the other three are unchanged and are what
 // establish that the flip was the wall arriving rather than the probe breaking.
-test fn remedy_sizing_admits_exact_completions_and_refuses_censored_bounds() -> Bool {
-  undefined_name_refuses_to_compile()
-    && wrong_scalar_argument_refuses_to_compile()
-    && exact_population_compiles()
-    && censored_population_refuses_to_compile()
-}
+test data remedy_sizing_admits_exact_completions_and_refuses_censored_bounds: CompileFixtureRow =
+  rows_all([
+    row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs"),
+    row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs"),
+    row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], []),
+    row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")
+  ])
 
-test fn probe_exact_arm_only() -> Bool { exact_population_compiles() }
-test fn probe_censored_arm_only() -> Bool { censored_population_refuses_to_compile() }
+test data probe_exact_arm_only: CompileFixtureRow =
+  row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], [])
+test data probe_censored_arm_only: CompileFixtureRow =
+  row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")

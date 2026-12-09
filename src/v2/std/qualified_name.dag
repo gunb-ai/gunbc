@@ -516,6 +516,21 @@ fn declaration_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceId
   resolved_reference_node_of_kind(kind: DeclarationReferenceKind, qn: qn, occurrence_id: occurrence_id)
 }
 
+// A canonical-introduction declaration reference: a reference the LANGUAGE introduces, never authored
+// by the subject. This constructor is the one home of the rule FOR ITS CURRENT POPULATION: inferred
+// coproduct/record heads, FreeMonoid type heads, optional occupancy heads (v2.std.optional_layers
+// wrap_type_node_occupancy), and the algebra witnesses/generators routed through here. What is routed
+// here is OccurrenceSynthetic by arm, so it can never be mistaken for an authored occurrence.
+// NOT YET ROUTED (later carriage; do not read this doc as claiming them): the list head at
+// v2.std.list_introduction lower_list_introduction_at:46 and the map heads at v2.std.map_introduction
+// :120/:134/:146 still take their identity from a source node's occurrence_id, and the copy head at
+// v2.compiler.resolve:3748 awaits the manager's ruling. Their heads are marked declaration references
+// with BORROWED identities today; the fold flips will move them - with the claim file's hinge leg
+// (test.claim.canonical_introduction_head_synthetic) moving in the same commit.
+fn canonical_introduction_reference(t: QualifiedName) -> Node {
+  declaration_reference_node(qn: t, occurrence_id: OccurrenceSynthetic)
+}
+
 // THE ONE PRODUCER OF A PARAMETER REFERENCE (consumed by v2.compiler.resolve
 // resolve_frame_bound_reference, which verifies the path against the symbol index first).
 fn parameter_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {

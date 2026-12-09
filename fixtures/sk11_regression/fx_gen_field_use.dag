@@ -1,0 +1,17 @@
+module fixtures.sk11_regression.fx_gen_field_use
+
+// ACCEPT on the fix; REFUSED on main-with-#17586 (executed twin: same file, origin/main binary
+// -- the field node reached the qualified-arm gate bare: "variant 'std.optional.Absent' not
+// found in type 'std.optional.Optional'" at both arms). RED-then-fixed by the subject-boundary
+// carry in 04_infer.
+
+fn use_field(k: Int) -> Int {
+  match fixtures.sk11_regression.fx_gen_field_mod.row_door(k).members {
+    std.optional.Absent { } => 0
+    std.optional.Present { value: v } => v
+  }
+}
+
+fn run() -> Int {
+  use_field(1)
+}

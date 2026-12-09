@@ -1,5 +1,14 @@
 module test.claim.frontend_literal_and_compile_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  expected_blocking_diagnostic,
+  inline_fixture_module,
+  row_refused,
+  row_refused_named,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Migrated from src/v1/tests/claim/ordinary_frontend_observation_test.dag (dead witness tree
 // triage, dashboard node adhoc-9b80ec49-d63). That file mixed two unrelated subjects under one v1
 // import: two pure interpreter-literal-semantics tests that never actually called any v1 symbol
@@ -7,7 +16,8 @@ module test.claim.frontend_literal_and_compile_witness
 // compile-and-observe tests built on v1.compiler.frontend_observation's observe_ordinary_frontend,
 // which required a v1-scoped root to execute and never actually ran (its only historical consumer,
 // v1_claim_scoped_witness_batch, was deleted 2026-08-15). Those two convert directly to
-// compile_dag_rust_emit_check: a tiny valid subject must compile clean, a syntactically broken one
+// fixture rows (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row): a tiny valid
+// subject must compile clean, a syntactically broken one
 // must not — the same 'runs, and reports a broken subject rather than fabricating success' claim,
 // proven through the production compile path instead of the v1-internal receipt shape.
 
@@ -38,23 +48,11 @@ test fn w_record_literal_is_still_a_record_test() -> Bool {
   probe_record_literal.alpha && !probe_record_literal.beta
 }
 
-test fn w_tiny_valid_subject_compiles_clean_test() -> Bool {
-  compile_dag_rust_emit_check(
-    "module tiny_subject\nfn probe() -> Bool { true }\n",
-    "src/tiny_subject.rs",
-    [],
-    []
-  )
-}
+test data w_tiny_valid_subject_compiles_clean_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module tiny_subject\nfn probe() -> Bool { true }\n")), "src/tiny_subject.rs", [], [])
 
 // The discriminating arm: a producer fabricating a clean observation, or one
 // that never fed the subject to the front end at all, stays green on the arm
 // above and reds here.
-test fn w_broken_subject_fails_to_compile_test() -> Bool {
-  !compile_dag_rust_emit_check(
-    "module tiny_broken\nfn probe( -> Bool { true }\n",
-    "src/tiny_broken.rs",
-    [],
-    []
-  )
-}
+test data w_broken_subject_fails_to_compile_test: CompileFixtureRow =
+  row_refused_named(single_module_fixture(inline_fixture_module("module tiny_broken\nfn probe( -> Bool { true }\n")), "src/tiny_broken.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected name, found Arrow")])

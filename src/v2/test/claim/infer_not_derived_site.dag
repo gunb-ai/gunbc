@@ -194,8 +194,11 @@ test fn nds_a_mutated_row_count_is_refused() -> Bool {
 // diagnostics -- is corroborated by infer's separate site census + advisory-by-reason WITHOUT being fused into
 // the verdict chain. The driver PERSISTS the row with serde_json::to_string(row) (src/v1/05_emit_rust.dag),
 // NOT through v2_std_serialization::term; Optional<T> emits to Rust Option<Rc<T>> so an Absent frontier lands on
-// the wire as JSON null and a Present one as an object carrying site/reason/count -- the three-state control is
-// the serde-workspace control (see PR body), not these interpreter controls. These controls exercise the two
+// the wire as JSON null and a Present one as an object carrying site/reason/count. The three wire states were
+// established by an executed one-run read of the real serde_json output at #17630 (Absent observed as null on a
+// prepare-refused module; Present-populated deferred to jolly-eagle-502's next paired N7 reading; Present-empty
+// covered by mrf_empty_frontier_row_reports_no_arm_body_advisory) -- there is no separate serde-workspace control.
+// These controls exercise the two
 // PRODUCTION row constructors (native_lane_identity_row -> Present, native_lane_module_refusal_rows -> Absent)
 // so a repair that drops prepared.frontier, or that supplies Present(empty) where Absent belongs, goes red here
 // rather than staying green behind a pre-made Optional. The real per-module POPULATION (MatchFrontier site + a

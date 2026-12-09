@@ -1,5 +1,11 @@
 module test.claim.method_arg_declared_contract_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  single_module_fixture
+}
 // PERMANENT REGRESSION CONTROL for #8592 (infer_method_args_with_fold: infer each argument against
 // the declared parameter contract, never the receiver element type). Landed per dashboard node
 // adhoc-28a6f804-3cd, reconciling #8572 and #8579.
@@ -20,7 +26,7 @@ module test.claim.method_arg_declared_contract_witness
 // expected type), which is why this fixture instead passes a NonEmptyStr-typed value at the Int
 // position.
 //
-// WHY IT IS RED ON THE COMMITTED BINARY TODAY. compile_dag_rust_emit_check executes the compiled
+// WHY IT IS RED ON THE COMMITTED BINARY TODAY. The row route executes the compiled
 // stage0 Rust mirror (src/v1/stage0/src/*.rs), not the .dag authority directly, and #8592 never
 // regenerated that mirror -- its own commit message records that required-regen's v2 self-compile
 // refused with 11 source-annotation diagnostics, blocking the regen. Confirmed by direct execution
@@ -32,10 +38,10 @@ module test.claim.method_arg_declared_contract_witness
 // is quarantined via gunbc.explicit_witness_admission (known_red_probe on this witness) rather than
 // asserted here, so this file states only the discriminating claim, not its current disposition.
 //
-// WHAT IS ASSERTED. compile_dag_rust_emit_check must be REFUSED (return false) on this fixture once
+// WHAT IS ASSERTED. This row must be REFUSED on this fixture once
 // the fix is actually live in the executing binary -- i.e. the corrected inference must produce a
 // hard, blocking type diagnostic for the ill-typed call, not silently accept it. This is a
-// black-box, per-PR-discoverable witness on the same compile_dag_rust_emit_check production path
+// black-box, per-PR-discoverable witness on the same production compile path the rows drive
 // used by the caret-syntax family (dag/test/claim/caret_syntax_witness.dag), not a white-box
 // call into 04_infer.dag/04_lookup.dag internals -- there was no existing mechanism anywhere in the
 // corpus that compiled an inline .dag fixture and asserted on its diagnostic/refusal behavior for a
@@ -56,11 +62,5 @@ fn method_arg_declared_contract_fixture_source() -> String {
 // declared Int parameter contract, so a NonEmptyStr-typed argument at the index
 // position was silently accepted -- a String masquerading as a list index, never
 // refused. Fixed, the same call is a real, located type mismatch and must refuse.
-test fn w_method_arg_infers_against_declared_contract_not_element_type_test() -> Bool {
-  !compile_dag_rust_emit_check(
-    method_arg_declared_contract_fixture_source(),
-    "src/argfix_probe.rs",
-    [],
-    []
-  )
-}
+test data w_method_arg_infers_against_declared_contract_not_element_type_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(method_arg_declared_contract_fixture_source())), "src/argfix_probe.rs")

@@ -116,7 +116,7 @@ pub enum Commands {
     /// `gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.
     /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a
     /// full roster refuses rather than queues, and the receipt names every host tried and its answer. A test
-    /// sends every selected module in one request and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
+    /// packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
     Remote {
         /// compile | test
         #[arg(value_name = "OPERATION")]
@@ -174,6 +174,11 @@ pub enum Commands {
         /// honour the corpus it is asked to read refuses rather than reading the default.
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
+        /// Judge each held claim's eval steps by the required floor's step standing for
+        /// its identity, read from the corpus, and print the standing on its line.
+        /// Claim-route only.
+        #[arg(long)]
+        eval_step_standing: bool,
     },
 }
 
@@ -210,6 +215,7 @@ pub trait CliDispatchHost {
         record: bool,
         fixture_store: Option<String>,
         source_roots: Vec<String>,
+        eval_step_standing: bool,
     ) -> !;
 }
 
@@ -341,6 +347,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 record,
                 fixture_store,
                 source_roots,
+                eval_step_standing,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -350,6 +357,7 @@ pub fn dispatch<H: CliDispatchHost>(
             record,
             fixture_store,
             source_roots,
+            eval_step_standing,
         ),
     }
 }

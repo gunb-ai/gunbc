@@ -4,6 +4,12 @@ import std.types { Bool, Int, String }
 import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit}
 import std.process { ProcessExit }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // EXECUTING EVIDENCE FOR THE TYPE-ARGUMENT RESIDUE OF gunbc.recurring_failure_mode
 // arity_proxy_for_callability_misroutes_a_found_local.
 //
@@ -98,20 +104,8 @@ data mixed_callbacks_source: String = "module test.claim.callable_common_field_m
 
 data same_callbacks_source: String = "module test.claim.callable_common_field_same_probe\nimport std.types { Int, List }\ntype SameCallbacks = LeftCallbacks { callbacks: List<fn(Int) -> Int> } | RightCallbacks { callbacks: List<fn(Int) -> Int> }\nfn count_same(s: SameCallbacks) -> Int { s.callbacks |> count }\n"
 
-test fn callbacks_differing_in_codomain_are_not_one_common_field() -> Bool {
-  compile_dag_rust_emit_check(
-    mixed_callbacks_source,
-    "src/test_claim_callable_common_field_mixed_probe.rs",
-    [],
-    ["m.callbacks()", "impl MixedCallbacks"]
-  )
-}
+test data callbacks_differing_in_codomain_are_not_one_common_field: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(mixed_callbacks_source)), "src/test_claim_callable_common_field_mixed_probe.rs", [], ["m.callbacks()", "impl MixedCallbacks"])
 
-test fn callbacks_with_one_signature_are_one_common_field() -> Bool {
-  compile_dag_rust_emit_check(
-    same_callbacks_source,
-    "src/test_claim_callable_common_field_same_probe.rs",
-    ["impl SameCallbacks", "s.callbacks()"],
-    []
-  )
-}
+test data callbacks_with_one_signature_are_one_common_field: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(same_callbacks_source)), "src/test_claim_callable_common_field_same_probe.rs", ["impl SameCallbacks", "s.callbacks()"], [])

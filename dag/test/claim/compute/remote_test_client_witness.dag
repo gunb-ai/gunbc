@@ -8,31 +8,46 @@ import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import gunbc.compute.test_selection { WitnessModuleSelection, WitnessModuleSelected, WitnessModuleNotAWitness, WitnessDeclined }
 import gunbc.compute.work_provider_local { ProvideFresh, HostRecordWritten }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull,
+  RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteCompileEntry, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildOperation, RemoteBuildAnswered,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation, remote_build_claim_module_operation,
 }
-import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully }
+import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, remote_build_claims_operand_limit,
+  remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
+import gunbc.target_invocation { ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged, ClaimHeld }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 import gunbc.compute.remote_build_client {
-  RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules,
-  RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_answer_reading, remote_test_reading_termination,
+  RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules, RemoteTestTooBigForMemory, RemoteTestNotRun,
+  RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildRun, remote_test_receipt_json,
+  RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_reading_termination,
   remote_test_exit_status, RemoteBuildNotSent, remote_build_operator_cli_dispatch,
+  RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
+  RemoteTestPacking, RemoteTestPacked, RemoteTestModuleOverOperandBound, remote_test_packs, RemoteTestClaim, remote_test_claim_json,
 }
 import gunbc.target_invocation { invocation_exit_status }
+import product.host_identity { HostIdentity }
+import extdeps.languages.json.emit { serialize_json }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer, RestrictedClaimModuleResult,
+  RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, RestrictedClaimModuleDecided, RestrictedUnitEnding,
   RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers,
   restricted_claim_run_outcomes, restricted_claim_module_labels, restricted_compile_claims_document, restricted_compile_claims_ending, restricted_compile_failed_answer_text,
+  restricted_unit_ending_refusal,
 }
-import std.algebra { string_contains, skip }
+import gunbc.compute.work_request { WorkRefusedByInfrastructure, WorkInfrastructureRefusal, ClaimModuleNotRun, work_outcome_wire_unresolved }
+import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line }
+import std.algebra { string_contains, skip, take_prefix }
 import std.process { ExitSuccess, ExitFailure }
 
-// `gunbc remote test`: THE CLIENT'S HALF (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07).
-// Two interfaces, each with supplied inputs. The request: what a selection sends (gunbc.compute.remote_build_client
-// remote_test_request_of, over remote_build_request_words). The reading: what an answer decides
-// (remote_test_answer_reading), over answers built by the SERVING side's own functions from supplied unit bodies --
-// restricted_claim_run_outcomes, restricted_claim_module_labels, restricted_compile_claims_document, restricted_compile_claims_ending and
-// restricted_compile_failed_answer_text -- so the document the client reads is the one the server writes. The real
-// path end to end is the launch check's on each reinstalled host.
+// `gunbc remote test`: THE CLIENT'S HALF (gunbc.design_ruling
+// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08). Three interfaces, each with
+// supplied inputs. The packing: what a selection sends (gunbc.compute.remote_build_client remote_test_request_of and
+// remote_test_packs, over remote_build_request_words and the restricted door's shape). The rounds: what the answers decide
+// and what is asked again (remote_test_rounds), with `send` supplied by this witness and every answer built by the
+// SERVING side's own functions from a supplied unit body -- the trace lines of restricted_compile_claim_trace_line, the
+// reading of restricted_claim_run_outcomes, the refusals of restricted_unit_ending_refusal, the claims document and its
+// ending -- so the document the client reads is the one the server writes. The real path end to end is the launch check's
+// on each reinstalled host, and the claim line through the real xargs is
+// test.claim.compute.restricted_compile_operation_lines_wet_witness.
 
 fn w_label(dirs: List<String>, stem: String) -> Label {
   Label { package: PackagePath { segments: map(dirs, d => d as NonEmptyStr) }, target: TargetName { name: stem as NonEmptyStr } }
@@ -49,6 +64,10 @@ fn w_two_modules() -> List<WitnessModuleSelection> {
   [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f", "g"]), w_selected(path: "dag/test/claim/b_witness.dag", stem: "b_witness", planned: ["h"])]
 }
 
+fn w_three_modules() -> List<WitnessModuleSelection> {
+  concat(w_two_modules(), [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
+}
+
 // RED: a pattern whose selection plans no claim -- a module every function of which the home policy declined, and a
 // file that is not a witness -- is not sent: no request, and the exit is 2, the absence of an observation.
 test fn a_pattern_selecting_no_planned_claim_is_not_sent() -> Bool {
@@ -59,140 +78,346 @@ test fn a_pattern_selecting_no_planned_claim_is_not_sent() -> Bool {
     },
     WitnessModuleNotAWitness { path: "dag/test/claim/notes.dag", label: w_label(dirs: ["dag", "test", "claim"], stem: "notes"), reason: "no test fn declarations" },
   ]
-  let none_asked: List<RemoteClaimModule> = []
   match remote_test_request_of(pattern: "//dag/test/claim/...", selections: nothing) {
-    RemoteTestSend { operation: _ } => false
+    RemoteTestSend { modules: _, packs: _ } => false
     RemoteTestNotSent { step, detail } =>
       step == "selection" && string_contains(s: detail, pattern: "selected no planned claim")
-        && remote_test_exit_status(asked: none_asked, run: RemoteBuildNotSent { step: step, detail: detail }) == 2
+        && remote_test_exit_status(run: remote_test_not_sent_rounds(step: step, detail: detail)) == 2
   }
     // CONTROL: one planned claim is sent.
     && match remote_test_request_of(pattern: "//dag/test/claim/...", selections: [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f"])]) {
-      RemoteTestSend { operation: _ } => true
+      RemoteTestSend { modules: _, packs: _ } => true
       RemoteTestNotSent { step: _, detail: _ } => false
     }
 }
 
-// GREEN: two selected modules make ONE request whose words carry both groups, module then its planned functions, and
-// the restricted door's shape admits those words.
-test fn two_selected_modules_make_one_request_carrying_both_groups() -> Bool {
+// The operand words of one claims operation, as the request carries them after the operation word.
+// Empty when the door's shape refuses the words.
+fn w_operation_tail(operation: RemoteBuildOperation, n: Int) -> List<String> {
+  match git_object_id_from_untagged_hex(hex: "89abcdef0123456789abcdef0123456789abcdef") {
+    Absent => []
+    Present { value: commit } => match remote_build_source_ref(id: "probe.1") {
+      Absent => []
+      Present { value: source } => {
+        let words = remote_build_request_words(r: RemoteBuildWork { commit: commit, source: source, isolation: remote_build_shared_os_isolation, operation: operation })
+        match remote_build_restricted_words_refusal(words: words) {
+          Present { value: _ } => []
+          Absent => words |> skip(n: count(words) - n)
+        }
+      }
+    }
+  }
+}
+
+// RED (on one request per module): two small selected modules travel in ONE request, in selection order, each with its
+// planned functions, and the restricted door's shape admits it.
+test fn two_small_modules_travel_in_one_request() -> Bool {
   match remote_test_request_of(pattern: "//dag/test/claim/...", selections: w_two_modules()) {
     RemoteTestNotSent { step: _, detail: _ } => false
-    RemoteTestSend { operation } =>
-      match git_object_id_from_untagged_hex(hex: "89abcdef0123456789abcdef0123456789abcdef") {
-        Absent => false
-        Present { value: commit } => match remote_build_source_ref(id: "probe.1") {
+    RemoteTestSend { modules: _, packs } =>
+      count(packs) == 1
+        && match packs |> first {
+          Present { value: p } => w_operation_tail(operation: RemoteRunClaims { modules: p }, n: 6) == ["claims", "dag/test/claim/a_witness.dag", "f", "g", "dag/test/claim/b_witness.dag", "h"]
           Absent => false
-          Present { value: source } => {
-            let words = remote_build_request_words(r: RemoteBuildWork { commit: commit, source: source, isolation: remote_build_shared_os_isolation, operation: operation })
-            let n = count(words)
-            (words |> skip(n: n - 6)) == ["claims", "dag/test/claim/a_witness.dag", "f", "g", "dag/test/claim/b_witness.dag", "h"]
-              && match remote_build_restricted_words_refusal(words: words) { Absent => true  Present { value: _ } => false }
-          }
         }
-      }
   }
 }
 
-// ── THE READING, OVER ANSWERS THE SERVING SIDE BUILDS ──────────────────────────────────────────────────
+data w_seventeen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
 
-// The members the server derives for the client's own request: the labels are the server's derivation of each
-// module's functions (restricted_claim_module_labels).
-fn w_members() -> List<RestrictedClaimRunMember> {
-  flat_map(remote_test_claim_modules(selections: w_two_modules()), m => match restricted_claim_module_labels(claim_module: m) {
+fn w_function_names(n: Int) -> List<String> {
+  let none_yet: List<String> = []
+  take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
+}
+
+fn w_sized(stem: String, functions: Int) -> RemoteClaimModule {
+  RemoteClaimModule { entry: join(["dag/test/claim/", stem, ".dag"], "") as FilePath, functions: map(w_function_names(n: functions), f => f as NonEmptyStr) }
+}
+
+fn w_pack_entries(p: RemoteTestPacking) -> List<List<String>> {
+  match p {
+    RemoteTestPacked { packs } => map(packs, pk => map(pk, m => m.entry as String))
+    RemoteTestModuleOverOperandBound { entry: _, operands: _ } => []
+  }
+}
+
+// GREEN: packing is first fit over whole modules, under the wire's operand bound read from its authority: a module that
+// does not fit the first request opens a second, and a later small module still goes into the first. A module of exactly
+// the bound's words is one request. RED: a module whose own words exceed the bound refuses the selection before anything
+// is sent, naming it -- a module is never split.
+test fn packing_is_first_fit_over_whole_modules_and_refuses_a_module_over_the_bound() -> Bool {
+  let big = w_sized(stem: "big_witness", functions: remote_build_claims_operand_limit - 101)
+  let mid = w_sized(stem: "mid_witness", functions: 100)
+  let small = w_sized(stem: "small_witness", functions: 50)
+  let edge = w_sized(stem: "edge_witness", functions: remote_build_claims_operand_limit - 1)
+  let over = w_sized(stem: "over_witness", functions: remote_build_claims_operand_limit)
+  w_pack_entries(p: remote_test_packs(modules: [big, mid, small])) == [["dag/test/claim/big_witness.dag", "dag/test/claim/small_witness.dag"], ["dag/test/claim/mid_witness.dag"]]
+    && w_pack_entries(p: remote_test_packs(modules: [edge])) == [["dag/test/claim/edge_witness.dag"]]
+    && match remote_test_packs(modules: [small, over]) {
+      RemoteTestModuleOverOperandBound { entry, operands } => entry == "dag/test/claim/over_witness.dag" && operands == remote_build_claims_operand_limit + 1
+      RemoteTestPacked { packs: _ } => false
+    }
+}
+
+// ── THE ROUNDS, OVER ANSWERS THE SERVING SIDE BUILDS ──────────────────────────────────────────────────
+
+// The member the server derives for one asked module: the labels are the server's derivation of its functions
+// (restricted_claim_module_labels).
+fn w_member_of(m: RemoteClaimModule) -> List<RestrictedClaimRunMember> {
+  match restricted_claim_module_labels(claim_module: m) {
     Absent => []
-    Present { value: labels } => [RestrictedClaimRunMember {
-      entry: m.entry as String,
-      op: remote_build_claim_module_operation(claim_module: m),
-      identity: concat("identity-", m.entry as String),
-      labels: labels,
-    }]
-  })
+    Present { value: labels } => [RestrictedClaimRunMember { entry: m.entry as String, op: remote_build_claim_module_operation(claim_module: m), identity: concat("identity-", m.entry as String), labels: labels }]
+  }
 }
 
-data w_af: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1"
-data w_ag: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
-data w_ag_failed: String = "//test/claim/a_witness:g DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1"
-data w_bh: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1"
-data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused eval_steps=10 cpu_ms=8"
+// What one module's process prints: one located line per label, each HELD and judged within its eval-step budget unless
+// named in `failed` (DID-NOT-HOLD), `unobserved` (UNOBSERVED) or `over_budget` (HELD, its standing blocking).
+fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>, over_budget: List<String>) -> List<String> {
+  map(m.labels, l => if any(failed, f => f == l) { concat(l, " DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1") }
+    else if any(unobserved, u => u == l) { concat(l, " UNOBSERVED outcome=HostEffectRefused eval_steps=3 cpu_ms=1") }
+    else if any(over_budget, o => o == l) { concat(l, " HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") }
+    else { concat(l, " HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") })
+}
 
-// The answer the serving side gives a unit that ended this way with these lines; Absent when the server has no result.
-fn w_answer(lines: List<String>, service_result: String, exit_status: String) -> RemoteBuildHostAnswer? {
-  let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
-  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: "exited", exit_status: exit_status) {
+fn w_ending(service_result: String, exit_code: String, exit_status: String) -> RestrictedUnitEnding? {
+  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
     RestrictedUnitEndingUnread { reason: _ } => none
-    RestrictedUnitEndingRead { ending } =>
-  match restricted_claim_run_outcomes(members: w_members(), body: body, ending: ending) {
-    RestrictedClaimRunEndedWithoutAnswer { ending: _ } => none
-    RestrictedClaimRunNoResult { exit_status: _, reason: _ } => none
-    RestrictedClaimRunDecided { modules } => {
-      let results = map(modules, d => RestrictedClaimModuleResult {
-        entry: d.member.entry, result: ProvideFresh { outcome: d.outcome, document: "{\"probe\": true}", host_record: HostRecordWritten }, verdicts: d.verdicts, consumption: "",
-      })
-      match restricted_compile_claims_document(modules: results) {
-        Absent => none
-        Present { value: document } => match restricted_compile_claims_ending(modules: results) {
-          ServeServed => Present { value: HostServed { receipt: document } }
-          ServeWorkEndedUnsuccessfully => Present { value: HostWorkFailed { receipt: restricted_compile_failed_answer_text(document: document, output: body) } }
-          _ => none
+    RestrictedUnitEndingRead { ending } => Present { value: ending }
+  }
+}
+
+fn w_refused(m: RestrictedClaimRunMember, cause: WorkInfrastructureRefusal) -> RestrictedClaimModuleResult {
+  let outcome = WorkRefusedByInfrastructure { identity: m.identity, cause: cause }
+  RestrictedClaimModuleResult { entry: m.entry, result: ProvideFresh { outcome: outcome, document: work_outcome_wire_unresolved(o: outcome, op: m.op), host_record: HostRecordWritten }, verdicts: [], consumption: "" }
+}
+
+fn w_decided(d: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
+  RestrictedClaimModuleResult { entry: d.member.entry, result: ProvideFresh { outcome: d.outcome, document: work_outcome_wire_unresolved(o: d.outcome, op: d.member.op), host_record: HostRecordWritten }, verdicts: d.verdicts, consumption: "" }
+}
+
+fn w_answer_of(results: List<RestrictedClaimModuleResult>, body: String) -> RemoteBuildHostAnswer? {
+  match restricted_compile_claims_document(modules: results) {
+    Absent => none
+    Present { value: document } => match restricted_compile_claims_ending(modules: results) {
+      ServeServed => Present { value: HostServed { receipt: document } }
+      ServeWorkEndedUnsuccessfully => Present { value: HostWorkFailed { receipt: restricted_compile_failed_answer_text(document: document, output: body) } }
+      _ => none
+    }
+  }
+}
+
+type WRan {
+  members: List<RestrictedClaimRunMember>
+  stopped: Bool
+}
+
+// THE SERVER'S ANSWER TO ONE REQUEST. The unit runs the request's modules in order, each after its trace line; the run
+// whose module is named `kill` is killed at the memory limit after printing `printed_before_kill` of its own lines, and
+// the unit ends oom-kill there; otherwise it ends success or 123 as the claim line's xargs would. The body is then read
+// by the server's own reader and settled into the document the server writes.
+fn w_serve(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteBuildHostAnswer? {
+  w_serve_judged(asked: asked, kill: kill, failed: failed, unobserved: unobserved, over_budget: [])
+}
+
+fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>, over_budget: List<String>) -> RemoteBuildHostAnswer? {
+  let members = flat_map(asked, m => w_member_of(m: m))
+  let killed_entry = match kill { Present { value: k } => k  Absent => "" }
+  let ran = fold(members, init: WRan { members: [], stopped: false }, f: (acc, m) => if acc.stopped { acc } else { WRan { members: append(acc.members, items: [m]), stopped: m.entry == killed_entry } }).members
+  let lines = flat_map(ran, m => concat([restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget) }))
+  let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
+  let all_held = count(failed) == 0 && count(unobserved) == 0
+  let ending = if any(members, m => m.entry == killed_entry) {
+    w_ending(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL")
+  } else {
+    if all_held { w_ending(service_result: "success", exit_code: "exited", exit_status: "0") } else { w_ending(service_result: "exit-code", exit_code: "exited", exit_status: "123") }
+  }
+  match ending {
+    Absent => none
+    Present { value: e } => match restricted_claim_run_outcomes(members: members, body: body, ending: e) {
+      RestrictedClaimRunDecided { modules } => w_answer_of(results: map(modules, d => w_decided(d: d)), body: body)
+      RestrictedClaimRunCutShort { finished, killed, not_run } => w_answer_of(
+        results: concat(map(finished, d => w_decided(d: d)), concat([w_refused(m: killed, cause: restricted_unit_ending_refusal(ending: e, op: killed.op, limits: restricted_compile_limit_maximums()))], map(not_run, m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })))),
+        body: body,
+      )
+      _ => none
+    }
+  }
+}
+
+fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
+  match answer {
+    Absent => []
+    Present { value: a } => [RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, deliveries: [], reattach: ReattachNotOpened }]
+  }
+}
+
+fn w_ran(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
+  RemoteBuildRan { commit: "c", snapshot: "s", source_ref: "r", results: results }
+}
+
+fn w_op_modules(op: RemoteBuildOperation) -> List<RemoteClaimModule> {
+  match op { RemoteRunClaims { modules } => modules  RemoteCompileEntry { entry: _ } => [] }
+}
+
+// A host that answers each request as w_serve does, killing the module named `kill` wherever it is asked.
+fn w_rounds(selections: List<WitnessModuleSelection>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: kill, failed: failed, unobserved: unobserved)))))
+}
+
+// A host that answers as w_serve does, with the claims named in `over_budget` held and judged over their budget.
+fn w_over_budget_rounds(selections: List<WitnessModuleSelection>, over_budget: List<String>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [], over_budget: over_budget)))))
+}
+
+fn w_reading_word(r: RemoteTestReading) -> String {
+  match r {
+    RemoteTestClaimsRead { claims } => concat("claims:", to_string(value: count(claims)))
+    RemoteTestTooBigForMemory { entry: _, cause: _ } => "too-big"
+    RemoteTestNotRun { entry: _, killed } => concat("not-run-after:", killed)
+    RemoteTestNoReading { detail } => concat("no-result:", detail)
+  }
+}
+
+fn w_modules_words(run: RemoteTestRounds) -> List<String> {
+  map(run.modules, m => concat(concat(m.entry, " "), w_reading_word(r: m.reading)))
+}
+
+fn w_round_entries(run: RemoteTestRounds) -> List<List<List<String>>> {
+  map(run.rounds, r => map(r.packs, p => map(p, m => m.entry as String)))
+}
+
+// GREEN: every claim held -- one request, served, and every module read with its claims: exit 0.
+test fn every_claim_held_reads_as_exit_0() -> Bool {
+  let run = w_rounds(selections: w_two_modules(), kill: none, failed: [], unobserved: [])
+  remote_test_exit_status(run: run) == 0 && count(run.rounds) == 1
+    && w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
+}
+
+// RED: a claim that did not hold exits 1 with every module still read; an unobserved claim exits 2.
+test fn a_claim_that_did_not_hold_reads_as_exit_1_and_unobserved_as_2() -> Bool {
+  let failed = w_rounds(selections: w_two_modules(), kill: none, failed: ["//test/claim/a_witness:g"], unobserved: [])
+  let unobserved = w_rounds(selections: w_two_modules(), kill: none, failed: [], unobserved: ["//test/claim/b_witness:h"])
+  remote_test_exit_status(run: failed) == 1 && w_modules_words(run: failed) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
+    && remote_test_exit_status(run: unobserved) == 2
+}
+
+// RED: a HELD claim the build judged over its eval-step budget is the typed over-budget answer. Its module was not
+// stored and the work ended unsuccessfully, so the run exits 2, as a budget refusal and not as a claim that did not
+// hold; every module is still read with its claims, the claim keeps the verdict it gave beside its standing, and the
+// receipt's entry for it carries the standing, the steps and the budget. CONTROL: the same run with nothing over budget
+// exits 0.
+fn w_read_claim(run: RemoteTestRounds, label: String) -> List<RemoteTestClaim> {
+  flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims } => claims |> filter(c => c.label == label)  _ => [] as List<RemoteTestClaim> })
+}
+
+test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_2_with_its_standing() -> Bool {
+  let over = w_over_budget_rounds(selections: w_two_modules(), over_budget: ["//test/claim/a_witness:g"])
+  remote_test_exit_status(run: over) == 2
+    && w_modules_words(run: over) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
+    && count(w_read_claim(run: over, label: "//test/claim/a_witness:g")) == 1
+    && match w_read_claim(run: over, label: "//test/claim/a_witness:g") |> first {
+      Present { value: c } => c.verdict == ClaimHeld
+        && match c.eval_step_standing { Present { value: s } => match s { ClaimEvalStepsBlocked { eval_steps, budget_steps } => eval_steps == 300 && budget_steps == 100  _ => false }  Absent => false }
+        && string_contains(s: serialize_json(v: remote_test_claim_json(c: c)), pattern: "\"verdict\": \"HELD\", \"eval_step_standing\": \"blocks\", \"eval_steps\": 300, \"eval_step_budget\": 100")
+      Absent => false
+    }
+    && remote_test_exit_status(run: w_over_budget_rounds(selections: w_two_modules(), over_budget: [])) == 0
+}
+
+// THE STANDING FIELDS, READ BY THE CLIENT (gunbc.compute.remote_build_wire remote_build_claim_standing_of): no word is
+// no standing; `unjudged` alone is unjudged; a judged word needs both counts; anything else is malformed, so the claim
+// carrying it is not read.
+fn w_standing_read(document: String) -> String {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: _ } => "unparsed"
+    JsonDocumentParsed { value } => match remote_build_claim_standing_of(claim: value) {
+      RemoteBuildClaimStandingMalformed => "malformed"
+      RemoteBuildClaimStandingOf { standing } => match standing {
+        Absent => "none"
+        Present { value: s } => match s {
+          ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+          ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+          ClaimEvalStepsUnjudged => "unjudged"
         }
       }
     }
   }
-  }
 }
 
-fn w_asked() -> List<RemoteClaimModule> {
-  remote_test_claim_modules(selections: w_two_modules())
+test fn a_claims_standing_is_read_only_in_its_one_shape() -> Bool {
+  w_standing_read(document: "{\"label\":\"x\",\"verdict\":\"HELD\"}") == "none"
+    && w_standing_read(document: "{\"eval_step_standing\":\"unjudged\"}") == "unjudged"
+    && w_standing_read(document: "{\"eval_step_standing\":\"blocks\",\"eval_steps\":300,\"eval_step_budget\":100}") == "blocks 300 100"
+    && w_standing_read(document: "{\"eval_step_standing\":\"blocks\"}") == "malformed"
+    && w_standing_read(document: "{\"eval_step_standing\":\"sideways\",\"eval_steps\":3,\"eval_step_budget\":100}") == "malformed"
+    && w_standing_read(document: "{\"eval_step_standing\":7}") == "malformed"
 }
 
-fn w_exit(answer: RemoteBuildHostAnswer?) -> Int {
-  match answer {
-    Absent => 9
-    Present { value: a } => invocation_exit_status(t: remote_test_reading_termination(reading: remote_test_answer_reading(asked: w_asked(), answer: a)))
-  }
-}
-
-fn w_claim_count(answer: RemoteBuildHostAnswer?) -> Int {
-  match answer {
-    Absent => 9
-    Present { value: a } => match remote_test_answer_reading(asked: w_asked(), answer: a) {
-      RemoteTestClaimsRead { claims } => count(claims)
-      RemoteTestNoReading { detail: _ } => 0
+// RED: a module whose run was killed at the build's memory limit reads as that module being too big for the build's
+// memory -- read from the outcome's refusal word, not as "a module ... is not the one asked" -- and exits 2. The module
+// before it keeps its verdicts; the module after it never started, is asked again in a second round with the killed
+// module left out, and its verdicts are read there.
+test fn a_module_killed_at_the_memory_limit_reads_as_too_big_for_the_builds_memory() -> Bool {
+  let run = w_rounds(selections: w_three_modules(), kill: Present { value: "dag/test/claim/b_witness.dag" }, failed: [], unobserved: [])
+  let receipt = serialize_json(v: remote_test_receipt_json(run: run))
+  w_modules_words(run: run) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag claims:1"]
+    && w_round_entries(run: run) == [[["dag/test/claim/a_witness.dag", "dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]], [["dag/test/claim/c_witness.dag"]]]
+    && remote_test_exit_status(run: run) == 2
+    && string_contains(s: receipt, pattern: "too_big_for_the_builds_memory") && string_contains(s: receipt, pattern: "not_run_after")
+    && match run.modules |> skip(n: 1) |> first {
+      Present { value: m } => match m.reading { RemoteTestTooBigForMemory { entry: _, cause } => string_contains(s: cause, pattern: "OOM-killed at its memory grant")  _ => false }
+      Absent => false
     }
-  }
 }
 
-// GREEN: every claim held -- the server answers served, and the client reads all three claims and exits 0.
-test fn every_claim_held_reads_as_exit_0() -> Bool {
-  let a = w_answer(lines: [w_af, w_ag, w_bh], service_result: "success", exit_status: "0")
-  w_exit(answer: a) == 0 && w_claim_count(answer: a) == 3
+// A host that kills the FIRST module of every request it is asked: the worst case for the rounds.
+fn w_kill_first_rounds(selections: List<WitnessModuleSelection>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
+    let asked = w_op_modules(op: op)
+    w_result_of(op: op, answer: w_serve(asked: asked, kill: match asked |> first { Present { value: m } => Present { value: m.entry as String }  Absent => none }, failed: [], unobserved: []))
+  })))
 }
 
-// RED: a claim that did not hold -- the server answers work-failed with the unit's output after the document, and the
-// client still reads all three claims and exits 1. An unobserved claim exits 2.
-test fn a_claim_that_did_not_hold_reads_as_exit_1_and_unobserved_as_2() -> Bool {
-  let failed = w_answer(lines: [w_af, w_ag_failed, w_bh], service_result: "exit-code", exit_status: "123")
-  let unobserved = w_answer(lines: [w_af, w_ag, w_bh_unobserved], service_result: "exit-code", exit_status: "123")
-  w_exit(answer: failed) == 1 && w_claim_count(answer: failed) == 3
-    && w_exit(answer: unobserved) == 2 && w_claim_count(answer: unobserved) == 3
+// A host that answers every module of every request as never started, with no module killed beside it.
+fn w_never_started_rounds(selections: List<WitnessModuleSelection>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
+    let members = flat_map(w_op_modules(op: op), m => w_member_of(m: m))
+    w_result_of(op: op, answer: w_answer_of(results: map(members, m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: "dag/test/claim/elsewhere.dag" })), body: ""))
+  })))
+}
+
+// THE ROUNDS TERMINATE. GREEN: against a host that kills the first module of every request, each round asks strictly
+// fewer modules than the last (3, 2, 1), a killed module is never asked again, and the run ends after as many rounds as
+// there are modules with every module answered too big. RED: a host that names modules as never started with no killed
+// module beside them is not asked again at all -- one round, and each such module has no result -- so an answer cannot
+// keep the client re-sending.
+test fn the_rounds_terminate_and_never_ask_a_killed_module_again() -> Bool {
+  let worst = w_kill_first_rounds(selections: w_three_modules())
+  let lying = w_never_started_rounds(selections: w_three_modules())
+  w_round_entries(run: worst) == [
+    [["dag/test/claim/a_witness.dag", "dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]],
+    [["dag/test/claim/b_witness.dag", "dag/test/claim/c_witness.dag"]],
+    [["dag/test/claim/c_witness.dag"]],
+  ]
+    && w_modules_words(run: worst) == ["dag/test/claim/a_witness.dag too-big", "dag/test/claim/b_witness.dag too-big", "dag/test/claim/c_witness.dag too-big"]
+    && remote_test_exit_status(run: worst) == 2
+    && count(lying.rounds) == 1
+    && all(lying.modules, m => match m.reading { RemoteTestNoReading { detail } => string_contains(s: detail, pattern: "no single module killed")  _ => false })
 }
 
 // RED: an answer that is not a reading is no result (2): a served answer whose document carries a claim that did not
 // hold, an answer to a request other than the one asked, and a capacity answer.
 test fn an_answer_that_disagrees_or_answers_another_request_is_no_result() -> Bool {
-  let failed_document_served = match w_answer(lines: [w_af, w_ag_failed, w_bh], service_result: "exit-code", exit_status: "123") {
+  let asked = remote_test_claim_modules(selections: w_two_modules())
+  let disagreeing = remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: match w_serve(asked: w_op_modules(op: op), kill: none, failed: ["//test/claim/a_witness:g"], unobserved: []) {
     Present { value: HostWorkFailed { receipt } } => Present { value: HostServed { receipt: receipt } }
     _ => none
-  }
-  let only_a: List<RemoteClaimModule> = remote_test_claim_modules(selections: [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f", "g"])])
-  let held = w_answer(lines: [w_af, w_ag, w_bh], service_result: "success", exit_status: "0")
-  w_exit(answer: failed_document_served) == 2
-    && match held {
-      Absent => false
-      Present { value: a } => invocation_exit_status(t: remote_test_reading_termination(reading: remote_test_answer_reading(asked: only_a, answer: a))) == 2
-    }
-    && w_exit(answer: Present { value: HostCapacityFull { detail: "every build slot is taken", retry: RetryHintNone } }) == 2
+  }))))
+  let other_request = remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: asked |> skip(n: 1), kill: none, failed: [], unobserved: [])))))
+  let capacity = remote_test_rounds(modules: asked, send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: Present { value: HostCapacityFull { detail: "every build slot is taken", retry: RetryHintNone } }))))
+  remote_test_exit_status(run: disagreeing) == 2 && count(disagreeing.rounds) == 1
+    && remote_test_exit_status(run: other_request) == 2
+    && remote_test_exit_status(run: capacity) == 2
 }
 
 // THE VERB ROUTES `test` TO THE REMOTE TEST, before any effect: a pattern the pattern authority refuses stops at the
@@ -205,3 +430,4 @@ test fn the_remote_verb_routes_test_to_the_remote_test() -> Bool {
     ExitSuccess => false
   }
 }
+

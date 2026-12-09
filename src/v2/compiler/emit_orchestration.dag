@@ -178,22 +178,36 @@ fn orch_emit_node_spelling(emitted_root: Node, target: TargetModel) -> Outcome<S
 
 data orch_shell_unquoted_path_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@"
 
-// The empty path is refused by the Cons arm rather than by a length test: emptiness is the shape
-// of the carrier here, not a number this function has to compute and compare.
+// The shell-safety gate asks two questions of the text: emptiness and character membership.
+// THE AUTHORED CARRIER HERE IS STRUCTURAL: this module imports String from v2.std.text
+// (line 23), i.e. FreeMonoid<Char>, so the qualified std.algebra.Empty/Cons arms this function
+// used to carry were correct code over the list type they name. The seed MISREADS a
+// bare-imported v2.std.text String as host text -- gunbc.rung_drop.text_boundary_identity_wall's
+// FIFTH POPULATION names exactly these two functions (orch_shell_unquoted_path_ok,
+// orch_shell_test_operand_ok) as correct structural sites the seed reads as host text, because a
+// bare-imported v2.std.text String reads as host text in the seed. Since #17586 the b2 identity
+// gate consults that recorded reading for the match subject, so the misread became a hard refusal
+// over correct code: the drift-watch tier_o resolve refusal at :194/:195/:719/:720 on
+// a94f6344279 ("variant 'std.algebra.Empty' not found in type 'String'") was a FALSE POSITIVE.
+// The fix asks emptiness of the DECLARED STRUCTURAL AUTHORITY -- v2.std.text.string_is_empty --
+// whose answer does not depend on the gate's subject reading; membership keeps the existing
+// string_all_chars_in door beside it. The emptiness call is qualified (string_all_chars_in keeps
+// its line-23 imported binding), so the module's import list does not move. (An interim draft
+// routed emptiness through std.host_text.string_length on the mistaken premise that these
+// subjects were kernel String; they are not -- the import is above.)
 //
-// THE VARIANTS ARE QUALIFIED RATHER THAN IMPORTED, AND THAT IS NOT STYLE. Adding `Cons, Empty` to
+// KEEPING std.algebra's Empty/Cons OUT OF THIS MODULE'S IMPORT LIST IS NOT STYLE. Adding them to
 // this module's std.algebra import changed what the BARE `Empty` denotes at `env: Empty` inside
-// orch_emit_retry_1level and orch_emit_retry_2level -- two functions this change has no business
+// orch_emit_retry_1level and orch_emit_retry_2level -- two functions no such change has business
 // touching -- and the namespace-wave-admission phase refused the head for exactly that:
 // `AuthoredReferenceResolution binding ... base {} -> head {std.algebra}`, twice, unadjudicated.
 // An import list reaches every bare occurrence in the module, not the lines its author wrote.
-// Qualifying here confines the new reference to the arm that needs it and leaves those two
-// occurrences binding what they bound before. Re-adding the import re-opens both deltas.
+// Re-adding the import re-opens both deltas.
 fn orch_shell_unquoted_path_ok(path: String) -> Bool {
-  match path {
-    std.algebra.Empty => false
-    std.algebra.Cons { head: _, tail: _ } =>
-      string_all_chars_in(s: path, alphabet: orch_shell_unquoted_path_alphabet)
+  if v2.std.text.string_is_empty(s: path) {
+    false
+  } else {
+    string_all_chars_in(s: path, alphabet: orch_shell_unquoted_path_alphabet)
   }
 }
 
@@ -715,10 +729,10 @@ data orch_shell_line_break_alphabet: String = "\n\r"
 data orch_shell_test_operand_alphabet: String = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-@$\"{}"
 
 fn orch_shell_test_operand_ok(operand: String) -> Bool {
-  match operand {
-    std.algebra.Empty => false
-    std.algebra.Cons { head: _, tail: _ } =>
-      string_all_chars_in(s: operand, alphabet: orch_shell_test_operand_alphabet)
+  if v2.std.text.string_is_empty(s: operand) {
+    false
+  } else {
+    string_all_chars_in(s: operand, alphabet: orch_shell_test_operand_alphabet)
   }
 }
 

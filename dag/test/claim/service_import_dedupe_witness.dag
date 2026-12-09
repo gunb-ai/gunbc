@@ -1,5 +1,11 @@
 module test.claim.service_import_dedupe_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // EXECUTING evidence that a service import an authored import already binds is emitted ONCE
 // (gunbc.recurring_failure_mode service_import_emitted_beside_its_authored_binding).
 //
@@ -26,20 +32,8 @@ data sid_authored_service_source: String = "module sid_authored_service\n\nimpor
 
 data sid_module_imported_service_source: String = "module sid_module_imported_service\n\nimport std.types \{ FilePath }\nimport extdeps.tools.diffutils\n\nfn sid_same(left: FilePath, right: FilePath) -> Bool \{\n  let d = shell.Diff.Recursive(left: left, right: right)\n  d.identical\n}\n"
 
-test fn an_authored_service_import_is_not_emitted_a_second_time() -> Bool {
-  compile_dag_rust_emit_check(
-    sid_authored_service_source,
-    "src/sid_authored_service.rs",
-    ["pub use crate::extdeps_filesystem_filesystem_io::\{Filesystem};", "filesystem: &Filesystem"],
-    ["pub use crate::extdeps_filesystem_filesystem_io::Filesystem;"]
-  )
-}
+test data an_authored_service_import_is_not_emitted_a_second_time: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(sid_authored_service_source)), "src/sid_authored_service.rs", ["pub use crate::extdeps_filesystem_filesystem_io::\{Filesystem};", "filesystem: &Filesystem"], ["pub use crate::extdeps_filesystem_filesystem_io::Filesystem;"])
 
-test fn a_service_import_no_authored_line_binds_is_still_emitted() -> Bool {
-  compile_dag_rust_emit_check(
-    sid_module_imported_service_source,
-    "src/sid_module_imported_service.rs",
-    ["pub use crate::extdeps_tools_diffutils::Shell__Diff;", "shell_diff: &Shell__Diff"],
-    []
-  )
-}
+test data a_service_import_no_authored_line_binds_is_still_emitted: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(sid_module_imported_service_source)), "src/sid_module_imported_service.rs", ["pub use crate::extdeps_tools_diffutils::Shell__Diff;", "shell_diff: &Shell__Diff"], [])
