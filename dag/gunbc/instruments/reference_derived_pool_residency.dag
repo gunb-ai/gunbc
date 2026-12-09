@@ -1676,9 +1676,15 @@ fn qualification_reading_of_item(
   }
 }
 
+// Every module that owns a qualification_carrier must be LOCATED for the reading; a carrier whose
+// module is not asked of the keyed door lands in `unresolved` and the leg refuses (no reading from
+// absence). Keep this list the set of qualification_carriers' module_path values - the leg's loud
+// unresolved row is the drift alarm.
+data qualification_carrier_modules: List<String> = ["v2.lens.module_graph", "v2.std.symbol_index"]
+
 fn qualification_invocation() -> std.process.ProcessExit {
   let _subject_line = mark(field: "subject", value: concat(qualification_subject_module, concat("::", qualification_subject_decl)))
-  match seeded_facts_at(roots: qualification_roots, modules: [carrier_shape_module]) {
+  match seeded_facts_at(roots: qualification_roots, modules: qualification_carrier_modules) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       std.process.exit_failure(reason: "rdpr: a carrier module was not answered by the keyed door")
     v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
