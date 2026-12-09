@@ -56,7 +56,8 @@ use crate::std_target_representation::VariantParentIdentity::VariantParentBefore
 pub use crate::std_types::{is_container_type, NonEmptyStr, SourceSpan};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-pub use crate::v1_std_core::transport_wall_deadline_key;
+use crate::v1_std_core::CallSemantics::*;
+use crate::v1_std_core::CallTargetIdentity::*;
 use crate::v1_std_core::Cardinality::{CardOptional, Required};
 use crate::v1_std_core::CompilerDiagnostic::{InternalError, ParseError};
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
@@ -98,16 +99,17 @@ pub use crate::v1_std_core::{
     make_resource_use_node, make_text_part_node, make_variant_node, module_node, no_span,
     node_name_span, param_node_default_value, param_node_type_expr, pre_intern_tokens,
     render_span_location, rest_transport_node, service_config_properties, shell_transport_node,
-    transport_auth_basic_key, transport_body_key, transport_headers_key, transport_method_key,
-    transport_path_key, transport_path_template_key, transport_query_key,
-    transport_response_format_key, transport_stdin_file_key, transport_stdin_key,
-    transport_tls_key, transport_url_key, type_param_kind_property_name, undeclared_transport_node,
-    unlocated_cause_phrase, variant_node_fields, variant_node_name_at, with_required_cardinality,
-    Cardinality, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
-    ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern,
-    NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation, StringPart, Token,
-    TokenShape, UnaryOpKind,
+    std_reflection_discriminant_row, transport_auth_basic_key, transport_body_key,
+    transport_headers_key, transport_method_key, transport_path_key, transport_path_template_key,
+    transport_query_key, transport_response_format_key, transport_stdin_file_key,
+    transport_stdin_key, transport_tls_key, transport_url_key, type_param_kind_property_name,
+    undeclared_transport_node, unlocated_cause_phrase, variant_node_fields, variant_node_name_at,
+    with_required_cardinality, Cardinality, CompilerDiagnostic, Connective, DeclarationMarker,
+    ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable,
+    MatchPattern, NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation,
+    StringPart, Token, TokenShape, UnaryOpKind,
 };
+pub use crate::v1_std_core::{transport_wall_deadline_key, CallSemantics, CallTargetIdentity};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -15465,7 +15467,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     }),
                     Rc::new(vec![]),
                     std::option::Option::None,
-                    call_span.clone(),
+                    call_span,
                     crate::v1_std_core::kernel_span("discriminant".to_string()),
                 );
                 let call_mint = mint_parsed_node_identity(
@@ -15475,12 +15477,27 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                         to: r2.tokens.clone(),
                     }),
                 );
-                let call = make_call_expr(
+                let call = crate::v1_std_core::make_named_expr_node(
                     call_mint.identity.clone(),
-                    callee,
+                    crate::v1_std_core::expr_var_name_at(
+                        callee.clone(),
+                        ctx.source_indices.clone(),
+                    ),
+                    Rc::new(ExprData::ExprCall {
+                        call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                            target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
+                                owner_module_path: std_reflection_discriminant_row()
+                                    .module_path
+                                    .clone(),
+                                decl_name: std_reflection_discriminant_row().decl_name.clone(),
+                            }),
+                        })),
+                        descent_evidence: std::option::Option::None,
+                    }),
                     Rc::new(vec![r.expr.clone()]),
-                    call_span.clone(),
-                    ctx.source_indices.clone(),
+                    std::option::Option::None,
+                    callee.span.clone(),
+                    crate::v1_std_core::node_name_span(callee.clone()),
                 );
                 Rc::new(ExprResult {
                     expr: call.clone(),

@@ -3,7 +3,7 @@ module v1.compiler.infer
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
-import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine }
+import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine, minted_source_decl_witness, discriminant_waiver_eligible }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
@@ -11777,7 +11777,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         }
         infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope)
       }
-      let arg_infer_results = payload_arm_tag_reference_waiver_results(func_name: func_name, callee_is_body_binding: call_target_is_locally_bound(outcome: call_target), results: arg_call.results, scope: scope)
+      let arg_infer_results = payload_arm_tag_reference_waiver_results(a: minted_source_decl_witness(node: texpr), b: Present { value: resolved_plain_call_target_for_outcome(outcome: call_target) }, results: arg_call.results, scope: scope)
 
       let call_subst = arg_call.subst
       let typed_args = arg_infer_results |> map(air => air.typed_arg)
@@ -11899,7 +11899,16 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         )
         InferResult {
           typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
-            name: func_name, expr_data: ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
+            name: func_name, expr_data: ExprCall { call_semantics: match minted_source_decl_witness(node: texpr) {
+            // IDENTITY-AT-THE-MINT carried through the ORDINARY resolved application semantics. When the
+            // call originated at the parse ^Tag mint, keep the minted target but in the SAME shape every
+            // direct call already gets -- ResolvedDirectCallSemantics WITH its application_plan -- so the
+            // application-plan inference built above is NOT discarded. (The earlier form replaced this with
+            // PlainCallSemantics, which dropped application_plan.) Every authored call has no mint witness
+            // and takes the `Absent` arm exactly as before -- byte-identical.
+            Present { value: mint_target } => Present { value: ResolvedDirectCallSemantics { target: mint_target, application_plan: call_application_plan } }
+            Absent => Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }
+          }, descent_evidence: none },
             children: typed_arg_nodes,
             inferred: Present { value: Resolved { node: resolved_type } },
             span: span,
@@ -13845,8 +13854,8 @@ fn payload_arm_tag_reference_is_waived(arm_name: String, scope: InferScope) -> B
   }
 }
 
-fn payload_arm_tag_reference_waiver_results(func_name: String, callee_is_body_binding: Bool, results: List<ArgInferResult>, scope: InferScope) -> List<ArgInferResult> {
-  if func_name != "discriminant" || callee_is_body_binding || (results |> count) != 1 {
+fn payload_arm_tag_reference_waiver_results(a: CallTargetIdentity?, b: CallTargetIdentity?, results: List<ArgInferResult>, scope: InferScope) -> List<ArgInferResult> {
+  if !discriminant_waiver_eligible(a: a, b: b) || (results |> count) != 1 {
     results
   } else {
     results |> map(air =>

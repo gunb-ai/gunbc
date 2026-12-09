@@ -1,6 +1,7 @@
 module v1.compiler.parse
 
 import v1.std.core { field_init_node_name_at, make_file_span }
+import v1.std.core { std_reflection_discriminant_row }
 import std.target_representation { VariantParentBeforeInference }
 import v1.std.core { Unmarked, TestMarked,
   module_node, import_node,
@@ -5694,7 +5695,12 @@ fn parse_caret_expr(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
       let callee_mint = mint_parsed_node_identity(ctx: r.ctx, at: AtToken { span: span })
       let callee = make_named_expr_node(occurrence_identity: callee_mint.identity, name: "discriminant", expr_data: ExprVar { binding_kind: none }, children: [], inferred: none, span: call_span, name_span: kernel_span(name: "discriminant"))
       let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: FromToken { start: span, to: r2.tokens })
-      let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices)
+      // IDENTITY-AT-THE-MINT (manager Q1): the compiler constructs this `discriminant` callee and KNOWS
+      // which declaration it means, so the minted call carries the resolved identity from THE ONE row
+      // (std_reflection_discriminant_row) rather than leaving it to be guessed from the bare spelling.
+      // Built directly (not via make_call_expr) because make_call_expr hardcodes `call_semantics: none`;
+      // everything else mirrors make_call_expr's ExprVar arm so the node is otherwise byte-identical.
+      let call = make_named_expr_node(occurrence_identity: call_mint.identity, name: expr_var_name_at(texpr: callee, source_indices: ctx.source_indices), expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: std_reflection_discriminant_row.module_path, decl_name: std_reflection_discriminant_row.decl_name } } }, descent_evidence: none }, children: [r.expr], inferred: none, span: callee.span, name_span: node_name_span(n: callee))
       ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
     }
     _ => {

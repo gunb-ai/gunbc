@@ -47,7 +47,7 @@ use crate::std_coercion::TypeReferenceIdentity::{
 pub use crate::std_coercion::{
     ReferenceIdentityUnavailableCause, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
-pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 use crate::std_generated_provider::GeneratedProviderUnavailableCause::*;
@@ -318,6 +318,110 @@ pub enum CallTargetIdentity {
         name: String,
     },
     CallableTargetUndetermined,
+}
+
+pub fn std_reflection_discriminant_row() -> Rc<DeclarationRef> {
+    thread_local! {
+        static CACHED: Rc<DeclarationRef> = {
+            crate::std_decl_ref::decl_ref("std.reflection".to_string(), "discriminant".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
+}
+
+pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> bool {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: m,
+            decl_name: dn,
+            ..
+        } => crate::std_decl_ref::declaration_ref_eq(
+            crate::std_decl_ref::decl_ref(m.clone(), dn.clone()),
+            std_reflection_discriminant_row(),
+        ),
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: Some(d),
+            ..
+        } => crate::std_decl_ref::declaration_ref_eq(
+            crate::std_decl_ref::decl_ref(d.owner_module_path.clone(), d.decl_name.clone()),
+            std_reflection_discriminant_row(),
+        ),
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: std::option::Option::None,
+            ..
+        } => false,
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => false,
+        CallTargetIdentity::CallableTargetUndetermined => false,
+    }
+}
+
+pub fn minted_source_decl_witness(node: Rc<Node>) -> Option<Rc<CallTargetIdentity>> {
+    match (*node.expr_data.clone()).clone() {
+        ExprData::ExprCall {
+            call_semantics: c, ..
+        } => minted_plain_source_target(c.clone()),
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn minted_plain_source_target(cs: Option<Rc<CallSemantics>>) -> Option<Rc<CallTargetIdentity>> {
+    match cs.clone().as_deref().cloned() {
+        Some(CallSemantics::PlainCallSemantics {
+            target: ref __rc_target,
+            ..
+        }) if matches!(
+            __rc_target.as_ref(),
+            CallTargetIdentity::SourceDeclarationCall { .. }
+        ) =>
+        {
+            let CallTargetIdentity::SourceDeclarationCall {
+                owner_module_path: om,
+                decl_name: dn,
+                ..
+            } = __rc_target.as_ref()
+            else {
+                unreachable!()
+            };
+            Some(Rc::new(CallTargetIdentity::SourceDeclarationCall {
+                owner_module_path: om.clone(),
+                decl_name: dn.clone(),
+            }))
+        }
+        _ => std::option::Option::None,
+    }
+}
+
+pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> bool {
+    match (*target.clone()).clone() {
+        CallTargetIdentity::RuntimePrimitiveCall {
+            primitive_name: pn,
+            projected_from: std::option::Option::None,
+            ..
+        } => (pn.clone() == std_reflection_discriminant_row().decl_name.clone()),
+        _ => false,
+    }
+}
+
+pub fn discriminant_waiver_eligible(
+    a: Option<Rc<CallTargetIdentity>>,
+    b: Option<Rc<CallTargetIdentity>>,
+) -> bool {
+    match a.clone() {
+        Some(x) => match b.clone() {
+            Some(y) => {
+                (callee_is_std_reflection_discriminant(x.clone())
+                    && callee_is_std_reflection_discriminant(y.clone()))
+            }
+            std::option::Option::None => callee_is_std_reflection_discriminant(x.clone()),
+        },
+        std::option::Option::None => match b.clone() {
+            Some(y) => {
+                (callee_is_std_reflection_discriminant(y.clone())
+                    || discriminant_bare_legacy_exception(y.clone()))
+            }
+            std::option::Option::None => false,
+        },
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

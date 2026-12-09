@@ -448,27 +448,28 @@ pub use crate::v1_std_core::{
     arm_body, arm_guard, arm_pattern, authored_name_at, binop_left, binop_right, bool_type,
     build_newline_index, call_semantics_target, callable_identity, cast_expr, cast_target,
     decl_ref_coords_label, declaration_provenance_of, default_ident_span,
-    diagnostic_frontier_occurrence_key, diagnostic_to_span, divergent_type, empty_intern_table,
-    error_type, expr_call_func_at, expr_has_non_tail_self_call, expr_has_self_call,
-    expr_is_any_literal, expr_literal_int_optional, expr_literal_string_optional,
-    expr_literal_symbol_optional, expr_method_name_at, expr_var_name_at, field_access_base,
-    field_access_field_at, field_access_spine, field_binding_name_at, field_binding_pattern,
-    field_init_node_name_at, field_init_node_value, field_node_name_at, field_node_type_expr,
-    find_child_named, find_property_string, float_type, fn_admit_callers, foreach_body,
-    foreach_collection, foreach_variable_at, generic_param_name_at, has_child_named, has_inferred,
-    if_condition, if_else_branch, if_then_branch, import_is_all, import_specific_names_at,
-    index_base, index_expr, int_type, intern, intern_str, is_child_accessor_in_model,
-    is_compiler_error, is_error_diagnostic, is_interpreter_blocking_diagnostic,
-    is_property_contraction, is_shell_transport, is_tree_size_reducing, lambda_body,
-    lambda_param_names_at, leaf_node_with_span, let_binding_name_at, let_body, let_value,
-    make_arg_node, make_arm_node, make_error_node, make_expr_error_node, make_expr_node,
-    make_field_binding_node, make_field_init_node, make_interp_part_node, make_named_expr_node,
-    make_param_node, make_pattern_binder_declaration_node, make_text_part_node,
-    make_transport_node, map_children, match_arm_nodes, match_scrutinee, method_arg_nodes,
-    method_receiver, module_imports, module_items, module_node, module_path_segments, no_span,
-    node_name_span, none_type, param_node_default_value, param_node_name_at, param_node_type_expr,
-    preserve_outer_optional_cardinality, qualified_last_segment, record_lit_expr_optional,
-    record_lit_named_field_value_optional, record_lit_type_name_at,
+    diagnostic_frontier_occurrence_key, diagnostic_to_span, discriminant_waiver_eligible,
+    divergent_type, empty_intern_table, error_type, expr_call_func_at, expr_has_non_tail_self_call,
+    expr_has_self_call, expr_is_any_literal, expr_literal_int_optional,
+    expr_literal_string_optional, expr_literal_symbol_optional, expr_method_name_at,
+    expr_var_name_at, field_access_base, field_access_field_at, field_access_spine,
+    field_binding_name_at, field_binding_pattern, field_init_node_name_at, field_init_node_value,
+    field_node_name_at, field_node_type_expr, find_child_named, find_property_string, float_type,
+    fn_admit_callers, foreach_body, foreach_collection, foreach_variable_at, generic_param_name_at,
+    has_child_named, has_inferred, if_condition, if_else_branch, if_then_branch, import_is_all,
+    import_specific_names_at, index_base, index_expr, int_type, intern, intern_str,
+    is_child_accessor_in_model, is_compiler_error, is_error_diagnostic,
+    is_interpreter_blocking_diagnostic, is_property_contraction, is_shell_transport,
+    is_tree_size_reducing, lambda_body, lambda_param_names_at, leaf_node_with_span,
+    let_binding_name_at, let_body, let_value, make_arg_node, make_arm_node, make_error_node,
+    make_expr_error_node, make_expr_node, make_field_binding_node, make_field_init_node,
+    make_interp_part_node, make_named_expr_node, make_param_node,
+    make_pattern_binder_declaration_node, make_text_part_node, make_transport_node, map_children,
+    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
+    minted_source_decl_witness, module_imports, module_items, module_node, module_path_segments,
+    no_span, node_name_span, none_type, param_node_default_value, param_node_name_at,
+    param_node_type_expr, preserve_outer_optional_cardinality, qualified_last_segment,
+    record_lit_expr_optional, record_lit_named_field_value_optional, record_lit_type_name_at,
     resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
     return_value, service_config_field_for_property_name, service_config_field_property_name,
     slice_base, slice_end, slice_start, string_type, symbol_type, type_name_compatible,
@@ -18715,14 +18716,7 @@ Rc::new(InferResult {
                                 }
                             }
                         };
-                        let arg_infer_results = payload_arm_tag_reference_waiver_results(
-                            func_name.clone(),
-                            crate::v1_compiler_infer_sigs::call_target_is_locally_bound(
-                                call_target.clone(),
-                            ),
-                            arg_call.results.clone(),
-                            scope.clone(),
-                        );
+                        let arg_infer_results = payload_arm_tag_reference_waiver_results(crate::v1_std_core::minted_source_decl_witness(texpr.clone()), Some(crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone())), arg_call.results.clone(), scope.clone());
                         let call_subst = arg_call.subst.clone();
                         let typed_args = Rc::new({
                             let mut __result = Vec::new();
@@ -18918,10 +18912,16 @@ Rc::new(InferResult {
                                         );
                                     Rc::new(InferResult {
     typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
-    call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
+    call_semantics: match crate::v1_std_core::minted_source_decl_witness(texpr.clone()) {
+    Some(mint_target) => Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
+    target: mint_target.clone(),
+    application_plan: call_application_plan.clone(),
+})),
+    std::option::Option::None => Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
     application_plan: call_application_plan.clone(),
 })),
+},
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
@@ -22636,12 +22636,12 @@ pub fn payload_arm_tag_reference_is_waived(arm_name: String, scope: Rc<InferScop
 }
 
 pub fn payload_arm_tag_reference_waiver_results(
-    func_name: String,
-    callee_is_body_binding: bool,
+    a: Option<Rc<CallTargetIdentity>>,
+    b: Option<Rc<CallTargetIdentity>>,
     results: Rc<Vec<Rc<ArgInferResult>>>,
     scope: Rc<InferScope>,
 ) -> Rc<Vec<Rc<ArgInferResult>>> {
-    if (((func_name.clone() != "discriminant".to_string()) || callee_is_body_binding.clone())
+    if (!crate::v1_std_core::discriminant_waiver_eligible(a, b)
         || ((results.clone().len() as i64) != 1))
     {
         results.clone()

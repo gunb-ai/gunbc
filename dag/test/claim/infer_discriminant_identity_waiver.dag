@@ -1,0 +1,104 @@
+module test.claim.infer_discriminant_identity_waiver
+
+import gunbc.compile_census_probe { total_blocking_census, blocking_class_census, census_verdict, census_verdict_all, census_exit }
+import std.types { String, Int }
+import std.process { ProcessExit }
+
+// WHY HERE, AND WHAT THE PROBES DISCRIMINATE. The v1 seed tag-probe waiver
+// (v1.compiler.infer payload_arm_tag_reference_waiver_results) recognized the sanctioned
+// `discriminant(v: X {})` empty-record-arm tag probe by the AUTHORED callee SPELLING
+// `func_name == "discriminant"`, so its only real home -- std.reflection::discriminant
+// (dag/std/reflection.dag) -- could not be named by full path without losing the waiver, and a user
+// homonym captured it for free. The sweep (names series; neat-pike-903 plan, stern-ant-257 approved)
+// folds the four spelling gates onto ONE seed predicate keyed on the RESOLVED DeclarationRef of
+// std.reflection::discriminant, with a single explicitly-bounded legacy exception for the bare ambient
+// head. These compile probes are that rule's RED/GREEN/CONTROL set at the INFER/compile level; the
+// supplied-input controls against the production admission predicate live in the sibling frontier module
+// test.claim.discriminant_waiver_predicate_controls. Prefix `test.claim.infer_` is a
+// v2.workflow.required_floor row (admission by construction); the wall lives in the inference family.
+//
+// THREE POPULATIONS (neat-pike-903 names-series ruling msg_3c41cf8e):
+//   (A) compiler-minted caret call        -- identity at the MINT, admitted by the mint witness.
+//   (B) authored qualified/imported call  -- admitted by the resolver's SourceDeclarationCall identity.
+//   (C) legacy ambient BARE head          -- admitted ONLY by the bounded spelling exception arm
+//                                            discriminant_bare_legacy_exception (RuntimePrimitiveCall{
+//                                            primitive_name, projected_from: Absent}, primitive_name == row.decl_name).
+// Sources are STRINGS, never corpus literals: a RED expecting-red written inline would make this file
+// unparseable the moment its wall lands and take the lane down with it.
+//
+// EXPECTED VALUES ARE THE POST-SWEEP (head) TRUTH. REQ3 (side-chat review): the POSITIVE legs require
+// ZERO TOTAL blocking diagnostics (total_blocking_census, NOT a class-filtered census -- a compile that
+// fails some OTHER way must not slip through as "accepted by identity"). The NEGATIVE legs require the
+// expected missing-field blocker AND no unrelated blockers: exactly one blocking row AND it is of class
+// MissingField (class==1 and total==1 together locate it; these tiny probes have only one possible
+// MissingField, on `algebra_field`, the empty payload arm of AlgebraPrimitive). On main this module is
+// RED on the full-path leg (the dotted callee misses the spelling waiver, the empty-record arm keeps its
+// MissingField), GREEN at head. The control legs are 1 at head (measured), so they never mask a leg.
+// The homonym resolves to its own module's SourceDeclarationCall and the local binding to a
+// LocallyBoundCall -- both predicate-false by RESOLVED identity, and neither ever produces a
+// RuntimePrimitiveCall, so the bounded population-C arm structurally cannot admit them.
+
+// THE FIXTURE SHAPE, and why it is the minimal one. The waiver is scoped by TWO resolvers, both
+// measured: (a) the callee must be discriminant (identity predicate, or the bounded bare arm); (b) the
+// single argument must be an EMPTY record literal whose AUTHORED type name is the BARE arm name --
+// record_lit_type_name_at reads authored_name_at and variant_owner_node binds an arm to its owning
+// coproduct only through the closure-merged variant locals keyed by the BARE leaf. Hence every probe
+// imports CanonicalOperation (to place its arms in the closure) and authors the literal by BARE name
+// 'AlgebraPrimitive {}'. AlgebraPrimitive is a payload_arm_tag_reference_waiver_pairs arm of
+// CanonicalOperation (v1.compiler.infer).
+
+// POPULATION B (GREEN-at-head / RED-on-main): the builtin named by its FULL PATH -- the dotted callee is
+// what main's spelling waiver misses -- with a waiver_pairs-listed BARE empty-record arm.
+data fullpath_seam_source: String = "module probe_dl_fullpath_seam\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { std.reflection.discriminant(v: AlgebraPrimitive {}) }\n"
+
+// POPULATION C (GREEN-at-head, admitted by the BOUNDED spelling exception): a bare ambient
+// `discriminant` head, no std.reflection import, so it resolves to RuntimePrimitiveCall{primitive_name:
+// "discriminant", projected_from: Absent}. Admitted ONLY by discriminant_bare_legacy_exception; on main it
+// was admitted by the retired by-spelling waiver. This leg is the committed witness that the bounded arm,
+// not resolution, is what admits the bare head (a scratch build renaming the row decl_name drives this to
+// 28 -- see the PR body's rewrite receipts).
+data bare_ambient_source: String = "module probe_dl_bare\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { discriminant(v: AlgebraPrimitive {}) }\n"
+
+// CONTROL: a homonym `discriminant` declared in THIS module (not std.reflection), called bare. A user
+// declaration must never reach the builtin's waiver. Measured 1 at head: resolves to
+// SourceDeclarationCall{this_module,discriminant}, predicate false and NOT a RuntimePrimitiveCall so the
+// bounded arm cannot fire either.
+data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn discriminant<T>(v: T) -> String { \"\" }\nfn f() -> String { discriminant(v: AlgebraPrimitive {}) }\n"
+
+// CONTROL: a local function VALUE bound to the name `discriminant`, called positionally (a function value
+// takes no named arg). LocallyBoundCall -> predicate false; not a RuntimePrimitiveCall so the bounded arm
+// cannot fire. This is the leg proving Q2's deletion of callee_is_body_binding is subsumed.
+data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(AlgebraPrimitive {}) }\n"
+
+// A POSITIVE admits only when the WHOLE probe has ZERO blocking diagnostics of ANY class.
+fn accepted_by_identity(source: String) -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 }))
+}
+
+// A NEGATIVE refuses only when its EXACTLY ONE blocker is a MissingField (no unrelated blockers).
+fn refuses_with_one_missing_field(source: String) -> ProcessExit {
+  census_verdict_all([
+    census_verdict(census: blocking_class_census(source: source, wanted_class: "MissingField"), holds: fn(n) { n == 1 }),
+    census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 1 })
+  ])
+}
+
+// GREEN-at-head (RED-on-main), population B: the full-path empty-record-arm tag probe is ACCEPTED (0 total blocking).
+test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> ProcessExit {
+  accepted_by_identity(source: fullpath_seam_source)
+}
+
+// GREEN-at-head, population C: the bare ambient head is ACCEPTED -- by the BOUNDED legacy exception arm.
+test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> ProcessExit {
+  accepted_by_identity(source: bare_ambient_source)
+}
+
+// CONTROL: a homonym `discriminant` from another declaration still refuses its located MissingField.
+test fn homonym_discriminant_tag_probe_still_refuses() -> ProcessExit {
+  refuses_with_one_missing_field(source: homonym_source)
+}
+
+// CONTROL: a local binding named `discriminant` still refuses (Q2 subsumption proof).
+test fn local_binding_discriminant_tag_probe_still_refuses() -> ProcessExit {
+  refuses_with_one_missing_field(source: local_binding_source)
+}
