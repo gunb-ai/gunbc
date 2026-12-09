@@ -1,11 +1,9 @@
 module test.claim.generic_parameter_at_int_parameter_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
+import std.types { String, Bool, Int, List }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_blocking_classes_at_least, row_blocking_classes_eq,
 }
 
 // A RIGID TYPE PARAMETER DOES NOT INHABIT A CONCRETE Int PARAMETER (decidable: a rigid T is never Int). Folded into
@@ -14,25 +12,32 @@ import gunbc.compile_diagnostic_census {
 // f0893c80..., control zz_k_control.dag 2d48078a.... UNRUN: the RED is expected to FAIL on the current seed, the
 // control to PASS. dissolve-on: none -- permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
 
-fn gpi_refusal_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
+// MOVED ONTO THE RUNNER ROUTE (gunbc.plans.interpreter_back_doors, layer 2:
+// diagnostic-census-fixtures-are-compiled-by-the-test-runner). This used to be two `test fn -> Bool` that
+// folded a host census builtin the INTERPRETER answered from Rust; the ruling
+// gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both forbids that shape. Each is now a
+// `test data : CompileFixtureRow` the RUNNER compiles with the IDENTICAL census fold the deleted seed call
+// drove (`cli_run::compile_dag_diagnostic_census`, measure-armed and rendering nothing), so the verdict is
+// equal to the claim's before the move by construction. The RED asserted the blocking sum over
+// DeclaredTypeNotInhabited + TypeMismatch `>= 1`; that lower bound is kept as `Count { Classes, AtLeast, 1 }`
+// and is NOT turned into a pinned histogram -- its verdict is DID-NOT-HOLD today (the refusal is not yet
+// implemented, count 0), and it stays DID-NOT-HOLD because 0 is not >= 1, exactly as `>= 1` failed before. The
+// CONTROL asserted the same sum `== 0`, kept as `Count { Classes, Eq, 0 }`, and stays HELD.
 
-fn gpi_source(parameter_type: String) -> String {
-  "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: " + parameter_type + ") -> String {\n  int_to_decimal_string(value: v)\n}\n"
-}
+// THE PROBE. A generic fn whose single parameter takes `parameter_type`; the body forces the terminal Inhabits
+// of the declared type. Compiled to render nothing; only the blocking census over the two named classes decides.
+test data a_rigid_type_parameter_value_at_an_int_parameter_must_refuse: CompileFixtureRow =
+  row_blocking_classes_at_least(
+    fixture: single_module_fixture(source: inline_fixture_module(content: "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: T) -> String {\n  int_to_decimal_string(value: v)\n}\n")),
+    classes: ["DeclaredTypeNotInhabited", "TypeMismatch"],
+    k: 1
+  )
 
-// RED: a value of rigid type T at the Int parameter must refuse.
-test fn a_rigid_type_parameter_value_at_an_int_parameter_must_refuse() -> Bool {
-  gpi_refusal_count(source: gpi_source(parameter_type: "T")) >= 1
-}
-
-// CONTROL: an Int value at the same parameter is accepted.
-test fn an_int_value_in_a_generic_fn_at_an_int_parameter_is_accepted() -> Bool {
-  gpi_refusal_count(source: gpi_source(parameter_type: "Int")) == 0
-}
+// THE CONTROL. The same generic fn at a concrete Int parameter is accepted: the blocking sum over the same two
+// classes is exactly zero.
+test data an_int_value_in_a_generic_fn_at_an_int_parameter_is_accepted: CompileFixtureRow =
+  row_blocking_classes_eq(
+    fixture: single_module_fixture(source: inline_fixture_module(content: "module gpi.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\nfn probe<T>(v: Int) -> String {\n  int_to_decimal_string(value: v)\n}\n")),
+    classes: ["DeclaredTypeNotInhabited", "TypeMismatch"],
+    k: 0
+  )
