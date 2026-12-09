@@ -83,7 +83,7 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialResolvedVersionMismatch,
 }
 import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
-import std.delivery { Answered, ProvenNotSent, Uncertain }
+import std.delivery { Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain }
 import gunbc.secret_provision { SecretProvisionAttemptIdentity, fleet_secret_ref }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.secret_provision_actuator {
@@ -675,10 +675,19 @@ fn origin_read_pin_is_exact(origin: R2OriginStanding) -> Bool {
 // duplicate AddVersion writes bytes we hold; a duplicate Create mints a CREDENTIAL whose value is
 // shown once, so a retry after an ambiguous create can leave a live token on the account that
 // nothing in this fleet holds or can revoke by id.
-type R2TokenMintOutcome
-  = R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
-  | R2TokenMintRefused { cause: NonEmptyStr }
-  | R2TokenMintOutcomeUnknown { cause: NonEmptyStr }
+// THE CREATE'S DELIVERY, ON THE ONE CARRIER (execution-uncertainty-one-carrier). R2TokenMintRefused and
+// R2TokenMintOutcomeUnknown were the answered-refusal and uncertain arms of the triad re-spelled in this
+// module's vocabulary; the create is a send, so it is a Delivery. The answer is the minted token (success)
+// or a refusal the ACCOUNT gave (its 4xx) — an answered refusal is a receipt, not a re-send licence, and
+// creating again gets the same answer. The uncertain N is the cause, which names the account and the
+// response; reconcile by LISTING the account's tokens, never by creating again. ProvenNotSent is reached
+// only where the send did not leave — the bootstrap credential was refused before the request went out, so
+// no token was created — which is the state that would license a fresh create under the carrier.
+type R2TokenMintAnswer =
+    R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
+  | R2TokenMintStoreRefused { cause: NonEmptyStr }
+
+type R2TokenMintOutcome = Delivery<R2TokenMintAnswer, NonEmptyStr>
 
 fn mint_r2_origin_token(
   account_id: CloudflareAccountId,
@@ -696,36 +705,36 @@ fn mint_r2_origin_token(
     RestRefused { refusal } => match refusal {
       RestStatusRefused { status: status, body: body } =>
         if mutation_status_is_commit_ambiguous(status: status) {
-          R2TokenMintOutcomeUnknown {
-            cause: concat(
+          uncertain(
+            concat(
               "AccountTokens.Create answered with a server-error status, which does not establish that the mutation did not commit; a token may exist on the account whose value -- returned once -- was never read: ",
               body) as NonEmptyStr,
-          }
+          )
         } else {
-          R2TokenMintRefused {
+          settled_by_answer(R2TokenMintStoreRefused {
             cause: concat("Cloudflare refused the token create: ", body) as NonEmptyStr,
-          }
+          })
         }
       RestTransportRefused { cause: cause } =>
-        R2TokenMintOutcomeUnknown {
-          cause: concat(
+        uncertain(
+          concat(
             "no response arrived for AccountTokens.Create, so a token may exist on the account with nobody holding its value; reconcile by listing the account's tokens rather than creating again: ",
             cause as String) as NonEmptyStr,
-        }
+        )
       RestCredentialRefused { refusal: credential_refusal } => {
         let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        R2TokenMintRefused {
-          cause: concat(
+        proven_not_sent(
+          concat(
             "AccountTokens.Create was not sent, so no token was created: ",
             cause as String) as NonEmptyStr,
-        }
+        )
       }
       RestBodyUndecodable { status: _, cause: cause } =>
-        R2TokenMintOutcomeUnknown {
-          cause: concat(
+        uncertain(
+          concat(
             "AccountTokens.Create answered with a body this client could not decode, so the outcome is unread rather than known and the value -- returned once -- may be lost: ",
             cause as String) as NonEmptyStr,
-        }
+        )
     }
     RestAnswered { answer: created } =>
       match created_account_token_from_create_response(
@@ -739,16 +748,16 @@ fn mint_r2_origin_token(
         }
       ) {
         Absent =>
-          R2TokenMintOutcomeUnknown {
-            cause: concat(
+          uncertain(
+            concat(
               "AccountTokens.Create reported success with a status this model does not recognize, so a token exists whose state is unknown and whose value this run cannot safely store: ",
               created.status) as NonEmptyStr,
-          }
+          )
         Present { value: token } =>
-          R2TokenMinted {
+          settled_by_answer(R2TokenMinted {
             token: token,
             pair: r2_s3_access_pair_from_created_token(token: token),
-          }
+          })
       }
   }
 }
@@ -1324,11 +1333,14 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
         request: request,
         bootstrap: bootstrap,
       ) {
-        R2TokenMintRefused { cause: cause } =>
-          exit_failure(reason: concat("MINT REFUSED: ", cause as String))
-        R2TokenMintOutcomeUnknown { cause: cause } =>
+        ProvenNotSent { cause: cause } =>
+          exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
+        Uncertain { cause: cause } =>
           exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN: ", cause as String))
-        R2TokenMinted { token: token, pair: _ } =>
+        Answered { answer: a } => match a {
+          R2TokenMintStoreRefused { cause: cause } =>
+            exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", cause as String))
+          R2TokenMinted { token: token, pair: _ } =>
           match store_minted_token(
             token: token,
             locus: fleet_secret_ref(secret_id: secret_id),
