@@ -1,0 +1,223 @@
+module test.fixture.key_realization_carrier_controls
+
+import std.types { Bool, Int, Map }
+import std.algebra { Cons, Empty, empty_map, list_head, map_insert, map_lookup, map_contains_key, map_support_keys }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import std.optional { Present, Absent }
+import v2.std.node {
+  Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
+}
+
+// THE FOCUSED CARRIER CONTROLS for the routed-carrier key realization
+// (gunbc.roadmap::routed-carrier-key-equality-realization).
+//
+// `test.fixture.key_realization_lookup` proves the KEY itself answers by the declared relation, and
+// `test.fixture.inference_index_key_realization` drives that realization through the production consumer.
+// This fixture holds the controls neither of them reaches: that a difference DEEP IN the key's subtree
+// splits the key (the relation is recursive, not a top-level field test), that an equivalent key overwrites
+// the entry WITHOUT replacing the stored representative (original-key preservation, read back through
+// enumeration rather than trusted from a lookup), that a DECLARED NON-KERNEL key the ONE judgment answers
+// NotAdmitted keeps exactly the answers it had before this node existed, that an established realization
+// survives generic transport (a generic binder decides nothing), and -- enrolled as the frontier's
+// expected-red evidence in v2.workflow.floor_expected_red -- that a map whose key type never crosses a
+// declared position must not be allowed to answer by a second, structural relation. That last arm is what
+// distinguishes a repair of the audited consumers from a repair of the realization, so it stays enrolled
+// while it refuses.
+//
+// WHY THE ANSWERS ARE WHAT THEY ARE. The declared relation (v2.std.node node_same_occurrence, reached
+// through the equality route) compares kind and edges, DROPS `Edge.declaration`, and compares nested
+// occurrence identities; the admitted hash (v2.std.node node_occurrence_hash) is coarser -- content_hash
+// ignores occurrence_id. Bucketing is therefore derived evidence and never the answer, and the exact
+// relation settles every collision. That asymmetry is what makes each control land where it does: the
+// coarser hash shares buckets the finer relation then separates, and the finer structural equality can
+// never collapse an entry the declared relation distinguishes.
+
+type KrcOccurrenceIndex {
+  entries: Map<NodeOccurrence, Int>
+}
+
+// A DECLARED NON-KERNEL KEY TYPE: an author-written record, not a kernel spelling and not on the key
+// realization roster, so v1.compiler.infer map_key_evidence_from_key_type answers
+// `KeyRealizationNotAdmitted => MapKeyEvidenceStructural`. Its maps must behave exactly as they did before
+// this node, which is what makes this a positive control rather than an absence of evidence.
+type KrcProbeKey {
+  name: Symbol,
+  rank: Int
+}
+
+type KrcProbeIndex {
+  entries: Map<KrcProbeKey, Int>
+}
+
+// A node with ONE child edge, whose root occurrence, child occurrence and edge declaration are each settable
+// while the rest stays fixed, so a control can move exactly one of them.
+fn krc_leaf_with_declared_edge(name: Symbol, at: Int, child_at: Int, decl: EdgeDeclaration) -> Node {
+  let child = Node {
+    kind: TypeNode { connective: Atom { identity: ^krc_child } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: child_at } }
+  }
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [Edge { label: Positional, target: child, declaration: decl }],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn krc_occurrence(name: Symbol, at: Int, child_at: Int, decl: EdgeDeclaration) -> NodeOccurrence {
+  NodeOccurrence { node: krc_leaf_with_declared_edge(name: name, at: at, child_at: child_at, decl: decl) }
+}
+
+fn krc_empty_index() -> KrcOccurrenceIndex {
+  KrcOccurrenceIndex { entries: empty_map() }
+}
+
+fn krc_insert(index: KrcOccurrenceIndex, key: NodeOccurrence, value: Int) -> KrcOccurrenceIndex {
+  KrcOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
+}
+
+fn krc_value_at(index: KrcOccurrenceIndex, key: NodeOccurrence) -> Int {
+  match map_lookup(m: index.entries, key: key) {
+    Present { value: v } => v
+    Absent => -1
+  }
+}
+
+fn krc_contains(index: KrcOccurrenceIndex, key: NodeOccurrence) -> Bool {
+  map_contains_key(m: index.entries, key: key)
+}
+
+// CONTROL 1 -- a difference DEEP IN the key's subtree splits the key. Same root label, same root occurrence,
+// same edge label, same child label; ONLY the child's occurrence id moves. A relation that compared the top
+// level, or that settled on the coarser hash, reports present here; the recursive relation refuses, which is
+// the discrimination no existing case carries (the two-route fixtures move the ROOT occurrence or an
+// `Edge.declaration`, never a descendant's identity).
+fn krc_descendant_occurrence_splits_the_key() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let probe = krc_occurrence(name: ^krc_a, at: 1, child_at: 101, decl: NotADeclaration)
+  !krc_contains(index: krc_insert(index: krc_empty_index(), key: stored, value: 7), key: probe)
+}
+
+// CONTROL 2 -- an EQUIVALENT key overwrites the VALUE and keeps the ORIGINAL representative. The declared
+// relation drops `Edge.declaration`, so the second insert is the SAME key: the entry is updated in place, the
+// key that stays in the map is the one first entered, and enumeration reads that key back. Asserting the
+// readback off `map_support_keys` rather than off a lookup is the point -- a lookup cannot see which key the
+// map is holding. (Matches emitted `rc_map_insert` / `HashMap::insert`, which keep the EXISTING key.)
+fn krc_equivalent_key_overwrite_keeps_the_original_representative() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let equivalent = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let index = krc_insert(
+    index: krc_insert(index: krc_empty_index(), key: stored, value: 7),
+    key: equivalent,
+    value: 9
+  )
+  krc_value_at(index: index, key: equivalent) == 9
+    && krc_value_at(index: index, key: stored) == 9
+    && krc_single_entry_holds_the_first_key(index)
+}
+
+// Exactly one entry, and its key is the one first entered -- read back as the enumerated key's own
+// `Edge.declaration` (`NotADeclaration`), not the overwriting `DeclaresAt`.
+fn krc_single_entry_holds_the_first_key(index: KrcOccurrenceIndex) -> Bool {
+  match map_support_keys(m: index.entries) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => krc_key_holds_not_a_declaration(k)
+        _ => false
+      }
+    Empty => false
+  }
+}
+
+// Read the enumerated key's own child-edge declaration with a CONCRETE parameter type: the check that the
+// map still holds the FIRST key must not depend on generic instantiation reaching the field, so the field
+// access sits behind a typed boundary rather than inside the enumeration pattern.
+fn krc_key_holds_not_a_declaration(k: NodeOccurrence) -> Bool {
+  match list_head(xs: k.node.children) {
+    Present { value: e } => match e.declaration {
+      NotADeclaration => true
+      _ => false
+    }
+    Absent => false
+  }
+}
+
+// CONTROL 3 -- a declared non-kernel key the judgment answers NotAdmitted is UNTOUCHED: two structurally
+// equal keys are one entry with the later value, and a differing field is a second entry. This is the
+// positive control that the position-reading machinery answers Structural for an ordinary author-written
+// record instead of leaving it unjudged, and that nothing about this node changes what such a map does.
+fn krc_unadmitted_declared_key_answers_structurally() -> Bool {
+  let a = KrcProbeKey { name: ^krc_probe, rank: 1 }
+  let again = KrcProbeKey { name: ^krc_probe, rank: 1 }
+  let other = KrcProbeKey { name: ^krc_probe, rank: 2 }
+  let idx = KrcProbeIndex {
+    entries: map_insert(
+      m: map_insert(m: map_insert(m: empty_map(), key: a, value: 1), key: again, value: 2),
+      key: other,
+      value: 3
+    )
+  }
+  krc_probe_count_is_two(map_support_keys(m: idx.entries))
+    && map_lookup(m: idx.entries, key: again) == Present { value: 2 }
+}
+
+fn krc_probe_count_is_two(keys: List<KrcProbeKey>) -> Bool {
+  match keys {
+    Cons { head: _, tail: rest } => match rest {
+      Cons { head: _, tail: more } => match more {
+        Empty => true
+        _ => false
+      }
+      Empty => false
+    }
+    Empty => false
+  }
+}
+
+// CONTROL 4 (ENROLLED EXPECTED-RED in v2.workflow.floor_expected_red -- the free-standing frontier). A map
+// built and used entirely inside one body crosses no declared position, so on the INTERPRETED route nothing
+// establishes its key relation and today it answers by the structural spine: false here. The emitted product
+// keys the same map by the delegating impls (its `HashMap<NodeOccurrence, _>` requires the carrier's
+// `Eq + Hash`): true. This arm asserts the EMITTED answer, so the interpreted route refuses on it. It is
+// deliberately NOT weakened to the structural answer: recording a route divergence as an agreement is the
+// failure this node exists to prevent (gunbc.design_ruling::bad_process_is_worse_than_no_process). It
+// retires when the construction-site grounding closes the frontier (the prerequisite edge on
+// gunbc.roadmap::routed-carrier-key-equality-realization).
+fn krc_free_standing_keys_by_the_declared_relation() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let probe = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let built = map_insert(m: empty_map(), key: stored, value: 7)
+  map_contains_key(m: built, key: probe)
+}
+
+// CONTROL 5 -- a map that ALREADY has an established realization keeps it across generic transport. The
+// identity function's `Map<K, V>` is a generic binder: the ONE judgment says nothing about it
+// (`MapKeyEvidenceGenericBinder`), so it must neither strip the realization the record field established nor
+// re-decide it. Distinguishes a repair of the realization from one that only survives direct handoffs.
+fn krc_generic_identity_preserves_the_realization() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let probe = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let carried = krc_identity_map(m: krc_insert(index: krc_empty_index(), key: stored, value: 7).entries)
+  map_contains_key(m: carried, key: probe)
+}
+
+// Generic transport with NO declared key type on the path: a generic binder, decided by the concrete
+// instantiation, never by the binder.
+fn krc_identity_map<K, V>(m: Map<K, V>) -> Map<K, V> {
+  m
+}
