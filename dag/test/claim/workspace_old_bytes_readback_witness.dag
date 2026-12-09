@@ -197,6 +197,36 @@ test fn the_pre_seal_gateway_evidence_is_unavailable_past_its_freshness_window()
 }
 
 
+// THE CELL HOLD GENERATION ROUND-TRIPS AND A NEGATIVE IS REFUSED. The cell hold generation is
+// carried as a CasGeneration in the Fence / reservation and serialized at its count (first == 1).
+// A record written before the change (wire "generation": 1) reads back to the same generation and
+// re-encodes byte-for-byte, and a stored count below 1 refuses through the real decoder rather
+// than minting a record. The cell wire is 1-based (cas_generation_count directly); the money
+// epoch below is 0-based via money_epoch_to_wire / money_epoch_from_wire -- two legitimate
+// encodings of two different counters, not one general form.
+test fn a_stored_negative_cell_generation_is_refused_by_the_decoder() -> Bool {
+  match held_fixture_reservation() {
+    Absent => false
+    Present { value: reservation } =>
+      let good = serialize_json(v: workspace_reservation_json(reservation: reservation))
+      match parse_json_document(s: good) {
+        JsonDocumentParsed { value: good_body } =>
+          match workspace_reservation_from_json(value: good_body) {
+            Present { value: rt } =>
+              cas_generation_count(g: rt.generation) == cas_generation_count(g: reservation.generation)
+                && serialize_json(v: workspace_reservation_json(reservation: rt)) == good
+                && match parse_json_document(s: replace(s: good, from: "\"generation\": 1", to: "\"generation\": -1")) {
+                    JsonDocumentParsed { value: bad_body } =>
+                      match workspace_reservation_from_json(value: bad_body) { Absent => true  Present { value: _ } => false }
+                    JsonDocumentUnreadable { gap: _ } => false
+                  }
+            Absent => false
+          }
+        JsonDocumentUnreadable { gap: _ } => false
+      }
+  }
+}
+
 // THE PERSISTED MONEY EPOCH ROUND-TRIPS AND A NEGATIVE IS REFUSED. A fixture reservation holding
 // the initial generation serializes its money epoch to the 0-based wire (0), decodes back to the
 // initial generation unchanged, and a stored NEGATIVE money_generation refuses to decode -- the
