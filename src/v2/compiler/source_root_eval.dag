@@ -615,6 +615,16 @@ fn native_infer_site_counts_add(acc: List<NativeInferSiteCount>, site: NotDerive
 //   one declaring identity coalesces -- an alias and its declaring path are ONE declaration, not two owners;
 //   distinct declaring identities claiming one occurrence are Contested, and no winner is ever picked;
 //   no entry names the occurrence at all is ModuleOnly -- a fact about the table, never a wrong declaration.
+//
+// A CONTESTED BINDING IS NOT A CONTESTED OWNERSHIP (third review, 2026-12-09). Canonicalizing the KEY was not enough.
+// At a contested binding `symbol_index_bind_at` records every claimant but STORES only the first claimant's node, so
+// taking the occurrence identity from the node a binding key stores attaches ALL claimants to THAT node's occurrence:
+// declarations A (occ 17) and B (occ 29) sharing binding X gave 17 -> Contested{A,B} beside 29 -> Declared{B}, and
+// insertion order decided which declaration carried the false contest. The association is therefore built from each
+// canonical declaring path's OWN recorded node -- alias entries are excluded from the reverse index by
+// `native_infer_declaring_identities`, which is also why an Unavailable mention contributes nothing instead of
+// manufacturing an identity out of the entry spelling. A genuine dispute survives: two distinct declaring paths that
+// record the SAME occurrence still both claim it, and that is Contested.
 // An unavailable or contested owner NEVER drops a site: the walk still emits its detail, the census still counts it.
 // No allocator and no census change; only the lookup index changed.
 //
@@ -629,37 +639,52 @@ fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedN
     xs: map_support_keys(m: index.entries),
     empty: seed,
     cons: fn(acc, path) {
-      match symbol_index_entry_at(index: index, qualified_path: path) {
-        Present { value: node } =>
-          match node.occurrence_id {
-            OccurrenceMinted { id: id } =>
-              fold_list(
-                xs: native_infer_declaring_identities(index: index, path: path),
-                empty: acc,
-                cons: fn(inner, declaring) {
-                  let current: List<QualifiedName> =
-                    match map_lookup(m: inner, key: id.value) {
-                      Present { value: claims } => claims
-                      Absent => []
-                    }
-                  // DEDUP THEN WRITE, one write per claimant. The dedup is what makes an alias and its declaring
-                  // path ONE claim instead of two; writing unconditionally would leave the same map either way, and
-                  // keeping the conditional made the two branches two different map types for the checker.
-                  let grown: List<QualifiedName> =
-                    if contains(xs: current, item: declaring, eq: fn(a, b) { a == b }) {
-                      current
-                    } else {
-                      list_snoc_item(xs: current, item: declaring)
-                    }
-                  map_insert(m: inner, key: id.value, value: grown)
-                }
-              )
-            _ => acc
+      fold_list(
+        xs: native_infer_declaring_identities(index: index, path: path),
+        empty: acc,
+        cons: fn(inner, declaring) {
+          // THE CLAIM COMES FROM THE DECLARATION'S OWN NODE, looked up at its own declaring path -- never from the
+          // node this enumeration happens to be standing on. A binding key and its declaration share a node only
+          // when the binding got there first, so reading the stored node here would attach every claimant to one
+          // occurrence and turn two independent declarations into a false contest.
+          match symbol_index_entry_at(index: index, qualified_path: declaring) {
+            Present { value: node } =>
+              match node.occurrence_id {
+                OccurrenceMinted { id: id } => native_infer_claim_add(
+                   claims: inner,
+                   id: id.value,
+                   declaring: declaring
+                 )
+                _ => inner
+              }
+            // A claiming path with no recorded declaration node of its own names nothing; nothing is invented here.
+            Absent => inner
           }
-        Absent => acc
-      }
+        }
+      )
     }
   )
+}
+
+// DEDUP THEN WRITE, one write per claimant. The dedup is what makes an alias and its declaring path ONE claim
+// instead of two, and it is what makes the same declaration reached through two index positions a single owner.
+fn native_infer_claim_add(
+  claims: Map<Int, List<QualifiedName>>,
+  id: Int,
+  declaring: QualifiedName
+) -> Map<Int, List<QualifiedName>> {
+  let current: List<QualifiedName> =
+    match map_lookup(m: claims, key: id) {
+      Present { value: existing } => existing
+      Absent => []
+    }
+  let grown: List<QualifiedName> =
+    if contains(xs: current, item: declaring, eq: fn(a, b) { a == b }) {
+      current
+    } else {
+      list_snoc_item(xs: current, item: declaring)
+    }
+  map_insert(m: claims, key: id, value: grown)
 }
 
 // THE ONE CANONICALIZER, AND WHY `Unavailable` IS NOT `No Owner`. A plain declaration records itself as its own
@@ -668,11 +693,25 @@ fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedN
 // reported together rather than unfolded to a first claimant -- that silent pick is the very defect this reader was
 // introduced to make unwritable. `Unavailable` means no binding was recorded at all, which for an `entries` key means
 // the key is not a binding: it is that entry's own declaring site, so the key itself is the declaring path.
+// WHICH DECLARING IDENTITIES AN INDEX POSITION ESTABLISHES. A position is an ESTABLISHED DECLARATION exactly when
+// its single canonical claimant is the position itself; anything else at that key is a BINDING -- a second path to a
+// declaration that exists elsewhere -- and `symbol_index_bind_at` keeps only the FIRST node there while recording
+// every claimant, so the node a binding key stores belongs to whichever claimant arrived first and says nothing
+// about the others. So: Unique{P} at P establishes [P]; Unique{D} with D != P establishes NOTHING (its claims come
+// from D's own entry below); Contested establishes every claimant, because each claimant owns its own recorded node;
+// and Unavailable establishes nothing -- unavailability must never manufacture a declaring identity. Under-claiming
+// is the safe direction: a site that loses its owner says so (ModuleOnly) and is still counted, while a wrong owner
+// is a false attribution that no census can see.
 fn native_infer_declaring_identities(index: SymbolIndex, path: QualifiedName) -> List<QualifiedName> {
   match symbol_index_declaring_path_of(index: index, target: path) {
-    MentionDeclaringUnique { declaring: declaring } => [declaring]
+    MentionDeclaringUnique { declaring: declaring } =>
+      if declaring == path {
+        [declaring]
+      } else {
+        []
+      }
     MentionDeclaringContested { claimants: claimants } => claimants
-    MentionDeclaringUnavailable => [path]
+    MentionDeclaringUnavailable => []
   }
 }
 

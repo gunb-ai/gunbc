@@ -997,6 +997,13 @@ fn mrf_owner_facts_lookup(n: Node) -> Optional<InferredFacts> {
 }
 
 fn mrf_owner_decl_node(name: Symbol, id: Int) -> Node {
+  mrf_owner_decl_node_with(name: name, id: id, subject: mrf_owner_subject_id())
+}
+
+// THE SAME SHAPE WITH BOTH IDENTITIES SUPPLIED: the declaration's own minted id and the minted id of the Match it
+// carries as subject. Two declarations in one fixture need four distinct ids -- the subjects must differ or the two
+// sites collapse into one census key.
+fn mrf_owner_decl_node_with(name: Symbol, id: Int, subject: Int) -> Node {
   Node {
     kind: ComputationNode { behavior: Transform },
     children: [
@@ -1005,7 +1012,7 @@ fn mrf_owner_decl_node(name: Symbol, id: Int) -> Node {
         target: Node {
           kind: ComputationNode { behavior: Match },
           children: [],
-          occurrence_id: OccurrenceMinted { id: OccurrenceId { value: mrf_owner_subject_id() } }
+          occurrence_id: OccurrenceMinted { id: OccurrenceId { value: subject } }
         },
         declaration: NotADeclaration
       }
@@ -1018,6 +1025,19 @@ fn mrf_owner_root(decl: Node) -> Node {
   Node {
     kind: ComputationNode { behavior: Branch },
     children: [Edge { label: Authored { name: ^decl }, target: decl, declaration: NotADeclaration }],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// A ROOT CARRYING TWO DECLARATIONS SIDE BY SIDE, for the shared-binding control: containment is what attributes, so
+// the two subjects must be reachable in one tree while their declarations stay distinct in the table.
+fn mrf_owner_root_two(a: Node, b: Node) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Branch },
+    children: [
+      Edge { label: Authored { name: ^decl }, target: a, declaration: NotADeclaration },
+      Edge { label: Authored { name: ^decl }, target: b, declaration: NotADeclaration }
+    ],
     occurrence_id: OccurrenceSynthetic
   }
 }
@@ -1037,6 +1057,36 @@ fn mrf_owner_details(resolved: ResolvedTree, decl: Node) -> List<NativeInferSite
     module: mrf_owner_module(),
     owners: native_infer_owner_claims(resolved: resolved),
     positions: native_census_position_table_empty()
+  )
+}
+
+fn mrf_owner_details_root(resolved: ResolvedTree, root: Node) -> List<NativeInferSiteDetail> {
+  native_infer_not_derived_site_details(
+    tree: InferredTree { root: root, facts: PartialFunction { lookup: mrf_owner_facts_lookup } },
+    module: mrf_owner_module(),
+    owners: native_infer_owner_claims(resolved: resolved),
+    positions: native_census_position_table_empty()
+  )
+}
+
+// THE DETAIL WITH THIS CENSUS KEY MUST BE OWNED BY EXACTLY THIS DECLARATION. Structural comparison on the coproduct:
+// a ModuleOnly or a Contested answer is a refusal here, not a pass.
+fn mrf_owner_named(
+  details: List<NativeInferSiteDetail>,
+  key: Int,
+  owner: QualifiedName
+) -> Bool {
+  fold_list(
+    xs: details,
+    empty: false,
+    cons: fn(acc, d) {
+      acc
+        || match d.census_key {
+             Present { value: k } =>
+               k.value == key && d.owner == NativeInferOwnerDeclared { declaration: owner }
+             Absent => false
+           }
+    }
   )
 }
 
@@ -1148,6 +1198,106 @@ fn mrf_owner_is_contested_with(details: List<NativeInferSiteDetail>, claimants: 
            }
     Empty => false
   }
+}
+
+// (iii) A CONTESTED BINDING IS NOT A CONTESTED OWNERSHIP (third review, 2026-12-09). TWO DISTINCT declarations --
+// different nodes, different minted identities -- bound at ONE shared mention `x`. `symbol_index_bind_at` records both
+// claimants at `x` but STORES only the first node there, so an owner rule that reads the occurrence identity off the
+// node standing at a binding key attaches BOTH claimants to that one node's occurrence: one declaration gets a false
+// Contested{A,B} and the other keeps a clean Declared, and which is which depends on insertion order. The correct
+// answer is two distinct Declared owners in both orders, and the site count must stay at two: refusing the false
+// contest cannot cost a site.
+fn mrf_shared_binding_first_name() -> QualifiedName {
+  [^v2, ^test, ^nds_owner, ^pa]
+}
+
+fn mrf_shared_binding_second_name() -> QualifiedName {
+  [^v2, ^test, ^nds_owner, ^pb]
+}
+
+fn mrf_shared_binding_key() -> QualifiedName {
+  [^v2, ^test, ^nds_owner, ^x]
+}
+
+fn mrf_shared_binding_decl_a() -> Node {
+  mrf_owner_decl_node_with(name: ^pa, id: 9001, subject: 9101)
+}
+
+fn mrf_shared_binding_decl_b() -> Node {
+  mrf_owner_decl_node_with(name: ^pb, id: 9002, subject: 9102)
+}
+
+// Both declarations are ESTABLISHED first (each gets its own entry with its own node), then the shared mention is bound
+// to them in one order or the other -- the order that decides which node `x` stores.
+fn mrf_shared_binding_index(second_bound_first: Bool) -> ResolvedTree {
+  let a = mrf_shared_binding_decl_a()
+  let b = mrf_shared_binding_decl_b()
+  let established = symbol_index_insert(
+    index: symbol_index_insert(
+      index: empty_symbol_index(),
+      qualified_path: mrf_shared_binding_first_name(),
+      resolved: a
+    ),
+    qualified_path: mrf_shared_binding_second_name(),
+    resolved: b
+  )
+  let late =
+    if second_bound_first {
+      symbol_index_bind_at(
+        index: symbol_index_bind_at(
+          index: established,
+          binding_path: mrf_shared_binding_key(),
+          declaring_path: mrf_shared_binding_second_name(),
+          resolved: b
+        ),
+        binding_path: mrf_shared_binding_key(),
+        declaring_path: mrf_shared_binding_first_name(),
+        resolved: a
+      )
+    } else {
+      symbol_index_bind_at(
+        index: symbol_index_bind_at(
+          index: established,
+          binding_path: mrf_shared_binding_key(),
+          declaring_path: mrf_shared_binding_first_name(),
+          resolved: a
+        ),
+        binding_path: mrf_shared_binding_key(),
+        declaring_path: mrf_shared_binding_second_name(),
+        resolved: b
+      )
+    }
+  mrf_resolved(index: late, root: mrf_owner_root_two(a: a, b: b))
+}
+
+test fn mrf_a_contested_binding_keeps_two_declarations_distinct_owners() -> Bool {
+  let root = mrf_owner_root_two(a: mrf_shared_binding_decl_a(), b: mrf_shared_binding_decl_b())
+  let bound_b_first =
+    mrf_owner_details_root(resolved: mrf_shared_binding_index(second_bound_first: true), root: root)
+  let bound_a_first =
+    mrf_owner_details_root(resolved: mrf_shared_binding_index(second_bound_first: false), root: root)
+  length(xs: bound_b_first) == 2
+    && length(xs: bound_a_first) == 2
+    && mrf_owner_named(
+         details: bound_b_first,
+         key: 9101,
+         owner: mrf_shared_binding_first_name()
+       )
+    && mrf_owner_named(
+         details: bound_b_first,
+         key: 9102,
+         owner: mrf_shared_binding_second_name()
+       )
+    && mrf_owner_named(
+         details: bound_a_first,
+         key: 9101,
+         owner: mrf_shared_binding_first_name()
+       )
+    && mrf_owner_named(
+         details: bound_a_first,
+         key: 9102,
+         owner: mrf_shared_binding_second_name()
+       )
 }
 
 test fn mrf_competing_owners_are_contested_and_no_winner_is_picked() -> Bool {
