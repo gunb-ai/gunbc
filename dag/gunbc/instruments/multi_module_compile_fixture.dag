@@ -962,3 +962,48 @@ fn delta_cmp_at_most() -> CensusDeltaCmp {
 fn rows_all(rows: List<CompileFixtureRow>) -> CompileFixtureRow {
   CompileFixtureRow { checks: list_flat_map(xs: rows, f: row => row.checks) }
 }
+
+// THE CALLABLE-ROUTE RULE, HOMED ONCE ON THE RUNNER ROUTE. These two constructors are the durable
+// home of what the seed helpers gunbc.compile_census_probe {deleted_callable_route_is_gone,
+// retained_callable_route_resolves} assert. Step E deletes those seed helpers; every consumer
+// (outcome_laundering_seal_witness today, and durable_append_log_witness,
+// transition_lease_store_seal_witness and every later port) consumes THESE, so the callable-route rule
+// is spelled exactly once. Each composes ONE row via rows_all: the keyed blocking MissingExport on the
+// named callable (a deleted route pins it to exactly one; a retained route to zero) AND the same-closure
+// total-blocking delta against the baseline. Both checks read the SAME `source` observation (one compile)
+// plus one compile of `baseline`, exactly as the seed helpers' once-per-distinct-source rule intended.
+// `row_callable_route_is_gone` is the RED arm (the callable must be gone -> exactly one MissingExport,
+// and the fold adds at least one blocking diagnostic over the baseline); `row_callable_route_resolves`
+// is the GREEN control (the callable still resolves -> zero MissingExport, and no new blocking over the
+// baseline).
+fn row_callable_route_is_gone(source: String, baseline: String, callable: String) -> CompileFixtureRow {
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(content: source)),
+      diagnostic_class: "MissingExport",
+      subject_name: callable,
+      k: 1,
+    ),
+    row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(content: source)),
+      source_b: baseline,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1),
+    ),
+  ])
+}
+
+fn row_callable_route_resolves(source: String, baseline: String, callable: String) -> CompileFixtureRow {
+  rows_all(rows: [
+    row_located_blocking_eq(
+      fixture: single_module_fixture(inline_fixture_module(content: source)),
+      diagnostic_class: "MissingExport",
+      subject_name: callable,
+      k: 0,
+    ),
+    row_census_pair(
+      fixture: single_module_fixture(inline_fixture_module(content: source)),
+      source_b: baseline,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_most(), k: 0),
+    ),
+  ])
+}

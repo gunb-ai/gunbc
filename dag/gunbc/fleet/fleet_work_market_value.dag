@@ -1,0 +1,143 @@
+module gunbc.fleet.fleet_work_market_value
+
+import std.types { List, NonEmptyStr }
+import std.nat { Nat, NatDivisionByZero, NatQuotientRemainder, nat_div_rem }
+import std.optional { Absent, Present }
+import std.measure { HardwareThreadCount, MoneyPerHour, hardware_thread_count_value, money_amount_micro, money_per_hour_micros }
+import extdeps.currency.currency { Usd }
+import extdeps.pricing.gcp_compute_engine {
+  GcpSpotMachinePrice,
+  gcp_g4_standard_48_spot_us_central1_2026_12_08,
+  gcp_t2a_standard_1_spot_us_central1_2026_12_08,
+}
+import product.host_identity { HostIdentity, host_identity_eq }
+import product.placement_supply { PhysicalAssetIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04 }
+import gunbc.fleet.fleet_cpu_heat_rejection { HostProcessorBinding, ProcessorKnown, ProcessorUnread, fleet_cpu_cooling_subjects }
+
+// WHAT AN OWNED HOST'S THROUGHPUT IS WORTH, PER HOUR, AT MARKET: the PARAMETER layer of
+// gunbc.design_ruling::work_is_valued_at_comparable_gcp_spot_rates_2026_12_08. The ruling is the intent (value at the
+// market rate of a comparable GCP Spot VM); the prices are dated facts in extdeps.pricing.gcp_compute_engine; this
+// module holds the one thing between them that is chosen -- WHICH priced shape is comparable to which host, and at
+// what grain -- and derives each host's value from the two. Changing a comparable is an edit here with its reason;
+// a new price is a new fact row there; neither reopens the ruling.
+//
+// THE COMPARABLE, AND WHY THIS GRAIN. Google bills a T2A machine as its vCPUs and memory, so its predefined shapes
+// are linear in vCPU count (t2a-standard-48 is 48 times t2a-standard-1; the witness checks it on the published rows).
+// The largest T2A shape is 48 vCPUs, and every owned Altra host is larger, so the comparable is NOT one VM: it is the
+// host's hardware threads priced at t2a-standard-1's rate per vCPU. A T2A vCPU is one Ampere Altra core with no SMT,
+// and an Altra core runs one thread, so one owned hardware thread is one T2A vCPU. t2a-standard-1's rate carries
+// 4 GiB of memory per vCPU. srv1, srv3 and srv4 carry exactly that (8 x 64 GB for 128 cores); srv2 carries 1 GiB per
+// core (8 x 16 GB) and butch 3.2 (4 x 64 GB for 80 cores), so their value here OVERSTATES the memory share by the
+// difference. The per-GiB Spot rate that would remove it is not printed on the pricing pages; it is in the Cloud
+// Billing Catalog API, which is the producer extdeps.pricing.gcp_compute_engine names as missing.
+//
+// THE GPU COMPARABLE IS AN UPPER BOUND, AND IS TYPED AS ONE. G4 is the only Compute Engine series with an RTX PRO
+// 6000 Blackwell, and it attaches the Server Edition (600 W, passive); srv1 carries the Workstation Edition, held at
+// a 300 W cap, and the Max-Q (300 W) (gunbc.fleet.fleet_physical_inventory gpu_board_01_asset, gpu_board_04_asset).
+// Same GB202 part and 96 GB, so G4 is the comparable; at half the Server Edition's power neither card's throughput is
+// assumed equal to it. And Google prices a G4 shape only as a whole -- g4-standard-48 is one GPU WITH 48 Turin vCPUs
+// and 180 GiB -- so a GPU priced at g4-standard-48 is charged for a host share it does not bring. Both effects point
+// the same way: the GPU value below can only be too high. It is therefore carried as `gpu_bundle_upper_bound`, a
+// field a consumer cannot read as the GPU's market value by accident.
+//
+// CONSUMER: a declared frontier, the throughput axis of cut 1's selection in gunbc.plans.host_thermal_operating_point
+// (trigger: cut 1 landing in the P5 home). That axis values a CANDIDATE, which needs the value at a cap; this module
+// values a host at its full rate only, and the throughput fraction a cap leaves is the plan's P4, unmeasured.
+
+type HostGpuComparable {
+  asset: PhysicalAssetIdentity
+  comparable: GcpSpotMachinePrice
+}
+
+type HostMarketComparable {
+  host: HostIdentity
+  per_vcpu: GcpSpotMachinePrice
+  gpus: List<HostGpuComparable>
+}
+
+fn cpu_only(host: HostIdentity) -> HostMarketComparable {
+  HostMarketComparable { host: host, per_vcpu: gcp_t2a_standard_1_spot_us_central1_2026_12_08, gpus: [] }
+}
+
+// The five ALTRAD8UD hosts of gunbc.design_ruling::altrad8ud_hosts_share_one_room_for_now_2026_12_08, the population
+// cut 1 selects over.
+data altrad8ud_market_comparables: List<HostMarketComparable> = [
+  HostMarketComparable {
+    host: operator_host_srv1,
+    per_vcpu: gcp_t2a_standard_1_spot_us_central1_2026_12_08,
+    gpus: [
+      HostGpuComparable { asset: gpu_board_01, comparable: gcp_g4_standard_48_spot_us_central1_2026_12_08 },
+      HostGpuComparable { asset: gpu_board_04, comparable: gcp_g4_standard_48_spot_us_central1_2026_12_08 },
+    ],
+  },
+  cpu_only(host: operator_host_srv2),
+  cpu_only(host: operator_host_srv3),
+  cpu_only(host: operator_host_srv4),
+  cpu_only(host: operator_host_srv14),
+]
+
+type HostMarketValue
+  = HostMarketValued {
+      host: HostIdentity,
+      hardware_threads: HardwareThreadCount,
+      cpu_hourly: MoneyPerHour,
+      gpu_bundle_upper_bound: MoneyPerHour,
+    }
+  | HostMarketValueRefused { host: HostIdentity, cause: NonEmptyStr }
+
+fn usd_per_hour(micros: Nat) -> MoneyPerHour {
+  MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd }
+}
+
+type PerVcpuRate
+  = PerVcpuMicros { micros: Nat }
+  | PerVcpuRefused { cause: NonEmptyStr }
+
+// A shape's price per vCPU, exactly or not at all: a remainder would round a market rate the page never printed.
+fn per_vcpu_micros(row: GcpSpotMachinePrice) -> PerVcpuRate {
+  match nat_div_rem(a: money_per_hour_micros(q: row.spot_hourly), b: hardware_thread_count_value(t: row.vcpus)) {
+    NatDivisionByZero => PerVcpuRefused { cause: concat("the comparable ", row.machine_type as String, " has no vCPUs to price per vCPU") as NonEmptyStr }
+    NatQuotientRemainder { quotient: q, remainder: r } =>
+      if r == 0 { PerVcpuMicros { micros: q } }
+      else { PerVcpuRefused { cause: concat("the comparable ", row.machine_type as String, "'s price does not divide exactly by its vCPUs") as NonEmptyStr } }
+  }
+}
+
+fn gpu_bundle_micros(gpus: List<HostGpuComparable>) -> Nat {
+  fold(gpus, init: 0, f: (acc, g) => acc + money_per_hour_micros(q: g.comparable.spot_hourly))
+}
+
+// ONE HOST'S VALUE FROM ITS COMPARABLE AND ITS PROCESSOR, both supplied: an unread processor refuses, because a host
+// of unknown size has no value, not a value of zero.
+fn host_market_value(comparable: HostMarketComparable, processor: HostProcessorBinding) -> HostMarketValue {
+  match processor {
+    ProcessorUnread { read_obligation: o } =>
+      HostMarketValueRefused { host: comparable.host, cause: concat("the processor is unread, so the host's vCPU count is unknown: ", o as String) as NonEmptyStr }
+    ProcessorKnown { cpu } =>
+      match per_vcpu_micros(row: comparable.per_vcpu) {
+        PerVcpuRefused { cause: c } => HostMarketValueRefused { host: comparable.host, cause: c }
+        PerVcpuMicros { micros: m } =>
+          HostMarketValued {
+            host: comparable.host,
+            hardware_threads: cpu.threads,
+            cpu_hourly: usd_per_hour(micros: hardware_thread_count_value(t: cpu.threads) * m),
+            gpu_bundle_upper_bound: usd_per_hour(micros: gpu_bundle_micros(gpus: comparable.gpus)),
+          }
+      }
+  }
+}
+
+// THE REAL PATH: each comparable joined to the processor gunbc.fleet.fleet_cpu_heat_rejection binds for that host. A
+// host with no binding there refuses by name rather than borrowing another host's processor.
+fn altrad8ud_host_market_value(comparable: HostMarketComparable) -> HostMarketValue {
+  match filter(fleet_cpu_cooling_subjects, s => host_identity_eq(a: s.host, b: comparable.host)).first() {
+    Absent => HostMarketValueRefused { host: comparable.host, cause: "no processor is bound for this host in gunbc.fleet.fleet_cpu_heat_rejection fleet_cpu_cooling_subjects" }
+    Present { value: s } => host_market_value(comparable: comparable, processor: s.processor)
+  }
+}
+
+fn altrad8ud_host_market_values() -> List<HostMarketValue> {
+  altrad8ud_market_comparables |> map(c => altrad8ud_host_market_value(comparable: c))
+}
