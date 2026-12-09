@@ -30,10 +30,17 @@ import gunbc.witness.witness_deferral_freeze { frozen_path_deferral_identities }
 //
 // BOUNDED, SHRINKING MONOTONICALLY — AND EXECUTED. The population is exactly the frozen list: it may
 // SHRINK (restoring a claim deletes its deferral row and the join still holds) but may never GROW.
-// THE ENFORCING AUTHORITY IS THE PRODUCTION ADDITIONS GATE ITSELF, still in the tree:
-// cli_run::collect_frozen_path_deferral_additions_for (src/v1/stage0/src/cli_run.rs), called from the
-// production path at cli_run.rs:16111 and controlled there against a hermetic git history rather than
-// asserted about the live tree. An identity outside the declared population is the additions arm; a
+// THE ENFORCEMENT TODAY IS A RETAINED IMPLEMENTATION WITH SURVIVING RUST CONTROLS, NOT AN ENFORCED
+// PRODUCTION GUARANTEE. The implementing gate is still in the tree --
+// cli_run::collect_frozen_path_deferral_additions_for (src/v1/stage0/src/cli_run.rs:16275), with
+// refuse_frozen_path_deferral_additions (:16411) and refuse_stale_frozen_path_deferrals (:16432) -- and
+// it is controlled against a hermetic git history rather than asserted about the live tree. But nothing
+// on a production path calls it: the public wrapper collect_frozen_path_deferral_additions (:16100) is
+// called from the #[ignore]d live-corpus test frozen_roster_public_entry_resolves_the_modeled_comparison
+// (:21038), whose call at :16111 is the wrapper's own body, not a consumer; every other site is a unit
+// test (:18321, :18459, :18569, :18615, :18859). So this row's monotone restriction has a working
+// implementation and honest Rust controls, and NO active production gate executing it -- which is stated
+// here rather than inferred from the existence of a public function. An identity outside the declared population is the additions arm; a
 // deletion cannot appear in a live-minus-baseline difference, so shrinking is permitted by the
 // construction of the join, not by an allowance written into this file. A count could be edited to pass;
 // an identity join cannot. WHAT IS NO LONGER THERE: the dispatched instrument that rendered that gate's

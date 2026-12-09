@@ -1,12 +1,15 @@
 module test.claim.fleet.fleet_health_read_only_witness
 
 import std.types { Bool, Int, List, String }
-import std.algebra { contains, for_all }
+import std.algebra { contains, for_all, string_contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node { Node, symbol_lexeme }
+import v2.std.node { Node, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.fn_index { atom_identities_in_node }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.parse { PreparedGrammar, parse_artifact_span_index, parse_module_prepared }
+import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
+import v2.compiler.tokenize { tokenize_prepared }
+import v2.std.diagnostic { Accepted, Rejected }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.tokenize { PreparedLexRules }
 import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
@@ -180,6 +183,57 @@ fn health_scan_below(node: Node, state: HealthScanState) -> HealthScanState {
   })
 }
 
+// THE SUPPLIED PARSE ROUTE, the SAME front end the keyed read runs (v2.compiler.module_file_read:
+// tokenize_prepared, parse_module_prepared, normalize_with over the artifact's span index), applied to text
+// a control authors rather than to a file a home derives. This exists so the mechanism controls below judge
+// THE SCAN ITSELF -- `health_scan_below` over a parsed node -- instead of judging a hand-authored list of
+// spellings, which is what made them able to pass while the walk was blind. A supplied source that refuses
+// to front-end is a FAILURE of the control, never a green: the refusal arm carries the stage that refused.
+type HealthSuppliedParse
+  = SuppliedParsed { root: Node }
+  | SuppliedRefused { stage: String, cause: String }
+
+fn health_supplied_parse(
+  file: String,
+  text: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> HealthSuppliedParse {
+  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
+    Rejected { diagnostics: _ } => SuppliedRefused { stage: "tokenize", cause: "the supplied source did not tokenize" }
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module_prepared(tokens: stream, prepared: prepared) {
+        Rejected { diagnostics: _ } => SuppliedRefused { stage: "parse", cause: "the supplied source did not parse" }
+        Accepted { value: artifact, diagnostics: _ } =>
+          match normalize_with(
+            parse_tree: artifact.tree,
+            source: NormalizeWithIsolatedAllocator,
+            spans: parse_artifact_span_index(artifact: artifact)
+          ) {
+            Rejected { diagnostics: _ } =>
+              SuppliedRefused { stage: "normalize", cause: "the supplied source did not normalize" }
+            Accepted { value: scoped, diagnostics: _ } => SuppliedParsed { root: scoped.tree.root }
+          }
+      }
+  }
+}
+
+// One supplied source through the REAL scan fold, from an empty state.
+fn health_scan_supplied(
+  file: String,
+  text: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> HealthScanState {
+  match health_supplied_parse(file: file, text: text, prepared: prepared, lex: lex) {
+    // A refused supplied source scans nothing and finds nothing: it can only ever make the controls below
+    // fail, because each of them also requires the scan to have ranged over something.
+    SuppliedRefused { stage: _, cause: _ } => HealthScanState { scanned: 0, found: [] }
+    SuppliedParsed { root: root } =>
+      health_scan_below(node: root, state: HealthScanState { scanned: 0, found: [] })
+  }
+}
+
 // The names the home DECLARES AS A VALUE, projected through the SHARED predicate
 // `v2.compiler.lexical_scope.declaration_names_value` -- "A DECLARATION NAMES A VALUE EXACTLY WHEN IT IS AN
 // ARROW ... while a type or a namespace is not", the predicate module acquisition itself reads. The route
@@ -195,11 +249,6 @@ fn health_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
   })
 }
 
-fn health_forbidden_found(spellings: List<String>) -> List<String> {
-  filter(forbidden_spellings, predicate: fn(forbidden) {
-    contains(xs: spellings, item: forbidden, eq: fn(a, b) { a == b })
-  })
-}
 
 // ONE keyed read of ONE named home.
 fn health_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HealthHomeObservation {
@@ -287,34 +336,45 @@ fn health_supplied_home(home: String, read: Bool, atoms_scanned: Int, forbidden_
 }
 
 // RESTORED identity. The derivation is discriminating: the same scan that reports the health modules clean
-// reports a planted forbidden spelling by IDENTITY, and reports the three bare-call spellings the
+// reports a planted forbidden spelling by IDENTITY, and reports the bare-call spellings the
 // forbidden-program fixture is authored to carry. This is the mechanism's decision: the fixture itself is
-// NOT read here (see the cause in the header), so no fixture behaviour is claimed live.
-data health_probe_clean_spellings: List<String> = [
-  "observe_host_health",
-  "health_redfish_read",
-  "read_netrc_binding",
-  "redfish_get"
-]
+// NOT read here (see the cause in the header), so no fixture behaviour is claimed live. WHAT MAKES THIS A
+// CONTROL RATHER THAN A RESTATEMENT is that its population is SUPPLIED SOURCE TEXT put through the SAME
+// scan fold the live claim uses (`health_scan_below` over a root the same front end parsed), not a
+// hand-authored list of spellings: a walk that failed to descend into bodies could not pass this, which is
+// precisely the discrimination the review found missing.
+data health_benign_probe_source: String = "module test.claim.fleet.health_supplied_benign_probe\n\nfn benign_health_reading(sample: Int) -> Int {\n  sample\n}\n"
 
-data health_probe_planted_spellings: List<String> = [
-  "observe_host_health",
-  "mint_bmc_credential",
-  "ssh_session_exec"
-]
-
-data health_probe_fixture_spellings: List<String> = [
-  "fixture_probe_entry",
-  "CreateAccount",
-  "ssh_session_exec",
-  "SshShell"
-]
+// THE SAME PLANT that the executed probe `fleet-planted-body-atom` puts into a real pool home, authored here
+// as supplied source so the fold is what is under test and so the probe's plant is known to front-end: a
+// root name that is on no roster, with the forbidden atom ONLY inside the body.
+data health_body_atom_probe_source: String = "module test.claim.fleet.health_supplied_body_atom_probe\n\nfn benign_health_dial(sample: Int) -> Int {\n  SshShell(sample)\n}\n"
 
 test fn the_same_derivation_finds_the_fixtures_bare_call_mutations() -> Bool {
-  length(xs: health_forbidden_found(spellings: health_probe_clean_spellings)) == 0
-    && contains(xs: health_forbidden_found(spellings: health_probe_planted_spellings), item: "mint_bmc_credential", eq: fn(a, b) { a == b })
-    && contains(xs: health_forbidden_found(spellings: health_probe_planted_spellings), item: "ssh_session_exec", eq: fn(a, b) { a == b })
-    && length(xs: health_forbidden_found(spellings: health_probe_fixture_spellings)) == 3
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let benign = health_scan_supplied(
+        file: "test/claim/fleet/health_supplied_benign_probe.dag",
+        text: health_benign_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      let planted = health_scan_supplied(
+        file: "test/claim/fleet/health_supplied_body_atom_probe.dag",
+        text: health_body_atom_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      benign.scanned > 0
+        && length(xs: benign.found) == 0
+        && planted.scanned > benign.scanned
+        && contains(xs: planted.found, item: "SshShell", eq: fn(a, b) {
+             a == b
+           })
+    }
+  }
 }
 
 // RESTORED identity. The pool-completeness control: a pool that loses the module owning a declaration the
@@ -338,21 +398,29 @@ test fn the_walk_reaches_the_collector_and_the_credential_modules() -> Bool {
     && health_pool_is_complete(observations: health_required_probe_pool_complete)
 }
 
-// RESTORED identity. The blind spot, EXECUTED rather than promised: a mutation written as a SERVICE call is
-// not among the parse atoms this scan ranges over, so the roster wall cannot see it, and this supplied
-// population pins the residual as an absence over a population that does carry the bare-call spellings.
-// No fixture behaviour is claimed live here, for the reason given in the header.
-data health_service_call_blind_population: List<String> = [
-  "fixture_probe_entry",
-  "CreateAccount",
-  "ssh_session_exec",
-  "SshShell",
-  "redfish_service_call_operation"
-]
+// RESTORED identity. The blind spot, MEASURED on the real fold rather than promised: this supplied source
+// spells a roster member's lexeme, the same front end parses it, and the scan's `found` does not carry it.
+// A control that only inspected a hand-authored list could never show this, because the list author already
+// decided what the walk sees. If the fold ever gains the qualified spelling, this row goes red and the
+// residual is narrowed in the open.
+data health_service_call_probe_source: String = "module test.claim.fleet.health_supplied_service_call_probe\n\nfn benign_health_collection(client: Int) -> Int {\n  secret_store.bmc_store_credential_verified(client)\n}\n"
 
 test fn a_service_call_mutation_is_invisible_to_this_instrument() -> Bool {
-  contains(xs: health_forbidden_found(spellings: health_service_call_blind_population), item: "CreateAccount", eq: fn(a, b) { a == b })
-    && length(xs: filter(health_service_call_blind_population, predicate: fn(spelling) {
-      spelling == "SetAccountPassword"
-    })) == 0
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let observed = health_scan_supplied(
+        file: "test/claim/fleet/health_supplied_service_call_probe.dag",
+        text: health_service_call_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      string_contains(s: health_service_call_probe_source, pattern: "bmc_store_credential_verified")
+        && observed.scanned > 0
+        && length(xs: filter(xs: observed.found, predicate: fn(spelling) {
+             spelling == "bmc_store_credential_verified"
+           })) == 0
+    }
+  }
 }
