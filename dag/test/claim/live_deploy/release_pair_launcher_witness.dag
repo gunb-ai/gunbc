@@ -912,8 +912,8 @@ fn w_l_admit_script(plan_body: String, exit_code: Int, move_selector_to: String)
 }
 
 // THE ADMIT BINARY, AND THE RACE FIXTURE (round-7 P1-1 control): `plan_body` is what THIS admission admits —
-// it is written ONLY to the invocation-private path the start exported through the single private row (the
-// admission leg of production create-news exactly there). `public_body` is what a racing publisher manages
+// it is published ONLY to the invocation-private path the start exported through the single private row,
+// with CREATE-ONLY publication semantics (stage, then hard-link; an occupied destination refuses the admission). `public_body` is what a racing publisher manages
 // to rename onto the PUBLISHED plan path before the start reads anything: an old (pre-round-7) trampoline
 // validated and exec'd THAT file, so admitting A while B lands publicly executed B; the private handoff
 // makes the published file unread on the start path, so the race always execs A.
@@ -928,9 +928,17 @@ fn w_l_admit_script_racing(plan_body: String, public_body: String, exit_code: In
     // a usable plan behind would let the trampoline exec on refused data.
     concat("#!/bin/sh\n", concat(move_leg, concat("exit ", int_to_decimal_string(value: exit_code))))
   } else {
+    // CREATE-ONLY PUBLICATION (round-9 side chat): the record is STAGED inside the invocation-private
+    // directory, then hard-linked onto the record path — `ln` without -f refuses an occupied destination
+    // (EEXIST), the same kernel outcome as the production admission writer's std::fs::hard_link publish
+    // (gunbc_file_write_create_new). The old committed `cat >` truncate/overwrite preserved the blind
+    // spot where a launcher that pre-occupied the create-new destination still "admitted" fine. A
+    // pre-occupied destination now refuses the ADMISSION (exit 70), never silently overwrites.
     let priv = concat(
-      "#!/bin/sh\ncat > \"$GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH\" <<'WS85PLAN'\n")
-    let mid = concat(priv, concat(plan_body, "WS85PLAN\n"))
+      "#!/bin/sh\np=\"$GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH\"\ncat > \"$p.wstage\" <<'WS85PLAN'\n")
+    let mid = concat(
+      priv,
+      concat(plan_body, "WS85PLAN\nln \"$p.wstage\" \"$p\" || exit 70\nrm -f \"$p.wstage\"\n"))
     let pub = if public_body == plan_body {
       concat("cat > ", concat(w_l_plan(), " <<'WS85PUBLIC'\n"))
     } else {

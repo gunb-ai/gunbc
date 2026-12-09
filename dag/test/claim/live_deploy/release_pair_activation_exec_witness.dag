@@ -1305,12 +1305,13 @@ test fn witness_exec_recovery_foreign_and_absent_arms_decline() -> Bool {
 // placement leg (exec_place_member — the create-only hard link at the selection's own executable path,
 // never a witness-side ln). The unit is ONE live process that IS the MainPID: the restart leg starts the
 // placed image directly and records the host's pid plus a fixed InvocationID into the fixture's unit
-// state, and the PATH-resident systemctl shim — created in setup, removed in cleanup, so the row the
-// witness removes is the row it creates — answers the property read from that state. /healthz is a REAL
-// HTTP server (python3 http.server on a fixture-private port) that starts with the file ABSENT and
-// later answers with the delivered revision and a well-formed surface identity. Cleanup is scoped to the
-// fixture: the pkill patterns name this fixture's own executable path and port, and nothing outside
-// /tmp/ws85-2tick is removed except the shim row the setup itself created.
+// state. ALL FIXTURE EFFECTS STAY INSIDE THE SCRATCH HOME: a scratch-side systemctl script is minted
+// (never installed onto any shared PATH row — production reads unit properties through the ABSOLUTE
+// systemd program row, and on a host without it those legs report the host fact honestly), /healthz is a
+// REAL HTTP server (python3 http.server on a fixture-private port) that starts with the file ABSENT and
+// later answers with the delivered revision and a well-formed surface identity. Cleanup is by RECORDED
+// PROCESS IDENTITY (the httpd pidfile and the unit state's MainPID) plus removal of the scratch itself;
+// the per-leg trace file lives outside the scratch and survives for the receipt.
 //
 // THE UNIT-RUN PROPERTY READ is dispatched by production through the ABSOLUTE systemd program row
 // (extdeps.systemd systemd_binary_directory, consumed by systemctl_absolute_program): the shared argv
@@ -1338,8 +1339,8 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
   let shim = concat(shim_dir, "/systemctl")
   let pidfile = concat(scratch, "/httpd.pid")
   let serve_unit = "ws85-2tick-serve.unit" as NonEmptyStr
-  // The pkill PATTERNS ARE BRACKET-FORM so the pattern never matches the killing leg's own command
-  // line (a plain pattern is a self-match: the leg SIGTERMs itself before the fixture is cleaned).
+  // CLEANUP IS BY RECORDED PROCESS IDENTITY: the httpd writes its pid at setup and the restart leg
+  // records the image's pid as the unit state's MainPID — no pattern kill, no shared host row touched.
   // SETUP PHASE 1 — the fixture owns its scratch end-to-end, and the delivered pack member is
   // materialized FIRST: the digest the selection is minted from must be the digest of the bytes that
   // the placement leg hard links and the observer hashes at /proc/<MainPID>/exe.
@@ -1349,10 +1350,9 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
       "-c",
       concat(
         "rm -f /tmp/ws85-2tick.legs; ",
-        "pkill -f 'python3 -m http[.]server 39817' 2>/dev/null; ",
-        "pkill -f 'ws85-2tick/base/releases/[b]+/gunbc 3600' 2>/dev/null; ",
+        "kill $(cat ", pidfile, ") 2>/dev/null; ",
+        "kill $(sed -n 's/^MainPID=//p' ", unitstate, ") 2>/dev/null; ",
         "rm -rf ", scratch, "; ",
-        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl || true; ",
         "mkdir -p ", pack_dir, " \"$(dirname ", pack_src, ")\" && cp /bin/sleep ", pack_src,
         " && chmod +x ", pack_src, " && echo READY"),
       "sh"],
@@ -1400,15 +1400,16 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
     PlacementContinuationRefused { cause: _ } => false,
   })
   let t3_ok = w_2tick_trace(concat("P3 place=", if p3 { "OK" } else { "FAIL" }))
-  // SETUP PHASE 4 — the PATH-resident systemctl shim, CREATED HERE (the round-7 fixture deleted a row
-  // it never created): it answers the property read from the unit state the restart records.
+  // SETUP PHASE 4 — the unit-state reader script, minted INSIDE THE SCRATCH HOME only (it is never
+  // installed onto any shared PATH row; production reads unit properties through the ABSOLUTE systemd
+  // program row, and hosts without it report that fact honestly through the unobserved lane).
   let p4 = p3 && w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
     arguments: [
       "-c",
       concat(
         "printf '#!/bin/sh\\ncat ", unitstate, "\\n' > ", shim,
-        " && chmod +x ", shim, " && cp ", shim, " /opt/cargo/bin/systemctl && echo SHIM"),
+        " && chmod +x ", shim, " && echo SHIM"),
       "sh"],
   ))
   let t4_ok = w_2tick_trace(concat("P4 shim=", if p4 { "OK" } else { "FAIL" }))
@@ -1536,18 +1537,17 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
     _ => false,
   }
   let t3_ok = w_2tick_trace(concat("T4 established=", if established { "OK" } else { "FAIL" }))
-  // CLEANUP, SCOPED TO THE FIXTURE: the fixture's own server (pidfile), the fixture's own image (its
-  // executable path is inside the scratch root; bracket-form patterns only), the shim row the setup
-  // created, the scratch. The per-leg trace file lives OUTSIDE the scratch and survives for the receipt.
+  // CLEANUP, SCOPED TO THE FIXTURE AND BY RECORDED PROCESS IDENTITY: the fixture's own server (its
+  // pidfile) and the fixture's own image (the unit state's recorded MainPID), then the scratch itself.
+  // No pattern kills, no shared host row. The per-leg trace file lives OUTSIDE the scratch and survives
+  // for the receipt.
   let cleanup_ok = w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
     arguments: [
       "-c",
       concat(
         "kill $(cat ", pidfile, ") 2>/dev/null; ",
-        "pkill -f 'ws85-2tick/base/releases/[b]+/gunbc 3600' 2>/dev/null; ",
-        "pkill -f 'python3 -m http[.]server 39817' 2>/dev/null; ",
-        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl || true; ",
+        "kill $(sed -n 's/^MainPID=//p' ", unitstate, ") 2>/dev/null; ",
         "rm -rf ", scratch, "; echo BYE"),
       "sh"],
   ))
