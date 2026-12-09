@@ -443,6 +443,64 @@ type ExpectedCensusRow {
   count: Int
 }
 
+// THE KEY A DIFFERENTIAL NAMES: a diagnostic class at a subject, on the BLOCKING side. The runner
+// forces `blocking == true` at the target, reproducing `censuses_differ_by_exactly_the_target_key`.
+type CensusRelationKey {
+  diagnostic_class: NonEmptyStr
+  subject_name: String
+}
+
+// THE CLOSED RELATION between two censuses -- exactly the three the deleted accessors spelled, so a
+// fourth relation is a new variant here plus a new runner branch, never an accepted-by-shape surprise.
+// `HistogramsEqual` / `BlockingHistogramsEqual` are `census_histograms_equal` and
+// `census_blocking_histograms_equal`; `DifferByExactlyKey` is the directional red-minus-green-by-one at
+// `key`, all other keys of either side equal, over the union of keys.
+type CensusPairRelation
+  = HistogramsEqual
+  | BlockingHistogramsEqual
+  | DifferByExactlyKey { key: CensusRelationKey }
+  | CountDelta { selector: CensusSelector, cmp: CensusDeltaCmp, k: Int }
+
+// THE COMPARATORS the red-minus-baseline blocking delta uses in the corpus (`== 0`, `== 1`, `>= 1`,
+// `> 0`, `<= 0`). `AtMost` is present only for the `<= 0` not-positive use, which is genuinely different
+// from `Eq { 0 }` because a delta may be negative.
+type CensusDeltaCmp
+  = DeltaEq
+  | DeltaAtLeast
+  | DeltaAtMost
+
+// THE SINGLE-CENSUS PREDICATE, closed to two forms: the whole-histogram multiset pin and one counted
+// form whose selector + comparator subsume every `census_verdict` projection-and-predicate the corpus
+// used. Nothing else parses. A located `== k` at one `(class, subject)` is `Count { Located, Eq, k }`.
+type CensusPredicate
+  = ExactBlocking { rows: List<ExpectedCensusRow> }
+  | Count { selector: CensusSelector, cmp: CensusCmp, k: Int }
+
+// THE SEVERITY partition a selector sums over. `any_class_census` (a class filter with NO severity
+// filter) is `Either`; the blocking projections are `Blocking`; an advisory-only wall is `Advisory`. It
+// is a closed three-arm, not a Bool, so "no severity filter" is expressible and is not conflated with
+// "blocking only" (a Bool could not say Either).
+type Severity
+  = SeverityBlocking
+  | SeverityAdvisory
+  | SeverityEither
+
+// THE SELECTION a `Count` sums: every blocking row, every row, rows of some classes at a severity,
+// or a single `(class, subject)` key at a severity. `total_blocking_census` is `Classes { classes: [],
+// severity: Blocking }`; `total_rows_census` is `AllRows`; `blocking_class_census(c)` is `Classes {
+// classes: [c], severity: Blocking }`; `any_class_census(c)` is `Classes { classes: [c], severity: Either }`.
+type CensusSelector
+  = AllBlocking
+  | AllRows
+  | Classes { classes: List<String>, severity: Severity }
+  | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+
+// THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
+// bodies are `Eq { 0 }`; there is no `AtMost` because none is used.
+type CensusCmp
+  = CountEq
+  | CountAtLeast
+
 // WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
 // diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
 // `RefusalExpected` is the refused arm: the compile's BLOCKING diagnostic set is EXACTLY this set,
@@ -474,7 +532,8 @@ type CompileExpectation
       diagnostics: List<ExpectedBlockingDiagnostic>
     }
   | UnnamedRefusalExpected { rendered_path: NonEmptyStr }
-  | CensusExpected { rows: List<ExpectedCensusRow> }
+  | CensusExpected { predicate: CensusPredicate }
+  | CensusPairExpected { source_b: String, relation: CensusPairRelation }
 
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
@@ -658,7 +717,243 @@ fn expected_census_row(
 }
 
 fn census_expected(rows: List<ExpectedCensusRow>) -> CompileExpectation {
-  CensusExpected { rows: rows }
+  CensusExpected { predicate: exact_blocking(rows: rows) }
+}
+
+// THE WHOLE-HISTOGRAM PIN and the ONE COUNTED FORM, plus the selectors/comparators `Count` takes. These
+// are the only census predicates the runner realizes; each mirrors a `census_verdict` shape the corpus
+// used, and a shape the corpus did not use has no constructor here.
+
+fn exact_blocking(rows: List<ExpectedCensusRow>) -> CensusPredicate {
+  ExactBlocking { rows: rows }
+}
+
+fn count(
+  selector: CensusSelector,
+  cmp: CensusCmp,
+  k: Int
+) -> CensusPredicate {
+  Count { selector: selector, cmp: cmp, k: k }
+}
+
+fn selector_all_blocking() -> CensusSelector {
+  AllBlocking
+}
+
+fn selector_all_rows() -> CensusSelector {
+  AllRows
+}
+
+fn selector_classes(classes: List<String>, severity: Severity) -> CensusSelector {
+  Classes { classes: classes, severity: severity }
+}
+
+fn selector_located(
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  Located {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    severity: severity
+  }
+}
+
+fn severity_blocking() -> Severity {
+  SeverityBlocking
+}
+
+fn severity_advisory() -> Severity {
+  SeverityAdvisory
+}
+
+fn severity_either() -> Severity {
+  SeverityEither
+}
+
+fn cmp_eq() -> CensusCmp {
+  CountEq
+}
+
+fn cmp_at_least() -> CensusCmp {
+  CountAtLeast
+}
+
+// THE COUNTED ROW. `fixture` is compiled with the census fold, the selector's sum is taken, and `cmp`
+// decides it against `k`. A census that cannot be taken is the runner's typed CensusNotRunnable, never a
+// sum read as clean.
+fn row_count(
+  fixture: RunnerFixtureManifest,
+  selector: CensusSelector,
+  cmp: CensusCmp,
+  k: Int
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: CensusExpected { predicate: count(selector: selector, cmp: cmp, k: k) }
+  )
+}
+
+// CONVENIENCE SUGAR over `row_count` for the two projections that dominate the corpus: "the blocking
+// sum over these classes is exactly/at-least k" and "the located (class, subject) blocking count is
+// exactly k". An empty `classes` list means every class (the whole blocking census).
+fn row_blocking_classes_eq(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+fn row_blocking_classes_at_least(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: k
+  )
+}
+
+fn row_located_blocking_eq(
+  fixture: RunnerFixtureManifest,
+  diagnostic_class: String,
+  subject_name: String,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_located(
+      diagnostic_class: diagnostic_class,
+      subject_name: subject_name,
+      severity: severity_blocking()
+    ),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+// THE GENERIC SUGAR, one severity axis. These carry the `Severity` the corpus's `any_class_census`
+// (severity-independent class selection) needs and the located `== k` at any severity; the blocking sugar
+// above is the `Blocking`-specialised form that already dominates the corpus.
+fn row_classes_eq(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  severity: Severity,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+fn row_classes_at_least(
+  fixture: RunnerFixtureManifest,
+  classes: List<String>,
+  severity: Severity,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_classes(classes: classes, severity: severity),
+    cmp: cmp_at_least(),
+    k: k
+  )
+}
+
+fn row_located_eq(
+  fixture: RunnerFixtureManifest,
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity,
+  k: Int
+) -> CompileFixtureRow {
+  row_count(
+    fixture: fixture,
+    selector: selector_located(
+      diagnostic_class: diagnostic_class,
+      subject_name: subject_name,
+      severity: severity
+    ),
+    cmp: cmp_eq(),
+    k: k
+  )
+}
+
+// ONE CLAIM, TWO COMPILES. `fixture` is source_a (the row's own module) and `source_b` is the second
+// source carried in the expectation; the runner compiles BOTH with the same census fold inside the same
+// panic boundary and decides `relation` between them. A side that cannot be taken is the runner's typed
+// CensusPairNotRunnable naming which side, never an equal-or-differing verdict.
+fn row_census_pair(
+  fixture: RunnerFixtureManifest,
+  source_b: String,
+  relation: CensusPairRelation
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: census_pair_expected(source_b: source_b, relation: relation)
+  )
+}
+
+fn census_pair_expected(source_b: String, relation: CensusPairRelation) -> CompileExpectation {
+  CensusPairExpected { source_b: source_b, relation: relation }
+}
+
+fn census_relation_histograms_equal() -> CensusPairRelation {
+  HistogramsEqual
+}
+
+fn census_relation_blocking_histograms_equal() -> CensusPairRelation {
+  BlockingHistogramsEqual
+}
+
+fn census_relation_differ_by_exactly_key(
+  diagnostic_class: String,
+  subject_name: String
+) -> CensusPairRelation {
+  DifferByExactlyKey {
+    key: CensusRelationKey {
+      diagnostic_class: diagnostic_class as NonEmptyStr,
+      subject_name: subject_name
+    }
+  }
+}
+
+fn census_relation_count_delta(
+  selector: CensusSelector,
+  cmp: CensusDeltaCmp,
+  k: Int
+) -> CensusPairRelation {
+  CountDelta { selector: selector, cmp: cmp, k: k }
+}
+
+// `total blocking delta` is the `AllBlocking` selector over `CountDelta` -- sugar, not a distinct arm.
+fn census_relation_total_blocking_delta(cmp: CensusDeltaCmp, k: Int) -> CensusPairRelation {
+  CountDelta { selector: selector_all_blocking(), cmp: cmp, k: k }
+}
+
+fn delta_cmp_eq() -> CensusDeltaCmp {
+  DeltaEq
+}
+
+fn delta_cmp_at_least() -> CensusDeltaCmp {
+  DeltaAtLeast
+}
+
+fn delta_cmp_at_most() -> CensusDeltaCmp {
+  DeltaAtMost
 }
 
 // SEVERAL ROWS, ONE CLAIM: the claim that chained two emit checks with `&&` is one row whose checks
