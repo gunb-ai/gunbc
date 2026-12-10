@@ -702,17 +702,21 @@ fn index_manifest() -> std.process.ProcessExit {
 // that moment were 364 syntax nodes and 33 index entries. So the smallest residency change on this
 // node is not the pool's shape: it is DISCOVERY.
 //
-// Production already has a keyed door for exactly this question. v2.lens.module_graph::
-// module_declaration_facts_at_live is answered natively by cli_run::entry_resolve::
-// module_declaration_fact_at through cli_run::keyed_module_lookup -- "the keyed form derives the path
-// from the name and reads no other pool file" -- and the census it replaced is on record in its own
-// seed-growth row (gunbc.keyed_module_lookup_seed_growth: "the first keyed call lexed, parsed and
-// retained every pool file (~8.3 GiB, 16 s on the private composed pool of 10164 files)"). This leg
-// walks the subject through THAT door, transitively, and never enumerates a tree. It is not a new
-// by-spelling binder (series gunbc.plans.names_without_imports): the module name goes in, the declared
-// ROW comes out, the door is pre-existing and admitted, and it is differentially verified against the
-// census by keyed_reads_equal_the_whole_pool_census. What is new here is only WHO ASKS IT: the
-// reference-derived producer's own population, discovered by following its import closure.
+// The question is answered by the COMPILER, not by an interpreter builtin
+// (gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated, layer 1;
+// manager ruling msg_30e84b1f). v2.lens.module_graph::module_declaration_facts_via_read reads the
+// one file the layout law derives from the name, parsed by the compiler's own front end
+// (v2.compiler.module_file_read module_source_read); the keyed interpreter builtin this leg used to
+// call is deleted with this node, and the host loader's keyed_module_lookup -- the compiler loading
+// the program -- stays with its own offline Rust differential
+// (keyed_reads_equal_the_whole_pool_census, src/v1/stage0/src/cli_run/keyed_module_lookup.rs). The
+// census history stays on record in gunbc.keyed_module_lookup_seed_growth: "the first keyed call
+// lexed, parsed and retained every pool file (~8.3 GiB, 16 s on the private composed pool of 10164
+// files)". This leg walks the subject through the read, transitively, and never enumerates a tree.
+// It is not a new by-spelling binder (series gunbc.plans.names_without_imports): the module name
+// goes in, the declared ROW comes out, and the read is the admitted front-end door. What is new
+// here is only WHO ASKS IT: the reference-derived producer's own population, discovered by
+// following its import closure.
 //
 // THE SUBJECT IS THEN PINNED BY INVOCATION, NOT BY A TYPED LIST. Every file the closure reaches is
 // printed as closure_file=; a demanded module the door cannot answer is printed as closure_unresolved=
@@ -781,18 +785,18 @@ type SeedFacts {
   unanswered: List<String>
 }
 
-// THE SEED, THROUGH THE KEYED DOOR, over a caller-named pool root. seeded_facts is the dag-rooted
-// case the closure legs use; qualification_invocation needs the src/v2 door for the carrier modules.
-// One body, two entries, so there is no second enumerator of "what the door answered".
+// THE SEED, THROUGH THE COMPILER'S KEYED READ. The roots parameter is retired with the deleted
+// keyed builtin: the read derives each file from its NAME through the layout law, which binds both
+// the dag-rooted fixtures and the src/v2 carrier modules the qualification legs need. One body, so
+// there is no second enumerator of "what the read answered".
 fn seeded_facts_at(
-  roots: List<String>,
   modules: List<String>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
   let pairs = std.algebra.fold_list(
     xs: modules,
     empty: SeedFacts { facts: no_facts, unanswered: [] },
     cons: fn(acc, name) {
-      let rows = v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: roots, module_path: name)
+      let rows = v2.lens.module_graph.module_declaration_facts_via_read(module_name: name)
       if std.algebra.length(xs: rows) == 0 {
         SeedFacts {
           facts: acc.facts,
@@ -827,7 +831,7 @@ fn seeded_facts_at(
 // THE dag-ROOTED CASE, kept as the entry the closure and discovery legs call so their subject (and the
 // printed closure_file= list) is unchanged by the parameterization above.
 fn seeded_facts(modules: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
-  seeded_facts_at(roots: closure_roots, modules: modules)
+  seeded_facts_at(modules: modules)
 }
 
 fn print_reached_subject(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
@@ -1119,11 +1123,12 @@ fn producer_over_discovered(
 // module their own demands made loadable, enumerated by the keyed door rather than guessed - so the
 // pinned population in the PR body is what the producer actually walked, not what this file lists.
 // THE SUBJECT, SUPPLIED (running-program-closure-is-compiler-generated, layer 1: the four
-// v2.lens.module_graph census builtins are deleted; a consumer that asks about one FILE reads it
-// through the keyed door). The fixture roster the deleted root census used to enumerate under
-// dag/test/fixture/reference_derived_graph is PINNED HERE AS DATA and each row is read by name
-// through v2.lens.module_graph module_declaration_facts_at_live -- the keyed declaration read, one
-// row per named module, no directory listing anywhere. This is the same pinned-roster shape the
+// v2.lens.module_graph census builtins and their keyed forms are deleted; a consumer that asks
+// about one FILE reads it through the compiler's keyed read). The fixture roster the deleted root
+// census used to enumerate under dag/test/fixture/reference_derived_graph is PINNED HERE AS DATA
+// and each row is read by name through v2.lens.module_graph module_declaration_facts_via_read --
+// the file the layout law derives from the name, parsed by the compiler's own front end, one row
+// per named module, no directory listing anywhere. This is the same pinned-roster shape the
 // keyed_probe below already used (probe_names); the census leg now walks it instead of a root.
 data manifest_fixture_modules: List<String> = [
   "test.fixture.reference_derived_graph.consumer_body_value",
@@ -1141,7 +1146,8 @@ data manifest_fixture_modules: List<String> = [
   "test.fixture.reference_derived_graph.unrelated_same_spelled",
   // The two subject modules the resolver witnesses (dag/test/claim/long/dp_m3_subject_ref_resolution_witness,
   // dag/test/claim/long/decl_ref_resolution_witness) now take as SUPPLIED rows: their real files are
-  // read, once each, HERE -- through the keyed door, at exactly the one file each name derives
+  // read, once each, HERE -- through the compiler's keyed read, at exactly the one file each name
+  // derives
   // (ruling keen-otter-775 msg_bb6e23ec: the instrument's keyed leg is their single real-file read).
   "extdeps.cron",
   "v2.std.node",
@@ -1153,10 +1159,7 @@ fn manifest_importer_rows() -> List<v2.lens.module_graph.ModuleDeclarationFact> 
     empty: [],
     cons: fn(acc, name) {
       std.algebra.fold_list(
-        xs: v2.lens.module_graph.module_declaration_facts_at_live(
-          pool_roots: governed_dag_roots,
-          module_path: name
-        ),
+        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: name),
         empty: acc,
         cons: fn(inner, fact) { std.algebra.list_snoc_item(xs: inner, item: fact) }
       )
@@ -1259,12 +1262,12 @@ fn producer_closure() -> std.process.ProcessExit {
 }
 
 // ---------------------------------------------------------------- THE KEYED DOOR, PROBED DIRECTLY
-// Which authority is silent, isolated. The producer's discovery asks the keyed door
-// (v2.lens.module_graph module_declaration_facts_at_live -> v1_compiler.cli_run.keyed_module_lookup)
-// for one module at a time; the discovery leg can only tell that a demand was unanswered, not whether
-// the door, the layout, or the name is at fault. This leg asks the SAME door for named modules and
-// prints what it returns, and prints what the census says the same files declare, so a refusal is
-// attributed to an authority rather than narrated.
+// Which authority is silent, isolated. The producer's discovery asks the compiler's keyed read
+// (v2.lens.module_graph module_declaration_facts_via_read -> v2.compiler.module_file_read
+// module_source_read) for one module at a time; the discovery leg can only tell that a demand was
+// unanswered, not whether the read, the layout, or the name is at fault. This leg asks the SAME
+// read for named modules and prints what it returns, and prints what the pinned fixture roster
+// says the same files declare, so a refusal is attributed to an authority rather than narrated.
 data probe_names: List<String> = [
   "std.types",
   "std.optional",
@@ -1351,7 +1354,7 @@ fn keyed_probe() -> std.process.ProcessExit {
     xs: probe_names,
     empty: true,
     cons: fn(acc, name) {
-      let facts = v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: governed_dag_roots, module_path: name)
+      let facts = v2.lens.module_graph.module_declaration_facts_via_read(module_name: name)
       let _n = mark(
         field: concat("door_answered_", name),
         value: concat(
@@ -1657,7 +1660,7 @@ data qualification_carrier_modules: List<String> = ["v2.lens.module_graph", "v2.
 
 fn qualification_invocation() -> std.process.ProcessExit {
   let _subject_line = mark(field: "subject", value: concat(qualification_subject_module, concat("::", qualification_subject_decl)))
-  match seeded_facts_at(roots: qualification_roots, modules: qualification_carrier_modules) {
+  match seeded_facts_at(modules: qualification_carrier_modules) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       std.process.exit_failure(reason: "rdpr: a carrier module was not answered by the keyed door")
     v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
@@ -1792,7 +1795,7 @@ fn scoped_arm(
   refuse_name: String
 ) -> std.process.ProcessExit {
   let _subject_line = mark(field: "scoped_subject", value: seed_module)
-  match seeded_facts_at(roots: closure_roots, modules: [seed_module]) {
+  match seeded_facts_at(modules: [seed_module]) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       std.process.exit_failure(reason: "rdpr: the scoped arm's seed was not answered by the keyed door")
     v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
@@ -2540,7 +2543,7 @@ fn carrier_shape_invoked(
 }
 
 fn carrier_shape() -> std.process.ProcessExit {
-  match seeded_facts_at(roots: qualification_roots, modules: [carrier_shape_module]) {
+  match seeded_facts_at(modules: [carrier_shape_module]) {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "carrier_shape_seeded_facts")
       let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))

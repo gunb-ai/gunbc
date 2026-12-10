@@ -28275,64 +28275,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.dependency_resolution_facts_at" { "dependency_resolution_facts_at" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts_at")?;
-                let importer_path =
-                    expect_value_str($positional.get(1).copied(), "dependency_resolution_facts_at")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts_at")?;
-                // The pool roots are anchored as directories, so they refuse typed here like the
-                // population read's. The importer is a FILE path by contract and is never anchored:
-                // it is a key into the population's importer grouping, not a root to walk.
-                refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts_at",
-                    &pool_roots,
-                )?;
-                // Same row shape as the population read, so a `.dag` consumer switching to the keyed
-                // form changes its source of rows and not its fold.
-                let facts = crate::cli_run::dependency_resolution_facts_at(
-                    &pool_roots,
-                    importer_path.as_str(),
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDependencyEdge"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                            ($ctx.sym("target_module"), str_value(f.import_module)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.module_declaration_facts_at" { "module_declaration_facts_at" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "module_declaration_facts_at")?;
-                let module_path =
-                    expect_value_str($positional.get(1).copied(), "module_declaration_facts_at")?;
-                // A list of zero or one, not an Optional: the keyed read stays the same SHAPE as the
-                // population read it narrows, so a `.dag` consumer switching to it changes its
-                // source of rows and not its fold.
-                let mut items: Vec<Value> = Vec::new();
-                if let Some(f) =
-                    crate::cli_run::module_declaration_fact_at(&pool_roots, module_path.as_str())
-                {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDeclarationFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), str_value(f.module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.shell_materialize_operation_argv" { "shell_materialize_operation_argv" } => {
                 let path = expect_str(
                     $positional.first().copied(),

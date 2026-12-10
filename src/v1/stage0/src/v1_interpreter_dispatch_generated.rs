@@ -69,8 +69,6 @@ pub enum EvalBuiltinArm {
     FreeCallEmitHostNativeCacheEvict,
     FreeCallContiguousLoopElementwiseKernel,
     FreeCallContiguousLoopElementwiseFloatKernel,
-    FreeCallDependencyResolutionFactsAt,
-    FreeCallModuleDeclarationFactsAt,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
     FreeCallParsedImportStatements,
@@ -151,8 +149,6 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "emit_host_native_cache_evict" => Some(EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict),
         "contiguous_loop_elementwise_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel),
         "contiguous_loop_elementwise_float_kernel" => Some(EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel),
-        "dependency_resolution_facts_at" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAt),
-        "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
@@ -231,8 +227,6 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.emit_host_native_cache_evict") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallEmitHostNativeCacheEvict };
     ("free_call.contiguous_loop_elementwise_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseKernel };
     ("free_call.contiguous_loop_elementwise_float_kernel") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallContiguousLoopElementwiseFloatKernel };
-    ("free_call.dependency_resolution_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAt };
-    ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };

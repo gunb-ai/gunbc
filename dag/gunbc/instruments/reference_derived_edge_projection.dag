@@ -62,10 +62,11 @@ fn refused_demands(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
 // never look the same in a log.
 // THE SUBJECT, SUPPLIED (running-program-closure-is-compiler-generated, layer 1: the four
 // v2.lens.module_graph census builtins are deleted; a consumer that asks about one FILE reads it
-// through the keyed door). The fixture roster the deleted root census used to enumerate under
-// dag/test/fixture/reference_derived_graph is PINNED HERE AS DATA and each row is read by name
-// through v2.lens.module_graph module_declaration_facts_at_live -- the keyed declaration read, one
-// row per named module, no directory listing anywhere. This is the same pinned-roster shape the
+// through the compiler's keyed read). The fixture roster the deleted root census used to enumerate
+// under dag/test/fixture/reference_derived_graph is PINNED HERE AS DATA and each row is read by
+// name through v2.lens.module_graph module_declaration_facts_via_read -- the file the layout law
+// derives from the name, parsed by the compiler's own front end, one row per named module, no
+// directory listing anywhere. This is the same pinned-roster shape the
 // keyed_probe below already used (probe_names); the census leg now walks it instead of a root.
 data manifest_fixture_modules: List<String> = [
   "test.fixture.reference_derived_graph.consumer_body_value",
@@ -89,10 +90,7 @@ fn manifest_importer_rows() -> List<v2.lens.module_graph.ModuleDeclarationFact> 
     empty: [],
     cons: fn(acc, name) {
       std.algebra.fold_list(
-        xs: v2.lens.module_graph.module_declaration_facts_at_live(
-          pool_roots: governed_dag_roots,
-          module_path: name
-        ),
+        xs: v2.lens.module_graph.module_declaration_facts_via_read(module_name: name),
         empty: acc,
         cons: fn(inner, fact) { std.algebra.list_snoc_item(xs: inner, item: fact) }
       )
