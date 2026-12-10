@@ -3,249 +3,182 @@ module gunbc.instrument.sc267_slice1
 // FIRST SLICE (node namespace-reference-derived-closure, ticket first_slice text; module pick
 // src/v2/compiler/lexical_scope.dag accepted by manager msg_60a01001). One native-seven-closure
 // module: its dependency set DERIVED from what its references resolved to (the reference-derived
-// edge projection over the production pool) versus the set its IMPORT LIST produced
-// (import_resolution_facts_live rows for the same path). Both sets printed; the difference printed
-// with the target_declared flag (the per-module reason field). Measure-only; drivers branch.
-// Bisect legs s_sel/s_ready/s_pool/s_fold print stage sizes so a silent rc=1 locates its stage.
+// edge projection, v2.lens.module_graph::reference_derived_resolution_facts over the production
+// pool) versus the set its IMPORT LIST produced (import_resolution_facts_live rows for the same
+// path). Both sets printed; target_declared rides each derived row as the reason field.
+// Measure-only; drivers branch. Bisect legs s_sel/s_ready/s_pool/s_fold locate a refusing stage.
 
-fn path_of_target(target: DeclRef): text:
-  "module dotted path of a projection target."
-  case target.owners of
-    [owner] -> owner
-    _ -> "?"
-  end
+import v2.std.text { String, string_eq }
+import std.integer { int_to_decimal_string }
+import std.algebra { Cons, Empty, FreeMonoid, fold_list }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
 
-test fn s_sel:
-  "bisect: census + selected rows."
-  effect: none
-  body:
-    let target_path: text = "src/v2/compiler/lexical_scope.dag"
-    let census: Outcome<Census> = module_declaration_facts_live(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      pool_roots: ["dag", "src/v2"],
-      importer_roots: ["dag", "src/v2"])
-    let selected: Outcome<Census> = case census of
-      Accepted c -> Accepted(Census { rows: filter(p: -> r { r.path == target_path }, xs: c.rows) })
-      Rejected cause -> Rejected(Rejection {
-        reason: "sc267_slice1_census_refused",
-        locus: "dag/gunbc/instruments/sc267_slice1.dag",
-        cause: cause })
-    end
-    fail(concat("S|sel:", case selected of
-      Accepted sel -> int_to_decimal_string(value: size(list: sel.rows))
-      Rejected cause -> concat("cause:", cause.cause)))
+fn fail(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: reason }
+}
 
-test fn s_ready:
-  "bisect: closing set size."
-  effect: none
-  body:
-    let target_path: text = "src/v2/compiler/lexical_scope.dag"
-    let census: Outcome<Census> = module_declaration_facts_live(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      pool_roots: ["dag", "src/v2"],
-      importer_roots: ["dag", "src/v2"])
-    let selected: Outcome<Census> = case census of
-      Accepted c -> Accepted(Census { rows: filter(p: -> r { r.path == target_path }, xs: c.rows) })
-      Rejected cause -> Rejected(Rejection {
-        reason: "sc267_slice1_census_refused",
-        locus: "dag/gunbc/instruments/sc267_slice1.dag",
-        cause: cause })
-    end
-    let ready: Outcome<list<Declaration>> = case selected of
-      Accepted sel -> case size(list: sel.rows) of
-        0 -> Rejected(Rejection {
-          reason: "sc267_slice1_no_rows",
-          locus: "dag/gunbc/instruments/sc267_slice1.dag",
-          cause: "target module has no declaration rows" })
-        _ -> declared_facts_closing_import_modules(
-          source_roots: ["dag", "src/v2"],
-          module_source_roots: ["dag", "src/v2"],
-          files: map(f: -> r { r.path }, xs: sel.rows))
-      end
-      Rejected cause -> Rejected(cause)
-    end
-    fail(concat("S|ready:", case ready of
-      Accepted ds -> int_to_decimal_string(value: size(list: ds))
-      Rejected cause -> concat("cause:", cause.cause)))
+fn target_path() -> String {
+  "src/v2/compiler/lexical_scope.dag"
+}
 
-test fn s_pool:
-  "bisect: pool roster size."
-  effect: none
-  body:
-    let target_path: text = "src/v2/compiler/lexical_scope.dag"
-    let census: Outcome<Census> = module_declaration_facts_live(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      pool_roots: ["dag", "src/v2"],
-      importer_roots: ["dag", "src/v2"])
-    let selected: Outcome<Census> = case census of
-      Accepted c -> Accepted(Census { rows: filter(p: -> r { r.path == target_path }, xs: c.rows) })
-      Rejected cause -> Rejected(Rejection {
-        reason: "sc267_slice1_census_refused",
-        locus: "dag/gunbc/instruments/sc267_slice1.dag",
-        cause: cause })
-    end
-    let ready: Outcome<list<Declaration>> = case selected of
-      Accepted sel -> case size(list: sel.rows) of
-        0 -> Rejected(Rejection {
-          reason: "sc267_slice1_no_rows",
-          locus: "dag/gunbc/instruments/sc267_slice1.dag",
-          cause: "target module has no declaration rows" })
-        _ -> declared_facts_closing_import_modules(
-          source_roots: ["dag", "src/v2"],
-          module_source_roots: ["dag", "src/v2"],
-          files: map(f: -> r { r.path }, xs: sel.rows))
-      end
-      Rejected cause -> Rejected(cause)
-    end
-    let pool: Outcome<ReferenceDerivedPool> = case ready of
-      Accepted ds -> load_reference_derived_pool(
-        declared: ds, pool_roots: ["dag", "src/v2"])
-      Rejected cause -> Rejected(cause)
-    end
-    fail(concat("S|pool:", case pool of
-      Accepted p -> int_to_decimal_string(value: size(list: p.roster))
-      Rejected cause -> concat("cause:", cause.cause)))
+fn pool_roots() -> List<String> {
+  ["dag", "src/v2"]
+}
 
-test fn s_fold:
-  "bisect: edge fold size."
-  effect: none
-  body:
-    let target_path: text = "src/v2/compiler/lexical_scope.dag"
-    let census: Outcome<Census> = module_declaration_facts_live(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      pool_roots: ["dag", "src/v2"],
-      importer_roots: ["dag", "src/v2"])
-    let selected: Outcome<Census> = case census of
-      Accepted c -> Accepted(Census { rows: filter(p: -> r { r.path == target_path }, xs: c.rows) })
-      Rejected cause -> Rejected(Rejection {
-        reason: "sc267_slice1_census_refused",
-        locus: "dag/gunbc/instruments/sc267_slice1.dag",
-        cause: cause })
-    end
-    let ready: Outcome<list<Declaration>> = case selected of
-      Accepted sel -> case size(list: sel.rows) of
-        0 -> Rejected(Rejection {
-          reason: "sc267_slice1_no_rows",
-          locus: "dag/gunbc/instruments/sc267_slice1.dag",
-          cause: "target module has no declaration rows" })
-        _ -> declared_facts_closing_import_modules(
-          source_roots: ["dag", "src/v2"],
-          module_source_roots: ["dag", "src/v2"],
-          files: map(f: -> r { r.path }, xs: sel.rows))
-      end
-      Rejected cause -> Rejected(cause)
-    end
-    let pool: Outcome<ReferenceDerivedPool> = case ready of
-      Accepted ds -> load_reference_derived_pool(
-        declared: ds, pool_roots: ["dag", "src/v2"])
-      Rejected cause -> Rejected(cause)
-    end
-    let fold: Outcome<ReferenceDerivedEdgeFold> = case ready of
-      Accepted ds -> case pool of
-        Accepted p -> case filter(p: -> d { d.path == target_path }, xs: ds) of
-          [importer] -> emit_reference_edges_for_importer(
-            fact: importer, roots: ["dag", "src/v2"], pool: p)
-          _ -> Rejected(Rejection {
-            reason: "sc267_slice1_importer_missing",
-            locus: "dag/gunbc/instruments/sc267_slice1.dag",
-            cause: "target module absent from the closing set" })
-        end
-        Rejected cause -> Rejected(cause)
-      end
-      Rejected cause -> Rejected(cause)
-    end
-    fail(concat("S|fold:", case fold of
-      Accepted f -> int_to_decimal_string(value: size(list: f.edges))
-      Rejected cause -> concat("cause:", cause.cause)))
+fn importer_roots() -> List<String> {
+  ["src/v2/compiler"]
+}
 
-test fn slice1:
-  "derived edge targets for src/v2/compiler/lexical_scope.dag (production producer route)."
-  effect: none
-  body:
-    let target_path: text = "src/v2/compiler/lexical_scope.dag"
-    let census: Outcome<Census> = module_declaration_facts_live(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      pool_roots: ["dag", "src/v2"],
-      importer_roots: ["dag", "src/v2"])
-    let selected: Outcome<Census> = case census of
-      Accepted c -> Accepted(Census { rows: filter(p: -> r { r.path == target_path }, xs: c.rows) })
-      Rejected cause -> Rejected(Rejection {
-        reason: "sc267_slice1_census_refused",
-        locus: "dag/gunbc/instruments/sc267_slice1.dag",
-        cause: cause })
-    end
-    let ready: Outcome<list<Declaration>> = case selected of
-      Accepted sel -> case size(list: sel.rows) of
-        0 -> Rejected(Rejection {
-          reason: "sc267_slice1_no_rows",
-          locus: "dag/gunbc/instruments/sc267_slice1.dag",
-          cause: "target module has no declaration rows" })
-        _ -> declared_facts_closing_import_modules(
-          source_roots: ["dag", "src/v2"],
-          module_source_roots: ["dag", "src/v2"],
-          files: map(f: -> r { r.path }, xs: sel.rows))
-      end
-      Rejected cause -> Rejected(cause)
-    end
-    let pool: Outcome<ReferenceDerivedPool> = case ready of
-      Accepted ds -> load_reference_derived_pool(
-        declared: ds, pool_roots: ["dag", "src/v2"])
-      Rejected cause -> Rejected(cause)
-    end
-    let fold: Outcome<ReferenceDerivedEdgeFold> = case ready of
-      Accepted ds -> case pool of
-        Accepted p -> case filter(p: -> d { d.path == target_path }, xs: ds) of
-          [importer] -> emit_reference_edges_for_importer(
-            fact: importer, roots: ["dag", "src/v2"], pool: p)
-          _ -> Rejected(Rejection {
-            reason: "sc267_slice1_importer_missing",
-            locus: "dag/gunbc/instruments/sc267_slice1.dag",
-            cause: "target module absent from the closing set" })
-        end
-        Rejected cause -> Rejected(cause)
-      end
-      Rejected cause -> Rejected(cause)
-    end
-    case fold of
-      Accepted f ->
-        let dump: text = std.algebra.fold_list(
-          f: -> acc, e {
-            concat(acc, concat(";", concat(
-              path_of_target(target: e.target),
-              concat(".", e.target.declaration))))
-          },
-          xs: f.edges,
-          seed: "")
-        fail(concat("SLICE1|derived:", dump))
-      Rejected cause -> fail(concat("SLICE1|cause:", cause.cause))
-    end
+fn edge_text(e: v2.lens.module_graph.ModuleDependencyEdge) -> String {
+  concat(
+    e.target_module,
+    if e.target_declared {
+      "(declared)"
+    } else {
+      "(undeclared)"
+    }
+  )
+}
 
-test fn slice1_imports:
-  "import-list side: import_resolution_facts_live rows for the target module."
-  effect: none
-  body:
-    let target_path: text = "src/v2/compiler/lexical_scope.dag"
-    let census: Outcome<Census> = import_resolution_facts_live(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      pool_roots: ["dag", "src/v2"],
-      importer_roots: ["src/v2/compiler"])
-    fail(concat("SLICE1|imports:", case census of
-      Accepted c -> case filter(p: -> r { r.path == target_path }, xs: c.rows) of
-        [] -> "none"
-        rows -> std.algebra.fold_list(
-          f: -> acc, r {
-            case r.imports of
-              [imp] -> concat(acc, concat(";", imp.module))
-              _ -> concat(acc, ";?")
-            end
-          },
-          xs: rows,
-          seed: "")
-      end
-      Rejected cause -> concat("cause:", cause.cause)))
+fn join_edges(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  fold_list(
+    xs: edges,
+    empty: "",
+    cons: fn(a, e) {
+      if string_eq(a: a, b: "") {
+        edge_text(e: e)
+      } else {
+        concat(a, concat(";", edge_text(e: e)))
+      }
+    }
+  )
+}
+
+fn facts_for_target() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: importer_roots()),
+    predicate: fn(fact) { string_eq(a: fact.path, b: target_path()) }
+  )
+}
+
+test fn s_sel() -> std.process.ProcessExit {
+  fail(concat("S|sel:", int_to_decimal_string(value: std.algebra.length(xs: facts_for_target()))))
+}
+
+test fn s_ready() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|ready:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      fail(concat("S|ready:", int_to_decimal_string(value: std.algebra.length(xs: ds))))
+  }
+}
+
+test fn s_pool() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|pool:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } => match v2.lens.module_graph.load_reference_derived_pool(
+      declared: ds,
+      pool_roots: pool_roots()
+    ) {
+      Rejected { diagnostics: _ } => fail("S|pool:REFUSED")
+      Accepted { value: p, diagnostics: _ } =>
+        fail(concat("S|pool:", int_to_decimal_string(value: std.algebra.length(xs: p.roster))))
+    }
+  }
+}
+
+test fn s_fold() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|fold:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } => match v2.lens.module_graph.load_reference_derived_pool(
+      declared: ds,
+      pool_roots: pool_roots()
+    ) {
+      Rejected { diagnostics: _ } => fail("S|fold:pool:REFUSED")
+      Accepted { value: p, diagnostics: _ } => match facts_for_target() {
+        Cons { head: importer, tail: _ } => match v2.lens.module_graph.emit_reference_edges_for_importer(
+          fact: importer,
+          pool: p
+        ) {
+          Rejected { diagnostics: _ } => fail("S|fold:emit:REFUSED")
+          Accepted { value: f, diagnostics: _ } => fail(concat(
+            "S|fold:",
+            join_edges(edges: f.edges)
+          ))
+        }
+        Empty => fail("S|fold:no_importer")
+        _ => fail("S|fold:dup_importer")
+      }
+    }
+  }
+}
+
+test fn slice1() -> std.process.ProcessExit {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots(),
+    importer_roots: importer_roots(),
+    exclude_substrings: []
+  ) {
+    Rejected { diagnostics: _ } => fail("SLICE1|producer:REFUSED")
+    Accepted { value: edges, diagnostics: _ } => fail(concat(
+      "SLICE1|derived:",
+      join_edges(edges: filter(
+        xs: edges,
+        predicate: fn(e) { string_eq(a: e.path, b: target_path()) }
+      ))
+    ))
+  }
+}
+
+test fn slice1_all() -> std.process.ProcessExit {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots(),
+    importer_roots: importer_roots(),
+    exclude_substrings: []
+  ) {
+    Rejected { diagnostics: _ } => fail("SLICE1|producer:REFUSED")
+    Accepted { value: edges, diagnostics: _ } => fail(concat(
+      "SLICE1|derived_all_importers:",
+      int_to_decimal_string(value: std.algebra.length(xs: edges))
+    ))
+  }
+}
+
+test fn slice1_imports() -> std.process.ProcessExit {
+  fail(concat(
+    "SLICE1|imports:",
+    fold_list(
+      xs: filter(
+        xs: v2.lens.module_graph.import_resolution_facts_live(
+          pool_roots: pool_roots(),
+          importer_roots: importer_roots(),
+          exclude_substrings: []
+        ),
+        predicate: fn(r) { string_eq(a: r.path, b: target_path()) }
+      ),
+      empty: "",
+      cons: fn(a, r) {
+        concat(
+          a,
+          concat(";", concat(
+            r.import_module,
+            if r.target_declared {
+              "(declared)"
+            } else {
+              "(undeclared)"
+            }
+          ))
+        )
+      }
+    )
+  ))
+}
