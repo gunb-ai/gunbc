@@ -59,13 +59,25 @@ import v2.std.text { String }
 // Corroborated at the producing authority: src/v2/std/decl_facts_skeleton.dag:149-180 states "The host
 // marks a record-literal's authored constructor name with a SECOND, NAMED edge (record_construction_spelling)"
 // -- parse plus normalize cannot carry it. Nothing is ported around the node: no lexeme-value exclusion,
-// no witness-local Cons/Empty filter. The tripwire below carries the withheld state, so THIS file goes red
-// when the prerequisite lands and the six rows must be re-credited.
+// no witness-local Cons/Empty filter.
 //
-// LEDGER MAPPING, stated plainly: six deleted identities, three per-home zero conjuncts in the one read
-// claim plus the executed probe pair -- not six separate claims, because a second read of the same home in
-// one module is forbidden. A withheld obligation is not a restored guarantee, and no count of claims here
-// is a count of restored guarantees.
+// THE WITHHOLDING PREDICATE AND ITS REPLACEMENT CONTRACT. The read claim below does NOT rest on a
+// target-specific zero count. It asserts, over each whole home, that the construction-provenance
+// REPRESENTATION is absent: no subtree edge carries any label from the provenance-carrier class
+// (census_provenance_carrier_names below). The class is the hook, not a mandate: the prerequisite node's
+// boundary explicitly permits a carrier other than record_construction_spelling, so the class is not the
+// old edge re-asserted -- it is the set of names by which a provenance edge would be recognizable today.
+// HONEST LIMIT: a predicate over a name class cannot by itself notice an entirely novel carrier name. The
+// trigger is therefore the DELIVERY ITSELF: landing rn_YF9ILOJHSBS4FIGTZMS9C2TT5N must replace this
+// withholding predicate and re-credit the six named rows (the node's own acceptance is red-gated on their
+// restoration -- its red is the executed DID-NOT-HOLD set; do not land it with this file untouched). When
+// a carrier appears under a known name, the claim below goes red on its own.
+//
+// LEDGER MAPPING, stated plainly: six deleted identities, WITHHELD -- the read claim carries the typed
+// withheld STATE (carrier-class absence over each whole home, plus the atom-presence non-vacuity conjunct
+// that keeps the zeros honest), not six separate claims, because a second read of the same home in one
+// module is forbidden and the six themselves need the withheld edge. A withheld obligation is not a
+// restored guarantee, and no count of claims here is a count of restored guarantees.
 
 data census_home_specimens: String = "test.fixture.record_construction_census.specimens"
 data census_home_homonym: String = "test.fixture.record_construction_census.homonym"
@@ -91,9 +103,13 @@ data census_planted_names: List<String> = [
 // THE ONE READ CLAIM. Three keyed reads, one per home, each home exactly once. Asserts (a) the route: the
 // declaring-edge bindings the keyed read attributes to each home (v2.compiler.lexical_scope
 // module_root_declaration_bindings -- provenance over declaring edges, never a lexeme filter) cover the
-// planted roster, and (b) the TYPED WITHHELD STATE of the census mechanism: zero construction-spelling
-// occurrences over each home's root for the census target, i.e. exactly the state the prerequisite owes
-// (PR-5 axis_home_is_withheld polarity: it goes RED when the prerequisite lands).
+// planted roster AND the original missing-subject lookup over the ACQUIRED population (typed: the name the
+// fixtures never author is MISSING), and (b) the TYPED WITHHELD STATE of the census mechanism: the
+// construction-provenance REPRESENTATION is absent over each whole home (no carrier-class edge anywhere),
+// with a non-vacuity conjunct that the census target atom itself IS present in the specimens root -- so
+// the absence is about the provenance edge class, not about a missing subject. If a carrier appears under
+// a known name this goes RED; the delivery's replacement contract (see the withheld paragraph) covers a
+// novel carrier name.
 test fn w_census_fixture_homes_read_and_edge_provenance_is_withheld() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
@@ -108,9 +124,14 @@ test fn w_census_fixture_homes_read_and_edge_provenance_is_withheld() -> Bool {
                 HomeModuleUnread { home: _, file: _, cause: _ } => false
                 HomeModuleParsed { home: _, file: _, root: root_q, imported: _, bindings: _ } =>
                   census_roster_covers(root_s: root_s, root_h: root_h, root_q: root_q)
-                    && census_construction_count(n: root_s, target: symbol_of(text: "CensusProbeSubject")) == 0
-                    && census_construction_count(n: root_h, target: symbol_of(text: "CensusProbeSubject")) == 0
-                    && census_construction_count(n: root_q, target: symbol_of(text: "CensusProbeSubject")) == 0
+                    && census_subject_missing(
+                      names: census_all_names(root_s: root_s, root_h: root_h, root_q: root_q),
+                      decl: "census_probe_absent_decl",
+                    )
+                    && census_target_atom_present(n: root_s, target: symbol_of(text: "CensusProbeSubject"))
+                    && census_provenance_representation_absent(n: root_s)
+                    && census_provenance_representation_absent(n: root_h)
+                    && census_provenance_representation_absent(n: root_q)
               }
           }
       }
@@ -118,11 +139,90 @@ test fn w_census_fixture_homes_read_and_edge_provenance_is_withheld() -> Bool {
 }
 
 fn census_roster_covers(root_s: Node, root_h: Node, root_q: Node) -> Bool {
-  let names = list_append(
+  census_all_member(needles: census_planted_names, hay: census_all_names(root_s: root_s, root_h: root_h, root_q: root_q))
+}
+
+fn census_all_names(root_s: Node, root_h: Node, root_q: Node) -> List<String> {
+  list_append(
     left: list_append(left: census_binding_names(root_s), right: census_binding_names(root_h)),
     right: census_binding_names(root_q),
   )
-  census_all_member(needles: census_planted_names, hay: names)
+}
+
+// Typed missing-subject lookup, SHARED by the live claim (acquired population) and the supplied claim
+// (roster twin). The original asked the acquired declaration population for census_probe_absent_decl and
+// required the negative sentinel (-1 from the deleted host census_count_for_decl); a typed MISSING result
+// is the improvement over the integer sentinel the side chat accepted.
+type CensusSubjectPresence = CensusSubjectFound { decl: String } | CensusSubjectMissing { decl: String }
+
+fn census_subject_presence(names: List<String>, decl: String) -> CensusSubjectPresence {
+  if census_member(needle: decl, hay: names) {
+    CensusSubjectFound { decl: decl }
+  } else {
+    CensusSubjectMissing { decl: decl }
+  }
+}
+
+fn census_subject_missing(names: List<String>, decl: String) -> Bool {
+  match census_subject_presence(names: names, decl: decl) {
+    CensusSubjectMissing { decl: _ } => true
+    CensusSubjectFound { decl: _ } => false
+  }
+}
+
+fn census_subject_found(names: List<String>, decl: String) -> Bool {
+  match census_subject_presence(names: names, decl: decl) {
+    CensusSubjectFound { decl: _ } => true
+    CensusSubjectMissing { decl: _ } => false
+  }
+}
+
+// Non-vacuity for the withheld state: the census target atom must actually occur in the home, so the
+// carrier-class absence below measures the provenance edge class and not an absent subject.
+fn census_target_atom_present(n: Node, target: Symbol) -> Bool {
+  census_atom_occurrences(n: n, target: target) > 0
+}
+
+fn census_atom_occurrences(n: Node, target: Symbol) -> Int {
+  fold_node(
+    n: n,
+    algebra: NodeFold {
+      init: fn(n0) {
+        match n0.kind {
+          TypeNode { connective: Atom { identity: s } } =>
+            if symbol_lexeme(sym: s) == symbol_lexeme(sym: target) { 1 } else { 0 }
+          _ => 0
+        }
+      },
+      step: fn(acc, e, child) { acc + child }
+    }
+  )
+}
+
+// The provenance-carrier CLASS: names by which a construction-provenance edge would be recognizable today.
+// NOT a mandate to reproduce the old edge: see the replacement contract in the withheld paragraph.
+data census_provenance_carrier_names: List<String> = ["record_construction_spelling"]
+
+fn census_edge_is_carrier(e: Edge) -> Bool {
+  match e.label {
+    StructuralLabel { label: _ } => false
+    Positional => false
+    Authored { name: nm } => census_member(needle: symbol_lexeme(sym: nm), hay: census_provenance_carrier_names)
+  }
+}
+
+fn census_carrier_edge_count(n: Node) -> Int {
+  fold_node(
+    n: n,
+    algebra: NodeFold {
+      init: fn(n0) { 0 },
+      step: fn(acc, e, child) { acc + child + (if census_edge_is_carrier(e: e) { 1 } else { 0 }) }
+    }
+  )
+}
+
+fn census_provenance_representation_absent(n: Node) -> Bool {
+  census_carrier_edge_count(n: n) == 0
 }
 
 fn census_binding_names(root: Node) -> List<String> {
@@ -198,14 +298,17 @@ fn census_construction_count(n: Node, target: Symbol) -> Int {
 
 // ---- supplied-input claims: no second read of any home; inputs shaped like the read's output ----
 
-// PORTED identity (missing_specimen_refuses_as_negative_sentinel, :107 at 3839fd3e9b7^). A name-only
-// obligation that needs no edge: every planted name is present in the roster and a name the fixtures never
-// author is absent from it. The roster here is the SUPPLIED twin of the read's binding-name output -- the
-// sentinel logic is exercised on it, and the real population is carried by the read claim above.
+// PORTED identity (missing_specimen_refuses_as_negative_sentinel, :107 at 3839fd3e9b7^), restored under its
+// ORIGINAL NAME as an independently selectable claim. The original queried the ACQUIRED declaration
+// population for census_probe_absent_decl and required the negative sentinel. The acquired half of that
+// obligation is a conjunct of the read claim (same shared predicate, real population); this claim
+// exercises the same predicate on the SUPPLIED twin roster: every planted name is FOUND and the original
+// missing subject is MISSING -- the lookup, not membership in an invented list.
 test fn missing_specimen_refuses_as_negative_sentinel() -> Bool {
   let supplied_roster = list_append(left: census_planted_names, right: ["record_construction_census_fixture_note"])
   census_all_member(needles: census_planted_names, hay: supplied_roster)
-    && !census_member(needle: "census_probe_no_such_specimen_dp_r6_red", hay: supplied_roster)
+    && census_subject_missing(names: supplied_roster, decl: "census_probe_absent_decl")
+    && census_subject_found(names: supplied_roster, decl: "census_probe_constructs_subject")
 }
 
 // MECHANISM CONTROL over SUPPLIED nodes: the restored fold must be able to count at all. A node authored
