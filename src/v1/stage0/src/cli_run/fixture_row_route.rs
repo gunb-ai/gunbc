@@ -3564,6 +3564,10 @@ mod tests {
                 completed: true,
                 module_count,
                 emitted_files: 1,
+                // The module-count check reads only `module_count`; the emitted bytes and the registry
+                // projection are irrelevant to it, so both are empty here.
+                emitted: Vec::new(),
+                resolved_rust_functions: Vec::new(),
             }),
         };
         // The honest pin: 3 modules compiled, expected 3 -> HELD.
