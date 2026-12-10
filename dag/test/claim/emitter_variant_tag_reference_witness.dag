@@ -96,11 +96,19 @@ test data qualified_payload_variant_tag_arms_bind_without_traversal: CompileFixt
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module vpayq\n\nimport std.types { String, Int, List }\n\ntype Payload\n  = Light\n  | Heavy { rows: List<Int>, names: List<String> }\n\nfn tag_of(p: Payload) -> String {\n  std.reflection.discriminant(v: p)\n}\n")), "src/vpayq.rs", ["match", "Payload::Heavy { .. } =>", "\"Heavy\".to_string()"], ["format!", "v1_rt::discriminant"])
 
 // THE UNSUPPORTED-OPERAND NEGATIVE (side chat, manager msg 6d9611f5 items 1 and 2). A generic type
-// parameter is neither a coproduct nor a positively established record: the lowering must REFUSE at
-// the realization boundary -- the file's located-refusal vehicle, a compile_error! naming the seam,
-// the operand and the module -- and must never answer with the type parameter's NAME. The excludes
-// carry that half: a generated constant "T".to_string() (the spelling the pre-review else/Absent arms
-// returned) does NOT satisfy this row, nor does any match (there is no declared variant set to match
-// over). No general reflection is admitted for a T.
+// parameter is neither a coproduct nor a positively established record, so the lowering must REFUSE at
+// the realization boundary. Measured at this head (gunbc compile of the same module): the parameter
+// resolves to its generic-parameter declaration, which is not a coproduct and not a Conj, so the
+// unsupported arm fires -- the file's located-refusal vehicle, a compile_error! naming the seam, the
+// operand and the module:
+//   pub fn tag_of_generic<T: Clone>(v: T) -> String {
+//       compile_error!("std.reflection.discriminant: unsupported operand T in vgen: the declaration
+//                       is neither a coproduct nor a record; no tag derives")
+//   }
+// The row requires exactly that located refusal and FORBIDS the two answers the pre-review code gave
+// without authority: the generated constant "T".to_string() (the type parameter's NAME as a tag) and
+// any match (there is no declared variant set to match over). The unresolved/Absent arm (an operand
+// resolving to no declaration at all) carries the same refusal shape in the lowering; a fixture
+// cannot reach it because an unresolvable operand type is refused earlier, at typechecking.
 test data generic_operand_refuses_never_spells: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vgen\n\nimport std.types { String }\n\nfn tag_of_generic<T>(v: T) -> String {\n  std.reflection.discriminant(v: v)\n}\n")), "src/vgen.rs", ["compile_error!", "std.reflection.discriminant: unresolved operand type T in vgen"], ["\"T\".to_string()", "match"])
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vgen\n\nimport std.types { String }\n\nfn tag_of_generic<T>(v: T) -> String {\n  std.reflection.discriminant(v: v)\n}\n")), "src/vgen.rs", ["compile_error!(\"std.reflection.discriminant: unsupported operand T in vgen: the declaration is neither a coproduct nor a record; no tag derives\")"], ["\"T\".to_string()", "match"])
