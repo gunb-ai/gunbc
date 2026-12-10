@@ -51,9 +51,10 @@ import std.decl_ref { decl_ref }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count, cas_generation_first }
 import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldHolderReport, durable_hold_owner_equal,
-  HolderObservedDead,
+  HolderObservedDead, hold_fence_of, DurableHoldRef,
   HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
 }
+import std.durable_fence { Fence }
 import gunbc.durable_cas_file_store {
   CasGenerationWindow, cas_generation_window, CasGenerationWindowAdmitted, CasGenerationWindowTooNarrow,
   cas_verify_named_window_head, NamedWindowHeadCurrent, NamedWindowHeadMoved,
@@ -70,7 +71,7 @@ import gunbc.durable_exclusive_hold_file_store {
   file_hold_release_assess_windowed_at, FileHoldWindowedReleasePlanned, FileHoldWindowedReleaseNotEligible,
   FileHoldWindowedReleaseNamedHeadMoved,
   file_hold_release_commit, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable,
-  FileHoldReleaseKeyNotSlotAddressable,
+  FileHoldReleaseKeyNotSlotAddressable, file_hold_ref,
 }
 import gunbc.process_hold_identity {
   ProcessHoldHolder, process_hold_text, process_hold_owner_read, ProcessHoldOwnerRead, ProcessHoldOwnerNamesNoProcess,
@@ -924,6 +925,7 @@ type RosterHeldLock sole_constructor {
   root: String
   owner: DurableHoldOwnerRef
   generation: CasGeneration
+  acquisition_fence: Fence
   window: CasGenerationWindow
   reclaimed: Optional<RosterHoldReclaim>
 }
@@ -1075,8 +1077,8 @@ fn roster_lock_take(root_dir: String) -> RosterLockAcquisition {
 
 fn roster_hold_try(root_dir: String, owner: DurableHoldOwnerRef, window: CasGenerationWindow, reclaimed: Optional<RosterHoldReclaim>) -> RosterLockAcquisition {
   match file_hold_acquire_windowed(root: root_dir as NonEmptyStr, slot_key: roster_hold_key, requested_owner: owner, window: window) {
-    FileHoldAcquired { slot_key: _, owner: o, generation: g } =>
-      RosterLockAcquired { held: RosterHeldLock { root: root_dir, owner: o, generation: g, window: window, reclaimed: reclaimed } }
+    FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
+      RosterLockAcquired { held: RosterHeldLock { root: root_dir, owner: o, generation: g, acquisition_fence: fence, window: window, reclaimed: reclaimed } }
     FileHoldOccupied { slot_key: _, holder: h, generation: g } =>
       match reclaimed {
         Present { value: _ } => RosterLockRefused { reason: RefusalApplyLockUnavailable }
@@ -1132,7 +1134,7 @@ fn roster_lock_still_held(held: RosterHeldLock) -> Bool {
 
 // Release only what this acquisition owns: the protocol refuses a token whose generation or owner is not the live head's.
 fn roster_lock_release(held: RosterHeldLock) -> Bool {
-  match file_hold_release_assess_windowed_at(root: held.root as NonEmptyStr, slot_key: roster_hold_key, owner: held.owner, acquired_generation: held.generation, released_by: roster_hold_release_ref, window: held.window) {
+  match file_hold_release_assess_windowed_at(root: held.root as NonEmptyStr, slot_key: roster_hold_key, owner: held.owner, presented: held.acquisition_fence, released_by: roster_hold_release_ref, window: held.window) {
     FileHoldWindowedReleaseNotEligible { slot_key: _, refusal: _ } => false
     FileHoldWindowedReleaseNamedHeadMoved { slot_key: _, named: _ } => false
     FileHoldWindowedReleasePlanned { plan: pl } =>
@@ -4671,7 +4673,7 @@ fn roster_control_all_or_nothing(root_dir: String) -> String {
 
 // A token no acquisition minted: generation 1 of an empty slot, owned by a name nothing holds.
 fn roster_control_forged_token(root_dir: String, window: CasGenerationWindow) -> RosterHeldLock {
-  RosterHeldLock { root: root_dir, owner: "roster-import-sweep@boot=forged" as DurableHoldOwnerRef, generation: cas_generation_first(), window: window, reclaimed: none }
+  RosterHeldLock { root: root_dir, owner: "roster-import-sweep@boot=forged" as DurableHoldOwnerRef, generation: cas_generation_first(), acquisition_fence: hold_fence_of(hold: file_hold_ref(root: root_dir as NonEmptyStr, slot_key: roster_hold_key), generation: cas_generation_first()), window: window, reclaimed: none }
 }
 
 fn roster_control_unheld(root_dir: String) -> String {
@@ -4903,7 +4905,7 @@ fn roster_control_moved_report(root_dir: String) -> String {
         match roster_control_seed(root_dir: root_dir, mutate: "start") {
           RosterControlUnseeded { why: w } => "CONTROL-FAIL moved: " + w + "\n"
           RosterControlSeeded { seed: second, holder: _ } => {
-            let verdict = match file_hold_recovery_assess_windowed(root: root_dir as NonEmptyStr, slot_key: roster_hold_key, report: DurableHoldHolderReport { holder: dead, generation: first.generation, liveness: HolderObservedDead { evidence: "control: a report about the first seed" as NonEmptyStr } }, released_by: roster_hold_release_ref, window: second.window) {
+            let verdict = match file_hold_recovery_assess_windowed(root: root_dir as NonEmptyStr, slot_key: roster_hold_key, report: DurableHoldHolderReport { hold: file_hold_ref(root: root_dir as NonEmptyStr, slot_key: roster_hold_key), holder: dead, generation: first.generation, liveness: HolderObservedDead { evidence: "control: a report about the first seed" as NonEmptyStr } }, released_by: roster_hold_release_ref, window: second.window) {
               FileHoldWindowedRecoveryPlanned { plan: _, dead_holder: _, evidence: _ } => "planned"
               FileHoldWindowedRecoveryNotEligible { slot_key: _, refusal: _ } => "refused"
               FileHoldWindowedRecoveryNamedHeadMoved { slot_key: _, named: _ } => "refused"
