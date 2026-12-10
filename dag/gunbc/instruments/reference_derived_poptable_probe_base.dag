@@ -1,0 +1,132 @@
+module gunbc.instruments.reference_derived_poptable_probe_base
+
+// ONE-FILE PROBE, off base 5a972d486c4, for the layer-1 population table
+// (gunbc.plans.interpreter_back_doors, work item running-program-closure-is-compiler-generated,
+// node adhoc-5cfd9206-21d; manager condition (ii) of msg_29db3ee3: "the walk's population must stay
+// equal by module identity, before vs after, on the real reference_derived entry").
+//
+// WHY A PROBE AND NOT THE LEG ITSELF: at base, the instrument's own entries closure_probe and
+// discovery_external_provider do not resolve on the run route with the base binary -- the base-era
+// resolver refuses the multi-statement match arms over the cross-module generic call
+// v2.lens.module_graph.declared_facts_closing_import_modules (verdict lines in
+// /tmp/poptable_base_closure_probe.log and /tmp/poptable_base_discovery_external_provider.log:
+// "variant 'v2.std.diagnostic.Rejected' not found in type 'v2.std.diagnostic.Outcome'", and inside
+// such an arm "no field 'path' on type 'T'"). Those legs had never been executed at base; nothing
+// imports this instrument as a claim. This probe computes the SAME SUBJECT with the shapes the base
+// resolver does accept at base: every match is a single-expression arm over a LOCALLY-typed wrapper
+// whose signature names the generic result (the shape base line 936-941 accepts), and the printed
+// subject comes from the instrument's own print_reached_subject, so the closure_file= lines are
+// produced by the same code path the legs used. No claim of this file is a new walk: the walk is
+// production's declared_facts_closing_import_modules, and the keyed door is the instrument's own
+// seeded_facts over module_declaration_facts_at_live.
+
+data probe_roots: List<String> = ["dag"]
+
+// Equal by value to the instrument's data closure_seed_modules (base file lines 816-828); copied
+// because base offers no cross-module data reference here. The provider-reached specimen is the
+// instrument's own consumer_body_value case (the mention shape the second demand source exists for).
+data probe_seeds: List<String> = [
+  "test.fixture.reference_derived_graph.provider",
+  "test.fixture.reference_derived_graph.consumer_reference_only",
+  "test.fixture.reference_derived_graph.consumer_import_only",
+  "test.fixture.reference_derived_graph.consumer_call_only",
+  "test.fixture.reference_derived_graph.consumer_callee_only",
+  "test.fixture.reference_derived_graph.consumer_type_only",
+  "test.fixture.reference_derived_graph.consumer_type_imported",
+  "test.fixture.reference_derived_graph.consumer_type_bare_local",
+  "test.fixture.reference_derived_graph.consumer_field_bare_local",
+  "test.fixture.reference_derived_graph.consumer_body_value",
+  "test.fixture.reference_derived_graph.consumer_both",
+]
+
+data probe_consumer_body_value: List<String> = [
+  "test.fixture.reference_derived_graph.consumer_body_value",
+]
+
+// LOCALLY-TYPED WRAPPERS. The signatures name the generic result in this module, which is the shape
+// the base resolver instantiates; the bodies hold the cross-module calls, unchanged.
+fn seeds_wrapper(modules: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  gunbc.instruments.reference_derived_pool_residency.seeded_facts(modules: modules)
+}
+
+fn walk_wrapper(seeds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: seeds,
+    pool_roots: probe_roots
+  )
+}
+
+fn mark_row(field: String, value: String) -> Bool {
+  gunbc.instruments.reference_derived_pool_residency.mark(field: field, value: value)
+}
+
+fn reached_lines(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  gunbc.instruments.reference_derived_pool_residency.print_reached_subject(facts: facts)
+}
+
+fn subject_over(seeds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  let _subject = reached_lines(facts: seeds)
+  true
+}
+
+fn walk_and_mark(seeds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+  match walk_wrapper(seeds: seeds) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "poptable: the closing walk refused")
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      finish_subject(facts: facts)
+  }
+}
+
+fn finish_subject(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+  let _lines = reached_lines(facts: facts)
+  std.process.ExitSuccess
+}
+
+// BEFORE leg 1, mirroring closure_probe: the eleven seeds through the keyed door, then production's
+// closing walk, then the printed subject.
+fn probe_closure_population() -> std.process.ProcessExit {
+  match seeds_wrapper(modules: probe_seeds) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "poptable: a seed module was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      walk_and_mark(seeds: seeds)
+  }
+}
+
+// BEFORE leg 2, mirroring discovery_external_provider's SUBJECT WALK: seeded with the one consumer
+// whose only provider mention is a qualified reference, the walk must reach the provider file; the
+// provider line is asserted, so a silently-lost provider is a failing leg, not a missing line.
+fn walk_and_check_provider(seeds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+  match walk_wrapper(seeds: seeds) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "poptable: the single-consumer walk refused")
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      provider_leg(facts: facts)
+  }
+}
+
+fn provider_leg(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+  let _lines = reached_lines(facts: facts)
+  let provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
+  let provider_reached = std.algebra.fold_list(
+    xs: facts,
+    empty: false,
+    cons: fn(found, fact) { found || (fact.path == provider_path) }
+  )
+  let _provider_line = mark_row(field: "external_provider_reached", value: if provider_reached { "1" } else { "0" })
+  if !provider_reached {
+    std.process.exit_failure(reason: "poptable: the qualified reference demanded no provider")
+  } else {
+    std.process.ExitSuccess
+  }
+}
+
+fn probe_discovery_external_provider() -> std.process.ProcessExit {
+  match seeds_wrapper(modules: probe_consumer_body_value) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "poptable: the control seed was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      walk_and_check_provider(seeds: seeds)
+  }
+}
