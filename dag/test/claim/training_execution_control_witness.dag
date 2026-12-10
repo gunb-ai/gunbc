@@ -52,7 +52,7 @@ import product.training.resolution {
   resolved_training_manifest, TrainingResolvedManifest,
 }
 import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
-import product.fabric.execution {
+import product.fabric.execution { execution_lease_identity,
   Attempt, ExecutionAttemptLineage,
   InitialAttempt, InfrastructureRetry, CapabilityEscalation, RequestedReexecution,
   ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, LeaseIdentity,
@@ -403,11 +403,10 @@ fn grant_for(
           work: s.work,
           attempt: attempt,
           executor: "spark-1",
-          lease: LeaseIdentity {
-            lease_key: "lease-1",
+          lease: execution_lease_identity(
+            resource: "lease-1",
             resource_fingerprint: h(s: "slice-1"),
-            generation: 9,
-          },
+            generation: 9),
           issued_at: "2026-08-28T01:00:00Z",
           maximum_liability: money_amount_micro(count: 1000000),
         },
