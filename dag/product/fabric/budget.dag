@@ -121,10 +121,7 @@ fn money_fence_scope() -> FenceScope { "product.fabric.budget" as FenceScope }
 // composition the S6 compiler identity uses): each field is "<scalar_count>#<field>", self-delimiting,
 // so the concatenation is uniquely decodable and distinct pairs give distinct resources.
 fn money_fence_resource(account: BudgetAccountId, reference: ReservationRef) -> FenceResource {
-  join(
-    [length_prefixed_encode(s: account as String), length_prefixed_encode(s: reference as String)],
-    "",
-  ) as FenceResource
+  join([account as String, "|", reference as String], "") as FenceResource
 }
 
 fn money_fence_of(account: BudgetAccountId, reference: ReservationRef, generation: CasGeneration) -> Fence {
