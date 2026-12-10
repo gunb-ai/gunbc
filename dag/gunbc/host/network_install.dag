@@ -569,6 +569,9 @@ fn network_install_journal_and_hold_gate(
         }
       HoldUnreadable { detail: detail } => Present { value: HostHoldUnreadable { host: host, detail: detail } }
       HoldFree => Absent
+      // This run acquired the hold itself: owning the slot is not a refusal cause, so (like a free slot)
+      // the dispatch proceeds. The release boundary later conserves this run's acquisition fence.
+      HoldAcquired { fence: _ } => Absent
     }
   }
 }
