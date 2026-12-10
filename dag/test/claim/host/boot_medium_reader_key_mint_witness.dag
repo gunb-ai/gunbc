@@ -17,7 +17,7 @@ import gunbc.host.fleet_keypair_mint {
   boot_medium_reader_keypair_mint_subject, FleetKeypairGeneration, GenerationYielded, GenerationRefusedWith,
   FleetAddVerdict, FleetAddVersionNamed, FleetAddRefusedWith, FleetAddMayHaveLanded,
   FleetKeypairMintVerdict, MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused,
-  MintVerdictPreconditionRefused, MintVerdictMintStep,
+  MintVerdictPreconditionRefused, MintVerdictMintStep, MintVerdictContainerStep,
   FleetMintDirVerdict, MintDirOnTmpfs, MintDirRefusedAt,
   fleet_keypair_generation_verdict, fleet_keypair_mint_dir_verdict, fleet_keypair_mint_verdict,
   fleet_keypair_mint_verdict_holds, fleet_keypair_mint_receipt_text, redact_fleet_keypair_private,
@@ -54,6 +54,14 @@ fn receipt_word(v: FleetKeypairMintVerdict) -> String {
     MintVerdictMintStep { delivery: d } => match d {
       Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => "minted"
       Answered { answer: MintVerdictStoreRefused { cause: _ } } => "refused"
+      Uncertain { cause: _ } => "unknown"
+      ProvenNotSent { cause: _ } => "not sent"
+    }
+    // The container step is its own send: it never minted a version, so its words are the establish phase's,
+    // never "minted". A refused create reads as refused, an uncertainty as unknown, a non-dispatch as not sent.
+    MintVerdictContainerStep { delivery: d } => match d {
+      Answered { answer: MintVerdictStoreRefused { cause: _ } } => "refused"
+      Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => "unknown"
       Uncertain { cause: _ } => "unknown"
       ProvenNotSent { cause: _ } => "not sent"
     }
