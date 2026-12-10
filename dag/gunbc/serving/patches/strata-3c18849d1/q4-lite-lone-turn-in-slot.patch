@@ -1,0 +1,16 @@
+diff --git a/terminal/serve/server.py b/terminal/serve/server.py
+index 74a9c4e13..8c49040ee 100644
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -2376,6 +2376,11 @@ class StrataEngine:
+                 else:
+                     pic_solo = getattr(self, "q4s", False) and bool((sampling or {}).get("strata_hy4_images"))   # Qwen4 pictures (strata-q4-lite): the engine reads them as the single request (GEN, image= keys) while nothing else runs
+                     solo = alone and (left > 1 or pic_solo) and (pic_solo or not (not embeddings and self._turn_in_slot(prompt)))
++                    if (solo and not pic_solo and getattr(self, "q4s_engine", False) and self.batch > 1
++                            and os.environ.get("STRATA_Q4_SOLO") == "0"):
++                        solo = False    # local (gunbc, 2026-12-10): q4-lite has no conversation cache and no slot_read, so its one solo path holds a
++                                        # single conversation and interleaved conversations overwrite it; a lone request goes to a slot (pick_slot: the
++                                        # one holding its prefix) and stays there (STRATA_PARALLEL_SOLO=0)
+                 if solo:
+                     if getattr(self, "inkling_engine", False) and self.batch:
+                         if (self.batch == 1 and not self._side_note_said and len(self.slot_held[0]) >= self.SIDE_REQUEST_MIN
