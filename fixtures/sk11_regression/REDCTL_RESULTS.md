@@ -91,3 +91,14 @@ No finding: the type control's full-path callee still resolves without the impor
 (refusal is at callee identity, not resolution). Import gate now TOTAL=3, exactly the
 admitted control subjects: fx_r1c_import (+std.algebra.list_head), fx_txt_bare_use
 (+v2.std.text.String), fx_data_caller (+fixtures.sk11_regression.fx_data_home.sk11_rows).
+
+## Caret specimen (owner: #17683, tidy-wren-636)
+
+fx_caret_local.dag: REFUSE (rc=1) on main-built - "call shape mismatch calling function value
+'discriminant': named argument 'v' is not supported" at fx_caret_local.dag:6:5 (their RED on
+main dc9c6d2d, tree b0a71133c95, binary 2a485bec; and my twin rows: verdict unmoved across
+the #17701 arms). GREEN on #17683 head 18874817f7f (tree 157f1b23a14, binary 719e43bc, rc=0,
+0 blocking) with the discriminating leg: the emitted body keeps the local discriminant
+shadower un-called and lowers the caret to the canonical std.reflection.discriminant.
+Executed by tidy-wren-636: https://github.com/gunb-ai/gunbc/pull/17683#issuecomment-7598243654
+This PR keeps the dotted-form pins (fx_dotted_local/_2, accept) and cites #17683 as caret owner.
