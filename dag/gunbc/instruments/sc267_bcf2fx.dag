@@ -1,4 +1,4 @@
-module gunbc.instrument.sc267_bcf2fx;
+module gunbc.instrument.sc267_bcf2fx
 
 import std.process { ProcessExit, ExitSuccess }
 import std.text { to_string }
@@ -25,19 +25,21 @@ fn decl_name(decl: v2.compiler.ir.Declaration) -> String {
   }
 }
 
-// The production context builder, called exactly as v2.lens.module_graph::reference_derived_resolution_context
-// calls it (module_graph.dag:666-679): dag language model, located roots, empty index, no active roots,
-// default policy. This is the builder the manager named.
+// The production context: the reference-derived pool's own context field, from the located roots of the
+// FULL corpus (the same carrier that produces the resident declaration table the resolver reads). The
+// fixture modules are importers only; their presence adds no pool file. This is production's ctx
+// (v2.lens.module_graph::reference_derived_resolution_context composes exactly this pool.context).
 fn production_ctx_fx(
-  importers: List<v2.compiler.source_authority.SourceRef>,
   pool_roots: List<v2.std.cross_tree.import_model.SourceRootRef>
 ) -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolveContext, List<v2.std.diagnostic.Diagnostic>> {
-  v2.compiler.name_resolve.resolution_context(
-    lm: dag_language_model(),
-    roots: pool_roots,
-    index: v2.compiler.name_resolve.source_root_index_empty(),
-    active_roots: v2.std.data.structure.Sequence[v2.std.cross_tree.import_model.SourceRootRef],
-    policy: v2.compiler.name_resolve.default_name_resolution_policy()
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.module_declaration_facts_live(pool_roots: pool_roots),
+    f: fn(declared) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: v2.lens.module_graph.located_module_roots(declared: declared)),
+        f: fn(pool) { v2.std.diagnostic.outcome_accepted(value: pool.context) }
+      )
+    }
   )
 }
 
