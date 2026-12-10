@@ -32,11 +32,12 @@ import gunbc.live_deploy.release_pair_activation_exec {
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io { filesystem_read_outcome, FilesystemReadSucceeded }
 import gunbc.command_runner { run_shell_command_capture }
 import std.optional { Present, Absent }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import std.measure { second }
-import std.algebra { string_contains, list_at_optional }
+import std.algebra { string_contains, list_at_optional, list_append }
 import gunbc.live_deploy.release_pair_activation {
   PairPublicationDecision,
   PublicationAuthorized,
@@ -93,6 +94,33 @@ import gunbc.live_deploy.deployment_execution_lease {
   RouteChildRefusedTerminal,
   deployment_execution_lease_child_role_env,
   deployment_execution_lease_child_role_value,
+  deployment_execution_lease_self_digest_env,
+  deployment_execution_lease_gate_decision,
+  GateProceedUnlocked,
+  GateOuterWrap,
+  GateAdmitChild,
+  GateChildRefusedTerminal,
+  DeploymentExecutionInvocation,
+  deployment_execution_lease_binding_row,
+  deployment_execution_lease_mint_outcome,
+  LeaseBound,
+  MintAdmitted,
+  MintRefused,
+  deployment_execution_lease_binding_verdict,
+  BindingVerified,
+  BindingRefused,
+  deployment_execution_lease_restatement_agreement,
+  RestatementAgreed,
+  RestatementRefused,
+  deployment_execution_lease_image_agreement,
+  ImageAgreementEstablished,
+  ImageAgreementRefused,
+  deployment_execution_lease_child_image_check,
+  deployment_execution_lease_env_words,
+  deployment_execution_lease_run_words,
+  deployment_execution_under_lease_argv,
+  deployment_execution_lease_mint_command,
+  deployment_execution_lease_verify_command,
 }
 import gunbc.live_deploy.release_pair_activation {
   SelectorEstablishedAbsent,
@@ -580,7 +608,13 @@ test fn witness_exec_lease_real_admit_child_refuses_unwrapped_with_zero_effects(
   // file itself is untouched (never created by a reader) and stays absent in a fresh root.
   let fresh = "/tmp/ws85-lease-control/unwritten-deployment/.gunbc-execution.lock" as NonEmptyStr
   let before = Filesystem.Read(path: fresh as String)
-  match deployment_execution_lease_admit_child(lock_path: fresh) {
+  match deployment_execution_lease_admit_child(
+    lock_path: fresh,
+    host_identity: "ws85test" as NonEmptyStr,
+    deployment_name: "ws85-deploy" as NonEmptyStr,
+    instance_id: "ws85inst" as NonEmptyStr,
+    base_root: "/tmp/ws85-lease-control/unwritten-deployment",
+  ) {
     LeaseHoldingAdmitted { inode_identity: _ } => false
     LeaseHoldingRefused { cause: _ } => {
       let after = Filesystem.Read(path: fresh as String)
@@ -1672,4 +1706,268 @@ test fn witness_exec_two_ticks_composed_hermetically_through_the_production_cont
       ActivationEstablished { revision: revision } => (revision as String) == hex40_b(),
       _ => false,
     })
+}
+
+// ============================ APPLY-ROUTE LEASE ADOPTION (this PR) ============================
+// The apply legs must stand on the SAME deployment-execution lease the pair-delivery legs stand on,
+// through ONE shared wrap: the gate decision (mode + marker), the outer wrap argv (role marker +
+// admitted digest through env(1), the admitted entry re-invoked verbatim), the child's terminal
+// refusal path, the binding-row mint (create-only publication, 0644 mode, verify read-back) and the
+// VERDICT FOLDS the entries consume. The fold rows are production-consumed by the apply entries; the
+// claims mutate THIS row's arms and the located answers flip. Host arms (mint, foreign file) run the
+// REAL tools here; the hermetic lane reports them unobserved, never HELD by fixture.
+
+test fn witness_lease_adoption_decision_not_pair_unlocked_marker_absent() -> Bool {
+  match deployment_execution_lease_gate_decision(
+    marker: Absent,
+    mode: NotPairDelivered,
+  ) {
+    GateProceedUnlocked {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_not_pair_ignores_a_set_marker() -> Bool {
+  // The marker means nothing where no lease exists: an ambient marker cannot route a NotPairDelivered
+  // apply through child admission (that leg is reachable only inside the PairDelivered arm).
+  match deployment_execution_lease_gate_decision(
+    marker: Present { value: deployment_execution_lease_child_role_value as String },
+    mode: NotPairDelivered,
+  ) {
+    GateProceedUnlocked {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_pair_without_marker_wraps_outer() -> Bool {
+  match deployment_execution_lease_gate_decision(
+    marker: Absent,
+    mode: PairDelivered { base_root: "/opt/gunbc" as NonEmptyStr },
+  ) {
+    GateOuterWrap {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_pair_with_marker_admits_child() -> Bool {
+  match deployment_execution_lease_gate_decision(
+    marker: Present { value: deployment_execution_lease_child_role_value as String },
+    mode: PairDelivered { base_root: "/opt/gunbc" as NonEmptyStr },
+  ) {
+    GateAdmitChild {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_decision_pair_with_foreign_marker_is_terminal() -> Bool {
+  // A marker set outside the named continuation role (operator shell, stray drop-in) buys a TERMINAL
+  // refusal — never the child leg, never a re-wrap (the only leg that builds a wrap is the outer,
+  // unreachable with a marker set).
+  match deployment_execution_lease_gate_decision(
+    marker: Present { value: "1" },
+    mode: PairDelivered { base_root: "/opt/gunbc" as NonEmptyStr },
+  ) {
+    GateChildRefusedTerminal { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_outer_argv_carries_marker_digest_and_admitted_entry() -> Bool {
+  let invocation = DeploymentExecutionInvocation {
+    source_roots: ["dag", "src/v2"],
+    entry_file: "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr,
+    entry_function: "live_deploy_apply_prod_role_transaction_wet" as NonEmptyStr,
+    function_args: [],
+  }
+  let env_words = deployment_execution_lease_env_words(digest: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" as NonEmptyStr)
+  let run_words = deployment_execution_lease_run_words(self_path: "/opt/cargo/bin/gunbc" as NonEmptyStr, invocation: invocation)
+  let words = deployment_execution_under_lease_argv(
+    lock_path: "/opt/gunbc/.gunbc-deployment-execution.srv1.dep.inst.lock" as NonEmptyStr,
+    wait: second(count: 30),
+    continuation: list_append(left: env_words, right: run_words),
+  )
+  match words {
+    Present { value: wrap } => {
+      let rendered = join(wrap.arguments, " ")
+      string_contains(s: rendered, pattern: "env GUNBC_DEPLOYMENT_EXECUTION_LEASE_ROLE=continuation GUNBC_DEPLOYMENT_EXECUTION_SELF_DIGEST=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /opt/cargo/bin/gunbc run") &&
+        string_contains(s: rendered, pattern: "--entry dag/gunbc/live_deploy/apply.dag") &&
+        string_contains(s: rendered, pattern: "--function live_deploy_apply_prod_role_transaction_wet") &&
+        string_contains(s: rendered, pattern: "--source-root dag") &&
+        string_contains(s: rendered, pattern: "--source-root src/v2")
+    }
+    Absent => false
+  }
+}
+
+test fn witness_lease_adoption_binding_row_names_exactly_the_derivation_members() -> Bool {
+  // The row is the whole ownership judgment: the named header plus the four identity members, each
+  // separated by the single named separator. A row that could not round-trip the identity is not a
+  // lease binding.
+  let row = deployment_execution_lease_binding_row(
+    host_identity: "srv1" as NonEmptyStr,
+    deployment_name: "dashboard" as NonEmptyStr,
+    instance_id: "srv1-live" as NonEmptyStr,
+    base_root: "/opt/gunbc",
+  )
+  row == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/opt/gunbc"
+}
+
+test fn witness_lease_adoption_restatement_agrees_only_on_the_same_inode() -> Bool {
+  let hex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  match deployment_execution_lease_restatement_agreement(before: hex as NonEmptyStr, restat: PathIdentityEstablished { identity: hex as NonEmptyStr }) {
+    RestatementAgreed { inode_identity: agreed } => agreed == (hex as NonEmptyStr)
+    _ => false
+  } &&
+  match deployment_execution_lease_restatement_agreement(before: hex as NonEmptyStr, restat: PathIdentityEstablished { identity: other as NonEmptyStr }) {
+    RestatementRefused { cause: _ } => true
+    _ => false
+  } &&
+  match deployment_execution_lease_restatement_agreement(before: hex as NonEmptyStr, restat: LeaseAdmissionRefused { cause: "stat refused" as NonEmptyStr }) {
+    RestatementRefused { cause: why } => string_contains(s: why, pattern: "stat refused")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_image_agreement_is_digest_equality() -> Bool {
+  let hex = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  (match deployment_execution_lease_image_agreement(running: hex as NonEmptyStr, target: hex as NonEmptyStr) {
+    ImageAgreementEstablished {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_image_agreement(running: hex as NonEmptyStr, target: other as NonEmptyStr) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_child_without_admitted_digest_refuses() -> Bool {
+  // The child re-invocation admits ONLY against the digest the outer admitted through the named env
+  // binding: no digest observed (env lost, stripped, never set) is a terminal refusal, never a
+  // proceed-on-trust.
+  match deployment_execution_lease_child_image_check(expected: Absent) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_mint_admits_creation_and_idempotent_eexist() -> Bool {
+  match deployment_execution_lease_mint_outcome(read: ProcessOutputAbsent) {
+    MintAdmitted {} => true
+    _ => false
+  } &&
+  match deployment_execution_lease_mint_outcome(read: ProcessOutputPresent { text: "ln: File exists" }) {
+    MintAdmitted {} => true
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_mint_refuses_any_other_link_failure() -> Bool {
+  // A link failure that is NOT the idempotent EEXIST (permission, directory, fs read-only) is a
+  // refusal naming the mint's own located cause — never a silent Bound. The mint prints nothing on
+  // failure (exit 91), so the located cause is the refusal the shared authority renders.
+  match deployment_execution_lease_mint_outcome(read: ProcessRefused { exit_code: 91, stderr: "ln: Permission denied" }) {
+    MintRefused { cause: why } => string_contains(s: why, pattern: "Permission denied") && string_contains(s: why, pattern: "91")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_binding_verify_accepts_only_the_exact_row() -> Bool {
+  let row = deployment_execution_lease_binding_row(
+    host_identity: "srv1" as NonEmptyStr,
+    deployment_name: "dashboard" as NonEmptyStr,
+    instance_id: "srv1-live" as NonEmptyStr,
+    base_root: "/opt/gunbc",
+  )
+  (match deployment_execution_lease_binding_verdict(read: ProcessOutputPresent { text: concat(row, "\n") }, expected: row) {
+    BindingVerified {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_binding_verdict(read: ProcessOutputPresent { text: "gunbc-deployment-execution-lease/1 host=elsewhere deployment=other instance=x base=/y" }, expected: row) {
+    BindingRefused { cause: why } => string_contains(s: why, pattern: "elsewhere")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_binding_verdict(read: ProcessOutputAbsent, expected: row) {
+    BindingRefused { cause: _ } => true
+    _ => false
+  })
+}
+
+
+fn w_lease_adopt_setup() -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\"", "sh", w_lease_tmp()],
+  ))
+}
+
+fn w_lease_adopt_lock(name: String) -> NonEmptyStr {
+  concat(w_lease_tmp(), "/deploy-adopt-", name, ".lock") as NonEmptyStr
+}
+
+test fn witness_lease_adoption_real_mint_publishes_and_verifies_the_row() -> Bool {
+  // REAL local control (host lane: the hermetic lane refuses RunArgv and reports this unobserved,
+  // never HELD by fixture): an absent lock is minted create-only at mode 0644 and the SAME row the
+  // identity builds reads back from the PATH; a second mint hits the idempotent EEXIST arm and
+  // verify — not the link — remains the ownership judgment.
+  if !w_lease_adopt_setup() {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("bind")
+    let row = deployment_execution_lease_binding_row(
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: "/opt/gunbc",
+    )
+    let mint = deployment_execution_lease_mint_command(lock_path: lock, binding_row: row)
+    let verify = deployment_execution_lease_verify_command(lock_path: lock)
+    let first = deployment_execution_lease_mint_outcome(read: run_shell_command_capture(command: mint, transport: LocalExec))
+    let second = deployment_execution_lease_mint_outcome(read: run_shell_command_capture(command: mint, transport: LocalExec))
+    let verdict = deployment_execution_lease_binding_verdict(read: run_shell_command_capture(command: verify, transport: LocalExec), expected: row)
+    let read_back = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [lock as String]))
+    let mode_row = w_exec_text(w_argv(
+      program: w_uncataloged(name: "stat"),
+      arguments: ["-c", "%a", lock as String],
+    ))
+    (match first { MintAdmitted {} => true MintRefused { cause: _ } => false }) &&
+      (match second { MintAdmitted {} => true MintRefused { cause: _ } => false }) &&
+      (match verdict { BindingVerified {} => true BindingRefused { cause: _ } => false }) &&
+      read_back == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/opt/gunbc" &&
+      mode_row == "644"
+  }
+}
+
+test fn witness_lease_adoption_real_mint_refuses_a_foreign_lock_file() -> Bool {
+  // A pre-existing file at the DERIVED path that does not name this deployment is never this
+  // deployment's lease — fail-closed before any hold, with the found row located (the arm that makes
+  // a replaced or hijacked lock inode impossible to adopt). Host-lane claim.
+  if !w_lease_adopt_setup() {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("foreign")
+    let planted = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "printf '%s\\n' \"$2\" > \"$1\"", "sh", lock as String, "gunbc-deployment-execution-lease/1 host=elsewhere deployment=other instance=x base=/y"],
+    ))
+    if !planted {
+      false
+    } else {
+      let row = deployment_execution_lease_binding_row(
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: "/opt/gunbc",
+      )
+      let verify = deployment_execution_lease_verify_command(lock_path: lock)
+      match deployment_execution_lease_binding_verdict(
+        read: run_shell_command_capture(command: verify, transport: LocalExec),
+        expected: row,
+      ) {
+        BindingRefused { cause: why } => string_contains(s: why, pattern: "elsewhere")
+        BindingVerified {} => false
+      }
+    }
+  }
 }
