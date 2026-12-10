@@ -407,6 +407,20 @@ type NetworkInstallHoldReading
   | HoldHeldBy { owner: NonEmptyStr }
   | HoldUnreadable { detail: String }
 
+// THE TWO WAYS A RUN MAY RELEASE THE INSTALL HOLD, named and typed -- there is no Optional that silently
+// defaults a missing acquisition to the latest observed generation (that substitution is ruled out).
+//   ReleaseAgainstAcquisition: the run FRESHLY took the hold and hands back the acquisition fence minted at
+//     the take, so the release is fenced against what it acquired (a hold reclaimed and re-taken after the
+//     take refuses on staleness).
+//   ReleaseReattachToObservedHold: the run did NOT freshly take the hold -- crash re-entry on a hold this
+//     dispatch already owns, or a path that never took it. This is the authorized reattachment: the store
+//     frees ONLY the head the run now OBSERVES it owns (owner-match on the live read) and presents that
+//     observed owner and generation through assessment and CAS. It is admitted by that owner-matched
+//     observation, never by a default.
+type NetworkInstallReleaseAuthority
+  = ReleaseAgainstAcquisition { fence: Fence }
+  | ReleaseReattachToObservedHold
+
 // WHETHER THE CLIENT'S INSTALL BINDING IS BEING SERVED BY THE EDGE, and how that was established. A binding
 // that was written but never read back is not a binding: the run cannot know the installer the client will
 // fetch is the one it staged.
@@ -1001,7 +1015,7 @@ type NetworkInstallRunPorts {
   // A presented fence of Some means this dispatch acquired the hold and hands its acquisition fence to
   // release unchanged (authority conserved from the take). Absent is the authorized reattachment for crash
   // re-entry: the release frees the head it currently observes itself to own.
-  release_hold: fn(HostIdentity, NonEmptyStr, Fence?) -> Bool
+  release_hold: fn(HostIdentity, NonEmptyStr, NetworkInstallReleaseAuthority) -> Bool
 }
 
 type NetworkInstallRunOutcome
@@ -1630,17 +1644,18 @@ fn network_install_run_and_release(
     // Fresh take: release presents THIS dispatch's acquisition fence unchanged, so the release is fenced
     // against what this dispatch acquired -- a hold reclaimed and re-taken after the take refuses on staleness.
     Present { value: fence } =>
-      match ports.release_hold(host: host, owner: dispatch_owner, presented: present(value: fence)) {
+      match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseAgainstAcquisition { fence: fence }) {
         true => RunHoldReleased { outcome: outcome }
         false => RunHoldReleaseRefused { outcome: outcome }
       }
     // No fresh acquisition by this dispatch: it either refused before the take, or re-entered a hold it already
-    // owns after a crash. Release is the authorized reattachment -- free the head this dispatch now observes it
-    // owns, and never one it does not own (owner-match, observed generation bound through assess and CAS).
+    // owns after a crash. Release uses the authorized reattachment arm (named and typed, NOT an Optional that
+    // defaults to the latest generation): the store frees only the head this dispatch now observes it owns
+    // (owner-match, observed owner and generation bound through assess and CAS).
     Absent => match ports.read_hold(host: host) {
       HoldHeldBy { owner: owner } =>
         if (owner as String) == (dispatch_owner as String) {
-          match ports.release_hold(host: host, owner: dispatch_owner, presented: none) {
+          match ports.release_hold(host: host, owner: dispatch_owner, authority: ReleaseReattachToObservedHold) {
             true => RunHoldReleased { outcome: outcome }
             false => RunHoldReleaseRefused { outcome: outcome }
           }

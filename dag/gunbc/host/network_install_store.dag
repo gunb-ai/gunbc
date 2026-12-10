@@ -60,7 +60,7 @@ import gunbc.host.network_install {
   HoldHeldBy, HoldUnreadable, JournalSlotUnreadable, NetworkInstallBindingEvidence,
   NetworkInstallCompletion, NetworkInstallHoldReading, NetworkInstallHoldRequest,
   NetworkInstallJournalQuery, NetworkInstallJournalReading, network_install_journal_reading,
-  network_install_journal_slot_key,
+  network_install_journal_slot_key, NetworkInstallReleaseAuthority, ReleaseAgainstAcquisition, ReleaseReattachToObservedHold,
 }
 import gunbc.fleet.site_pxe_edge_converge {
   EdgeFileLeftInPlace, EdgeFileNotApplied, EdgeFileWrittenAndReadBack, EdgeFileWriteRefused,
@@ -169,26 +169,21 @@ fn network_install_store_hold_acquire(
   }
 }
 
-// THE RELEASE, and the PRESENTED FENCE is the whole point of it.
-//
-// When this run ACQUIRED the hold it hands back that acquisition fence (Some): the release is then fenced
-// against what this run took, so a hold reclaimed and re-taken after the take refuses on generation staleness
-// instead of quietly unlocking a newer generation. Absent is the authorized reattachment for crash re-entry:
-// this run never freshly took the hold, so it may free only the head it now OBSERVES itself to own (owner-match
-// on the live read), presenting that observed head through assessment and CAS -- never someone else's slot.
-// Releasing is not proof the run succeeded; it is only the door being left unlocked.
+// THE RELEASE, and the AUTHORITY is the whole point of it. See NetworkInstallReleaseAuthority (defined in
+// gunbc.host.network_install). Releasing is not proof the run succeeded; it is only the door being left
+// unlocked -- and only for a door this run owns.
 fn network_install_store_hold_release(
   store: NetworkInstallStore,
   slot: NonEmptyStr,
   owner: NonEmptyStr,
-  presented: Fence?,
+  authority: NetworkInstallReleaseAuthority,
 ) -> Bool {
   // THE ASSESSMENT IS NOT THE PLAN. file_hold_release_assess reads the slot and either PLANS the release
   // against the presented fence or says the hold is not eligible; only the planned one reaches the commit, so
   // a slot this run does not own, or one that advanced past what this run acquired, is never unlocked here.
-  let fence_to_present = match presented {
-    Present { value: fence } => present(value: fence)
-    Absent => match observe_file_hold(root: store.root, key: slot) {
+  let fence_to_present = match authority {
+    ReleaseAgainstAcquisition { fence: fence } => present(value: fence)
+    ReleaseReattachToObservedHold => match observe_file_hold(root: store.root, key: slot) {
       HoldSlotHeld { generation: generation, owner: current } =>
         if (current as String) == (owner as String) {
           present(value: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation))
