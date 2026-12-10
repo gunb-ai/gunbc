@@ -41,19 +41,6 @@ import v2.compiler.resolve {
   resolve_walk_prefix_pending,
   resolve_walk_with_namespace_policy,
   ResolveWalkAccepted,
-  OccurrenceResolutionEntry,
-  BoundByLexicalBinder,
-  BoundToParameter,
-  BoundToTypeParameter,
-  BoundToDeclaration,
-  ResolvedToDeclaration,
-  ResolvedToKernelSymbol,
-  BoundAdmittedKernelName,
-  BoundByGrammarTokenClass,
-  BoundByLanguageModelMint,
-  BoundCollectionRosterRung,
-  BoundByExpectedType,
-  BoundByGeneratedReference,
   type_declaration_modifier_channel_of_trees,
   module_outcome_index
 }
@@ -1432,26 +1419,26 @@ type ClosurePhase1Acc {
 // lexical binder, parameter, type parameter, kernel symbol, token class or LM mint name no DECLARATION
 // dependency and are dropped; roster, expected-type and generated-reference rung entries whose identity
 // is a declaration path are kept, exactly as the occurrence census reports them.
-fn phase1_decl_path_from_entry(e: OccurrenceResolutionEntry) -> Optional<QualifiedName> {
+fn phase1_decl_path_from_entry(e: v2.compiler.resolve.OccurrenceResolutionEntry) -> Optional<QualifiedName> {
   match e.record.binding {
-    BoundByLexicalBinder { binding: _ } => optional_absent()
-    BoundToParameter { path: _ } => optional_absent()
-    BoundToTypeParameter { canonical: _ } => optional_absent()
-    BoundToDeclaration { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-    BoundAdmittedKernelName { identity: _ } => optional_absent()
-    BoundByGrammarTokenClass { token_class: _ } => optional_absent()
-    BoundByLanguageModelMint { identity: _ } => optional_absent()
-    BoundCollectionRosterRung { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    BoundCollectionRosterRung { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-    BoundByExpectedType { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    BoundByExpectedType { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-    BoundByGeneratedReference { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    BoundByGeneratedReference { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => optional_absent()
+    v2.compiler.resolve.BoundToParameter { path: _ } => optional_absent()
+    v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => optional_absent()
+    v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    v2.compiler.resolve.BoundAdmittedKernelName { identity: _ } => optional_absent()
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => optional_absent()
+    v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => optional_absent()
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    v2.compiler.resolve.BoundByExpectedType { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    v2.compiler.resolve.BoundByExpectedType { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    v2.compiler.resolve.BoundByGeneratedReference { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    v2.compiler.resolve.BoundByGeneratedReference { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
   }
 }
 
-fn phase1_callees_from_bindings(bs: List<OccurrenceResolutionEntry>) -> List<QualifiedName> {
+fn phase1_callees_from_bindings(bs: List<v2.compiler.resolve.OccurrenceResolutionEntry>) -> List<QualifiedName> {
   fold_list(
     xs: bs,
     empty: [],
