@@ -20,7 +20,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.tools.gnu_coreutils { readlink_command }
+import extdeps.tools.gnu_coreutils { readlink_command, mv_exact_destination_command }
 import gunbc.ci.repository_ci_profile { gunbc_repository_slug }
 import std.list { first_where }
 import std.integer { int_to_decimal_string }
@@ -33,9 +33,56 @@ import extdeps.posix.sh_invocation { posix_sh_program_command }
 import extdeps.languages.bash.invocation { bash_program_command }
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.command_runner { run_shell_command_capture, run_shell_command_observe_outcome, classify_process_observation, ExitZeroSucceeds, ProcessRan, ProcessNotSpawned, ProcessRunOutcome }
+import std.env_binding { EnvSet }
+import extdeps.tools.env { env_absolute_program, env_bindings_argv }
+import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
+import gunbc.live_deploy.deployment_execution_lease {
+  deployment_execution_lease_path,
+  deployment_execution_under_lease_argv,
+  deployment_execution_lease_outcome,
+  LeaseAcquiredRan,
+  LeaseHeldByOther,
+  LeaseCommandFailed,
+  deployment_execution_lease_admit_child,
+  deployment_execution_lease_child_role_env,
+  deployment_execution_lease_child_role_value,
+  deployment_execution_lease_route,
+  RouteWrapAsOuter,
+  RouteChildAdmitted,
+  RouteChildRefusedTerminal,
+}
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_launcher_admit,
+  exec_ran,
+  exec_observe_staging,
+  exec_resolve_selector,
+  exec_run_activation_continuation,
+  ActivationCredited,
+  ActivationEstablished,
+  ActivationPending,
+  ContinuationRefused,
+}
+import gunbc.live_deploy.release_pair_activation {
+  PairStagingLinkObservation,
+  StagingNamesTarget,
+  StagingEstablishedAbsent,
+  StagingUnreadable,
+  PairSelectorObservation,
+  SelectorNamesTarget,
+  PairLocusAdmission,
+  LocusAdmitted,
+  LocusRefused,
+  release_pair_locus_admission,
+  release_pair_launch_plan_record,
+  release_pair_launch_plan_record_text,
+  release_pair_launch_plan_path,
+  release_pair_launch_plan_staging_path,
+}
+import gunbc.live_deploy.operations { systemctl_restart_command }
 import gunbc.live_deploy.release_locus {
   ReleaseRevisionBinding,
   RevisionBoundAtEmission,
+  release_locus_tree_receipt_path,
 }
 import gunbc.live_deploy.release_binding {
   DeployedReleaseBinding,
@@ -68,9 +115,7 @@ import gunbc.live_deploy.release_pair_delivery {
   release_pair_incoming_pack_dir, release_pair_incoming_serve_source,
   release_pair_verify_dispatch, release_pair_install_plan, release_pair_converged_noop, release_pair_already_at_head_reason,
   release_pair_source_dir,
-  ReleasePairResume, AlreadyPlaced, NotYetPlaced, MismatchRefusal, release_pair_resume_decision,
-  release_pair_occupied_link_benign,
-  SourceReceiptWrite,
+  pair_invocation_selection,
 }
 import gunbc.fleet.fleet_workflow_steps { ci_release_bins_artifact_name, fleet_converge_release_bins_job_id }
 import gunbc.fleet.fleet_release_bins_key { release_bins_manifest_name }
@@ -79,7 +124,15 @@ import gunbc.live_deploy.spec {
   release_pair_deliver_base_root_env,
   release_pair_deliver_serve_unit_env,
   release_pair_deliver_repo_root_env,
+  release_pair_deliver_serve_binary_env,
+  release_pair_deliver_invocation_words,
+  release_pair_launch_base_root_env,
+  release_pair_launch_private_plan_path_env,
 }
+// THE LAUNCHER'S FRAMING WORDS (A2 slice 2): the admission leg below is the launcher's own leg, homed here
+// because it composes the executor's admitted subject with the framed record; the launcher module stays the
+// pure framing/emission authority so the host-effect closure and the pure model never meet through it.
+
 import extdeps.shell
 import extdeps.filesystem.filesystem_io {
   Filesystem, filesystem_link_create_new, filesystem_create_new,
@@ -87,7 +140,6 @@ import extdeps.filesystem.filesystem_io {
   filesystem_read_outcome, FilesystemLinkTargetOccupied,
   FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused,
 }
-import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, DashboardInstanceResolved, DashboardInstanceRootUnknown,
   dashboard_instance_for_repo_root,
@@ -869,6 +921,7 @@ fn release_pair_source_add_verdict(outcome: ProcessRunOutcome) -> PlacementActio
 // the actuator delivers nothing and exits non-zero rather than trust a hand-written head.
 // (The three env-var NAME rows live in gunbc.live_deploy.spec, shared with the emitted unit that sets them.)
 
+
 fn release_pair_deliver_once_cli() -> ProcessExit {
   match shell.Env.Get(name: release_pair_deliver_base_root_env).value {
     Absent => exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
@@ -905,47 +958,328 @@ fn release_pair_deliver_read_repo_root(base_root: String, serve_unit: String) ->
   }
 }
 
+// THE LEASE BOUNDARY (side-chat #17656 P1-2): an env value is NOT evidence a process holds a lock, so the
+// marker is deleted and the boundary is the descriptor the wrap itself made. The entry admits effects ONLY
+// on deployment_execution_lease_admit_child: the inherited descriptor takes the lock non-blockingly AND its
+// dev+inode equals the derived lock path's. An unwrapped invocation (no inherited descriptor, a lookalike
+// inode, a refused probe) is NOT trusted to refuse itself — it DELEGATES the very same continuation to the
+// fenced flock wrap and reports what the wrap says. The wrapped child re-enters THIS entry, passes the
+// admission on the inherited descriptor, and runs the body. There is no path from "not holding the lease"
+// to an effect.
 fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: String, repo_root: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: _ } =>
-      exit_failure(reason: "pair-deliver: the repo root resolves to no dashboard instance — the served pair cannot be located (fail-closed)")
-    DashboardInstanceResolved { instance: instance } =>
-      match belt_pair_serve_gate(instance: instance) {
-        PairServeRefused { binding: _, reason: why } =>
-          exit_failure(reason: join(["pair-deliver: the serve gate refused (", why, ") — keep serving, deliver nothing (fail-closed)"], ""))
-        PairBoundToServe { binding: binding } =>
-          match release_pair_deliver_serving(binding: binding) {
-            // Poison observed deployed state (mixed / surface-mixed / unobserved): REFUSE RED at the mapping itself
-            // (review 96348). It never reaches the fold, so there is no RevisionNotInstalled fall-through to a fresh
-            // fetch, and no separate poison predicate to keep in sync with the mapping.
-            ServingRefused { reason: why } =>
-              exit_failure(reason: join(["pair-deliver: ", why, " (fail-closed, review 96348)"], ""))
-            ServingMapped { binding: serving } =>
-              release_pair_deliver_actuate(
-                base_root: base_root,
-                serving: serving,
-                serve_unit: serve_unit as NonEmptyStr,
-                host_identity: instance.host_identity,
-              )
+      exit_failure(reason: "pair-deliver: the repo root resolves to no dashboard instance — the deployment-execution lease cannot be addressed (fail-closed)")
+    DashboardInstanceResolved { instance: instance } => {
+      let lock_path =
+        deployment_execution_lease_path(
+          deployment_name: instance.deployment.name,
+          instance_id: instance.instance_id,
+          host_identity: instance.host_identity,
+          base_root: base_root,
+        )
+      // THE ROUTE IS JUDGED BY THE FOLD, not by ad-hoc control flow: the marker selects the ROUTE only,
+      // and the child route stands or falls on the descriptor admission. A refused child terminates LOUD
+      // here — the only leg that ever builds a flock wrap is the outer route, so a refused child cannot
+      // and does not re-wrap (recursion is impossible by construction, side-chat P1-1).
+      let marker = shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value
+      match deployment_execution_lease_route(marker: marker, holding: deployment_execution_lease_admit_child(lock_path: lock_path)) {
+        RouteWrapAsOuter {} =>
+          release_pair_deliver_outer_wrap(
+            base_root: base_root,
+            serve_unit: serve_unit,
+            repo_root: repo_root,
+            instance: instance,
+            lock_path: lock_path,
+          )
+        RouteChildAdmitted { inode_identity: _ } =>
+          release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
+        RouteChildRefusedTerminal { cause: cause } =>
+          exit_failure(reason: concat("pair-deliver: the fenced continuation's lease admission refused terminally — no re-wrap (the marker selects the route, only the inherited descriptor proves the hold): ", cause))
+      }
+    }
+  }
+}
+
+// THE OUTER WRAP: re-run the unit's own invocation words AS the fenced command (the one wrap authority),
+// marked with the named continuation role so the re-invoked process takes the CHILD route and proves its
+// hold on the inherited descriptor. The classification of the fenced run stays honest across its three
+// states: the conflict code means the wrap never launched the continuation — the lease is held by another
+// writer of THIS deployment past the bounded wait, which is a loud red (contention that outlives the tick
+// budget deserves attention, and the timer re-arms). Any other non-zero exit is written down as it honestly
+// is: the continuation did not complete, and whether it ever STARTED is NOT established (flock itself can
+// die before launching).
+fn release_pair_deliver_outer_wrap(
+  base_root: String,
+  serve_unit: String,
+  repo_root: String,
+  instance: HostDashboardInstance,
+  lock_path: NonEmptyStr,
+) -> ProcessExit {
+  match shell.Env.Get(name: release_pair_deliver_serve_binary_env).value {
+    Absent =>
+      exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY not set — the continuation command is the unit's own identity (fail-closed)")
+    Present { value: binary } =>
+      if trim(s: binary) == "" {
+        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is empty (fail-closed)")
+      } else if !starts_with(s: binary, prefix: "/") {
+        exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
+      } else {
+        let continuation =
+          concat(
+            ["env", concat(deployment_execution_lease_child_role_env as String, "=", deployment_execution_lease_child_role_value as String)],
+            release_pair_deliver_invocation_words(binary: binary),
+          )
+        match deployment_execution_under_lease_argv(lock_path: lock_path, wait: belt_tick_run_bound, continuation: continuation) {
+          Absent => exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
+          Present { value: wrap } => match run_shell_command_capture(command: wrap, transport: LocalExec) {
+          ProcessRefused { exit_code: code, stderr: err } =>
+            match deployment_execution_lease_outcome(exit_code: code, stderr: err) {
+              LeaseHeldByOther =>
+                exit_failure(reason: "pair-deliver: another writer of this deployment held the execution lease past the bounded wait — deliver nothing this tick (fail-closed; the timer re-arms)")
+              LeaseCommandFailed { exit_code: c, stderr: e } =>
+                exit_failure(reason: join([
+                  "pair-deliver: the fenced continuation did not complete (exit ",
+                  join([int_to_decimal_string(value: c), "): ", e], ""),
+                  " — whether it started is not established (flock can fail before launching)",
+                ], ""))
+              LeaseAcquiredRan { exit_code: _ } => ExitSuccess
+            }
+            _ => ExitSuccess
+          }
+        }
+      }
+  }
+}
+
+// THE BODY, run only under an admitted lease. RECOVERY COMES FIRST (ruling (c2)) and is NOT a second path:
+// the interrupted states — our own staged sibling awaiting the rename, or a selector already naming this
+// deployment's locus while the pair or the restart fell short (after-rename-before-restart) — are detected
+// from typed observations and fed the SAME continuation the plan-driven install uses, before ordinary
+// discovery / already-at-head can swallow them. Staging that is foreign or unobservable is left EXACTLY
+// where it is: the candidate declines it, the ordinary path proceeds, and publication refuses over it on
+// its own.
+fn release_pair_deliver_body(base_root: String, serve_unit: String, repo_root: String, instance: HostDashboardInstance) -> ProcessExit {
+  let reading = exec_resolve_selector(base_root: base_root)
+  let staging = exec_observe_staging(base_root: base_root)
+  match release_pair_deliver_recovery_candidate(base_root: base_root, reading: reading, staging: staging) {
+    RecoveryTarget { head: head, expected_digest: digest, pack_member: member } =>
+      match release_pair_deliver_run_continuation(
+        base_root: base_root,
+        serve_unit: serve_unit as NonEmptyStr,
+        repo_root: repo_root,
+        instance: instance,
+        head: head,
+        expected_digest: digest,
+        pack_member: member,
+        restart_script: systemctl_restart_command(unit: serve_unit as NonEmptyStr, privileged: true),
+      ) {
+        DeliverFinished { exit: finished } => finished
+        // ESTABLISHED: recovery is done; the ordinary path — gate, serving map, discovery — owns the
+        // advance, and a newer available release is discovered on THIS tick.
+        DeliverSeekDiscovery {} =>
+          release_pair_deliver_at_gate(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
+      }
+    NoRecovery { reason: _ } =>
+      release_pair_deliver_at_gate(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
+  }
+}
+
+type DeliverRecoveryCandidate
+  = RecoveryTarget { head: CommitSha, expected_digest: NonEmptyStr, pack_member: String }
+  | NoRecovery { reason: NonEmptyStr }
+
+// THE CANDIDATE IS PURE over the two pointer observations, and each candidate must ALSO be claimed by the
+// delivered pack: a pointer to a revision this deployment was never given a pack for is not an interrupted
+// delivery, it is a foreign or stale pointer the ordinary path judges (and the publication folds refuse).
+fn release_pair_deliver_recovery_candidate(
+  base_root: String,
+  reading: PairSelectorObservation,
+  staging: PairStagingLinkObservation
+) -> DeliverRecoveryCandidate {
+  match staging {
+    StagingNamesTarget { target: target } =>
+      match release_pair_locus_admission(base_root: base_root, path: target) {
+        LocusAdmitted { head: head, locus: _ } =>
+          release_pair_deliver_delivered_expectation(base_root: base_root, head: head)
+        LocusRefused { cause: _ } =>
+          NoRecovery { reason: "the staging sibling does not name this deployment's locus — not ours to recover" as NonEmptyStr }
+      }
+    StagingEstablishedAbsent { path: _ } =>
+      match reading {
+        SelectorNamesTarget { target: target } =>
+          match release_pair_locus_admission(base_root: base_root, path: target) {
+            LocusAdmitted { head: head, locus: _ } =>
+              release_pair_deliver_delivered_expectation(base_root: base_root, head: head)
+            LocusRefused { cause: _ } =>
+              NoRecovery { reason: "the selector names a foreign locus; retraction or the operator's authority owns it" as NonEmptyStr }
+          }
+        _ =>
+          NoRecovery { reason: "nothing is staged and no selection stands where an interrupted delivery would" as NonEmptyStr }
+      }
+    StagingUnreadable { cause: cause } =>
+      NoRecovery {
+        reason: concat("the staging sibling is unobservable — it is neither ours to recover nor safe to publish over: ", cause) as NonEmptyStr
+      }
+  }
+}
+
+// THE CANDIDATE CONSTRUCTION, EXTRACTED PURE over the pack's verdict: which state counts as an
+// INTERRUPTED DELIVERY (and which the ordinary path judges) is a judgment the model must answer
+// WITHOUT touching the host — delivered_expectation supplies the manifest reading, this fold decides
+// what it means. An interrupted delivery of a bound pack is NEVER declined, and the recovery target
+// carries the digest the DELIVERED PACK'S MANIFEST bound, never a re-derived one.
+fn release_pair_recovery_candidate_from_pack_verdict(
+  head: CommitSha,
+  member: String,
+  verdict: PackFetch
+) -> DeliverRecoveryCandidate {
+  match verdict {
+    PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
+      RecoveryTarget { head: head, expected_digest: (hex as NonEmptyStr), pack_member: member }
+    PackAbsent { reason: reason } =>
+      NoRecovery {
+        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }
+  }
+}
+
+// THE MANIFEST-BOUND EXPECTATION (P1-3): the digest the recovery must verify is the one the DELIVERED PACK'S
+// OWN MANIFEST binds for the serve member — the same boundary a fresh install consumes — read again at the
+// delivered pack directory. Hashing the incoming file alone would re-establish presence, not the manifest
+// admission that made this file THE release.
+fn release_pair_deliver_delivered_expectation(base_root: String, head: CommitSha) -> DeliverRecoveryCandidate {
+  let pack_dir = release_pair_incoming_pack_dir(base_root: base_root, revision: head as String)
+  let member = release_pair_incoming_serve_source(base_root: base_root, revision: head as String)
+  let manifest = Filesystem.Read(path: join([pack_dir, "/", release_bins_manifest_name], ""))
+  release_pair_recovery_candidate_from_pack_verdict(
+    head: head,
+    member: member,
+    verdict: release_pair_pack_digest_bound(
+      manifest_read: filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
+      pack_dir: pack_dir,
+      member_src: member,
+    ),
+  )
+}
+
+// THE ONE CONTINUATION CALL, shared by the recovery route and the plan-driven install below. Exit doctrine
+// (review 96225/96234, kept): a CREDITED activation is green; a PENDING activation is green WITHOUT credit
+// (the serve pays its cold start on its own clock; the next tick's restart-only state reads the credit back,
+// and the standing timing boundary owns the bound); a located REFUSAL is a loud red carrying the fold's
+// reason. A wrong revision is never green.
+fn release_pair_deliver_run_continuation(
+  base_root: String,
+  serve_unit: NonEmptyStr,
+  repo_root: String,
+  instance: HostDashboardInstance,
+  head: CommitSha,
+  expected_digest: NonEmptyStr,
+  pack_member: String,
+  restart_script: String
+) -> DeliverStep {
+  match exec_run_activation_continuation(
+    base_root: base_root,
+    head: head,
+    expected_digest: expected_digest,
+    pack_member: pack_member,
+    restart_script: restart_script,
+    serve_unit: serve_unit,
+    repository_path: repo_root,
+    port: instance.listen_port,
+  ) {
+    ActivationCredited { revision: _, restarted: _ } => DeliverFinished { exit: ExitSuccess }
+    ActivationEstablished { revision: _ } => DeliverSeekDiscovery {}
+    ActivationPending { reason: _, restarted: _ } => DeliverFinished { exit: ExitSuccess }
+    ContinuationRefused { cause: cause } =>
+      DeliverFinished { exit: exit_failure(reason: concat("pair-deliver: ", cause) as NonEmptyStr) }
+  }
+}
+
+// WHAT THE CONTINUATION LEAVES TO THE CALLER. The continuation reports; it does not decide the caller's
+// exit doctrine. An ESTABLISHED activation spends the recovery authority: the route that was recovering
+// hands back to the ordinary path (serve gate, serving map, discovery — a newer release is found on this
+// same tick, never swallowed by a redundant credit-and-exit). A just-installed target found already
+// serving is simply the green this tick earned; discovery owns the next tick.
+type DeliverStep
+  = DeliverFinished { exit: ProcessExit }
+  | DeliverSeekDiscovery {}
+
+// THE ORDINARY PATH, behind the recovery candidate check and the lease admission: serve gate -> serving
+// mapping -> discovery -> plan. Every non-benign plan outcome is loud (the green/red doctrine lives in the
+// plan's OWN arms, never in reason text), and the install plan is EXECUTED BY THE ONE CONTINUATION — the
+// old read-receipt/restart continuation is deleted; there is no second path to keep in sync.
+fn release_pair_deliver_at_gate(
+  base_root: String,
+  serve_unit: String,
+  repo_root: String,
+  instance: HostDashboardInstance
+) -> ProcessExit {
+  match belt_pair_serve_gate(instance: instance) {
+    PairServeRefused { binding: _, reason: why } =>
+      exit_failure(reason: join(["pair-deliver: the serve gate refused (", why, ") — keep serving, deliver nothing (fail-closed)"], ""))
+    PairBoundToServe { binding: binding } =>
+      match release_pair_deliver_serving(binding: binding) {
+        // Poison observed deployed state (mixed / surface-mixed / unobserved): REFUSE RED at the mapping
+        // itself (review 96348). It never reaches the fold, so there is no RevisionNotInstalled
+        // fall-through to a fresh fetch, and no separate poison predicate to keep in sync with the mapping.
+        ServingRefused { reason: why } =>
+          exit_failure(reason: join(["pair-deliver: ", why, " (fail-closed, review 96348)"], ""))
+        ServingMapped { binding: serving } =>
+          match release_pair_deliver_run(base_root: base_root, serving: serving, serve_unit: serve_unit as NonEmptyStr, host_identity: instance.host_identity) {
+            // THE EXIT CODE FOLLOWS FROM THE VARIANT, NEVER THE REASON TEXT (review 96225 + 96234).
+            // PlanWaits — genuinely nothing to deliver YET: the unit keeps serving last-good and the timer
+            // retries, GREEN. PlanKeepsLastGood — a REFUSED delivery for a real defect: a located red.
+            // PlanToInstall — the ONE continuation below.
+            PlanWaits { kept: _, reason: _ } => ExitSuccess
+            PlanKeepsLastGood { kept: _, reason: reason } =>
+              exit_failure(reason: join(["pair-deliver kept last good, not a no-op — ", reason as String], ""))
+            PlanToInstall { place_binary: place, write_source_receipt: receipt, restart_command: restart, revision: revision } =>
+              // CROSSWIRE GUARDS AT THE PLAN->EFFECT BOUNDARY: the plan's placement destination and receipt
+              // destination must BE the paths the one selection authority derives for this revision and
+              // digest, and placement, receipt and binding must name the SAME release. A plan that
+              // disagrees with the selection authority is a red, never an effect. The plan's OWN rendered
+              // restart (the single privileged authority's text) travels to the continuation — the
+              // executor does not mint a second restart.
+              match revision {
+                RevisionBoundAtEmission { revision: installed } =>
+                  match release_pair_locus_admission(base_root: base_root, path: place.destination as NonEmptyStr) {
+                    LocusRefused { cause: cause } =>
+                      exit_failure(reason: concat("pair-deliver: the plan's placement destination is not a locus of this deployment: ", cause) as NonEmptyStr)
+                    LocusAdmitted { head: place_head, locus: _ } =>
+                      if place_head != receipt.revision || place_head != installed {
+                        exit_failure(reason: "pair-deliver: the plan's placement, receipt and revision name different releases (fail-closed: nothing is placed)" as NonEmptyStr)
+                      } else {
+                        let selection =
+                          pair_invocation_selection(base_root: base_root, head: place_head, digest: receipt.digest)
+                        if selection.executable != place.destination || release_locus_tree_receipt_path(root: base_root, revision: revision) != receipt.destination {
+                          exit_failure(reason: "pair-deliver: the plan writes outside the one selection authority's paths (fail-closed: nothing is placed)" as NonEmptyStr)
+                        } else {
+                          match release_pair_deliver_run_continuation(
+                            base_root: base_root,
+                            serve_unit: serve_unit as NonEmptyStr,
+                            repo_root: repo_root,
+                            instance: instance,
+                            head: place_head,
+                            expected_digest: receipt.digest,
+                            pack_member: place.source as String,
+                            restart_script: restart,
+                          ) {
+                            DeliverFinished { exit: finished } => finished
+                            // A just-installed target found already serving is the green this tick
+                            // earned; discovery owns the next tick — no further effect here.
+                            DeliverSeekDiscovery {} => ExitSuccess
+                          }
+                        }
+                      }
+                  }
+                RevisionNotInstalled =>
+                  exit_failure(reason: "pair-deliver: an install plan bound to an uninstalled revision — the fold mints no such plan; fail-closed" as NonEmptyStr)
+              }
           }
       }
   }
 }
 
-// Run the staged wet pipeline and PERFORM its observed effects: place the fetched serve member at the per-revision
-// locus (create-only hard link), write the per-revision tree receipt naming the placed revision + its digest, then
-// restart the serve unit through the plan's OWN command. Every step is a real effect; if any fails the rest is NOT
-// performed (fail-closed: never restart onto a half-placed pair). Keep-last-good performs NO effect and exits success —
-// the unit ran and correctly delivered nothing. This IS the unit's own delivery, not a hand step.
-// THE SERVE RESTART IS A RENDERED STRING FROM THE SINGLE REGISTERED PRIVILEGED AUTHORITY, declared scaffold (review
-// 96241 finding 2). The reviewer's typed-argv ask is legitimate, but typing it means CONVERTING
-// gunbc.live_deploy.operations::systemctl_restart_command — the one sudo restart authority, registered at
-// gunbc.auth.privileged_effect_registry:1376 and shared by other apply legs — from a String builder to an ArgvCommand
-// builder. That conversion is its OWN authority transition (privileged builder + registry + census), not this PR's, and
-// adding a second ArgvCommand restart beside it would create an unregistered sudo restart. So both shell-as-medium
-// legs on this path (this restart and the consumer key-check verify) take the reviewer's declared-scaffold option,
-// each a declared row with a dissolution trigger, no new mint and no census change here — both shell-as-medium
-// STEPS here are admitted as declared scaffolding by operator ruling #gunbc.design_ruling::pair_delivery_shell_as_medium_steps_admitted (RULED 2026-11-18).
 data release_pair_restart_shell_scaffold: Disposition = Scaffold {
   dissolves_to: SingleAuthority,
   bind: DeclarationRef {
@@ -956,93 +1290,110 @@ data release_pair_restart_shell_scaffold: Disposition = Scaffold {
 }
 
 data release_pair_restart_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the pair-delivery restart renders operations::systemctl_restart_command to a String and posix_sh_program_command's it; the service restart should be a sealed argv like start/enable. DISSOLVES WHEN operations::systemctl_restart_command returns ArgvCommand under its existing privileged_effect_registry row (its other String consumers migrate to shell_command_text_of_argv at their call sites), leaving no shell-as-medium medium in the pair-delivery restart leg.")
+// ---------------------------------------------------------------- the admission leg (lease-free, every start)
 
-// PLACE-LEG HELPERS (review 96241 finding 1): split so both the AlreadyPlaced resume and the NotYetPlaced fresh path
-// share ONE write-then-restart. They perform the effects; the pure resume DECISION is release_pair_resume_decision (fold).
-// The restart carries the rendered command from the SINGLE registered privileged restart authority
-// (operations::systemctl_restart_command, privileged_effect_registry). Its typed-argv realization (review 96241
-// finding 2) needs a privileged ArgvCommand mint the manager owns — tracked, not silently widened into a second
-// sudo restart builder here.
-fn release_pair_restart_serve(restart: String) -> ProcessExit {
-  match run_shell_command_capture(command: posix_sh_program_command(script: restart), transport: LocalExec) {
-    ProcessRefused { exit_code: _, stderr: _ } =>
-      exit_failure(reason: "pair-deliver: the pair was placed but the serve restart was refused — operator attention needed (kept, not restarted)")
-    _ => ExitSuccess
+// THE ADMISSION LEG: resolve the selector ONCE, verify the executable, write the framed plan. Every refusal is
+// fail-closed: no plan body is ever written for a subject that was not admitted (the renderer itself yields
+// nothing for a refused record), so the trampoline's exit-status check is load-bearing — a refused leg exits
+// nonzero and NOTHING is execed.
+fn release_pair_launch_admit_cli() -> ProcessExit {
+  match shell.Env.Get(name: release_pair_launch_base_root_env).value {
+    Absent => exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
+    Present { value: base_root } =>
+      if trim(s: base_root) == "" {
+        exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
+      } else {
+        release_pair_launch_admit_run(base_root: base_root)
+      }
   }
 }
 
-fn release_pair_deliver_write_receipt(receipt: SourceReceiptWrite, body: String, restart: String) -> ProcessExit {
-  let w = Filesystem.WriteCreateNew(path: receipt.destination, content: body)
-  match filesystem_create_new(
-    path: receipt.destination, success: w.success, error: w.error, error_kind: w.error_kind,
-  ) {
-    FilesystemCreated { path: _ } => release_pair_restart_serve(restart: restart)
-    _ => exit_failure(reason: "pair-deliver: the tree receipt could not be created (fail-closed: do not restart a half-placed pair)")
+fn release_pair_launch_admit_run(base_root: String) -> ProcessExit {
+  match exec_launcher_admit(base_root: base_root) {
+    StartupAdmissionRefused { cause: cause } =>
+      exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
+    StartupAdmissionBound { plan: plan, revision: _ } =>
+      match release_pair_launch_plan_record(plan: plan) {
+        PairLaunchPlanRecordRefused { cause: cause } =>
+          exit_failure(reason: concat("pair-launch-admit: the admitted plan cannot be framed: ", cause))
+        PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
+          write_framed_plan(
+            record: PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev },
+            base_root: base_root,
+          )
+      }
   }
 }
 
-fn release_pair_deliver_actuate(base_root: String, serving: ReleaseRevisionBinding, serve_unit: NonEmptyStr, host_identity: NonEmptyStr) -> ProcessExit {
-  match release_pair_deliver_run(base_root: base_root, serving: serving, serve_unit: serve_unit, host_identity: host_identity) {
-    // THE EXIT CODE FOLLOWS FROM THE VARIANT, NEVER THE REASON TEXT (review 96225 + 96234).
-    // PlanWaits — genuinely nothing to deliver YET (no successful run for the head, or the pair is already at head):
-    //   the serve unit keeps serving last-good and the timer retries. GREEN. The reason is carried for observability
-    //   but is never compared to decide this.
-    // PlanKeepsLastGood — the delivery was REFUSED for a real defect (gh head unobservable, discovery refused, pack
-    //   absent from a refused download / unreadable digest, pack unverified, source/binary drift, missing placement):
-    //   surface the reason and exit non-zero so a broken delivery is a located diagnostic, not silence (fail_closed,
-    //   review 96234: an expired gh auth or full disk must NOT stay green). The reason is never discarded.
-    // Re-wording a reason cannot flip green<->red — only choosing the wrong arm can, and every arm is witnessed.
-    // The wait reason is carried in the arm (observable to callers and witnesses); a steady-state no-op tick stays
-    // quiet on the journal rather than flooding it every 600s (the refusal below is the loud path).
-    PlanWaits { kept: _, reason: _ } => ExitSuccess
-    PlanKeepsLastGood { kept: _, reason: reason } =>
-      exit_failure(reason: join(["pair-deliver kept last good, not a no-op — ", reason as String], ""))
-    PlanToInstall { place_binary: place, write_source_receipt: receipt, restart_command: restart, revision: _ } => {
-      // RESUME / IDEMPOTENCE (review 96241 finding 1). The link and receipt are CREATE-ONLY, so a tick that created
-      // the link and then died on the receipt or the restart would hit FilesystemLinkCreateFailed on EVERY later tick
-      // and stay red forever. The source receipt we WOULD write is the completion authority (written last, after the
-      // link lands), so read it first: byte-identical content means the pair is already placed and only the restart
-      // remains; absent means nothing placed yet (run the create legs, tolerating a link a half-done tick left); a
-      // DIFFERENT receipt is a foreign/stale placement at the per-revision locus and refuses red.
-      let body = release_locus_tree_receipt_body(
-        revision_hex: receipt.revision as String,
-        installed_digest: receipt.digest as String,
-      )
-      let rread = Filesystem.Read(path: receipt.destination)
-      match release_pair_resume_decision(
-        receipt_read: filesystem_read_outcome(content: rread.content, success: rread.success, error: rread.error),
-        expected_body: body,
-      ) {
-        // Already placed for this exact revision — the restart leg is all that remains (a re-tick converges, not reds).
-        AlreadyPlaced => release_pair_restart_serve(restart: restart)
-        // A foreign or stale receipt at the per-revision locus — refuse (red control: a mismatched placement refuses).
-        MismatchRefusal { reason } =>
-          exit_failure(reason: join(["pair-deliver refused a foreign placement — ", reason as String], ""))
-        // Nothing placed yet (or the read itself was refused — the ordinary fresh tick, not the red one): place it.
-        NotYetPlaced => {
-          let link = Filesystem.LinkCreateNew(source: place.source, path: place.destination)
-          match filesystem_link_create_new(
-            source: place.source, path: place.destination,
-            success: link.success, error: link.error, error_kind: link.error_kind,
-          ) {
-            // Linked now: proceed to write the receipt.
-            FilesystemLinked { path: _ } => release_pair_deliver_write_receipt(receipt: receipt, body: body, restart: restart)
-            // The locus link already exists (a tick died after the link, before the receipt). Benign ONLY if it
-            // already points at THIS revision's fetched member — read it back with the admitted readlink_command and
-            // compare; an occupied link pointing elsewhere is a foreign placement and refuses (manager guard B).
-            FilesystemLinkTargetOccupied { path: p } =>
-              match release_pair_occupied_link_benign(
-                link_read: run_shell_command_capture(command: readlink_command(path: p), transport: LocalExec),
-                expected_source: place.source,
-              ) {
-                true => release_pair_deliver_write_receipt(receipt: receipt, body: body, restart: restart)
-                false => exit_failure(reason: "pair-deliver: the per-revision release locus link is occupied by a target other than this revision's fetched member (or is not a symlink) — refusing rather than adopting a foreign placement (fail-closed, review 96241 f1)")
-              }
-            _ => exit_failure(reason: "pair-deliver: the fetched serve member could not be placed at the locus (fail-closed)")
+// STAGING IS SCRATCH, THE PLAN IS RENAMED: the leg clears its OWN staging path, creates it fresh (the create-new
+// is the race guard — a foreign object at the staging path after the clear refuses rather than being adopted),
+// and only a COMPLETED body is renamed onto the plan path. The trampoline therefore never reads a half-written
+// plan, and a crashed leg can strand only the staging file, never a published plan.
+fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> ProcessExit {
+  match release_pair_launch_plan_record_text(record: record) {
+    Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
+    Present { value: body } => {
+      // THE INVOCATION-PRIVATE HANDOFF FIRST (side chat #17656 round-7 P1-1; round-8 P1 correction): when
+      // the launcher exported the record path inside the INVOCATION-PRIVATE DIRECTORY it minted with
+      // `mktemp -d` this start (mode 0700, name never reused), the admitted bytes go there create-new —
+      // on an initially ABSENT path, so the create-only publish is a real effect and its EEXIST stays the
+      // race guard: the leg never unlinks or truncates to make room, and a stranger at the path refuses —
+      // BEFORE the public audit copy is staged. The launcher reads only that private file, once; a
+      // publisher racing onto the public plan path afterwards cannot change what this start execs. A start
+      // with no private path (a direct CLI run, not the unit's trampoline) writes only the audit copy,
+      // exactly as before.
+      let private_arm = match shell.Env.Get(name: release_pair_launch_private_plan_path_env).value {
+        Absent => ExitSuccess
+        Present { value: private_path } =>
+          if private_path == "" {
+            exit_failure(reason: "pair-launch-admit: the private handoff path is empty (fail-closed)")
+          } else {
+            let priv = Filesystem.WriteCreateNew(path: private_path, content: body)
+            match filesystem_create_new(
+              path: private_path,
+              success: priv.success,
+              error: priv.error,
+              error_kind: priv.error_kind,
+            ) {
+              FilesystemCreated { path: _ } => ExitSuccess
+              _ => exit_failure(reason: "pair-launch-admit: the private handoff record could not be created new (fail-closed: the launcher start that named it must not exec against an unverified record)")
+            }
           }
+      }
+      match private_arm {
+        ExitSuccess => {
+      // The staging file is THIS leg's own scratch; the clear is best-effort because the create-new below is the
+      // real guard: whatever survives the clear either blocks the create-new (refusal) or is not there.
+      let _ = Filesystem.Delete(path: release_pair_launch_plan_staging_path(base_root: base_root))
+      let staged = Filesystem.WriteCreateNew(
+        path: release_pair_launch_plan_staging_path(base_root: base_root),
+        content: body,
+      )
+      match filesystem_create_new(
+        path: release_pair_launch_plan_staging_path(base_root: base_root),
+        success: staged.success,
+        error: staged.error,
+        error_kind: staged.error_kind,
+      ) {
+        FilesystemCreated { path: _ } =>
+          if exec_ran(
+            run_shell_command_capture(
+              command: mv_exact_destination_command(
+                source: release_pair_launch_plan_staging_path(base_root: base_root),
+                destination: release_pair_launch_plan_path(base_root: base_root),
+              ),
+              transport: LocalExec,
+            )
+          ) {
+            ExitSuccess
+          } else {
+            exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
+          }
+        _ => exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
+      }
         }
+        _ => private_arm
       }
     }
   }
 }
-

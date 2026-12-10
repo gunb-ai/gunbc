@@ -15,7 +15,7 @@ import v2.std.lens_verdict { lens_verdict_diagnostics_located_chain_text }
 import v2.std.node { NodeKind, NodeOccurrenceIdentity, Symbol, symbol_lexeme }
 import std.occurrence_identity { OccurrenceId }
 import v2.std.qualified_name { QualifiedName }
-import v2.compiler.inferred_tree { NotDerivedSite }
+import v2.compiler.inferred_tree { NotDerivedSite, ConstructTypeAbsentCause }
 import v2.std.text { String }
 import std.optional { Optional }
 import v2.std.integer { Int }
@@ -270,6 +270,18 @@ type NativeInferSiteDetail {
   identity: NodeOccurrenceIdentity
   census_key: Optional<OccurrenceId>
   authored: Optional<Locus>
+  // A REFINEMENT OF `ConstructTypeAbsent`, NOT A NEW COUNTED CLASS. The counted class stays `site`: the census key
+  // is the NotDerivedSite VALUE and this field never joins it, so adding it moves no count (v2.compiler.infer::
+  // infer_record_construct_type has exactly two Absent exits -- undecided payload obligations, or a declared
+  // parameter with no recorded instance -- and one `ConstructTypeAbsent` site collapsed both, which is why a
+  // construct type could vanish with no way to say which happened). Present says WHICH exit closed this
+  // construction, as the data the settlement already decided; it is never recomputed here.
+  //
+  // THREE ANSWERS, KEPT DISTINCT. `Absent` on a ConstructTypeAbsent site means the record did not say, which is a
+  // different fact from either named exit; and on every OTHER class the field is Absent by construction -- the
+  // builder gates it on the site (`native_infer_construct_cause_for` in v2.compiler.source_root_eval), so a cause
+  // can never decorate a class it does not explain.
+  construct_cause: Optional<ConstructTypeAbsentCause>
 }
 
 type NativeInferAcceptedFrontier {
