@@ -245,10 +245,8 @@ pub(super) fn lookup(root: &Path, key: &ProgramKey) -> Lookup {
     };
     let payload = match shared_codec::open(&key32, &sealed) {
         Ok(p) => p,
-        Err(e) => {
-            return Lookup::Corrupt {
-                cause: format!("envelope: {e}"),
-            }
+        Err(_e) => {
+            return Lookup::Miss
         }
     };
     match decode_root::<ResolvedProgramRecord>(payload) {
