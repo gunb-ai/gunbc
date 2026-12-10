@@ -1407,25 +1407,13 @@ impl MapCarrier {
         }
         let want = match &*ev {
             Ev::MapKeyEvidenceStructural { .. } => MapKeyEstablishment::Structural,
-            Ev::MapKeyEvidenceAdmitted {
-                carrier_identity,
-                comparison,
-                hash,
-            } => {
-                MapKeyEstablishment::Admitted(Rc::new(AdmittedKeyRealization {
-                    carrier_identity: carrier_identity.clone().into(),
-                    // The declared authorities are taken BY IDENTITY from the judgment's own
-                    // DeclarationRefs: module path + declaration name, nothing derived here.
-                    comparison: (
-                        comparison.module_path.clone().into(),
-                        comparison.decl_name.clone().into(),
-                    ),
-                    hash: (
-                        hash.module_path.clone().into(),
-                        hash.decl_name.clone().into(),
-                    ),
-                    buckets: std::rc::Rc::new(HamtMap::new()),
-                }))
+            Ev::MapKeyEvidenceAdmitted { .. } => {
+                // RED CONTROL (probe): the judgment ADMITS this carrier's key relation, and the
+                // establishment BYPASSES it -- the map is established Structural and answers every
+                // key operation by the spine. The discriminating witness
+                // (test.claim.key_realization_lookup::key_realization_declaration_rewrite_does_not_split_the_occurrence)
+                // must split: the spine compares Edge.declaration, which the declared relation ignores.
+                MapKeyEstablishment::Structural
             }
             _ => unreachable!("handled above"),
         };
