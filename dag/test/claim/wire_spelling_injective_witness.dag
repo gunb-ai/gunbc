@@ -1,9 +1,15 @@
 module test.claim.wire_spelling_injective_witness
 
+import std.algebra { Empty, fold_list }
 import std.types { String, List, Bool, NonEmptyStr }
 import std.optional { Optional, Present, Absent }
-import v2.std.decl_index { DeclFact }
+import v2.std.node { Node, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_list_from_node }
+import v2.std.integer { Int }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import extdeps.apple.apns { ApnsDevelopment, ApnsProduction }
 import gunbc.auth.approval_capability { ProposeApprove, ProposeDeny, proposed_decision_name }
 import gunbc.auth.approval_device_wire {
@@ -17,6 +23,9 @@ import gunbc.auth.approval_device_wire {
   wire_admission_platform,
   wire_admission_apns_environment,
   wire_admission_decision,
+  wire_admission_signature_suite,
+  wire_admission_public_key_encoding,
+  wire_admission_signature_encoding,
   EnrolmentStandingActive,
   EnrolmentStandingRevoked,
   enrolment_standing_wire,
@@ -91,7 +100,94 @@ test fn the_named_spelling_is_the_first_repeat_in_declaration_order() -> Bool {
   match first_repeated_spelling(spellings: ["a", "b", "b", "a"]) { Present { value: v } => v == "b"  Absent => false }
 }
 
-fn covers(facts: List<DeclFact>, name: String, spellings: List<String>) -> Bool {
-  let hits = filter(facts, f => f.qualified_name == name)
-  count(hits) == 1 && all(hits, f => count(coproduct_arm_list_from_node(node: f.node)) == count(spellings))
+// THE OBSERVATION SHAPE the keyed read's output is reduced to: a declaration's qualified name and its
+// declared arm count. The inhabitance claim builds these from acquired nodes; the negative claim supplies
+// the same shape. The read is the only place a real file is opened.
+type ArmObservation {
+  qualified_name: String
+  arm_count: Int
+}
+
+// THE SHARED PREDICATE, unchanged in law from the copy layer 0 deleted: a supplied arm list covers a
+// declaration exactly when the declaration occurs once in the observations and its declared arm count
+// equals the list's length. Exactly one refuses an absent declaration and refuses an ambiguous one.
+fn covers(observations: List<ArmObservation>, name: String, spellings: List<String>) -> Bool {
+  let hits = filter(observations, o => o.qualified_name == name)
+  count(hits) == 1 && all(hits, o => o.arm_count == count(spellings))
+}
+
+// The declared arm count of one acquired declaration node, read the way the deleted reader read it.
+fn arm_count_of_declaration(node: Node) -> Int {
+  count(coproduct_arm_list_from_node(node: node))
+}
+
+// One home's observations, taken through the keyed read (v2.compiler.module_file_read.home_module_read),
+// which refuses a file whose header names another module. A refused grammar or an unread home contributes
+// nothing, so a missing home shows up as a refused cover, never as a silent green.
+fn home_observations(home: String) -> List<ArmObservation> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Empty
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => Empty
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+          let named = module_root_declaration_bindings(root: root)
+          fold_list(
+            xs: named,
+            empty: Empty,
+            cons: fn(acc, b) {
+              concat(acc, [ArmObservation {
+                qualified_name: concat(h, ".", symbol_lexeme(sym: b.name)),
+                arm_count: arm_count_of_declaration(node: b.declaration),
+              }])
+            }
+          )
+      }
+  }
+}
+
+// The refusal sum's TOP-LEVEL arms: the stored-mismatch arm is spelled "stored_mismatch:<field>" and
+// counts once as an arm.
+fn refusal_arm_spellings() -> List<String> {
+  concat(filter(refusal_spellings(), x => !string_contains(s: x, pattern: ":")), ["stored_mismatch"])
+}
+
+// The homes the nine declarations live in. One keyed read per home, all four taken inside the single
+// inhabitance claim; no other claim in this module opens a file.
+fn declared_sum_homes() -> List<String> {
+  ["gunbc.auth.approval_device_wire", "extdeps.apple.apns", "gunbc.auth.approval_capability", "extdeps.crypto.signature"]
+}
+
+// THE INHABITANCE CLAIM: each supplied arm list is exactly the declared arm count of exactly one
+// declaration, read through the keyed read.
+test fn supplied_arm_lists_cover_the_declared_arms() -> Bool {
+  let observations = fold_list(
+    xs: declared_sum_homes(),
+    empty: Empty,
+    cons: fn(acc, h) { concat(acc, home_observations(home: h)) }
+  )
+  covers(observations: observations, name: "gunbc.auth.approval_device_wire.MobilePlatform", spellings: platform_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire", spellings: refusal_arm_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_device_wire.StoredEnrolmentFieldWire", spellings: stored_field_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_device_wire.EnrolmentStandingWire", spellings: standing_spellings())
+    && covers(observations: observations, name: "extdeps.apple.apns.ApnsEnvironment", spellings: apns_spellings())
+    && covers(observations: observations, name: "gunbc.auth.approval_capability.ProposedDecision", spellings: decision_spellings())
+    && covers(observations: observations, name: "extdeps.crypto.signature.SignatureSuite", spellings: wire_admission_signature_suite.declared)
+    && covers(observations: observations, name: "extdeps.crypto.signature.PublicKeyEncoding", spellings: wire_admission_public_key_encoding.declared)
+    && covers(observations: observations, name: "extdeps.crypto.signature.SignatureEncoding", spellings: wire_admission_signature_encoding.declared)
+}
+
+// SUPPLIED observations for the negative claim: the refusal sum's arm count, authored as the read would
+// produce it. The negative's authority is the refusal behaviour of `covers`; the live claim above
+// independently establishes the real count, so a supplied count that drifted would show as a red live claim.
+fn supplied_observations() -> List<ArmObservation> {
+  [ArmObservation { qualified_name: "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire", arm_count: count(refusal_arm_spellings()) }]
+}
+
+// RED: the same comparison refuses a list one arm short, a list one arm long, and an undeclared name.
+test fn the_cover_comparison_refuses_a_list_that_is_not_the_declared_arms() -> Bool {
+  let refusal = "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire"
+  !covers(observations: supplied_observations(), name: refusal, spellings: filter(refusal_arm_spellings(), x => x != "token_refused"))
+    && !covers(observations: supplied_observations(), name: refusal, spellings: concat(refusal_arm_spellings(), ["extra"]))
+    && !covers(observations: supplied_observations(), name: "gunbc.auth.approval_device_wire.NoSuchSum", spellings: refusal_arm_spellings())
 }
