@@ -1762,7 +1762,7 @@ fn run_projection_check(
                 sig.ordered_parameter_names,
                 sig.ordered_parameter_names.contains(parameter)
             ),
-            sig.ordered_parameter_names.contains(parameter),
+            !sig.ordered_parameter_names.contains(parameter),
         ),
         ProjectionCompare::Lacks(parameter) => (
             format!(
@@ -1771,7 +1771,7 @@ fn run_projection_check(
                 sig.ordered_parameter_names,
                 sig.ordered_parameter_names.contains(parameter)
             ),
-            !sig.ordered_parameter_names.contains(parameter),
+            sig.ordered_parameter_names.contains(parameter),
         ),
     };
     if holds {
