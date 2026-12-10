@@ -31,8 +31,8 @@ module v2.test.claim.infer_callback_context_instance_fold
 import std.types { Bool, Int, List }
 import std.optional { Absent, Optional, Present }
 import std.algebra { Cons, Empty, length }
-import v2.std.node { Node, TypeNode, node_subtree_nodes, positional_child_target_nodes }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.node { Node, TypeNode, node_subtree_nodes, positional_child_target_nodes, symbol_lexeme }
+import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, NodeLocus, Outcome, Rejected, diagnostics_fatal, diagnostics_fatal_reason }
 import v2.compiler.inferred_tree { ObligatedInferredTree }
 import v2.test.claim.infer_construct_cause_regimes {
   CrgConstructionReading, CrgResolved, crg_construct_site_causes, crg_derived_instance_reprs, crg_inferred,
@@ -231,11 +231,25 @@ test fn cbci_h_the_n7_shaped_application_derives_coherently() -> Bool {
 data cbci_conflicting_payload: String = crg_prelude_carrier_swapped
   + "fn pass<C>(f: fn(Int) -> C) -> C {\n  f(1)\n}\n\nfn g(x: Int) -> Tagged<Int> {\n  pass(f: t => Bad { value: true })\n}\n"
 
+// The position (the pass application) fixes C = p.Tagged<Int>, so the callback's
+// p.Tagged.Bad payload has field value: Int. Its body writes Bad{value: true}, which
+// contradicts the position rather than merely supplying what an arm leaves open. The
+// refusal must be fatal, must carry the reason that names the offending field value,
+// and must sit on a NodeLocus: a silent adoption of the position instance would leave
+// the conflicting payload accepted.
 test fn cbci_i_a_payload_conflicting_with_the_position_refuses_located() -> Bool {
   match crg_inferred(src: cbci_conflicting_payload) {
-    Rejected { diagnostics: d } => cbcd_refusal_located_at_call(d: d, callee_repr: "p.pass")
+    Rejected { diagnostics: d } => cbci_refusal_is_on_the_conflicting_field_value(d: d)
     Accepted { value: _, diagnostics: _ } => false
   }
+}
+
+fn cbci_refusal_is_on_the_conflicting_field_value(d: NonEmptyDiagnostics) -> Bool {
+  symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) == ^record_field_value_does_not_inhabit
+    && match diagnostics_fatal(d: d).at {
+         NodeLocus { anchor: _ } => true
+         _ => false
+       }
 }
 
 // (8b) AND IT REFUSES FOR THE RIGHT REASON AT THE RIGHT NODE, not because the program failed to elaborate: the same
