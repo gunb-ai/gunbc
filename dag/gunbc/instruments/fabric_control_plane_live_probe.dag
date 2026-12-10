@@ -32,7 +32,7 @@ import product.fabric.isolation { IsolationProfile }
 import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
 import std.durable_compare_and_set {
   ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
-  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent,
+  CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, cas_generation_first,
   CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
   CasUnreadableObservationBoundExceeded,
   CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted,
@@ -60,7 +60,7 @@ import extdeps.accounting.budget { Appropriation }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
 import product.fabric.budget {
   MoneyAccount, MoneyReservationRequest, AccountAdvanced, MoneyRefused, reserve_money,
-  MoneyRefusal, CurrencyMismatch, LedgerRefused, StaleLeaseGeneration,
+  MoneyRefusal, CurrencyMismatch, LedgerRefused, StaleLeaseGeneration, money_fence_of,
 }
 import product.fabric.execution { ReservationRef }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
@@ -2304,7 +2304,7 @@ fn cp_probe_held_account_for(reservation: ReservationRef) -> List<MoneyAccount> 
     a: cp_probe_account(),
     request: MoneyReservationRequest {
       reference: reservation,
-      generation: 0,
+      generation: cas_generation_first(),
       maximum_liability: money_amount_micro(count: 1000),
       currency: Usd,
     },
@@ -2360,7 +2360,11 @@ fn cp_probe_release_for_on(store: FabricAllocationStore, reservation: Reservatio
           store: store,
           slot_key: fabric_cell_allocation_key(slot: slot),
           acquired_generation: fci1_observed_hold_generation(store: store),
-          money_generation: 0,
+          money_fence: money_fence_of(
+            account: a.account,
+            reference: reservation,
+            generation: cas_generation_first(),
+          ),
           reservation: reservation,
           reason: "probe release",
           released_at: "2026-08-28T02:00:00Z",
@@ -2421,7 +2425,11 @@ fn fci1_live_release_outcome_on(store: FabricAllocationStore, slot: RunnerSlotId
         store: store,
         slot_key: fabric_cell_allocation_key(slot: slot),
         acquired_generation: fci1_observed_hold_generation(store: store),
-        money_generation: 0,
+        money_fence: money_fence_of(
+          account: account.account,
+          reference: cp_probe_reservation_ref(),
+          generation: cas_generation_first(),
+        ),
         reservation: cp_probe_reservation_ref(),
         reason: fci1_release_identity,
         released_at: "2026-08-29T00:00:00Z",

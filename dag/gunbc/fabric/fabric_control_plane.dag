@@ -12,7 +12,7 @@ import std.decl_ref { decl_ref }
 import std.measure { MoneyAmountMicro, MoneyPerSecond }
 import extdeps.currency.currency { CurrencyCode, Usd }
 import std.durable_compare_and_set {
-  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_generation_count,
+  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_generation_count, cas_generation_first,
   CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
   CasUnreadableObservationBoundExceeded,
 }
@@ -51,12 +51,13 @@ import product.fabric.budget {
   CurrencyMismatch, LedgerRefused, StaleLeaseGeneration,
   AccountAdvanced, MoneyRefused, reserve_money, release_money, settle_money,
 }
+import std.durable_fence { Fence }
 import product.fabric.execution {
   ReservationRef, Receipt, ExecutionGrant,
   ReceiptPayload, SettlementReceipt, ExecutionReceipt, MaterializationReceipt,
   ReceiptAdmission, ReceiptAdmissible, ReceiptFromDifferentLease,
   ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale,
-  admit_receipt_for_grant, lease_generation_count,
+  admit_receipt_for_grant,
 }
 import gunbc.fabric.fabric_executor_class {
   ExecutorSanction, CapacityClassAdmission, CapacityClassAdmitted,
@@ -585,7 +586,7 @@ fn reserve_priced_cell(
     a: account,
     request: MoneyReservationRequest {
       reference: reference,
-      generation: 0,
+      generation: cas_generation_first(),
       maximum_liability: selection_liability(c: cost),
       currency: offer_quote_currency(q: offer.quote),
     },
@@ -803,26 +804,28 @@ fn free_cell_slot(store: FabricAllocationStore, plan: FileHoldReleasePlan, accou
 // the observation is the author of the fact it is supposed to be reading, and
 // nothing then relates that fact to the slot being ended. There is no longer a
 // form that accepts one at any layer.
-// MONEY IS ITS OWN COUNTER. A release ends a hold by advancing the budget
-// ledger's own generation (product.fabric.budget's fence_admits), which is a
-// separate scope from the durable fence: it is 0-based at a mint (reserve_priced_cell
-// encumbers at generation 0), while a fence generation is a CasGeneration. Carrying
-// the money generation inside a fence field would make the two counters one and let
-// a mint of 0 fail the fence's range -- the exact collapse this node's representation
-// forbids. So a release presents the money generation directly; the durable fence
-// guards admissions, not the money ledger, and this route never needed a fence.
+// MONEY IS ITS OWN SCOPE. A release ends a hold by advancing the money-lease epoch,
+// carried as a CasGeneration inside a Fence over the money counter scope
+// (product.fabric.budget money_fence_of), read by the one std.durable_fence fence_verdict --
+// there is no second fence-current decision. The money scope is distinct from the durable
+// hold's CAS slot scope: two counters, two scopes, one type, so they never merge. In the
+// model the first money generation is cas_generation_first (value 1); on the persisted wire
+// it is encoded 0-based by the single boundary codec (std.durable_compare_and_set
+// money_epoch_to_wire / money_epoch_from_wire), so a record written before this change at
+// wire 0 reads as the initial generation and re-encodes byte-for-byte. release_money compares
+// the presented epoch to the held head through the shared fence_verdict.
 fn release_reserved_cell_at(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
   acquired_generation: Int,
-  money_generation: Int,
+  money_fence: Fence,
   reservation: ReservationRef,
   reason: NonEmptyStr,
   released_at: Timestamp,
   account: MoneyAccount,
 ) -> CellHoldEnd {
   release_reserved_cell_money_generation(store: store, slot_key: slot_key, acquired_generation: acquired_generation,
-    money_generation: money_generation, reservation: reservation, reason: reason, released_at: released_at, account: account)
+    money_fence: money_fence, reservation: reservation, reason: reason, released_at: released_at, account: account)
 }
 
 // Money fencing uses its own generation; a workspace need not fabricate a lease fingerprint.
@@ -830,7 +833,7 @@ fn release_reserved_cell_money_generation(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
   acquired_generation: Int,
-  money_generation: Int,
+  money_fence: Fence,
   reservation: ReservationRef,
   reason: NonEmptyStr,
   released_at: Timestamp,
@@ -844,7 +847,7 @@ fn release_reserved_cell_money_generation(
     money: release_money(
       a: account,
       reference: reservation,
-      generation: money_generation,
+      fence: money_fence,
       reason: reason,
       released_at: released_at,
     ),
@@ -975,6 +978,13 @@ fn settle_reserved_cell_at<P>(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
   acquired_generation: Int,
+  // The money fence the caller presents, built from RECORDED money material (the
+  // account, the reservation's own reference and the money epoch stored when the
+  // money was reserved), NOT read off the execution lease. The execution lease
+  // counter and the money epoch are distinct counters; settlement is authorised
+  // against the money fence, and budget's settle_money compares this presented
+  // fence with the head the reservation holds (it is not rebuilt there).
+  money_fence: Fence,
   receipt: Receipt<P>,
   grant: ExecutionGrant<P>,
   reason: NonEmptyStr,
@@ -1002,7 +1012,7 @@ fn settle_reserved_cell_at<P>(
             a: account,
             request: MoneySettlementRequest {
               reference: r,
-              generation: lease_generation_count(lease: receipt.lease),
+              fence: money_fence,
               actual_spend: spend,
               currency: account.currency,
               settled_at: t,

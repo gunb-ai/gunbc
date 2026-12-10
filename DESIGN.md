@@ -831,6 +831,7 @@ The roster *Conformance* reviews against, from `gunbc.design_argument` `conforma
 - Choosing the desired state belongs to decision / selection; this domain starts from a chosen state.
 - Faithfully realizing an admitted artifact -- fetch, verify, place -- belongs to materialization / realization; leases, holds and grants used while acting belong to leasing / locking / grants.
 - Admission and actuation with uncertain completion are a declared frontier: the apply side of HostEffectDomainProjection has no projection-routed consumer yet (gunbc.host_convergence_protocol host_effect_decide_apply_frontier). instances-deploy-only-through-the-release-pair-route is its named consumer. Until it lands, a reviewer asks that actuation be followed by an independent readback and does not ask for the projection-routed apply.
+- What a convergence does when readback disagrees is a declared frontier: capturing the prior state before acting, a commit point after readback, and the failure disposition -- leave the subject refused, restore the prior state, or fix forward -- chosen by policy, with no rollback the default (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10). Rollback is modeled separately by five subjects today, and its shared home is roadmap node convergence-failure-disposition-is-policy.
 
 **Existing authorities**
 

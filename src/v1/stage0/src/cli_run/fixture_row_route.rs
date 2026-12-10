@@ -113,9 +113,15 @@ enum ParsedExpectation {
     /// diagnostics, at least one emitted file, positive module count. Realized only on a
     /// `HermeticRenderedManifest` operand, whose fold the runner already reads once in `observe`; the
     /// facts come from that SAME host outcome (no second compile, no re-derived digest — the digests
-    /// are `NonEmptyStr` in the outcome type). A `Single` (measure-armed, render-nothing) operand asked
-    /// for this is refused by name: rendering nothing cannot evidence an emission.
+    /// are plain `String` in the outcome and nonempty by their fixed-width-hex producers). A `Single`
+    /// (measure-armed, render-nothing) operand asked for this is refused by name: rendering nothing
+    /// cannot evidence an emission.
     CompletedEmission,
+    /// THE MODULE COUNT, PINNED, over the hermetic host fold: the host's `module_count` compared with
+    /// `k` by `cmp` (`Eq` pins "== k" — that the compile processed exactly k modules; `AtLeast` pins
+    /// ">= k"). Read from the SAME hermetic host outcome `CompletedEmission` reads, never a second
+    /// compile. A `Single` (measure-armed) operand reports no module count and is refused by name.
+    ModuleCount { cmp: CensusCmp, k: i64 },
     /// THE STRUCTURED REGISTRY PROJECTION over the hermetic host fold: the resolved-registry
     /// signature for `(owner_module, declaration_name)`, compared by `compare`. The exact form pins
     /// `ordered_parameter_names` for ORDERED EQUALITY; the containment forms pin only whether one
@@ -723,6 +729,20 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                         "parameter_name",
                     )?),
                 },
+                "ModuleCountExpected" => {
+                    let cmp = parse_census_cmp(ctx, expectation_fields)?;
+                    let k = match ctx.field(expectation_fields, "k") {
+                        Some(Value::Int(n)) => *n,
+                        Some(other) => {
+                            return Err(format!(
+                                "field `k` is `{}`, expected Int",
+                                ctx.format_value(other)
+                            ))
+                        }
+                        None => return Err("field `k` is absent".to_string()),
+                    };
+                    ParsedExpectation::ModuleCount { cmp, k }
+                }
                 other => {
                     return Err(format!(
                         "`CompileExpectation` variant `{other}` is not one the runner realizes"
@@ -964,6 +984,10 @@ enum CheckPlan {
     /// `observations[slot].emission`, acquired by the SAME fold the census reads. Only ever planned for
     /// a `Manifest` (hermetic) operand.
     CompletedEmission { slot: usize },
+    /// Module-count arm: the hermetic host fold's `module_count` (`observations[slot].emission`) is
+    /// compared with the row's `k` by `cmp`. Planned only for a `Manifest` (hermetic) operand; a
+    /// byte-identical manifest shares its acquired observation with a `CompletedEmission` slot.
+    ModuleCount { slot: usize },
     /// Census-pair arm: both histograms are `observations[slot_a]` and `observations[slot_b]`; if the
     /// two operands are byte-identical they are the SAME slot -- one acquired observation, deliberately
     /// shared (an operand is its bytes, not its textual position).
@@ -1060,9 +1084,12 @@ fn intern_manifest(
 /// positive controls required these on top of "zero diagnostics"; the multi-module census arm had been
 /// projecting `CompileCompleted` down to its diagnostic set and discarding them, so a port that kept
 /// only the diagnostics could green on a compile that emitted nothing or produced no module.
-/// `source_digest`/`compiler_digest` are NOT here: they are `NonEmptyStr` in the host outcome type, so
-/// a completed arm exists only if the host built nonempty digests — their nonemptiness is discharged
-/// structurally by the producer, and re-checking a value the type already guarantees is a decoy.
+/// `source_digest`/`compiler_digest` are NOT here: they are plain `String` in the host outcome
+/// (`MultiModuleCompileFixtureOutcome` in `cli_run.rs`), and their nonemptiness is guaranteed by their
+/// PRODUCERS, not a field type — `source_digest` is `multi_module_fixture_source_digest`
+/// (`atom_identity_hash`/`hash_combine`) and `compiler_digest` is `transform_content_digest`
+/// (`bytes_identity_hash`), each a fixed-width hex, so a completed arm exists only over digests the
+/// producer already made nonempty; re-checking a value the producer guarantees is a decoy.
 #[derive(Clone, Debug)]
 struct EmissionFacts {
     /// The host reported `CompileCompleted` (as opposed to `CompileRefused`).
@@ -1213,6 +1240,11 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                 ParsedExpectation::CompletedEmission => CheckPlan::CompletedEmission {
                     slot: intern_manifest(operands, &paths, &contents, &check.entry),
                 },
+                // HERMETIC MODULE COUNT: the host's module_count read from the SAME hermetic host
+                // outcome as CompletedEmission — no second compile.
+                ParsedExpectation::ModuleCount { .. } => CheckPlan::ModuleCount {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                },
                 // HERMETIC TEXT: read the emitted (path, content) from the SAME host outcome the census
                 // and positive control read — the fold rendered every module, so this is the layer-1
                 // `Text` arm's comparison applied to the manifest's already-rendered bytes. A byte-
@@ -1302,6 +1334,9 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                 ParsedExpectation::Projection { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
                 },
+                ParsedExpectation::ModuleCount { .. } => CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
+                },
                 _ => CheckPlan::Readout { source },
             }
         }
@@ -1355,6 +1390,12 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
             ),
             _ => unreachable!("a projection plan pairs with a projection expectation"),
         },
+        CheckPlan::ModuleCount { slot } => match &check.expectation {
+            ParsedExpectation::ModuleCount { cmp, k } => {
+                run_module_count_check(cmp, *k, &observations[*slot])
+            }
+            _ => unreachable!("a module-count plan pairs with a module-count expectation"),
+        },
         CheckPlan::CensusPair { slot_a, slot_b } => match &check.expectation {
             ParsedExpectation::CensusPair { relation, .. } => run_census_pair_check(
                 &observations[*slot_a].census,
@@ -1376,6 +1417,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 ParsedExpectation::Census { .. }
                 | ParsedExpectation::CensusPair { .. }
                 | ParsedExpectation::CompletedEmission
+                | ParsedExpectation::ModuleCount { .. }
                 | ParsedExpectation::Projection { .. } => None,
             };
             // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
@@ -1494,6 +1536,7 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
         (ParsedExpectation::Census { .. }, _)
         | (ParsedExpectation::CensusPair { .. }, _)
         | (ParsedExpectation::CompletedEmission, _)
+        | (ParsedExpectation::ModuleCount { .. }, _)
         | (ParsedExpectation::Projection { .. }, _) => {
             unreachable!("a census or completed-emission check takes its fold, never the fixture readout")
         }
@@ -1581,8 +1624,9 @@ fn run_census_check(
 /// that emitted nothing. A compile that could not run is the typed `CensusNotRunnable` — NOT an empty
 /// emission read as a failure to emit; a compile that ran and decided otherwise is `DidNotHold` (the
 /// subject is not what the control claims), never a refusal hiding an empty emission as UNOBSERVED. The
-/// digests are not re-checked here: they are `NonEmptyStr` in the host outcome, so a `CompileCompleted`
-/// exists only if nonempty digests were built — discharging that by the type rather than a decoy check.
+/// digests are not re-checked here: they are plain `String` in the host outcome and are nonempty by their
+/// fixed-width-hex producers (`multi_module_fixture_source_digest`, `transform_content_digest`), so a
+/// `CompileCompleted` exists only over producer-built digests — discharged by the producer, not a decoy check.
 fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
     let rows = match &observed.census {
         super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
@@ -1734,6 +1778,48 @@ fn run_projection_check(
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
+    }
+}
+
+/// THE MODULE COUNT, PINNED, read from the SAME hermetic host fold. It asserts the compile processed
+/// exactly (or at least) `k` modules — the fact the arity/collision/undeclared witnesses' original
+/// oracle carried (`compiled && module_count == N`) that a plain zero-diagnostics census would drop.
+/// A compile that could not run is the typed `CensusNotRunnable` (never a count read as zero); a compile
+/// that ran with the wrong module count is `DidNotHold` (the subject is not what the claim states), not
+/// a refusal. Reuses the census `CensusCmp` algebra: `Eq` is "== k", `AtLeast` is ">= k".
+fn run_module_count_check(cmp: &CensusCmp, k: i64, observed: &Observation) -> CheckVerdict {
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        // The module count lives in the hermetic host outcome; a measure-armed operand has none, and
+        // `plan_check` already refuses that pairing by name. Named defensively so an absent count is
+        // never read as zero modules.
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    };
+    let detail = format!(
+        "arm=module_count module_count={} cmp={cmp:?} k={k}",
+        facts.module_count
+    );
+    if module_count_holds(facts.module_count, cmp, k) {
+        CheckVerdict::Held { detail }
+    } else {
+        CheckVerdict::DidNotHold { detail }
+    }
+}
+
+/// THE COMPARISON a module-count pin applies, pure over already-read facts so it is unit-testable
+/// without the compiler. `Eq` requires the count to equal `k` exactly — that every module was compiled
+/// (a compiler that dropped one would green on `AtLeast 0` or `> 0`); `AtLeast` requires `>= k`.
+fn module_count_holds(module_count: i64, cmp: &CensusCmp, k: i64) -> bool {
+    match cmp {
+        CensusCmp::Eq => module_count == k,
+        CensusCmp::AtLeast => module_count >= k,
     }
 }
 
@@ -3445,6 +3531,57 @@ mod tests {
         ) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
             other => panic!("contains on an absent row must be the typed refusal, got {other:?}"),
+        }
+    }
+
+    /// A DROPPED MODULE MUST NOT PASS A MODULE-COUNT PIN (the manager's discriminator, executing the
+    /// real comparator). A pin of `== 3` is an obligation that EVERY module of a 3-module manifest was
+    /// compiled; a compiler that silently dropped one (reporting 2) must be DID-NOT-HOLD, not held — a
+    /// bare `> 0` / `AtLeast 0` would green on it, which is exactly why the count is pinned with `Eq`.
+    /// The comparison is the SAME `CensusCmp` algebra `row_count` uses: `Eq` is exact, `AtLeast` is a
+    /// lower bound. A compile that could not run is the typed `CensusNotRunnable`, never a zero count.
+    #[test]
+    fn a_dropped_module_fails_an_exact_module_count_pin() {
+        let no_blocking: Vec<super::CompileDiagnosticCensusRow> = Vec::new();
+        let obs = |module_count: i64| Observation {
+            census: super::CompileDiagnosticCensus::Observed(no_blocking.clone()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count,
+                emitted_files: 1,
+            }),
+        };
+        // The honest pin: 3 modules compiled, expected 3 -> HELD.
+        assert!(matches!(
+            run_module_count_check(&CensusCmp::Eq, 3, &obs(3)),
+            CheckVerdict::Held { .. }
+        ));
+        // A DROPPED MODULE: 2 compiled, expected 3 -> DID-NOT-HOLD (the compile answered; it dropped one).
+        match run_module_count_check(&CensusCmp::Eq, 3, &obs(2)) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("module_count=2") && detail.contains("k=3"),
+                    "the did-not-hold must print the count it rejected: {detail}"
+                );
+            }
+            other => {
+                panic!("a dropped module under an exact pin must be did-not-hold, got {other:?}")
+            }
+        }
+        // The SAME dropped count SATISFIES a lower bound (a `> 0`-style pin would green here — which is
+        // why an exact obligation pins `Eq`, not `AtLeast`).
+        assert!(matches!(
+            run_module_count_check(&CensusCmp::AtLeast, 1, &obs(2)),
+            CheckVerdict::Held { .. }
+        ));
+        // A compile that could not run is the typed refusal, never a zero count read as did-not-hold.
+        let could_not_run = Observation {
+            census: super::CompileDiagnosticCensus::NotRunnable("the compile panicked".to_string()),
+            emission: None,
+        };
+        match run_module_count_check(&CensusCmp::Eq, 3, &could_not_run) {
+            CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
+            other => panic!("a not-runnable compile must be the typed refusal, got {other:?}"),
         }
     }
 
