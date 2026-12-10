@@ -33,7 +33,7 @@ module gunbc.live_deploy.deployment_execution_lease
 
 import std.types { NonEmptyStr, String, Int, List, Char }
 import std.measure { Second }
-import std.algebra { trim, string_contains, Cons, Empty }
+import std.algebra { trim, string_contains, Cons, Empty, list_append }
 import std.host_text { chars }
 import std.integer { int_to_decimal_string }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
@@ -42,6 +42,7 @@ import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputA
 import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
 import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
 import std.optional { Optional, Present, Absent }
+import gunbc.live_deploy.spec { PairDelivery, PairDelivered, NotPairDelivered }
 
 // THE LOCK FILE LIVES UNDER THE DEPLOYMENT'S OWN STABLE BASE ROOT, named for the admitted identity that
 // realizes it. One dotfile per deployment, no directory to keep, no second namespace: the base root is
@@ -370,11 +371,305 @@ fn deployment_execution_lease_holding_final(discovery: LeaseFdDiscovery, fd_hold
   }
 }
 
-// THE CHILD'S ONE CALL — three sequenced readings at the ACTUAL derived path. A refusal short-circuits:
+// ---------------------------------------------------------------- the binding row: what makes the inode accountable
+
+// THE LOCK FILE IS A CLAIM, NOT A TOKEN (apply/retraction adoption, manager condition 1). Anyone who can
+// touch the directory can create a file at the derived path; an unverified file cannot tell this
+// deployment's lock from a decoy planted to SILENTLY SPLIT EXCLUSION (a foreign writer holds a foreign
+// inode while this deployment's holder believes it owns the lease). The binding row is the provenance that
+// makes the inode answerable: minted ONCE, create-only, naming exactly which deployment identity the inode
+// stands for, and re-read against the admitted identity at every admission (the child re-reads it UNDER the
+// hold, so a replace between verify and flock cannot smuggle an unbound inode past the gate). A foreign
+// file cannot carry this deployment's row; a file whose row does not match this deployment refuses with a
+// located cause and zero effects.
+//
+// THE ROW IS ONE TERMINATED LINE OF SIX SPACE-SEPARATED TOKENS:
+//   gunbc-deployment-execution-lease/1 host=<h> deployment=<n> instance=<i> base=<b>
+// Values arrive from the ADMITTED records (the HostDashboardInstance identity members and the mode's base
+// root — the same four inputs that feed deployment_execution_lease_path; one source, no second naming) and
+// are WALKED FOR LEGALITY before any command runs: letters, digits, '.', '_', '-' and '/'. A value with
+// whitespace, quotes or control bytes refuses outright, so the row is always exactly six tokens and data
+// never shapes a script — the path and the row reach every command as a POSITIONAL, data, never re-parsed.
+data deployment_execution_lease_binding_header: NonEmptyStr = "gunbc-deployment-execution-lease/1"
+
+fn deployment_execution_lease_binding_row(
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+) -> NonEmptyStr {
+  join(
+    [
+      deployment_execution_lease_binding_header as String,
+      " host=",
+      host_identity as String,
+      " deployment=",
+      deployment_name as String,
+      " instance=",
+      instance_id as String,
+      " base=",
+      base_root,
+    ],
+    "",
+  ) as NonEmptyStr
+}
+
+// THE LEGALITY WALK. Empty refuses (an empty identity member is not an identity); every character must be
+// in the legal set; a single byte outside it refuses the whole value. This is the no-injection boundary in
+// front of the mint/verify scripts and the row equality check.
+fn deployment_execution_lease_value_legal(s: String) -> Bool {
+  deployment_execution_lease_value_walk(cs: chars(text: s))
+}
+
+fn deployment_execution_lease_value_walk(cs: List<Char>) -> Bool {
+  match cs {
+    Empty => true
+    Cons { head: h, tail: t } => deployment_execution_lease_legal_char(cp: h) && deployment_execution_lease_value_walk(cs: t)
+  }
+}
+
+fn deployment_execution_lease_legal_char(cp: Int) -> Bool {
+  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 46 || cp == 95 || cp == 45 || cp == 47
+}
+
+type DeploymentExecutionLeaseIdentityValues
+  = IdentityValuesAdmitted {}
+  | IdentityValuesRefused { cause: NonEmptyStr }
+
+// THE FOUR IDENTITY VALUES ARE CHECKED TOGETHER, and the refusal names WHICH one failed — an empty or
+// illegal value is a located refusal, never a defaulted proceed.
+fn deployment_execution_lease_identity_values(
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+) -> DeploymentExecutionLeaseIdentityValues {
+  if !deployment_execution_lease_value_legal(s: host_identity as String) {
+    IdentityValuesRefused { cause: "the host identity is empty or carries a character outside the legal value set (a value with whitespace/control bytes never reaches a lease command)" as NonEmptyStr }
+  } else if !deployment_execution_lease_value_legal(s: deployment_name as String) {
+    IdentityValuesRefused { cause: "the deployment name is empty or carries a character outside the legal value set" as NonEmptyStr }
+  } else if !deployment_execution_lease_value_legal(s: instance_id as String) {
+    IdentityValuesRefused { cause: "the instance id is empty or carries a character outside the legal value set" as NonEmptyStr }
+  } else if !deployment_execution_lease_value_legal(s: base_root) {
+    IdentityValuesRefused { cause: "the base root is empty or carries a character outside the legal value set" as NonEmptyStr }
+  } else {
+    IdentityValuesAdmitted {}
+  }
+}
+
+// THE MINT, create-only (the same publication discipline as every other admitted handoff in the live
+// deployment: stage, then hard-link; NEVER truncate, NEVER overwrite an occupied destination). The stage
+// is invocation-private ($-named) and written with the shell's OWN create-only redirect (`set -C`: a
+// pre-existing stage path refuses the mint rather than deleting a file this invocation did not create);
+// mode 0644 is set ON THE STAGE before publication so the published lock is always openable by every
+// principal of this deployment — flock needs only O_RDONLY, so a root-created lock never locks a
+// service-user writer out, BY MODE AND NOT BY LUCK. Publication is a hard-link: EEXIST means the lock is
+// already published (idempotent — the verify decides whether it is OUR lock), any OTHER ln error is a
+// located refusal. LC_ALL=C pins the errno text that distinguishes the two.
+fn deployment_execution_lease_mint_command(lock_path: NonEmptyStr, binding_row: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: lease_sh_program(),
+    arguments: [
+      "-c",
+      join(
+        [
+          "LC_ALL=C; set -ufC; p=$1; t=\"$1.mint.$\"; ",
+          "if printf '%s\\n' \"$2\" > \"$t\" 2>/dev/null; then ",
+          "if chmod 0644 \"$t\" 2>/dev/null; then ",
+          "err=$(ln \"$t\" \"$p\" 2>&1); rc=$?; rm -f \"$t\"; ",
+          "if [ $rc -eq 0 ]; then exit 0; fi; ",
+          "case \"$err\" in *\"File exists\"*) exit 0;; *) exit 91;; esac; ",
+          "fi; rm -f \"$t\"; exit 91; fi; exit 91",
+        ],
+        "",
+      ),
+      "sh",
+      lock_path as String,
+      binding_row as String,
+    ],
+  )
+}
+
+// THE VERIFY reads the row from the PATH (positional $1) — never from a remembered description. The fold
+// below compares it against the row the SAME admitted identity builds; equality with the exact terminated
+// row is the whole judgment, and every other shape (absent, empty, extra lines, a row naming someone else)
+// refuses.
+fn deployment_execution_lease_verify_command(lock_path: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: lease_sh_program(),
+    arguments: ["-c", "cat -- \"$1\"", "sh", lock_path as String],
+  )
+}
+
+type DeploymentExecutionLeaseMint
+  = MintAdmitted {}
+  | MintRefused { cause: NonEmptyStr }
+
+// THE MINT'S SUCCESS IS THE SHARED AUTHORITY (the same rule the hold learned in round 6): exit 0 with no
+// output IS the admitted outcome; only ProcessRefused is the negative, keeping its located cause; an
+// outcome/authority disagreement refuses.
+fn deployment_execution_lease_mint_outcome(read: ProcessOutcome) -> DeploymentExecutionLeaseMint {
+  if process_outcome_admitted(outcome: read) {
+    MintAdmitted {}
+  } else {
+    match read {
+      ProcessRefused { exit_code: code, stderr: err } =>
+        MintRefused {
+          cause: concat(
+            "the create-only mint was refused (mint exit ",
+            concat(int_to_decimal_string(value: code), concat("): ", err.trim())),
+          ) as NonEmptyStr
+        }
+      ProcessOutputPresent { text: _ } =>
+        MintRefused { cause: "the mint outcome and the shared success authority disagree (fail-closed: no admitted outcome, no lease)" as NonEmptyStr }
+      ProcessOutputAbsent =>
+        MintRefused { cause: "the mint outcome and the shared success authority disagree (fail-closed: no admitted outcome, no lease)" as NonEmptyStr }
+    }
+  }
+}
+
+type DeploymentExecutionLeaseBindingVerdict
+  = BindingVerified {}
+  | BindingRefused { cause: NonEmptyStr }
+
+// THE BINDING VERDICT: the read bytes must equal the exact one-line row this deployment's identity mints —
+// including the terminating newline (a row without it was not written by the mint). Anything else is a
+// located refusal; the found text is echoed for diagnosis exactly as the descriptor readings echo theirs.
+fn deployment_execution_lease_binding_verdict(read: ProcessOutcome, expected: NonEmptyStr) -> DeploymentExecutionLeaseBindingVerdict {
+  match read {
+    ProcessOutputPresent { text: text } =>
+      if text == concat(expected as String, "\n") {
+        BindingVerified {}
+      } else if string_contains(s: text, pattern: "\n") {
+        BindingRefused { cause: "the lock file carries more than the one binding row line — the mint writes exactly one terminated row (fail-closed)" as NonEmptyStr }
+      } else {
+        BindingRefused {
+          cause: concat(
+            "the lock file's binding row does not name this deployment: found '",
+            concat(text.trim(), "' — a foreign file at the derived path is never this deployment's lease (fail-closed)"),
+          ) as NonEmptyStr
+        }
+      }
+    ProcessOutputAbsent =>
+      BindingRefused { cause: "the lock file produced no binding row (absent, empty, or unreadable — nothing is admitted on an unreadable lock)" as NonEmptyStr }
+    ProcessRefused { exit_code: code, stderr: err } =>
+      BindingRefused {
+        cause: concat(
+          "reading the binding row was refused (cat exit ",
+          concat(int_to_decimal_string(value: code), concat("): ", err.trim())),
+        ) as NonEmptyStr
+      }
+  }
+}
+
+// THE OUTER BIND: the fenced entry's first effect-adjacent act, BEFORE any wrap is built or any leg runs.
+// Values legal, mint admitted (create-only; idempotent on an already-published lock), and the read-back
+// equal to this deployment's row — otherwise a located refusal and the caller proceeds with NOTHING. The
+// child admission re-establishes all of it from the inode itself (below); this is the outer gate that
+// keeps a bound-less deployment from ever building a wrap whose continuation could act.
+type DeploymentExecutionLeaseBind
+  = LeaseBound {}
+  | BindRefused { cause: NonEmptyStr }
+
+fn deployment_execution_lease_bind(
+  lock_path: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+) -> DeploymentExecutionLeaseBind {
+  match deployment_execution_lease_identity_values(
+    host_identity: host_identity,
+    deployment_name: deployment_name,
+    instance_id: instance_id,
+    base_root: base_root,
+  ) {
+    IdentityValuesRefused { cause: cause } => BindRefused { cause: cause }
+    IdentityValuesAdmitted {} => {
+      let row = deployment_execution_lease_binding_row(
+        host_identity: host_identity,
+        deployment_name: deployment_name,
+        instance_id: instance_id,
+        base_root: base_root,
+      )
+      let mint_read = run_shell_command_capture(command: deployment_execution_lease_mint_command(lock_path: lock_path, binding_row: row), transport: LocalExec)
+      match deployment_execution_lease_mint_outcome(read: mint_read) {
+        MintRefused { cause: cause } => BindRefused { cause: cause }
+        MintAdmitted {} => {
+          let verify_read = run_shell_command_capture(command: deployment_execution_lease_verify_command(lock_path: lock_path), transport: LocalExec)
+          match deployment_execution_lease_binding_verdict(read: verify_read, expected: row) {
+            BindingVerified {} => LeaseBound {}
+            BindingRefused { cause: cause } => BindRefused { cause: cause }
+          }
+        }
+      }
+    }
+  }
+}
+
+// THE POST-HOLD AGREEMENT, pure and PRODUCTION-CONSUMED (admit_child below; the witness mutates THIS
+// row). The dev:inode established before the hold and the one read after it must AGREE. A path whose
+// identity changed across the hold means the descriptor locks a file this deployment did not derive —
+// never a hold, and the disagreement is written into the cause with both identities.
+type DeploymentExecutionLeaseRestatement
+  = RestatementAgreed { inode_identity: NonEmptyStr }
+  | RestatementRefused { cause: NonEmptyStr }
+
+fn deployment_execution_lease_restatement_agreement(before: NonEmptyStr, restat: LeasePathIdentity) -> DeploymentExecutionLeaseRestatement {
+  match restat {
+    LeaseAdmissionRefused { cause: cause } => RestatementRefused { cause: cause }
+    PathIdentityEstablished { identity: after } =>
+      if after != (before as String) {
+        RestatementRefused {
+          cause: concat(
+            "the lock path changed dev:inode across the hold (before ",
+            concat(before as String, concat(", after ", concat(after, " — the descriptor locks a file this deployment did not derive")))
+          ) as NonEmptyStr
+        }
+      } else {
+        RestatementAgreed { inode_identity: before }
+      }
+  }
+}
+
+// THE CHILD'S ONE CALL — five sequenced readings at the ACTUAL derived path. A refusal short-circuits:
 // later readings never run once an earlier one has refused, so a child that has already lost the hold
 // boundary cannot even probe further. The caller may proceed with deployment effects ONLY on
-// LeaseHoldingAdmitted.
-fn deployment_execution_lease_admit_child(lock_path: NonEmptyStr) -> DeploymentExecutionLeaseHolding {
+// LeaseHoldingAdmitted. After the hold, the path's dev:inode is re-established AGAINST THE PRE-HOLD
+// READING (an inode swapped under the path between verify and flock is a different lock, and the fd will
+// say so) and the binding row is re-read UNDER THE HOLD from the path the kernel said the fd resolves to
+// — the child never trusts the outer's earlier verify.
+fn deployment_execution_lease_admit_child(
+  lock_path: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+) -> DeploymentExecutionLeaseHolding {
+  match deployment_execution_lease_identity_values(
+    host_identity: host_identity,
+    deployment_name: deployment_name,
+    instance_id: instance_id,
+    base_root: base_root,
+  ) {
+    IdentityValuesRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
+    IdentityValuesAdmitted {} => deployment_execution_lease_admit_child_read(
+      lock_path: lock_path,
+      host_identity: host_identity,
+      deployment_name: deployment_name,
+      instance_id: instance_id,
+      base_root: base_root,
+    )
+  }
+}
+
+fn deployment_execution_lease_admit_child_read(
+  lock_path: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+) -> DeploymentExecutionLeaseHolding {
   let path_read = run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: lock_path), transport: LocalExec)
   let path_identity = deployment_execution_lease_path_identity(read: path_read)
   match path_identity {
@@ -386,7 +681,33 @@ fn deployment_execution_lease_admit_child(lock_path: NonEmptyStr) -> DeploymentE
         LeaseAdmissionRefused2 { cause: cause } => LeaseHoldingRefused { cause: cause }
         InheritedFdDiscovered { fd: fd, inode_identity: _ } => {
           let fd_hold = run_shell_command_capture(command: deployment_execution_lease_fd_hold_command(fd: fd), transport: LocalExec)
-          deployment_execution_lease_holding_final(discovery: discovery, fd_hold: fd_hold)
+          match deployment_execution_lease_holding_final(discovery: discovery, fd_hold: fd_hold) {
+            LeaseHoldingRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
+            LeaseHoldingAdmitted { inode_identity: inode } => {
+              // RE-STATE AFTER THE HOLD through the pure agreement, then THE BINDING UNDER THE HOLD:
+              // the row is read from the path the kernel already agreed the descriptor resolves to;
+              // only the exact row for THIS deployment admits.
+              let restat_read = run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: lock_path), transport: LocalExec)
+              match deployment_execution_lease_restatement_agreement(before: inode, restat: deployment_execution_lease_path_identity(read: restat_read)) {
+                RestatementRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
+                RestatementAgreed { inode_identity: agreed } => {
+                  let verify_read = run_shell_command_capture(command: deployment_execution_lease_verify_command(lock_path: lock_path), transport: LocalExec)
+                  match deployment_execution_lease_binding_verdict(
+                    read: verify_read,
+                    expected: deployment_execution_lease_binding_row(
+                      host_identity: host_identity,
+                      deployment_name: deployment_name,
+                      instance_id: instance_id,
+                      base_root: base_root,
+                    ),
+                  ) {
+                    BindingVerified {} => LeaseHoldingAdmitted { inode_identity: agreed }
+                    BindingRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -424,6 +745,403 @@ fn deployment_execution_lease_route(marker: String?, holding: DeploymentExecutio
         match holding {
           LeaseHoldingAdmitted { inode_identity: inode } => RouteChildAdmitted { inode_identity: inode }
           LeaseHoldingRefused { cause: cause } => RouteChildRefusedTerminal { cause: cause }
+        }
+      }
+  }
+}
+
+// ==================================================== THE SHARED EXECUTION ENTRY (apply adoption, side-chat ruling A)
+//
+// ONE SHARED WRAP FOR EVERY SURVIVING ROUTE THAT MINTS LiveDeployApply (and the pair-delivery entry keeps
+// its own already-admitted wrap — displacement of that entry's serve-binary identity onto this mechanism is
+// a NOTED FOLLOW-UP, not this PR). The wrap owns: MODE SELECTION (the lease is taken exactly when the
+// deployment's pair_delivery mode is PairDelivered { base_root }; NotPairDelivered proceeds unlocked, the
+// Q2 ruling — no second writer exists to exclude and no invented base root), the ONE PATH DERIVATION (the
+// caller derives lock_path with deployment_execution_lease_path; there is no second speller), OUTER vs
+// FENCED-CHILD ROUTING (the existing marker fold — the marker selects the route only), DESCRIPTOR-BASED
+// HELD ADMISSION (the five reads above), BOUNDED ACQUISITION with the honest three-state exit
+// classification (the shared flock authority; the conflict code means the continuation provably never
+// started), and RE-INVOCATION OF THE ORIGINAL ADMITTED ENTRY (the fenced command is `gunbc run` of the very
+// entry function, source roots, entry file, function name and arguments exactly as supplied, plus the
+// caller's env and cwd — env(1) adds bindings and passes the environment through; the wrap never
+// re-interprets what the entry means). Entries supply ONLY their invocation identities and fold the verdict
+// into their own exit vocabulary (the transaction folds contention into its refusal receipt — the
+// exactly-one-receipt contract holds because the OUTER fold, not the child, owes the receipt when the
+// continuation provably never started). The CHILD RE-ADMITS from the inode and mints its own warrants
+// under the held lease: nothing sealed crosses the fork.
+
+// The child carries the admitted self-image digest under this binding; env(1) preserves everything else.
+data deployment_execution_lease_self_digest_env: NonEmptyStr = "GUNBC_DEPLOYMENT_EXECUTION_SELF_DIGEST"
+
+// THE INVOCATION IDENTITY AN ENTRY SUPPLIES: exactly what `gunbc run` needs to re-enter it. Words, not
+// sealed values: the child re-enters the ENTRY and re-derives its own warrant (no sealed argument is
+// transported across the fork).
+type DeploymentExecutionInvocation {
+  source_roots: List<String>
+  entry_file: NonEmptyStr
+  entry_function: NonEmptyStr
+  function_args: List<String>
+}
+
+fn deployment_execution_lease_roots_words(roots: List<String>) -> List<String> {
+  match roots {
+    Empty => []
+    Cons { head: r, tail: t } => list_append(left: ["--source-root", r], right: deployment_execution_lease_roots_words(roots: t))
+  }
+}
+
+// THE RE-INVOCATION WORDS: gunbc run of the SAME entry, arguments preserved verbatim (positional argv —
+// data, never re-parsed), the same program row the fenced wrap execs.
+fn deployment_execution_lease_run_words(self_path: NonEmptyStr, invocation: DeploymentExecutionInvocation) -> List<String> {
+  list_append(
+    left: list_append(
+      left: list_append(left: [self_path as String, "run"], right: deployment_execution_lease_roots_words(roots: invocation.source_roots)),
+      right: ["--entry", invocation.entry_file as String, "--function", invocation.entry_function as String],
+    ),
+    right: invocation.function_args,
+  )
+}
+
+// THE ENVIRONMENT PREFIX: exactly two added bindings — the continuation-role marker (route selector) and
+// the admitted self-image digest — through env(1), which passes the caller's environment and cwd through
+// unchanged. The digest is a validated hex row, never ambient text.
+fn deployment_execution_lease_env_words(digest: NonEmptyStr) -> List<String> {
+  [
+    "env",
+    concat(deployment_execution_lease_child_role_env as String, "=", deployment_execution_lease_child_role_value as String),
+    concat(deployment_execution_lease_self_digest_env as String, "=", digest as String),
+  ]
+}
+
+// ------------------------------------------- the self-image, grounded in THIS process (side-chat ruling B)
+//
+// WHY THE OBVIOUS SPELLINGS ARE WRONG (the ruling's traps, kept in the comment so nobody re-invents them):
+// dispatching `readlink /proc/self/exe` as an external command observes READLINK's image, not gunbc's;
+// handing /proc/self/exe to flock resolves in FLOCK's context. The ground is the correct /proc/<pid>/exe:
+// the shared argv wall execs the command directly, so the sh this probe runs has the gunbc process as its
+// PARENT — `$PPID` in that sh is the gunbc pid, exactly the /proc/<pid>/exe form (precedent:
+// src/v1/stage0/src/closure_identity.rs reads its own mapped image through /proc/self/exe). PATH ALONE IS
+// NOT ENOUGH: the digest of /proc/<pid>/exe (which follows to the RUNNING image even if the path was
+// unlinked) must AGREE with the digest of the path being re-invoked — a replaced image at that path
+// refuses rather than running a different image. The child repeats the path-digest check against the
+// digest the outer admitted (env, above), closing the replace-between-admission-and-exec window.
+
+type SelfImageObservation
+  = SelfImageObserved { path: NonEmptyStr, digest: NonEmptyStr }
+  | SelfImageUnobservable { cause: NonEmptyStr }
+
+fn lease_self_sh_command(script: String, operand: String) -> ArgvCommand {
+  argv_command(program: lease_sh_program(), arguments: ["-c", script, "sh", operand])
+}
+
+// THE PID PROBE: sh's own parent is the gunbc process (the wall execs argv[0] directly — no shell
+// sandwich). Digits only, non-empty.
+fn deployment_execution_lease_self_pid_command() -> ArgvCommand {
+  lease_self_sh_command(script: "echo $PPID", operand: "sh")
+}
+
+// THE PATH OF THE RUNNING IMAGE: /proc/<pid>/exe READEd as a link, by the kernel's own answer.
+fn deployment_execution_lease_self_exe_path_command(pid: NonEmptyStr) -> ArgvCommand {
+  lease_self_sh_command(script: "readlink \"/proc/$1/exe\"", operand: pid as String)
+}
+
+// THE DIGESTS: sha256sum follows symlinks — the digest of "/proc/<pid>/exe" is the digest of the RUNNING
+// image, and the digest of <path> is the file at the re-invocation target. Agreement is computed by the
+// pure fold below, never here.
+fn deployment_execution_lease_digest_of_proc_exe_command(pid: NonEmptyStr) -> ArgvCommand {
+  lease_self_sh_command(script: "sha256sum \"/proc/$1/exe\" | cut -d\" \" -f1", operand: pid as String)
+}
+
+fn deployment_execution_lease_digest_of_path_command(path: NonEmptyStr) -> ArgvCommand {
+  lease_self_sh_command(script: "sha256sum \"$1\" | cut -d\" \" -f1", operand: path as String)
+}
+
+// THE SHAPE LAWS. pid: kernel digits, non-empty. path: absolute, no whitespace/control bytes (a digest-
+// or word-shaped surprise in a path is a refusal, not a quoting exercise). digest: exactly 64 hex digits.
+fn deployment_execution_lease_pid_digits(s: String) -> Bool {
+  deployment_execution_lease_fd_digits(s: s)
+}
+
+fn deployment_execution_lease_path_shape(s: String) -> Bool {
+  starts_with(s: s, prefix: "/") && !deployment_execution_lease_path_has_byte_to_refuse(cs: chars(text: s))
+}
+
+fn deployment_execution_lease_path_has_byte_to_refuse(cs: List<Char>) -> Bool {
+  match cs {
+    Empty => false
+    Cons { head: h, tail: t } => (h <= 32 || h == 127) || deployment_execution_lease_path_has_byte_to_refuse(cs: t)
+  }
+}
+
+fn deployment_execution_lease_hex64(s: String) -> Bool {
+  deployment_execution_lease_hex_walk(cs: chars(text: s), n: 0)
+}
+
+fn deployment_execution_lease_hex_walk(cs: List<Char>, n: Int) -> Bool {
+  match cs {
+    Empty => n == 64
+    Cons { head: h, tail: t } => deployment_execution_lease_hex_digit(cp: h) && deployment_execution_lease_hex_walk(cs: t, n: n + 1)
+  }
+}
+
+fn deployment_execution_lease_hex_digit(cp: Int) -> Bool {
+  deployment_execution_lease_digit(cp: cp) || (cp >= 97 && cp <= 102)
+}
+
+// THE AGREEMENT, pure and production-consumed: the running image's digest and the re-invocation target's
+// digest must be EQUAL (lowercase hex, both shape-validated before comparison). Disagreement is a named
+// refusal — the other image never runs.
+type SelfImageAgreement
+  = ImageAgreementEstablished {}
+  | ImageAgreementRefused { cause: NonEmptyStr }
+
+fn deployment_execution_lease_image_agreement(running: NonEmptyStr, target: NonEmptyStr) -> SelfImageAgreement {
+  if (running as String) == (target as String) {
+    ImageAgreementEstablished {}
+  } else {
+    ImageAgreementRefused {
+      cause: concat(
+        "the image at the re-invocation path is not the running image (running ",
+        concat(running as String, concat(", path ", concat(target as String, " — a replaced image never runs the fenced continuation"))),
+      ) as NonEmptyStr
+    }
+  }
+}
+
+fn deployment_execution_lease_read_text(cmd: ArgvCommand) -> ProcessOutcome {
+  run_shell_command_capture(command: cmd, transport: LocalExec)
+}
+
+// THE SELF-IMAGE OBSERVATION, sequenced: pid -> path -> the two digests -> agreement. Any unreadable or
+// misshapen reading refuses with a located cause; nothing downstream of a refusal runs.
+fn deployment_execution_lease_self_image() -> SelfImageObservation {
+  let pid_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_self_pid_command())
+  match pid_text {
+    ProcessOutputPresent { text: p } => {
+      let pid = trim(s: p)
+      if !deployment_execution_lease_pid_digits(s: pid) {
+        SelfImageUnobservable { cause: concat("the parent-pid probe returned a token outside the kernel-digit shape: ", pid) as NonEmptyStr }
+      } else {
+        let path_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_self_exe_path_command(pid: pid as NonEmptyStr))
+        match path_text {
+          ProcessOutputPresent { text: pt } => {
+            let path = trim(s: pt)
+            if !deployment_execution_lease_path_shape(s: path) {
+              SelfImageUnobservable { cause: concat("the running image's path is absent or carries bytes outside the admitted path shape: ", path) as NonEmptyStr }
+            } else {
+              let running_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_digest_of_proc_exe_command(pid: pid as NonEmptyStr))
+              match running_text {
+                ProcessOutputPresent { text: rt } => {
+                  let running = trim(s: rt)
+                  if !deployment_execution_lease_hex64(s: running) {
+                    SelfImageUnobservable { cause: concat("the running-image digest is outside the 64-hex shape: ", running) as NonEmptyStr }
+                  } else {
+                    let target_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_digest_of_path_command(path: path as NonEmptyStr))
+                    match target_text {
+                      ProcessOutputPresent { text: tt } => {
+                        let target = trim(s: tt)
+                        if !deployment_execution_lease_hex64(s: target) {
+                          SelfImageUnobservable { cause: concat("the re-invocation path's digest is outside the 64-hex shape: ", target) as NonEmptyStr }
+                        } else {
+                          match deployment_execution_lease_image_agreement(running: running as NonEmptyStr, target: target as NonEmptyStr) {
+                            ImageAgreementEstablished {} => SelfImageObserved { path: path as NonEmptyStr, digest: running as NonEmptyStr }
+                            ImageAgreementRefused { cause: cause } => SelfImageUnobservable { cause: cause }
+                          }
+                        }
+                      }
+                      ProcessOutputAbsent => SelfImageUnobservable { cause: "the re-invocation path produced no digest (unreadable)" as NonEmptyStr }
+                      ProcessRefused { exit_code: code, stderr: err } =>
+                        SelfImageUnobservable {
+                          cause: concat(
+                            "the re-invocation path's digest was refused (exit ",
+                            concat(int_to_decimal_string(value: code), concat("): ", err.trim())),
+                          ) as NonEmptyStr
+                        }
+                    }
+                  }
+                }
+                ProcessOutputAbsent => SelfImageUnobservable { cause: "the running image produced no digest (/proc/<pid>/exe unreadable)" as NonEmptyStr }
+                ProcessRefused { exit_code: code, stderr: err } =>
+                  SelfImageUnobservable {
+                    cause: concat(
+                      "the running image's digest was refused (exit ",
+                      concat(int_to_decimal_string(value: code), concat("): ", err.trim())),
+                    ) as NonEmptyStr
+                  }
+              }
+            }
+          }
+          ProcessOutputAbsent => SelfImageUnobservable { cause: "/proc/<pid>/exe resolved to no path (the running image is unknown)" as NonEmptyStr }
+          ProcessRefused { exit_code: code, stderr: err } =>
+            SelfImageUnobservable {
+              cause: concat(
+                "the running image's path probe was refused (exit ",
+                concat(int_to_decimal_string(value: code), concat("): ", err.trim())),
+              ) as NonEmptyStr
+            }
+        }
+      }
+    }
+    ProcessOutputAbsent => SelfImageUnobservable { cause: "the parent-pid probe produced no output" as NonEmptyStr }
+    ProcessRefused { exit_code: code, stderr: err } =>
+      SelfImageUnobservable {
+        cause: concat(
+          "the parent-pid probe was refused (exit ",
+          concat(int_to_decimal_string(value: code), concat("): ", err.trim())),
+        ) as NonEmptyStr
+      }
+  }
+}
+
+// THE CHILD'S ADMITTED-IMAGE RECHECK: the digest the outer admitted arrives through the named binding; the
+// bytes at the path must still match it. A missing/shape-violating expectation is a located refusal (the
+// child never proceeds on an unadmitted image), and so is any disagreement.
+fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageAgreement {
+  match expected {
+    Absent => ImageAgreementRefused { cause: "the fenced child carries no admitted self-image digest (the wrap always sets it; an outside caller did not build this child)" as NonEmptyStr }
+    Present { value: raw } => {
+      let want = trim(s: raw)
+      if !deployment_execution_lease_hex64(s: want) {
+        ImageAgreementRefused { cause: concat("the admitted self-image digest is outside the 64-hex shape: ", want) as NonEmptyStr }
+      } else {
+        match deployment_execution_lease_self_image() {
+          SelfImageUnobservable { cause: cause } => ImageAgreementRefused { cause: cause }
+          SelfImageObserved { path: _, digest: running } => deployment_execution_lease_image_agreement(running: running, target: want as NonEmptyStr)
+        }
+      }
+    }
+  }
+}
+
+// THE ENTRY VERDICT: what the shared gate answers, in vocabulary each entry folds into its own contract.
+// OuterRan carries the honest three-state classification of the fenced run; a refusal is located and owes
+// the entry's refusal path (the transaction writes its refusal receipt from OuterHeldByOther and
+// OuterFailed — the continuation provably did not run or did not complete, and the exactly-one-receipt
+// contract is the OUTER's to keep).
+type DeploymentExecutionEntryVerdict
+  = ProceedUnlocked {}
+  | ChildAdmitted { inode_identity: NonEmptyStr }
+  | OuterRan {}
+  | OuterHeldByOther {}
+  | OuterFailed { exit_code: Int, stderr: String }
+  | EntryRefused { cause: NonEmptyStr }
+
+// THE PURE GATE DECISION: mode selects whether the lease applies at all (NotPairDelivered proceeds
+// byte-for-byte as before, no lease commands run — the tested Q2 arm); within PairDelivered the marker
+// selects the route through the SAME fold pair-deliver uses.
+type DeploymentExecutionGateDecision
+  = GateProceedUnlocked {}
+  | GateOuterWrap {}
+  | GateAdmitChild {}
+  | GateChildRefusedTerminal { cause: NonEmptyStr }
+
+fn deployment_execution_lease_gate_decision(marker: String?, mode: PairDelivery) -> DeploymentExecutionGateDecision {
+  match mode {
+    NotPairDelivered => GateProceedUnlocked {}
+    PairDelivered { base_root: _ } =>
+      match marker {
+        Absent => GateOuterWrap {}
+        Present { value: value } =>
+          if value != (deployment_execution_lease_child_role_value as String) {
+            GateChildRefusedTerminal {
+              cause: concat("the execution-lease role marker carries a value outside the named continuation role: ", value) as NonEmptyStr
+            }
+          } else {
+            GateAdmitChild {}
+          }
+      }
+  }
+}
+
+// THE SHARED GATE, production-consumed by every fenced apply entry. The LOCK PATH IS DERIVED HERE and only
+// here for this route, from the admitted identity members and the mode's own base root through
+// deployment_execution_lease_path — the same single derivation pair-deliver uses, so at the flip the first
+// PairDelivered apply and the delivery timer address the identical inode. NotPairDelivered runs NOTHING
+// here beyond the pure decision (the tested Q2 arm). PairDelivered outer: bind (create-only mint +
+// read-back) then the fenced run through the shared flock authority with the bounded wait the entry
+// supplies. PairDelivered child: the five reads at the derived path, then the admitted-image recheck. A
+// wrong marker is terminal — no re-wrap, ever (the only leg that builds a wrap is the outer arm, and the
+// outer arm is unreachable with a marker set).
+fn deployment_execution_lease_entry_gate(
+  marker: String?,
+  mode: PairDelivery,
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  wait: Second,
+  invocation: DeploymentExecutionInvocation,
+  self_digest: String?,
+) -> DeploymentExecutionEntryVerdict {
+  match deployment_execution_lease_gate_decision(marker: marker, mode: mode) {
+    GateProceedUnlocked {} => ProceedUnlocked {}
+    GateChildRefusedTerminal { cause: cause } => EntryRefused { cause: cause }
+    GateAdmitChild {} =>
+      match mode {
+        NotPairDelivered =>
+          EntryRefused { cause: "the gate decided child-admission while the mode carries no lease (the decision and the mode disagree — written down, unreachable by construction, never silently proceed)" as NonEmptyStr }
+        PairDelivered { base_root: base_root } =>
+          match deployment_execution_lease_admit_child(
+            lock_path: deployment_execution_lease_path(
+              deployment_name: deployment_name,
+              instance_id: instance_id,
+              host_identity: host_identity,
+              base_root: base_root as String,
+            ),
+            host_identity: host_identity,
+            deployment_name: deployment_name,
+            instance_id: instance_id,
+            base_root: base_root as String,
+          ) {
+            LeaseHoldingRefused { cause: cause } => EntryRefused { cause: cause }
+            LeaseHoldingAdmitted { inode_identity: inode } =>
+              match deployment_execution_lease_child_image_check(expected: self_digest) {
+                ImageAgreementRefused { cause: cause } => EntryRefused { cause: cause }
+                ImageAgreementEstablished {} => ChildAdmitted { inode_identity: inode }
+              }
+          }
+      }
+    GateOuterWrap {} =>
+      match mode {
+        NotPairDelivered =>
+          EntryRefused { cause: "the gate decided outer-wrap while the mode carries no lease (the decision and the mode disagree — written down, unreachable by construction, never silently proceed)" as NonEmptyStr }
+        PairDelivered { base_root: base_root } => {
+          let lock_path = deployment_execution_lease_path(
+            deployment_name: deployment_name,
+            instance_id: instance_id,
+            host_identity: host_identity,
+            base_root: base_root as String,
+          )
+          match deployment_execution_lease_bind(
+            lock_path: lock_path,
+            host_identity: host_identity,
+            deployment_name: deployment_name,
+            instance_id: instance_id,
+            base_root: base_root as String,
+          ) {
+            BindRefused { cause: cause } => EntryRefused { cause: cause }
+            LeaseBound {} =>
+              match deployment_execution_lease_self_image() {
+                SelfImageUnobservable { cause: cause } => EntryRefused { cause: cause }
+                SelfImageObserved { path: path, digest: digest } =>
+                  match deployment_execution_under_lease_argv(
+                    lock_path: lock_path,
+                    wait: wait,
+                    continuation: list_append(left: deployment_execution_lease_env_words(digest: digest), right: deployment_execution_lease_run_words(self_path: path, invocation: invocation)),
+                  ) {
+                    Absent => EntryRefused { cause: "the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)" as NonEmptyStr }
+                    Present { value: wrap } =>
+                      match run_shell_command_capture(command: wrap, transport: LocalExec) {
+                        ProcessRefused { exit_code: code, stderr: err } =>
+                          match deployment_execution_lease_outcome(exit_code: code, stderr: err) {
+                            LeaseHeldByOther => OuterHeldByOther {}
+                            LeaseCommandFailed { exit_code: c, stderr: e } => OuterFailed { exit_code: c, stderr: e }
+                            LeaseAcquiredRan { exit_code: _ } => OuterRan {}
+                          }
+                        _ => OuterRan {}
+                      }
+                  }
+              }
+          }
         }
       }
   }
