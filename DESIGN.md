@@ -357,7 +357,7 @@ The result is scoped, never `Optimal`: `SelectedWithin` binds a `SelectionReceip
 - A candidate violating a hard constraint is excluded *before* Pareto, never ranked.
 - An incomplete subject — required (objective-term × decision-variable) cells are an identity join, and terms drop only with order preservation — refuses: absence is not irrelevance, and `SelectedWithin` may not mint over an incomplete closure.
 
-Ranking work on a funded multi-axis field **is** this law applied to authorship. `std.decision` is consumed (`product.fleet_operating_point` `fleet_operating_point_selection`), so the decision domain of *Conformance* names it; that domain checks inhabitance only, and the hard laws above stay with this claim's reviewer. The effectful cycle after selection — admission, actuation with uncertain completion, independent observation — has no consumed home yet (first consumer: the fleet admission spine); a receipt cannot substitute for readback, and an actuation return cannot mint convergence. The Google example's third stage is that cycle in miniature.
+Ranking work on a funded multi-axis field **is** this law applied to authorship. `std.decision` is consumed (`product.fleet_operating_point` `fleet_operating_point_selection`), so the decision domain of *Conformance* names it; that domain checks inhabitance only, and the hard laws above stay with this claim's reviewer. The convergence cycle after selection has its own conformance domain: observation, assessment, the decision over what was observed and readback each have a consumed home, while admission and actuation with uncertain completion stay a declared frontier whose named consumer is the deploy route; a receipt cannot substitute for readback, and an actuation return cannot mint convergence. The Google example's third stage is that cycle in miniature.
 
 *Cite as* `gunbc.design_argument::selection_precedes_convergence`.
 
@@ -821,6 +821,32 @@ The roster *Conformance* reviews against, from `gunbc.design_argument` `conforma
 - **Repository-owned command bindings** — build and converge derive their entry from the operation declaration, and the CliWireProgramProducer arm of TargetProducer renders a test target from its declaration
   - `gunbc.cli_dispatch_surface::CliBootstrapDagOperationBinding`
   - `gunbc.target_binding::TargetProducer`
+
+### Convergence
+
+**Owns.** Driving a subject toward a state chosen before convergence: the observation of the exact subject, the assessment against the chosen state, the decision over what was observed, the actuation, and the readback afterwards (gunbc.design_ruling::deployment_follows_the_convergence_pattern_2026_12_09, operator 2026-12-09). Deployment is the first binding: the srv1 lab and prod (instances-deploy-only-through-the-release-pair-route) and the remote-build hosts converge through one route, and fleet-convergence-census-closure lists the effect families still outside it.
+
+**Boundaries.**
+
+- Choosing the desired state belongs to decision / selection; this domain starts from a chosen state.
+- Faithfully realizing an admitted artifact -- fetch, verify, place -- belongs to materialization / realization; leases, holds and grants used while acting belong to leasing / locking / grants.
+- Admission and actuation with uncertain completion are a declared frontier: the apply side of HostEffectDomainProjection has no projection-routed consumer yet (gunbc.host_convergence_protocol host_effect_decide_apply_frontier). instances-deploy-only-through-the-release-pair-route is its named consumer. Until it lands, a reviewer asks that actuation be followed by an independent readback and does not ask for the projection-routed apply.
+- What a convergence does when readback disagrees is a declared frontier: capturing the prior state before acting, a commit point after readback, and the failure disposition -- leave the subject refused, restore the prior state, or fix forward -- chosen by policy, with no rollback the default (gunbc.design_ruling::deploy_failure_disposition_is_policy_defaulting_to_no_rollback_2026_12_10). Rollback is modeled separately by five subjects today, and its shared home is roadmap node convergence-failure-disposition-is-policy.
+
+**Existing authorities**
+
+- **Observe and assess** — an independent observation of the subject, judged against a goal the observer cannot see
+  - `std.goal_assessment::inspect_goal`
+  - `std.goal_assessment::GoalAssessment`
+- **Decide over what was observed** — Noop, Apply or Refuse from the requirement and the observed state
+  - `gunbc.ensure::ensure_decide`
+  - `std.upsert_decision::UpsertDecision`
+- **Readback** — an effect counts as converged only through its independent readback
+  - `std.realization_reconcile::ReconciledEffect`
+  - `std.realization_reconcile::ConvergedEffect`
+- **Host protocol and ordering** — the cycle projected onto one host effect domain, and the order of steps across members
+  - `gunbc.host_convergence_protocol::HostEffectDomainProjection`
+  - `gunbc.fleet.convergence_fold::ConvergenceStep`
 
 ## Reference: product names
 

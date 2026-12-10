@@ -13,7 +13,7 @@ import gunbc.durable_exclusive_hold_file_store {
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased,
   file_hold_release_assess, file_hold_release_commit, observe_file_hold,
 }
-import product.fabric.execution { Attempt, ExecutionGrant, Receipt, ExecutionReceipt }
+import product.fabric.execution { Attempt, ExecutionGrant, Receipt, ExecutionReceipt, lease_resource, lease_generation_count }
 import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, FactNotObserved, SecretsRemoved }
 import product.fabric.identity { FabricIdentity, ReceiptKey }
 import std.content_hash { content_hash_of_value }
@@ -119,7 +119,7 @@ fn cg_release(root: NonEmptyStr, grants: List<ExecutionGrant<NonEmptyStr>>) -> B
         root: cg_store_path(root: root),
         slot_key: admitted_offer.executor,
         owner: (g.id.key as String) as DurableHoldOwnerRef,
-        acquired_generation: g.context.lease.generation,
+        acquired_generation: g.context.lease.fence.generation,
         released_by: "witness-release" as DurableHoldReleaseRef,
       ) {
         FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
@@ -138,8 +138,8 @@ test fn one_selected_offer_yields_one_live_cell_grant_by_real_execution() -> Pro
     let read = cg_read(root: root, attempt: first_attempt)
     let shaped = match grants {
       Cons { head: g, tail: _ } =>
-        g.context.lease.generation == 1
-          && (g.context.lease.lease_key as String) == (admitted_offer.executor as String)
+        lease_generation_count(lease: g.context.lease) == 1
+          && (lease_resource(lease: g.context.lease) as String) == (admitted_offer.executor as String)
           && (g.context.work.key as String) == (subject_work.id.key as String)
           && (g.context.attempt.key as String) == (first_attempt.id.key as String)
       Empty {} => false

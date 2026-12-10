@@ -45,7 +45,7 @@ import v2.compiler.source_root_eval {
   native_infer_accepted_frontier_from_sites, native_infer_advisory_count_for, native_lane_member_row,
   native_lane_identity_row, native_lane_module_refusal_rows, NativeLaneUniverseModule
 }
-import v2.compiler.inferred_tree { MatchFrontier, ProductEvidenceEdgesAbsent, InferredTree, InferredFacts }
+import v2.compiler.inferred_tree { MatchFrontier, ProductEvidenceEdgesAbsent, InferredTree, InferredFacts, ConstructTypeAbsent, ConstructTypeAbsentCause, InstanceMissing, ObligationsUndecided }
 import v2.compiler.infer { infer_descent_witness_for_node }
 import v2.std.symbol_index {
   SymbolIndex, empty_symbol_index, symbol_index_bind_at, symbol_index_insert
@@ -407,7 +407,8 @@ fn mrf_match_detail() -> NativeInferSiteDetail {
     node_kind: ComputationNode { behavior: Match },
     identity: OccurrenceMinted { id: OccurrenceId { value: 17 } },
     census_key: optional_present(value: OccurrenceId { value: 17 }),
-    authored: optional_absent()
+    authored: optional_absent(),
+    construct_cause: optional_absent()
   }
 }
 
@@ -900,7 +901,7 @@ fn mrf_projected_facts_lookup(n: Node) -> Optional<InferredFacts> {
       if id == OccurrenceId { value: 41 } {
         Present {
           value: InferredFacts {
-            grounding: GroundingNotDerived { node: n, site: MatchFrontier },
+            grounding: GroundingNotDerived { node: n, site: MatchFrontier, cause: optional_absent() },
             descent: infer_descent_witness_for_node(n: n),
             denotation: optional_absent(),
             type_instances: [],
@@ -1081,7 +1082,7 @@ fn mrf_owner_facts_lookup(n: Node) -> Optional<InferredFacts> {
       if id.value >= 9100 && id.value < 9200 {
         Present {
           value: InferredFacts {
-            grounding: GroundingNotDerived { node: n, site: MatchFrontier },
+            grounding: GroundingNotDerived { node: n, site: MatchFrontier, cause: optional_absent() },
             descent: infer_descent_witness_for_node(n: n),
             denotation: optional_absent(),
             type_instances: [],
@@ -1679,7 +1680,7 @@ fn mrf_order_facts_lookup(n: Node) -> Optional<InferredFacts> {
     Present { value: s } =>
       Present {
         value: InferredFacts {
-          grounding: GroundingNotDerived { node: n, site: s },
+          grounding: GroundingNotDerived { node: n, site: s, cause: optional_absent() },
           descent: infer_descent_witness_for_node(n: n),
           denotation: optional_absent(),
           type_instances: [],
@@ -1733,4 +1734,171 @@ test fn mrf_a_site_details_are_emitted_in_first_met_order() -> Bool {
         NativeInferSiteCount { site: ProductEvidenceEdgesAbsent, count: 1 }
       ]
     && frontier.grounding_not_derived == 3
+}
+
+// THE CONSTRUCT SETTLEMENT'S CAUSE, SEEN THROUGH THE PROJECTION. `construct_cause` refines `ConstructTypeAbsent`
+// and is not a counted class (v2.compiler.native_test_vocabulary), so the two things a reader must be able to
+// trust are (a) a construct site names WHICH of `infer_record_construct_type`'s two Absent exits closed it, naming
+// the binder that stopped the fold, and (b) the field never touches the census -- same classes, same counts, no
+// third answer smuggled in as a class. Both are read off `native_infer_not_derived_site_details` with the facts as
+// a supplied input; nothing here builds a detail by hand.
+fn mrf_cc_site_node(id: Int) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Match },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } }
+  }
+}
+
+fn mrf_cc_grounding(n: Node, site: NotDerivedSite, cause: Optional<ConstructTypeAbsentCause>) -> InferredFacts {
+  InferredFacts {
+    grounding: GroundingNotDerived { node: n, site: site, cause: cause },
+    descent: infer_descent_witness_for_node(n: n),
+    denotation: optional_absent(),
+    type_instances: [],
+    refinement_carrier: optional_absent()
+  }
+}
+
+// THE FOUR SUPPLIED FACTS, keyed on minted ids so each fires on exactly one subject:
+//   61  a construction whose fold stopped on `^outcome_t`  -> InstanceMissing names that binder
+//   62  a construction whose payload obligations were undecided -> ObligationsUndecided
+//   63  a CONSTRUCTION SITE WITH NO RECORDED CAUSE -> Absent, which is its own answer, not either exit
+//   64  a MatchFrontier that carries a cause (a state the producer never creates) -> the gate must drop it
+fn mrf_cc_facts_lookup(n: Node) -> Optional<InferredFacts> {
+  match n.occurrence_id {
+    OccurrenceMinted { id: id } =>
+      if id == OccurrenceId { value: 61 } {
+        Present {
+          value: mrf_cc_grounding(
+            n: n, site: ConstructTypeAbsent, cause: optional_present(value: InstanceMissing { binder: ^outcome_t })
+          )
+        }
+      } else {
+        if id == OccurrenceId { value: 62 } {
+          Present { value: mrf_cc_grounding(n: n, site: ConstructTypeAbsent, cause: optional_present(value: ObligationsUndecided)) }
+        } else {
+          if id == OccurrenceId { value: 63 } {
+            Present { value: mrf_cc_grounding(n: n, site: ConstructTypeAbsent, cause: optional_absent()) }
+          } else {
+            if id == OccurrenceId { value: 64 } {
+              Present {
+                value: mrf_cc_grounding(
+                  n: n, site: MatchFrontier, cause: optional_present(value: InstanceMissing { binder: ^outcome_t })
+                )
+              }
+            } else {
+              Absent
+            }
+          }
+        }
+      }
+    _ => Absent
+  }
+}
+
+fn mrf_cc_root() -> Node {
+  Node {
+    kind: ComputationNode { behavior: Branch },
+    children: [
+      Edge { label: Authored { name: ^arm_a }, target: mrf_cc_site_node(id: 61), declaration: NotADeclaration },
+      Edge { label: Authored { name: ^arm_b }, target: mrf_cc_site_node(id: 62), declaration: NotADeclaration },
+      Edge { label: Authored { name: ^arm_c }, target: mrf_cc_site_node(id: 63), declaration: NotADeclaration },
+      Edge { label: Authored { name: ^arm_d }, target: mrf_cc_site_node(id: 64), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn mrf_cc_details() -> List<NativeInferSiteDetail> {
+  native_infer_not_derived_site_details(
+    tree: InferredTree { root: mrf_cc_root(), facts: PartialFunction { lookup: mrf_cc_facts_lookup } },
+    module: mrf_owner_module(),
+    owners: native_infer_owner_claims(
+      resolved: mrf_resolved(index: empty_symbol_index(), root: mrf_cc_root())
+    ),
+    positions: native_census_position_table_empty()
+  )
+}
+
+fn mrf_cc_detail_for_id(details: List<NativeInferSiteDetail>, id: Int) -> Optional<NativeInferSiteDetail> {
+  match details {
+    Empty => optional_absent()
+    Cons { head: d, tail: rest } =>
+      match d.identity {
+        OccurrenceMinted { id: got } =>
+          if got == OccurrenceId { value: id } {
+            optional_present(value: d)
+          } else {
+            mrf_cc_detail_for_id(details: rest, id: id)
+          }
+        _ => mrf_cc_detail_for_id(details: rest, id: id)
+      }
+  }
+}
+
+fn mrf_cc_is_instance_missing(d: Optional<NativeInferSiteDetail>, binder: Symbol) -> Bool {
+  match d {
+    Absent => false
+    Present { value: detail } =>
+      match detail.construct_cause {
+        Present { value: cc } =>
+          match cc {
+            InstanceMissing { binder: named } => named == binder
+            ObligationsUndecided => false
+          }
+        Absent => false
+      }
+  }
+}
+
+fn mrf_cc_is_undecided(d: Optional<NativeInferSiteDetail>) -> Bool {
+  match d {
+    Absent => false
+    Present { value: detail } =>
+      match detail.construct_cause {
+        Present { value: cc } =>
+          match cc {
+            ObligationsUndecided => true
+            InstanceMissing { binder: _ } => false
+          }
+        Absent => false
+      }
+  }
+}
+
+fn mrf_cc_cause_is_absent(d: Optional<NativeInferSiteDetail>) -> Bool {
+  match d {
+    Absent => false
+    Present { value: detail } =>
+      match detail.construct_cause {
+        Absent => true
+        Present { value: _ } => false
+      }
+  }
+}
+
+test fn mrf_cc_a_construct_site_names_which_exit_closed_it() -> Bool {
+  let details = mrf_cc_details()
+  length(xs: details) == 4
+    // The two exits are DISTINCT answers on the stratum, and the instance exit names the binder that actually
+    // stopped the fold -- the datum the collapsed ConstructTypeAbsent site could not give.
+    && mrf_cc_is_instance_missing(d: mrf_cc_detail_for_id(details: details, id: 61), binder: ^outcome_t)
+    && mrf_cc_is_undecided(d: mrf_cc_detail_for_id(details: details, id: 62))
+    // A construct site whose fact recorded no cause reads Absent -- "the record did not say", never a guessed exit.
+    && mrf_cc_cause_is_absent(d: mrf_cc_detail_for_id(details: details, id: 63))
+    // The gate: a cause recorded on a class it does not explain is dropped, never reported beside that class.
+    && mrf_cc_cause_is_absent(d: mrf_cc_detail_for_id(details: details, id: 64))
+}
+
+test fn mrf_cc_the_cause_never_adds_a_counted_class() -> Bool {
+  let details = mrf_cc_details()
+  let census = native_infer_site_counts_from_details(details: details)
+  // Same classes, same counts as the walk alone gives: three ConstructTypeAbsent, one MatchFrontier, two rows
+  // total. The cause is a refinement read off the detail, not a census input.
+  mrf_census_agrees_with_details(details: details, census: census)
+    && length(xs: census) == 2
+    && mrf_detail_count_for(details: details, site: ConstructTypeAbsent) == 3
+    && mrf_detail_count_for(details: details, site: MatchFrontier) == 1
+    && mrf_any_site(details: details, site: ConstructTypeAbsent)
 }

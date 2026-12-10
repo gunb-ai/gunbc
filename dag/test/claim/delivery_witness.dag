@@ -1,0 +1,173 @@
+module test.claim.delivery_witness
+
+// HERMETIC CONTROLS for the one delivery carrier (node execution-uncertainty-one-carrier, S4a).
+// These are the ticket's red_control, stated as the rule the carrier is the single home of:
+//   (1) a lost response after a possible mutation stays Uncertain and is NOT re-sent -- the discriminating
+//       control: if may_resend_non_idempotent answered true for Uncertain, this claim re-sends and goes red;
+//   (2) a proven-not-sent refusal MAY retry;
+//   (3) a readback that observes completion settles WITHOUT a second send;
+//   (4) an answered operation that is still running is not reported finished.
+// Plus the lease rule: a lease running out never settles an uncertainty.
+
+import std.types { Bool, String }
+import std.delivery {
+  Delivery, Answered, ProvenNotSent, Uncertain, Running, Finished,
+  Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable,
+  may_resend_non_idempotent, is_settled, settled_by_answer, answered_running,
+  proven_not_sent, uncertain, settle_by_readback,
+}
+
+// A domain result is a String receipt here; a cause is a String detail. The carrier is generic; the claims
+// instantiate it with the simplest domain types so the controls test the rule, not a particular domain.
+
+data a_receipt: String = "receipt-abc"
+data a_cause: String = "the reply was lost after the request was sent"
+
+fn an_uncertain() -> Delivery<String, String> {
+  uncertain(cause: a_cause)
+}
+
+fn a_not_sent() -> Delivery<String, String> {
+  proven_not_sent(cause: "connection refused before the request was issued")
+}
+
+fn an_answered_finished() -> Delivery<String, String> {
+  settled_by_answer(answer: a_receipt)
+}
+
+fn an_answered_running() -> Delivery<String, String> {
+  answered_running(answer: a_receipt)
+}
+
+// ── CONTROL 1 (the discriminating one) ────────────────────────────────────────────────────────────────
+// A lost response after a POSSIBLE MUTATION is uncertain: it stays Uncertain and is NEVER re-sent as a
+// fresh mutation. This is the rule that, removed, makes the control re-send: change the Uncertain arm of
+// may_resend_non_idempotent to true and `!may_resend_non_idempotent(u)` below is false and the claim fails.
+test fn a_lost_response_after_a_possible_mutation_stays_uncertain_and_is_not_re_sent() -> Bool {
+  let u = an_uncertain()
+  match u {
+    // Still Uncertain: the carrier did not quietly close it.
+    Uncertain { cause: _ } => true
+    _ => false
+  }
+    // Never re-sent as a fresh mutation.
+    && !may_resend_non_idempotent(d: u)
+    // And not settled -- a possible mutation has no resolution until it is read back.
+    && !is_settled(d: u)
+}
+
+// ── CONTROL 2 ──────────────────────────────────────────────────────────────────────────────────────────
+// A proven-not-sent refusal may retry: a transport refusal made before the effect reached the target
+// licenses sending it again, because nothing can have mutated.
+test fn a_proven_not_sent_refusal_may_retry() -> Bool {
+  let p = a_not_sent()
+  match p {
+    ProvenNotSent { cause: _ } => true
+    _ => false
+  }
+    && may_resend_non_idempotent(d: p)
+    // It is not "settled" either: proven-not-sent still owes the send.
+    && !is_settled(d: p)
+}
+
+// ── CONTROL 3 ──────────────────────────────────────────────────────────────────────────────────────────
+// A readback that observes completion settles the uncertainty WITHOUT a second send. The settle path is
+// pure -- it carries the observed result, it does not re-issue the effect.
+test fn a_readback_that_observes_completion_settles_without_a_second_send() -> Bool {
+  let after = settle_by_readback(d: an_uncertain(), rb: ObservedFinished { answer: a_receipt })
+  match after {
+    // Settled by the readback's own observed result, not by any re-send.
+    Answered { answer, running: Finished } => answer == a_receipt
+    _ => false
+  }
+    && is_settled(d: after)
+    // Settling does not open a re-send: an answered-and-finished delivery is never re-sent.
+    && !may_resend_non_idempotent(d: after)
+}
+
+// A readback that observes the effect still running keeps the delivery Uncertain (it is not finished), and
+// a readback that could not be taken keeps it Uncertain too: no observation, no settlement.
+test fn a_readback_that_sees_running_or_unavailable_keeps_it_uncertain() -> Bool {
+  let running = settle_by_readback(d: an_uncertain(), rb: ObservedRunning { at: "still building" })
+  let unavailable = settle_by_readback(d: an_uncertain(), rb: ReadbackUnavailable { cause: "read path down" })
+  match running {
+    Uncertain { cause: _ } => true
+    _ => false
+  }
+    && !is_settled(d: running)
+    && match unavailable {
+      Uncertain { cause: _ } => true
+      _ => false
+    }
+    && !is_settled(d: unavailable)
+}
+
+// A readback cannot settle a state that is not open: feeding it to a ProvenNotSent delivery leaves it
+// ProvenNotSent -- the uncertainty rule is not a back door to turn "not sent" into an answer.
+test fn a_readback_never_settles_a_proven_not_sent_delivery_into_an_answer() -> Bool {
+  let after = settle_by_readback(d: a_not_sent(), rb: ObservedFinished { answer: a_receipt })
+  match after {
+    ProvenNotSent { cause: _ } => true
+    _ => false
+  }
+}
+
+// ── CONTROL 4 ──────────────────────────────────────────────────────────────────────────────────────────
+// An answered operation that is still running is NOT reported finished: the answer alone does not settle it.
+test fn an_answered_operation_still_running_is_not_reported_finished() -> Bool {
+  let r = an_answered_running()
+  match r {
+    Answered { answer: _, running: Running } => true
+    _ => false
+  }
+    // An answered-but-still-running delivery is not settled (never reported finished),
+    && !is_settled(d: r)
+    // and it is never re-sent (the target already answered it).
+    && !may_resend_non_idempotent(d: r)
+}
+
+// An answered-and-finished delivery is settled and is not re-sent: the work is done at the target.
+test fn an_answered_finished_delivery_is_settled_and_not_re_sent() -> Bool {
+  let f = an_answered_finished()
+  match f {
+    Answered { answer, running: Finished } => answer == a_receipt
+    _ => false
+  }
+    && is_settled(d: f)
+    && !may_resend_non_idempotent(d: f)
+}
+
+// ── THE LEASE-EXPIRY RULE ──────────────────────────────────────────────────────────────────────────────
+// A lease running out is NOT a readback and never settles an uncertainty. There is no expiry arm on the
+// Readback type and settle_by_readback is the only function that moves an Uncertain at all — and only
+// Observed* outcomes settle. So a lease that merely runs out (no readback observation) cannot close an
+// open effect; it stays Uncertain. The standing decision: restart safety comes from the attempt standing
+// fold (S1), never from a lease settling an open effect.
+test fn an_uncertain_effect_survives_its_lease_ending() -> Bool {
+  let after = settle_by_readback(d: an_uncertain(), rb: ReadbackUnavailable{cause: "lease ran out, no observation"})
+  match after {
+    Uncertain { cause } => cause == "lease ran out, no observation"
+    _ => false
+  }
+    && !is_settled(d: after)
+    && !may_resend_non_idempotent(d: after)
+}
+
+// POSITIVE CONTROL on the carrier's own route: the four states are distinguished by the two predicates, so
+// a reviewer can read one of them and know the rule for this effect without re-checking a route.
+test fn the_delivery_states_are_distinguished_by_the_rule() -> Bool {
+  let answered = an_answered_finished()
+  let running = an_answered_running()
+  let not_sent = a_not_sent()
+  let u = an_uncertain()
+  // Only proven-not-sent may resend.
+  may_resend_non_idempotent(d: not_sent)
+    && !may_resend_non_idempotent(d: answered)
+    && !may_resend_non_idempotent(d: running)
+    && !may_resend_non_idempotent(d: u)
+    // Only answered-and-finished is settled.
+    && is_settled(d: answered)
+    && !is_settled(d: running)
+    && !is_settled(d: not_sent)
+    && !is_settled(d: u)
+}
