@@ -106,7 +106,7 @@ test fn s_ingest() -> std.process.ProcessExit {
       match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
         Rejected { diagnostics: _ } => fail("S|ingest:refs:REFUSED")
         Accepted { value: refs, diagnostics: _ } =>
-          match v2.lens.module_graph.source_root_ingest_from_source_refs(refs: refs) {
+          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
             Rejected { diagnostics: _ } => fail("S|ingest:REFUSED")
             Accepted { value: ig, diagnostics: _ } =>
               fail(concat("S|ingest:", int_to_decimal_string(value: std.algebra.length(xs: ig))))
@@ -125,7 +125,7 @@ test fn s_loc() -> std.process.ProcessExit {
       match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
         Rejected { diagnostics: _ } => fail("S|loc:refs:REFUSED")
         Accepted { value: refs, diagnostics: _ } =>
-          match v2.lens.module_graph.source_root_ingest_from_source_refs(refs: refs) {
+          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
             Rejected { diagnostics: _ } => fail("S|loc:ingest:REFUSED")
             Accepted { value: ig, diagnostics: _ } =>
               match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ig) {
