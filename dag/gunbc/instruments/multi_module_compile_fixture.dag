@@ -513,7 +513,6 @@ type CensusSelector
   | AllRows
   | Classes { classes: List<String>, severity: Severity }
   | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
-  | NotClasses { classes: List<String>, severity: Severity }
   | NotLocated { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
 
 // THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
@@ -856,17 +855,9 @@ fn selector_located(
   }
 }
 
-// COMPLEMENT selectors mirroring `selector_classes` and `selector_located`. `selector_not_classes`
-// counts rows at `severity` whose class is outside `classes`; `selector_not_located` counts rows at
+// COMPLEMENT selector mirroring `selector_located`. `selector_not_located` counts rows at
 // `severity` whose `(class, subject)` is not the given key. `selector_not_located(c, s, Blocking)`
 // combined with `selector_located(c, s, Blocking)` asserts exactly the blocking rows are at `(c, s)`.
-fn selector_not_classes(
-  classes: List<String>,
-  severity: Severity
-) -> CensusSelector {
-  NotClasses { classes: classes, severity: severity }
-}
-
 fn selector_not_located(
   diagnostic_class: String,
   subject_name: String,
