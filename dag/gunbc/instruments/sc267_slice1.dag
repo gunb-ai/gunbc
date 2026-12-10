@@ -244,6 +244,12 @@ fn pn_note(t: String) -> Bool {
   }
 }
 
+fn pn_note2(t: String) -> Bool {
+  match Filesystem.Write(path: "/tmp/sc267-target/pn_path2.log", content: t) {
+    _ => true
+  }
+}
+
 fn pn_arm(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>) -> std.process.ProcessExit {
   pn_note(t: "PN|enter")
   match prepare_language(lm: dag_language_model()) {
@@ -257,6 +263,7 @@ fn pn_arm(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>) -> 
             Absent => fail("PN|noindex")
             Present { value: w } => {
               pn_note(t: "PN|got:w1")
+              pn_note2(t: concat("PN2|w1path=", w.source.carried))
               match program_assembly_phase_tokenize(read: w, lex: prep.lex) {
                 Rejected { diagnostics: _ } => fail("PN|tok:REFUSED")
                 Accepted { value: ts, diagnostics: _ } => {
