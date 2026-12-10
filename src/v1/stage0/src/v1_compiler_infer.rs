@@ -41711,7 +41711,7 @@ pub fn nullary_site_reading(
             std::option::Option::None => Rc::new(NullarySite::NullarySiteUnreadable {
                 subject: nullary_callee_name(),
             }),
-            Some(te) => match (*nullary_param_type_ref(te.clone(), env.clone())).clone() {
+            Some(te) => match (*nullary_param_type_ref(te.clone())).clone() {
                 NullaryParamRead::NullaryRefUnreadable => {
                     Rc::new(NullarySite::NullarySiteUnreadable {
                         subject: nullary_callee_name(),
@@ -42201,30 +42201,18 @@ pub enum NullaryParamRead {
     NullaryRefUnreadable,
 }
 
-pub fn nullary_param_type_ref(te: Rc<Node>, env: Rc<TypeEnv>) -> Rc<NullaryParamRead> {
-    {
-        let from_carrier = match te.declaration.clone() {
-            Some(d) => Some(d.clone()),
-            std::option::Option::None => {
-                crate::v1_compiler_infer_env::type_reference_declaration_ref(
-                    te.clone(),
-                    env.source_indices.clone(),
-                    env.clone(),
-                )
+pub fn nullary_param_type_ref(te: Rc<Node>) -> Rc<NullaryParamRead> {
+    match te.declaration.clone() {
+        Some(d) => {
+            if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
+                Rc::new(NullaryParamRead::NullaryRefTypeParameter {
+                    name: d.decl_name.clone(),
+                })
+            } else {
+                Rc::new(NullaryParamRead::NullaryRefResolved { value: d.clone() })
             }
-        };
-        match from_carrier.clone() {
-            Some(d) => {
-                if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
-                    Rc::new(NullaryParamRead::NullaryRefTypeParameter {
-                        name: d.decl_name.clone(),
-                    })
-                } else {
-                    Rc::new(NullaryParamRead::NullaryRefResolved { value: d.clone() })
-                }
-            }
-            std::option::Option::None => Rc::new(NullaryParamRead::NullaryRefUnreadable),
         }
+        std::option::Option::None => Rc::new(NullaryParamRead::NullaryRefUnreadable),
     }
 }
 
@@ -42396,6 +42384,7 @@ pub fn nullary_synthesize_item(
                                     m.clone(),
                                     env.clone(),
                                     t_node.clone(),
+                                    t_ref.clone(),
                                 ));
                             }
                             __result
@@ -42411,6 +42400,7 @@ pub fn nullary_synthesize_item(
                                 m.clone(),
                                 env.clone(),
                                 t_node.clone(),
+                                t_ref.clone(),
                             ),
                         };
                         Some(equality_synthetic_fn(
@@ -42463,6 +42453,7 @@ pub fn nullary_concretize(
     m: String,
     env: Rc<TypeEnv>,
     t_node: Rc<Node>,
+    t_ref: Rc<DeclarationRef>,
 ) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let nm = if (n.name.clone() == from.clone()) {
@@ -42471,6 +42462,34 @@ pub fn nullary_concretize(
             n.name.clone()
         };
         let sp = equality_synthetic_span(m.clone(), nm.clone());
+        let stamp = if (n.name.clone() == from.clone()) {
+            Some(t_ref.clone())
+        } else {
+            match n.declaration.clone() {
+                Some(d) => Some(d.clone()),
+                std::option::Option::None => {
+                    if ((n.connective.clone() == Connective::NoConnective)
+                        && ((n.children.clone().len() as i64) == 0))
+                    {
+                        match crate::v1_compiler_infer_env::lookup_type_by_name(
+                            env.clone(),
+                            nm.clone(),
+                        ) {
+                            Some(b) => {
+                                crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                                    b.clone(),
+                                    env.source_indices.clone(),
+                                    env.clone(),
+                                )
+                            }
+                            std::option::Option::None => std::option::Option::None,
+                        }
+                    } else {
+                        std::option::Option::None
+                    }
+                }
+            }
+        };
         let inf = match n.inferred.clone().as_deref().cloned() {
             Some(InferredNode::Resolved { node: r, .. }) => Some(Rc::new(InferredNode::Resolved {
                 node: nullary_concretize(
@@ -42480,6 +42499,7 @@ pub fn nullary_concretize(
                     m.clone(),
                     env.clone(),
                     t_node.clone(),
+                    t_ref.clone(),
                 ),
             })),
             _ => {
@@ -42520,6 +42540,7 @@ pub fn nullary_concretize(
                         m.clone(),
                         env.clone(),
                         t_node.clone(),
+                        t_ref.clone(),
                     ));
                 }
                 __result
@@ -42535,6 +42556,7 @@ pub fn nullary_concretize(
                         m.clone(),
                         env.clone(),
                         t_node.clone(),
+                        t_ref.clone(),
                     ));
                 }
                 __result
@@ -42551,7 +42573,7 @@ pub fn nullary_concretize(
             match_pattern: std::option::Option::None,
             module_item_kind: ParsedModuleItemKind::NotAModuleItem,
             declaration_marker: DeclarationMarker::Unmarked,
-            declaration: std::option::Option::None,
+            declaration: stamp.clone(),
             expr_data: Rc::new(ExprData::NoExprData),
         })
     })

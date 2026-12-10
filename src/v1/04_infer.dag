@@ -22806,7 +22806,7 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
   }
   match nullary_discriminant_param_type(call: call, env: env, module_name: module_name) {
     Absent => NullarySiteUnreadable { subject: nullary_callee_name() }
-    Present { value: te } => match nullary_param_type_ref(te: te, env: env) {
+    Present { value: te } => match nullary_param_type_ref(te: te) {
       NullaryRefUnreadable => NullarySiteUnreadable { subject: nullary_callee_name() }
       NullaryRefTypeParameter { name: tp } => NullarySiteTypeParameter { subject: tp }
       NullaryRefResolved { value: t_ref } =>
@@ -22848,6 +22848,16 @@ type NullaryArms
 // leaf spelling is structurally impossible here. A miss is `NullaryDeclMissing`, which the arm read
 // reports as the located `is not a visible closed coproduct` refusal at the call: an identity that
 // cannot be conserved is refused, never repaired by spelling.
+// THE WITNESS SEAM for the side-chat round-3 discriminator (identity is conserved, never reconstructed).
+// It drives `nullary_site_reading` -- the ONE reader shared by key enumeration, refusal and redirect --
+// with a crafted call node, adding NO logic: exactly the pass's own decision on the node it is handed.
+// A claim uses it with a discriminant parameter type whose `declaration` is ABSENT while a matching
+// spelling is in the env: the reader must answer `NullarySiteUnreadable` (a typed located refusal), and
+// any implementation that RECONSTRUCTS the identity by name answers something else.
+fn nullary_site_reading_probe(call: Node, env: TypeEnv, module_name: String) -> NullarySite {
+  nullary_site_reading(call: call, env: env, module_name: module_name)
+}
+
 type NullaryTypeRead
   = NullaryDeclRead { node: Node }
   | NullaryDeclMissing
@@ -23087,21 +23097,19 @@ type NullaryParamRead
   | NullaryRefTypeParameter { name: String }
   | NullaryRefUnreadable
 
-// THE CARRIER READ. The parameter type's own stamped declaration comes first (a resolved signature's
-// parameter carries the DeclarationRef inference stamped -- that identity TRAVELS); a name-only
-// position is read through the ONE authority `type_reference_declaration_ref`, which reads the carrier
-// and its resolution and never a spelling comparison. NO NAME FALLBACK EXISTS: an authored spelling is
-// never resolved through the scoped environment or the globally-unique bare-name index -- that would be
-// RECONSTRUCTION of the identity the discriminant's parameter failed to conserve, which conservation
-// forbids. A name with no carrier answer is UNREADABLE -- a located refusal at the call
-// (`NullarySiteUnreadable`) -- and an absent declaration lookup does not prove a name is a type
-// parameter either: `NullaryRefTypeParameter` is only ever the carrier itself marking a TYPE PARAMETER.
-fn nullary_param_type_ref(te: Node, env: TypeEnv) -> NullaryParamRead {
-  let from_carrier = match te.declaration {
-    Present { value: d } => Present { value: d }
-    Absent => type_reference_declaration_ref(n: te, source_indices: env.source_indices, env: env)
-  }
-  match from_carrier {
+// THE CARRIER READ, AND NOTHING ELSE. The reader consults ONLY the parameter type node's own stamped
+// declaration -- the identity the PRODUCERS write: the resolve pass stamps every reference it resolves
+// (`reference_with_declaration`, 04_env) and type-parameter stamps name their binder, and the nullary
+// route's own mint, `nullary_concretize`, stamps the declaration into every type node it mints. NO
+// helper is called: `type_reference_declaration_ref` and `carried_declaration_ref` are NOT used even
+// for their carrier step, because both FALL THROUGH to `lookup_type_for`/`lookup_type_by_name` in the
+// asking env -- the caller-re-resolution escape 04_env itself names. A node that reaches the reader
+// unstamped is UNREADABLE -- a located refusal at the call (`NullarySiteUnreadable`); an absent stamp
+// proves nothing about the name, so `NullaryRefTypeParameter` is only ever the stamp itself marking a
+// TYPE PARAMETER (`declaration_ref_is_type_parameter` on the carried reference), never a lookup's
+// absence.
+fn nullary_param_type_ref(te: Node) -> NullaryParamRead {
+  match te.declaration {
     Present { value: d } =>
       if declaration_ref_is_type_parameter(ref: d) { NullaryRefTypeParameter { name: d.decl_name } }
       else { NullaryRefResolved { value: d } }
@@ -23191,10 +23199,10 @@ fn nullary_synthesize_item(t_ref: DeclarationRef, scope: RealizeScope) -> Node? 
         Absent => none
         Present { value: decl } =>
           let param_name = nullary_generic_param_name(decl: decl, env: env)
-          let params = decl.params |> filter(p => p.name != param_name) |> map(p => nullary_concretize(n: p, from: param_name, to: t_name, m: m, env: env, t_node: t_node))
+          let params = decl.params |> filter(p => p.name != param_name) |> map(p => nullary_concretize(n: p, from: param_name, to: t_name, m: m, env: env, t_node: t_node, t_ref: t_ref))
           let return_type = match nullary_declared_return(decl: decl) {
             Absent => equality_synthetic_type(module_name: m, name: nullary_outcome_parent())
-            Present { value: rt } => nullary_concretize(n: rt, from: param_name, to: t_name, m: m, env: env, t_node: t_node)
+            Present { value: rt } => nullary_concretize(n: rt, from: param_name, to: t_name, m: m, env: env, t_node: t_node, t_ref: t_ref)
           }
           Present { value: equality_synthetic_fn(
             module_name: m,
@@ -23229,10 +23237,16 @@ fn nullary_declared_return(decl: Node) -> Node? {
 }
 
 // A structural copy that renames the callee's type parameter to a concrete T and re-spans every node it
-// touches synthetically. `inferred` and `declaration` are DROPPED: the copy is a new reference in the
-// calling module and inference re-resolves it there, which is what keeps a copied `fn(T) -> Symbol` from
-// carrying a resolution made in another module's scope.
-fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv, t_node: Node) -> Node {
+// touches synthetically. THE PRODUCER CARRIES THE IDENTITY: every node this mints carries a stamped
+// `declaration` whenever an identity exists for it -- the renamed leaf takes the row key `t_ref` itself
+// (NEVER a re-lookup of the name concretize just minted), an authored stamp travels with its copy, and
+// an unbound leaf takes its declaring reference in the CALLING env, the same identity the `inferred`
+// Resolved shape records. A stored copy that reaches `nullary_param_type_ref` (the redirected call
+// re-reads through the synthesized fn's signature) is therefore stamped at its legitimate production
+// boundary, and the reader never reconstructs. A non-`Resolved` inference made in the host
+// declaration's scope is still DROPPED -- inference re-resolves in the calling module, which is what
+// keeps a copied `fn(T) -> Symbol` from carrying a resolution made in another module's scope.
+fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv, t_node: Node, t_ref: DeclarationRef) -> Node {
   let nm = if n.name == from { to } else { n.name }
   let sp = equality_synthetic_span(module_name: m, name: nm)
   // THE RESOLUTION TRAVELS, CONCRETIZED. Dropping `inferred` here (the first revision) was right about
@@ -23244,8 +23258,30 @@ fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv
   // Concretizing the resolution keeps cross-module identity (names resolve in the CALLING env, and the
   // type parameter's own resolution follows the rename), and a non-Resolved inference -- a TypeVariable
   // made in the host declaration's scope -- is still dropped, exactly as before.
+  // THE STAMP THE PRODUCER OWES. The renamed leaf takes the ROW KEY -- the same resolved DeclarationRef
+  // that keys the row, names the synthesized fn and feeds the arm references -- never a lookup of the
+  // spelling concretize just minted (a competing binding could answer it). An authored node's stamp
+  // TRAVELS with the copy; a renamed node's authored stamp (its type-parameter binder reference) is
+  // superseded by t_ref. An unstamped leaf takes the declaring reference of the binding the CALLING
+  // module's environment gives -- the same identity `inferred` records in the branch below, written once
+  // at the production boundary so no consumer must reconstruct. Anything else stays unstamped.
+  let stamp =
+    if n.name == from {
+      Present { value: t_ref }
+    } else {
+      match n.declaration {
+        Present { value: d } => Present { value: d }
+        Absent =>
+          if n.connective == NoConnective && (n.children |> count) == 0 {
+            match lookup_type_by_name(env: env, name: nm) {
+              Present { value: b } => declaration_ref_of_declaration_node(decl: b, source_indices: env.source_indices, env: env)
+              Absent => none
+            }
+          } else { none }
+      }
+    }
   let inf = match n.inferred {
-    Present { value: Resolved { node: r } } => Present { value: Resolved { node: nullary_concretize(n: r, from: from, to: to, m: m, env: env, t_node: t_node) } }
+    Present { value: Resolved { node: r } } => Present { value: Resolved { node: nullary_concretize(n: r, from: from, to: to, m: m, env: env, t_node: t_node, t_ref: t_ref) } }
     // THE STAMP THE HAND-WRITTEN AST CARRIES AND A RAW PARSE COPY DOES NOT. A declared type leaf in an
     // ANALYZED module carries inferred Resolved{its declaring node} -- that is what the Rust emitter's
     // applied-argument renderer reads (render_rust_applied_type_arg: a leaf with no resolution spells the
@@ -23275,14 +23311,14 @@ fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv
   Node {
     occurrence_identity: OccurrenceSynthetic,
     name: nm, span: sp, ident: Absent, ident_span: Present { value: sp },
-    children: n.children |> map(c => nullary_concretize(n: c, from: from, to: to, m: m, env: env, t_node: t_node)),
+    children: n.children |> map(c => nullary_concretize(n: c, from: from, to: to, m: m, env: env, t_node: t_node, t_ref: t_ref)),
     connective: n.connective,
-    params: n.params |> map(p => nullary_concretize(n: p, from: from, to: to, m: m, env: env, t_node: t_node)),
+    params: n.params |> map(p => nullary_concretize(n: p, from: from, to: to, m: m, env: env, t_node: t_node, t_ref: t_ref)),
     inferred: inf, return_cardinality: n.return_cardinality,
     uses: [], body: none, transport: none, properties: [],
     type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false,
     match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked,
-    declaration: none, expr_data: NoExprData
+    declaration: stamp, expr_data: NoExprData
   }
 }
 
