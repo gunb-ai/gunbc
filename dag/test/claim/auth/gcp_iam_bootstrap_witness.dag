@@ -20,7 +20,7 @@ import gunbc.auth.gcp_iam_converge {
   ConvergeSecretPolicyRole, ConvergeCreateRole, iam_converge_role_id, gcp_iam_observe_dedicated_federation,
 }
 import gunbc.auth.gcp_iam_bootstrap_journal { JournalBareSecretCreate, JournalMark, JournalElection, JournalClosure, JournalRefusal, JournalDisposal, JournalNotSent, journal_object_name }
-import gunbc.secret_provision_actuator { SecretContainerCreateRejected }
+import gunbc.secret_provision_actuator { SecretContainerCreateRejected, SecretContainerCreated }
 import std.delivery { settled_by_answer, proven_not_sent, uncertain }
 import gunbc.auth.gcp_iam_bootstrap {
   iam_bootstrap_quota_wait_plan, QuotaPlanRetryNow, QuotaPlanSleep, QuotaPlanRefused,
@@ -295,7 +295,7 @@ fn absent_step(names: List<String>) -> CustodyContainerStep {
 // run-2 step that ignores the journal, and an unknown outcome treated as a definite refusal.
 test fn an_ambiguous_create_blocks_every_later_automatic_create() -> Bool {
   let run1_step = absent_step(names: [])
-  let run1_after = custody_create_projection(secret: custody_x, delivery: uncertain(cause: "timeout" as NonEmptyStr))
+  let run1_after = custody_create_projection(secret: custody_x, delivery: uncertain(cause: "timeout" as NonEmptyStr), availability: CustodyObservedPresent)
   let run2_step = absent_step(names: [mark(op: "op1", m: JournalElection)])
   let run2_new_digest = absent_step(names: [mark(op: "op1", m: JournalElection)])
   creates(st: run1_step) && stops_unresolved(p: run1_after) && count(custody_records_of(secret: custody_x, names: [mark(op: "op1", m: JournalElection)])) == 1
@@ -455,9 +455,12 @@ test fn the_create_projection_is_the_journals_view_of_the_carrier() -> Bool {
   let refused = settled_by_answer(answer: SecretContainerCreateRejected { cause: "409" as NonEmptyStr })
   let not_sent = proven_not_sent(cause: "connect refused" as NonEmptyStr)
   let unknown = uncertain(cause: "timeout" as NonEmptyStr)
-  (match custody_create_projection(secret: custody_x, delivery: refused) { MarkTheElection { mark: JournalRefusal, outcome_if_written: _ } => true  _ => false })
-    && (match custody_create_projection(secret: custody_x, delivery: not_sent) { MarkTheElection { mark: JournalNotSent, outcome_if_written: _ } => true  _ => false })
-    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: unknown))
+  (match custody_create_projection(secret: custody_x, delivery: refused, availability: CustodyObservedPresent) { MarkTheElection { mark: JournalRefusal, outcome_if_written: _ } => true  _ => false })
+    && (match custody_create_projection(secret: custody_x, delivery: not_sent, availability: CustodyObservedPresent) { MarkTheElection { mark: JournalNotSent, outcome_if_written: _ } => true  _ => false })
+    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: unknown, availability: CustodyObservedPresent))
+    && (match custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservedPresent) { MarkTheElection { mark: JournalClosure, outcome_if_written: _ } => true  _ => false })
+    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservedAbsent))
+    && stops_unresolved(p: custody_create_projection(secret: custody_x, delivery: settled_by_answer(answer: SecretContainerCreated { container: "projects/p/secrets/s" as NonEmptyStr }), availability: CustodyObservationRefused { cause: "readback 500" }))
     && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalNotSent)]))
     && creates(st: absent_step(names: [mark(op: "op1", m: JournalElection), mark(op: "op1", m: JournalRefusal)]))
     && refuses(st: absent_step(names: [mark(op: "op1", m: JournalElection)]))

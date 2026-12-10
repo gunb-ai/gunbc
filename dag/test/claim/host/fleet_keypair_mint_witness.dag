@@ -273,12 +273,19 @@ test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_lice
     add: fn(half) { FleetAddMayHaveLanded { detail: "the response was lost after the request left" } },
   )
   match not_sent {
-    MintVerdictMintStep { delivery: ProvenNotSent { cause: _ } } =>
-      may_resend_non_idempotent(d: not_sent) == true && fleet_keypair_mint_verdict_holds(v: not_sent) == false
+    MintVerdictMintStep { delivery: d } =>
+      match d {
+        ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: d) == true && fleet_keypair_mint_verdict_holds(v: not_sent) == false
+        _ => false
+      }
     _ => false
   }
     && match may_have {
-      MintVerdictMintStep { delivery: Uncertain { cause: _ } } => may_resend_non_idempotent(d: may_have) == false
+      MintVerdictMintStep { delivery: dm } =>
+        match dm {
+          Uncertain { cause: _ } => may_resend_non_idempotent(d: dm) == false
+          _ => false
+        }
       _ => false
     }
 }
@@ -294,10 +301,14 @@ test fn an_uncertain_container_create_survives_as_an_open_delivery_not_a_precond
     add: fn(half) { FleetAddContainerStep { container: uncertain(cause: "the container create got no response" as NonEmptyStr) } },
   )
   match v {
-    MintVerdictContainerStep { delivery: Uncertain { cause: n } } =>
-      string_contains(s: n.cause, pattern: "attempted effect")
-        && may_resend_non_idempotent(d: v) == false
-        && fleet_keypair_mint_verdict_holds(v: v) == false
+    MintVerdictContainerStep { delivery: d } =>
+      match d {
+        Uncertain { cause: n } =>
+          string_contains(s: n.cause, pattern: "attempted effect")
+            && may_resend_non_idempotent(d: d) == false
+            && fleet_keypair_mint_verdict_holds(v: v) == false
+        _ => false
+      }
     _ => false
   }
 }
