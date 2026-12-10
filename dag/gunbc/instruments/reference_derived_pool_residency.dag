@@ -260,7 +260,14 @@ fn corpus_inputs_filtered(
     xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: roots),
     predicate: fn(fact) {
       !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude)
-        && (std.algebra.length(xs: keep) == 0 || in_manifest(path: fact.path))
+        // MEMBERSHIP IS OVER THE CALLER'S keep LIST, not a hardcoded manifest: the manifest legs
+        // pass keep = manifest_corpus and get byte-identical behaviour; the perturbation control
+        // passes keep = perturbation_corpus (eleven + the multiplicity fixture) and must actually
+        // FOLD the fixture importer. The executed b_perturb row (rc=1, a4347a8115, ba78d575)
+        // measured real_edges=7 with the fixture kept in subject: in_manifest silently excluded
+        // the fixture from `declared`, so the control never folded it - vacuous by construction,
+        // caught by the leg's own refusal rather than passing silently.
+        && (std.algebra.length(xs: keep) == 0 || std.algebra.length(xs: filter(xs: keep, predicate: fn(k) { k == fact.path })) > 0)
     }
   )
   let _roots_line = mark(field: "pool_roots", value: join(roots, ","))
