@@ -2606,6 +2606,7 @@ test fn witness_lease_adoption_transaction_fold_contention_writes_the_refusal_re
   let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterHeldByOther {})
   let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
   let ok = match e {
     ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "refusal receipt written")
     ExitSuccess => false
@@ -2699,97 +2700,4 @@ test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
         string_contains(s: r, pattern: "SshShell")
     ExitSuccess => false
   }
-}
-
-// TEMPORARY DEBUG CLAIMS (host lane bisection of the acquisition lanes; removed in the next commit).
-test fn witness_lease_adoption_debug_guard_leg_reads_the_fixture_ground() -> Bool {
-  let _ = w_lease_adopt_setup()
-  match run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: w_lease_tmp()), transport: LocalExec) {
-    ProcessOutputPresent { text: t } => string_contains(s: t, pattern: "directory")
-    _ => false
-  }
-}
-
-test fn witness_lease_adoption_debug_guard_admits_the_fixture_ground() -> Bool {
-  let _ = w_lease_adopt_setup()
-  match deployment_execution_lease_base_root_guard(
-    read: run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: w_lease_tmp()), transport: LocalExec),
-    base_root: w_lease_tmp(),
-    allowed_owners: w_lease_adopt_owners(),
-  ) {
-    BaseRootAdmitted {} => true
-    BaseRootRefused { cause: _ } => false
-  }
-}
-
-test fn witness_lease_adoption_debug_probe_establishes_absence() -> Bool {
-  let _ = w_lease_adopt_setup()
-  match deployment_execution_lease_path_probe(
-    read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: w_lease_adopt_lock("debug-absent")), transport: LocalExec),
-  ) {
-    PathNameAbsent {} => true
-    _ => false
-  }
-}
-
-test fn witness_lease_adoption_debug_publish_creates_the_row() -> Bool {
-  let _ = w_lease_adopt_setup()
-  let lock = w_lease_adopt_lock("debug-publish")
-  match deployment_execution_lease_publish_lock(
-    lock_path: lock,
-    binding_row: deployment_execution_lease_binding_row(host_identity: "srv1" as NonEmptyStr, deployment_name: "dashboard" as NonEmptyStr, instance_id: "srv1-live" as NonEmptyStr, base_root: w_lease_tmp()),
-    stage_path: deployment_execution_lease_stage_path(lock_path: lock, token: "777"),
-  ) {
-    PublishAdmitted {} => true
-    _ => false
-  }
-}
-
-// TEMPORARY DEBUG CLAIMS ROUND 2 (host-lane bisection; removed before hand-back).
-fn w_lease_adopt_bind(name: String) -> DeploymentExecutionLeaseBind {
-  let _ = w_lease_adopt_setup()
-  return deployment_execution_lease_bind(
-    lock_path: w_lease_adopt_lock(name),
-    host_identity: "srv1" as NonEmptyStr,
-    deployment_name: "dashboard" as NonEmptyStr,
-    instance_id: "srv1-live" as NonEmptyStr,
-    base_root: w_lease_tmp(),
-    mint_token: "9101" as NonEmptyStr,
-    allowed_base_root_owners: w_lease_adopt_owners(),
-  )
-}
-
-test fn witness_lease_adoption_debug2_bind_admits() -> Bool {
-  match w_lease_adopt_bind("d2-bind") {
-    LeaseBound {} => true
-    BindRefused { cause: _ } => false
-  }
-}
-
-test fn witness_lease_adoption_debug2_row_readback() -> Bool {
-  let _ = w_lease_adopt_bind("d2-read")
-  w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [w_lease_adopt_lock("d2-read") as String])) == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/tmp/ws85-lease-control"
-}
-
-test fn witness_lease_adoption_debug2_mode_is_0644() -> Bool {
-  let _ = w_lease_adopt_bind("d2-mode")
-  w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%a", w_lease_adopt_lock("d2-mode") as String])) == "644"
-}
-
-test fn witness_lease_adoption_debug2_no_stage_residue() -> Bool {
-  let _ = w_lease_adopt_bind("d2-res")
-  w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls \"$1\" | grep -c '\\.stage\\.' || true", "sh", w_lease_tmp()])) == "0"
-}
-
-test fn witness_lease_adoption_debug2_contention_reason_and_docs() -> Bool {
-  let deployment = srv1_production_desired_deployment()
-  let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterHeldByOther {})
-  let reason_ok = match e {
-    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "refusal receipt written")
-    ExitSuccess => false
-  }
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  reason_ok
 }
