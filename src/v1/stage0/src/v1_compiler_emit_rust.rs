@@ -29056,14 +29056,42 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                         )
                     }
                 } else {
-                    emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(
-                        ty_name.clone(),
-                    ))
+                    if (enum_node.connective.clone() == Connective::Conj) {
+                        emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(
+                            ty_name.clone(),
+                        ))
+                    } else {
+                        emit_rust_compile_error_expr(v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        "std.reflection.discriminant: unsupported operand "
+                                            .to_string(),
+                                        ty_name.clone(),
+                                    ),
+                                    " in ".to_string(),
+                                ),
+                                scope.module_name.clone(),
+                            ),
+                            ": the declaration is neither a coproduct nor a record; no tag derives"
+                                .to_string(),
+                        ))
+                    }
                 }
             }
-            std::option::Option::None => {
-                emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(ty_name.clone()))
-            }
+            std::option::Option::None => emit_rust_compile_error_expr(v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            "std.reflection.discriminant: unresolved operand type ".to_string(),
+                            ty_name.clone(),
+                        ),
+                        " in ".to_string(),
+                    ),
+                    scope.module_name.clone(),
+                ),
+                ": no declaration to derive a tag from".to_string(),
+            )),
         }
     }
 }
