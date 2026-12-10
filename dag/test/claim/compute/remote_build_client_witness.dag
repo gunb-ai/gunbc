@@ -58,6 +58,7 @@ import gunbc.compute.remote_build_client {
   remote_build_pre_seat_budget,
   remote_build_reattach_loop, RemoteBuildReattachWaited,
   remote_build_result_answer, remote_build_result_served, remote_build_standing_word, remote_build_run_json, remote_test_request_readings,
+  RemoteBuildDriven, remote_build_request_result_of_driven,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
@@ -162,25 +163,40 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
   RemoteBuildRan { commit: w_commit_hex, snapshot: w_commit_hex, source_ref: "refs/remote-build/x", results: results }
 }
 
-// A request result for an OPEN window whose last WALK evidence was a capacity refusal: the step holds the capacity
-// evidence, the standing holds the accumulated open Uncertain. This is the shape remote_build_request_results hands
-// back when the window spent without a readback settling it (side-chat review F2).
+// A request result built through the ONE production constructor (remote_build_request_result_of_driven), so the
+// witness exercises the same threading production does. A request result for an OPEN window whose last WALK evidence
+// was a capacity refusal: the step holds the capacity evidence, the standing holds the accumulated open Uncertain.
+fn w_result(step: RemoteBuildStep, standing: RemoteBuildDelivery?) -> RemoteBuildRequestResult {
+  remote_build_request_result_of_driven(operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, driven: RemoteBuildDriven { step: step, deliveries: [], reattach: ReattachNotOpened, standing: standing })
+}
+
 fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, step: RemoteBuildAnswered { host: host, answer: HostCapacityFull { detail: "the host pool is full", retry: RetryHintNone } }, deliveries: [], reattach: ReattachNotOpened, standing: Present { value: standing } }
+  w_result(step: RemoteBuildAnswered { host: host, answer: HostCapacityFull { detail: "the host pool is full", retry: RetryHintNone } }, standing: Present { value: standing })
 }
 
 // A run is served only when every request was answered served; a work failure, a full roster or a
 // run that sent nothing is not.
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
-  let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened, standing: none }
-  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened, standing: none }
-  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [], reattach: ReattachNotOpened, standing: none }
+  let served = w_result(step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, standing: Absent)
+  let failed = w_result(step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, standing: Absent)
+  let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
   remote_build_run_served(r: w_run(results: [served, served]))
     && !remote_build_run_served(r: w_run(results: [served, failed]))
     && !remote_build_run_served(r: w_run(results: [full]))
     && !remote_build_run_served(r: w_run(results: []))
     && !remote_build_run_served(r: RemoteBuildNotSent { step: "push", detail: "refused" })
+}
+
+// A NO-WINDOW result -- no re-attach ran, so the walk's own answer governs -- must render EXACTLY as it did before
+// the standing was carried: the "result" is the step (answer + attempts), with NO "standing"/"evidence" keys. A
+// no-host-available roster is the discriminating shape (side-chat review F2 round 3, point 2).
+test fn a_no_window_receipt_renders_exactly_as_before_the_standing() -> Bool {
+  let full = w_result(step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, standing: Absent)
+  let receipt = serialize_json(v: remote_build_run_json(r: w_run(results: [full])))
+  receipt.contains("\"answer\": \"no-host-available\"")
+    && receipt.contains("\"attempts\"")
+    && !receipt.contains("\"standing\"")
+    && !receipt.contains("\"evidence\"")
 }
 
 // THE RECEIPT RECORDS THE RETRY ALLOWANCE A CAPACITY-LIMITED HOST GRANTED. HostCapacityFull.retry is read

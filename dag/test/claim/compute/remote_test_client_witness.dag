@@ -15,6 +15,7 @@ import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, 
 import gunbc.compute.remote_build_client {
   RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules, RemoteTestTooBigForMemory, RemoteTestNotRun,
   RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildRun, remote_test_receipt_json,
+  RemoteBuildDriven, remote_build_request_result_of_driven,
   RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_reading_termination,
   remote_test_exit_status, RemoteBuildNotSent, remote_build_operator_cli_dispatch,
   RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
@@ -239,7 +240,7 @@ fn w_serve(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, 
 fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
   match answer {
     Absent => []
-    Present { value: a } => [RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, deliveries: [], reattach: ReattachNotOpened }]
+    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, deliveries: [], reattach: ReattachNotOpened, standing: none })]
   }
 }
 

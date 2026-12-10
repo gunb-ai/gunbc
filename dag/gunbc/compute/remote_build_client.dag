@@ -1123,10 +1123,17 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
   remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
+// THE ONE HOME for the per-operation result: driven -> RemoteBuildRequestResult. remote_build_request_results
+// calls it and the witness calls the same, so the standing is threaded in exactly one place and cannot be silently
+// dropped at :1129 while the witness builds its own (side-chat review F2 round 3, point 1).
+fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven) -> RemoteBuildRequestResult {
+  RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing }
+}
+
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
     let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
-    RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing }
+    remote_build_request_result_of_driven(operation: op, driven: driven)
   })
 }
 
@@ -1299,6 +1306,40 @@ fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
   }
 }
 
+// ONE REQUEST'S RECEIPT MEMBERS. When a re-attach window ran (a standing is present), the result is derived from the
+// accumulated standing and the last walk answer rides beside it as "evidence". When NO window ran (no standing), the
+// result is rendered exactly as it was before this change (remote_build_step_json) with NO evidence key -- so a
+// no-host-available / unanswered outcome is unchanged byte-for-byte (side-chat review F2 round 3, point 2).
+fn remote_build_request_result_json(x: RemoteBuildRequestResult) -> JsonValue {
+  json_object(members: remote_build_request_result_members(x: x))
+}
+
+fn remote_build_request_result_members(x: RemoteBuildRequestResult) -> List<JsonKeyValue> {
+  let head = [
+    json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
+    json_kv(key: "result", value: remote_build_result_json(x: x)),
+  ]
+  let mid = match x.standing {
+    Present { value: _ } => [json_kv(key: "evidence", value: remote_build_step_json(s: x.step))]
+    Absent => []
+  }
+  let tail = [
+    json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
+    json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
+  ]
+  concat(concat(head, mid), tail)
+}
+
+fn remote_build_result_json(x: RemoteBuildRequestResult) -> JsonValue {
+  match x.standing {
+    Present { value: _ } => json_object(members: [
+      json_kv(key: "standing", value: json_string(s: remote_build_standing_word(d: x.standing))),
+      json_kv(key: "answer", value: json_string(s: match remote_build_result_answer(x: x) { Present { value: a } => remote_build_answer_word(a: a)  Absent => "" })),
+    ])
+    Absent => remote_build_step_json(s: x.step)
+  }
+}
+
 fn remote_build_step_json(s: RemoteBuildStep) -> JsonValue {
   match s {
     RemoteBuildAnswered { host, answer } => remote_build_attempt_json(a: RemoteBuildAttempt { host: host, answer: answer })
@@ -1358,16 +1399,7 @@ fn remote_build_run_json(r: RemoteBuildRun) -> JsonValue {
         json_kv(key: "parentless_snapshot", value: json_string(s: snapshot)),
         json_kv(key: "source_delivery", value: json_string(s: remote_build_delivery_bundle_word as String)),
         json_kv(key: "source_ref", value: json_string(s: source_ref)),
-        json_kv(key: "requests", value: json_array(elements: map(results, x => json_object(members: [
-          json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
-          json_kv(key: "result", value: json_object(members: [
-            json_kv(key: "standing", value: json_string(s: remote_build_standing_word(d: x.standing))),
-            json_kv(key: "answer", value: json_string(s: match remote_build_result_answer(x: x) { Present { value: a } => remote_build_answer_word(a: a)  Absent => "" })),
-          ])),
-          json_kv(key: "evidence", value: remote_build_step_json(s: x.step)),
-          json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
-          json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
-        ])))),
+        json_kv(key: "requests", value: json_array(elements: map(results, remote_build_request_result_json))),
       ])
   }
 }
