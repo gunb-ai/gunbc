@@ -30,6 +30,11 @@ import gunbc.live_deploy.release_pair_activation_exec {
   ActivationEstablished,
 }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import gunbc.live_deploy.desired { srv1_production_desired_deployment }
+import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
+import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
+import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.filesystem.filesystem_io { filesystem_read_outcome, FilesystemReadSucceeded }
@@ -93,6 +98,9 @@ import gunbc.live_deploy.deployment_execution_lease {
   RouteChildAdmitted,
   RouteChildRefusedTerminal,
   deployment_execution_lease_child_role_env,
+  OuterHeldByOther,
+  OuterFailed,
+  EntryRefused,
   deployment_execution_lease_child_role_value,
   deployment_execution_lease_self_digest_env,
   deployment_execution_lease_gate_decision,
@@ -1969,5 +1977,56 @@ test fn witness_lease_adoption_real_mint_refuses_a_foreign_lock_file() -> Bool {
         BindingVerified {} => false
       }
     }
+  }
+}
+
+// THE WET FOLD'S REFUSAL ARMS, PRODUCTION-CONSUMED BY THE SHARED ENTRY BODY (the comments name these
+// rows; a probe that turns contention into success, launders a failed start as completed, or swallows a
+// refusal cause flips exactly one claim each). The fold is pure exit classification: hermetic, executed.
+test fn witness_lease_adoption_fold_contention_refuses_and_never_claims_a_start() -> Bool {
+  let e = live_deploy_prod_role_gate_verdict_exit(
+    deployment: srv1_production_desired_deployment(),
+    access: ci_deploy_srv1_access,
+    approval: RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
+    verdict: OuterHeldByOther {},
+  )
+  match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "held the execution lease")
+        && string_contains(s: r, pattern: "never started")
+        && string_contains(s: r, pattern: "re-arms")
+  }
+}
+
+test fn witness_lease_adoption_fold_outer_failure_is_honest_about_the_start() -> Bool {
+  let e = live_deploy_prod_role_gate_verdict_exit(
+    deployment: srv1_production_desired_deployment(),
+    access: ci_deploy_srv1_access,
+    approval: RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
+    verdict: OuterFailed { exit_code: 9, stderr: "boom" },
+  )
+  match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "exit ")
+        && string_contains(s: r, pattern: "9")
+        && string_contains(s: r, pattern: "boom")
+        && string_contains(s: r, pattern: "not established")
+  }
+}
+
+test fn witness_lease_adoption_fold_entry_refusal_carries_the_cause() -> Bool {
+  let e = live_deploy_prod_role_gate_verdict_exit(
+    deployment: srv1_production_desired_deployment(),
+    access: ci_deploy_srv1_access,
+    approval: RouteHoldsNoApproval { route: "test.witness.lease_adoption.fold" },
+    verdict: EntryRefused { cause: "the self image digest is not a lowercase hex64" },
+  )
+  match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "the self image digest is not a lowercase hex64")
+        && string_contains(s: r, pattern: "no lease, no effects")
   }
 }
