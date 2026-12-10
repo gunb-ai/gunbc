@@ -1488,7 +1488,10 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
         "arm=completed_emission completed={} module_count={} emitted_files={} blocking={blocking}",
         facts.completed, facts.module_count, facts.emitted_files
     );
-    if facts.completed && blocking == 0 && facts.emitted_files > 0 && facts.module_count > 0 {
+    // PROBE (red control): a vacuous positive control that keeps only completed + zero blocking and
+    // DROPS the emitted-file and module-count facts. This is the regression #17713's review named: the
+    // multi-module arm discarded those facts, so "zero diagnostics" alone would green on an empty emission.
+    if facts.completed && blocking == 0 {
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
