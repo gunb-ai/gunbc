@@ -673,6 +673,8 @@ pub(crate) fn observed_occurrence_transport_and_bindings(
                     module_path.clone(),
                     declaration.containment.clone(),
                     candidates::DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+                    // the row's own bind-slot fact; this grounding does not consult it
+                    declaration.bind_slot.clone(),
                 ),
             }));
         }

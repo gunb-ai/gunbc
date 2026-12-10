@@ -86,7 +86,8 @@ fn trbc_fixture_declaration(
     containment: containment,
     category: category,
     diagnostic_span: trbc_fixture_span(file: "fixture.dag", start: occurrence.value, end: occurrence.value + 1),
-  }
+  bind_slot: std.optional.Absent
+}
 }
 
 fn trbc_fixture_reference(
@@ -109,6 +110,7 @@ test fn module_root_containment_derives_root_exposure_holds() -> Bool {
     module_path: trbc_module_path(dotted: "std.content_hash"),
     containment: type_path,
     grounding: NamespaceStructuralRootExposure,
+    bind_slot: std.optional.Absent, // grounding-shape probe; this row is not a Bind slot
   ) {
     RootExposure => true
     _ => false
@@ -122,6 +124,7 @@ test fn single_ancestor_containment_derives_module_exposure_holds() -> Bool {
     module_path: trbc_module_path(dotted: "extdeps.consumer"),
     containment: fn_path,
     grounding: NamespaceStructuralRootExposure,
+    bind_slot: std.optional.Absent, // grounding-shape probe; this row is not a Bind slot
   ) {
     ModuleExposure { module: module } => module == trbc_module_path(dotted: "extdeps.consumer")
     _ => false
@@ -137,6 +140,7 @@ test fn nested_containment_derives_lexical_exposure_holds() -> Bool {
     module_path: trbc_module_path(dotted: "extdeps.consumer"),
     containment: nested_path,
     grounding: NamespaceStructuralRootExposure,
+    bind_slot: std.optional.Absent, // grounding-shape probe; this row is not a Bind slot
   ) {
     LexicalExposure { exposing_scope: scope } =>
       scope.terminal == inner && (scope.ancestors |> count) == 1

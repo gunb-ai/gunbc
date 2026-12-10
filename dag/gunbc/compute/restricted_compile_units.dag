@@ -12,7 +12,7 @@ import extdeps.exec.command { argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
 import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
-import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling }
+import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling, gunbc_test_eval_step_standing_words }
 import gunbc.cli_invoke { invocation_words_bare }
 import extdeps.tools.grep { grep_whole_line_quiet_arguments }
 import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments, cat_file_command }
@@ -497,7 +497,10 @@ fn restricted_compile_claim_command() -> List<String> {
     [restricted_compile_built_gunbc()],
     concat(
       invocation_words_bare(words: gunbc_test_batch_invocation_words(operands: [], mode: HermeticBatch, source_roots: ["dag", "src/v2"])),
-      invocation_words_bare(words: gunbc_test_batch_hermetic_spelling(mode: HermeticBatch)),
+      concat(
+        invocation_words_bare(words: gunbc_test_batch_hermetic_spelling(mode: HermeticBatch)),
+        invocation_words_bare(words: gunbc_test_eval_step_standing_words()),
+      ),
     ),
   )
 }

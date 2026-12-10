@@ -1,9 +1,10 @@
 module test.claim.resolved_program_materialization_witness
 
 import std.types { Bool, List, String }
+import std.measure { byte_size }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.content_hash { Sha256Digest, content_hash_atom }
-import std.cache_identity { resolved_graph_artifact_kind }
+import std.cache_identity { resolved_graph_artifact_kind, source_subject_artifact_kind }
 import std.realization { Memoize, Recompute }
 import std.materialization_ladder {
   Frame, SharedStateFrame, LadderVerdict, CacheProvider, provider_row, persistent_retention, CoversIdentities,
@@ -11,7 +12,6 @@ import std.materialization_ladder {
   Discharged, RefusedNoProvider, RefusedExistenceKeyed, RefusedRetentionUnbounded, AcceptedSingleRecompute,
 }
 import std.cache_interface { CapacityUnbounded }
-import extdeps.filesystem.filesystem_io
 import std.materialization_store_grant {
   materialization_store_frame, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot,
 }
@@ -127,46 +127,54 @@ test fn one_invocation_alone_is_a_single_recompute() -> Bool {
   }
 }
 
-// THE ROW IS ADMITTED WHERE A CONSUMER RUNS, AND ONLY THERE (node demand-serve-program-image, hold
-// lifted by gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09).
-// The three per-scope instance catalogs whose scopes run the interpreted serve or `gunbc run` --
-// Srv2Deploy, MacbookLocal and RestrictedCompileServing (its serving child at target_invocation_host)
-// -- hold the resolved-program family; the durable host catalog, whose marker is frozen and reopens
-// only with its initialization catalog, keeps exactly the durable rows, and so do the frame and
-// witness stores. The old claim here read "no catalog holds the row YET"; its polarity flipped with
-// the wiring landing, so this claim replaces it in the same change rather than being kept beside it
-// (gunbc.design_argument::replacement_migration).
-test fn the_resolved_program_family_lands_in_named_scopes_only() -> Bool {
-  let consuming = [
+// NO SCOPE'S CATALOG ADMITS THE FAMILY YET, SO NO STORE MARKER IS RESET BY THIS CHANGE. A store's catalog
+// is written into its marker at initialization and a reopen with a different catalog refuses
+// (extdeps.realization.materialization_store_local), so naming the row in
+// gunbc.materialization_store_budgets materialization_store_family_budgets_for resets that scope's store --
+// and a reset of a store this change never writes to is pure loss. The seed's store is handed a PATH by its
+// caller, not a MaterializationStoreRoot, so there is no scope whose catalog could admit it. ADMISSION is
+// owed with that classification (gunbc.resolved_program_store_seed_growth
+// resolved_program_store_seed_growth_justification current_boundary, item (a)), and for the srv1 units by
+// roadmap node instances-deploy-only-through-the-release-pair-route (R3). This claim is what keeps the
+// admission out of this change: admit the family into any scope's catalog here, before a write to that
+// store exists, and it goes red.
+test fn no_scope_catalog_admits_the_family_until_a_write_exists() -> Bool {
+  let every_root = [
     PersistentInstanceWorkspace { scope: MacbookLocal },
     PersistentInstanceWorkspace { scope: Srv2Deploy },
     PersistentInstanceWorkspace { scope: RestrictedCompileServing },
-  ]
-  let others = [
     DurableHostVolume,
     FrameJobWorkspace { frame: 1 },
     WitnessScratchRoot { root: "/witness" },
   ]
-  all(consuming, r => any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
-    && all(others, r => !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+  let admits_nowhere = all(every_root, r =>
+    !any(materialization_store_family_budgets_for(root: r), b => b.family == resolved_graph_artifact_kind))
+  // The restricted compile store keeps the rows it had; only source subject sits beside the durable rows.
+  let rc = materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RestrictedCompileServing })
+  let unchanged_shape = any(rc, b => b.family == source_subject_artifact_kind)
+    && all(rc, b => b.family == source_subject_artifact_kind
+      || any(materialization_store_durable_family_budgets, d => d.family == b.family))
+  admits_nowhere && unchanged_shape
 }
 
-// THE STORE'S ENTRY CEILING IS THE MODELED FAMILY BUDGET, NOT A SECOND POLICY (node
-// demand-serve-program-image). The hand store reads its own constant because
-// gunbc.materialization_store_budgets is outside the seed corpus -- the same wall that makes the key
-// a seed-local fold -- so the constant is a STATED COPY and this claim is what holds it to the row:
-// change materialization_store_resolved_program_budget_policy without healing the copy and this goes
-// red; delete the constant and the store's own refusal goes red (a run that never refuses a torn
-// entry is not a store). Underscores are stripped from the source before the comparison, so the Rust
-// digit grouping is presentation and the digits are the claim.
-data resolved_program_store_source_path: String = "src/v1/stage0/src/cli_run/resolved_program_store.rs"
+// THE FAMILY BUDGET IS ONE DECLARED POLICY, NOT TWO. The row the ladder reads and the row the store's
+// admission would carry are the SAME number, stated once (std.measure ByteSize; 4 GiB per
+// gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05). The hand copy the seed carries
+// (src/v1/stage0/src/cli_run/resolved_program_store.rs, FAMILY_BUDGET_BYTES) is pinned to these digits by
+// test.claim.resolved_program_store_seed_copy_witness -- a separate module, because that claim reads two
+// source files and so declares ReadsLiveTree, while every claim here is a pure ladder computation over
+// supplied rows and stays hermetic (the remote restricted-compile claim route serves those).
+//
+// WHY AN EQUALITY AND NOT A FIELD READ. `ByteSize` is the alias `Measure<Memory, One, Nat>`
+// (std.measure), and a claim closure that reads a FIELD of a value of that alias answers
+// UNOBSERVED outcome=ClosureDiagnostics "dag/std/measure.dag:321: error: unresolved type 'Memory' /
+// 'One'" -- reproduced on main by a claim of three lines that only evaluates `policy.count`, so it is a
+// gap in the demand-driven closure and not this change's to close (named to the coordinating lane).
+// Structural equality over the same values evaluates, so the rows are pinned with `==`.
+data resolved_program_entry_budget_bytes: Int = 4294967296
 
-test fn the_store_entry_budget_is_the_modeled_family_budget() -> Bool {
-  let source = filesystem_read(path: resolved_program_store_source_path)
-  let digits = replace(source.content, "_", "")
-  string_contains(s: digits, pattern: concat(
-    "const FAMILY_BUDGET_BYTES: u64 = ",
-    to_string(value: materialization_store_resolved_program_budget_policy.count),
-    ";"
-  ))
+test fn the_family_budget_is_one_declared_policy() -> Bool {
+  let budget = byte_size(count: resolved_program_entry_budget_bytes)
+  materialization_store_resolved_program_budget_policy == budget
+    && materialization_store_resolved_program_family_budget.budget == budget
 }

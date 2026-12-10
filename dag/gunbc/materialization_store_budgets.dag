@@ -56,14 +56,18 @@ data materialization_store_source_subject_budget_policy: ByteSize = byte_size(co
 // StoreCommitDidNotFit.
 data materialization_store_resolved_program_budget_policy: ByteSize = byte_size(count: 4294967296)
 
-// ADMISSION, per gunbc.design_ruling resolved_program_store_host_wiring_operator_approved_2026_12_09:
-// the row joins the catalogs of EXACTLY the scopes whose processes run the interpreted `gunbc run` --
-// the run verb (cli_run load_entry_for_functions from main) and the serving side's target invocations
-// (target_invocation_host). Adding it to a scope resets that scope's store marker once (a store reopens
-// only with the catalog it was initialized with, extdeps.realization.materialization_store_local); that
-// reset is the declared consequence of admitting the family, and it lands in this change. The DURABLE
-// host catalog stays exactly the durable rows: no named consumer on it reads resolved programs, and its
-// frozen marker is not reset by this family.
+// HELD OUT OF EVERY SCOPE'S CATALOG ON PURPOSE. A store's catalog is written into its marker and a reopen
+// with a different catalog refuses, so naming this row in materialization_store_family_budgets_for resets
+// that scope's store -- a reset of a store nothing on it writes would be pure loss. The resolved-program
+// store landed in node demand-serve-program-image (the hold lifted by gunbc.design_ruling
+// resolved_program_store_host_wiring_hold_lifted_2026_12_09) takes the root it reads and writes as an
+// explicit path from its caller, and that path is not yet classified as a MaterializationStoreRoot, so
+// there is no scope whose catalog could admit the family and none is admitted: no marker is reset by that
+// change. ADMISSION IS OWED, with that classification, in the same change that names how the root reaches
+// the seed (gunbc.resolved_program_store_seed_growth resolved_program_store_seed_growth_justification
+// current_boundary, item (a)) and, for the srv1 lab and prod units, in roadmap node
+// instances-deploy-only-through-the-release-pair-route (R3), which is where a scope's root is actually
+// passed. Until then the row is read by gunbc.resolved_program_materialization's admission claims only.
 data materialization_store_resolved_program_family_budget: LocalStoreFamilyBudget = LocalStoreFamilyBudget {
   at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed },
   family: resolved_graph_artifact_kind,
@@ -82,10 +86,9 @@ fn materialization_store_family_budgets_for(root: MaterializationStoreRoot) -> L
       match scope {
         RestrictedCompileServing => concat(materialization_store_durable_family_budgets, [
           LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: source_subject_artifact_kind, budget: materialization_store_source_subject_budget_policy },
-          materialization_store_resolved_program_family_budget,
         ])
-        MacbookLocal => concat(materialization_store_durable_family_budgets, [materialization_store_resolved_program_family_budget])
-        Srv2Deploy => concat(materialization_store_durable_family_budgets, [materialization_store_resolved_program_family_budget])
+        MacbookLocal => materialization_store_durable_family_budgets
+        Srv2Deploy => materialization_store_durable_family_budgets
       }
     DurableHostVolume => materialization_store_durable_family_budgets
     FrameJobWorkspace { frame: _ } => materialization_store_durable_family_budgets

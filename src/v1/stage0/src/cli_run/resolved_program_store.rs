@@ -1,6 +1,7 @@
 //! THE RESOLVED-PROGRAM STORE OF `gunbc run` (roadmap node demand-serve-program-image,
-//! gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, hold lifted and its
-//! realization ruled by gunbc.design_ruling::resolved_program_store_host_wiring_operator_approved_2026_12_09).
+//! gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, hold lifted by
+//! gunbc.design_ruling::resolved_program_store_host_wiring_hold_lifted_2026_12_09; the store's place
+//! beside the binary is the operator's 2026-12-09 answer Q2, relayed and not yet a ruling row).
 //!
 //! Every `gunbc run` resolves its entry closure before it evaluates anything, and the
 //! recurring-failure row `gunbc.recurring_failure_mode`
@@ -64,7 +65,7 @@
 //! removed until the programs held fit `FAMILY_BUDGET_BYTES`; a hit refreshes its program's recency.
 //! `FAMILY_BUDGET_BYTES` restates `gunbc.materialization_store_budgets`
 //! `materialization_store_resolved_program_budget_policy`, and
-//! `test.claim.resolved_program_materialization_witness::the_store_entry_budget_is_the_modeled_family_budget`
+//! `test.claim.resolved_program_store_seed_copy_witness::the_seed_carries_the_modeled_entry_budget_verbatim`
 //! pins the copy to the row.
 
 use crate::shared_codec::{

@@ -652,6 +652,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         record: bool,
         fixture_store: Option<String>,
         source_roots: Vec<String>,
+        eval_step_standing: bool,
     ) -> ! {
         // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
         // added to a request that named none (the route applies the default pair), and no mode
@@ -664,6 +665,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 record,
                 fixture_store,
                 source_roots,
+                eval_step_standing,
             },
         );
         Verdict {
@@ -1033,8 +1035,8 @@ fn run_verb(
     // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic
     // itself, so no second gate over the same set follows it here.
     // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the
-    // executable this process runs (gunbc.design_ruling
-    // resolved_program_store_host_wiring_operator_approved_2026_12_09). Every unit already names its
+    // executable this process runs (the operator's 2026-12-09 answer Q2, relayed: no flag and no
+    // environment variable; not yet a ruling row). Every unit already names its
     // binary, so no flag and no environment variable carries the store.
     let store = match cli_run::resolved_program_store_beside_running_binary() {
         Ok(store) => store,

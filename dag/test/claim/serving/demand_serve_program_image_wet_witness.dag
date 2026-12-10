@@ -2,7 +2,7 @@ module test.claim.serving.demand_serve_program_image_wet_witness
 
 // THE THREE CONTROLS FOR REUSING A STORED RESOLVED PROGRAM (roadmap node demand-serve-program-image,
 // R5 restart cost; gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05, hold lifted
-// by resolved_program_store_host_wiring_operator_approved_2026_12_09). Every claim here starts REAL
+// by resolved_program_store_host_wiring_hold_lifted_2026_12_09). Every claim here starts REAL
 // `gunbc run` processes over a staged probe program written under target/, with a per-run store root.
 // Nothing is asserted about a reading of the loader: what is observed is what the runs print and which
 // exit codes they answer with.
@@ -357,13 +357,21 @@ test fn the_run_verb_declares_no_store_root_option() -> Bool {
   }
 }
 
-// THE HOLD IS DISCHARGED IN THE LEDGER. The lift is recorded as a ruling row quoting the operator's
-// relayed words, so nothing in the tree still claims the 2026-12-05 hold.
-test fn the_lift_is_recorded_as_a_ruling_row() -> Bool {
+// THE HOLD IS DISCHARGED IN THE LEDGER, AND THE ROW SAYS ONLY WHAT WAS RULED. The lift is recorded as a
+// ruling row quoting the operator's relayed words, so nothing in the tree still claims the 2026-12-05
+// hold; and the row is held to the operator's answer alone -- the operator was asked whether the hold was
+// lifted and said "yes its lifted", nothing about how the root reaches the seed or which scopes admit the
+// family. A revision that wrote either decision into this row would turn this claim red, which is the
+// guard that a lane's interpretation never becomes a ruling (gunbc.design_ruling
+// resolved_program_store_host_wiring_hold_lifted_2026_12_09; gunbc.design_argument::fail_closed).
+test fn the_lift_is_recorded_as_a_ruling_row_and_rules_only_the_lift() -> Bool {
   design_rulings()
     |> any(r =>
-      string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_host_wiring_operator_approved_2026_12_09")
+      string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_host_wiring_hold_lifted_2026_12_09")
         && string_contains(s: r.provenance, pattern: "yes its lifted")
+        && string_contains(s: r.provenance, pattern: "NOTHING ELSE IS RULED HERE")
+        && !string_contains(s: r.provenance, pattern: "--materialization-store-root")
+        && !string_contains(s: r.provenance, pattern: "Srv2Deploy")
     )
 }
 
