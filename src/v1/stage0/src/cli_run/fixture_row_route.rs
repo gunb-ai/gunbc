@@ -1664,12 +1664,16 @@ fn run_projection_check(
             declaration_name: declaration_name.to_string(),
         });
     };
+    // PROBE SABOTAGE (red-control/adhoc-598ef87e-d5a-readout-wrong-params-v1): reverse the observed
+    // ordered parameter names — a compiler that reports the same params in the WRONG ORDER must fail an
+    // ordered-exact projection, which is exactly what ordered equality is for (set membership would pass).
+    let observed: Vec<String> = sig.ordered_parameter_names.iter().rev().cloned().collect();
     let detail = format!(
         "arm=projection owner={owner_module} declaration={declaration_name} \
          observed_params={:?} expected_params={:?}",
-        sig.ordered_parameter_names, ordered_parameter_names
+        observed, ordered_parameter_names
     );
-    if sig.ordered_parameter_names == ordered_parameter_names {
+    if observed == ordered_parameter_names {
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
