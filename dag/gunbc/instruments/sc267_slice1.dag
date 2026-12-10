@@ -1,0 +1,78 @@
+module gunbc.instrument.sc267_slice1;
+
+import std.process { ProcessExit, ExitSuccess }
+import std.text { String, to_string }
+
+// FIRST SLICE (node namespace-reference-derived-closure, ticket first_slice text; module pick
+// src/v2/compiler/lexical_scope.dag accepted by manager msg_60a01001). One native-seven-closure
+// module: its dependency set DERIVED from what its references resolved to (the reference-derived
+// edge projection over the production pool) versus the set its IMPORT LIST produced
+// (import_resolution_facts_live rows for the same path). Both sets printed; the difference printed
+// with the target_declared flag (the per-module reason field). Measure-only; drivers branch.
+
+fn fail(reason: String) -> ProcessExit {
+  std.process.ExitFailure { code: 1, reason: reason }
+}
+
+fn target_path() -> String {
+  "src/v2/compiler/lexical_scope.dag"
+}
+
+fn declared_edges(
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
+  let fold = fold_list(
+    xs: facts,
+    empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+    cons: fn(acc, fact) {
+      v2.lens.module_graph.append_outcome_edge_folds(
+        acc: acc,
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+      )
+    }
+  )
+  v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+}
+
+fn slice1() -> ProcessExit {
+  let facts = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v2/compiler"]),
+    predicate: fn(fact) { fact.path == target_path() }
+  )
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: facts, pool_roots: ["dag", "src/v2"]) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      fail(concat("SLICE1|closurerejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
+    v2.std.diagnostic.Accepted { value: closure, diagnostics: _ } =>
+      match v2.lens.module_graph.load_reference_derived_pool(declared: closure, pool_roots: ["dag", "src/v2"]) {
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
+          fail(concat("SLICE1|poolrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
+        v2.std.diagnostic.Accepted { value: pool, diagnostics: _ } =>
+          match declared_edges(pool: pool, facts: facts) {
+            v2.std.diagnostic.Rejected { diagnostics: ds } =>
+              fail(concat("SLICE1|foldrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
+            v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+              let derived_lines = fold_list(
+                xs: edges,
+                empty: "",
+                cons: fn(a, e) {
+                  concat(a, concat("||DERIVED|", concat(e.target_module, concat("|", to_string(value: e.target_declared)))))
+                }
+              )
+              let import_lines = fold_list(
+                xs: filter(
+                  xs: v2.lens.module_graph.import_resolution_facts_live(pool_roots: ["dag", "src/v2"], importer_roots: ["src/v2/compiler"], exclude_substrings: []),
+                  predicate: fn(fact) { fact.path == target_path() }
+                ),
+                empty: "",
+                cons: fn(a, r) {
+                  concat(a, concat("||IMPORTED|", concat(r.import_module, concat("|", to_string(value: r.target_declared)))))
+                }
+              )
+              fail(concat("SLICE1|done", concat(derived_lines, import_lines)))
+            }
+          }
+        }
+      }
+  }
+}
