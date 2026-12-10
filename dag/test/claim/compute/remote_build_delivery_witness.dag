@@ -199,6 +199,42 @@ test fn a_readback_that_observed_nothing_keeps_the_open_effect_open() -> Bool {
        })
 }
 
+// A readback that produced HostCannotServe from a NON-observation -- the ready probe did not advertise the raw
+// byte envelope (remote_build_client.dag:416), a source preparation was refused before the request left (:419),
+// or the leg was never sent (:443) -- observed NOTHING about the stored effect. None may settle an Uncertain
+// delivery; a later probe result says nothing about the original effect. Pre-fix this arm mapped to
+// ObservedFinished and closed the effect without observing it. (Round-2 side-chat review F1: the arm was split at
+// the producing boundary in the client, and here both non-observation producers classify to ReadbackUnavailable.)
+test fn a_readback_of_cannot_serve_keeps_the_open_effect_open() -> Bool {
+  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let probe_cannot_serve = HostCannotServe { detail: "the ready probe does not advertise the raw byte envelope" }
+  let step = remote_build_reattach_reading(open: open, a: probe_cannot_serve)
+  (match step.reading { ReattachStillRunning => true  _ => false })
+    && is_open(d: step.open_next)
+    && !may_resend_non_idempotent(d: step.open_next)
+    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: probe_cannot_serve)) {
+         Uncertain { cause: _ } => true
+         _ => false
+       })
+}
+
+// Likewise a readback that produced HostRefusedRequest from a NON-observation -- a refused source preparation
+// (LegSourceRefused, remote_build_client.dag:419) or a leg that was never sent (RemoteBuildLegNotSent, :443) --
+// says nothing about the stored effect and must not settle it. (A genuine provider refusal about THIS identity
+// on a re-attach would answer HostServed / HostWorkInFlight / HostWorkFailed instead.)
+test fn a_readback_of_refused_request_keeps_the_open_effect_open() -> Bool {
+  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let leg_not_sent = HostRefusedRequest { detail: "the leg was never sent" }
+  let step = remote_build_reattach_reading(open: open, a: leg_not_sent)
+  (match step.reading { ReattachStillRunning => true  _ => false })
+    && is_open(d: step.open_next)
+    && !may_resend_non_idempotent(d: step.open_next)
+    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: leg_not_sent)) {
+         Uncertain { cause: _ } => true
+         _ => false
+       })
+}
+
 // ── CONTROL 6 (positive, side-chat addendum: assert the RETURNED standing AND the walk's resend decision) ──
 // Uncertain, then the provider's stored success for this identity: the route's re-attach step settles it through
 // the one carrier, and the walk's following resend decision over the returned standing is "do not send again."

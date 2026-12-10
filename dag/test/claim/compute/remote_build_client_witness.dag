@@ -56,7 +56,8 @@ import gunbc.compute.test_run {
 }
 import gunbc.compute.remote_build_client {
   remote_build_pre_seat_budget,
-  remote_build_reattach_loop, RemoteBuildReattachWaited, remote_build_reattach_may_move_on,
+  remote_build_reattach_loop, RemoteBuildReattachWaited,
+  remote_build_result_answer, remote_build_result_served, remote_build_standing_word, remote_build_run_json, remote_test_request_readings,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
@@ -161,13 +162,20 @@ fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
   RemoteBuildRan { commit: w_commit_hex, snapshot: w_commit_hex, source_ref: "refs/remote-build/x", results: results }
 }
 
+// A request result for an OPEN window whose last WALK evidence was a capacity refusal: the step holds the capacity
+// evidence, the standing holds the accumulated open Uncertain. This is the shape remote_build_request_results hands
+// back when the window spent without a readback settling it (side-chat review F2).
+fn w_open_capacity_result(host: HostIdentity, standing: RemoteBuildDelivery) -> RemoteBuildRequestResult {
+  RemoteBuildRequestResult { operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath }, step: RemoteBuildAnswered { host: host, answer: HostCapacityFull { detail: "the host pool is full", retry: RetryHintNone } }, deliveries: [], reattach: ReattachNotOpened, standing: Present { value: standing } }
+}
+
 // A run is served only when every request was answered served; a work failure, a full roster or a
 // run that sent nothing is not.
 test fn a_run_is_served_only_when_every_request_was_served() -> Bool {
   let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
-  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
-  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [], reattach: ReattachNotOpened }
+  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened, standing: none }
+  let failed = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened, standing: none }
+  let full = RemoteBuildRequestResult { operation: op, step: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }] }, deliveries: [], reattach: ReattachNotOpened, standing: none }
   remote_build_run_served(r: w_run(results: [served, served]))
     && !remote_build_run_served(r: w_run(results: [served, failed]))
     && !remote_build_run_served(r: w_run(results: [full]))
@@ -716,13 +724,25 @@ test fn a_window_that_spent_with_the_effect_open_never_moves_the_walk_to_another
               // The standing the loop hands back is still the open Uncertain -- not the capacity answer.
               (match waited.standing { Uncertain { cause: _ } => true  _ => false })
                 && is_open(d: waited.standing)
-                // The walk's following resend decision over that standing: refuse another host.
-                && !remote_build_reattach_may_move_on(w: waited)
+                // No second host: the standing carries no resend licence, even though the last evidence answer is
+                // a capacity refusal (which the walk reads as proven-not-sent).
                 && !may_resend_non_idempotent(d: waited.standing)
                 // DISCRIMINATING: the last evidence answer alone WOULD move the walk on (proven-not-sent), so the
                 // only thing that stops it is reading the standing, not the answer. Pre-fix, the walk used the
                 // answer and moved on -- this is what the fix deletes.
                 && remote_build_answer_moves_on(a: waited.answer)
+                // ── THE OUTER BOUNDARY (side-chat review F2 round 2): the request result and its receipt, not the
+                // loop's internals. The result carries the standing; its authoritative answer is NONE (open), it is
+                // not served, and the receipt renders the standing (open) as the result with the capacity answer only
+                // as evidence -- pre-fix the result WAS the capacity answer, which reads as a re-sendable refusal.
+                && (match remote_build_result_answer(x: w_open_capacity_result(host: candidate.host, standing: waited.standing)) {
+                     Absent => true
+                     Present { value: _ } => false
+                   })
+                && !remote_build_result_served(x: w_open_capacity_result(host: candidate.host, standing: waited.standing))
+                && remote_build_standing_word(d: Present { value: waited.standing }) == "open"
+                && serialize_json(v: remote_build_run_json(r: w_run(results: [w_open_capacity_result(host: candidate.host, standing: waited.standing)]))).contains("\"standing\": \"open\"")
+                && serialize_json(v: remote_build_run_json(r: w_run(results: [w_open_capacity_result(host: candidate.host, standing: waited.standing)]))).contains("capacity-full")
             }
           }
       }

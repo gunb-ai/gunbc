@@ -2,7 +2,7 @@ module gunbc.compute.remote_build_client
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
-import std.delivery { may_resend_non_idempotent }
+import std.delivery { Answered, ProvenNotSent, Uncertain, Running, Finished }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim }
 import extdeps.shell
@@ -624,19 +624,6 @@ type RemoteBuildDriven {
   standing: RemoteBuildDelivery?
 }
 
-// THE FOLLOWING RESEND DECISION OVER THE DRIVEN RESULT: the request may move to another host only when the
-// carrier says the effect was proven not sent. With a re-attach standing present that is the standing; with no
-// window (Absent) it falls back to the walk's own settled answer. An open standing never moves on.
-fn remote_build_driven_may_move_on(d: RemoteBuildDriven) -> Bool {
-  match d.standing {
-    Present { value: s } => may_resend_non_idempotent(d: s)
-    Absent => match d.step {
-      RemoteBuildAnswered { host: _, answer } => may_resend_non_idempotent(d: remote_build_delivery_of(answer))
-      RemoteBuildTryHost { candidate: _ } => true
-      RemoteBuildNoHostAvailable { attempts: _ } => false
-    }
-  }
-}
 
 type RemoteBuildDriveState {
   attempts: List<RemoteBuildAttempt>
@@ -894,9 +881,10 @@ type RemoteBuildReattachReceipt
 // WHAT THE RE-ATTACH WINDOW HANDS BACK. `standing` is the authoritative carrier delivery of the effect at this
 // host after the window -- the accumulated open (Uncertain / Answered{Running}) standing the walk carried in, or
 // the settled `after` once a readback observed completion. `answer` is the provider's last observed answer, kept
-// BESIDE the standing as evidence for the receipt; it is NOT what the following resend decision classifies. That
-// decision reads may_resend_non_idempotent over `standing` (remote_build_reattach_may_move_on), never over
-// `answer`: a capacity answer that accumulated while the effect stayed open would otherwise be re-read as
+// BESIDE the standing as evidence for the receipt; it is NOT what the following decisions classify. The request's
+// authoritative answer, served decision and module readings all derive from `standing` (remote_build_result_answer
+// / remote_build_result_served / remote_test_request_readings, threaded onto RemoteBuildRequestResult.standing),
+// never over `answer`: a capacity answer that accumulated while the effect stayed open would otherwise be re-read as
 // proven-not-sent and license a second send to a second host (side-chat review F2 on the slice).
 type RemoteBuildReattachWaited {
   standing: RemoteBuildDelivery
@@ -905,13 +893,6 @@ type RemoteBuildReattachWaited {
   receipt: RemoteBuildReattachReceipt
 }
 
-// THE WALK'S FOLLOWING RESEND DECISION OVER THE WINDOW'S STANDING: the request may go to another host only when
-// the carrier says the effect was proven not sent. An open standing (Uncertain, or answered-but-running) keeps
-// the request parked at this host -- a second host would be a second producer of one identity -- no matter what
-// the last evidence answer looked like.
-fn remote_build_reattach_may_move_on(w: RemoteBuildReattachWaited) -> Bool {
-  may_resend_non_idempotent(d: w.standing)
-}
 
 fn remote_build_client_clock_secs() -> EpochSecs? {
   match clock_unix_millis_read() {
@@ -988,6 +969,12 @@ type RemoteBuildRequestResult {
   step: RemoteBuildStep
   deliveries: List<RemoteBuildDeliveryRecord>
   reattach: RemoteBuildReattachReceipt
+  // The re-attach window's authoritative carrier standing, threaded from RemoteBuildDriven. Every downstream
+  // decision -- run-served, the module readings and the receipt's result -- reads THIS, never the evidence answer
+  // in `step` (side-chat review F2 on the slice): a window that spent with the effect still open reports the
+  // standing (open, not resendable), not the last host answer (which may be a capacity refusal). Absent when no
+  // window ran, in which case `step` governs.
+  standing: RemoteBuildDelivery?
 }
 
 // THE RUN'S RECEIPT KEEPS BOTH COMMITS: `commit` is the worktree snapshot S, the provenance of the source,
@@ -1139,7 +1126,7 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
     let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
-    RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach }
+    RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing }
   })
 }
 
@@ -1160,9 +1147,59 @@ fn remote_build_step_served(s: RemoteBuildStep) -> Bool {
   }
 }
 
+// THE AUTHORITATIVE ANSWER FOR A REQUEST. When a re-attach window ran, the standing governs: only a settled
+// (Answered Finished) standing whose answer is a host answer is authoritative; an OPEN standing (Uncertain, or
+// Answered-without-a-terminal-answer) has NO authoritative host answer yet -- the last walk answer in `step` is
+// only evidence, never the result (side-chat review F2 on the slice). With no window, `step` governs.
+fn remote_build_result_answer(x: RemoteBuildRequestResult) -> RemoteBuildHostAnswer? {
+  match x.standing {
+    Present { value: d } => match d {
+      Answered { answer: a, running: Finished } => Present { value: a }
+      Answered { answer: _, running: Running } => none
+      ProvenNotSent { cause: _ } => none
+      Uncertain { cause: _ } => none
+    }
+    Absent => match x.step { RemoteBuildAnswered { host: _, answer: a } => Present { value: a }  _ => none }
+  }
+}
+
+// A request is SERVED only when its authoritative answer is a host serve. With a standing present, that reads the
+// standing (a serve observed by readback counts; a walk answer left behind by an open window does not). With no
+// standing, it falls back to the step answer.
+fn remote_build_result_served(x: RemoteBuildRequestResult) -> Bool {
+  match x.standing {
+    Present { value: _ } => match remote_build_result_answer(x: x) { Present { value: HostServed { receipt: _ } } => true  _ => false }
+    Absent => remote_build_step_served(s: x.step)
+  }
+}
+
+// THE STANDING AS THE RECEIPT SEES IT. The receipt's result renders the standing, not the evidence answer.
+fn remote_build_standing_word(d: RemoteBuildDelivery?) -> String {
+  match d {
+    Absent => "no-window"
+    Present { value: dd } => match dd {
+      Answered { answer: _, running: Finished } => "settled"
+      Answered { answer: _, running: Running } => "open"
+      ProvenNotSent { cause: _ } => "proven-not-sent"
+      Uncertain { cause: _ } => "open"
+    }
+  }
+}
+
+// WHY AN OPEN / NOT-ANSWERED STANDING leaves a module with no reading. Never a re-send licence: the words say the
+// effect is open and must be settled by readback, never by asking again.
+fn remote_build_open_standing_detail(d: RemoteBuildDelivery) -> String {
+  match d {
+    Uncertain { cause } => join(["the effect is still open and is settled only by readback, never by a re-send: ", cause], "")
+    ProvenNotSent { cause } => join(["the request was proven not sent: ", cause], "")
+    Answered { answer: _, running: Running } => "the effect is answered but still running at the host, so it has no terminal reading yet"
+    Answered { answer: _, running: Finished } => "the effect settled with no host answer"
+  }
+}
+
 fn remote_build_run_served(r: RemoteBuildRun) -> Bool {
   match r {
-    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } => count(results) > 0 && all(results, x => remote_build_step_served(s: x.step))
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } => count(results) > 0 && all(results, x => remote_build_result_served(x: x))
     RemoteBuildNotSent { step: _, detail: _ } => false
   }
 }
@@ -1323,7 +1360,11 @@ fn remote_build_run_json(r: RemoteBuildRun) -> JsonValue {
         json_kv(key: "source_ref", value: json_string(s: source_ref)),
         json_kv(key: "requests", value: json_array(elements: map(results, x => json_object(members: [
           json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
-          json_kv(key: "result", value: remote_build_step_json(s: x.step)),
+          json_kv(key: "result", value: json_object(members: [
+            json_kv(key: "standing", value: json_string(s: remote_build_standing_word(d: x.standing))),
+            json_kv(key: "answer", value: json_string(s: match remote_build_result_answer(x: x) { Present { value: a } => remote_build_answer_word(a: a)  Absent => "" })),
+          ])),
+          json_kv(key: "evidence", value: remote_build_step_json(s: x.step)),
           json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
           json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
         ])))),
@@ -1738,20 +1779,33 @@ fn remote_test_read_all_held(r: RemoteTestModuleRead) -> Bool {
   }
 }
 
-// ONE REQUEST'S MODULES, READ (pure). The answer's ending must agree with its modules -- served exactly when every module
-// answered claims and every claim held -- or no module of the request has a result. A module named as never started is
-// read so only when its request holds exactly one module killed at the memory limit, which is the module it waited on;
-// otherwise it has no result. So every module a request asks to have asked again sits beside a module that is not.
+// ONE REQUEST'S MODULES, READ (pure). The AUTHORITATIVE standing governs, not the evidence answer: when a window
+// ran, only its settled host answer produces readings; an OPEN standing (Uncertain, or proven-not-sent) leaves every
+// module with NO reading -- the effect is open, settled only by readback, so it is never asked again (a no-reading is
+// never a RemoteTestNotRun, and remote_test_resent re-asks only never-started modules). With no window, `step` governs.
+// The answer's ending must agree with its modules -- served exactly when every module answered claims and every
+// claim held -- or no module of the request has a result. A module named as never started is read so only when its
+// request holds exactly one module killed at the memory limit, which is the module it waited on.
 fn remote_test_request_readings(asked: List<RemoteClaimModule>, result: RemoteBuildRequestResult) -> List<RemoteTestModuleReading> {
-  match result.step {
-    RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
-    RemoteBuildTryHost { candidate: _ } => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
-    RemoteBuildAnswered { host: _, answer } =>
-      match answer {
+  match result.standing {
+    Present { value: d } => match remote_build_result_answer(x: result) {
+      Present { value: a } => match a {
         HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
         HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
-        _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
+        _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: a)))
       }
+      Absent => remote_test_each_no_reading(asked: asked, detail: remote_build_open_standing_detail(d: d))
+    }
+    Absent => match result.step {
+      RemoteBuildNoHostAvailable { attempts: _ } => remote_test_each_no_reading(asked: asked, detail: "no host was available")
+      RemoteBuildTryHost { candidate: _ } => remote_test_each_no_reading(asked: asked, detail: "the walk did not finish")
+      RemoteBuildAnswered { host: _, answer } =>
+        match answer {
+          HostServed { receipt } => remote_test_answered_readings(asked: asked, was_served: true, receipt: receipt)
+          HostWorkFailed { receipt } => remote_test_answered_readings(asked: asked, was_served: false, receipt: receipt)
+          _ => remote_test_each_no_reading(asked: asked, detail: concat("the host answered ", remote_build_answer_word(a: answer)))
+        }
+    }
   }
 }
 
