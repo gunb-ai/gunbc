@@ -1635,7 +1635,7 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 severity,
             } => {
                 severity_matches(severity, *blocking)
-                    && !(class == want_class && subject == want_subject)
+                    && (class == want_class && subject == want_subject)
             }
         })
         .map(|(_, _, _, count)| *count)
