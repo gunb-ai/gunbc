@@ -8995,6 +8995,19 @@ pub enum FixtureCheckRefusal {
     /// in a multi-module manifest is not yet read, so the harness refuses by name rather than compile
     /// a manifest with a missing member. Single-module tree-file fixtures are unaffected.
     MultiModuleTreeFileUnsupported { read_from: String },
+    /// A HERMETIC MANIFEST ASKED FOR AN ARM ONLY THE SINGLE-SOURCE PATH REALIZES. The host
+    /// realization lists emitted-file PATHS but not their CONTENTS, and a rendered-path compile or a
+    /// second-source census pair needs the render selection the single-module path owns. Realized
+    /// hermetic arms are the census and the positive emission control; the readout and pair arms are
+    /// refused by name, so a partial host compile is never reported as a decision about the wider
+    /// subject. `arm` names the expectation that cannot be realized over a manifest.
+    ManifestArmUnsupported { module_count: usize, arm: String },
+    /// A POSITIVE EMISSION CONTROL OVER THE MEASURE-ARMED SINGLE FOLD. That fold is armed for
+    /// measurement and renders NOTHING, so it has no emitted-file list and no module count to check:
+    /// a completed/emitted/module-count control over it could only be answered by rendering, which is
+    /// the hermetic fold's job. Refused by name rather than answered with the census's empty render,
+    /// which would make "emitted nothing" read as "emitted the expected nothing".
+    PositiveControlNotHermetic,
 }
 
 impl FixtureCheckRefusal {
@@ -9015,6 +9028,8 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
                 "multi_module_tree_file_unsupported"
             }
+            FixtureCheckRefusal::ManifestArmUnsupported { .. } => "manifest_arm_unsupported",
+            FixtureCheckRefusal::PositiveControlNotHermetic => "positive_control_not_hermetic",
         }
     }
 }
@@ -9071,6 +9086,22 @@ impl std::fmt::Display for FixtureCheckRefusal {
                 "a module of a multi-module census manifest reads its bytes from the tree file \
                  '{read_from}'; the multi-module census arm reads inline module bodies, so the \
                  harness refuses rather than compile a manifest with an unread member"
+            ),
+            FixtureCheckRefusal::ManifestArmUnsupported {
+                module_count,
+                arm,
+            } => write!(
+                f,
+                "a hermetic manifest of {module_count} module(s) asked for the '{arm}' arm, which \
+                 the host realization does not render (it lists emitted-file paths, not their \
+                 contents, and owns no render selection or second-source pair); the realized \
+                 hermetic arms are the census and the completed-emission control"
+            ),
+            FixtureCheckRefusal::PositiveControlNotHermetic => write!(
+                f,
+                "a completed/emitted/module-count positive control was asked of the measure-armed \
+                 single-source fold, which renders nothing and so reports no emitted files and no \
+                 module count; positive emission controls belong on a hermetic manifest"
             ),
         }
     }
