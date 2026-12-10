@@ -1986,11 +1986,16 @@ fn body_lower_caret_application(shell: Node) -> Outcome<Node> {
                       )
                     }
                   Present { value: projection_row } =>
-                    let callee = declaration_reference_node(
-                      qn: v2.std.qualified_name.qualified_name_from_dotted_string(
+                    // The callee is a COMPILER-INTRODUCED reference to the projected declaration, so it
+                    // carries the canonical introduction occurrence (OccurrenceSynthetic), NOT a borrow of
+                    // the caret's own occurrence -- a borrowed occurrence on an introduced node is the
+                    // population #17643 retires. The caret occurrence stays on the enclosing call
+                    // (body_lower_primary_call_node(source: shell) below) and the operand keeps its own
+                    // identity (lowered_inner is untouched).
+                    let callee = v2.std.qualified_name.canonical_introduction_reference(
+                      t: v2.std.qualified_name.qualified_name_from_dotted_string(
                         dotted: concat(projection_row.declaration.module_path as String, ".", projection_row.declaration.decl_name as String)
-                      ),
-                      occurrence_id: shell.occurrence_id
+                      )
                     )
                     outcome_with_diagnostics(
                       value: body_lower_primary_call_node(
@@ -12819,6 +12824,13 @@ fn body_lower_production_emitted_non_leaf(shell: Node, emitted: Symbol, fn_body_
     body_term_sealed_lowering(o: body_lowering_lowered(o: body_lower_type_decl(shell: shell)), shape: LoweredTypeDeclaration)
   } else if body_lower_is_metadata_preserved_emitted(emitted: emitted) {
     body_lowering_lowered(o: outcome_accepted(value: shell))
+  } else if emitted == ^dag_surface_caret_application_expr {
+    // The caret application is lowered here too, THROUGH THE SAME body_lower_caret_application the reduce
+    // dispatcher (body_lower_reduce_emitted_non_leaf) uses -- NO SECOND IMPLEMENTATION. Without this arm a
+    // caret application reaching this dispatcher (via body_lower_finish_for_normalize) fell through to the
+    // retained-wrapper else below, i.e. silently unlowered. Checked BEFORE the structure-preserved and
+    // forward-registered catches so `^(expr)` is never swallowed as a wrapper.
+    body_term_sealed_lowering(o: body_lowering_lowered(o: body_lower_caret_application(shell: shell)), shape: LoweredPrimary)
   } else if emitted == ^dag_surface_type_variant {
     body_lowering_lowered(o: body_lower_type_variant(shell: shell))
   } else if emitted == ^dag_surface_admit_callers_clause {
