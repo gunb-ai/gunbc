@@ -46,6 +46,22 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
         "cargo:rustc-env={}={identity}",
         build_slice_identity::BUILD_SLICE_IDENTITY_ENV
     );
+    // THE OTHER CAUSAL INPUT OF THE NATIVE COMPILER'S IDENTITY. `cargo` sets `RUSTC` to the compiler
+    // it is driving, so this observes the toolchain that is producing this image — the one fact the
+    // slice cannot carry, because the slice is a CHECKOUT's declaration and its toolchain member is
+    // the pin. A rustc change is a different compiler, so the identity must move with it; cargo
+    // fingerprints the build script on the rustc version, which restamps here. Stamped apart from
+    // the slice: `closure_identity::transform_content_digest` folds the two under its own tag, so
+    // the compiler identity stays its own quantity and neither is read as the other.
+    println!("cargo:rerun-if-env-changed=RUSTC");
+    let toolchain =
+        build_slice_identity::observed_build_toolchain_identity().unwrap_or_else(|cause| {
+            panic!("gunbc build: the build toolchain identity is refused: {cause}")
+        });
+    println!(
+        "cargo:rustc-env={}={toolchain}",
+        build_slice_identity::BUILD_TOOLCHAIN_IDENTITY_ENV
+    );
 }
 
 // THE CENSUS OF RECURSIVE VALUE WALKERS, KEYED ON A PARSE. `main` REFUSES THE BUILD when it finds one,

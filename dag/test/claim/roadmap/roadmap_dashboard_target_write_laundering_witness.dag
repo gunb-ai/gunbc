@@ -4,7 +4,11 @@ import std.types { Bool, Int, String, NonEmptyStr, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.process { ProcessExit }
 import std.roster_frontier { frontier_rows_well_formed }
-import gunbc.compile_census_probe { blocking_subject_census, census_delta_verdict, census_verdict, census_verdict_all, total_blocking_census, census_exit, CensusVerdict }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_count, selector_located, severity_blocking, cmp_eq,
+  row_census_pair, census_relation_total_blocking_delta, delta_cmp_at_least, rows_all,
+}
 import gunbc.roadmap.roadmap_attempt_state_move_rows { attempt_state_move_frontier_rows }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -28,22 +32,37 @@ data deleted_fold_source: String = write_probe(name: "probe_target_write_deleted
 data lawful_control_source: String = write_probe(name: "probe_target_write_lawful_control", imported: "dashboard_target_write_create_new")
 data baseline_source: String = write_probe(name: "probe_target_write_baseline", imported: "CreateNewWritten")
 
-test fn no_exit_code_fold_mints_created_new_written() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(
-      census: blocking_subject_census(source: deleted_fold_source, wanted_class: "MissingExport", wanted_subject: "dashboard_create_new_outcome"),
-      holds: fn(n) { n == 1 },
+// MOVED ONTO THE RUNNER ROUTE (gunbc.plans.interpreter_back_doors, layer 2: diagnostic-census-fixtures-are-
+// compiled-by-the-test-runner). This was a `test fn -> ProcessExit` chaining a Located count and a total-blocking
+// DELTA with `census_verdict_all`; the ruling gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both
+// forbids an interpreter-answered census builtin, and one claim identity carries both checks as a
+// `List<CompileFixtureCheck>` via `rows_all` (one row, compiled once per source, ranked as one
+// conjunction), never a split sibling that could go green while its delta conjunct fails. The RUNNER
+// compiles each with the IDENTICAL census fold the deleted seed call drove, so each verdict equals its before by
+// construction: exactly one blocking MissingExport keyed on the deleted fold's name, and the red adding >= 1 blocking
+// over the same-closure baseline.
+test data no_exit_code_fold_mints_created_new_written: CompileFixtureRow =
+  rows_all(rows: [
+    row_count(
+      fixture: single_module_fixture(source: inline_fixture_module(content: deleted_fold_source)),
+      selector: selector_located(diagnostic_class: "MissingExport", subject_name: "dashboard_create_new_outcome", severity: severity_blocking()),
+      cmp: cmp_eq(),
+      k: 1
     ),
-    census_delta_verdict(red: total_blocking_census(source: deleted_fold_source), control: total_blocking_census(source: baseline_source), holds: fn(n) { n >= 1 }),
+    row_census_pair(
+      fixture: single_module_fixture(source: inline_fixture_module(content: deleted_fold_source)),
+      source_b: baseline_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1)
+    )
   ])
-}
 
-test fn the_surviving_function_resolves_where_the_deleted_fold_does_not() -> ProcessExit {
-  census_exit(census_verdict(
-    census: blocking_subject_census(source: lawful_control_source, wanted_class: "MissingExport", wanted_subject: "dashboard_target_write_create_new"),
-    holds: fn(n) { n == 0 },
-  ))
-}
+test data the_surviving_function_resolves_where_the_deleted_fold_does_not: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: lawful_control_source)),
+    selector: selector_located(diagnostic_class: "MissingExport", subject_name: "dashboard_target_write_create_new", severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: 0
+  )
 
 // THE DECLARED FRONTIER ROW IS DISCHARGED, not merely absent: dashboard_target_write_create_new has a production
 // consumer (DashboardMoveAttemptStateEntries), and the one frontier row left on the move rows (session placement

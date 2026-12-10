@@ -1,14 +1,11 @@
 module test.claim.record_field_distinct_product_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
 import std.types { String, Bool, Int }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, CensusSelector, single_module_fixture, inline_fixture_module,
+  row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq,
+}
 
 // gunbc.recurring_failure_mode record_field_admits_a_distinct_product_value: a record or variant
 // field declared as one nominal product refuses a NON-LITERAL value of a distinct product, located
@@ -16,18 +13,11 @@ import std.types { String, Bool, Int }
 // controls keep the wall from over-refusing: the declared product itself, a transparent alias of
 // it, and the declared product at an optional field stay clean.
 
-fn blocking_of_class(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn blocking_total(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+// The measured population each red names once: the blocking DeclaredTypeNotInhabited class. Every
+// red consumes this selector; the comparator and k stay explicit at each site, and the whole-
+// population total uses the route's own selector_all_blocking().
+fn distinct_product_selector() -> CensusSelector {
+  selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking())
 }
 
 data field_call_red_source: String = "module probe_record_field_call_red\ntype RfA { a: Int }\ntype RfB { b: String }\ntype RfHolderB { f: RfB }\nfn rf_a() -> RfA { RfA { a: 1 } }\nfn rf_field_distinct_product() -> RfHolderB { RfHolderB { f: rf_a() } }\n"
@@ -40,42 +30,37 @@ data optional_field_red_source: String = "module probe_optional_field_red\ntype 
 data optional_field_green_source: String = "module probe_optional_field_green\ntype RfA { a: Int }\ntype RfB { b: Int }\ntype RfHolderOpt { f: RfB? }\nfn rf_hold(t: RfB) -> RfHolderOpt { RfHolderOpt { f: t } }\n"
 data alias_field_green_source: String = "module probe_alias_field_green\ntype RfB { b: Int }\ntype RfBAlias = RfB\ntype RfHolderB { f: RfB }\nfn rf_hold(t: RfBAlias) -> RfHolderB { RfHolderB { f: t } }\n"
 
-test fn record_field_call_of_distinct_product_refuses_at_the_field() -> Bool {
-  blocking_of_class(source: field_call_red_source, wanted: "DeclaredTypeNotInhabited") == 1
-    && blocking_total(source: field_call_red_source) == 1
-}
+test data record_field_call_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_call_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_call_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1)])
 
-test fn record_field_call_of_declared_product_is_clean() -> Bool {
-  blocking_total(source: field_call_green_source) == 0
-}
+test data record_field_call_of_declared_product_is_clean: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: field_call_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 
-test fn record_field_binding_of_distinct_product_refuses_at_the_field() -> Bool {
-  blocking_of_class(source: field_binding_red_source, wanted: "DeclaredTypeNotInhabited") == 1
-    && blocking_total(source: field_binding_red_source) == 1
-}
+test data record_field_binding_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_binding_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: field_binding_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1)])
 
-test fn record_field_binding_of_declared_product_is_clean() -> Bool {
-  blocking_total(source: field_binding_green_source) == 0
-}
+test data record_field_binding_of_declared_product_is_clean: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: field_binding_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 
-test fn variant_field_of_distinct_product_refuses_at_the_field() -> Bool {
-  blocking_of_class(source: variant_field_red_source, wanted: "DeclaredTypeNotInhabited") == 1
-    && blocking_total(source: variant_field_red_source) == 1
-}
+test data variant_field_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: variant_field_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: variant_field_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1)])
 
-test fn variant_field_of_declared_product_is_clean() -> Bool {
-  blocking_total(source: variant_field_green_source) == 0
-}
+test data variant_field_of_declared_product_is_clean: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: variant_field_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 
-test fn optional_field_of_distinct_product_refuses_at_the_field() -> Bool {
-  blocking_of_class(source: optional_field_red_source, wanted: "DeclaredTypeNotInhabited") == 1
-    && blocking_total(source: optional_field_red_source) == 1
-}
+test data optional_field_of_distinct_product_refuses_at_the_field: CompileFixtureRow =
+  rows_all([
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: optional_field_red_source)), selector: distinct_product_selector(), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(inline_fixture_module(content: optional_field_red_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 1)])
 
-test fn optional_field_of_declared_product_is_clean() -> Bool {
-  blocking_total(source: optional_field_green_source) == 0
-}
+test data optional_field_of_declared_product_is_clean: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: optional_field_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 
-test fn record_field_of_transparent_alias_is_clean() -> Bool {
-  blocking_total(source: alias_field_green_source) == 0
-}
+test data record_field_of_transparent_alias_is_clean: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: alias_field_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
