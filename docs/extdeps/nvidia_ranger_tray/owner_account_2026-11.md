@@ -245,14 +245,17 @@ The owner also asked two questions of their own, about a module locked to an ear
 about a 12 V module variant; they are correspondence, not facts of this tray, and are not
 transcribed here.
 
+## Not available from this controller
+
+- Voltage and current for HSC 0 and StandbyHSC 0. The controller has no such reading (message 5);
+  power in watts is all it reports. This is not an open request.
+
 ## What was not supplied
 
 - A part number for the management module.
 - Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line.
 - The signalling voltage of any line.
 - The whole tray's input current.
-- Voltage and current for HSC 0 and StandbyHSC 0: the controller has no such reading (message 5);
-  power in watts is all it reports.
 - The pads' own pull settings in the SCU for the 26 lines (not read; message 5).
 - Whether the board starts without the EEPROM declarations or the threshold writes (not tested).
 - Which files hold the power-off and reset flows.

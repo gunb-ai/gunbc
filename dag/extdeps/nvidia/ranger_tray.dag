@@ -230,6 +230,11 @@ fn ranger_watts_at_most(state: RangerPowerState) -> Nat {
   fold(filter(ranger_power_readings, r => power_state_index(s: r.state) == power_state_index(s: state)), init: 0, f: (acc, r) => acc + watts_at_most(f: r.figure))
 }
 
+// The controller reports one quantity for each hot-swap channel, power in watts, and has no voltage or
+// current reading for either (the account's fifth message). So a channel's voltage and current are not a
+// gap in the account: this interface cannot give them, and nobody is owed them from it.
+data ranger_hot_swap_channels_report_power_only: Bool = true
+
 // ── WHAT THE ACCOUNT DID NOT SUPPLY ─────────────────────────────────────────────────────────────────
 
 // Kept as rows so a consumer that needs one of these finds it named as missing, not silently absent.
@@ -238,14 +243,13 @@ type RangerSourceGap
   | BaseboardContactMap
   | SignallingVoltage
   | WholeTrayInputCurrent
-  | HscVoltageAndCurrent
   | PadPullSettings
   | WhetherBusWorkIsNeeded
   | PowerOffAndResetScriptFiles
   | Photographs
 
 data ranger_source_gaps: List<RangerSourceGap> = [
-  ManagementModulePartNumber, BaseboardContactMap, SignallingVoltage, WholeTrayInputCurrent, HscVoltageAndCurrent,
+  ManagementModulePartNumber, BaseboardContactMap, SignallingVoltage, WholeTrayInputCurrent,
   PadPullSettings, WhetherBusWorkIsNeeded, PowerOffAndResetScriptFiles, Photographs,
 ]
 
@@ -255,7 +259,6 @@ fn is_gap(g: RangerSourceGap, want: RangerSourceGap) -> Bool {
     BaseboardContactMap => match want { BaseboardContactMap => true, _ => false }
     SignallingVoltage => match want { SignallingVoltage => true, _ => false }
     WholeTrayInputCurrent => match want { WholeTrayInputCurrent => true, _ => false }
-    HscVoltageAndCurrent => match want { HscVoltageAndCurrent => true, _ => false }
     PadPullSettings => match want { PadPullSettings => true, _ => false }
     WhetherBusWorkIsNeeded => match want { WhetherBusWorkIsNeeded => true, _ => false }
     PowerOffAndResetScriptFiles => match want { PowerOffAndResetScriptFiles => true, _ => false }

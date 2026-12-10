@@ -225,7 +225,8 @@ data ranger_declared_eeproms: List<DeclaredEeprom> = [
 data ranger_undriven_eeprom: DeclaredEeprom = DeclaredEeprom { kind: At24c02, address: 103 }
 
 type BusWork
-  = ControllerPcieResetReleased
+  = ControllerPcieResetAsserted { reset: ControllerPcieReset }
+  | ControllerPcieResetReleased { reset: ControllerPcieReset }
   | EepromsDeclared { bus: ControllerI2cBus, devices: List<DeclaredEeprom> }
   | RegisterPairWrites { bus: ControllerI2cBus, target: Nat, pairs: Nat, each_pair: NonEmptyStr, stated_purpose: NonEmptyStr, celsius: Nat, modules: Nat }
 
@@ -292,20 +293,35 @@ data ranger_controller_pcie_reset: ControllerPcieReset = ControllerPcieReset {
   asserted_only_when_fpga_ready_reads_low: true, pause_before_release_tenths: 1,
 }
 
-// HOW THE LINES ARE DRIVEN. The device tree carries no per-line flag, and the running controller shows all
-// twenty-six active-high with no open-drain, open-source or bias flag: the scripts drive the "_L" lines by
-// their electrical level. Most outputs are set and then let go; three are exported and kept; two are
-// exported, driven high and unexported. The pads' own pull settings were not read.
-type OutputHold = SetThenLetGo | ExportedAndKept | ExportedDrivenHighThenUnexported
+// HOW THE CONTROLLER'S SOFTWARE HANDLES ITS OUTPUTS. The device tree carries no per-line flag, and the
+// running controller's kernel shows all twenty-six active-high with no open-drain, open-source or bias
+// flag: the scripts request the "_L" lines by their electrical level. Most outputs are set and then let go;
+// three are exported and kept; two are exported, driven high and unexported.
+//
+// THIS IS WHAT THE SOFTWARE ASKS FOR, NOT WHAT A BASEBOARD CONTACT SEES. Once a line is let go its electrical
+// state is not established by the request (libgpiod says as much of gpioset's exit mode); the pads' own
+// pull settings were not read; and nothing here gives a line's voltage domain, any translator between the
+// controller and the connector, or what a contact does when released. A line a board answers is not an
+// output at all and has no hold.
+type OutputHold = SetThenLetGo | ExportedAndKept | ExportedDrivenHighThenUnexported | NotDrivenByController
 
 fn output_hold(s: RangerSignal) -> OutputHold {
-  match s {
-    LocalRunPwrEn => ExportedAndKept
-    RunPowerEn => ExportedAndKept
-    IomPwrEn => ExportedAndKept
-    BmcErotFpgaSpiMuxSel => ExportedDrivenHighThenUnexported
-    FpgaErotRecoveryL => ExportedDrivenHighThenUnexported
-    _ => SetThenLetGo
+  if !is_driven(s: s) { NotDrivenByController } else {
+    match s {
+      LocalRunPwrEn => ExportedAndKept
+      RunPowerEn => ExportedAndKept
+      IomPwrEn => ExportedAndKept
+      BmcErotFpgaSpiMuxSel => ExportedDrivenHighThenUnexported
+      FpgaErotRecoveryL => ExportedDrivenHighThenUnexported
+      _ => SetThenLetGo
+    }
+  }
+}
+
+fn is_let_go(s: RangerSignal) -> Bool {
+  match output_hold(s: s) {
+    SetThenLetGo => true
+    _ => false
   }
 }
 
@@ -402,6 +418,7 @@ type Script {
 // no voltage, part number or FRU.
 data script_controller_boot: Script = Script { name: ControllerBoot, actions: [
   OnlyWhenReads { signal: FpgaReady, level: Low },
+  BusStep { work: ControllerPcieResetAsserted { reset: ranger_controller_pcie_reset } },
   SetTogether { signals: [BmcReady, RunPowerEn, LocalRunPwrEn, IomPwrEn, ErotFpgaRstL, FpgaRstL, BmcEpPerstEn, PwrBrakeL, ShdnReqL, ShdnForceL, SysRstInL, GlobalWp], level: Low },
   MustRead { signal: BbPrsntL, level: Low },
 ] }
@@ -415,7 +432,8 @@ data script_standby: Script = Script { name: Standby, actions: [
   KeepsAt { signal: SysRstInL, level: Low },
   SetInOrder { signals: [ErotFpgaRstL, FpgaRstL], level: High, pause_between: false },
   WaitUntil { signal: FpgaReady, level: High, limit: LimitAboutSeconds { seconds: 60 }, on_miss: MissNotStated },
-  BusStep { work: ControllerPcieResetReleased },
+  DelayTenths { tenths_of_second: ranger_controller_pcie_reset.pause_before_release_tenths },
+  BusStep { work: ControllerPcieResetReleased { reset: ranger_controller_pcie_reset } },
   BusStep { work: EepromsDeclared { bus: ranger_board_i2c_bus, devices: ranger_declared_eeproms } },
   BusStep { work: ranger_threshold_writes },
   SetLine { signal: BmcReady, level: High },
