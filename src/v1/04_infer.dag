@@ -23078,13 +23078,39 @@ fn nullary_discriminant_param_type(call: Node, env: TypeEnv, module_name: String
       } else {
         match call_target_for_direct_call(scope: equality_synthesis_scope(env: env, module_name: module_name), func_name: authored_name_at(source_indices: env.source_indices, node: f)) {
           DeclaredCallableResolved { sig: s, declared: _ } =>
-            match s.params |> first {
-              Absent => none
-              Present { value: p } => Present { value: param_node_type_expr(n: p) }
+            match nullary_resolved_formal_type(sig: s) {
+              Present { value: te } => Present { value: te }
+              Absent =>
+                match s.params |> first {
+                  Absent => none
+                  Present { value: p } => Present { value: param_node_type_expr(n: p) }
+                }
             }
           _ => none
         }
       }
+  }
+}
+
+// THE PRODUCER READ AT THE RESOLUTION BOUNDARY (mgr ruling msg_83c1b53d item 2: 'establish the
+// parameter identity at its legitimate resolution boundary, carry it through'). A declared callee's
+// DECLARATION-BOUND RESOLVED FORMALS are the resolver's own output for that signature -- built by
+// `census_declaration_bound_formals` from the declaration's node in the census, with the resolve
+// pass's stamps (`reference_with_declaration`) already on the type node. Reading the parameter type
+// from THERE, rather than from the authored `sig.params`, is what lets the reader see a CARRIED
+// identity instead of reconstructing one. Absent resolved formals (kernel-grounded empties, locals
+// awaiting module context) the read falls back to the authored parameter type node, which the reader
+// then judges on its two permitted reads alone -- stamp, or the resolver's bound node -- and refuses
+// when neither is present. This adds no lookup: it is the same resolver output ordinary call typing
+// already consumes (`resolved_formals` at the argument-typing path).
+fn nullary_resolved_formal_type(sig: ResolvedFuncSig) -> Node? {
+  let formals = match sig.resolved_formals {
+    DeclarationBoundFormals { formals: formals } => formals
+    _ => []
+  }
+  match formals |> first {
+    Absent => none
+    Present { value: f } => Present { value: f.declared_type }
   }
 }
 
