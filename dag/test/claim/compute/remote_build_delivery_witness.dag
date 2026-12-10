@@ -1,0 +1,253 @@
+module test.claim.compute.remote_build_delivery_witness
+
+// HERMETIC CONTROLS for the first migrated consumer of the one delivery carrier
+// (node execution-uncertainty-one-carrier, S4a; gunbc.compute.remote_build's HostOutcomeUnknown).
+// These drive the REAL route: the serving-side answer is produced by the route's own reader
+// (remote_build_answer_from_exit over the real exit/header vocabulary), then classified by the consumer onto
+// the carrier (remote_build_delivery_of), then read through the single rule. The walk policy (moves_on,
+// reattach_opens) is now carrier-derived, so these controls check that the one rule reproduces the route's
+// guarantee and would break if the rule were removed.
+
+import std.types { Bool, String, List }
+import std.algebra { for_all }
+import std.delivery {
+  Delivery, Answered, Uncertain, ProvenNotSent, Running, Finished,
+  may_resend_non_idempotent, is_settled, is_open, settle_by_readback,
+  ObservedFinished, ObservedRunning,
+}
+import gunbc.compute.remote_build {
+  RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull,
+  HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown,
+  RemoteBuildDelivery, remote_build_delivery_of, remote_build_answer_moves_on,
+  remote_build_reattach_opens, remote_build_reattach_reading, remote_build_readback_of, ReattachSettled,
+  ReattachStillRunning, remote_build_answer_from_exit,
+}
+import gunbc.compute.remote_build_wire {
+  RemoteBuildServeEnding, ServeServed, ServeReady, ServeWorkInFlight, ServeHostFull,
+  remote_build_serve_exit_code, remote_build_serve_header,
+}
+
+// The route's own reader, as the serve witness uses it: an ending becomes the bytes it prints, which the
+// client reads back into a RemoteBuildHostAnswer. This is the real production of an answer, not a fixture
+// that merely looks like one.
+fn answer_of(e: RemoteBuildServeEnding) -> RemoteBuildHostAnswer {
+  remote_build_answer_from_exit(
+    exit_code: remote_build_serve_exit_code(e: e),
+    stdout: concat(remote_build_serve_header(e: e), "\ndoc"),
+    stderr: ""
+  )
+}
+
+// ── CONTROL 1 (the discriminating one, on the real route) ─────────────────────────────────────────────
+// A lost reply after the request was sent is the route's HostOutcomeUnknown: it classifies Uncertain, is NOT
+// re-sent, and does NOT move the walk to a second host (a second host would be a second producer of one
+// identity). Remove the carrier's Uncertain => false in may_resend_non_idempotent and both
+// `!remote_build_answer_moves_on` and `!may_resend_non_idempotent` here go red -- the route would re-send to
+// another host.
+test fn a_lost_reply_on_the_real_route_is_uncertain_and_is_not_re_sent_or_walked_on() -> Bool {
+  // ServeReady read by the request reader is the route's "the host was reached and never answered."
+  let a = answer_of(e: ServeReady)
+  match a {
+    HostOutcomeUnknown { detail: _ } => true
+    _ => false
+  }
+    && match remote_build_delivery_of(a: a) {
+      Uncertain { cause: _ } => true
+      _ => false
+    }
+    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
+    // The walk stops here: it is never re-sent to a second host.
+    && !remote_build_answer_moves_on(a: a)
+    // And it opens a readback at the SAME host (settled by readback, not by a fresh send).
+    && remote_build_reattach_opens(a: a)
+}
+
+// POSITIVE CONTROL: a transport that proved nothing was sent DOES move the walk on -- the contrast that keeps
+// control 1 honest (if everything were Uncertain, moves_on would never fire and the route could not retry).
+test fn an_unreachable_host_is_proven_not_sent_and_moves_the_walk_on() -> Bool {
+  let a = HostUnreachable { detail: "ssh never reached a host" }
+  match remote_build_delivery_of(a: a) {
+    ProvenNotSent { cause: _ } => true
+    _ => false
+  }
+    && may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
+    && remote_build_answer_moves_on(a: a)
+    // Nothing was sent here, so there is no window to re-attach to.
+    && !remote_build_reattach_opens(a: a)
+}
+
+// ── CONTROL 2 ──────────────────────────────────────────────────────────────────────────────────────────
+// A proven-not-sent refusal may retry: a full pool (the route's HostCapacityFull) is proven-not-sent and
+// moves the request on.
+test fn a_full_pool_is_proven_not_sent_and_may_retry() -> Bool {
+  let a = answer_of(e: ServeHostFull)
+  match a {
+    HostCapacityFull { detail: _, retry: _ } => true
+    _ => false
+  }
+    && match remote_build_delivery_of(a: a) {
+      ProvenNotSent { cause: _ } => true
+      _ => false
+    }
+    && may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
+    && remote_build_answer_moves_on(a: a)
+}
+
+// ── CONTROL 3 ──────────────────────────────────────────────────────────────────────────────────────────
+// A readback that observes completion settles WITHOUT a second send. The real re-attach reading on a served
+// answer settles; and the carrier readback of the same observation moves an Uncertain delivery to settled
+// without ever re-issuing the effect.
+test fn a_readback_observing_completion_settles_without_a_second_send() -> Bool {
+  let served = answer_of(e: ServeServed)
+  // The route's own re-attach reading treats a served answer as settled.
+  match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), a: served).reading {
+    ReattachSettled => true
+    _ => false
+  }
+    // The carrier settles an Uncertain effect from the same observation, with no re-send.
+    && match settle_by_readback(d: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), rb: ObservedFinished { answer: served }) {
+      Answered { answer: _, running: Finished } => true
+      _ => false
+    }
+    && is_settled(d: remote_build_delivery_of(a: served))
+    // Settled: it is not re-sent.
+    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: served))
+}
+
+// A readback that observes the effect still running keeps it Uncertain (not finished): the route's HostWorkInFlight
+// is answered-but-running, is NOT settled, and opens a re-attach window rather than reporting finished.
+test fn a_readback_observing_running_keeps_it_uncertain_and_not_finished() -> Bool {
+  let in_flight = answer_of(e: ServeWorkInFlight)
+  match in_flight {
+    HostWorkInFlight { receipt: _ } => true
+    _ => false
+  }
+    // Answered but still running: never reported finished.
+    && !is_settled(d: remote_build_delivery_of(a: in_flight))
+    // It stays open (readable again), which is why the route opens a re-attach window.
+    && is_open(d: remote_build_delivery_of(a: in_flight))
+    && remote_build_reattach_opens(a: in_flight)
+    // The route's re-attach reading keeps waiting rather than settling.
+    && match remote_build_reattach_reading(open: remote_build_delivery_of(a: in_flight), a: in_flight).reading {
+      ReattachStillRunning => true
+      _ => false
+    }
+    // And a carrier readback that sees it still running keeps it Uncertain, not settled.
+    && match settle_by_readback(d: remote_build_delivery_of(a: in_flight), rb: ObservedRunning { at: "still building" }) {
+      Answered { answer: _, running: _ } => !is_settled(d: remote_build_delivery_of(a: in_flight))
+      _ => false
+    }
+}
+
+// ── CONTROL 4 ──────────────────────────────────────────────────────────────────────────────────────────
+// A work failure is the work's own answer: answered-and-finished, settled, never re-sent elsewhere (the same
+// work fails the same way). The carrier agrees with the walk.
+test fn a_failed_work_is_answered_finished_and_never_re_sent_elsewhere() -> Bool {
+  let a = HostWorkFailed { receipt: "exit 1" }
+  match remote_build_delivery_of(a: a) {
+    Answered { answer: _, running: Finished } => true
+    _ => false
+  }
+    && is_settled(d: remote_build_delivery_of(a: a))
+    && !may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
+    && !remote_build_answer_moves_on(a: a)
+}
+
+// THE POLICY IS CARRIER-DERIVED, NOT RESTATED: for a spread of answers, the walk's moves_on equals the
+// carrier's "may resend" and the re-attach opening equals the carrier's "is open". This pins the deletion of
+// the duplicated per-arm policy -- the route's decisions are the carrier's decisions.
+test fn the_walk_policy_is_exactly_the_carrier_rule() -> Bool {
+  let answers: List<RemoteBuildHostAnswer> = [
+    answer_of(e: ServeServed),
+    answer_of(e: ServeHostFull),
+    answer_of(e: ServeWorkInFlight),
+    answer_of(e: ServeReady),
+    HostUnreachable { detail: "unreachable" },
+    HostCannotServe { detail: "cannot serve" },
+    HostWorkFailed { receipt: "r" },
+    HostRefusedRequest { detail: "refused" },
+    HostUnknown { exit_code: 7, detail: "strange exit" }
+  ]
+  for_all(answers, a =>
+    (remote_build_answer_moves_on(a: a) == may_resend_non_idempotent(d: remote_build_delivery_of(a: a)))
+      && (remote_build_reattach_opens(a: a) == is_open(d: remote_build_delivery_of(a: a)))
+  )
+}
+
+// ── CONTROL 5 (RED A, side-chat review F1, on the production re-attach step) ─────────────────────────
+// A readback whose probe did NOT observe our identity must never settle the open effect. The re-attach route
+// (remote_build_reattach_reading, the step remote_build_reattach_loop runs each round) is fed the route's own
+// HostUnreachable -- the transport never reached the host, so the probe saw nothing about our stored effect.
+// The effect was Uncertain (the request leg's reply was lost); it must stay open, never close. Pre-fix the
+// readback's wildcard arm mapped HostUnreachable to ObservedFinished and settle_by_readback turned that
+// NON-observation into Answered{Finished} -- the exact false-delivery-fact this node deletes. The claim drives
+// the route's own step and reads the standing it hands forward, and the classifier over the same answer.
+test fn a_readback_that_observed_nothing_keeps_the_open_effect_open() -> Bool {
+  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let probe_saw_nothing = HostUnreachable { detail: "the transport never reached the host" }
+  let step = remote_build_reattach_reading(open: open, a: probe_saw_nothing)
+  // The route keeps waiting -- it does NOT report the effect settled.
+  (match step.reading { ReattachStillRunning => true  _ => false })
+    // The standing the window carries forward is still open, and licenses no second send.
+    && is_open(d: step.open_next)
+    && !may_resend_non_idempotent(d: step.open_next)
+    // The classifier itself: HostUnreachable is not an observation of completion -- settling from it leaves
+    // the open delivery untouched (still Uncertain), not Answered.
+    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: probe_saw_nothing)) {
+         Uncertain { cause: _ } => true
+         _ => false
+       })
+}
+
+// A readback that produced HostCannotServe from a NON-observation -- the ready probe did not advertise the raw
+// byte envelope (remote_build_client.dag:416), a source preparation was refused before the request left (:419),
+// or the leg was never sent (:443) -- observed NOTHING about the stored effect. None may settle an Uncertain
+// delivery; a later probe result says nothing about the original effect. Pre-fix this arm mapped to
+// ObservedFinished and closed the effect without observing it. (Round-2 side-chat review F1: the arm was split at
+// the producing boundary in the client, and here both non-observation producers classify to ReadbackUnavailable.)
+test fn a_readback_of_cannot_serve_keeps_the_open_effect_open() -> Bool {
+  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let probe_cannot_serve = HostCannotServe { detail: "the ready probe does not advertise the raw byte envelope" }
+  let step = remote_build_reattach_reading(open: open, a: probe_cannot_serve)
+  (match step.reading { ReattachStillRunning => true  _ => false })
+    && is_open(d: step.open_next)
+    && !may_resend_non_idempotent(d: step.open_next)
+    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: probe_cannot_serve)) {
+         Uncertain { cause: _ } => true
+         _ => false
+       })
+}
+
+// Likewise a readback that produced HostRefusedRequest from a NON-observation -- a refused source preparation
+// (LegSourceRefused, remote_build_client.dag:419) or a leg that was never sent (RemoteBuildLegNotSent, :443) --
+// says nothing about the stored effect and must not settle it. (A genuine provider refusal about THIS identity
+// on a re-attach would answer HostServed / HostWorkInFlight / HostWorkFailed instead.)
+test fn a_readback_of_refused_request_keeps_the_open_effect_open() -> Bool {
+  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let leg_not_sent = HostRefusedRequest { detail: "the leg was never sent" }
+  let step = remote_build_reattach_reading(open: open, a: leg_not_sent)
+  (match step.reading { ReattachStillRunning => true  _ => false })
+    && is_open(d: step.open_next)
+    && !may_resend_non_idempotent(d: step.open_next)
+    && (match settle_by_readback(d: open, rb: remote_build_readback_of(a: leg_not_sent)) {
+         Uncertain { cause: _ } => true
+         _ => false
+       })
+}
+
+// ── CONTROL 6 (positive, side-chat addendum: assert the RETURNED standing AND the walk's resend decision) ──
+// Uncertain, then the provider's stored success for this identity: the route's re-attach step settles it through
+// the one carrier, and the walk's following resend decision over the returned standing is "do not send again."
+// This drives the real re-attach reading, not a hand-built Delivery, and reads the standing it hands back.
+test fn a_readback_observing_the_stored_success_settles_and_the_walk_does_not_move_on() -> Bool {
+  let open = remote_build_delivery_of(a: HostOutcomeUnknown { detail: "the request leg's reply was lost" })
+  let served = answer_of(e: ServeServed)
+  let step = remote_build_reattach_reading(open: open, a: served)
+  // The route reports the settled reading.
+  (match step.reading { ReattachSettled => true  _ => false })
+    // The returned standing is the settled `after`: Answered-and-finished, not open.
+    && (match step.open_next { Answered { answer: _, running: Finished } => true  _ => false })
+    && is_settled(d: step.open_next)
+    // The walk's following resend decision over that standing: settled means no second send.
+    && !may_resend_non_idempotent(d: step.open_next)
+}
