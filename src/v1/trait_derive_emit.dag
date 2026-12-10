@@ -3041,6 +3041,28 @@ fn v1_shared_codec_derive_roots() -> List<DeclarationRef> {
   [v1_shared_codec_derive_root]
 }
 
+// THE FAMILY IS SCOPED TO THE GRAPH THAT DECLARES IT. The emitter writes this module into EVERY
+// emitted tree, and an emitted tree is whatever subject the route was asked for: the self-host
+// route emits src/v2/compiler/source_root_eval.dag, whose graph declares no resolved program at
+// all -- none of the roots above is a type declaration in it. A graph that declares none of the
+// roots has no resolved program to store, so it owes no family: the module renders as its header
+// plus a named absence mark, and rustc compiles an empty family. This is the route deciding from
+// the graph it is typing, not a second route beside it, and not a silent gap either -- the
+// predicate below asks the same question the per-member check asks (does this leaf name a type
+// declaration in THIS graph), and when a root IS declared the all-or-nothing refusal still fires
+// by name for any member the codec cannot cover. Without this scope the v2 subject got a
+// compile_error! for a family it never asks for, and the self-host witness died in
+// EmittedCompilerBuildFailed (gunbc.design_doctrine typed_gaps_are_diagnostic_surface: the
+// diagnostic must name the missing thing, and here the missing thing is the whole family).
+fn v1_shared_codec_family_in_graph(
+  roots: List<DeclarationRef>,
+  type_decl_items: TypeDeclIndex
+) -> Bool {
+  roots |> any(r =>
+    (type_decl_identities_of_leaf(index: type_decl_items, leaf: to_pascal(name: to_string(value: r.decl_name))) |> count) > 0
+  )
+}
+
 fn v1_shared_codec_bounded_generics(generic_param_names: List<String>) -> String {
   if (generic_param_names |> count) == 0 {
     ""
@@ -3483,10 +3505,20 @@ fn v1_shared_codec_impls_source(
   // happily and let a store be built for a program the codec does not cover. So the refusal is
   // rendered into the module, where rustc reads it -- the diagnostic surface this derive's own
   // refusal text was written for (gunbc.design_doctrine typed_gaps_are_diagnostic_surface).
-  let derivation = v1_shared_codec_derive(roots: v1_shared_codec_derive_roots(), type_decl_items: type_decl_items, source_indices: source_indices)
-  let member_names = derivation.member_names
-  let uncovered_marks = derivation.uncovered |> map(l => concat("// UNCOVERED: ", l, "\n")) |> join(separator: "")
-  let refusal = if (derivation.refused_roots |> count) > 0 {
+  let roots = v1_shared_codec_derive_roots()
+  // THE FAMILY IS GRAPH-SCOPED (see v1_shared_codec_family_in_graph): a subject that declares none
+  // of the roots -- the self-host route's src/v2/compiler/source_root_eval.dag -- renders an empty
+  // family with a named absence, not a compile_error! for types it never declares.
+  let family_in_graph = v1_shared_codec_family_in_graph(roots: roots, type_decl_items: type_decl_items)
+  let derivation = v1_shared_codec_derive(roots: roots, type_decl_items: type_decl_items, source_indices: source_indices)
+  let member_names = if family_in_graph { derivation.member_names } else { [] }
+  let uncovered_marks = (if family_in_graph { derivation.uncovered } else { [] }) |> map(l => concat("// UNCOVERED: ", l, "\n")) |> join(separator: "")
+  let absence_mark = if family_in_graph {
+    ""
+  } else {
+    "// FAMILY ABSENT: this graph declares none of the derive roots (v1_shared_codec_family_in_graph),\n// so it stores no resolved program and the codec family is empty here.\n"
+  }
+  let refusal = if family_in_graph && (derivation.refused_roots |> count) > 0 {
     concat("compile_error!(\"", v1_shared_codec_refusal_text(derivation: derivation), "\");\n")
   } else {
     ""
@@ -3572,6 +3604,7 @@ fn v1_shared_codec_impls_source(
     "// Family: the codec closure of the resolved-program roots (gunbc.design_ruling\n",
     "// resolved_program_reuse_operator_ruled_2026_12_05, hold released by\n",
     "// resolved_program_store_host_wiring_hold_lifted_2026_12_09).\n",
+    absence_mark,
     uncovered_marks,
     refusal,
     bodies |> join(separator: "")
