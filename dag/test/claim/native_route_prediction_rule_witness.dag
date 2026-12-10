@@ -36,6 +36,7 @@ import gunbc.roadmap.native_route_prediction_rule {
   emitted_census_paths,
   unlabelled_compiler_authority,
   adoption_boundary_seq,
+  expected_ledger_identity,
 }
 
 // WITNESS SUITE FOR THE PREDICTION CLASS RULE (gunbc.roadmap.native_route_prediction_rule).
@@ -465,4 +466,19 @@ fn all_entries_at_or_below(seq: Int, rows: List<LedgerEntry>) -> Bool {
       false => false
     }
   }
+}
+
+// LEDGER IDENTITY PIN (side-chat follow-up on #17748, relayed by quiet-bear-113 2026-12-10):
+// the expected ledger_identity is a committed LITERAL in the authority module and this claim
+// re-derives it from ledger_entries with the rule's own ledger_identity() function. The
+// derived-window completeness control above forces every committed reading to HAVE an entry;
+// nothing in the repo forced the entry CONTENTS to be the ones the campaign sealed -- a silent
+// edit of a historical entry (e.g. flipping one direction) moved nothing else in the witness
+// suite. With the pin, any such edit moves ledger_canonical, moves ledger_identity, and takes
+// this claim RED. Duty: each carrier PR that appends an entry updates the literal in the SAME
+// change (the duty already touches this file), and the row names old and new identities.
+// RED control (tools/r44-claims-and-red.sh): flipping the seq-43 entry's measured direction in
+// a scratch checkout must fail this claim; the receipt records the failure and the restore.
+test fn witness_ledger_identity_equals_the_pinned_literal() -> Bool {
+  ledger_identity() == expected_ledger_identity
 }
