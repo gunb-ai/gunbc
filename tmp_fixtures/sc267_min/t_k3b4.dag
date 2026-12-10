@@ -1,0 +1,58 @@
+module std.types
+// consumes; the refinement keeps the same numbers as literals because a where-clause cannot name
+// a data row. That pairing is a language-layer gap, not a reader check: its next-rung trigger is
+// gunbc.where_refinement_predicate_vocabulary
+// http_status_where_clause_names_declaration_frontier_rows (capability: a where-clause names a
+// declaration). A parse site consumes http_status_of and matches its Absent arm; it does not
+// compare against 100 or 599 itself.
+data http_status_min: Int = 100
+
+data http_status_max: Int = 599
+
+fn http_status_of(n: Int) -> HttpStatus? {
+  if n < http_status_min || n > http_status_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type Email        = String
+
+// Port is the TCP/UDP service endpoint number, RFC 793 §2.1 (obsoleted by RFC 9293 §2.1): the
+// source and destination ports are each a 16-bit field, so the representable range is 0..65535.
+// Port 0 is reserved and not a usable listening/endpoint port (RFC 6335 §6), so an admissible Port
+// is 1..65535. The `where range(min: 1, max: 65535)` below is the predicate SPELLING only: the
+// language-layer `where` refinement is deferred on the required v1 run (its standing reads
+// gunbc.where_refinement_predicate_vocabulary), so a bare integer literal never passes it. The ONE
+// admission path is `checked_port` beside this row, and the range lives there as data.
+type Port         = Int where range(min: 1, max: 65535)
+
+// The ONE place Port's admissible range is stated as data (same restatement shape as
+// http_status_min/max beside http_status_of; a reviewer's "it reads the bounds from the rows" must
+// hold here too, so the fold compares against port_min/port_max and not against 1 or 65535 itself).
+data port_min: Int = 1
+
+data port_max: Int = 65535
+
+// THE ONE PORT ADMISSION FOLD, the Port twin of http_status_of (gunbc.design_ruling::
+// where_refinements_retire_for_checked_constructors). Refusing 0 and 70000 by CONSTRUCTION, not by
+// each consumer re-deciding: an admissible port round-trips RFC 793 / RFC 9293's 16-bit field with
+// the reserved 0 excluded, and anything else refuses rather than minting a `Port` the where clause
+// would not admit if the refinement stood.
+fn checked_port(n: Int) -> Port? {
+  if n < port_min || n > port_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type GistId       = String
+type Secret       nominal_opaque = String
+type SecretValue  = Secret where string_non_empty
+
+// ENTERING A SECRET IS A CHANGE OF INTERPRETATION, NOT A COERCION. The value becomes sensitive,
+// so the crossing is not total-and-exact in the sense section 4 requires of an implicit route, and
+// it must be named at the call site. This is that name. It checks nothing and claims nothing: the
+// carrier is String, and what a Secret buys is confinement (the value is not read back into text),
+// not validation -- so a caller holding text it has decided is sensitive says so here, in one
+// place, instead of relying on `as` having let this one crossing through.
+//
+// THIS IS THE ONE ROUTE ONTO SECRET, and it is the only spelling that should survive. `as` still
+// admits the same crossing from a plain text today, and that unevenness - admitted from the carrier,
+// refused from a refined alias to it - is owned by gunbc.recurring_failure_mode
+// .a_cast_admitted_from_a_carrier_refused_from_its_refined_alias, whose trigger migrates those
+// spellings here and tightens the cast rule at v1.compiler.infer grounded_cast_verdict so `as` stops

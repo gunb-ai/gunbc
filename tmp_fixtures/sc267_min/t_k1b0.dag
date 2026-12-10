@@ -1,0 +1,279 @@
+module std.types
+import std.optional { Absent, Present, optional_absent, optional_present }
+
+import std.algebra { FinitePowerSet, FinitelySupportedFunction, FreeMonoid, kernel_algebra_profile, algebra_type_param_names, carrier_container_algebra_rows, carrier_container_alias_rows, carrier_container_arity_rows, carrier_container_roster_map, collection_map_shape, map_lookup, list_head }
+import std.unicode.types { unicode_scalar }
+
+data kernel_type_set: Map<String, Bool> = {
+  "String": true, "Int": true, "Bool": true, "Float": true,
+  "Secret": true, "Json": true, "Unit": true, "Bytes": true
+}
+
+fn is_kernel_type(name: String) -> Bool {
+  match map_lookup(m: kernel_type_set, key: name) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// DERIVED FROM THE CARRIER ROSTER, not restated. Every row but one is a spelling that declared
+// `container_arity_row` on its carrier in `std.algebra`, and its arity comes from that carrier's
+// own `algebra_type_param_names` -- so a carrier cannot be listed here with an arity its algebra
+// contradicts, and an eleventh carrier reaches this map by declaring the row rather than by
+// someone remembering to edit it.
+//
+// `Witness` is appended because it is NOT an algebra carrier: it has no profile and no template
+// set, and its parameter name is special-cased in `container_param_names_for` directly below.
+// It is the one hand-authored row left in this map, and it is the reason the memberships in
+// `std.algebra` are declared rather than derived from the profile -- grounding `Witness` as a
+// carrier is that class's next-rung trigger.
+data container_type_arity: Map<String, Int> = map_insert(carrier_container_arity_rows(), "Witness", 1)
+
+fn is_container_type(name: String) -> Bool {
+  match container_expected_arity(name: name) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn container_expected_arity(name: String) -> Int? {
+  map_lookup(m: container_type_arity, key: name)
+}
+
+fn container_param_names_for(kind_name: String) -> List<String> {
+  if kind_name == "Witness" {
+    ["T"]
+  } else {
+    match map_lookup(m: kernel_algebra_profile, key: kind_name) {
+      Present { value: p } => algebra_type_param_names(profile: p)
+      Absent => []
+    }
+  }
+}
+
+fn container_param_name(kind_name: String, index: Int) -> String? {
+  let names = container_param_names_for(kind_name: kind_name)
+  if index < 0 {
+    Absent
+  } else {
+    list_head(xs: std.algebra.skip(xs: names, n: index))
+  }
+}
+
+data ordered_element_collections: Map<String, Bool> = {
+  "List": true
+}
+
+fn is_ordered_element_collection(name: String) -> Bool {
+  map_contains_key(ordered_element_collections, name)
+}
+
+// BOTH MAPS ARE DERIVED FROM THE CARRIER ROSTER in `std.algebra`. What stood here was two
+// spelling-keyed literals whose note explained -- correctly -- why each row was present or
+// absent: `PartialFunction` had to be in the alias map because that map decides what resolves as
+// a container at all, and `FinitelySupportedFunction` had to stay out because
+// `container_alias_canonical_spelling` returns the first sorted key for an algebra and that key
+// would sort ahead of `"Map"`. Those reasons are now FIELDS on the spelling rows they govern
+// (`container_alias_row`, with its `RowAbsent` reason), so they travel with the carrier instead
+// of living in prose beside a literal a later author edits without reading it.
+//
+// A self-mapping row is not a nickname: the value is the ALGEBRA and the key is a SPELLING that
+// resolves to it, which is why `List` and `Set` are keys at all.
+data container_template_algebra_rows: Map<String, String> = carrier_container_algebra_rows()
+
+data container_template_alias_rows: Map<String, String> = carrier_container_alias_rows()
+
+fn container_template_algebra(name: String) -> String? {
+  map_lookup(m: container_template_algebra_rows, key: name)
+}
+
+// Whether one authored spelling resolves to the named carrier algebra through the roster, so a
+// consumer asks the algebra ("FreeMonoid", "FinitePowerSet") and never a spelling ("List", "Set").
+// Relation to `is_container_algebra_carrier`: ONE roster map read in two directions. This asks
+// spelling -> algebra (which carrier does an authored name denote); that one asks declaration ->
+// carrier (is a resolved name itself an algebra carrier). The first is for authored spellings, the
+// second for resolved declaration names; neither re-derives the other's rows.
+fn container_spelling_is_algebra(name: String, algebra: String) -> Bool {
+  container_template_algebra(name: name) == Present { value: algebra }
+}
+
+fn container_template_alias_algebra(name: String) -> String? {
+  map_lookup(m: container_template_alias_rows, key: name)
+}
+
+// THE SAME ROSTER, ASKED OF A CARRIER DECLARATION. `container_template_algebra` is keyed by the
+// AUTHORED SPELLING, so it answers for `List`, `Set` and `Map` and for nothing else. A module-local
+// alias of a carrier (`type KcAlias<T> = FreeMonoid<T>`, `type KcSetAlias<T> = Set<T>`) is not a
+// roster row -- it is a declaration in the author's own module -- so a check that must know whether
+// the formal DENOTES a kernel container cannot ask it of a spelling: it resolves the authored name to
+// the declaration it aliases and asks THIS. Derived by folding the very map the spelling read keys, so
+// a carrier joins this face exactly when a spelling declares `container_algebra_row` for it; no second
+// list of carrier names stands here to drift from the first.
+data container_algebra_carrier_rows: Map<String, Bool> = container_algebra_carrier_rows_value()
+
+fn container_algebra_carrier_rows_value() -> Map<String, Bool> {
+  let carrier_seed: Map<String, Bool> = empty_map()
+  sorted_map_keys(container_template_algebra_rows) |> fold(init: carrier_seed, f: (acc, spelling) =>
+    match container_template_algebra(name: spelling) {
+      Present { value: carrier } => map_insert(acc, carrier, true)
+      Absent => acc
+    })
+}
+
+fn is_container_algebra_carrier(name: String) -> Bool {
+  map_contains_key(container_algebra_carrier_rows, name)
+}
+
+// THE COMPLETE ROSTER, DERIVED. This list feeds `v1.compiler.coercion` `inhabitant_test_names`,
+// which used to read `concat(canonical_container_names(), ["PointwisePower"])` -- a hand-appended
+// name compensating for one this list omitted. A caller patching its authority's answer is the
+// authority being wrong, not the caller being thorough; the append is gone and the name now
+// arrives from the carrier that declares it.
+//
+// `sorted_map_keys` gives the same ASCII order the hand-written literal held, and `Witness` is
+// appended for the reason `container_type_arity` above states: it is not an algebra carrier.
+fn canonical_container_names() -> List<String> {
+  sorted_map_keys(map_insert(carrier_container_roster_map(), "Witness", true))
+}
+
+type Bool = True | False
+
+// THE TEXT OF A BOOL, held once in Bool's owner. Bool has no to_string route and no implicit route
+// into host text (a Bool at a host-text formal refuses, as `b as String` does); kernel to_string over
+// a Bool is the host's Display spelling, which no declaration owns. Every consumer that writes a Bool
+// as text asks this function, so its bytes are this declaration's: `true` and `false`.
+fn bool_text(b: Bool) -> String {
+  if b { "true" } else { "false" }
+}
+
+type Unit
+
+// THE UNINHABITED TYPE Never and the eliminator absurd live in std.error_primitives so
+// std.algebra can name them without importing this module (cycle: types → algebra). Citation
+// identity: std.primitive_projection never_type_declaration (a DeclarationRef, not a restated
+// path). Never has no producer.
+
+type Json
+type Bytes
+
+type Char = Int where unicode_scalar, brand("Char")
+
+// CHAR EQUALITY, HOMED WITH ITS TYPE. Equality on Char is structural identity over the Int carrier
+// (the `where unicode_scalar` predicate admits only scalars, so no scalar is confused with another).
+// This is the one home: a split, a prefix or a suffix check over Char passes this as its `eq`
+// (v2.std.text.string_split and std.host_text.string_split_on both do). The remaining byte-identical
+// char_eq copies under v2.lens are declared residue -- each collapses per-fork when a change touches
+// its module or that module's import closure already reaches this declaration (gunbc.design_argument::single_authority).
+fn char_eq(a: Char, b: Char) -> Bool {
+  a == b
+}
+
+type List<element> = FreeMonoid<element>
+// BOTH ALIASES NAME THE FINITE CARRIER, the motion the predicate-half change (`PointwisePower`,
+// landed separately) was waiting for. A `Set` or a `Map` in a declaration position has always
+// LOWERED to a finite container -- `im::OrdSet` and `HashMap` in Rust, likewise in Go, Python and
+// TypeScript -- so pointing the aliases at the finite carriers makes the declaration say what the
+// realization already did. The open carriers keep their own names: `std.algebra` `PointwisePower`
+// for a characteristic function, `PartialFunction` for a partial one.
+//
+// The two rows move together because they are one row set. Retargeting `Map` while `Set` still
+// resolved to the predicate would leave the fork intact on the Set side and make the pair
+// inconsistent for the interval, the dual-authority state the replacement-migration doctrine
+// avoids. The transition is atomic in the AUTHORITY sense -- one motion, no interval in which both
+// answers are live -- whatever the diff size.
+//
+// RUNG: STILL MITIGATABLE. This change does NOT make the bad literal unwritable, and saying so
+// would be the inflation gunbc.design_argument::guarantee_ladder calls worse than sitting low. `FinitePowerSet` carries `member`
+// and `FinitelySupportedFunction` carries `lookup`, because a finite set answers membership and a
+// finite map answers lookup -- so `Set { member: .. }` and `Map { lookup: .. }` still typecheck.
+// They must: 145 `Map { lookup: .. }` literals are live in the corpus and are re-authored by the
+// following change, not this one.
+//
+// The correction is that the invalid state was never "a literal supplying `member` or `lookup`".
+// It is "a literal supplying ONLY those, on a carrier whose remaining fields promise an
+// enumeration it cannot perform" -- a construction-COMPLETENESS question, and record literals in
+// this substrate do not require every field. So the real NEXT-RUNG TRIGGER is field-completeness
+// enforcement on record construction, which would make the deficient literal unwritable at every
+// carrier at once rather than at these two. Until then the class stays mitigatable and only review
+// sees a new one; what this change buys is that each alias now names a carrier that can answer
+// for it -- the single-authority half, not the wall.
+//
+// CARRIED FORWARD FROM THE PREDICATE-HALF CHANGE (#9055), whose note this row replaces: the
+// fusion was measured, not argued -- `extdeps.languages.rust.types` gave `PointwisePower` the
+// inhabitant `BTreeSet<{0}>`, so a declaration position lowered to `im::OrdSet` while a record
+// literal lowered to the algebra struct, and the two met as a rustc refusal wherever one compiled
+// closure held both (`docs/probes/t3_collection_realization_2026-08-22.md`). That change also
+// closed the predicate half: no `Set { member: .. }` literal survives in `src/v2`, so the Set side
+// of the fork is a spelling question only. Its stated NEXT-RUNG TRIGGER was the Map-side
+// decomposition landing, after which both rows retarget in one motion. That is this row.
+type Set<element> = FinitePowerSet<element>
+type Map<key, value> = FinitelySupportedFunction<key, value>
+
+type CommitSha    = String
+
+// The located syntax wall for an EXTERNALLY SUPPLIED Git head: lowercase 40-hex. It lives here,
+// beside CommitSha, the one authority every Git-head consumer already names — it was previously
+// homed in std.realization_schedule as scoped_witness_exact_head_text_holds, where a since-deleted
+// receipt family happened to be its first caller, and a second consumer
+// (v2.compiler.self_host.frontier_probe_survey) was already importing it across that seam.
+// CommitSha is presently an unvalidated String alias, so this predicate is a validating CHECK a
+// caller must remember to run, not a construction wall. Dissolve-on: CommitSha gains one validating
+// constructor; callers reach the constructor, the invalid state stops being writable, and this
+// predicate deletes.
+
+// WHAT THIS COMPUTES: forty characters, each a lowercase hex digit. It is spelled as "remove every
+// hex digit and ask whether nothing is left" rather than as a test of each character. BOTH SPELLINGS
+// ARE LINEAR in the input, so the per-character one was never a cost-shape defect in the sense
+// gunbc.design_argument::how_to_work makes standing: what this spelling buys is a CONSTANT FACTOR, because the
+// interpreter charges a per-character lambda far more than one whole-string builtin. That is a
+// modeling loss (the alphabet is hard-coded and the word `hex` is gone) taken against an evaluator
+// cost, i.e. a workaround, and it is named as one here.
+//
+// DISSOLVE-ON: the per-character evaluation cost is fixed at its source, in the interpreter, so the
+// per-character spelling costs about what the whole-string one does; this predicate then returns to
+// testing each character against the hex alphabet, and the oracle below becomes its only spelling.
+//
+// THE RESPELLING IS ADMITTED ON ITS OWN COST AND ON NOTHING DOWNSTREAM OF IT (operator ruling,
+// stern-carp-604, 2026-09-20, on gunb-ai/gunbc#11730). A claim budget elsewhere in the tree fitting
+// afterwards is a consequence and was never the reason; anyone reading this as buying margin for a
+// census should read that ruling, which admits a fix to a shared predicate and refuses only an
+// author admitting their own.
+//
+// THE EQUALITY IS THE CONTRACT, not the shape: test.claim.std_commit_sha_text_witness keeps the
+// per-character spelling as an oracle and claims the two answer the same on every input either can
+// be given, with a red per refusal cause -- the lengths either side of forty, uppercase, the
+// characters adjacent to both ranges, and the empty string.
+fn commit_sha_text_holds(head: String) -> Bool {
+  (head.length() == 40) && (replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(head, "0", ""), "1", ""), "2", ""), "3", ""), "4", ""), "5", ""), "6", ""), "7", ""), "8", ""), "9", ""), "a", ""), "b", ""), "c", ""), "d", ""), "e", ""), "f", "") == "")
+}
+
+type Sha256       = String
+// WHERE-PREDICATES OVER Int, one declaration each, homed beside Int so every module that refines an
+// Int can import them (std.integer reaches std.types, so they cannot live there without a cycle); a
+// where atom binds to them by name in v2 resolve.
+// The first parameter is the refined value and is never written in a where clause. Every further
+// parameter binds from the where argument of the SAME LABEL: `where range(min: 1, max: 5)` binds
+// min = 1, max = 5. A bound a where clause omits (`where range(min: 0)`) is Absent, so an omitted
+// bound constrains nothing -- the reading the seed's decidable_where_int_predicate_holds gives it.
+fn gt_zero(value: Int) -> Bool {
+  value > 0
+}
+
+fn range(value: Int, min: Int?, max: Int?) -> Bool {
+  let at_least_min = match min {
+    Present { value: lo } => value >= lo
+    Absent => true
+  }
+  let at_most_max = match max {
+    Present { value: hi } => value <= hi
+    Absent => true
+  }
+  at_least_min && at_most_max
+}
+
+type RetryCount   = Int where range(min: 1, max: 5)
+type HttpStatus   = Int where range(min: 100, max: 599)
+
+// THE ONE ADMISSION FOLD FOR AN Int THAT CLAIMS TO BE AN HttpStatus. The refinement above is
+// reported by the compiler as unenforced (predicate deferred), so a value arriving from a parse --
+// curl's --write-out, a wire body, a log line -- has to be admitted somewhere, and that somewhere

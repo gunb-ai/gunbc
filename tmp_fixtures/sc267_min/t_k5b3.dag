@@ -1,0 +1,19 @@
+module std.types
+// resolves to it, which is why `List` and `Set` are keys at all.
+data container_template_algebra_rows: Map<String, String> = carrier_container_algebra_rows()
+
+data container_template_alias_rows: Map<String, String> = carrier_container_alias_rows()
+
+fn container_template_algebra(name: String) -> String? {
+  map_lookup(m: container_template_algebra_rows, key: name)
+}
+
+// Whether one authored spelling resolves to the named carrier algebra through the roster, so a
+// consumer asks the algebra ("FreeMonoid", "FinitePowerSet") and never a spelling ("List", "Set").
+// Relation to `is_container_algebra_carrier`: ONE roster map read in two directions. This asks
+// spelling -> algebra (which carrier does an authored name denote); that one asks declaration ->
+// carrier (is a resolved name itself an algebra carrier). The first is for authored spellings, the
+// second for resolved declaration names; neither re-derives the other's rows.
+fn container_spelling_is_algebra(name: String, algebra: String) -> Bool {
+  container_template_algebra(name: name) == Present { value: algebra }
+}

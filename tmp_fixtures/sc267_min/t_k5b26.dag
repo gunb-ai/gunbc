@@ -1,0 +1,13 @@
+module std.types
+type Milliseconds  = Int where range(min: 0), brand("Milliseconds")
+type Seconds       = Int where range(min: 0), brand("Seconds")
+
+// The sanctioned Int -> EpochSecs crossing. EpochSecs refines Int by range(min: 0); DESIGN's
+// Integers table says the reverse of the total Int<-Nat widening is a CHECKED crossing, and the
+// where-refinement ruling retires an unchecked refinement in favour of a checked constructor
+// returning Optional. The predicate is the refinement's own bound (n >= 0); an out-of-range value
+// is Absent, never silently admitted. The value is delivered at the refined POSITION -- never
+// through a cast the evaluator would have to re-decide: eval_cast has no refined-Int arm, so
+// `t as EpochSecs` is refused at run time (gunbc.recurring_failure_mode::
+// the_checker_admits_a_cast_the_evaluator_refuses) -- and the checker grants the non-literal only an
+// advisory WhereRefinementUnenforced, so the constructor is the one authority that turns a proof

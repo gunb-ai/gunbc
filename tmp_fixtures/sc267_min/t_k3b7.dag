@@ -1,0 +1,132 @@
+module std.types
+type LeaseToken   = NonEmptyStr where brand("LeaseToken")
+type WorkerId     = NonEmptyStr where brand("WorkerId")
+type CommentId    = NonEmptyStr where brand("CommentId")
+type SignalKey    = NonEmptyStr where brand("SignalKey")
+
+type WorkflowProducerId = NonEmptyStr where brand("WorkflowProducerId")
+type WorkflowObserverId = NonEmptyStr where brand("WorkflowObserverId")
+type WorkflowProverId = NonEmptyStr where brand("WorkflowProverId")
+
+type GitRef       = String where string_non_empty
+
+type TopologyNodeKind = Pure | Transport | SubDag | Env
+type DocSourceKind    = Template | Generated | Static
+
+type FermiDepth = Xs | S | M | L | Xl
+
+type TextFilePath   = FilePath
+
+type BinaryFilePath = FilePath
+
+type MimeType = String
+
+type AuthScheme
+  = Bearer
+  | Header { name: String }
+  | Basic { username: String }
+  | ApiKey
+
+// A credential's validity and binding are not fields of a bearer string. They are established by the
+// acquisition that issued it and carried by std.credentials CredentialValidity and each provider's
+// sealed credential record (extdeps.cloud.gcp.iam, extdeps.github.app). The two records that stood
+// here -- AccessToken { expires_at: Timestamp? } and Credential { expires_in: Int? } -- had no consumer,
+// fused unknown expiry with no expiry in one Absent, and held a relative span with no instant to count
+// it from; they were deleted rather than extended.
+
+type FilesystemHandle = FilePath where brand("FilesystemHandle")
+type NetworkHandle    = Unit where brand("NetworkHandle")
+type ToolHandle       = String where brand("ToolHandle")
+
+type FileResponse {
+  path: String
+  success: Bool
+  content: String
+}
+
+type ShellResponse {
+  exit_code: Int
+  stdout: String
+  stderr: String
+}
+
+type RestResponse {
+  status: Int
+  headers: Json
+  body: Json
+}
+
+type TestResult {
+  name: String
+  ok: Bool
+  stdout: String
+  stderr: String
+  duration_ms: Milliseconds
+}
+
+type Summary {
+  total: Int
+  passed: Int
+  failed: Int
+}
+
+type StageResult {
+  name: String
+  success: Bool
+  stdout: String
+  stderr: String
+  skipped: Bool
+}
+
+type RenderedTextFile {
+  path: String
+  content: String
+}
+
+type ToolEntry {
+  name: String
+  command: String
+  description: String?
+}
+
+type ToolRegistry {
+  tools: List<ToolEntry>
+}
+
+type DagTopology {
+  nodes: List<TopologyNode>
+  edges: List<TopologyEdge>
+  subdag_boundaries: List<String>
+}
+
+type TopologyNode {
+  id: String
+  label: String
+  kind: TopologyNodeKind
+  parent: String?
+}
+
+type TopologyEdge {
+  from: String
+  to: String
+  port: String?
+}
+
+type DagDiff {
+  added: List<String>
+  removed: List<String>
+  changed: List<String>
+}
+
+type PragmaDirective {
+  key: String
+  value: String
+  scope: String?
+}
+
+type DocSource {
+  path: FilePath
+  kind: DocSourceKind
+}
+
+type ReferenceModel<T>

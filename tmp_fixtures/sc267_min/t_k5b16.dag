@@ -1,0 +1,18 @@
+module std.types
+// consumes; the refinement keeps the same numbers as literals because a where-clause cannot name
+// a data row. That pairing is a language-layer gap, not a reader check: its next-rung trigger is
+// gunbc.where_refinement_predicate_vocabulary
+// http_status_where_clause_names_declaration_frontier_rows (capability: a where-clause names a
+// declaration). A parse site consumes http_status_of and matches its Absent arm; it does not
+// compare against 100 or 599 itself.
+data http_status_min: Int = 100
+
+data http_status_max: Int = 599
+
+fn http_status_of(n: Int) -> HttpStatus? {
+  if n < http_status_min || n > http_status_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type Email        = String
+
+// Port is the TCP/UDP service endpoint number, RFC 793 §2.1 (obsoleted by RFC 9293 §2.1): the

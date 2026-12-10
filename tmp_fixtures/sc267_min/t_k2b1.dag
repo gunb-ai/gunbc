@@ -1,0 +1,109 @@
+module std.types
+// BOTH ALIASES NAME THE FINITE CARRIER, the motion the predicate-half change (`PointwisePower`,
+// landed separately) was waiting for. A `Set` or a `Map` in a declaration position has always
+// LOWERED to a finite container -- `im::OrdSet` and `HashMap` in Rust, likewise in Go, Python and
+// TypeScript -- so pointing the aliases at the finite carriers makes the declaration say what the
+// realization already did. The open carriers keep their own names: `std.algebra` `PointwisePower`
+// for a characteristic function, `PartialFunction` for a partial one.
+//
+// The two rows move together because they are one row set. Retargeting `Map` while `Set` still
+// resolved to the predicate would leave the fork intact on the Set side and make the pair
+// inconsistent for the interval, the dual-authority state the replacement-migration doctrine
+// avoids. The transition is atomic in the AUTHORITY sense -- one motion, no interval in which both
+// answers are live -- whatever the diff size.
+//
+// RUNG: STILL MITIGATABLE. This change does NOT make the bad literal unwritable, and saying so
+// would be the inflation gunbc.design_argument::guarantee_ladder calls worse than sitting low. `FinitePowerSet` carries `member`
+// and `FinitelySupportedFunction` carries `lookup`, because a finite set answers membership and a
+// finite map answers lookup -- so `Set { member: .. }` and `Map { lookup: .. }` still typecheck.
+// They must: 145 `Map { lookup: .. }` literals are live in the corpus and are re-authored by the
+// following change, not this one.
+//
+// The correction is that the invalid state was never "a literal supplying `member` or `lookup`".
+// It is "a literal supplying ONLY those, on a carrier whose remaining fields promise an
+// enumeration it cannot perform" -- a construction-COMPLETENESS question, and record literals in
+// this substrate do not require every field. So the real NEXT-RUNG TRIGGER is field-completeness
+// enforcement on record construction, which would make the deficient literal unwritable at every
+// carrier at once rather than at these two. Until then the class stays mitigatable and only review
+// sees a new one; what this change buys is that each alias now names a carrier that can answer
+// for it -- the single-authority half, not the wall.
+//
+// CARRIED FORWARD FROM THE PREDICATE-HALF CHANGE (#9055), whose note this row replaces: the
+// fusion was measured, not argued -- `extdeps.languages.rust.types` gave `PointwisePower` the
+// inhabitant `BTreeSet<{0}>`, so a declaration position lowered to `im::OrdSet` while a record
+// literal lowered to the algebra struct, and the two met as a rustc refusal wherever one compiled
+// closure held both (`docs/probes/t3_collection_realization_2026-08-22.md`). That change also
+// closed the predicate half: no `Set { member: .. }` literal survives in `src/v2`, so the Set side
+// of the fork is a spelling question only. Its stated NEXT-RUNG TRIGGER was the Map-side
+// decomposition landing, after which both rows retarget in one motion. That is this row.
+type Set<element> = FinitePowerSet<element>
+type Map<key, value> = FinitelySupportedFunction<key, value>
+
+type CommitSha    = String
+
+// The located syntax wall for an EXTERNALLY SUPPLIED Git head: lowercase 40-hex. It lives here,
+// beside CommitSha, the one authority every Git-head consumer already names — it was previously
+// homed in std.realization_schedule as scoped_witness_exact_head_text_holds, where a since-deleted
+// receipt family happened to be its first caller, and a second consumer
+// (v2.compiler.self_host.frontier_probe_survey) was already importing it across that seam.
+// CommitSha is presently an unvalidated String alias, so this predicate is a validating CHECK a
+// caller must remember to run, not a construction wall. Dissolve-on: CommitSha gains one validating
+// constructor; callers reach the constructor, the invalid state stops being writable, and this
+// predicate deletes.
+
+// WHAT THIS COMPUTES: forty characters, each a lowercase hex digit. It is spelled as "remove every
+// hex digit and ask whether nothing is left" rather than as a test of each character. BOTH SPELLINGS
+// ARE LINEAR in the input, so the per-character one was never a cost-shape defect in the sense
+// gunbc.design_argument::how_to_work makes standing: what this spelling buys is a CONSTANT FACTOR, because the
+// interpreter charges a per-character lambda far more than one whole-string builtin. That is a
+// modeling loss (the alphabet is hard-coded and the word `hex` is gone) taken against an evaluator
+// cost, i.e. a workaround, and it is named as one here.
+//
+// DISSOLVE-ON: the per-character evaluation cost is fixed at its source, in the interpreter, so the
+// per-character spelling costs about what the whole-string one does; this predicate then returns to
+// testing each character against the hex alphabet, and the oracle below becomes its only spelling.
+//
+// THE RESPELLING IS ADMITTED ON ITS OWN COST AND ON NOTHING DOWNSTREAM OF IT (operator ruling,
+// stern-carp-604, 2026-09-20, on gunb-ai/gunbc#11730). A claim budget elsewhere in the tree fitting
+// afterwards is a consequence and was never the reason; anyone reading this as buying margin for a
+// census should read that ruling, which admits a fix to a shared predicate and refuses only an
+// author admitting their own.
+//
+// THE EQUALITY IS THE CONTRACT, not the shape: test.claim.std_commit_sha_text_witness keeps the
+// per-character spelling as an oracle and claims the two answer the same on every input either can
+// be given, with a red per refusal cause -- the lengths either side of forty, uppercase, the
+// characters adjacent to both ranges, and the empty string.
+fn commit_sha_text_holds(head: String) -> Bool {
+  (head.length() == 40) && (replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(head, "0", ""), "1", ""), "2", ""), "3", ""), "4", ""), "5", ""), "6", ""), "7", ""), "8", ""), "9", ""), "a", ""), "b", ""), "c", ""), "d", ""), "e", ""), "f", "") == "")
+}
+
+type Sha256       = String
+// WHERE-PREDICATES OVER Int, one declaration each, homed beside Int so every module that refines an
+// Int can import them (std.integer reaches std.types, so they cannot live there without a cycle); a
+// where atom binds to them by name in v2 resolve.
+// The first parameter is the refined value and is never written in a where clause. Every further
+// parameter binds from the where argument of the SAME LABEL: `where range(min: 1, max: 5)` binds
+// min = 1, max = 5. A bound a where clause omits (`where range(min: 0)`) is Absent, so an omitted
+// bound constrains nothing -- the reading the seed's decidable_where_int_predicate_holds gives it.
+fn gt_zero(value: Int) -> Bool {
+  value > 0
+}
+
+fn range(value: Int, min: Int?, max: Int?) -> Bool {
+  let at_least_min = match min {
+    Present { value: lo } => value >= lo
+    Absent => true
+  }
+  let at_most_max = match max {
+    Present { value: hi } => value <= hi
+    Absent => true
+  }
+  at_least_min && at_most_max
+}
+
+type RetryCount   = Int where range(min: 1, max: 5)
+type HttpStatus   = Int where range(min: 100, max: 599)
+
+// THE ONE ADMISSION FOLD FOR AN Int THAT CLAIMS TO BE AN HttpStatus. The refinement above is
+// reported by the compiler as unenforced (predicate deferred), so a value arriving from a parse --
+// curl's --write-out, a wire body, a log line -- has to be admitted somewhere, and that somewhere

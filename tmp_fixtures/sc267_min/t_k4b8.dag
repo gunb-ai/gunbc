@@ -1,0 +1,30 @@
+module std.types
+// consumes; the refinement keeps the same numbers as literals because a where-clause cannot name
+// a data row. That pairing is a language-layer gap, not a reader check: its next-rung trigger is
+// gunbc.where_refinement_predicate_vocabulary
+// http_status_where_clause_names_declaration_frontier_rows (capability: a where-clause names a
+// declaration). A parse site consumes http_status_of and matches its Absent arm; it does not
+// compare against 100 or 599 itself.
+data http_status_min: Int = 100
+
+data http_status_max: Int = 599
+
+fn http_status_of(n: Int) -> HttpStatus? {
+  if n < http_status_min || n > http_status_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type Email        = String
+
+// Port is the TCP/UDP service endpoint number, RFC 793 §2.1 (obsoleted by RFC 9293 §2.1): the
+// source and destination ports are each a 16-bit field, so the representable range is 0..65535.
+// Port 0 is reserved and not a usable listening/endpoint port (RFC 6335 §6), so an admissible Port
+// is 1..65535. The `where range(min: 1, max: 65535)` below is the predicate SPELLING only: the
+// language-layer `where` refinement is deferred on the required v1 run (its standing reads
+// gunbc.where_refinement_predicate_vocabulary), so a bare integer literal never passes it. The ONE
+// admission path is `checked_port` beside this row, and the range lives there as data.
+type Port         = Int where range(min: 1, max: 65535)
+
+// The ONE place Port's admissible range is stated as data (same restatement shape as
+// http_status_min/max beside http_status_of; a reviewer's "it reads the bounds from the rows" must
+// hold here too, so the fold compares against port_min/port_max and not against 1 or 65535 itself).
+data port_min: Int = 1

@@ -1,0 +1,322 @@
+module std.types
+// must be HERE, beside the range, rather than a copied pair of literals at each parse site that
+// drifts silently if the range row ever moves. The bounds are read from the two rows the fold
+// consumes; the refinement keeps the same numbers as literals because a where-clause cannot name
+// a data row. That pairing is a language-layer gap, not a reader check: its next-rung trigger is
+// gunbc.where_refinement_predicate_vocabulary
+// http_status_where_clause_names_declaration_frontier_rows (capability: a where-clause names a
+// declaration). A parse site consumes http_status_of and matches its Absent arm; it does not
+// compare against 100 or 599 itself.
+data http_status_min: Int = 100
+
+data http_status_max: Int = 599
+
+fn http_status_of(n: Int) -> HttpStatus? {
+  if n < http_status_min || n > http_status_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type Email        = String
+
+// Port is the TCP/UDP service endpoint number, RFC 793 §2.1 (obsoleted by RFC 9293 §2.1): the
+// source and destination ports are each a 16-bit field, so the representable range is 0..65535.
+// Port 0 is reserved and not a usable listening/endpoint port (RFC 6335 §6), so an admissible Port
+// is 1..65535. The `where range(min: 1, max: 65535)` below is the predicate SPELLING only: the
+// language-layer `where` refinement is deferred on the required v1 run (its standing reads
+// gunbc.where_refinement_predicate_vocabulary), so a bare integer literal never passes it. The ONE
+// admission path is `checked_port` beside this row, and the range lives there as data.
+type Port         = Int where range(min: 1, max: 65535)
+
+// The ONE place Port's admissible range is stated as data (same restatement shape as
+// http_status_min/max beside http_status_of; a reviewer's "it reads the bounds from the rows" must
+// hold here too, so the fold compares against port_min/port_max and not against 1 or 65535 itself).
+data port_min: Int = 1
+
+data port_max: Int = 65535
+
+// THE ONE PORT ADMISSION FOLD, the Port twin of http_status_of (gunbc.design_ruling::
+// where_refinements_retire_for_checked_constructors). Refusing 0 and 70000 by CONSTRUCTION, not by
+// each consumer re-deciding: an admissible port round-trips RFC 793 / RFC 9293's 16-bit field with
+// the reserved 0 excluded, and anything else refuses rather than minting a `Port` the where clause
+// would not admit if the refinement stood.
+fn checked_port(n: Int) -> Port? {
+  if n < port_min || n > port_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type GistId       = String
+type Secret       nominal_opaque = String
+type SecretValue  = Secret where string_non_empty
+
+// ENTERING A SECRET IS A CHANGE OF INTERPRETATION, NOT A COERCION. The value becomes sensitive,
+// so the crossing is not total-and-exact in the sense section 4 requires of an implicit route, and
+// it must be named at the call site. This is that name. It checks nothing and claims nothing: the
+// carrier is String, and what a Secret buys is confinement (the value is not read back into text),
+// not validation -- so a caller holding text it has decided is sensitive says so here, in one
+// place, instead of relying on `as` having let this one crossing through.
+//
+// THIS IS THE ONE ROUTE ONTO SECRET, and it is the only spelling that should survive. `as` still
+// admits the same crossing from a plain text today, and that unevenness - admitted from the carrier,
+// refused from a refined alias to it - is owned by gunbc.recurring_failure_mode
+// .a_cast_admitted_from_a_carrier_refused_from_its_refined_alias, whose trigger migrates those
+// spellings here and tightens the cast rule at v1.compiler.infer grounded_cast_verdict so `as` stops
+// admitting an entry into a nominal. Read that row for the measurement, the count and the standing;
+// nothing is restated here. Do not add a second route beside this one, and do not take `as` for the
+// crossing on the ground that it compiles: it compiles because the rule is uneven, not because the
+// crossing is implicit-safe.
+//
+// A checked constructor belongs here if and when Secret gains a property to check, and then this
+// stays as the total route for callers that have already checked.
+fn secret_of_text(text: String) -> Secret {
+  text as Secret
+}
+
+type SemVer       = String
+type NonEmptyStr     = String where string_non_empty
+
+// THE WHERE-PREDICATE `string_non_empty` IS THIS DECLARATION. The where atom binds to it by ordinary
+// name lookup in v2 resolve. It is NOT yet the only statement of the predicate's meaning: the v1
+// seed still enforces literal sites from its own table (v1.compiler.infer
+// decidable_where_string_predicate_holds), which cannot consult a declaration until compile-time
+// evaluation lands (feature:where-refinement-predicate-declaration-authority); until then
+// test.claim.where_refinement_predicate_vocabulary_witness executes this body on the table's
+// probe values so the two cannot drift silently. The same holds for gt_zero, range and
+// std.content_hash lower_hex_*. The spelling is not
+// `non_empty`: that name is std.algebra non_empty<T> (a free monoid's non-emptiness, a different
+// domain) and a builtin collection-method name, so a std free fn spelled `non_empty` would be a
+// second meaning for one name (gunbc.design_argument::single_authority) and would break the method table.
+fn string_non_empty(value: String) -> Bool {
+  value.length() > 0
+}
+
+// `brand("X")` IS NOT A PREDICATE OVER THE VALUE and has no Bool declaration: it names a nominal
+// identity, and there is nothing about the value to decide. It is still a declaration, so the where
+// atom `brand` binds like every other predicate spelling, and its disposition is its TYPE rather than
+// silence: it takes no refined value, only the brand's name, and yields a WherePredicateMarker, which
+// is never evaluated as a refinement. A where spelling bound to nothing refuses in v2 resolve
+// (resolve_reason_where_predicate_unbound). It is a fn and not a data row or a type: a module-level
+// data row named `brand` is read by the v1 emitter in place of every local binding of that name
+// (measured: v1.compiler.infer_resolve's `brand` locals regenerated as calls), and a type would be
+// emitted as a Rust type spelled in lower case.
+type WherePredicateMarker = NominalBrand { name: String }
+
+fn brand(name: String) -> WherePredicateMarker {
+  NominalBrand { name: name }
+}
+type LanguageId      = String where string_non_empty
+type SecretName      = String where string_non_empty
+
+type PathSegment   = NonEmptyStr where brand("PathSegment")
+
+data path_segment_safety_note: String = "WHAT MAKES A STRING SAFE TO USE AS ONE PATH SEGMENT — the law, held once, so every branded id that becomes a directory name tests the same thing. The brand alone never carried it: a branded NonEmptyStr accepts \"..\", \"a/b\", and an embedded newline, so a value that typechecked as a segment could still escape its parent directory, alias a sibling, or split a line-oriented file written under that name. The refused set is exactly the characters that change what a concatenated path MEANS — `/` and `\\` introduce a level, `.` and `..` navigate, CR and LF terminate a record in every line-oriented format this repo writes, NUL terminates the string at the syscall boundary. Callers REFUSE on false rather than sanitizing, because a sanitized segment silently denotes something other than what the caller named (gunbc.design_argument::fail_closed: a failure arm must refuse, never widen). Percent- or hex-encoding is the reversible alternative and is deliberately not offered until a caller needs a segment it cannot rename.
+
+This is a PREDICATE, not a constructor, and that is a modeling choice rather than a limitation worked around. A generic `path_segment(raw) -> PathSegment?` would put the branding cast in this module, and each caller would then re-cast the generic segment into its own brand anyway — two casts and two authorities for one law. Holding the law here and letting each branded id (gunbc.merge_admission.walk_attempt_id is the first) construct itself through it keeps one authority for what is hostile and one constructor per brand, which is what gunbc.design_argument::single_authority asks for. A generic constructor earns its place when a second caller wants a bare PathSegment rather than a brand of its own; none does today."
+
+fn path_segment_is_safe(raw: String) -> Bool {
+  !((raw == "")
+    || (raw == ".")
+    || (raw == "..")
+    || string_contains(s: raw, pattern: "/")
+    || string_contains(s: raw, pattern: "\\")
+    || string_contains(s: raw, pattern: "\n")
+    || string_contains(s: raw, pattern: "\x0d")
+    || string_contains(s: raw, pattern: "\x00"))
+}
+type GlobSegment   = NonEmptyStr where brand("GlobSegment")
+
+// TEXT THAT CARRIES NO TERMINAL CONTROL SEQUENCES — the vocabulary two unrelated dependencies meet
+// on so neither has to know the other exists. A terminal-facing tool emits SGR escapes around the
+// values it highlights; a parser reading those values needs them absent. Those are facts about
+// DIFFERENT upstreams, and the wrong fix is for either to mention the other: a note in a CLI's
+// module explaining what a terminal multiplexer strips is filed under the wrong authority, and
+// stops being true the moment a second capture transport appears (operator, 2026-07-30: 'tmux
+// stripping ansi should be a tmux fact, and codex prompts should be a codex fact, and the
+// interaction should be emergent').
+//
+// So the brand is the seam. A capture surface that renders a pane PRODUCES RenderedTerminalText;
+// a prompt parser CONSUMES it; the composition is admissible because the types line up, not
+// because one module was written knowing about the other. A raw stdout pipe cannot inhabit the
+// brand, so feeding one to a parser that requires it is a type error rather than a runtime paste
+// of escape bytes the operator discovers when the far end rejects them.
+//
+// It lives in std because it is a property of text, not of any one tool — the same reason
+// FilePath is not owned by whichever dependency happens to open files.
+
+type RenderedTerminalText = String where brand("RenderedTerminalText")
+type FilePathParts {
+  segments: List<PathSegment>
+}
+type GlobPattern {
+  segments: List<GlobSegment>
+}
+type FilePath      = String where string_non_empty
+
+data file_path_sentinel_scaffold_note: String = "review 45141. FilePath where string_non_empty made empty-string absent-file sentinels unwritable; interim re-spellings encode absence in a nominally-non_empty carrier (state-space conflation — path promises a real path while sentinel means absent/synthetic). Sites: emit_rust/go/python emit_*_test_file returns TextFile { path: \"<none>\", content: \"\" }, filtered by string_length(content) > 0 not path; 00_core no_span uses SourceSpan.file \"<synthetic>\" for the null span (make_span, which fabricated that file name for CALLER-SUPPLIED offsets, is deleted -- the fileless constructor now takes no offsets, so a located range inside a nonexistent file has no constructor). Preserves pre-wall behavior. dissolve-on: feature:optional-textfile-and-source-span (lift emit carriers to Option<TextFile> and SourceSpan.file to optional FilePath; delete sentinels and content-length filter)."
+
+type SourceSpan {
+  file: FilePath
+  start: Int
+  end: Int
+}
+
+type Timestamp    = String
+type EpochSecs     = Int where range(min: 0)
+type EpochMs       = Int where range(min: 0)
+type Duration      = Int where range(min: 0)
+type Milliseconds  = Int where range(min: 0), brand("Milliseconds")
+type Seconds       = Int where range(min: 0), brand("Seconds")
+
+// The sanctioned Int -> EpochSecs crossing. EpochSecs refines Int by range(min: 0); DESIGN's
+// Integers table says the reverse of the total Int<-Nat widening is a CHECKED crossing, and the
+// where-refinement ruling retires an unchecked refinement in favour of a checked constructor
+// returning Optional. The predicate is the refinement's own bound (n >= 0); an out-of-range value
+// is Absent, never silently admitted. The value is delivered at the refined POSITION -- never
+// through a cast the evaluator would have to re-decide: eval_cast has no refined-Int arm, so
+// `t as EpochSecs` is refused at run time (gunbc.recurring_failure_mode::
+// the_checker_admits_a_cast_the_evaluator_refuses) -- and the checker grants the non-literal only an
+// advisory WhereRefinementUnenforced, so the constructor is the one authority that turns a proof
+// into a value. Modelled on http_status_of above; it reads epoch_sec_min so the bound is one data
+// row, not a magic number re-typed at each parse site. The literal in `range(min: 0)` and this data
+// row must carry the same number; their pairing is the same language-layer gap as http_status_of's,
+// with next-rung trigger gunbc.where_refinement_predicate_vocabulary.
+data epoch_sec_min: Int = 0
+
+fn checked_int_to_epoch_secs(n: Int) -> EpochSecs? {
+  if n < epoch_sec_min { optional_absent() } else { optional_present(value: n) }
+}
+
+type LogicalTime   = NonEmptyStr where brand("LogicalTime")
+
+type IntentId     = NonEmptyStr where brand("IntentId")
+type IssueId      = NonEmptyStr where brand("IssueId")
+type RunKey       = NonEmptyStr where brand("RunKey")
+type ArtifactId   = NonEmptyStr where brand("ArtifactId")
+type LeaseToken   = NonEmptyStr where brand("LeaseToken")
+type WorkerId     = NonEmptyStr where brand("WorkerId")
+type CommentId    = NonEmptyStr where brand("CommentId")
+type SignalKey    = NonEmptyStr where brand("SignalKey")
+
+type WorkflowProducerId = NonEmptyStr where brand("WorkflowProducerId")
+type WorkflowObserverId = NonEmptyStr where brand("WorkflowObserverId")
+type WorkflowProverId = NonEmptyStr where brand("WorkflowProverId")
+
+type GitRef       = String where string_non_empty
+
+type TopologyNodeKind = Pure | Transport | SubDag | Env
+type DocSourceKind    = Template | Generated | Static
+
+type FermiDepth = Xs | S | M | L | Xl
+
+type TextFilePath   = FilePath
+
+type BinaryFilePath = FilePath
+
+type MimeType = String
+
+type AuthScheme
+  = Bearer
+  | Header { name: String }
+  | Basic { username: String }
+  | ApiKey
+
+// A credential's validity and binding are not fields of a bearer string. They are established by the
+// acquisition that issued it and carried by std.credentials CredentialValidity and each provider's
+// sealed credential record (extdeps.cloud.gcp.iam, extdeps.github.app). The two records that stood
+// here -- AccessToken { expires_at: Timestamp? } and Credential { expires_in: Int? } -- had no consumer,
+// fused unknown expiry with no expiry in one Absent, and held a relative span with no instant to count
+// it from; they were deleted rather than extended.
+
+type FilesystemHandle = FilePath where brand("FilesystemHandle")
+type NetworkHandle    = Unit where brand("NetworkHandle")
+type ToolHandle       = String where brand("ToolHandle")
+
+type FileResponse {
+  path: String
+  success: Bool
+  content: String
+}
+
+type ShellResponse {
+  exit_code: Int
+  stdout: String
+  stderr: String
+}
+
+type RestResponse {
+  status: Int
+  headers: Json
+  body: Json
+}
+
+type TestResult {
+  name: String
+  ok: Bool
+  stdout: String
+  stderr: String
+  duration_ms: Milliseconds
+}
+
+type Summary {
+  total: Int
+  passed: Int
+  failed: Int
+}
+
+type StageResult {
+  name: String
+  success: Bool
+  stdout: String
+  stderr: String
+  skipped: Bool
+}
+
+type RenderedTextFile {
+  path: String
+  content: String
+}
+
+type ToolEntry {
+  name: String
+  command: String
+  description: String?
+}
+
+type ToolRegistry {
+  tools: List<ToolEntry>
+}
+
+type DagTopology {
+  nodes: List<TopologyNode>
+  edges: List<TopologyEdge>
+  subdag_boundaries: List<String>
+}
+
+type TopologyNode {
+  id: String
+  label: String
+  kind: TopologyNodeKind
+  parent: String?
+}
+
+type TopologyEdge {
+  from: String
+  to: String
+  port: String?
+}
+
+type DagDiff {
+  added: List<String>
+  removed: List<String>
+  changed: List<String>
+}
+
+type PragmaDirective {
+  key: String
+  value: String
+  scope: String?
+}
+
+type DocSource {
+  path: FilePath
+  kind: DocSourceKind
+}
+
+type ReferenceModel<T>

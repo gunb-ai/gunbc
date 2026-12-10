@@ -1,0 +1,171 @@
+module std.types
+import std.optional { Absent, Present, optional_absent, optional_present }
+
+import std.algebra { FinitePowerSet, FinitelySupportedFunction, FreeMonoid, kernel_algebra_profile, algebra_type_param_names, carrier_container_algebra_rows, carrier_container_alias_rows, carrier_container_arity_rows, carrier_container_roster_map, collection_map_shape, map_lookup, list_head }
+import std.unicode.types { unicode_scalar }
+
+data kernel_type_set: Map<String, Bool> = {
+  "String": true, "Int": true, "Bool": true, "Float": true,
+  "Secret": true, "Json": true, "Unit": true, "Bytes": true
+}
+
+fn is_kernel_type(name: String) -> Bool {
+  match map_lookup(m: kernel_type_set, key: name) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// DERIVED FROM THE CARRIER ROSTER, not restated. Every row but one is a spelling that declared
+// `container_arity_row` on its carrier in `std.algebra`, and its arity comes from that carrier's
+// own `algebra_type_param_names` -- so a carrier cannot be listed here with an arity its algebra
+// contradicts, and an eleventh carrier reaches this map by declaring the row rather than by
+// someone remembering to edit it.
+//
+// `Witness` is appended because it is NOT an algebra carrier: it has no profile and no template
+// set, and its parameter name is special-cased in `container_param_names_for` directly below.
+// It is the one hand-authored row left in this map, and it is the reason the memberships in
+// `std.algebra` are declared rather than derived from the profile -- grounding `Witness` as a
+// carrier is that class's next-rung trigger.
+data container_type_arity: Map<String, Int> = map_insert(carrier_container_arity_rows(), "Witness", 1)
+
+fn is_container_type(name: String) -> Bool {
+  match container_expected_arity(name: name) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn container_expected_arity(name: String) -> Int? {
+  map_lookup(m: container_type_arity, key: name)
+}
+
+fn container_param_names_for(kind_name: String) -> List<String> {
+  if kind_name == "Witness" {
+    ["T"]
+  } else {
+    match map_lookup(m: kernel_algebra_profile, key: kind_name) {
+      Present { value: p } => algebra_type_param_names(profile: p)
+      Absent => []
+    }
+  }
+}
+
+fn container_param_name(kind_name: String, index: Int) -> String? {
+  let names = container_param_names_for(kind_name: kind_name)
+  if index < 0 {
+    Absent
+  } else {
+    list_head(xs: std.algebra.skip(xs: names, n: index))
+  }
+}
+
+data ordered_element_collections: Map<String, Bool> = {
+  "List": true
+}
+
+fn is_ordered_element_collection(name: String) -> Bool {
+  map_contains_key(ordered_element_collections, name)
+}
+
+// BOTH MAPS ARE DERIVED FROM THE CARRIER ROSTER in `std.algebra`. What stood here was two
+// spelling-keyed literals whose note explained -- correctly -- why each row was present or
+// absent: `PartialFunction` had to be in the alias map because that map decides what resolves as
+// a container at all, and `FinitelySupportedFunction` had to stay out because
+// `container_alias_canonical_spelling` returns the first sorted key for an algebra and that key
+// would sort ahead of `"Map"`. Those reasons are now FIELDS on the spelling rows they govern
+// (`container_alias_row`, with its `RowAbsent` reason), so they travel with the carrier instead
+// of living in prose beside a literal a later author edits without reading it.
+//
+// A self-mapping row is not a nickname: the value is the ALGEBRA and the key is a SPELLING that
+// resolves to it, which is why `List` and `Set` are keys at all.
+data container_template_algebra_rows: Map<String, String> = carrier_container_algebra_rows()
+
+data container_template_alias_rows: Map<String, String> = carrier_container_alias_rows()
+
+fn container_template_algebra(name: String) -> String? {
+  map_lookup(m: container_template_algebra_rows, key: name)
+}
+
+// Whether one authored spelling resolves to the named carrier algebra through the roster, so a
+// consumer asks the algebra ("FreeMonoid", "FinitePowerSet") and never a spelling ("List", "Set").
+// Relation to `is_container_algebra_carrier`: ONE roster map read in two directions. This asks
+// spelling -> algebra (which carrier does an authored name denote); that one asks declaration ->
+// carrier (is a resolved name itself an algebra carrier). The first is for authored spellings, the
+// second for resolved declaration names; neither re-derives the other's rows.
+fn container_spelling_is_algebra(name: String, algebra: String) -> Bool {
+  container_template_algebra(name: name) == Present { value: algebra }
+}
+
+fn container_template_alias_algebra(name: String) -> String? {
+  map_lookup(m: container_template_alias_rows, key: name)
+}
+
+// THE SAME ROSTER, ASKED OF A CARRIER DECLARATION. `container_template_algebra` is keyed by the
+// AUTHORED SPELLING, so it answers for `List`, `Set` and `Map` and for nothing else. A module-local
+// alias of a carrier (`type KcAlias<T> = FreeMonoid<T>`, `type KcSetAlias<T> = Set<T>`) is not a
+// roster row -- it is a declaration in the author's own module -- so a check that must know whether
+// the formal DENOTES a kernel container cannot ask it of a spelling: it resolves the authored name to
+// the declaration it aliases and asks THIS. Derived by folding the very map the spelling read keys, so
+// a carrier joins this face exactly when a spelling declares `container_algebra_row` for it; no second
+// list of carrier names stands here to drift from the first.
+data container_algebra_carrier_rows: Map<String, Bool> = container_algebra_carrier_rows_value()
+
+fn container_algebra_carrier_rows_value() -> Map<String, Bool> {
+  let carrier_seed: Map<String, Bool> = empty_map()
+  sorted_map_keys(container_template_algebra_rows) |> fold(init: carrier_seed, f: (acc, spelling) =>
+    match container_template_algebra(name: spelling) {
+      Present { value: carrier } => map_insert(acc, carrier, true)
+      Absent => acc
+    })
+}
+
+fn is_container_algebra_carrier(name: String) -> Bool {
+  map_contains_key(container_algebra_carrier_rows, name)
+}
+
+// THE COMPLETE ROSTER, DERIVED. This list feeds `v1.compiler.coercion` `inhabitant_test_names`,
+// which used to read `concat(canonical_container_names(), ["PointwisePower"])` -- a hand-appended
+// name compensating for one this list omitted. A caller patching its authority's answer is the
+// authority being wrong, not the caller being thorough; the append is gone and the name now
+// arrives from the carrier that declares it.
+//
+// `sorted_map_keys` gives the same ASCII order the hand-written literal held, and `Witness` is
+// appended for the reason `container_type_arity` above states: it is not an algebra carrier.
+fn canonical_container_names() -> List<String> {
+  sorted_map_keys(map_insert(carrier_container_roster_map(), "Witness", true))
+}
+
+type Bool = True | False
+
+// THE TEXT OF A BOOL, held once in Bool's owner. Bool has no to_string route and no implicit route
+// into host text (a Bool at a host-text formal refuses, as `b as String` does); kernel to_string over
+// a Bool is the host's Display spelling, which no declaration owns. Every consumer that writes a Bool
+// as text asks this function, so its bytes are this declaration's: `true` and `false`.
+fn bool_text(b: Bool) -> String {
+  if b { "true" } else { "false" }
+}
+
+type Unit
+
+// THE UNINHABITED TYPE Never and the eliminator absurd live in std.error_primitives so
+// std.algebra can name them without importing this module (cycle: types → algebra). Citation
+// identity: std.primitive_projection never_type_declaration (a DeclarationRef, not a restated
+// path). Never has no producer.
+
+type Json
+type Bytes
+
+type Char = Int where unicode_scalar, brand("Char")
+
+// CHAR EQUALITY, HOMED WITH ITS TYPE. Equality on Char is structural identity over the Int carrier
+// (the `where unicode_scalar` predicate admits only scalars, so no scalar is confused with another).
+// This is the one home: a split, a prefix or a suffix check over Char passes this as its `eq`
+// (v2.std.text.string_split and std.host_text.string_split_on both do). The remaining byte-identical
+// char_eq copies under v2.lens are declared residue -- each collapses per-fork when a change touches
+// its module or that module's import closure already reaches this declaration (gunbc.design_argument::single_authority).
+fn char_eq(a: Char, b: Char) -> Bool {
+  a == b
+}
+
+type List<element> = FreeMonoid<element>

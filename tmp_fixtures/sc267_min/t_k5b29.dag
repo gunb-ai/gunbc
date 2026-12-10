@@ -1,0 +1,21 @@
+module std.types
+type TextFilePath   = FilePath
+
+type BinaryFilePath = FilePath
+
+type MimeType = String
+
+type AuthScheme
+  = Bearer
+  | Header { name: String }
+  | Basic { username: String }
+  | ApiKey
+
+// A credential's validity and binding are not fields of a bearer string. They are established by the
+// acquisition that issued it and carried by std.credentials CredentialValidity and each provider's
+// sealed credential record (extdeps.cloud.gcp.iam, extdeps.github.app). The two records that stood
+// here -- AccessToken { expires_at: Timestamp? } and Credential { expires_in: Int? } -- had no consumer,
+// fused unknown expiry with no expiry in one Absent, and held a relative span with no instant to count
+// it from; they were deleted rather than extended.
+
+type FilesystemHandle = FilePath where brand("FilesystemHandle")

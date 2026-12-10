@@ -1,0 +1,27 @@
+module std.types
+// min = 1, max = 5. A bound a where clause omits (`where range(min: 0)`) is Absent, so an omitted
+// bound constrains nothing -- the reading the seed's decidable_where_int_predicate_holds gives it.
+fn gt_zero(value: Int) -> Bool {
+  value > 0
+}
+
+fn range(value: Int, min: Int?, max: Int?) -> Bool {
+  let at_least_min = match min {
+    Present { value: lo } => value >= lo
+    Absent => true
+  }
+  let at_most_max = match max {
+    Present { value: hi } => value <= hi
+    Absent => true
+  }
+  at_least_min && at_most_max
+}
+
+type RetryCount   = Int where range(min: 1, max: 5)
+type HttpStatus   = Int where range(min: 100, max: 599)
+
+// THE ONE ADMISSION FOLD FOR AN Int THAT CLAIMS TO BE AN HttpStatus. The refinement above is
+// reported by the compiler as unenforced (predicate deferred), so a value arriving from a parse --
+// curl's --write-out, a wire body, a log line -- has to be admitted somewhere, and that somewhere
+// must be HERE, beside the range, rather than a copied pair of literals at each parse site that
+// drifts silently if the range row ever moves. The bounds are read from the two rows the fold

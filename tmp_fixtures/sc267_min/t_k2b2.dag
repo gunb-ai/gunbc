@@ -1,0 +1,126 @@
+module std.types
+// must be HERE, beside the range, rather than a copied pair of literals at each parse site that
+// drifts silently if the range row ever moves. The bounds are read from the two rows the fold
+// consumes; the refinement keeps the same numbers as literals because a where-clause cannot name
+// a data row. That pairing is a language-layer gap, not a reader check: its next-rung trigger is
+// gunbc.where_refinement_predicate_vocabulary
+// http_status_where_clause_names_declaration_frontier_rows (capability: a where-clause names a
+// declaration). A parse site consumes http_status_of and matches its Absent arm; it does not
+// compare against 100 or 599 itself.
+data http_status_min: Int = 100
+
+data http_status_max: Int = 599
+
+fn http_status_of(n: Int) -> HttpStatus? {
+  if n < http_status_min || n > http_status_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type Email        = String
+
+// Port is the TCP/UDP service endpoint number, RFC 793 §2.1 (obsoleted by RFC 9293 §2.1): the
+// source and destination ports are each a 16-bit field, so the representable range is 0..65535.
+// Port 0 is reserved and not a usable listening/endpoint port (RFC 6335 §6), so an admissible Port
+// is 1..65535. The `where range(min: 1, max: 65535)` below is the predicate SPELLING only: the
+// language-layer `where` refinement is deferred on the required v1 run (its standing reads
+// gunbc.where_refinement_predicate_vocabulary), so a bare integer literal never passes it. The ONE
+// admission path is `checked_port` beside this row, and the range lives there as data.
+type Port         = Int where range(min: 1, max: 65535)
+
+// The ONE place Port's admissible range is stated as data (same restatement shape as
+// http_status_min/max beside http_status_of; a reviewer's "it reads the bounds from the rows" must
+// hold here too, so the fold compares against port_min/port_max and not against 1 or 65535 itself).
+data port_min: Int = 1
+
+data port_max: Int = 65535
+
+// THE ONE PORT ADMISSION FOLD, the Port twin of http_status_of (gunbc.design_ruling::
+// where_refinements_retire_for_checked_constructors). Refusing 0 and 70000 by CONSTRUCTION, not by
+// each consumer re-deciding: an admissible port round-trips RFC 793 / RFC 9293's 16-bit field with
+// the reserved 0 excluded, and anything else refuses rather than minting a `Port` the where clause
+// would not admit if the refinement stood.
+fn checked_port(n: Int) -> Port? {
+  if n < port_min || n > port_max { optional_absent() } else { optional_present(value: n) }
+}
+
+type GistId       = String
+type Secret       nominal_opaque = String
+type SecretValue  = Secret where string_non_empty
+
+// ENTERING A SECRET IS A CHANGE OF INTERPRETATION, NOT A COERCION. The value becomes sensitive,
+// so the crossing is not total-and-exact in the sense section 4 requires of an implicit route, and
+// it must be named at the call site. This is that name. It checks nothing and claims nothing: the
+// carrier is String, and what a Secret buys is confinement (the value is not read back into text),
+// not validation -- so a caller holding text it has decided is sensitive says so here, in one
+// place, instead of relying on `as` having let this one crossing through.
+//
+// THIS IS THE ONE ROUTE ONTO SECRET, and it is the only spelling that should survive. `as` still
+// admits the same crossing from a plain text today, and that unevenness - admitted from the carrier,
+// refused from a refined alias to it - is owned by gunbc.recurring_failure_mode
+// .a_cast_admitted_from_a_carrier_refused_from_its_refined_alias, whose trigger migrates those
+// spellings here and tightens the cast rule at v1.compiler.infer grounded_cast_verdict so `as` stops
+// admitting an entry into a nominal. Read that row for the measurement, the count and the standing;
+// nothing is restated here. Do not add a second route beside this one, and do not take `as` for the
+// crossing on the ground that it compiles: it compiles because the rule is uneven, not because the
+// crossing is implicit-safe.
+//
+// A checked constructor belongs here if and when Secret gains a property to check, and then this
+// stays as the total route for callers that have already checked.
+fn secret_of_text(text: String) -> Secret {
+  text as Secret
+}
+
+type SemVer       = String
+type NonEmptyStr     = String where string_non_empty
+
+// THE WHERE-PREDICATE `string_non_empty` IS THIS DECLARATION. The where atom binds to it by ordinary
+// name lookup in v2 resolve. It is NOT yet the only statement of the predicate's meaning: the v1
+// seed still enforces literal sites from its own table (v1.compiler.infer
+// decidable_where_string_predicate_holds), which cannot consult a declaration until compile-time
+// evaluation lands (feature:where-refinement-predicate-declaration-authority); until then
+// test.claim.where_refinement_predicate_vocabulary_witness executes this body on the table's
+// probe values so the two cannot drift silently. The same holds for gt_zero, range and
+// std.content_hash lower_hex_*. The spelling is not
+// `non_empty`: that name is std.algebra non_empty<T> (a free monoid's non-emptiness, a different
+// domain) and a builtin collection-method name, so a std free fn spelled `non_empty` would be a
+// second meaning for one name (gunbc.design_argument::single_authority) and would break the method table.
+fn string_non_empty(value: String) -> Bool {
+  value.length() > 0
+}
+
+// `brand("X")` IS NOT A PREDICATE OVER THE VALUE and has no Bool declaration: it names a nominal
+// identity, and there is nothing about the value to decide. It is still a declaration, so the where
+// atom `brand` binds like every other predicate spelling, and its disposition is its TYPE rather than
+// silence: it takes no refined value, only the brand's name, and yields a WherePredicateMarker, which
+// is never evaluated as a refinement. A where spelling bound to nothing refuses in v2 resolve
+// (resolve_reason_where_predicate_unbound). It is a fn and not a data row or a type: a module-level
+// data row named `brand` is read by the v1 emitter in place of every local binding of that name
+// (measured: v1.compiler.infer_resolve's `brand` locals regenerated as calls), and a type would be
+// emitted as a Rust type spelled in lower case.
+type WherePredicateMarker = NominalBrand { name: String }
+
+fn brand(name: String) -> WherePredicateMarker {
+  NominalBrand { name: name }
+}
+type LanguageId      = String where string_non_empty
+type SecretName      = String where string_non_empty
+
+type PathSegment   = NonEmptyStr where brand("PathSegment")
+
+data path_segment_safety_note: String = "WHAT MAKES A STRING SAFE TO USE AS ONE PATH SEGMENT — the law, held once, so every branded id that becomes a directory name tests the same thing. The brand alone never carried it: a branded NonEmptyStr accepts \"..\", \"a/b\", and an embedded newline, so a value that typechecked as a segment could still escape its parent directory, alias a sibling, or split a line-oriented file written under that name. The refused set is exactly the characters that change what a concatenated path MEANS — `/` and `\\` introduce a level, `.` and `..` navigate, CR and LF terminate a record in every line-oriented format this repo writes, NUL terminates the string at the syscall boundary. Callers REFUSE on false rather than sanitizing, because a sanitized segment silently denotes something other than what the caller named (gunbc.design_argument::fail_closed: a failure arm must refuse, never widen). Percent- or hex-encoding is the reversible alternative and is deliberately not offered until a caller needs a segment it cannot rename.
+
+This is a PREDICATE, not a constructor, and that is a modeling choice rather than a limitation worked around. A generic `path_segment(raw) -> PathSegment?` would put the branding cast in this module, and each caller would then re-cast the generic segment into its own brand anyway — two casts and two authorities for one law. Holding the law here and letting each branded id (gunbc.merge_admission.walk_attempt_id is the first) construct itself through it keeps one authority for what is hostile and one constructor per brand, which is what gunbc.design_argument::single_authority asks for. A generic constructor earns its place when a second caller wants a bare PathSegment rather than a brand of its own; none does today."
+
+fn path_segment_is_safe(raw: String) -> Bool {
+  !((raw == "")
+    || (raw == ".")
+    || (raw == "..")
+    || string_contains(s: raw, pattern: "/")
+    || string_contains(s: raw, pattern: "\\")
+    || string_contains(s: raw, pattern: "\n")
+    || string_contains(s: raw, pattern: "\x0d")
+    || string_contains(s: raw, pattern: "\x00"))
+}
+type GlobSegment   = NonEmptyStr where brand("GlobSegment")
+
+// TEXT THAT CARRIES NO TERMINAL CONTROL SEQUENCES — the vocabulary two unrelated dependencies meet
+// on so neither has to know the other exists. A terminal-facing tool emits SGR escapes around the

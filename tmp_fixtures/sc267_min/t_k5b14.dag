@@ -1,0 +1,15 @@
+module std.types
+// THE EQUALITY IS THE CONTRACT, not the shape: test.claim.std_commit_sha_text_witness keeps the
+// per-character spelling as an oracle and claims the two answer the same on every input either can
+// be given, with a red per refusal cause -- the lengths either side of forty, uppercase, the
+// characters adjacent to both ranges, and the empty string.
+fn commit_sha_text_holds(head: String) -> Bool {
+  (head.length() == 40) && (replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(head, "0", ""), "1", ""), "2", ""), "3", ""), "4", ""), "5", ""), "6", ""), "7", ""), "8", ""), "9", ""), "a", ""), "b", ""), "c", ""), "d", ""), "e", ""), "f", "") == "")
+}
+
+type Sha256       = String
+// WHERE-PREDICATES OVER Int, one declaration each, homed beside Int so every module that refines an
+// Int can import them (std.integer reaches std.types, so they cannot live there without a cycle); a
+// where atom binds to them by name in v2 resolve.
+// The first parameter is the refined value and is never written in a where clause. Every further
+// parameter binds from the where argument of the SAME LABEL: `where range(min: 1, max: 5)` binds
