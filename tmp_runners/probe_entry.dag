@@ -1,0 +1,364 @@
+module test.tmp.sc267.probe_entry
+
+import v2.lang.kernel { List }
+import v2.std.node { symbol_lexeme }
+import v2.std.list { fold_list }
+import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted, outcome_refused, is_outcome_accepted, is_outcome_refused, outcome_diagnostic_ids }
+import v2.compiler.source_authority_read { SourceRootIngest, source_root_ingest_from_source_refs }
+import v2.lens.module_graph { ModuleDeclarationFact, source_refs_from_declared, source_root_ingest_from_source_refs as rd_source_root_ingest, located_roots_from_source_root_ingest, reference_derived_pool_from_located_roots }
+import v2.compiler.resolve { resolve_declaration_shape, ResolutionWalk, OccurrenceResolutionEntry, OccurrenceResolution, ResolvedToDeclaration, ResolvedToKernelSymbol }
+import v2.compiler.name_resolve { phase1_callees_from_bindings, phase1_decl_path_from_entry }
+
+const probe_paths: List<String> = [
+  "dag/test/claim/tmp_bc_case/bc_case.dag",
+  "dag/test/claim/tmp_bc_case/bc_case2.dag",
+  "dag/test/claim/tmp_bc_case/bc_stub.dag"
+]
+
+const probe_case: String = "test.claim.tmp_bc_case.bc_case"
+const probe_fn: String = "bc_case"
+
+fn probe_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
+fn probe_ctx() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: [
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_case.dag"),
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_case2.dag"),
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_stub.dag")
+      ],
+      pool_roots: ["dag"]
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest),
+            f: fn(items) {
+              v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items).context
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn fold_list(xs: List<a>, acc: b, cons: (a, b) -> b) -> b {
+  match (xs) {
+    [] => acc,
+    [head, ...tail] => fold_list(xs: tail, acc: cons(head, acc), cons: cons)
+  }
+}
+
+fn fold_str(xs: List<String>, acc: String, cons: (String, String) -> String) -> String {
+  match (xs) {
+    [] => acc,
+    [head, ...tail] => fold_str(xs: tail, acc: cons(head, acc), cons: cons)
+  }
+}
+
+fn mark_join_fold_acc(acc: String, head: String) -> String {
+  if (head == "") { acc }
+  else {
+    if (acc == "") { head }
+    else { acc + "," + head }
+  }
+}
+
+fn mark_join_fold(acc: String, head: String) -> String { acc + "," + head }
+
+// Diagnostic leg (manager msg_7c823d98): occurrence arms of FreeMonoid carriers.
+fn head_occ_mark(s: String) -> Bool { true }
+
+fn head_occ_entry(oc: v2.compiler.resolve.OccurrenceResolutionEntry) -> String {
+  match (oc.resolution) {
+    v2.compiler.resolve.OccurrenceResolution.Unbound => "UNBOUND",
+    v2.compiler.resolve.OccurrenceResolution.BoundToDeclaration(id: let id) =>
+      "PROJECTED#" + v2.std.string.to_string(value: id.projection) + "@depth"
+        + v2.std.string.to_string(value: id.declaration_depth)
+        + "/" + v2.std.string.to_string(value: id.projection_cardinality)
+        + " " + v2.std.qualified_name.qualified_name_to_dotted_string(qn: id.target_qualified_name),
+    v2.compiler.resolve.OccurrenceResolution.BoundBySourceName(ref: let ref) =>
+      "SOURCE#" + v2.std.string.to_string(value: ref)
+        + " " + v2.std.qualified_name.qualified_name_to_dotted_string(qn: oc.occurrence_path),
+    v2.compiler.resolve.OccurrenceResolution.BoundByGeneratedReference(ref: let ref) =>
+      "GENERATED#" + v2.std.string.to_string(value: ref)
+        + " " + v2.std.qualified_name.qualified_name_to_dotted_string(qn: oc.occurrence_path),
+    v2.compiler.resolve.OccurrenceResolution.BoundToKernelSymbol(symbol: let s) =>
+      "KERNEL " + v2.std.node.symbol_lexeme(symbol: s),
+    v2.compiler.resolve.OccurrenceResolution.AmbiguousInPool(candidates: let cs) =>
+      "AMBIG:" + v2.std.string.to_string(value: v2.std.list.list_length(value: cs)),
+    v2.compiler.resolve.OccurrenceResolution.DeclinedAmbiguous(candidates: let cs) =>
+      "DECLINED:" + v2.std.string.to_string(value: v2.std.list.list_length(value: cs)),
+    v2.compiler.resolve.OccurrenceResolution.DeclinedMissingDeclaration => "DECLINED_MISSING",
+    v2.compiler.resolve.OccurrenceResolution.DeclinedMissingEntryPoint => "DECLINED_ENTRY",
+    v2.compiler.resolve.OccurrenceResolution.DeclinedNonFunctionTarget => "DECLINED_NONTARGET",
+    v2.compiler.resolve.OccurrenceResolution.DeclinedArityMismatch => "DECLINED_ARITY",
+    v2.compiler.resolve.OccurrenceResolution.DeclinedUnownedReceiver => "DECLINED_UNOWNED",
+    v2.compiler.resolve.OccurrenceResolution.DeclinedUnresolvedTypeBoundary => "DECLINED_TYPEBOUND",
+    v2.compiler.resolve.OccurrenceResolution.DeclinedGeneratedTypeBoundary => "DECLINED_GENTYPE"
+  }
+}
+
+fn head_occ_collect(cursor: v2.lang.kernel.Node, out: List<String>) -> List<String> {
+  if (v2.lang.kernel.node_tag(node: cursor) != "OccurrenceResolutionEntry") { out }
+  else { [v2.compiler.resolve.occurrence_resolution_entry_repr(entry: cursor), ...out] }
+}
+
+fn head_occ_visit(cursor: v2.lang.kernel.Node, out: List<String>) -> List<String> {
+  fold_list(
+    xs: v2.lang.kernel.children(node: cursor),
+    acc: head_occ_collect(cursor: cursor, out: out),
+    cons: fn(child, acc) { head_occ_visit(cursor: child, out: acc) }
+  )
+}
+
+fn head_occ_run(ctx: v2.compiler.name_resolve.ResolutionContext) -> v2.std.diagnostic.Outcome<List<String>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.resolve.resolve_declaration_shape(
+      ctx: ctx,
+      case_qn: probe_case,
+      fn_name: "bc_case"
+    ),
+    f: fn(w) {
+      v2.std.diagnostic.outcome_accepted(
+        value: fold_str(
+          xs: head_occ_visit(cursor: w.head, out: []),
+          acc: "",
+          cons: mark_join_fold
+        )
+      )
+    }
+  )
+}
+
+fn probe_run() -> String {
+  match (probe_ctx()) {
+    v2.std.diagnostic.Outcome.Accepted(payload: let ctx0) => {
+      let ctx = v2.compiler.name_resolve.with_registry(ctx: ctx0)
+      let rows = v2.compiler.name_resolve.closure_declarations_demand(ctx: ctx)
+      let mism = fold_list(
+        xs: rows,
+        acc: 0,
+        cons: fn(row, acc) {
+          match (row.availability) {
+            v2.compiler.name_resolve.DeclarationAvailabilityStatus.Accepted(value: let available) => {
+              if (!available) { acc }
+              else {
+                match (v2.compiler.resolve.resolve_declaration_shape(
+                  ctx: ctx,
+                  case_qn: row.identity.case_qualified_name,
+                  fn_name: row.identity.fn_name
+                )) {
+                  v2.std.diagnostic.Outcome.Accepted(payload: let w) => {
+                    let derived = phase1_callees_from_bindings(bs: w.bindings)
+                    let fold = match (v2.compiler.name_resolve.closure_collect_declaration_callees(
+                      ctx: ctx,
+                      case_qn: row.identity.case_qualified_name,
+                      fn_name: row.identity.fn_name
+                    )) {
+                      v2.std.diagnostic.Outcome.Accepted(payload: let cs) =>
+                        fold_str(xs: cs, acc: "", cons: mark_join_fold_acc),
+                      v2.std.diagnostic.Outcome.Refused(diagnostic: let d) =>
+                        "REFUSED:" + d.diagnostic_id
+                    }
+                    let dd = fold_str(xs: derived, acc: "", cons: mark_join_fold_acc)
+                    if (dd == fold) { acc }
+                    else {
+                      v2.io.log_line(text: "MISMATCH " + row.identity.case_qualified_name + "." + row.identity.fn_name
+                        + " FOLD[" + fold + "] DERIVED[" + dd + "]")
+                      acc + 1
+                    }
+                  }
+                  v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => acc
+                }
+              }
+            }
+            v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => acc
+          }
+        }
+      )
+      "rows=" + v2.std.string.to_string(value: v2.std.list.list_length(value: rows))
+        + " mismatches=" + v2.std.string.to_string(value: mism)
+    }
+    v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => "CTX_REFUSED " + d.diagnostic_id
+  }
+}
+
+// Real-population twin (scratch driver population).
+const scratch_roots: List<String> = ["test.tmp.sc267", "test.tmp.sc267.p2", "test.tmp.sc267.p3"]
+const scratch_paths: List<String> = [
+  "tmp_runners/measure_v2.dag",
+  "tmp_runners/probe2_cases.dag",
+  "tmp_runners/probe2_cases2.dag",
+  "tmp_runners/probe2_cases3.dag"
+]
+
+fn scratch_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
+fn probe2_ctx() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.module_declaration_facts_live(pool_roots: scratch_roots),
+    f: fn(live) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.lens.module_graph.declared_facts_closing_import_modules(
+          importers: live,
+          pool_roots: ["dag"]
+        ),
+        f: fn(declared) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.lens.module_graph.source_refs_from_declared(declared: declared, pool_roots: ["dag"]),
+            f: fn(refs) {
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+                f: fn(ingest) {
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest),
+                    f: fn(items) {
+                      v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items).context
+                    }
+                  )
+                }
+              )
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+fn probe2() -> String {
+  match (probe2_ctx()) {
+    v2.std.diagnostic.Outcome.Accepted(payload: let ctx0) => {
+      let ctx = v2.compiler.name_resolve.with_registry(ctx: ctx0)
+      let rows = v2.compiler.name_resolve.closure_declarations_demand(ctx: ctx)
+      let mism = fold_list(
+        xs: rows,
+        acc: 0,
+        cons: fn(row, acc) {
+          match (row.availability) {
+            v2.compiler.name_resolve.DeclarationAvailabilityStatus.Accepted(value: let available) => {
+              if (!available) { acc }
+              else {
+                match (v2.compiler.resolve.resolve_declaration_shape(
+                  ctx: ctx,
+                  case_qn: row.identity.case_qualified_name,
+                  fn_name: row.identity.fn_name
+                )) {
+                  v2.std.diagnostic.Outcome.Accepted(payload: let w) => {
+                    let derived = phase1_callees_from_bindings(bs: w.bindings)
+                    let fold = match (v2.compiler.name_resolve.closure_collect_declaration_callees(
+                      ctx: ctx,
+                      case_qn: row.identity.case_qualified_name,
+                      fn_name: row.identity.fn_name
+                    )) {
+                      v2.std.diagnostic.Outcome.Accepted(payload: let cs) =>
+                        fold_str(xs: cs, acc: "", cons: mark_join_fold_acc),
+                      v2.std.diagnostic.Outcome.Refused(diagnostic: let d) =>
+                        "REFUSED:" + d.diagnostic_id
+                    }
+                    let dd = fold_str(xs: derived, acc: "", cons: mark_join_fold_acc)
+                    if (dd == fold) { acc }
+                    else {
+                      v2.io.log_line(text: "MISMATCH " + row.identity.case_qualified_name + "." + row.identity.fn_name
+                        + " FOLD[" + fold + "] DERIVED[" + dd + "]")
+                      acc + 1
+                    }
+                  }
+                  v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => acc
+                }
+              }
+            }
+            v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => acc
+          }
+        }
+      )
+      "rows=" + v2.std.string.to_string(value: v2.std.list.list_length(value: rows))
+        + " mismatches=" + v2.std.string.to_string(value: mism)
+    }
+    v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => "CTX_REFUSED " + d.diagnostic_id
+  }
+}
+
+// Refusal-loci diagnostic: which node does name_resolve refuse at, per call kind.
+fn diag_loci(cursor: v2.lang.kernel.Node, out: List<String>) -> List<String> {
+  fold_list(
+    xs: v2.lang.kernel.children(node: cursor),
+    acc: (if (v2.lang.kernel.node_tag(node: cursor) == "OccurrenceResolutionEntry") {
+      [v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.lang.kernel.qual_name(node: cursor))
+        + ":" + head_occ_entry(oc: cursor), ...out]
+    } else { out }),
+    cons: fn(child, acc) { diag_loci(cursor: child, out: acc) }
+  )
+}
+
+fn diag_join_acc(acc: String, head: String) -> String {
+  if (head == "") { acc }
+  else {
+    if (acc == "") { head }
+    else { acc + "," + head }
+  }
+}
+
+fn diag_one(ctx: v2.compiler.name_resolve.ResolutionContext, case_qn: String, fn_name: String) -> String {
+  let call = match (v2.compiler.name_resolve.closure_collect_declaration_callees(
+    ctx: ctx,
+    case_qn: case_qn,
+    fn_name: fn_name
+  )) {
+    v2.std.diagnostic.Outcome.Accepted(payload: let cs) =>
+      "FOLD[" + fold_str(xs: cs, acc: "", cons: diag_join_acc) + "]",
+    v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => "FOLD_REFUSED:" + d.diagnostic_id
+  }
+  let der = match (v2.compiler.resolve.resolve_declaration_shape(
+    ctx: ctx,
+    case_qn: case_qn,
+    fn_name: fn_name
+  )) {
+    v2.std.diagnostic.Outcome.Accepted(payload: let w) =>
+      "DERIVED[" + fold_str(xs: phase1_callees_from_bindings(bs: w.bindings), acc: "", cons: diag_join_acc)
+        + "] BINDINGS[" + fold_str(xs: diag_loci(cursor: w.head, out: []), acc: "", cons: diag_join_acc) + "]",
+    v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => "DERIVED_REFUSED:" + d.diagnostic_id
+  }
+  case_qn + "." + fn_name + " " + call + " " + der
+}
+
+fn probe_diag() -> String {
+  match (probe_ctx()) {
+    v2.std.diagnostic.Outcome.Accepted(payload: let ctx0) => {
+      let ctx = v2.compiler.name_resolve.with_registry(ctx: ctx0)
+      fold_str(
+        xs: [
+          diag_one(ctx: ctx, case_qn: "test.claim.tmp_bc_case.bc_case", fn_name: "bc_case"),
+          diag_one(ctx: ctx, case_qn: "test.claim.tmp_bc_case.bc_case", fn_name: "bc_a"),
+          diag_one(ctx: ctx, case_qn: "test.claim.tmp_bc_case.bc_case", fn_name: "bc_x"),
+          diag_one(ctx: ctx, case_qn: "test.claim.tmp_bc_case.bc_case", fn_name: "bc_ll")
+        ],
+        acc: "",
+        cons: fn(h, a) { h + "\n" + a }
+      )
+    }
+    v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => "CTX_REFUSED " + d.diagnostic_id
+  }
+}
+
+fn probe_headocc() -> String {
+  match (probe_ctx()) {
+    v2.std.diagnostic.Outcome.Accepted(payload: let ctx0) =>
+      match (head_occ_run(ctx: v2.compiler.name_resolve.with_registry(ctx: ctx0))) {
+        v2.std.diagnostic.Outcome.Accepted(payload: let l) =>
+          fold_str(xs: l, acc: "", cons: fn(h, a) { h + "\n" + a }),
+        v2.std.diagnostic.Outcome.Refused(diagnostic: let d) =>
+          "HEAD_REFUSED " + d.diagnostic_id
+      },
+    v2.std.diagnostic.Outcome.Refused(diagnostic: let d) => "CTX_REFUSED " + d.diagnostic_id
+  }
+}
