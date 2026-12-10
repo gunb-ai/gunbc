@@ -1,8 +1,5 @@
 module test.claim.infer_discriminant_identity_waiver
 
-import gunbc.compile_census_probe { total_blocking_census, blocking_class_census, census_verdict, census_verdict_all, census_exit }
-import std.types { Bool, String, Int }
-import std.process { ProcessExit }
 
 // WHY HERE, AND WHAT THE PROBES DISCRIMINATE. The v1 seed tag-probe waiver
 // (v1.compiler.infer payload_arm_tag_reference_waiver_results) recognized the sanctioned
@@ -76,35 +73,35 @@ data homonym_source: String = "module probe_dl_homonym\nimport v2.std.compilers.
 data local_binding_source: String = "module probe_dl_local\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { let discriminant = fn(v) { \"\" }\n  discriminant(AlgebraPrimitive {}) }\n"
 
 // A POSITIVE admits only when the WHOLE probe has ZERO blocking diagnostics of ANY class.
-fn accepted_by_identity(source: String) -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 0 }))
+fn accepted_by_identity(source: String) -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: source), holds: fn(n) { n == 0 }))
 }
 
 // A NEGATIVE refuses only when its EXACTLY ONE blocker is a MissingField (no unrelated blockers).
-fn refuses_with_one_missing_field(source: String) -> ProcessExit {
-  census_verdict_all([
-    census_verdict(census: blocking_class_census(source: source, wanted_class: "MissingField"), holds: fn(n) { n == 1 }),
-    census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 1 })
+fn refuses_with_one_missing_field(source: String) -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: source, wanted_class: "MissingField"), holds: fn(n) { n == 1 }),
+    gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.total_blocking_census(source: source), holds: fn(n) { n == 1 })
   ])
 }
 
 // GREEN-at-head (RED-on-main), population B: the full-path empty-record-arm tag probe is ACCEPTED (0 total blocking).
-test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> ProcessExit {
+test fn fullpath_discriminant_tag_probe_is_accepted_by_identity() -> std.process.ProcessExit {
   accepted_by_identity(source: fullpath_seam_source)
 }
 
 // GREEN-at-head, population C: the bare ambient head is ACCEPTED -- by the BOUNDED legacy exception arm.
-test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> ProcessExit {
+test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -> std.process.ProcessExit {
   accepted_by_identity(source: bare_ambient_source)
 }
 
 // CONTROL: a homonym `discriminant` from another declaration still refuses exactly one MissingField.
-test fn homonym_discriminant_tag_probe_still_refuses() -> ProcessExit {
+test fn homonym_discriminant_tag_probe_still_refuses() -> std.process.ProcessExit {
   refuses_with_one_missing_field(source: homonym_source)
 }
 
 // CONTROL: a local binding named `discriminant` still refuses (Q2 subsumption proof).
-test fn local_binding_discriminant_tag_probe_still_refuses() -> ProcessExit {
+test fn local_binding_discriminant_tag_probe_still_refuses() -> std.process.ProcessExit {
   refuses_with_one_missing_field(source: local_binding_source)
 }
 
