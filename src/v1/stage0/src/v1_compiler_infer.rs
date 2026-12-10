@@ -305,7 +305,8 @@ pub use crate::v1_compiler_infer_patterns::{
     expand_scrut_type_for_variant_lookup, instantiate_scrutinee_expansion, lookup_field_in_variant,
     lookup_result_subject, lookup_variant_in_type, node_is_never_declaration, pattern_binding_type,
     pattern_matches_constructor, pattern_subject_from_inferred, pattern_subject_from_node,
-    qualified_constructor_is_std_optional, ConstructorRoster, NodeLookupResult, PatternSubject,
+    qualified_constructor_is_std_optional, scrutinee_is_std_optional_identity, ConstructorRoster,
+    NodeLookupResult, PatternSubject,
 };
 pub use crate::v1_compiler_infer_resolve::{
     expand_nominal_alias_rhs, fn_type_param_names, generic_declaration_application,
@@ -1462,7 +1463,13 @@ pub fn variant_parent_identity_of(
     std::option::Option::None => Rc::new(VariantParentIdentity::VariantParentUnrecovered {
     cause: "no owning coproduct declaration was found for the variant".to_string(),
 }),
-    Some(o) => match crate::v1_compiler_infer_env::type_reference_declaration(o.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) {
+    Some(o) => match o.declaration.clone() {
+    Some(d) => Rc::new(VariantParentIdentity::VariantParentIdentified {
+    key: Rc::new(VariantParentKey::VariantParentDeclaration {
+    declaration: d.clone(),
+}),
+}),
+    std::option::Option::None => match crate::v1_compiler_infer_env::type_reference_declaration(o.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) {
     Some(od) => Rc::new(VariantParentIdentity::VariantParentIdentified {
     key: Rc::new(VariantParentKey::VariantParentDeclaration {
     declaration: od.declaration.clone(),
@@ -1473,6 +1480,7 @@ pub fn variant_parent_identity_of(
     _ => Rc::new(VariantParentIdentity::VariantParentUnrecovered {
     cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)".to_string(),
 }),
+},
 },
 },
 }
@@ -15094,10 +15102,7 @@ pub fn annotate_pattern_parent_enums(
                             ((resolved_scrut_node.return_cardinality.clone()
                                 == Cardinality::CardOptional)
                                 && (scrutinee_name.clone() != "Optional".to_string()));
-                        let optional_coproduct_subject = ((scrutinee_name.clone()
-                            == "Optional".to_string())
-                            && ((variant_name.clone() == "Present".to_string())
-                                || (variant_name.clone() == "Absent".to_string())));
+                        let optional_coproduct_subject = (((scrutinee_name.clone() == "Optional".to_string()) || crate::v1_compiler_infer_patterns::scrutinee_is_std_optional_identity(resolved_scrut_node.clone(), scope.type_env.clone())) && ((variant_name.clone() == "Present".to_string()) || (variant_name.clone() == "Absent".to_string())));
                         let witness_container_subject =
                             (is_witness_type_name(scrutinee_name.clone())
                                 && ((variant_name.clone() == "Holds".to_string())

@@ -779,21 +779,15 @@ pub fn census_qualified_return_type(
                     env.clone(),
                 );
                 let typed = match preserved.declaration.clone() {
-                    Some(_) => preserved.clone(),
-                    std::option::Option::None => {
-                        match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
-                            raw_return.clone(),
-                            type_env.source_indices.clone(),
-                            env.clone(),
-                        ) {
-                            Some(d) => crate::v1_compiler_infer_resolve::node_with_declaration(
-                                preserved.clone(),
-                                d.clone(),
-                            ),
-                            std::option::Option::None => preserved.clone(),
-                        }
-                    }
-                };
+    Some(_) => preserved.clone(),
+    std::option::Option::None => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(r.resolved.clone(), type_env.source_indices.clone(), env.clone()) {
+    Some(d) => crate::v1_compiler_infer_resolve::node_with_declaration(preserved.clone(), d.clone()),
+    std::option::Option::None => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(raw_return.clone(), type_env.source_indices.clone(), env.clone()) {
+    Some(d) => crate::v1_compiler_infer_resolve::node_with_declaration(preserved.clone(), d.clone()),
+    std::option::Option::None => preserved.clone(),
+},
+},
+};
                 crate::v1_compiler_infer_env::qualify_borrowed_type_names(
                     typed,
                     owner_module_path.clone(),

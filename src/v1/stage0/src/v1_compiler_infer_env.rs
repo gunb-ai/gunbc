@@ -1414,8 +1414,51 @@ pub fn qualified_projection_decl_node(
             param_names.clone(),
             source_indices.clone(),
         );
-        projection_qualify_decl_reference_positions(n.clone(), module_path.clone(), env, excluded)
+        let walked = projection_qualify_decl_reference_positions(
+            n.clone(),
+            module_path.clone(),
+            env.clone(),
+            excluded,
+        );
+        match walked.declaration.clone() {
+            Some(_) => walked.clone(),
+            std::option::Option::None => match declaration_ref_of_declaration_node(
+                walked.clone(),
+                source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(d) => projection_node_with_declaration(walked.clone(), d.clone()),
+                std::option::Option::None => walked.clone(),
+            },
+        }
     }
+}
+
+pub fn projection_node_with_declaration(n: Rc<Node>, declaration: Rc<DeclarationRef>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: n.children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: n.inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: n.body.clone(),
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: Some(declaration.clone()),
+        expr_data: n.expr_data.clone(),
+    })
 }
 
 pub fn projection_node_with_children(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
