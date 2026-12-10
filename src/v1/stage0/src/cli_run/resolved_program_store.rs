@@ -245,10 +245,8 @@ pub(super) fn lookup(root: &Path, key: &ProgramKey) -> Lookup {
     };
     let payload = match shared_codec::open(&key32, &sealed) {
         Ok(p) => p,
-        Err(e) => {
-            return Lookup::Corrupt {
-                cause: format!("envelope: {e}"),
-            }
+        Err(_e) => {
+            return Lookup::Miss
         }
     };
     match decode_root::<ResolvedProgramRecord>(payload) {
@@ -337,7 +335,7 @@ pub(super) fn commit(
             cause: format!("staging {}: {e}", staging.display()),
         };
     }
-    let published = std::fs::hard_link(&staging, &dest);
+    let published = std::fs::rename(&staging, &dest);
     let _ = std::fs::remove_file(&staging);
     match published {
         Ok(()) => Commit::Stored {
