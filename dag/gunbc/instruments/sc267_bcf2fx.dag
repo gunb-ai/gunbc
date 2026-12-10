@@ -1,0 +1,106 @@
+module gunbc.instrument.sc267_bcf2fx;
+
+import std.process { ProcessExit, ExitSuccess }
+import std.text { to_string }
+import std.integer { int_to_decimal_string }
+
+// bcf2fx (still-cat-267, drivers branch; tracked deliberately so no sweep can take it).
+// Manager design (stern-ant-257 msg_b5744597 + msg_ac2c08fd): the bare-vs-qualified gap must be
+// measured on the ORDINARY COMPILE ROUTE with the PRODUCTION CONTEXT BUILDER, with accepted twins
+// (bc_x2 bare-calls bc_z2; bc_xq2 qualified-calls test.tmp_bc_case2.bc_z2) that must come out
+// Available FIRST; only then do the bc_x (bare call to the refused target) vs bc_xq (qualified call)
+// rows count. attribution.read per declaration via
+// v2.compiler.name_resolve.closure_component_blocking_refusal tells a local refusal apart from a
+// callee-blocked one. The grammar_production_* attribution observation (declarations attributed to a
+// module that declares none) rides the same run on the same production route.
+
+fn closure_roots_fx() -> List<v2.std.cross_tree.import_model.SourceRootRef> {
+  [v2.std.cross_tree.import_model.source_root_ref(name: "dag"), v2.std.cross_tree.import_model.source_root_ref(name: "src/v2")]
+}
+
+fn decl_name(decl: v2.compiler.ir.Declaration) -> String {
+  match v2.compiler.declaration.declaration_reference_path_optional(declaration: decl) {
+    v2.std.diagnostic.Accepted { value: path } => v2.std.text.qualified_name_dots(name: path)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "(anon)"
+  }
+}
+
+// The production context builder, called exactly as v2.lens.module_graph::reference_derived_resolution_context
+// calls it (module_graph.dag:666-679): dag language model, located roots, empty index, no active roots,
+// default policy. This is the builder the manager named.
+fn production_ctx_fx(
+  importers: List<v2.compiler.source_authority.SourceRef>,
+  pool_roots: List<v2.std.cross_tree.import_model.SourceRootRef>
+) -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolveContext, List<v2.std.diagnostic.Diagnostic>> {
+  v2.compiler.name_resolve.resolution_context(
+    lm: dag_language_model(),
+    roots: pool_roots,
+    index: v2.compiler.name_resolve.source_root_index_empty(),
+    active_roots: v2.std.data.structure.Sequence[v2.std.cross_tree.import_model.SourceRootRef],
+    policy: v2.compiler.name_resolve.default_name_resolution_policy()
+  )
+}
+
+fn bc_fx() -> ProcessExit {
+  let _h = std.io.print_line(text: "BCFX begin");
+  let roots = closure_roots_fx();
+  let refs = v2.compiler.source_authority.source_refs_from_declared(paths: [
+    "dag/test/tmp_bc_case/bc_case.dag",
+    "dag/test/tmp_bc_case/bc_case2.dag"
+  ]);
+  match production_ctx_fx(importers: refs, pool_roots: roots) {
+    v2.std.diagnostic.Rejected { diagnostics: dr } => {
+      let _ = std.io.print_line(text: "BCFX|ctxrejected|" + v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: dr));
+      std.process.exit_failure(reason: "sc267_bcf2fx: ctx refused")
+    }
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      match v2.compiler.name_resolve.closure_declarations_demand(
+        ctx: ctx,
+        importers: refs,
+        roots: roots
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: dr } => {
+          let _ = std.io.print_line(text: "BCFX|demandrejected|" + v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: dr));
+          std.process.exit_failure(reason: "sc267_bcf2fx: demand refused")
+        }
+        v2.std.diagnostic.Accepted { value: demand, diagnostics: _ } => {
+          let g = demand.graph;
+          let total = v2.std.algebra.length(xs: g.declarations);
+          let _c = std.io.print_line(text: "BCFX|declarations|" + int_to_decimal_string(value: total));
+          let rows = v2.std.data.structure.Map[string, v2.compiler.ir.Declaration][g.by_path];
+          let acc = v2.std.data.structure.Sequence[v2.std.data.structure.Tuple2[String, String]][
+            v2.std.data.structure.Tuple2[String, String][
+            v2.std.data.structure.pair(first: "none", second: "none")
+          ]];
+          let report = v2.std.data.structure.fold(
+            xs: rows,
+            seed: "",
+            fold: fn(item: v2.std.data.structure.MapEntry[string, v2.compiler.ir.Declaration], carry: String) -> String {
+              let owner = item.key;
+              let d = item.value;
+              let dn = decl_name(decl: d);
+              let want = owner == "test.tmp_bc_case" || owner == "test.tmp_bc_case2";
+              let visible = v2.compiler.ir.declaration_body_statement_count(declaration: d);
+              let _g = std.io.print_line(text: "GP|" + owner + "|" + dn + "|" + int_to_decimal_string(value: visible));
+              let loc = v2.compiler.name_resolve.closure_component_blocking_refusal(
+                ctx: ctx,
+                graph: g,
+                declarations: demand.declarations,
+                component: [d]
+              );
+              let tag = if want then
+                "BCFX|decl|" + owner + "|" + dn + "|vis=" + int_to_decimal_string(value: visible) + "|loc=" + loc
+              else carry;
+              if want then
+                std.text.join(parts: [carry, tag], separator: "\n")
+              else
+                carry
+            },
+            initial: acc
+          );
+          let _r = std.io.print_line(text: report);
+          std.process.exit_success()
+        }
+      }
+    }
+}
