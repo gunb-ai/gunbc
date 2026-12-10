@@ -3,7 +3,7 @@ module test.claim.host.fleet_keypair_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Optional, Present, Absent }
-import std.delivery { Answered, Uncertain, ProvenNotSent, settled_by_answer, uncertain, proven_not_sent, may_resend_non_idempotent }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Running, Finished, settled_by_answer, uncertain, proven_not_sent, may_resend_non_idempotent }
 import v2.std.diagnostic { outcome_accepted_value }
 import gunbc.host_command_binding { HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched }
 import gunbc.host.fleet_keypair_mint {
@@ -15,12 +15,14 @@ import gunbc.host.fleet_keypair_mint {
   MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
   MintVerdictMintStep, MintVerdictContainerStep, FleetKeypairMintUncertain,
   fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds, fleet_add_delivery_of,
+  fleet_container_redacted, fleet_version_delivery_redacted,
   redact_fleet_keypair_private, fleet_keypair_public_line_admitted, fleet_keypair_fingerprint_admitted,
   fleet_keypair_receipt_line, fleet_keypair_mint_receipt_text, fleet_keypair_mint_argv,
   FleetKeypairPairData,
   fleet_keypair_mint_key_file, fleet_keypair_mint_public_file, fleet_keypair_privkey_resource,
   fleet_keypair_unknown_outcome_guidance, fleet_keypair_pin_commit_rule,
 }
+import gunbc.secret_provision_actuator { SecretContainerCreateRejected }
 import extdeps.transports.rest { RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable }
 import gunbc.design_ruling { the_mint_of_a_fleet_ssh_keypair_is_account_creation }
 import extdeps.github.actions { Step, RunStep, UsesStep, workflow_dispatch_max_inputs }
@@ -316,6 +318,41 @@ test fn the_transport_classifier_keeps_non_dispatch_apart_from_uncertainty() -> 
     && match refused {
       Answered { answer: MintVerdictStoreRefused { cause: c } } =>
         !string_contains(s: c as String, pattern: planted_private)
+      _ => false
+    }
+}
+
+// THE REDACTION PASS PRESERVES THE ANSWERED STANDING. Redaction scrubs cause TEXT only; it has no authority
+// to settle. An answered operation the producer left RUNNING must stay RUNNING through redaction (only a
+// readback may promote it to Finished), and one already FINISHED must stay FINISHED -- while the private half
+// is removed from every cause. Covers both redactors (version add and container create).
+test fn the_redaction_pass_preserves_the_answered_running_standing() -> Bool {
+  let v_running = fleet_version_delivery_redacted(
+    delivery: Answered { answer: MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: Running },
+    private_half: planted_private)
+  let v_finished = fleet_version_delivery_redacted(
+    delivery: Answered { answer: MintVerdictStoreRefused { cause: concat("the store refused the version: ", planted_private) }, running: Finished },
+    private_half: planted_private)
+  let c_running = fleet_container_redacted(
+    container: Answered { answer: SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as NonEmptyStr }, running: Running },
+    private_half: planted_private)
+  let c_finished = fleet_container_redacted(
+    container: Answered { answer: SecretContainerCreateRejected { cause: concat("the service refused: ", planted_private) as NonEmptyStr }, running: Finished },
+    private_half: planted_private)
+  match v_running {
+    Answered { answer: MintVerdictStoreRefused { cause: cv }, running: Running } => !string_contains(s: cv, pattern: planted_private)
+    _ => false
+  }
+    && match v_finished {
+      Answered { answer: MintVerdictStoreRefused { cause: cv }, running: Finished } => !string_contains(s: cv, pattern: planted_private)
+      _ => false
+    }
+    && match c_running {
+      Answered { answer: SecretContainerCreateRejected { cause: cc }, running: Running } => !string_contains(s: cc as String, pattern: planted_private)
+      _ => false
+    }
+    && match c_finished {
+      Answered { answer: SecretContainerCreateRejected { cause: cc }, running: Finished } => !string_contains(s: cc as String, pattern: planted_private)
       _ => false
     }
 }

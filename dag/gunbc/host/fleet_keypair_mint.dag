@@ -634,12 +634,15 @@ fn fleet_keypair_mint_verdict(
 
 // A STANDING-PRESERVING REDACTION PASS over a producer's coproduct. A response body may echo the payload, so
 // every cause reaching the receipt is scrubbed of the private half. The pass rewrites only cause TEXT: it maps
-// each carrier state back to the SAME carrier state, so scrubbing can never promote, demote, open or settle a
-// delivery. Both producers and witnesses feed the fold, and both are covered here.
+// each carrier state back to the SAME carrier state, and for an Answered it BINDS the incoming `running` and
+// hands it straight back -- so scrubbing can never promote, demote, open or settle a delivery. An answered
+// operation that is still Running stays Running (redaction is not a readback and has no authority to settle);
+// an answered operation that is Finished stays Finished. Both producers and witnesses feed the fold, and both
+// are covered here.
 fn fleet_container_redacted(container: SecretContainerCreation, private_half: String) -> SecretContainerCreation {
   match container {
-    Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
-      settled_by_answer(SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr })
+    Answered { answer: SecretContainerCreateRejected { cause: c }, running: r } =>
+      Answered { answer: SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr }, running: r }
     Answered { answer: SecretContainerCreated { container: _ }, running: _ } => container
     ProvenNotSent { cause: c } =>
       proven_not_sent(redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr)
@@ -650,8 +653,8 @@ fn fleet_container_redacted(container: SecretContainerCreation, private_half: St
 
 fn fleet_version_delivery_redacted(delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain>, private_half: String) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
   match delivery {
-    Answered { answer: MintVerdictStoreRefused { cause: c }, running: _ } =>
-      settled_by_answer(MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) })
+    Answered { answer: MintVerdictStoreRefused { cause: c }, running: r } =>
+      Answered { answer: MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) }, running: r }
     Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ }, running: _ } => delivery
     ProvenNotSent { cause: n } =>
       proven_not_sent(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
