@@ -1,14 +1,28 @@
 module test.claim.sk11_dotted_local3
 
+// A DOTTED FULL-PATH CALL BINDS THE DECLARATION, NEVER A SAME-SPELLED LOCAL. If a dotted call
+// ever resolved by its last segment, the local `list_head` function value would capture it and
+// the named argument would refuse at type-check ("named argument 'xs' is not supported" on a
+// function value -- the measured caret-class misbind, msg_379e2a18 / tidy-wren-636). The callee
+// is corpus gunbc (std.algebra.list_head), so the claim EXECUTES -- a capture by the local is a
+// hard refusal, not a silent unobserved. No import of std.algebra appears in this file: the full
+// path is the only mention, which is the point.
+
 test fn w_dotted_call_ignores_local_closure() -> Bool {
-  let discriminant: fn(Int) -> String = fn(x) { "LOCAL" }
-  std.reflection.discriminant(v: 3) == "Int"
+  let list_head: fn(List<Int>) -> Int = fn(xs) { 7 }
+  match std.algebra.list_head(xs: [3, 4]) {
+    std.optional.Present { value: v } => v == 3
+    std.optional.Absent => false
+  }
 }
 
 test fn w_dotted_call_ignores_param_shadow() -> Bool {
-  probe(fn(discriminant) { "LOCAL" })
+  probe(list_head: fn(x) { 7 })
 }
 
-fn probe(ignored: fn(Int) -> String) -> Bool {
-  std.reflection.discriminant(v: 3) == "Int"
+fn probe(list_head: fn(Int) -> Int) -> Bool {
+  match std.algebra.list_head(xs: [5]) {
+    std.optional.Present { value: v } => v == 5
+    std.optional.Absent => false
+  }
 }
