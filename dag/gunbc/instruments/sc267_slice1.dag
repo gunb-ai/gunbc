@@ -19,7 +19,7 @@ fn declared_edges(
   pool: v2.lens.module_graph.ReferenceDerivedPool,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
-  let fold = fold_list(
+  let fold = std.algebra.fold_list(
     xs: facts,
     empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
     cons: fn(acc, fact) {
@@ -33,7 +33,7 @@ fn declared_edges(
 }
 
 fn slice1() -> std.process.ProcessExit {
-  let facts = filter(
+  let facts = std.algebra.filter(
     xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v2/compiler"]),
     predicate: fn(fact) { fact.path == target_path() }
   )
@@ -49,15 +49,15 @@ fn slice1() -> std.process.ProcessExit {
             v2.std.diagnostic.Rejected { diagnostics: ds } =>
               fail(concat("SLICE1|foldrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
             v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
-              let derived_lines = fold_list(
+              let derived_lines = std.algebra.fold_list(
                 xs: edges,
                 empty: "",
                 cons: fn(a, e) {
                   concat(a, concat("||DERIVED|", concat(e.target_module, concat("|", to_string(value: e.target_declared)))))
                 }
               )
-              let import_lines = fold_list(
-                xs: filter(
+              let import_lines = std.algebra.fold_list(
+                xs: std.algebra.filter(
                   xs: v2.lens.module_graph.import_resolution_facts_live(pool_roots: ["dag", "src/v2"], importer_roots: ["src/v2/compiler"], exclude_substrings: []),
                   predicate: fn(fact) { fact.path == target_path() }
                 ),
