@@ -297,6 +297,31 @@ fn corpus_inputs_filtered(
     }
   let _support_line = mark(field: "census_support", value: to_string(value: std.algebra.length(xs: support)))
   let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
+  // FAIL-CLOSED ON THE NAMED SUBJECT (manager item (4), 2026-12-10). The executed RED row
+  // s3_missing_subject printed falsification=FAILS_OPEN: with keep naming a path the census does
+  // not hold, declared was empty, the unconditional support file still located, and the corpus
+  // returned Accepted - a green over a silently absent subject. Every keep-named path must appear
+  // in the census-declared population or the corpus REFUSES, naming the missing paths.
+  let missing_keeps = filter(
+    xs: keep,
+    predicate: fn(k) {
+      std.algebra.length(xs: filter(xs: declared, predicate: fn(f) { f.path == k })) == 0
+    }
+  )
+  if std.algebra.length(xs: missing_keeps) > 0 {
+    let _missing_line = mark(field: "keep_subject_missing", value: join(missing_keeps, ","))
+    v2.std.diagnostic.outcome_rejected(
+      d: v2.std.diagnostic.diagnostics_fatal(
+        d: v2.std.diagnostic.diagnostics_singleton(
+          d: v2.std.diagnostic.Diagnostic {
+            reason: ^rdpr_keep_subject_not_located,
+            at: v2.std.diagnostic.Textual { file: ^rdpr_keep_subject_not_located, extent: v2.std.diagnostic.WholeFile },
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+          }
+        )
+      )
+    )
+  } else {
   let _declared_peak = mark_peak(stage: "declared")
   match located_over(
     declared: std.algebra.list_append(left: declared, right: support),
@@ -308,6 +333,7 @@ fn corpus_inputs_filtered(
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.diagnostics_fatal(d: d))
     v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
       v2.std.diagnostic.outcome_accepted(value: CorpusInputs { declared: declared, items: items })
+  }
   }
 }
 
@@ -2922,7 +2948,10 @@ fn entry_mode_check() -> std.process.ProcessExit {
                 v2.std.diagnostic.Accepted { value: edges, diagnostics: diags } => {
                   let _edges_line = mark(field: "edges", value: to_string(value: std.algebra.length(xs: edges)))
                   let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
-                  let _diag_line = mark(field: "fold_diagnostics", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diags))
+                  let _diag_line = mark(field: "fold_diagnostics", value: match diags {
+                    v2.std.diagnostic.None => "none"
+                    v2.std.diagnostic.Some { diagnostics: ned } => v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ned)
+                  })
                   if full_node > 0 {
                     std.process.exit_failure(reason: "rdpr: a Node-bearing entry rode on the reference route; the seal is broken")
                   } else if authored == 0 {
