@@ -500,6 +500,7 @@ fn pool_and_fold(
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> std.process.ProcessExit {
   let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: items)
+  let context = v2.lens.module_graph.reference_derived_context_for_items(items: items)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
   let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: items)
@@ -512,7 +513,7 @@ fn pool_and_fold(
     cons: fn(acc, fact) {
       v2.lens.module_graph.append_outcome_edge_folds(
         acc: acc,
-        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, roots: roots_by_path, pool: pool)
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, roots: roots_by_path, pool: pool, context: context)
       )
     }
   )
@@ -542,6 +543,7 @@ fn fold_outcome(
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
   let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: items)
+  let context = v2.lens.module_graph.reference_derived_context_for_items(items: items)
   let _lines = mark_pool(pool: pool, items: items)
   let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: items)
   let fold = std.algebra.fold_list(
@@ -553,7 +555,7 @@ fn fold_outcome(
     cons: fn(acc, fact) {
       v2.lens.module_graph.append_outcome_edge_folds(
         acc: acc,
-        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, roots: roots_by_path, pool: pool)
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, roots: roots_by_path, pool: pool, context: context)
       )
     }
   )
@@ -579,7 +581,8 @@ fn fold_outcome(
 fn perturbation_edges_for_fact(
   fact: v2.lens.module_graph.ModuleDeclarationFact,
   roots: std.types.Map<String, v2.std.node.Node>,
-  pool: v2.lens.module_graph.ReferenceDerivedPool
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  context: v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext>
 ) -> v2.lens.module_graph.ReferenceDerivedEdgeFold {
   match v2.lens.module_graph.map_lookup_where_rejected_unreachable(m: roots, key: fact.path) {
         Absent =>
@@ -598,7 +601,7 @@ fn perturbation_edges_for_fact(
             Present { value: module_qn } =>
               match v2.lens.reference_deps.admission_from_module_root(root: root) {
                 v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
-                  match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
+                  match v2.compiler.name_resolve.resolve_in_context(context: context, admission: admission).resolved {
                     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
                       // THE MUTATION: owner list WITHOUT the first-occurrence check (self-reference
                       // skip retained: it is semantics, not dedup), and edges snoced WITHOUT
@@ -672,6 +675,7 @@ fn dedup_perturbation_control() -> std.process.ProcessExit {
     v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
       let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: inputs.items)
       let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: inputs.items)
+      let context = v2.lens.module_graph.reference_derived_context_for_items(items: inputs.items)
       let real = fold_outcome(roots: governed_dag_roots, facts: inputs.declared, items: inputs.items)
       match real {
         v2.std.diagnostic.Rejected { diagnostics: _ } =>
@@ -686,7 +690,7 @@ fn dedup_perturbation_control() -> std.process.ProcessExit {
             ),
             empty: v2.lens.module_graph.ReferenceDerivedEdgeFold { edges: [], unreadable_roots: [] },
             cons: fn(acc, fact) {
-              let piece = perturbation_edges_for_fact(fact: fact, roots: roots_by_path, pool: pool)
+              let piece = perturbation_edges_for_fact(fact: fact, roots: roots_by_path, pool: pool, context: context)
               v2.lens.module_graph.ReferenceDerivedEdgeFold {
                 edges: std.algebra.list_append(left: acc.edges, right: piece.edges),
                 unreadable_roots: std.algebra.list_append(left: acc.unreadable_roots, right: piece.unreadable_roots)
@@ -2520,9 +2524,9 @@ data carrier_shape_decl_name: String = "ReferenceDerivedPool"
 // THE PIN. Not a measurement: the members the carrier is stipulated to have. It is what the read
 // declaration is checked against, so a carrier that grows a member -- or grows an index back -- goes
 // red here rather than in a reviewer's reading of the source.
-data carrier_shape_expected: List<v2.std.node.Symbol> = [^roster, ^qn_by_path, ^context]
+data carrier_shape_expected: List<v2.std.node.Symbol> = [^roster, ^qn_by_path]
 
-data carrier_shape_forbidden: List<v2.std.node.Symbol> = [^index, ^trees]
+data carrier_shape_forbidden: List<v2.std.node.Symbol> = [^index, ^trees, ^context]
 
 fn carrier_symbol_in(xs: List<v2.std.node.Symbol>, needle: v2.std.node.Symbol) -> Bool {
   std.algebra.fold_list(xs: xs, empty: false, cons: fn(found, item) { found || (item == needle) })
@@ -2777,7 +2781,7 @@ fn carrier_shape_invoked(
             let _rows = carrier_shape_rows(violations: violations6)
             std.process.exit_failure(reason: "rdpr: the rewritten carrier does not have the stipulated shape")
           } else {
-            let _ok = mark(field: "carrier_shape_verdict", value: "holds: roster, qn_by_path, context; no trees, no index; qualified by invocation")
+            let _ok = mark(field: "carrier_shape_verdict", value: "holds: roster, qn_by_path; no trees, no index, no context; qualified by invocation")
             std.process.ExitSuccess
           }
         }

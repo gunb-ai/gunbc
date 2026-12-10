@@ -117,6 +117,7 @@ fn rd_fold() -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedE
     o: rd_located_roots(),
     f: fn(pop) {
       let pool = rd_pool(pop: pop)
+      let context = v2.lens.module_graph.reference_derived_context_for_items(items: pop)
       let roots = v2.lens.module_graph.reference_derived_roots_by_path(items: pop)
       fold_list(
         xs: rd_facts(paths: rd_importer_paths),
@@ -127,7 +128,8 @@ fn rd_fold() -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedE
             more: v2.lens.module_graph.emit_reference_edges_for_importer(
               fact: fact,
               roots: roots,
-              pool: pool
+              pool: pool,
+              context: context
             )
           )
         }
