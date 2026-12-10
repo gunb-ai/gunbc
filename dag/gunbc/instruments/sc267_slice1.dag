@@ -12,6 +12,7 @@ import v2.std.text { String, string_eq }
 import std.integer { int_to_decimal_string }
 import std.algebra { Cons, Empty, FreeMonoid, fold_list }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import extdeps.filesystem.filesystem_io { Filesystem }
 
 fn fail(reason: String) -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: reason }
@@ -138,7 +139,65 @@ test fn s_loc() -> std.process.ProcessExit {
   }
 }
 
-test fn s_pool() -> std.process.ProcessExit {
+
+// PER-FILE BISECT (manager msg_296bc9b8): run the located fold over each ingested file ALONE,
+// markers streamed through Filesystem.Write to /tmp/sc267-target/locf_markers.log so the last marker
+// survives a timeout; k indexes the declared order (printed by s_order).
+type LocfAcc { k: Int, marks: String }
+
+fn locf_ingest() -> Outcome<FreeMonoid<DagSourceReadWitness>> {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => Rejected { diagnostics: [] }
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => Rejected { diagnostics: [] }
+        Accepted { value: refs, diagnostics: _ } =>
+          v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs)
+      }
+  }
+}
+
+test fn s_order() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("L|order:REFUSED")
+    Accepted { value: ds, diagnostics: _ } => {
+      let m = fold_list(
+        xs: ds,
+        empty: LocfAcc { k: 0, marks: "" },
+        cons: fn(a, fact) {
+          LocfAcc { k: a.k + 1, marks: concat(a.marks, concat("ORDER|", concat(std.integer.int_to_decimal_string(value: a.k), concat("|", concat(fact.path, ";"))))) }
+        }
+      )
+      fail(concat("L|order|", m.marks))
+    }
+  }
+}
+
+test fn s_loc_all() -> std.process.ProcessExit {
+  match locf_ingest() {
+    Rejected { diagnostics: _ } => fail("L|ingest:REFUSED")
+    Accepted { value: ig, diagnostics: _ } => {
+      let acc = fold_list(
+        xs: ig,
+        empty: LocfAcc { k: 0, marks: "" },
+        cons: fn(a, it) {
+          let m1 = concat(a.marks, concat("LOCF|", concat(std.integer.int_to_decimal_string(value: a.k), ":start;")))
+          let w = Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: m1)
+          let r = v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [it])
+          concat(m1, "ok;")
+        }
+      )
+      fail(concat("L|done|", acc.marks))
+    }
+  }
+}
+
   match v2.lens.module_graph.declared_facts_closing_import_modules(
     importers: facts_for_target(),
     pool_roots: pool_roots()
