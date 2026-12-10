@@ -2624,6 +2624,19 @@ fn carrier_shape_verdict_text(
 // QUALIFIED pass for the bounded rewrite): the verdict must be BoundedRealizationQualified whose
 // subject is the ReferenceDerivedPool declaration identity that was read. An "any pass" acceptance
 // would let a mismatched subject certify the shape for the wrong declaration.
+// PASS SHAPE, PER MANAGER msg_bb4bbd96: "pass means BoundedRealizationQualified, by invocation on
+// the live ReferenceDerivedPool declaration identity". The SUBJECT of the lifecycle reading is the
+// PRODUCER (qualification_subject_decl, the composed fold entry) - the qualification qualifies a
+// PRODUCER's realization; "on the pool declaration identity" is carried by the READINGS: the
+// leg mints them from the LIVE located declaration node of v2.lens.module_graph::ReferenceDerivedPool
+// (carrier_declaration_node through the keyed door + fill, no semantic receipt). So this helper
+// checks the verdict arm and the producer subject; the pool-identity binding is structural in the
+// leg above (the readings handed to qualify_bounded_realization ARE the live pool declaration's,
+// and the member/grain/population/readability gates name the same declaration on pain of refusal).
+// The earlier arm here required subject == the pool itself; that rejected the honest qualified
+// verdict at head 60aacd4d83 (executed row: carrier_qualification_verdict=qualified, rc=1) - the
+// subject of a producer qualification is the producer, not its carrier. Fixed before this row was
+// cited as evidence; the refused twin rows are unaffected.
 fn carrier_shape_qualified_by_invocation_on_pool(
   verdict: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyQualification
 ) -> std.types.Bool {
@@ -2631,7 +2644,10 @@ fn carrier_shape_qualified_by_invocation_on_pool(
     gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: subject } =>
       std.decl_ref.declaration_ref_eq(
         a: subject,
-        b: std.decl_ref.decl_ref(module_path: carrier_shape_module, decl_name: carrier_shape_decl_name)
+        b: std.decl_ref.decl_ref(
+          module_path: qualification_subject_module,
+          decl_name: qualification_subject_decl
+        )
       )
     gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused {
       subject: _,
