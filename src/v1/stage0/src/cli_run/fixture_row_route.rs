@@ -3476,6 +3476,21 @@ mod tests {
                 panic!("an absent (owner, declaration) must be the typed refusal, got {other:?}")
             }
         }
+        // THE OWNER IS LOAD-BEARING: a right declaration NAME under the WRONG OWNER must be the typed
+        // refusal, not a held match. The lookup keys on BOTH `owner_module` and `declaration_name`; a
+        // projection keyed only on the name would green this, letting a name collision across modules
+        // pass as the signature of the named owner. Only `(m, f)` exists, so `(not_m, f)` is absent.
+        match run_projection_check(
+            "not_m",
+            "f",
+            &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
+            &obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => {
+                panic!("a right name under a wrong owner must be the typed refusal, got {other:?}")
+            }
+        }
         // CONTAINMENT is membership of the ONE named parameter, independent of the rest of the list:
         // `Contains("x")` HELD (x is present) while `Contains("z")` is DID-NOT-HOLD (z is absent), and
         // an incidental extra parameter would not flip `Contains("x")`. The `Lacks` form is its dual.
