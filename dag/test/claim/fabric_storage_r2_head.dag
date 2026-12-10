@@ -2,12 +2,14 @@ module test.claim.fabric_storage_r2_head
 
 import std.types { String, NonEmptyStr, Int, Bool, List }
 import std.optional { Present, Absent }
+import std.delivery { settled_by_answer, uncertain, Answered, Uncertain }
 import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_ref_of, fabric_object_ref_eq,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt,
   FabricHeadObserved, FabricHeadReadRefused, FabricStoreUnreachable, FabricStoreRefused,
 }
 import extdeps.object_storage { ObjectEntityTag, PutIfAbsent, PutIfMatch }
+import std.durable_compare_and_set { CasGenerationSpaceExhausted }
 import extdeps.external_authority { TranscribedUncited, CitedToAuthority, ObservedByReceipt, observed_receipt_ref }
 import extdeps.cloudflare.r2 { R2ObjectLocator, R2S3Endpoint, R2JurisdictionDefault, r2_object_url, r2_conditional_put_linearizability }
 import gunbc.secret_provision { fleet_secret_ref }
@@ -16,7 +18,7 @@ import gunbc.cloudflare.r2_staged_transfer {
   R2FetchStaged, R2FetchObjectAbsent, R2FetchStoreRefused, R2FetchTransportUnanswered, R2FetchLocalFailure,
   R2StagingRemoved, R2StagingResidue, R2StagingNotCreated,
   classify_s3_transfer, classify_r2_fetch, r2_fetch_of_verdict, r2_fetch_retains_staging,
-  R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutRefused, R2PutOutcomeUnknown,
+  R2ObjectStored, R2ObjectAlreadyPresent, R2ObjectTagMoved, R2PutStoreRefused,
   WriteCredentialShredded, WriteCredentialResidueRemains,
 }
 import gunbc.fabric.fabric_storage_r2_head {
@@ -24,7 +26,7 @@ import gunbc.fabric.fabric_storage_r2_head {
   R2HeadObserved, R2HeadObservedAbsent, R2HeadObservedAt, R2HeadObservedRefused, r2_head_observed_of,
   R2HeadAdvanceSettledUnwritten, R2HeadAdvancePut, r2_head_advance_plan,
   R2HeadAdvancedTo, R2HeadMovedFrom, R2HeadStoreRefused,
-  R2HeadAdvanceKnown, R2HeadAdvanceOutcomeUnknown, r2_head_result_of,
+  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadAdvanceVerdict, r2_head_advance_precondition, r2_head_advance_delivered, r2_head_verdict_of_staging_failure, r2_head_advance_unwritten, r2_head_verdict_of_unwritten, R2HeadAdvanceUnwritten, r2_head_result_of,
   R2HeadStagingCustody, r2_head_staging_of, r2_head_staging_join,
   R2HeadCredential, r2_head_binding, r2_head_read_target, r2_head_write_target,
   r2_head_cas_ground, r2_head_cas_ground_headers, r2_head_cas_ground_linearizability,
@@ -95,29 +97,29 @@ test fn the_plan_creates_if_absent_replaces_by_tag_and_writes_nothing_on_a_misma
 test fn an_ambiguous_put_is_reconciled_only_by_a_readback_of_the_same_head() -> Bool {
   let expected = ExpectHeadAt { object: obj(body: "a") }
   let succ = at(o: "b", g: 5)
-  let unknown = R2PutOutcomeUnknown { cause: "502 from the store" }
+  let unknown = uncertain(cause: "502 from the store" as NonEmptyStr)
   let confirmed = match r2_head_result_of(expected: expected, successor: succ, verdict: unknown, readback: Present { value: FabricHeadObserved { reading: succ } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: o, generation: g }, credential: _, staging: _ } => fabric_object_ref_eq(a: o, b: obj(body: "b")) && g == 5
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Answered { answer: R2HeadAdvancedTo { object: o, generation: g }, running: _ } }, credential: _, staging: _ } => fabric_object_ref_eq(a: o, b: obj(body: "b")) && g == 5
     other => false
   }
   let unchanged = match r2_head_result_of(expected: expected, successor: succ, verdict: unknown, readback: Present { value: FabricHeadObserved { reading: at(o: "a", g: 4) } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceOutcomeUnknown { expected: _, attempted_successor: _, cause: _, credential: _, staging: _ } => true
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Uncertain { cause: _ } }, credential: _, staging: _ } => true
     other => false
   }
   let unread = match r2_head_result_of(expected: expected, successor: succ, verdict: unknown, readback: Present { value: FabricHeadReadRefused { fault: FabricStoreUnreachable { detail: "down" } } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceOutcomeUnknown { expected: _, attempted_successor: _, cause: _, credential: _, staging: _ } => true
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Uncertain { cause: _ } }, credential: _, staging: _ } => true
     other => false
   }
   let moved = match r2_head_result_of(expected: expected, successor: succ, verdict: unknown, readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 5) } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: _, observed: _ }, credential: _, staging: _ } => true
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Answered { answer: R2HeadMovedFrom { expected: _, observed: _ }, running: _ } }, credential: _, staging: _ } => true
     other => false
   }
-  let refused = match r2_head_result_of(expected: expected, successor: succ, verdict: R2PutRefused { cause: "403 from the store" }, readback: none, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceKnown { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: _ } }, credential: _, staging: _ } => true
+  let refused = match r2_head_result_of(expected: expected, successor: succ, verdict: settled_by_answer(answer: R2PutStoreRefused { cause: "403 from the store" as NonEmptyStr }), readback: none, credential: WriteCredentialShredded, staging: none_left()) {
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Answered { answer: R2HeadStoreRefused { fault: FabricStoreRefused { cause: _ } }, running: _ } }, credential: _, staging: _ } => true
     other => false
   }
   let later = match r2_head_result_of(expected: ExpectHeadAt { object: obj(body: "a") }, successor: succ, verdict: unknown, readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 6) } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceOutcomeUnknown { expected: _, attempted_successor: _, cause: _, credential: _, staging: _ } => true
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Uncertain { cause: _ } }, credential: _, staging: _ } => true
     other => false
   }
   confirmed && unchanged && unread && moved && refused && later
@@ -150,12 +152,12 @@ test fn a_get_403_is_store_refused_and_no_answer_is_unreachable() -> Bool {
 
 test fn a_412_is_the_lost_race_answered_with_the_readback() -> Bool {
   let expected = ExpectHeadAt { object: obj(body: "a") }
-  let moved = match r2_head_result_of(expected: expected, successor: at(o: "b", g: 5), verdict: R2ObjectTagMoved, readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 5) } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: _, observed: FabricHeadAt { object: o, generation: _ } }, credential: _, staging: _ } => fabric_object_ref_eq(a: o, b: obj(body: "c"))
+  let moved = match r2_head_result_of(expected: expected, successor: at(o: "b", g: 5), verdict: settled_by_answer(answer: R2ObjectTagMoved), readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 5) } }, credential: WriteCredentialShredded, staging: none_left()) {
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Answered { answer: R2HeadMovedFrom { expected: _, observed: FabricHeadAt { object: o, generation: _ } }, running: _ } }, credential: _, staging: _ } => fabric_object_ref_eq(a: o, b: obj(body: "c"))
     other => false
   }
-  let created_lost = match r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: R2ObjectAlreadyPresent, readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 1) } }, credential: WriteCredentialShredded, staging: none_left()) {
-    R2HeadAdvanceKnown { settled: R2HeadMovedFrom { expected: _, observed: _ }, credential: _, staging: _ } => true
+  let created_lost = match r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: FabricHeadObserved { reading: at(o: "c", g: 1) } }, credential: WriteCredentialShredded, staging: none_left()) {
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Answered { answer: R2HeadMovedFrom { expected: _, observed: _ }, running: _ } }, credential: _, staging: _ } => true
     other => false
   }
   moved && created_lost
@@ -164,10 +166,10 @@ test fn a_412_is_the_lost_race_answered_with_the_readback() -> Bool {
 // CUSTODY NEVER CHANGES THE OUTCOME: a stored head with a leaked credential and a staging residue is
 // still advanced, with both residues reported beside it.
 test fn residues_ride_beside_a_commit_and_never_erase_it() -> Bool {
-  let r = r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: R2ObjectStored { tag: none }, readback: none,
+  let r = r2_head_result_of(expected: ExpectHeadAbsent, successor: at(o: "b", g: 1), verdict: settled_by_answer(answer: R2ObjectStored { tag: none }), readback: none,
     credential: WriteCredentialResidueRemains { cause: "left" }, staging: R2HeadStagingCustody { residue_paths: ["/tmp/stage"] })
   let kept = match r {
-    R2HeadAdvanceKnown { settled: R2HeadAdvancedTo { object: _, generation: g }, credential: WriteCredentialResidueRemains { cause: _ }, staging: st } => g == 1 && paths_are(st: st, expected: ["/tmp/stage"])
+    R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: Answered { answer: R2HeadAdvancedTo { object: _, generation: g }, running: _ } }, credential: WriteCredentialResidueRemains { cause: _ }, staging: st } => g == 1 && paths_are(st: st, expected: ["/tmp/stage"])
     other => false
   }
   kept
@@ -222,4 +224,36 @@ test fn the_r2_cas_is_admitted_on_the_race_probe_receipt() -> Bool {
   }
   let admitted = match r2_head_cas_admission(ground: g) { R2HeadCasAdmittedArm { admitted: _ } => true  R2HeadCasNotGrounded { read_obligation: _ } => false }
   headers_cited && upstream_still_a_bet && observed_by_the_receipt && admitted
+}
+
+// CONTROL (manager P1-a, head site): a head-store local refusal (mktemp / staging write failed) is a
+// PRECONDITION step beside the carrier -- there is no delivery to ask (r2_head_advance_delivered finds none),
+// so it is never settled, never a re-send licence, and never an answer claiming the store replied. It was
+// previously settled_by_answer(R2HeadStoreRefused), which claimed a store answer for a PUT never attempted.
+test fn a_local_head_store_refusal_is_a_precondition_not_a_delivery() -> Bool {
+  // Drive the SAME classification both r2_head_advance staging guards route through, then read it the way
+  // the consumer does: no carrier to ask (never a re-send licence) and specifically a precondition, not a
+  // store answer. A red that turns a staging failure into a settled R2HeadStoreRefused or a delivery makes
+  // r2_head_advance_delivered hand back a Present and flips this claim.
+  let verdict = r2_head_verdict_of_staging_failure(cause: "the staging write failed: the private directory could not be written" as NonEmptyStr)
+  match r2_head_advance_delivered(verdict: verdict) {
+    none => match verdict { R2HeadPreconditionRefused { cause: _ } => true  _ => false }
+    Present { value: _ } => false
+  }
+}
+
+// A generation space exhausted for the successor is decided from the OBSERVED head WITHOUT any PUT: it is
+// an unwritten outcome riding BESIDE the carrier, so it is neither a delivery (never a re-send licence) nor
+// a store answer -- yet its typed exhaustion is kept for the consumer. Drives the same classification
+// r2_head_advance's SettleUnwritten plan arm routes through; a red that restores settled_by_answer there
+// makes r2_head_advance_delivered hand back a Present and flips this claim.
+test fn an_exhausted_generation_is_an_unwritten_outcome_not_a_delivery() -> Bool {
+  let exhausted = R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationSpaceExhausted { head: 7 } } }
+  let verdict = r2_head_verdict_of_unwritten(settled: exhausted)
+  let no_delivery = match r2_head_advance_delivered(verdict: verdict) { none => true  Present { value: _ } => false }
+  let typed_kept = match verdict {
+    R2HeadAdvanceUnwritten { settled: R2HeadStoreRefused { fault: FabricStoreRefused { cause: CasGenerationSpaceExhausted { head: 7 } } } } => true
+    _ => false
+  }
+  no_delivery && typed_kept
 }
