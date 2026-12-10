@@ -564,6 +564,15 @@ type CompileExpectation
   // `HermeticRenderedManifest`; the measure-armed fold renders nothing and the runner refuses that
   // pairing by name.
   | CompletedEmissionExpected { }
+  // THE MODULE COUNT, PINNED. The arity/collision/undeclared/... witnesses' original oracle asserted
+  // `compiled && module_count == N` (and sometimes `> 0`): that EVERY module of the manifest was
+  // compiled. A bare `> 0` would green on a compiler that dropped a module, so where the expected
+  // count is the manifest's own module count the claim pins `== N` — an obligation, not a decoy. It
+  // reuses the census's `CensusCmp` algebra (`cmp_eq` / `cmp_at_least`) the way `row_count` does; the
+  // count is the host fold's `module_count`, read from the SAME hermetic host outcome `CompletedEmissionExpected`
+  // reads, so no second compile. Authorable only on a `HermeticRenderedManifest`; the measure-armed
+  // fold reports no module count and the runner refuses the pairing by name.
+  | ModuleCountExpected { cmp: CensusCmp, k: Int }
 
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
@@ -729,6 +738,21 @@ fn row_refused(
 // actually compiled and emitted something, so the pair does not green on an empty compile.
 fn row_completed_emission(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
   compile_fixture_row_for(fixture: fixture, expectation: CompletedEmissionExpected { })
+}
+
+// THE MODULE COUNT, PINNED, over the hermetic host fold. `cmp`/`k` reuse the census comparison algebra
+// (`cmp_eq`, `cmp_at_least`) exactly as `row_count` does; the value compared is the host fold's
+// `module_count` — how many modules the compile actually processed. A claim whose fixture has N modules
+// pins `cmp_eq()` with `k == N` to require that EVERY module was compiled; a bare `> 0` would green on
+// a compiler that dropped a module. When the expected count is just the manifest's own module count,
+// say so in the claim. Read from the same host outcome as `row_completed_emission`, never a second
+// compile; authorable only on a `HermeticRenderedManifest` (the measure-armed fold reports no count).
+fn row_module_count(
+  fixture: RunnerFixtureManifest,
+  cmp: CensusCmp,
+  k: Int
+) -> CompileFixtureRow {
+  compile_fixture_row_for(fixture: fixture, expectation: ModuleCountExpected { cmp: cmp, k: k })
 }
 
 // THE SAME REFUSAL, LOCATED: the claim names WHICH diagnostics refuse the fixture, and the row is
