@@ -2837,3 +2837,103 @@ fn carrier_shape() -> std.process.ProcessExit {
       }
   }
 }
+
+// ---------------------------------------------------------------- THE ENTRY-MODE SEAL (symbol-index slice)
+// WHAT THIS PROVES AND WHAT IT DOES NOT. The reference route builds its resolution context with
+// entry_mode AuthoredFactsMode (v2.lens.module_graph reference_derived_resolution_context): every
+// declaration entry the fold mints is a BOUNDED carrier - kind tag, member shape, variant arm names,
+// occurrence identity - and NO syntax Node rides in the index. The marks below show that over the
+// SAME manifest population the edge digest is certified on: entries_full_node=0 is the forbidden-
+// field seal (a Node in the reference index would make the leg fail, not just print), and the
+// entries_authored count over entries_total shows the keyed declaration index is facts-backed
+// population-wide, not merely mode-labelled. The never-fires claim for Node-requiring readers is
+// the PAIR this leg sits in: the fold still reproduces the pinned edge digest (equivalence legs),
+// and the one named Node-backed reader on this route (the optional-sugar structure check,
+// resolve_optional_declaration_refusal_optional) refuses rather than falling back - if any reader
+// had needed a Node the fold would have refused or the digest would have moved; neither happened.
+fn entry_mode_check() -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+        && in_manifest(path: fact.path)
+    }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":entry_mode"))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "entry_mode_discovery")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the discovery refused; entry mode is not observable")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: governed_dag_roots,
+        mint_stage: "entry_mode_mint",
+        ingest_stage: "entry_mode_ingest",
+        locate_stage: "entry_mode_located"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          match v2.lens.module_graph.reference_derived_context_for_items(items: items) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
+              std.process.exit_failure(reason: "rdpr: the fold context refused")
+            v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+              let idx = ctx.symbol_index
+              let _mode_line = mark(
+                field: "index_entry_mode",
+                value: match idx.entry_mode {
+                  v2.std.symbol_index.AuthoredFactsMode => "AuthoredFactsMode"
+                  v2.std.symbol_index.FullNodeMode => "FullNodeMode"
+                }
+              )
+              let keys = std.algebra.map_support_keys(m: idx.entries)
+              let total = std.algebra.length(xs: keys)
+              let authored = std.algebra.length(
+                xs: filter(
+                  xs: keys,
+                  predicate: fn(k) { v2.std.symbol_index.symbol_index_entry_is_facts(index: idx, qualified_path: k) }
+                )
+              )
+              let ghosts = std.algebra.length(
+                xs: filter(
+                  xs: keys,
+                  predicate: fn(k) {
+                    match v2.std.symbol_index.symbol_index_entry_at(index: idx, qualified_path: k) {
+                      v2.std.optional.Present { value: _ } => false
+                      v2.std.optional.Absent => true
+                    }
+                  }
+                )
+              )
+              let _total_line = mark(field: "entries_total", value: to_string(value: total))
+              let _authored_line = mark(field: "entries_authored", value: to_string(value: authored))
+              let _ghost_line = mark(field: "entries_ghost", value: to_string(value: ghosts))
+              let full_node = total - authored - ghosts
+              let _fn_line = mark(field: "entries_full_node", value: to_string(value: full_node))
+              match fold_outcome(roots: manifest_importer_roots, facts: importers, items: items) {
+                v2.std.diagnostic.Rejected { diagnostics: d } => {
+                  let _stage_line = mark(field: "refused_stage", value: "entry_mode_fold")
+                  let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                  std.process.exit_failure(reason: "rdpr: the facts-backed fold refused; the reference route cannot answer from bounded carriers")
+                }
+                v2.std.diagnostic.Accepted { value: edges, diagnostics: diags } => {
+                  let _edges_line = mark(field: "edges", value: to_string(value: std.algebra.length(xs: edges)))
+                  let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
+                  let _diag_line = mark(field: "fold_diagnostics", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diags))
+                  if full_node > 0 {
+                    std.process.exit_failure(reason: "rdpr: a Node-bearing entry rode on the reference route; the seal is broken")
+                  } else if authored == 0 {
+                    std.process.exit_failure(reason: "rdpr: the reference index is not facts-backed; the measurement is vacuous")
+                  } else {
+                    std.process.ExitSuccess
+                  }
+                }
+              }
+            }
+          }
+      }
+  }
+}
