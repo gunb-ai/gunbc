@@ -3,7 +3,7 @@ module test.claim.host.fleet_keypair_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Optional, Present, Absent }
-import std.delivery { Answered, Uncertain, settled_by_answer, uncertain }
+import std.delivery { Answered, Uncertain, ProvenNotSent, settled_by_answer, uncertain, may_resend_non_idempotent }
 import v2.std.diagnostic { outcome_accepted_value }
 import gunbc.host_command_binding { HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched }
 import gunbc.host.fleet_keypair_mint {
@@ -11,9 +11,9 @@ import gunbc.host.fleet_keypair_mint {
   fleet_keypair_mint_subject_rows, fleet_keypair_mint_subject_for,
   MintDirOnTmpfs, MintDirRefusedAt, fleet_keypair_mint_dir_verdict,
   GenerationYielded, GenerationRefusedWith, fleet_keypair_generation_verdict,
-  FleetAddRefusedWith, FleetAddMayHaveLanded, FleetAddContainerUnestablishable,
+  FleetAddRefusedWith, FleetAddMayHaveLanded, FleetAddStoreNeverContacted, FleetAddVersionNotSent, FleetAddContainerStep,
   MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
-  MintVerdictMintStep, FleetKeypairMintUncertain,
+  MintVerdictMintStep, MintVerdictContainerStep, FleetKeypairMintUncertain,
   fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
   redact_fleet_keypair_private, fleet_keypair_public_line_admitted, fleet_keypair_fingerprint_admitted,
   fleet_keypair_receipt_line, fleet_keypair_mint_receipt_text, fleet_keypair_mint_argv,
@@ -240,6 +240,66 @@ test fn an_unknown_add_outcome_never_holds_and_a_pinned_key_always_does() -> Boo
     && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "the store refused" }) }) == false
     && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
     && fleet_keypair_mint_verdict_holds(v: MintVerdictAlreadyPinned { public_line: public_line }) == true
+}
+
+// A REFUSED ACCESS TOKEN CONTACTS NO STORE: it is a LOCAL precondition, not an answered store refusal and not
+// a delivery. The fold must report it as MintVerdictPreconditionRefused and hold nothing -- the old defect filed
+// it as an answered store refusal even though no request ever reached Secret Manager. (execution-uncertainty-one-carrier)
+test fn a_refused_access_token_is_a_precondition_and_carries_no_delivery() -> Bool {
+  match fleet_keypair_mint_verdict(
+    pinned: none,
+    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
+    add: fn(half) { FleetAddStoreNeverContacted { detail: "no Secret Manager access token: ensure refused" } },
+  ) {
+    MintVerdictPreconditionRefused { cause: c } =>
+      string_contains(s: c, pattern: "store was never contacted")
+        && fleet_keypair_mint_verdict_holds(v: MintVerdictPreconditionRefused { cause: c }) == false
+    _ => false
+  }
+}
+
+// PROVEN NON-DISPATCH IS DISTINCT FROM UNCERTAINTY (RED for the old collapse). RestExchangeUnreached used to be
+// filed as may-have-landed; it is the transport proving nothing left, so it is the carrier's not-sent -- the ONLY
+// state that licenses a re-send -- while a true ambiguity (may-have-landed) stays closed to re-send. (execution-uncertainty-one-carrier)
+test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_licence() -> Bool {
+  let not_sent = fleet_keypair_mint_verdict(
+    pinned: none,
+    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
+    add: fn(half) { FleetAddVersionNotSent { cause: "the connection reset before the request left" } },
+  )
+  let may_have = fleet_keypair_mint_verdict(
+    pinned: none,
+    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
+    add: fn(half) { FleetAddMayHaveLanded { detail: "the response was lost after the request left" } },
+  )
+  match not_sent {
+    MintVerdictMintStep { delivery: ProvenNotSent { cause: _ } } =>
+      may_resend_non_idempotent(d: not_sent) == true && fleet_keypair_mint_verdict_holds(v: not_sent) == false
+    _ => false
+  }
+    && match may_have {
+      MintVerdictMintStep { delivery: Uncertain { cause: _ } } => may_resend_non_idempotent(d: may_have) == false
+      _ => false
+    }
+}
+
+// AN UNCERTAIN CONTAINER CREATE IS AN ATTEMPTED EFFECT THAT SURVIVES as its own open delivery step -- NOT a
+// local precondition, which was the defect: flattening it to precondition-refused lost the standing and let the
+// run look cleanly refused when a create may have landed. Only a readback discharges it; it holds nothing and
+// licenses no re-send. (execution-uncertainty-one-carrier)
+test fn an_uncertain_container_create_survives_as_an_open_delivery_not_a_precondition() -> Bool {
+  let v = fleet_keypair_mint_verdict(
+    pinned: none,
+    generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
+    add: fn(half) { FleetAddContainerStep { container: uncertain(cause: "the container create got no response" as NonEmptyStr) } },
+  )
+  match v {
+    MintVerdictContainerStep { delivery: Uncertain { cause: n } } =>
+      string_contains(s: n.cause, pattern: "attempted effect")
+        && may_resend_non_idempotent(d: v) == false
+        && fleet_keypair_mint_verdict_holds(v: v) == false
+    _ => false
+  }
 }
 
 // THE ARGV CARRIES NO KEY MATERIAL, FOR EITHER KEY (RED). Not "the mint promises not to" -- the four command

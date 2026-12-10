@@ -638,34 +638,46 @@ fn list_account_tokens(
 // lag, so it keeps the delivery Uncertain and licenses no re-create; a refused listing does the same. This is
 // the module's own stated remedy ("reconcile by listing the account's tokens rather than creating again")
 // made into the carrier readback.
+//
+// A SHARED NAME IS NOT PROOF OF THIS MINT. The listing returns a token's id, name and status but NO created-
+// on time and NO mint identity, so nothing in it distinguishes THIS attempt's token from an earlier token that
+// happens to carry the same name -- and the revoke route itself refuses to guess among same-name tokens for
+// exactly that reason. A pre-existing same-name token is therefore NEVER sufficient to settle an unrelated
+// uncertain create to finished: that would report the wrong token id and send an operator to revoke a token
+// this run never minted. The readback only ever keeps the create RUNNING and surfaces a same-name token as a
+// RECONCILIATION CANDIDATE a human confirms -- never as completion, never as a licence to create again.
 fn r2_token_mint_readback(
   listing: R2AccountTokenListing,
   intended_name: String,
 ) -> Readback<R2TokenMintAnswer, NonEmptyStr> {
   match listing {
     R2AccountTokenListRefused { cause: cause } => ReadbackUnavailable { cause: cause }
-    R2AccountTokensListed { tokens: rows } => {
-      let found: AccountTokenListRow? = fold(rows, init: none, f: (acc, row) =>
-        match acc {
-          Present { value: _ } => acc
-          Absent => if row.name == intended_name && row.status != "revoked" {
-            Present { value: row }
-          } else { acc }
-        }
-      )
-      match found {
-        Present { value: row } =>
-          ObservedFinished { answer: R2TokenMintLandedObserved { token_id: row.id, name: row.name } }
-        Absent =>
-          ObservedRunning { at: concat("no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created")) as NonEmptyStr }
-      }
-    }
+    R2AccountTokensListed { tokens: rows } =>
+      ObservedRunning { at: r2_token_mint_reconciliation_note(rows: rows, intended_name: intended_name) }
+  }
+}
+
+// WHAT THE LISTING CAN AND CANNOT SAY. The same-name, non-revoked tokens are listed as candidate ids in the
+// running reason; an operator holding the identity's read confirms which (if any) is this attempt and revokes
+// it by id. No arm here can settle the create, which is the point.
+fn r2_token_mint_reconciliation_note(rows: List<AccountTokenListRow>, intended_name: String) -> NonEmptyStr {
+  let candidate_ids = fold(rows, init: "", f: (acc, row) =>
+    if row.name == intended_name && row.status != "revoked" {
+      concat(acc, concat(concat(row.id as String, ","), ""))
+    } else { acc }
+  )
+  if candidate_ids == "" {
+    concat("no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created")) as NonEmptyStr
+  } else {
+    concat("tokens named ", concat(intended_name, " are listed as RECONCILIATION CANDIDATES [", concat(concat(candidate_ids, "] -- a shared name does not identify THIS mint, so the create stays UNRESOLVED; a human confirms which candidate is this attempt and revokes it by id; this run never creates again")))) as NonEmptyStr
   }
 }
 
 // THE ONE ROUTE THAT SETTLES AN UNCERTAIN CREATE. settle_by_readback returns a ProvenNotSent or an already-
-// answered outcome unchanged and never re-sends; only an Uncertain can move, and only to Answered when the
-// listing observed the token.
+// answered outcome unchanged and never re-sends; only an Uncertain can move, and only on an ObservedFinished.
+// Because a name-match listing can never produce ObservedFinished (it cannot identify THIS mint), an uncertain
+// create stays Uncertain through this route: the listing reports candidates, and a human settles it. There is
+// no re-create on any path.
 fn reconcile_r2_token_mint(outcome: R2TokenMintOutcome, listing: R2AccountTokenListing, intended_name: String) -> R2TokenMintOutcome {
   settle_by_readback(d: outcome, rb: r2_token_mint_readback(listing: listing, intended_name: intended_name))
 }
@@ -725,11 +737,6 @@ fn origin_read_pin_is_exact(origin: R2OriginStanding) -> Bool {
 type R2TokenMintAnswer =
     R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
   | R2TokenMintStoreRefused { cause: NonEmptyStr }
-  // OBSERVED LANDED BY THE RECONCILING LISTING. The listing returns a token's id, name and status but NEVER
-  // its value (which Create returns once), so a reconciled create is known landed but not usable by this
-  // run: it must be revoked by id, not created again. This is a domain fact from the readback, not a re-
-  // spelling of a delivery state.
-  | R2TokenMintLandedObserved { token_id: NonEmptyStr, name: String }
 
 type R2TokenMintOutcome = Delivery<R2TokenMintAnswer, NonEmptyStr>
 
@@ -1380,24 +1387,29 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
         ProvenNotSent { cause: cause } =>
           exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
         Uncertain { cause: cause } =>
-          // UNCERTAINTY IS SETTLED ONLY BY THE LISTING, never by a re-create. This is reconcile_r2_token_mint
-          // -- the ONE production home of the settlement, which the witness drives too, so the runner's
-          // decision and the tested decision are the same call and cannot drift. The readback either observes
-          // the intended token landed (reconciled to Answered, value unrecoverable -> revoke by id) or keeps it
-          // Uncertain; there is no branch here that creates again.
+          // UNCERTAINTY IS SETTLED ONLY BY A READBACK THAT IDENTIFIES THIS MINT -- never by a re-create, and
+          // never by a mere same-name listing. This is reconcile_r2_token_mint, the ONE production home of the
+          // settlement, which the witness drives too, so the runner's decision and the tested decision are the
+          // same call and cannot drift. Because a shared name cannot identify THIS mint, the readback keeps the
+          // create Uncertain and names any same-name token only as a reconciliation CANDIDATE; there is no
+          // branch here that creates again, and none that reports completion off a name match.
           match reconcile_r2_token_mint(
             outcome: uncertain(cause: cause),
             listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
             intended_name: request.name,
           ) {
-            Answered { answer: R2TokenMintLandedObserved { token_id: tid, name: nm } } =>
-              exit_failure(reason: concat("MINT RECONCILED BY THE LISTING: THE CREATE LANDED AS TOKEN ", concat(tid as String, concat(" (name ", concat(nm, ") WHOSE VALUE WAS NEVER READ; REVOKE IT BY ID, THIS RUN WILL NOT CREATE AGAIN")))))
-            _ =>
-              exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN: ", cause as String))
+            Uncertain { cause: unresolved } =>
+              exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN. ", unresolved as String))
+            ProvenNotSent { cause: not_sent } =>
+              exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", not_sent as String))
+            Answered { answer: settled } => match settled {
+              R2TokenMintStoreRefused { cause: rc } =>
+                exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", rc as String))
+              R2TokenMinted { token: _, pair: _ } =>
+                exit_failure(reason: "the create is answered minted but its value was never read; this run will not use or re-create it")
+            }
           }
         Answered { answer: a } => match a {
-          R2TokenMintLandedObserved { token_id: tid, name: nm } =>
-            exit_failure(reason: concat("CREATE OBSERVED LANDED AS TOKEN ", concat(tid as String, concat(" (name ", concat(nm, "); REVOKE BY ID, DO NOT CREATE AGAIN")))))
           R2TokenMintStoreRefused { cause: cause } =>
             exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", cause as String))
           R2TokenMinted { token: token, pair: _ } =>

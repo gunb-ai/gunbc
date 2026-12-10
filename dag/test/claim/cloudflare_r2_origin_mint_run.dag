@@ -121,7 +121,6 @@ import gunbc.cloudflare.r2_token_mint_run {
   R2OriginTokenProfile,
   reconcile_r2_token_mint,
   R2TokenMintOutcome,
-  R2TokenMintLandedObserved,
   R2AccountTokenListing,
   R2AccountTokensListed,
   R2AccountTokenListRefused,
@@ -979,24 +978,25 @@ test fn r2_mint_custody_secret_is_derived_from_the_purpose_standing() -> Bool {
     }
 }
 
-// THE UNCERTAIN CREATE IS RECONCILED BY THE LISTING, NEVER BY CREATING AGAIN
-// (execution-uncertainty-one-carrier). An AccountTokens.List route exists today (list_account_tokens), so an
-// Uncertain create is a RECONCILED case: settle_by_readback over that listing. The listing returns no token
-// value, so a hit is "landed, revoke by id"; absence or a refused listing keeps it Uncertain. There is no
-// path here that re-issues the create -- may_resend_non_idempotent is false for every settled state reachable
-// from Uncertain, and only a genuine ProvenNotSent (a refusal before the request left) would carry the
-// re-send licence, which no reconciliation produces.
+// A SHARED NAME IS NOT PROOF OF THIS MINT (execution-uncertainty-one-carrier). The listing (list_account_tokens)
+// returns a token's id, name and status but NO created-on and NO mint identity, and the revoke route itself
+// refuses to guess among same-name tokens. So an AccountTokens.List route is NOT sufficient to settle an
+// uncertain create: a pre-existing token that merely SHARES the intended name leaves the create UNCERTAIN and is
+// surfaced only as a reconciliation CANDIDATE for a human to confirm and revoke by id. No path here re-issues the
+// create or reports completion off a name match; may_resend_non_idempotent is false for every reconciliation
+// result, and only a genuine ProvenNotSent (a refusal before the request left) carries the re-send licence.
 
-// POSITIVE CONTROL: a listing that shows the intended token settles the Uncertain create to Answered{Landed},
-// with the token named by the readback -- no create is issued.
-test fn an_uncertain_create_is_settled_by_a_listing_that_shows_the_intended_token() -> Bool {
+// CONTROL: a pre-existing same-name token does NOT settle the uncertain mint. The create stays open, and no
+// re-create is licensed. This is the defect the readback must not permit -- a same-name token settling an
+// unrelated uncertain create and sending an operator to revoke a token this run never minted.
+test fn a_pre_existing_same_name_token_does_not_settle_the_uncertain_mint() -> Bool {
   let outcome: R2TokenMintOutcome = uncertain(cause: "the create may have committed; no response arrived" as NonEmptyStr)
   let listing: R2AccountTokenListing = R2AccountTokensListed {
     tokens: [ AccountTokenListRow { id: "tok-9" as NonEmptyStr, name: "r2-origin-read", status: "ACTIVE" } ],
   }
-  match reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read") {
-    Answered { answer: R2TokenMintLandedObserved { token_id: tid, name: nm } } =>
-      (tid as String) == "tok-9" && nm == "r2-origin-read"
+  let settled = reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
+  match settled {
+    Uncertain { cause: _ } => may_resend_non_idempotent(d: settled) == false
     _ => false
   }
 }
