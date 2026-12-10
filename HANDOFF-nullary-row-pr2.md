@@ -213,3 +213,24 @@ Any future realization row must carry exactly the resolutions an analyzed hand-w
 - PR body updated for round 2 (oracle b2 paragraph, round-2 table, caller parity re-grepped at the final
   head, fleet staleness disclosure, red/green rewritten with -r4; {{R4_*}} placeholders filled after
   probe witnesses).
+
+## Probe -r5 (LIVE red/green; supersedes the -r4 expectation above)
+- The -r4 witness run was killed before completing (partial: one DID-NOT-HOLD observed for
+  witness_nullary_reflection_rejects_requested_a_with_context_b). -r4 87550bf41a8 stays on its ref, SUPERSEDED.
+- -r5 = 929ca96f475e1d60d9134142be03d78aa2433aed on NEW ref
+  red-control/nullary-inhabitants-is-compiler-generated-r5, sole parent EXACTLY 8666e43822c
+  (git rev-parse 929ca96f475e^ verified). Byte-identical mutation to -r4.
+- EXECUTED at -r5 (runner merry-bat-646-probe/notes/run_witnesses_r5.sh, receipts under
+  merry-bat-646-probe/notes/w5/; detached nohup so harness job churn cannot kill it):
+  witness_nullary_row_refuses_a_payload_bearing_sum DID-NOT-HOLD outcome=Fail eval_steps=215237 cpu_ms=1067026;
+  witness_connective_nullary_inhabitants_fail_closed DID-NOT-HOLD outcome=Fail eval_steps=215237 cpu_ms=2210119;
+  witness_nullary_reflection_rejects_requested_a_with_context_b DID-NOT-HOLD outcome=Fail eval_steps=215237 cpu_ms=536147;
+  control witness_nullary_row_accepts_a_computed_matching_request HELD outcome=Pass eval_steps=31 cpu_ms=1.
+  At the green head 8666e43822c all four HELD (16/16, receipts_r4/realization_r4.log).
+  Probe binary built from the probe tree, build-slice fresh; --version prints 87550bf41a8 because
+  cargo reused build.rs from the byte-identical -r4 tree (disclosed in the evidence comment).
+- PR #17640 published with round-2 body (all placeholders filled) and evidence comment
+  https://github.com/gunb-ai/gunbc/pull/17640#issuecomment-7595336851. CI at head: v2-bootstrap pass,
+  heal-generated-artifacts pass. HOLD request-acceptance until the side chat approves (manager instruction).
+- Receipts persist under merry-bat-646/notes/receipts_r4/ (realization, join, competing, census, rung,
+  surface, heal, clippy). /tmp files are NOT durable on this box (one /tmp sweep lost a witness run).
