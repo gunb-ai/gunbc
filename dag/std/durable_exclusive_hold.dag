@@ -237,7 +237,13 @@ type DurableHoldHolderLiveness
   | HolderObservedDead { evidence: NonEmptyStr }
   | HolderLivenessUnobservable { cause: NonEmptyStr }
 
+// THE RECOVERY EVIDENCE IS BOUND TO THE HOLD IT WAS TAKEN ABOUT. `hold` is the identity of the slot
+// the liveness observation was obtained of, recorded WHEN THE EVIDENCE IS TAKEN, not the slot someone
+// later wants to free. `durable_hold_recovery_assess` builds the presented fence from (hold, generation)
+// here, so a caller cannot attach liveness evidence taken of one hold to a freshly constructed current
+// fence for another: the report either is about the slot being recovered or it says nothing about it.
 type DurableHoldHolderReport {
+  hold: DurableHoldRef
   holder: DurableHoldOwnerRef
   generation: CasGeneration
   liveness: DurableHoldHolderLiveness
@@ -267,8 +273,12 @@ fn durable_hold_recovery_assess(
   observed: DurableHoldObservation,
   hold: DurableHoldRef,
   report: DurableHoldHolderReport,
-  presented: Fence,
 ) -> DurableHoldRecoveryAssessment {
+  // The presented identity is the report's OWN recorded material (the hold the liveness evidence was
+  // taken about, at the generation the report names), never the slot being recovered. The current side
+  // is the observed authoritative head. A caller therefore cannot present liveness evidence gathered
+  // about one hold to recover a different one.
+  let presented = hold_fence_of(hold: report.hold, generation: report.generation)
   match observed {
     HoldSlotAbsent => HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld }
     HoldSlotFree { generation: _, released_by: _ } => HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld }

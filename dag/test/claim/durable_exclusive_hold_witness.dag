@@ -250,7 +250,6 @@ fn eh_recovery_assess(observed: DurableHoldObservation, hold: NonEmptyStr, repor
     observed: observed,
     hold: hold as DurableHoldRef,
     report: report,
-    presented: hold_fence_of(hold: hold as DurableHoldRef, generation: report.generation),
   )
 }
 
@@ -347,8 +346,9 @@ fn eh_generation_of(o: DurableHoldObservation) -> CasGeneration {
   }
 }
 
-fn eh_report(holder: String, generation: Int, dead: Int) -> DurableHoldHolderReport {
+fn eh_report(holder: String, generation: Int, dead: Int, hold: DurableHoldRef) -> DurableHoldHolderReport {
   DurableHoldHolderReport {
+    hold: hold,
     holder: eh_owner(text: holder),
     generation: eh_generation_of(o: eh_held_at(owner: holder, generation: generation)),
     liveness: if dead == 0 { HolderObservedLive { evidence: "process 7 started at tick 90 still runs" } }
@@ -359,15 +359,15 @@ fn eh_report(holder: String, generation: Int, dead: Int) -> DurableHoldHolderRep
 
 test fn a_live_holder_blocks_an_observed_dead_holder_is_recovered_and_an_unobservable_one_refuses() -> Bool {
   let held = eh_held_at(owner: "mtcollins1-boot:4242", generation: 3)
-  (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 0)) {
+  (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 0, hold: "test-hold" as DurableHoldRef)) {
     HoldRecoveryRefused { refusal: HoldRecoveryHolderLive { generation: _, holder: _, evidence: _ } } => true
     _ => false
   })
-    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)) {
+    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as DurableHoldRef)) {
       HoldRecoveryEligible { generation: g, dead_holder: h, evidence: _ } => cas_generation_count(g: g) == 3 && (h as String) == "mtcollins1-boot:4242"
       _ => false
     })
-    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 2)) {
+    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 2, hold: "test-hold" as DurableHoldRef)) {
       HoldRecoveryRefused { refusal: HoldRecoveryHolderUnobservable { generation: _, holder: _, cause: _ } } => true
       _ => false
     })
@@ -376,7 +376,7 @@ test fn a_live_holder_blocks_an_observed_dead_holder_is_recovered_and_an_unobser
 // A DEAD VERDICT RECOVERS ONLY THE HOLD IT WAS TAKEN OF: the same verdict against a slot that moved
 // on, that another owner now holds, or that is already free recovers nothing.
 test fn a_dead_verdict_recovers_only_the_hold_it_was_taken_of() -> Bool {
-  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)
+  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as DurableHoldRef)
   (match eh_recovery_assess(observed: eh_held_at(owner: "mtcollins1-boot:4242", generation: 5), hold: "test-hold", report: dead) {
     HoldRecoveryRefused { refusal: HoldRecoverySlotMoved { reported: _, observed: _ } } => true
     _ => false
@@ -440,17 +440,16 @@ test fn a_recovery_report_about_another_hold_refuses_at_the_fence() -> Bool {
   let holder = "mtcollins1-boot:4242"
   let b_ref = "root1/slot-1" as DurableHoldRef
   let a_ref = "root1/slot-2" as DurableHoldRef
-  let report = eh_report(holder: holder, generation: 3, dead: 1)
+  let report_about_a = eh_report(holder: holder, generation: 3, dead: 1, hold: a_ref)
+  let report_about_b = eh_report(holder: holder, generation: 3, dead: 1, hold: b_ref)
   (match durable_hold_recovery_assess(
-    observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report,
-    presented: hold_fence_of(hold: a_ref, generation: 3),
+    observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report_about_a,
   ) {
     HoldRecoveryRefused { refusal: HoldRecoveryReportAboutAnotherHold { presented: _, current: _ } } => true
     _ => false
   })
     && (match durable_hold_recovery_assess(
-      observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report,
-      presented: hold_fence_of(hold: b_ref, generation: 3),
+      observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report_about_b,
     ) {
       HoldRecoveryEligible { generation: g, dead_holder: _, evidence: _ } => cas_generation_count(g: g) == 3
       _ => false
@@ -462,7 +461,7 @@ test fn named_window_head_moved_release_does_not_claim_an_observed_current_gener
     verify: NamedWindowHeadMoved { named_generation: 3 },
     hold: "demand-7|offer-1" as DurableHoldRef,
     owner: eh_owner(text: "demand-7|offer-1"),
-    acquired_generation: 3,
+    presented: hold_fence_of(hold: "demand-7|offer-1" as DurableHoldRef, generation: 3),
   ) {
     WindowedHoldReleaseNamedHeadMoved { named: n } =>
       cas_generation_count(g: n) == 3
@@ -472,7 +471,7 @@ test fn named_window_head_moved_release_does_not_claim_an_observed_current_gener
 }
 
 test fn named_window_head_moved_recovery_does_not_claim_an_observed_current_generation() -> Bool {
-  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)
+  let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1, hold: "test-hold" as DurableHoldRef)
   match windowed_hold_recovery_from_verify(verify: NamedWindowHeadMoved { named_generation: 3 }, hold: "test-hold" as DurableHoldRef, report: dead) {
     WindowedHoldRecoveryNamedHeadMoved { named: n } =>
       cas_generation_count(g: n) == 3

@@ -44,14 +44,14 @@ import gunbc.durable_cas_file_store {
 }
 import std.durable_exclusive_hold {
   DurableHoldObservation, DurableHoldOwnerRef, DurableHoldReleaseRef, HoldObservationUnavailable,
-  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable,
+  HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, Fence, hold_fence_of, DurableHoldRef,
 }
 import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquireLost, FileHoldAcquireOutcome, FileHoldAcquireStoreUnavailable, FileHoldAcquired,
   FileHoldKeyNotSlotAddressable, FileHoldOccupied, FileHoldReleaseKeyNotSlotAddressable,
   FileHoldReleaseLost, FileHoldReleaseOutcome, FileHoldReleaseStoreUnavailable, FileHoldReleased,
   FileHoldReleaseNotEligible, FileHoldReleasePlanned, FileHoldSlotUndecodable, file_hold_acquire,
-  file_hold_release_assess, file_hold_release_commit, observe_file_hold,
+  file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
 }
 import gunbc.host_state_root { HostStateTree, host_state_tree, host_state_tree_path }
 import gunbc.machine_intake.arrival_interlock { arrival_slot_key }
@@ -185,10 +185,14 @@ fn network_install_store_hold_release(
         // release (carrying the generation it just saw) or says the hold is not eligible; only the planned
         // one may reach the commit, so a slot this run does not own is never unlocked by this run.
         match file_hold_release_assess(
+          // OBSERVER RELEASE (named (c)): this route never acquired the hold; it re-OBSERVES the slot and
+          // frees the head it observes only when the owner read now is this run's. It therefore presents the
+          // observed head -- the owner and generation just read -- and the guard that acts is owner-match and
+          // generation staleness, not resource. There is no acquisition of its own to conserve here.
           root: store.root,
           slot_key: slot,
           owner: owner as DurableHoldOwnerRef,
-          acquired_generation: generation,
+          presented: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation),
           released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef,
         ) {
           FileHoldReleasePlanned { plan: plan } => match file_hold_release_commit(plan: plan) {

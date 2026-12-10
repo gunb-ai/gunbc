@@ -1059,7 +1059,7 @@ fn attempt_fenced_decide<P>(store: SlotStore, reference: NonEmptyStr, revision: 
       Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
       Present { value: c } => if (c.hold as String) != (hold as String) {
         AttemptFenceRefused { cause: AttemptFenceWrongSubject }
-      } else { match durable_hold_recovery_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, hold: hold, report: report, presented: hold_fence_of(hold: hold, generation: report.generation)) {
+      } else { match durable_hold_recovery_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, hold: hold, report: report) {
         HoldRecoveryRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceRecoveryRefused }
         HoldRecoveryEligible { generation: _, dead_holder: _, evidence: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
       } }

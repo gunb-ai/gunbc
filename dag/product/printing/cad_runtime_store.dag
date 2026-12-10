@@ -118,9 +118,9 @@ type CadBuildResult = CadBuilt | CadBuildFailed { reason: String }
 fn cad_build_under_lock(store: CadRuntimeStore, spec: CadRuntimeSpec, build: fn(String) -> CadBuildResult) -> CadBuildResult {
   let key = cad_runtime_spec_digest(spec: spec) as NonEmptyStr
   match file_hold_acquire(root: store.locks, slot_key: key, requested_owner: cad_lock_owner as DurableHoldOwnerRef) {
-    FileHoldAcquired { slot_key: _, owner: o, generation: g } => {
+    FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } => {
       let result = build(cad_environment_prefix(store: store, spec: spec))
-      let released = match file_hold_release_assess(root: store.locks, slot_key: key, owner: o, acquired_generation: g, released_by: cad_lock_owner as DurableHoldReleaseRef) {
+      let released = match file_hold_release_assess(root: store.locks, slot_key: key, owner: o, presented: fence, released_by: cad_lock_owner as DurableHoldReleaseRef) {
         FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
           FileHoldReleased { slot_key: _, generation: _ } => true
           FileHoldReleaseLost { slot_key: _ } => false

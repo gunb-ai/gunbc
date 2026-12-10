@@ -362,6 +362,11 @@ fn settle_cell_grant(
                   CellGrantReleasedUnderAnotherReceipt { slot_key: slot_key, generation: g, released_by: by }
                 }
               HoldReleaseHeldByAnotherOwner { generation: g, holder: h } => CellGrantReceiptForeign { slot_key: slot_key, holder: h, generation: g }
+              // The allocator self-release (fabric_allocation_assess_release) presents the allocation's own head fence, so the
+              // presented resource always names the slot being released and this arm is unreachable through the cell route; the
+              // typed refusal still exists at the std layer, so it is settled as a refusal here rather than panicking.
+              HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
+                CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the presented acquisition names a different hold than the cell being released" }
               HoldReleaseAgainstAnotherGeneration { acquired: a, observed: g } => CellGrantReceiptAgainstAnotherGeneration { slot_key: slot_key, receipt_generation: a, observed: g }
               HoldReleaseSlotUndecodable { generation: _, detail: d } => CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: d }
               HoldReleaseObservationUnavailable { cause: _ } => CellGrantSettlementStoreUnavailable { slot_key: slot_key, detail: "the cell hold could not be observed" }
