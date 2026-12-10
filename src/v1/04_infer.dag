@@ -3,7 +3,7 @@ module v1.compiler.infer
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
-import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine, discriminant_waiver_eligible }
+import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
@@ -13866,7 +13866,7 @@ fn payload_arm_tag_reference_is_waived(arm_name: String, scope: InferScope) -> B
 }
 
 fn payload_arm_tag_reference_waiver_results(target: CallTargetIdentity?, results: List<ArgInferResult>, scope: InferScope) -> List<ArgInferResult> {
-  if !discriminant_waiver_eligible(target: target) || (results |> count) != 1 {
+  if !v1.std.core.discriminant_waiver_eligible(target: target) || (results |> count) != 1 {
     results
   } else {
     results |> map(air =>

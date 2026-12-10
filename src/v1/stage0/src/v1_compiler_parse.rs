@@ -57,7 +57,6 @@ pub use crate::std_types::{is_container_type, NonEmptyStr, SourceSpan};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::transport_wall_deadline_key;
-use crate::v1_std_core::CallSemantics::*;
 use crate::v1_std_core::Cardinality::{CardOptional, Required};
 use crate::v1_std_core::CompilerDiagnostic::{InternalError, ParseError};
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
@@ -99,15 +98,15 @@ pub use crate::v1_std_core::{
     make_resource_use_node, make_text_part_node, make_variant_node, module_node, no_span,
     node_name_span, param_node_default_value, param_node_type_expr, pre_intern_tokens,
     render_span_location, rest_transport_node, service_config_properties, shell_transport_node,
-    std_reflection_discriminant_row, transport_auth_basic_key, transport_body_key,
-    transport_headers_key, transport_method_key, transport_path_key, transport_path_template_key,
-    transport_query_key, transport_response_format_key, transport_stdin_file_key,
-    transport_stdin_key, transport_tls_key, transport_url_key, type_param_kind_property_name,
-    undeclared_transport_node, unlocated_cause_phrase, variant_node_fields, variant_node_name_at,
-    with_required_cardinality, CallSemantics, Cardinality, CompilerDiagnostic, Connective,
-    DeclarationMarker, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, InferredNode,
-    InternResult, InternTable, MatchPattern, NewlineIndex, Node, OperationModifier,
-    ParsedModuleItemKind, SpanLocation, StringPart, Token, TokenShape, UnaryOpKind,
+    transport_auth_basic_key, transport_body_key, transport_headers_key, transport_method_key,
+    transport_path_key, transport_path_template_key, transport_query_key,
+    transport_response_format_key, transport_stdin_file_key, transport_stdin_key,
+    transport_tls_key, transport_url_key, type_param_kind_property_name, undeclared_transport_node,
+    unlocated_cause_phrase, variant_node_fields, variant_node_name_at, with_required_cardinality,
+    Cardinality, CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData,
+    ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable, MatchPattern,
+    NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation, StringPart, Token,
+    TokenShape, UnaryOpKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -15460,10 +15459,14 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                 );
                 let caret_callee_path = v1_rt::concat(
                     v1_rt::concat(
-                        std_reflection_discriminant_row().module_path.clone(),
+                        crate::v1_std_core::std_reflection_discriminant_row()
+                            .module_path
+                            .clone(),
                         ".".to_string(),
                     ),
-                    std_reflection_discriminant_row().decl_name.clone(),
+                    crate::v1_std_core::std_reflection_discriminant_row()
+                        .decl_name
+                        .clone(),
                 );
                 let callee = crate::v1_std_core::make_named_expr_node(
                     callee_mint.identity.clone(),
@@ -15489,7 +15492,6 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     Rc::new(vec![r.expr.clone()]),
                     call_span.clone(),
                     ctx.source_indices.clone(),
-                    std::option::Option::None,
                 );
                 Rc::new(ExprResult {
                     expr: call.clone(),
@@ -16040,7 +16042,6 @@ pub fn try_postfix(
                             r.args.clone(),
                             span.clone(),
                             ctx.source_indices.clone(),
-                            std::option::Option::None,
                         );
                         Rc::new(PostfixResult {
                             expr: call_expr.clone(),
@@ -16502,7 +16503,6 @@ pub fn make_call_expr(
     args: Rc<Vec<Rc<Node>>>,
     span: Rc<SourceSpan>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-    call_semantics: Option<Rc<CallSemantics>>,
 ) -> Rc<Node> {
     match (*lhs.expr_data.clone()).clone() {
         ExprData::ExprVar {
@@ -16511,7 +16511,7 @@ pub fn make_call_expr(
             occurrence_identity.clone(),
             crate::v1_std_core::expr_var_name_at(lhs.clone(), source_indices.clone()),
             Rc::new(ExprData::ExprCall {
-                call_semantics: call_semantics.clone(),
+                call_semantics: std::option::Option::None,
                 descent_evidence: std::option::Option::None,
             }),
             args.clone(),
@@ -16537,7 +16537,7 @@ pub fn make_call_expr(
             occurrence_identity.clone(),
             "<expr>".to_string(),
             Rc::new(ExprData::ExprCall {
-                call_semantics: call_semantics.clone(),
+                call_semantics: std::option::Option::None,
                 descent_evidence: std::option::Option::None,
             }),
             args.clone(),
@@ -17146,7 +17146,6 @@ pub fn parse_expr_loop_no_brace(
                         r.args.clone(),
                         span.clone(),
                         ctx.source_indices.clone(),
-                        std::option::Option::None,
                     );
                     {
                         let __tco_0 = r.tokens.clone();

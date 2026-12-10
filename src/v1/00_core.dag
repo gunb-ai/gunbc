@@ -16,7 +16,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.literal_elaboration { LiteralElaboration }
 import std.operator_realization { OperandDeclaration }
 import std.target_representation { VariantParentIdentity }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.decl_ref { DeclarationRef }
 import std.generated_provider { GeneratedProviderUnavailableCause, generated_provider_unavailable_message }
 import std.induction { SubValueRelation }
 import std.occurrence_identity {
@@ -231,14 +231,14 @@ type CallTargetIdentity
 // and a `LocallyBoundCall` or `CallableTargetUndetermined` answers false, which is why the separate
 // `callee_is_body_binding` test is subsumed: a local binding answers `LocallyBoundCall`, not a
 // declaration identity.
-data std_reflection_discriminant_row: DeclarationRef = decl_ref(module_path: "std.reflection", decl_name: "discriminant")
+data std_reflection_discriminant_row: DeclarationRef = std.decl_ref.decl_ref(module_path: "std.reflection", decl_name: "discriminant")
 
 fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
   match target {
     SourceDeclarationCall { owner_module_path: m, decl_name: dn } =>
-      declaration_ref_eq(a: decl_ref(module_path: m, decl_name: dn), b: std_reflection_discriminant_row)
+      std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: m, decl_name: dn), b: std_reflection_discriminant_row)
     RuntimePrimitiveCall { primitive_name: _, projected_from: Present { value: d } } =>
-      declaration_ref_eq(a: decl_ref(module_path: d.owner_module_path, decl_name: d.decl_name), b: std_reflection_discriminant_row)
+      std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: d.owner_module_path, decl_name: d.decl_name), b: std_reflection_discriminant_row)
     RuntimePrimitiveCall { primitive_name: _, projected_from: Absent } => false
     LocallyBoundCall { name: _ } => false
     CallableTargetUndetermined => false

@@ -1,30 +1,21 @@
 module test.claim.discriminant_waiver_predicate_controls
 
-import std.types { Bool }
-import v1.std.core {
-  CallTargetIdentity,
-  SourceDeclarationCall,
-  RuntimePrimitiveCall,
-  LocallyBoundCall,
-  discriminant_waiver_eligible,
-  std_reflection_discriminant_row,
-}
-
-// SUPPLIED-INPUT CONTROLS AGAINST THE PRODUCTION WAIVER PREDICATE discriminant_waiver_eligible(target)
+// SUPPLIED-INPUT CONTROLS AGAINST THE PRODUCTION WAIVER PREDICATE v1.std.core.discriminant_waiver_eligible
 // (v1.std.core / 00_core). The compile-level RED/GREEN/CONTROL set lives in the sibling module
 // test.claim.infer_discriminant_identity_waiver; those drive the whole inference pipeline through authored
-// seam SOURCES. This module feeds CallTargetIdentity values DIRECTLY into the production predicate so the
-// arms a source cannot naturally produce (the no-target refusal, the bounded-arm name-bounding, a homonym,
-// a local binding) are still executable and committed.
+// seam SOURCES. This module feeds v1.std.core.CallTargetIdentity values DIRECTLY into the production predicate
+// so the arms a source cannot naturally produce (the no-target refusal, the bounded-arm name-bounding, a
+// homonym, a local binding) are still executable and committed.
 //
 // ROUTE B (stern-ant-257 ruling msg_d0a1d1f3) RETIRED the caret mint witness and its two-witness agreement
 // predicate: 02_parse now lowers the compiler-minted caret to a call on the canonical qualified callee
 // std.reflection.discriminant, so the declaration identity travels in the PATH (one carrier), never in a side
 // SourceDeclarationCall stamp. The controls that tested that mint witness (minted_plain_source_target over
-// PlainCallSemantics vs ResolvedDirectCallSemantics, the by-identity outcome authority call_target_outcome_for_declaration,
-// the caret_mint_authority states) exercised machinery that no longer exists and are removed with it. What
-// remains is the single fail-closed decision over the RESOLVED target, which gates the empty-record-arm tag-probe
-// waiver for the AUTHORED populations B (qualified) and C (legacy ambient-bare):
+// PlainCallSemantics vs ResolvedDirectCallSemantics, the by-identity outcome authority
+// call_target_outcome_for_declaration, the caret_mint_authority states) exercised machinery that no longer
+// exists and are removed with it. What remains is the single fail-closed decision over the RESOLVED target,
+// which gates the empty-record-arm tag-probe waiver for the AUTHORED populations B (qualified) and C (legacy
+// ambient-bare):
 //   - the single fail-closed decision over the RESOLVED target admits ONLY the row identity or the bounded
 //     legacy ambient-bare spelling exception;
 //   - the NO-target case (Absent) refuses;
@@ -37,70 +28,70 @@ import v1.std.core {
 // still gate the real call.
 //
 // EXECUTION ROUTE AND STATUS (honest frontier, mirrors test.claim.phantom_alias_opacity_native). This
-// module imports v1.std.core DIRECTLY to feed values into the production predicate -- arms a source cannot
-// produce (the no-target refusal, the bounded-arm name-bounding). Its module name deliberately does NOT match
-// any v2.workflow.required_floor required_gate_prefixes row, so the required floor does NOT plan it (gate
-// rosters are closed to growth without operator sign-off; a prefix match -- not a roster edit -- is the only
-// admission-by-construction); like the frontier native seed-adapter controls it is executed by the routed
-// harness over `--source-root dag --source-root src/v2 --source-root src/v1`, where those imports resolve
-// (UNOBSERVED / unresolved-import under the default (dag, src/v2) pair, exactly as the phantom frontier
-// behaves). The ENROLLED executing evidence for the waiver is the required-floor claim
-// test.claim.infer_discriminant_identity_waiver (admitted by the `test.claim.infer_` prefix).
+// module references v1.std.core by FULL PATH at every use site (no imports) to feed values into the production
+// predicate -- arms a source cannot produce (the no-target refusal, the bounded-arm name-bounding). Its module
+// name deliberately does NOT match any v2.workflow.required_floor required_gate_prefixes row, so the required
+// floor does NOT plan it (gate rosters are closed to growth without operator sign-off; a prefix match -- not a
+// roster edit -- is the only admission-by-construction); like the frontier native seed-adapter controls it is
+// executed by the routed harness over `--source-root dag --source-root src/v2 --source-root src/v1`, where
+// those full-path references resolve (UNOBSERVED / unresolved reference under the default (dag, src/v2) pair,
+// exactly as the phantom frontier behaves). The ENROLLED executing evidence for the waiver is the required-floor
+// claim test.claim.infer_discriminant_identity_waiver (admitted by the `test.claim.infer_` prefix).
 
-// The ONE row the predicate compares against -- imported, never re-spelled, so a rename of
-// std_reflection_discriminant_row moves these expectations with it.
-fn the_row() -> CallTargetIdentity {
-  SourceDeclarationCall {
-    owner_module_path: std_reflection_discriminant_row.module_path,
-    decl_name: std_reflection_discriminant_row.decl_name,
+// The ONE row the predicate compares against -- referenced by full path, never re-spelled, so a rename of
+// v1.std.core.std_reflection_discriminant_row moves these expectations with it.
+fn the_row() -> v1.std.core.CallTargetIdentity {
+  v1.std.core.SourceDeclarationCall {
+    owner_module_path: v1.std.core.std_reflection_discriminant_row.module_path,
+    decl_name: v1.std.core.std_reflection_discriminant_row.decl_name,
   }
 }
 
 // A foreign module carrying the SAME declaration name: a homonym on the qualified path.
-fn foreign_row() -> CallTargetIdentity {
-  SourceDeclarationCall { owner_module_path: "test.claim.foreign_owner", decl_name: std_reflection_discriminant_row.decl_name }
+fn foreign_row() -> v1.std.core.CallTargetIdentity {
+  v1.std.core.SourceDeclarationCall { owner_module_path: "test.claim.foreign_owner", decl_name: v1.std.core.std_reflection_discriminant_row.decl_name }
 }
 
 // The bare ambient head: builtin resolution answered a primitive by spelling with NO projected declaration.
-fn bare_row_head() -> CallTargetIdentity {
-  RuntimePrimitiveCall { primitive_name: std_reflection_discriminant_row.decl_name, projected_from: Absent }
+fn bare_row_head() -> v1.std.core.CallTargetIdentity {
+  v1.std.core.RuntimePrimitiveCall { primitive_name: v1.std.core.std_reflection_discriminant_row.decl_name, projected_from: Absent }
 }
 
 // A bare ambient head of a DIFFERENT primitive -- the bounded spelling arm must not admit it.
-fn bare_foreign_head() -> CallTargetIdentity {
-  RuntimePrimitiveCall { primitive_name: "not_the_discriminant_builtin", projected_from: Absent }
+fn bare_foreign_head() -> v1.std.core.CallTargetIdentity {
+  v1.std.core.RuntimePrimitiveCall { primitive_name: "not_the_discriminant_builtin", projected_from: Absent }
 }
 
 // POSITIVE: an identity-resolved discriminant (SourceDeclarationCall for the row) admits.
-test fn identity_resolved_row_admits() -> Bool {
-  discriminant_waiver_eligible(target: Present { value: the_row() })
+test fn identity_resolved_row_admits() -> std.types.Bool {
+  v1.std.core.discriminant_waiver_eligible(target: Present { value: the_row() })
 }
 
 // POSITIVE (population C): the bare ambient head is admitted ONLY by the bounded spelling exception.
-test fn bare_ambient_head_admits_via_bounded_exception() -> Bool {
-  discriminant_waiver_eligible(target: Present { value: bare_row_head() })
+test fn bare_ambient_head_admits_via_bounded_exception() -> std.types.Bool {
+  v1.std.core.discriminant_waiver_eligible(target: Present { value: bare_row_head() })
 }
 
 // CONTROL (no resolved target): nothing answered the call -- refuse.
-test fn no_target_refuses() -> Bool {
-  !discriminant_waiver_eligible(target: Absent)
+test fn no_target_refuses() -> std.types.Bool {
+  !v1.std.core.discriminant_waiver_eligible(target: Absent)
 }
 
 // CONTROL: a bare ambient head whose primitive spelling is NOT the row's decl_name does not admit -- the
-// exception is bounded to std_reflection_discriminant_row.decl_name, not any bare head.
-test fn bare_wrong_primitive_refuses() -> Bool {
-  !discriminant_waiver_eligible(target: Present { value: bare_foreign_head() })
+// exception is bounded to v1.std.core.std_reflection_discriminant_row.decl_name, not any bare head.
+test fn bare_wrong_primitive_refuses() -> std.types.Bool {
+  !v1.std.core.discriminant_waiver_eligible(target: Present { value: bare_foreign_head() })
 }
 
 // CONTROL (homonym on the qualified path): a `<foreign_owner>.discriminant` SourceDeclarationCall is a
 // SourceDeclarationCall for a DIFFERENT owner -- neither a RuntimePrimitiveCall (bounded arm cannot fire)
 // nor equal to the row (identity arm refuses).
-test fn qualified_homonym_refuses() -> Bool {
-  !discriminant_waiver_eligible(target: Present { value: foreign_row() })
+test fn qualified_homonym_refuses() -> std.types.Bool {
+  !v1.std.core.discriminant_waiver_eligible(target: Present { value: foreign_row() })
 }
 
 // CONTROL: a LocallyBoundCall (a function value bound to the name / a shadower) is neither a RuntimePrimitiveCall
 // nor the row, so it refuses.
-test fn locally_bound_callee_refuses() -> Bool {
-  !discriminant_waiver_eligible(target: Present { value: LocallyBoundCall { name: std_reflection_discriminant_row.decl_name } })
+test fn locally_bound_callee_refuses() -> std.types.Bool {
+  !v1.std.core.discriminant_waiver_eligible(target: Present { value: v1.std.core.LocallyBoundCall { name: v1.std.core.std_reflection_discriminant_row.decl_name } })
 }

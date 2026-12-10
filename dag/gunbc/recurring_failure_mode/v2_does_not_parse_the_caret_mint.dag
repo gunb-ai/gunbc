@@ -1,0 +1,47 @@
+module gunbc.recurring_failure_mode.v2_does_not_parse_the_caret_mint
+
+
+// SEED/V2 GRAMMAR DIVERGENCE: the v1 seed parses the compiler-minted caret call `^(<expr>)` (the parse_caret_expr
+// ShLParen arm, tokenized by v1.compiler.tokenize's `"^" -> ShCaret`), but the v2 NATIVE parse front end has no row
+// for it, so a well-formed module that USES a real caret in authored code is refused by the native parse-population
+// (v2-bootstrap "Walk parse-population") at parse_g0_tokens_remain. This is the same class as
+// gunbc.recurring_failure_mode::v2_does_not_parse_the_coalesce_operator (the seed accepts a syntax the native grammar
+// lacks; loud at parse; the mitigation is that such source is evidenced OUTSIDE the natively-parsed corpus). The
+// compiler-minted caret controls therefore live in the v1 test lane (src/v1/tests/claim, seed route), beside the base
+// real-caret control, on the merits -- NOT because the walk refuses, and the gap is recorded here, not hidden.
+
+data v2_does_not_parse_the_caret_mint: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "v2_does_not_parse_the_caret_mint" as std.types.NonEmptyStr,
+
+  rung: gunbc.recurring_failure_mode.RungRead {
+    found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+    standing: gunbc.recurring_failure_mode.BelowCeiling {
+      current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable },
+      ceiling: gunbc.guarantee_rung.StructurallyGuaranteed,
+      blocker: gunbc.rung_climb.ClimbableButUnbuilt,
+      trigger_capability: "the v2 native parse front end (the lex table in v2.std.compilers.lexing and the operator/sugar grammar in v2.std.compilers.sugar / v2.extdeps.languages.dag) admits the compiler-minted caret `^(expr)` -- a caret token plus a primary-expression rule that mints the discriminant call -- so a well-formed authored module that uses it is parsed by the native parse-population instead of refused at parse_g0_tokens_remain",
+    },
+  },
+
+  receipts: [
+    "**the v2 native parser does not parse the compiler-minted caret** (authored .dag source using the compiler-minted `^(<expr>)`, which the v1 seed parses via parse_caret_expr / ShCaret, is refused by the native v2 parse front end).",
+
+    "INVALID STATE: a well-formed module whose body contains a real caret mint `let x = ^(v)` is refused at native parse while the seed accepts it, so the two front ends disagree on one source (gunbc.design_argument::self_hosting: here v2 refuses valid source).",
+
+    "HARM: loud, not silent -- the native parse-population step refuses the module, so v2-bootstrap goes red on any PR adding such source; and no .dag claim under the walked roots (dag/, src/v2/) can contain a real caret mint, so caret-mint behaviour can be evidenced only OUTSIDE the natively-parsed corpus (the v1 test lane in src/v1/tests/claim, seed route).",
+
+    "SPECIMEN (gunbc#17683, 2026-12-09, native parse-population --reuse-from the nearest published ancestor, --source-root dag --source-root src/v2): 'parse_g0_tokens_remain at 139:20' on head 798299c05a3 for the control-2 mint `let via_caret = ^(v)` in dag/test/claim/infer_discriminant_identity_waiver.dag (v2-bootstrap run 48416794196, job 148706990636); the refusal falls exactly on the `^` with a parenthesised operand on its right. The v1 seed parses the SAME module cleanly (the v1 test lane runs its caret controls HELD).",
+
+    "RESOLUTION OF THE SPECIMEN (route B, this PR, stern-ant-257 ruling msg_b955bace): the caret-mint controls were RELOCATED to v1.tests.claim.discriminant_caret_mint_controls (src/v1/tests/claim) on the merits -- the caret mint is v1 seed parse/infer behaviour, the same class as the base real-caret control v1.tests.claim.parse_source_extent_control_test -- so the native walk no longer ingests a real caret. This is the mitigation, NOT a cure: the grammar gap stands until the trigger_capability lands.",
+
+    "NOT A CURE, STATED: relocating the controls keeps v2-bootstrap green but does not make the v2 native front end understand the caret; a future PR that needs a real caret inside the walked corpus must first land the grammar change (the trigger above), which is out of scope for #17683.",
+
+    "RUNG: found on rung 1 (mitigatable): the failure is loud and contained at native parse.",
+
+    "CEILING 3, structurally guaranteed once built: when the native grammar admits the caret mint, no Accepted program meets the refusal.",
+
+    "REVIEW TELL: evidence that a construct parses taken from a string-literal fixture or a comment rather than authored code; a source rewrite (or a control relocation) made only so the native parser accepts it, with no row naming the grammar gap -- this row is that naming.",
+  ],
+
+  evidence: [],
+}
