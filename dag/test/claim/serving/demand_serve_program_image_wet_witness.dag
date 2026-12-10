@@ -205,7 +205,8 @@ test fn restart_with_unchanged_closure_starts_the_stored_product_without_resolve
 // CONTROL 1 (same responses). The same program answers the same way with no store beside its binary,
 // on the run that fills a store, and on the run that reuses it: the stored product is not a different
 // program, and a binary with no store directory beside it has no store at all -- and says so, naming the
-// path it looked for (operator, 2026-12-09: a missing store is visible on every run). The comparison is
+// path it looked for (gunbc.design_ruling resolved_program_store_beside_the_binary_operator_ruled_2026_12_10:
+// a run with no store says so). The comparison is
 // against the value the probe's own source computes, so three matching wrong answers cannot pass.
 test fn reuse_answers_exactly_as_a_resolve_does() -> Bool {
   let dir = w_stage(label: "same")
@@ -346,7 +347,8 @@ test fn the_seed_part_of_the_key_is_the_build_stamp() -> Bool {
 }
 
 // NO FLAG NAMES THE STORE. The run verb declares no option for a store root: the binary's own path names
-// it (operator ruling relayed 2026-12-09, Q2: the flag is not approved). RED: a run option whose field or
+// it (gunbc.design_ruling resolved_program_store_beside_the_binary_operator_ruled_2026_12_10: the flag was
+// offered and not chosen). RED: a run option whose field or
 // long name names a store.
 test fn the_run_verb_declares_no_store_root_option() -> Bool {
   let run_sub = gunbc_cli_subcommands() |> filter(s => s.verb == "run")
@@ -372,6 +374,19 @@ test fn the_lift_is_recorded_as_a_ruling_row_and_rules_only_the_lift() -> Bool {
         && string_contains(s: r.provenance, pattern: "NOTHING ELSE IS RULED HERE")
         && !string_contains(s: r.provenance, pattern: "--materialization-store-root")
         && !string_contains(s: r.provenance, pattern: "Srv2Deploy")
+    )
+}
+
+// THE STORE'S PLACE IS A RULING, NOT A RELAY. The location every claim above exercises is recorded as the
+// operator's answer (gunbc.design_ruling resolved_program_store_beside_the_binary_operator_ruled_2026_12_10),
+// which names the option it chose, the one change it asked for, and the flag it did not choose. RED: the row
+// is deleted, or no longer records the chosen option or the declined flag.
+test fn the_store_location_is_a_recorded_ruling() -> Bool {
+  design_rulings()
+    |> any(r =>
+      string_contains(s: r.reference.decl_name as String, pattern: "resolved_program_store_beside_the_binary_operator_ruled_2026_12_10")
+        && string_contains(s: r.provenance, pattern: "Next to the binary")
+        && string_contains(s: r.provenance, pattern: "--materialization-store-root` was offered and not chosen")
     )
 }
 

@@ -1,7 +1,7 @@
 //! THE RESOLVED-PROGRAM STORE OF `gunbc run` (roadmap node demand-serve-program-image,
 //! gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05, hold lifted by
 //! gunbc.design_ruling::resolved_program_store_host_wiring_hold_lifted_2026_12_09; the store's place
-//! beside the binary is the operator's 2026-12-09 answer Q2, relayed and not yet a ruling row).
+//! beside the binary is gunbc.design_ruling::resolved_program_store_beside_the_binary_operator_ruled_2026_12_10).
 //!
 //! Every `gunbc run` resolves its entry closure before it evaluates anything, and the
 //! recurring-failure row `gunbc.recurring_failure_mode`
@@ -29,7 +29,8 @@
 //! (`gunbc.resolved_program_materialization` `resolved_program_store_root`, restated here as
 //! `STORE_LEAF`). Every unit that runs `gunbc` already names its binary -- the forced command, the
 //! hand-off, a service's start line -- so naming the binary names the store, and no flag and no
-//! environment variable carries it (operator, 2026-12-09: no new flag, no hidden env-var surface). The
+//! environment variable carries it (gunbc.design_ruling
+//! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
 //! directory is created by the instance's own provisioning (the setup plan's directory rows and the
 //! instance directory demands), never by this module: a binary with no such directory beside it has no
 //! store, and runs exactly as before this module existed.
@@ -128,7 +129,8 @@ pub(crate) fn store_root_beside(executable: &Path) -> Option<PathBuf> {
 /// The store this process may use: the provisioned directory beside the running binary. `Ok(None)`
 /// when nothing is there -- no store, the run resolves as before -- and then a `no store` line naming the
 /// derived path is printed, on every run, so a missing store is visible and countable rather than silent
-/// (operator, 2026-12-09, approving this route). A path that is there and is not a directory, or that
+/// (gunbc.design_ruling resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). A path that
+/// is there and is not a directory, or that
 /// cannot be inspected, REFUSES: a store the instance provisioned and this process cannot read is not the
 /// same fact as no store, and treating it as absent would resolve silently past it.
 pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, String> {
