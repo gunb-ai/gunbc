@@ -1244,6 +1244,46 @@ pub fn rc_map_merge<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
     result
 }
 
+// THE ONE REPRESENTATIVE-PRESERVING INSERT AUTHORITY FOR ADMITTED KEY CARRIERS (roadmap node
+// routed-carrier-key-equality-realization; side-chat ruling 2026-12-10: ONE insert authority,
+// consumed by the admitted merge helper -- retention is never implemented twice). An ADMITTED map
+// compares its keys by the DECLARED relation (realized on the emitted carrier by the delegating
+// Eq/Hash the key judgment emits for its admitted instantiation), and im's insert REPLACES the
+// stored (K, V) pair: an insert at an equivalent key would RE-KEY the entry, so enumeration and
+// serialization would answer with the replacing key instead of the original representative -- the
+// divergence the interpreted route does not have (its std HashMap keeps the existing key).
+// get_key_value resolves through the realized relation; re-inserting the STORED key keeps the
+// entry's original representative while the value updates. Unadmitted maps never reach these two
+// functions: rc_map_insert and rc_map_merge keep their existing behaviour unchanged, and the
+// emitter selects these bridges only where the checker's one key_realization_judgment admits the
+// map argument's key carrier at the position the write op is lowered.
+pub fn rc_map_insert_admitted<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
+    map: Rc<HashMap<K, V>>,
+    key: K,
+    value: V,
+) -> Rc<HashMap<K, V>> {
+    let mut m = map;
+    let existing = Rc::make_mut(&mut m)
+        .get_key_value(&key)
+        .map(|(k, _)| k.clone());
+    Rc::make_mut(&mut m).insert(existing.unwrap_or(key), value);
+    m
+}
+
+// The admitted merge CONSUMES the one insert authority above (every overlay entry lands through it:
+// an equivalent overlay key takes the overlay's value and keeps the base's representative). It does
+// not re-implement retention.
+pub fn rc_map_merge_admitted<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
+    base: Rc<HashMap<K, V>>,
+    overlay: Rc<HashMap<K, V>>,
+) -> Rc<HashMap<K, V>> {
+    let mut result = base;
+    for (k, v) in overlay.iter() {
+        result = rc_map_insert_admitted(result, k.clone(), v.clone());
+    }
+    result
+}
+
 pub fn rc_index_by<V: Clone, F: Fn(&V) -> String>(
     list: Rc<Vec<V>>,
     key_fn: F,
