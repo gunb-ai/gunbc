@@ -436,7 +436,6 @@ test fn w_encoded_waiting_roundtrips_recovery_history() -> Bool {
   let recorded = CallerWorkRecord {
     work: work_a,
     seat: seat_a,
-    generation: Present { value: witness_cas_generation(n: 2) },
     phase: WorkWaiting,
     recovery: [
       RecoveryEvent { kind: RecoveryProbe, succeeded: true },
@@ -468,7 +467,6 @@ test fn w_bound_deficit_decode_refuses_a_negative_count() -> Bool {
   let zero = CallerWorkRecord {
     work: work_a,
     seat: seat_a,
-    generation: Present { value: witness_cas_generation(n: 2) },
     phase: WorkRecoveryBoundExceeded { deficit: recovery_bound_deficit(events: [] as List<RecoveryEvent>) },
     recovery: [] as List<RecoveryEvent>,
   }
@@ -496,7 +494,6 @@ test fn w_tab_in_work_id_roundtrips_through_json() -> Bool {
   let recorded = CallerWorkRecord {
     work: "logical\twork" as LogicalWorkId,
     seat: seat_a,
-    generation: Present { value: witness_cas_generation(n: 2) },
     phase: WorkWaiting,
     recovery: [] as List<RecoveryEvent>,
   }
@@ -514,7 +511,6 @@ test fn w_tab_in_reservation_roundtrips_through_json() -> Bool {
   let recorded = CallerWorkRecord {
     work: work_a,
     seat: Present { value: SeatRef { partition: "part-a" as PartitionId, reservation: "grant\twork" as ReservationRef } },
-    generation: Present { value: witness_cas_generation(n: 2) },
     phase: WorkWaiting,
     recovery: [] as List<RecoveryEvent>,
   }
@@ -997,7 +993,7 @@ test fn w_a_rebind_naming_the_right_reservation_in_the_wrong_partition_refuses()
 // with no seat is claimed only by a rebind that expects none; a record that holds a seat refuses a rebind that
 // expects none; a record with no seat refuses one that expects a seat it never held.
 test fn w_an_unplaced_record_is_claimed_only_by_a_rebind_expecting_no_seat() -> Bool {
-  let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, generation: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
+  let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
   let next = SeatRef { partition: "part-a" as PartitionId, reservation: "seat-1" as ReservationRef }
   (match rebind_reservation(snapshot: unplaced, work: work_a, expected: none, next: next) {
     ReservationRebound { record: r } => seat_reservation_text(seat: r.seat) == "seat-1"
@@ -1023,7 +1019,7 @@ test fn w_an_unplaced_record_is_claimed_only_by_a_rebind_expecting_no_seat() -> 
 }
 
 test fn w_a_commit_against_an_unplaced_record_refuses_at_the_fence() -> Bool {
-  let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, generation: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
+  let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
   match commit_attempt(snapshot: unplaced, fence: money_commit_fence(n: 2), work: work_a) {
     AttemptFenceRefused => true
     AttemptCommitted { record: _ } => false
@@ -1034,16 +1030,15 @@ test fn w_a_commit_against_an_unplaced_record_refuses_at_the_fence() -> Bool {
 }
 
 
-// THE MONEY/SEAT-RECORD GENERATION RE-TYPE PRESERVES THE PERSISTED WIRE. A CallerWorkRecord's
-// generation is now a CasGeneration? (absent = never-fenced offer sentinel, Present = the
-// committed fence generation). The wire is UNCHANGED: absent encodes to 0, Present encodes to
-// cas_generation_count, and a negative stored value refuses. These controls feed a PRE-CHANGE
-// stored record back through the real decoder/encoder and assert byte-identical round-trips for
-// both pre-change shapes (offer at 0, committed at >=1), and a negative refusal. Nothing reads
-// this field to decide anything (admission runs over the presented fence vs the held head); the
-// committed record does not say WHICH counter (money epoch or seat grant) its generation came
-// from -- the arm is fixed by which AttemptFence admitted the commit. Recorded limit, not a wire
-// to widen here.
+// THE CALLER RECORD CARRIES NO GENERATION. The old CallerWorkRecord.generation mixed a 0-based
+// money epoch with a 1-based seat generation and the stored bytes never said which, so any reading
+// of it invented provenance the history cannot establish. Nothing reads it to decide anything
+// (admission runs over the presented fence vs the held head), so the field is gone from the type and
+// from new writes. The controls below ship the ORIGINAL canonical bytes for the two pre-change shapes
+// (waiting, and completed/seated), decode them, and check the re-encode reproduces those bytes exactly
+// (a fidelity check against an external reference, not an encode-twice); a legacy "generation" key is
+// shown tolerated on read and dropped on write. The genuine negative-generation refusals live in the
+// money-epoch and cell decoders (real CAS generations), not here.
 
 // A pre-change offer record stored a "generation" key. The record no longer carries a generation:
 // the old field mixed a 0-based money epoch with a 1-based seat generation and the bytes never said
