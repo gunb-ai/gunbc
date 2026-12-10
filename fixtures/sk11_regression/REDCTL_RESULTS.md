@@ -78,3 +78,16 @@ no established callee identity" - refused AT ADMISSION by declaration kind, the
 shape-cause population is gone. Accepted twins unchanged: fx_redctl_rightkind rc=0,
 fx_data_home rc=0, fx_data_caller rc=0 (data VALUE calls, census arm of the one
 predicate).
+
+## Import-gate trim (manager msg_6a20bbb0), head 46b7f928ded
+
+The four fx_gen_mod { Sk11Box } imports (row/_named/_pos/_type) were vestigial from the
+let-form drafts and deleted. All four controls re-executed WITHOUT the import:
+head binary 99175e1bbaa756d8... (tree 46b7f928ded, dirty 0): all four refuse at admission
+("no established callee identity", kind cause); accepted twins fx_redctl_rightkind and
+fx_redctl_probe_caller rc=0. Pre-gate binary 603f735e991fdcd5...: three row forms still
+carry the admission proof (shape/registry causes); type control refuses both sides (pin).
+No finding: the type control's full-path callee still resolves without the import
+(refusal is at callee identity, not resolution). Import gate now TOTAL=3, exactly the
+admitted control subjects: fx_r1c_import (+std.algebra.list_head), fx_txt_bare_use
+(+v2.std.text.String), fx_data_caller (+fixtures.sk11_regression.fx_data_home.sk11_rows).
