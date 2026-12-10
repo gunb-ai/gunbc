@@ -31,7 +31,7 @@ fn probe_ctx() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionC
 fn head_occ_probe() -> String {
   match probe_ctx() {
     v2.std.diagnostic.Rejected { diagnostics: ds } =>
-      concat("OCCX|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds))
+      concat("OCCX|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds), " @ ", diag_loci(ds: ds))
     v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
       concat("OCCX|", v2.compiler.resolve.probe_head_occurrences(shared: ctx))
   }
@@ -48,4 +48,16 @@ fn probe_run() -> std.process.ProcessExit {
     v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
       fail(concat("PROBE|", v2.compiler.resolve.callees_equivalence_probe(shared: ctx)))
   }
+}
+
+fn diag_one(d: v2.std.diagnostic.Diagnostic) -> String {
+  match d.at {
+    v2.std.diagnostic.DeclarationLocus { declaration: q } =>
+      concat(symbol_lexeme(sym: d.reason), "@", v2.std.qualified_name.qualified_name_to_dotted_string(qn: q))
+    _ => concat(symbol_lexeme(sym: d.reason), "@noloc")
+  }
+}
+
+fn diag_loci(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  join(map(concat([ds.head], ds.tail), d => diag_one(d)), " | ")
 }
