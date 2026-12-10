@@ -253,8 +253,14 @@ fn r2_head_staging_join(a: R2HeadStagingCustody, b: R2HeadStagingCustody) -> R2H
 // staging write failed -- and that is a PRECONDITION step BESIDE the carrier, never a delivery state.
 // Claiming such a refusal was the store answering (an earlier shape used settled R2HeadStoreRefused for a
 // mktemp failure) is the defect this removes: no PUT was attempted, so the store never answered.
+// Likewise r2_head_advance_plan can decide an outcome from the OBSERVED head without any PUT: a refused
+// initial read, a locally exhausted generation space, or an observed head the expectation does not admit
+// (a legitimate move). Each establishes a domain outcome, but nothing was sent, so it is an UNWRITTEN step
+// BESIDE the carrier carrying the typed outcome (R2HeadStoreRefused / R2HeadMovedFrom) -- not a delivery.
+// Only r2_head_result_of, which runs after a PUT was attempted, puts an outcome ON the carrier.
 type R2HeadAdvanceVerdict
   = R2HeadPreconditionRefused { cause: NonEmptyStr }
+  | R2HeadAdvanceUnwritten { settled: R2HeadSettled }
   | R2HeadAdvanceStep { delivery: Delivery<R2HeadSettled, R2HeadUnanswered> }
 
 type R2HeadAdvance {
@@ -263,13 +269,29 @@ type R2HeadAdvance {
   staging: R2HeadStagingCustody
 }
 
-// The two ways to build an advance: an attempted effect riding the carrier, or a local precondition refusal.
+// The ways to build an advance: an attempted effect riding the carrier, a plan outcome with nothing sent,
+// or a local precondition refusal.
 fn r2_head_advance_step(delivery: Delivery<R2HeadSettled, R2HeadUnanswered>, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: delivery }, credential: credential, staging: staging }
 }
 
+fn r2_head_advance_unwritten(settled: R2HeadSettled, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
+  R2HeadAdvance { verdict: r2_head_verdict_of_unwritten(settled: settled), credential: credential, staging: staging }
+}
+
 fn r2_head_advance_precondition(cause: NonEmptyStr, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
   R2HeadAdvance { verdict: r2_head_verdict_of_staging_failure(cause: cause), credential: credential, staging: staging }
+}
+
+// ONE HOME FOR THE PLAN-UNWRITTEN CLASSIFICATION. When r2_head_advance_plan decides a settled outcome
+// WITHOUT any PUT -- a refused initial read, a locally exhausted generation space, or an observed head the
+// expectation does not admit -- nothing was sent, so the typed outcome rides BESIDE the carrier as
+// R2HeadAdvanceUnwritten, NOT as an Answered delivery (settled_by_answer at that arm claimed a PUT the
+// store never saw). r2_head_advance routes its SettleUnwritten plan arm through here, and the witness drives
+// the same function, so a red that restores settled_by_answer there is caught at the consumer's reading
+// (r2_head_advance_delivered must find no delivery while the typed exhaustion/move/refusal is kept).
+fn r2_head_verdict_of_unwritten(settled: R2HeadSettled) -> R2HeadAdvanceVerdict {
+  R2HeadAdvanceUnwritten { settled: settled }
 }
 
 // ONE HOME FOR THE STAGING-FAILURE CLASSIFICATION. When the private staging directory could not be minted
@@ -282,10 +304,12 @@ fn r2_head_verdict_of_staging_failure(cause: NonEmptyStr) -> R2HeadAdvanceVerdic
   R2HeadPreconditionRefused { cause: cause }
 }
 
-// THE CARRIER, WHEN THERE IS ONE. A local head-store refusal (mktemp / staging write) has no delivery to ask.
+// THE CARRIER, WHEN THERE IS ONE. A plan-unwritten outcome or a local head-store refusal (mktemp / staging
+// write) has no delivery to ask.
 fn r2_head_advance_delivered(verdict: R2HeadAdvanceVerdict) -> Delivery<R2HeadSettled, R2HeadUnanswered>? {
   match verdict {
     R2HeadAdvanceStep { delivery: delivery } => Present { value: delivery }
+    R2HeadAdvanceUnwritten { settled: _ } => none
     R2HeadPreconditionRefused { cause: _ } => none
   }
 }
@@ -398,19 +422,25 @@ fn r2_head_other_object_at_successor_generation(observed: FabricHeadReading, suc
 
 // THE PROJECTION TO THE INTERFACE, GATED BY THE SEALED ADMISSION. Only a known outcome projects; an
 // unknown one has no FabricHeadAdvance to become. A local precondition refused is not an outcome at all.
+fn r2_head_settled_fabric_advance(settled: R2HeadSettled) -> FabricHeadAdvance? {
+  match settled {
+    R2HeadAdvancedTo { object: o, generation: g } => Present { value: FabricHeadAdvanced { object: o, generation: g } }
+    R2HeadMovedFrom { expected: e, observed: r } => Present { value: FabricHeadMoved { expected: e, observed: r } }
+    R2HeadStoreRefused { fault: f } => Present { value: FabricHeadAdvanceRefused { fault: f } }
+  }
+}
+
 fn r2_head_fabric_advance(admitted: R2HeadCasAdmitted, result: R2HeadAdvance) -> FabricHeadAdvance? {
   match result.verdict {
     R2HeadPreconditionRefused { cause: _ } => none
+    // A plan-decided outcome with nothing sent still projects its typed result (a move, a refusal) to the
+    // consumer -- the projection is kept, not dropped; only the DELIVERY claim is removed.
+    R2HeadAdvanceUnwritten { settled: s } => r2_head_settled_fabric_advance(settled: s)
     R2HeadAdvanceStep { delivery: _delivery } =>
       match _delivery {
         Uncertain { cause: _ } => none
         ProvenNotSent { cause: _ } => none
-        Answered { answer: s, running: _ } =>
-          match s {
-        R2HeadAdvancedTo { object: o, generation: g } => Present { value: FabricHeadAdvanced { object: o, generation: g } }
-        R2HeadMovedFrom { expected: e, observed: r } => Present { value: FabricHeadMoved { expected: e, observed: r } }
-        R2HeadStoreRefused { fault: f } => Present { value: FabricHeadAdvanceRefused { fault: f } }
-      }
+        Answered { answer: s, running: _ } => r2_head_settled_fabric_advance(settled: s)
     }
   }
 }
@@ -452,7 +482,7 @@ fn r2_head_read(binding: R2HeadBinding, token_source: AccessTokenSource) -> R2He
 fn r2_head_advance(binding: R2HeadBinding, expected: FabricHeadExpectation, to: FabricObjectRef, token_source: AccessTokenSource) -> R2HeadAdvance {
   let first = r2_head_observe(binding: binding, token_source: token_source)
   match r2_head_advance_plan(expected: expected, observed: first.observed, to: to) {
-    R2HeadAdvanceSettledUnwritten { settled: s } => r2_head_advance_step(delivery: settled_by_answer(answer: s), credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
+    R2HeadAdvanceSettledUnwritten { settled: s } => r2_head_advance_unwritten(settled: s, credential: WriteCredentialShredded, staging: r2_head_staging_of(custody: first.staging))
     R2HeadAdvancePut { successor: s, precondition: pre } => {
       let staging = shell.Mktemp.Dir()
       if staging.success == false {
