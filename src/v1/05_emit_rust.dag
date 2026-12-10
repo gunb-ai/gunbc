@@ -4219,6 +4219,8 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
   )
   let data_items = build_data_item_index(modules: typed.modules)
   let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.item_leaf_owner_modules)
+  let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_impl_types = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
     bare_import_owner_index: base_info.bare_import_owner_index,
@@ -4229,8 +4231,8 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     fn_decl_identity_items: base_info.fn_decl_identity_items,
     fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: closure_source_indices),
     fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: closure_source_indices),
-    fn_constructor_tag_bounds: v1_fn_constructor_tag_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: closure_source_indices),
-    constructor_tag_impl_types: v1_constructor_tag_impl_type_names(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices),
+    fn_constructor_tag_bounds: ctor_tag_bounds,
+    constructor_tag_impl_types: ctor_tag_impl_types,
     fn_constructor_tag_params: [],
     recursive_type_set: base_info.recursive_type_set,
     fielded_variants: base_info.fielded_variants,
@@ -4949,6 +4951,8 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
   )
   let data_items = build_data_item_index(modules: [typed_module])
   let module_index = build_module_index(modules: [typed_module], leaf_owner_modules: base_info.item_leaf_owner_modules)
+  let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_impl_types = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
     bare_import_owner_index: base_info.bare_import_owner_index,
@@ -4959,8 +4963,8 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
     fn_decl_identity_items: base_info.fn_decl_identity_items,
     fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: merged_module_source_indices(modules: [typed_module])),
     fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: merged_module_source_indices(modules: [typed_module])),
-    fn_constructor_tag_bounds: v1_fn_constructor_tag_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: merged_module_source_indices(modules: [typed_module])),
-    constructor_tag_impl_types: v1_constructor_tag_impl_type_names(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module])),
+    fn_constructor_tag_bounds: ctor_tag_bounds,
+    constructor_tag_impl_types: ctor_tag_impl_types,
     fn_constructor_tag_params: [],
     recursive_type_set: base_info.recursive_type_set,
     fielded_variants: base_info.fielded_variants,
@@ -8608,20 +8612,10 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
             fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
             constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
-            fn_constructor_tag_params: v1_union_bound_param_names(
-              base: v1_fn_body_constructor_tag_bound_param_names(
-                body: fn_body,
-                generic_param_names: function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: env.source_indices)),
-                source_indices: env.source_indices
-              ),
-              extra: v1_call_forwarding_bound_param_names(
-                generic_param_names: function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: env.source_indices)),
-                body: fn_body,
-                fn_decl_items: emit_info.fn_decl_items,
-                callee_bounds: emit_info.fn_constructor_tag_bounds,
-                source_indices: env.source_indices
-              )
-            ),
+            fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+              Present { value: ctor_row } => ctor_row
+              Absent => []
+            },
             fn_generic_param_names: emit_info.fn_generic_param_names,
             fn_type_env: emit_info.fn_type_env,
             fn_return_type: emit_info.fn_return_type,
@@ -10586,65 +10580,276 @@ fn v1_fn_equality_bound_table(fn_decl_items: Map<String, Node>, source_indices: 
   v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, source_indices: source_indices, table: seed, fuel: names |> count)
 }
 
-// THE CONSTRUCTOR-TAG SEED OF EVERY FN: the generics its own body passes to the
-// std.reflection.discriminant seam (gunbc#17565, manager msg 33af6d05 item 2 -- the DEMANDED
-// population). A fn whose body lowers `discriminant(v: T)` owes `T: v1_rt::DagConstructorTag`,
-// because the lowering emits a TRAIT CALL there and the tag must come from the declaration; a
-// seam call nested in a closure inside the body is still the enclosing fn's obligation (the
-// std.primitives tag_of closure is the specimen, whose main-era emitted body compared the
-// type-parameter's SPELLING). The gate is the resolved target's primitive IDENTITY, never the
-// callee spelling -- a local named discriminant earns nothing here and the lowering refuses it.
-// The authored type name an expression carries, even when the operand reference node is
-// itself unannotated: a generic fn body's `discriminant(v)` operand is a bare reference;
-// its type lives on the descendant name token's Resolved inferred -- the same stamp the
-// parameter table read for the very same node. Pre-order descent to the first Resolved.
-// Pre-order descent for the first descendant whose inferred is Resolved: the authored
-// type node an expression carries, even when the expression node itself is unannotated.
-fn v1_tag_operand_resolved_node(n: Node) -> Optional<Node> {
-  let own = match n.inferred {
+// THE CONSTRUCTOR-TAG FAMILY: ONE IDENTITY-KEYED POPULATION (manager msg 3d6d1a11, P1a/P1b/P1c).
+// Bound derivation, forwarding and impl demand consult ONE table keyed by declaration IDENTITY
+// (type_decl_identity, the key fn_decl_identity_items is built on). There is no special case for
+// std.primitives::tag_of anywhere in this family: tag_of earns its row by the SAME seed rule as
+// any fn -- its body passes its generic to the discriminant primitive through the lambda -- and
+// every other bounded declaration, a user-defined bounded generic or a forwarding wrapper, is
+// admitted by that one rule and drives impl demand from its OWN concrete instantiations.
+//
+//   SEED    -- a fn owes the bound on a generic it passes as the OPERAND of a call whose RESOLVED
+//              target is the discriminant primitive: call_target_runtime_primitive_name, the
+//              identity key of the primitive projection row (dag/std/primitive_projection.dag),
+//              never a callee spelling -- a local named discriminant earns nothing here.
+//   FORWARD -- a fn owes the bound on a generic it hands to a callee whose OWN row binds the
+//              matching formal. The callee is read through the call's RESOLVED identity
+//              (call_semantics_target -> SourceDeclarationCall -> fn_decl_identity_items), and
+//              actuals pair to formals through the one actual-to-formal authority
+//              (call_args_by_name). A same-spelled lexical or foreign callee is not that identity
+//              and earns nothing; the spelling key the equality family still carries was not
+//              admitted into this family (that family's redesign is out of scope by ruling).
+//   IMPL    -- the coproducts that earn a generated v1_rt::DagConstructorTag impl are the CONCRETE
+//              coproducts instantiated at any row's bounded formal, earned AT THE CALL SITE where
+//              they become concrete. A generic argument earns nothing at such a site -- it earns
+//              where its own caller instantiates it, which the same walk reaches from above -- so
+//              a generic forwarding chain propagates demand to the concrete call and never mints a
+//              copy of the impl per wrapper. An actual whose type resolves to no coproduct
+//              declaration earns nothing; its consumer then fails the bound at rustc, which IS the
+//              refusal at the instantiation.
+//
+// THE OPERAND'S TYPE IS NEVER A DESCENDANT'S (P1c). An operand contributes its own Resolved stamp,
+// else the declared type of the BINDER THAT TYPED IT: for an fn parameter the authored type
+// expression build_params_scope binds; for a lambda parameter the Resolved stamp 04_infer
+// (ExprLambda, typed_param_nodes) gave it from the declared arrow -- the same stamp
+// lambda_scope_from_children binds into the emitter's scope. That is why the lambda parameter of
+// std.primitives::tag_of carries its inferred type: fn(w) is checked against the field arrow of
+// ConstructorTag<T>, fn(T) -> Bool, so w inhabits T and the trait call is ESTABLISHED, not
+// assumed. The first-typed-descendant search is DELETED -- the first typed descendant of a
+// call-shaped operand is not that operand's type -- and the unresolved-operand admission (empty
+// type name plus any bounded generic of the enclosing fn) is DELETED: an operand that establishes
+// neither REFUSES at the realization boundary. No emitted text anywhere spells a tag for a type
+// parameter.
+
+// The declared type node of a binder: the authored type expression when it carries text (fn
+// params -- the exact node build_params_scope binds), else the binder's own Resolved stamp (a
+// lambda param, stamped by the checker from the declared arrow, the node lambda_scope_from_children
+// binds). A binder with neither contributes nothing, and every consumer of an unestablished name
+// refuses or earns nothing.
+fn v1_ctor_tag_param_ctx(param_nodes: List<Node>, seed: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Map<String, Node> {
+  param_nodes |> fold(init: seed, f: (acc, p) =>
+    let pname = param_node_name_at(n: p, source_indices: source_indices)
+    let authored_ty = param_node_type_expr(n: p)
+    let stamped_ty = match p.inferred {
+      Present { value: Resolved { node: stamped } } => stamped
+      _ => authored_ty
+    }
+    let ty = if authored_name_at(source_indices: source_indices, node: authored_ty) != "" { authored_ty } else { stamped_ty }
+    if pname == "" || (authored_name_at(source_indices: source_indices, node: ty) == "" && resolved_type_name(n: ty, source_indices: source_indices) == "") {
+      acc
+    } else {
+      map_insert(acc, pname, ty)
+    }
+  )
+}
+
+// The name a type node answers with: its own stamp when it carries one, else its authored text.
+fn v1_ctor_tag_type_node_name(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
+  let stamped = resolved_type_name(n: n, source_indices: source_indices)
+  if stamped != "" { stamped } else { authored_name_at(source_indices: source_indices, node: n) }
+}
+
+// The operand's declared type node at table time: its own Resolved stamp, else the binder in the
+// threaded param context that typed it. NO descendant search: the first typed descendant of a
+// call-shaped operand is not that operand's type (side chat via manager msg 3d6d1a11, P1c).
+fn v1_ctor_tag_operand_type_node(n: Node, param_ctx: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> Optional<Node> {
+  match n.inferred {
     Present { value: Resolved { node: rt } } => Present { value: rt }
-    _ => Absent
+    _ =>
+      let nm = authored_name_at(source_indices: source_indices, node: n)
+      if nm == "" { none } else { map_get(param_ctx, nm) }
   }
+}
 
-  match own {
-    Present { value: r } => Present { value: r }
-    _ => n.children |> fold(init: Absent, f: (acc, k) =>
-      match acc {
-        Present { value: _ } => acc
-        _ => v1_tag_operand_resolved_node(n: k)
+fn v1_ctor_tag_operand_type_name(n: Node, param_ctx: Map<String, Node>, source_indices: Map<String, NewlineIndex>) -> String {
+  match v1_ctor_tag_operand_type_node(n: n, param_ctx: param_ctx, source_indices: source_indices) {
+    Present { value: ty } => v1_ctor_tag_type_node_name(n: ty, source_indices: source_indices)
+    Absent => ""
+  }
+}
+
+// The lowering's operand authority: three readings, each of which ESTABLISHES that the operand
+// inhabits the type it names; none descends a subtree for a stray stamp.
+// (1) the operand's own Resolved stamp -- the checker's judgment about this occurrence;
+// (2) the binder: scope.locals, bound by build_params_scope (fn params) and
+//     lambda_scope_from_children (lambda params) -- the same TypeBinding.resolved the checker used;
+// (3) the callable's DECLARED SIGNATURE: the enclosing fn's declared return type resolved through
+//     the declaration index, whose record members' arrow formals type the lambdas checked against
+//     them (v1_ctor_tag_operand_type_from_callable). std.primitives::tag_of's fn(w) is the
+//     specimen: 04_infer deliberately declines to hand a field type mentioning the owner's unbound
+//     parameters down as an expectation (the not-an-expectation rule), so the stamp route stays
+//     silent there; the emitter then reads the member arrow's formal -- declaration-routed, never
+//     a spelling, and a type_variable placeholder never answers.
+// RECOGNITION: a candidate name answers only when the environment knows it as a TYPE -- either
+// as a bounded generic of this fn (the trait-call population) or as a declared type (the match
+// and record populations). A VALUE name (the authored spelling of an ident or its parameter node)
+// is never recognized here; it survives only as the text of a refusal.
+fn v1_ctor_tag_type_is_recognized(name: String, scope: InferScope, emit_info: EmitGraphInfo) -> Bool {
+  if name == "" {
+    false
+  } else if emit_info.fn_constructor_tag_params |> any(g => g == name) {
+    true
+  } else {
+    match lookup_type_by_name(env: scope.type_env, name: name) {
+      Present { value: _ } => true
+      Absent => false
+    }
+  }
+}
+
+fn v1_ctor_tag_operand_type_name_scoped(n: Node, scope: InferScope, emit_info: EmitGraphInfo) -> String {
+  let si = scope.type_env.source_indices
+  let nm = authored_name_at(source_indices: si, node: n)
+  // The operand's OWN stamped type name, read from the operand node (a construction, a call, a
+  // literal carries its resolved type name on itself). Reading it through the stamp's NODE instead
+  // answers a coproduct's first variant, not its type -- the stamp of the node is a name, the
+  // node's authored text is not.
+  let own = resolved_type_name(n: n, source_indices: si)
+  let from_binder = if nm == "" {
+    ""
+  } else {
+    match map_get(scope.locals, nm) {
+      Present { value: b } => v1_ctor_tag_type_node_name(n: b.resolved, source_indices: si)
+      Absent => ""
+    }
+  }
+  let from_callable = if nm == "" {
+    ""
+  } else {
+    v1_ctor_tag_operand_type_from_callable(operand_name: nm, emit_info: emit_info, source_indices: si)
+  }
+  // A CANDIDATE ANSWERS ONLY WHEN THE ENVIRONMENT RECOGNIZES IT: as a bounded generic of this
+  // fn (the trait-call population) or as a declared type (the match/record population). An ident
+  // stamped with its PARAMETER NODE otherwise answers its authored VALUE name -- "w", the name of
+  // the lambda's parameter, is not a type the declaration ever named a tag for. Recognition is
+  // the judgment; the routes are only the candidates. When nothing is recognized the operand
+  // REFUSES at the realization boundary; a spelling of the value name never reaches emitted text.
+  if v1_ctor_tag_type_is_recognized(name: own, scope: scope, emit_info: emit_info) {
+    own
+  } else if v1_ctor_tag_type_is_recognized(name: from_binder, scope: scope, emit_info: emit_info) {
+    from_binder
+  } else if v1_ctor_tag_type_is_recognized(name: from_callable, scope: scope, emit_info: emit_info) {
+    from_callable
+  } else if own != "" {
+    // Unrecognized but named: keep the spelling for the REFUSAL MESSAGE only -- the caller's
+    // lookup arm refuses it; no tag is derived from it.
+    own
+  } else if from_binder != "" {
+    from_binder
+  } else {
+    from_callable
+  }
+}
+
+// THE CALLABLE'S DECLARED SIGNATURE, AS THE PARAMETER-TYPE AUTHORITY A LAMBDA NEEDS. When a lambda
+// is checked as a record member's value, the member's arrow is the callable signature it is judged
+// against; the enclosing fn's declared return type resolves to that declaration through the same
+// identity-keyed index the impl census uses. A parameter of that lambda inhabits the formal's type
+// -- exactly the fact the lowering must establish before emitting a tag. Only a positively resolved
+// declaration with an arrow member naming the operand answers; everything else returns "" and the
+// operand REFUSES at the realization boundary. The formal's type node is read by the same
+// param_node_type_expr the bound seed reads; a placeholder or unnamed formal answers "".
+fn v1_ctor_tag_operand_type_from_callable(operand_name: String, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String {
+  match emit_info.fn_return_type {
+    Absent => ""
+    Present { value: ret } =>
+      match resolve_type_decl_reference(index: emit_info.type_decl_items, type_expr: ret, source_indices: source_indices) {
+        TypeDeclResolved { identity: identity, decl: tdecl } =>
+          tdecl.children |> fold(init: "", f: (acc, field) =>
+            if acc != "" {
+              acc
+            } else {
+              let field_type = resolved_type(n: field)
+              if field_type.connective == Arrow {
+                function_value_params(params: field_type.params) |> fold(init: "", f: (inner, cp) =>
+                  if inner != "" { inner }
+                  else if param_node_name_at(n: cp, source_indices: source_indices) == operand_name {
+                    v1_ctor_tag_type_node_name(n: param_node_type_expr(n: cp), source_indices: source_indices)
+                  } else { "" }
+                )
+              } else { "" }
+            }
+          )
+        _ => ""
       }
-    )
   }
 }
 
-// The operand's type name for the discriminant seam: the resolved stamp when it carries
-// one, else the descendant Resolved descent -- one authority for both the table and the
-// lowering, so a name never disagrees between the bound and the call it realises.
-fn v1_tag_operand_type_name(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  let a = resolved_type_name(n: n, source_indices: source_indices)
-
-  if a != "" { a }
-  else { v1_tag_operand_inferred_name(n: n, source_indices: source_indices) }
+// THE SAME FOURTH ROUTE, FROM THE CENSUS SIDE. The lowering's scoped reader reads the enclosing
+// callable's declared signature through the checker's scope; the census runs before any scope
+// exists, so it reads the SAME declaration through the identity-keyed type-declaration index it
+// already carries. One meaning, two entrances to one authority: the member arrow's formal types
+// the lambda checked against it -- declaration-routed, never a spelling.
+fn v1_ctor_tag_operand_type_name_census(
+  n: Node,
+  param_ctx: Map<String, Node>,
+  ret: Node?,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> String {
+  let own = v1_ctor_tag_operand_type_name(n: n, param_ctx: param_ctx, source_indices: source_indices)
+  if own != "" {
+    own
+  } else {
+    match ret {
+      Absent => ""
+      Present { value: node } =>
+        let rn = v1_ctor_tag_type_node_name(n: node, source_indices: source_indices)
+        if rn == "" {
+          ""
+        } else {
+          match resolve_type_decl_reference(index: type_decl_items, type_expr: node, source_indices: source_indices) {
+            TypeDeclResolved { identity: _, decl: tdecl } =>
+              if tdecl.connective != Conj {
+                ""
+              } else {
+                let arrows = tdecl.children |> filter(field =>
+                  let ft = resolved_type(n: field)
+                  ft.connective == Arrow)
+                if (arrows |> count) != 1 {
+                  ""
+                } else {
+                  match arrows |> first {
+                    Absent => ""
+                    Present { value: field } =>
+                      let ft = resolved_type(n: field)
+                      let fs = function_value_params(params: ft.params)
+                      if (fs |> count) != 1 {
+                        ""
+                      } else {
+                        match fs |> first {
+                          Absent => ""
+                          Present { value: fp } =>
+                            // PARTICIPATION, NOT GUESSING: the operand inhabits the formal only when it IS
+                            // the formal the lambda bound -- the same name judgment 04_infer uses to check
+                            // the lambda against the member arrow. A different name does not inhabit it.
+                            if param_node_name_at(n: fp, source_indices: source_indices) != authored_name_at(source_indices: source_indices, node: n) {
+                              ""
+                            } else {
+                              v1_ctor_tag_type_node_name(n: param_node_type_expr(n: fp), source_indices: source_indices)
+                            }
+                        }
+                      }
+                  }
+                }
+              }
+            _ => ""
+          }
+        }
+    }
+  }
 }
 
-fn v1_tag_operand_inferred_name(n: Node, source_indices: Map<String, NewlineIndex>) -> String {
-  let own = match n.inferred {
-    Present { value: Resolved { node: rt } } => authored_name_at(source_indices: source_indices, node: rt)
-    _ => ""
-  }
-
-  if own != "" { own }
-  else {
-    n.children |> fold(init: "", f: (acc, k) =>
-      if acc != "" { acc }
-      else { v1_tag_operand_inferred_name(n: k, source_indices: source_indices) }
-    )
-  }
-}
-
-fn v1_fn_body_constructor_tag_bound_param_names(
+// The seed reading, one fn body: the generics passed as the operand of a resolved
+// discriminant-primitive call. The context grows at every lambda boundary descended through, so a
+// seam call nested in a closure is still the enclosing fn's obligation (std.primitives tag_of is
+// that specimen, whose main-era emitted body compared the type-parameter's SPELLING).
+fn v1_ctor_tag_seed_in_body(
   body: Node,
+  param_ctx: Map<String, Node>,
   generic_param_names: List<String>,
+  ret: Node?,
+  type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> List<String> {
   let here = match body.expr_data {
@@ -10652,84 +10857,182 @@ fn v1_fn_body_constructor_tag_bound_param_names(
       match call_target_runtime_primitive_name(target: call_semantics_target(cs: cs)) {
         Present { value: p } =>
           if p == "discriminant" {
-            body.children |> fold(init: [], f: (acc, child) =>
-              let t = v1_tag_operand_inferred_name(n: child, source_indices: source_indices)
-              if t != "" && (generic_param_names |> any(g => g == t)) {
-                v1_union_bound_param_names(base: acc, extra: [t])
-              } else {
-                acc
-              }
-            )
-          } else {
-            []
-          }
+            let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+            match map_get(arg_by_name, "v") {
+              Present { value: arg } =>
+                let t = v1_ctor_tag_operand_type_name_census(n: arg, param_ctx: param_ctx, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices)
+                if t != "" && (generic_param_names |> any(g => g == t)) { [t] } else { [] }
+              Absent => []
+            }
+          } else { [] }
         Absent => []
       }
     _ => []
   }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
   body.children |> fold(init: here, f: (acc, child) =>
-    v1_union_bound_param_names(
-      base: acc,
-      extra: v1_fn_body_constructor_tag_bound_param_names(
-        body: child,
-        generic_param_names: generic_param_names,
-        source_indices: source_indices
-      )
-    )
+    v1_union_bound_param_names(base: acc, extra: v1_ctor_tag_seed_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices))
   )
 }
 
-// The per-fn table: each fn's own seed, closed by the SAME call-graph fixpoint the equality
-// family uses -- a wrapper that hands its generic to a bounded callee owes the bound too. One
-// mechanism, several traits (v1_fn_bound_fixpoint is trait-agnostic by construction).
+// The forwarding reading, one fn body under the current table: a generic handed at a RESOLVED
+// callee's bounded formal earns the bound for the caller's own generic. Identity in, identity
+// out -- fn_decl_items' name key never enters this family (P1b).
+fn v1_ctor_tag_forward_in_body(
+  body: Node,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  let here = match body.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match call_semantics_target(cs: cs) {
+        SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
+          let id = type_decl_identity(owner_module: owner, decl_name: decl)
+          match map_get(table, id) {
+            Absent => []
+            Present { value: row } =>
+              match map_get(fn_decl_identity_items, id) {
+                Absent => []
+                Present { value: callee } =>
+                  let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+                  function_value_params(params: callee.params) |> fold(init: [], f: (acc, cp) =>
+                    if (row |> any(r => r == v1_ctor_tag_type_node_name(n: param_node_type_expr(n: cp), source_indices: source_indices))) {
+                      match map_get(arg_by_name, cp.name) {
+                        Absent => acc
+                        Present { value: arg } =>
+                          let t = v1_ctor_tag_operand_type_name(n: arg, param_ctx: param_ctx, source_indices: source_indices)
+                          if t != "" && (generic_param_names |> any(g => g == t)) {
+                            v1_union_bound_param_names(base: acc, extra: [t])
+                          } else { acc }
+                      }
+                    } else { acc }
+                  )
+              }
+          }
+        _ => []
+      }
+    _ => []
+  }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_bound_param_names(base: acc, extra: v1_ctor_tag_forward_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, fn_decl_identity_items: fn_decl_identity_items, table: table, source_indices: source_indices))
+  )
+}
+
+// THE TABLE: every fn's constructor-tag bound, keyed by declaration IDENTITY. Seeded once, then
+// closed under forwarding with the fuel discipline the equality family already uses -- one pass
+// per round, rows only grow, rounds bounded by the fn count. The bound list is read per-fn at
+// signature assembly and in the discriminant lowering from THIS table, keyed the same way, so
+// bound and call can never disagree.
 fn v1_fn_constructor_tag_bound_table(
-  fn_decl_items: Map<String, Node>,
+  fn_decl_identity_items: Map<String, Node>,
+  type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> Map<String, List<String>> {
-  let names = sorted_map_keys(fn_decl_items)
-  let seed = names |> fold(init: empty_map(), f: (acc, n) =>
-    match map_get(fn_decl_items, n) {
+  let ids = sorted_map_keys(fn_decl_identity_items)
+  let seed = ids |> fold(init: empty_map(), f: (acc, id) =>
+    match map_get(fn_decl_identity_items, id) {
       Present { value: item } =>
         match item.body {
           Absent => acc
           Present { value: body } =>
             let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
-            let bound = v1_fn_body_constructor_tag_bound_param_names(body: body, generic_param_names: generics, source_indices: source_indices)
-            if (bound |> count) > 0 { map_insert(acc, n, bound) } else { acc }
+            let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+            let ret_node = match item.inferred {
+              Present { value: Resolved { node: rt } } => Present { value: rt }
+              _ => none
+            }
+            let bound = v1_ctor_tag_seed_in_body(body: body, param_ctx: ctx, generic_param_names: generics, ret: ret_node, type_decl_items: type_decl_items, source_indices: source_indices)
+            if (bound |> count) > 0 { map_insert(acc, id, bound) } else { acc }
         }
       Absent => acc
     }
   )
-  v1_fn_bound_fixpoint(names: names, fn_decl_items: fn_decl_items, source_indices: source_indices, table: seed, fuel: names |> count)
+  v1_ctor_tag_fixpoint(identities: ids, fn_decl_identity_items: fn_decl_identity_items, source_indices: source_indices, table: seed, fuel: ids |> count)
 }
 
-// WHICH COPRODUCTS EARN AN IMPL: exactly the coproducts that instantiate the bound-carrying
-// generic `std.primitives.tag_of` in this closure (manager bound: the demanded population, not
-// every coproduct). The argument's declared type is resolved through the type-decl index, so the
-// impl is minted under the DECLARATION's identity; an ambiguous or unresolvable argument type
-// earns nothing, and the consumer then fails the bound at rustc -- that refusal is the answer,
-// never a spelling.
-fn v1_constructor_tag_impl_type_names(
-  fn_decl_items: Map<String, Node>,
-  type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
-) -> Set<String> {
-  sorted_map_keys(fn_decl_items) |> fold(init: empty_set(), f: (acc, n) =>
-    match map_get(fn_decl_items, n) {
-      Absent => acc
+fn v1_ctor_tag_fixpoint(
+  identities: List<String>,
+  fn_decl_identity_items: Map<String, Node>,
+  source_indices: Map<String, NewlineIndex>,
+  table: Map<String, List<String>>,
+  fuel: Int
+) -> Map<String, List<String>> {
+  if fuel <= 0 {
+    return table
+  }
+  let next = identities |> fold(init: table, f: (acc, id) =>
+    match map_get(fn_decl_identity_items, id) {
       Present { value: item } =>
         match item.body {
           Absent => acc
           Present { value: body } =>
-            v1_body_tag_of_impl_types(body: body, index: type_decl_items, source_indices: source_indices, seed: acc)
+            let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+            let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+            let forwarded = v1_ctor_tag_forward_in_body(body: body, param_ctx: ctx, generic_param_names: generics, fn_decl_identity_items: fn_decl_identity_items, table: acc, source_indices: source_indices)
+            let existing = match map_get(acc, id) {
+              Present { value: e } => e
+              Absent => []
+            }
+            let merged = v1_union_bound_param_names(base: existing, extra: forwarded)
+            if (merged |> count) > 0 { map_insert(acc, id, merged) } else { acc }
         }
+      Absent => acc
     }
   )
+  if v1_fn_bound_total(table: next) == v1_fn_bound_total(table: table) {
+    next
+  } else {
+    v1_ctor_tag_fixpoint(identities: identities, fn_decl_identity_items: fn_decl_identity_items, source_indices: source_indices, table: next, fuel: fuel - 1)
+  }
 }
 
-fn v1_body_tag_of_impl_types(
+// WHICH COPRODUCTS EARN AN IMPL: the CONCRETE coproducts instantiated at any row's bounded formal
+// (P1a) -- no callee special case, tag_of included. The actual-to-formal pairing is
+// call_args_by_name; an actual's type is its own stamp or its binder's declared type, never a
+// descendant's; a generic actual earns NOTHING here because it is not concrete yet -- it earns at
+// the call site where it becomes concrete, which this same walk reaches from above.
+fn v1_constructor_tag_impl_type_names(
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Set<String> {
+  if (map_keys(table) |> count) == 0 {
+    empty_set()
+  } else {
+    sorted_map_keys(fn_decl_identity_items) |> fold(init: empty_set(), f: (acc, id) =>
+      match map_get(fn_decl_identity_items, id) {
+        Absent => acc
+        Present { value: item } =>
+          match item.body {
+            Absent => acc
+            Present { value: body } =>
+              let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+              let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+              v1_ctor_tag_impl_in_body(body: body, param_ctx: ctx, generic_param_names: generics, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, seed: acc)
+          }
+      }
+    )
+  }
+}
+
+fn v1_ctor_tag_impl_in_body(
   body: Node,
-  index: TypeDeclIndex,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>,
   seed: Set<String>
 ) -> Set<String> {
@@ -10737,40 +11040,48 @@ fn v1_body_tag_of_impl_types(
     ExprCall { call_semantics: cs, descent_evidence: _ } =>
       match call_semantics_target(cs: cs) {
         SourceDeclarationCall { owner_module_path: owner, decl_name: decl } =>
-          if owner == "std.primitives" && decl == "tag_of" {
-            body.children |> fold(init: seed, f: (acc, a) =>
-              match a.inferred {
-                Present { value: Resolved { node: rt } } =>
-                  match resolve_type_decl_reference(index: index, type_expr: rt, source_indices: source_indices) {
-                    TypeDeclResolved { identity: identity, decl: tdecl } =>
-                      if is_coproduct_type(n: tdecl) { set_insert(acc, identity) } else { acc }
-                    _ => acc
-                  }
-                _ =>
-                  // TABLE TIME: the argument's own inferred is Absent; its type lives on a
-                  // descendant's Resolved stamp (the name token), pre-order descent -- the
-                  // same authority the bound seed reads. Resolution is declaration-routed
-                  // (resolve_type_decl_reference), never a name guess.
-                  match v1_tag_operand_resolved_node(n: a) {
-                    Present { value: tc } =>
-                      match resolve_type_decl_reference(index: index, type_expr: tc, source_indices: source_indices) {
-                        TypeDeclResolved { identity: identity, decl: tdecl } =>
-                          if is_coproduct_type(n: tdecl) { set_insert(acc, identity) } else { acc }
-                        _ => acc
+          let id = type_decl_identity(owner_module: owner, decl_name: decl)
+          match map_get(table, id) {
+            Absent => seed
+            Present { value: row } =>
+              match map_get(fn_decl_identity_items, id) {
+                Absent => seed
+                Present { value: callee } =>
+                  let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+                  function_value_params(params: callee.params) |> fold(init: seed, f: (acc, cp) =>
+                    if (row |> any(r => r == v1_ctor_tag_type_node_name(n: param_node_type_expr(n: cp), source_indices: source_indices))) {
+                      match map_get(arg_by_name, cp.name) {
+                        Absent => acc
+                        Present { value: arg } =>
+                          let t = v1_ctor_tag_operand_type_name(n: arg, param_ctx: param_ctx, source_indices: source_indices)
+                          if t == "" || (generic_param_names |> any(g => g == t)) {
+                            acc
+                          } else {
+                            match v1_ctor_tag_operand_type_node(n: arg, param_ctx: param_ctx, source_indices: source_indices) {
+                              Present { value: ty } =>
+                                match resolve_type_decl_reference(index: type_decl_items, type_expr: ty, source_indices: source_indices) {
+                                  TypeDeclResolved { identity: identity, decl: tdecl } =>
+                                    if is_coproduct_type(n: tdecl) { set_insert(acc, identity) } else { acc }
+                                  _ => acc
+                                }
+                              Absent => acc
+                            }
+                          }
                       }
-                    Absent => acc
-                  }
+                    } else { acc }
+                  )
               }
-            )
-          } else {
-            seed
           }
         _ => seed
       }
     _ => seed
   }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
   body.children |> fold(init: here, f: (acc, child) =>
-    v1_body_tag_of_impl_types(body: child, index: index, source_indices: source_indices, seed: acc)
+    v1_ctor_tag_impl_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, seed: acc)
   )
 }
 
@@ -14165,12 +14476,45 @@ fn rust_callable_list_element(el: Node, element_type: String?, registry: Map<Str
 }
 
 fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, fuel: Int) -> String {
+  // A LAMBDA AT AN ARROW-TYPED POSITION IS CHECKED AGAINST THAT ARROW -- THE PAIRING IS THE
+  // AUTHORITY. When the position's expected type resolves to an arrow (a record's fn-valued
+  // member: std.primitives' ConstructorTag.accepts is the specimen; a typed list element is
+  // another), the lambda's parameters stand at the arrow's formals BY POSITION -- the same
+  // index pairing the checker used to type the body. Binding the emitter's scope from the
+  // DECLARED formals (stamped at the declaration, read through the same param-node authority
+  // every signature uses) gives a parameter of an unannotated member lambda its type without a
+  // stamp the not-an-expectation rule withholds and without a spelling: an arity mismatch
+  // Binds nothing; an unannotated lambda at a non-arrow position Binds nothing; the operand
+  // still refuses downstream when no route establishes a type. tag_of's fn(w) reaches the trait
+  // call through exactly this binding (manager msg 3d6d1a11 P1c: the parameter carries its
+  // inferred type through the existing parameter-type authority -- here, the arrow it was
+  // judged against).
+  let scope_next = match texpr.expr_data {
+    ExprLambda =>
+      match emit_info.expected_type {
+        Present { value: et } =>
+          let ft = resolved_type(n: et)
+          if ft.connective == Arrow {
+            let fs = function_value_params(params: ft.params)
+            let ps = lambda_param_names_at(texpr: texpr, source_indices: scope.type_env.source_indices)
+            if (fs |> count) == (ps |> count) {
+              lambda_scope_from_children(scope: scope, params: ps, param_nodes: fs)
+            } else {
+              scope
+            }
+          } else {
+            scope
+          }
+        Absent => scope
+      }
+    _ => scope
+  }
   emit_shared_expr(
     texpr: texpr,
     target: Rust,
-    source_indices: scope.type_env.source_indices,
+    source_indices: scope_next.type_env.source_indices,
     wrap_result: result => result,
-    recurse: child => emit_typed_expr(texpr: child, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: fuel - 1),
+    recurse: child => emit_typed_expr(texpr: child, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: fuel - 1),
     emit_var: expr => emit_rust_expr_var(expr: expr, registry: registry, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices, module_name: scope.module_name),
     emit_field_access: expr => emit_rust_expr_field_access(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
     emit_call: expr => emit_rust_expr_call(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
@@ -14290,13 +14634,14 @@ fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemIn
 
 fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   let scrutinee = emit_typed_expr(texpr: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
-  let ty_name = v1_tag_operand_type_name(n: arg, source_indices: scope.type_env.source_indices)
+  let ty_name = v1_ctor_tag_operand_type_name_scoped(n: arg, scope: scope, emit_info: emit_info)
   // A BOUNDED PARAMETER TAKES THE TRAIT CALL (manager msg 33af6d05 item 3). The bound list is
   // fn_emit_info's OWN per-fn row -- the same decision that renders `T: v1_rt::DagConstructorTag`
   // in the signature -- so bound and call can never disagree. Bound and call together are the ONLY
   // realization for a generic tag: no emitted text anywhere spells a tag for a type parameter.
-  // The bound list is keyed by fn (fn_constructor_tag_bounds) and read per-fn at signature
-  // assembly (fn_constructor_tag_params, computed by the SAME family fns in emit_info).
+  // The bound list is keyed by declaration IDENTITY (fn_constructor_tag_bounds) and read per-fn
+  // at signature assembly (fn_constructor_tag_params) from THAT table -- one identity-keyed
+  // population for bound derivation, forwarding and impl demand (manager msg 3d6d1a11).
   if emit_info.fn_constructor_tag_params |> any(g => g == ty_name) {
     emit_rust_host_to_dag_string_via_seam(host_expr: concat(scrutinee, ".dag_constructor_tag()"))
   } else {
@@ -14327,18 +14672,21 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
         }
       }
     Absent =>
-      if ty_name == "" && (emit_info.fn_constructor_tag_params |> any(g => true)) {
-        // AN UNRESOLVED OPERAND INSIDE A FN WHOSE GENERICS OWE THE TAG BOUND (an unannotated
-        // lambda parameter inside tag_of, say): its type is the fn's bounded generic, and the
-        // trait call is the honest realization -- rustc enforces the bound at the use, so a
-        // type that cannot produce a tag fails there, VISIBLY. Never a spelling.
-        emit_rust_host_to_dag_string_via_seam(host_expr: concat(scrutinee, ".dag_constructor_tag()"))
-      } else {
-        // NO DECLARATION FOUND for the operand's type (an unbound use; a generic that earns NO bound
-        // because nothing hands it to this seam): a type parameter's name is not its constructor tag,
-        // and answering with the spelling would fabricate identity. REFUSE at the realization boundary.
-        emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unresolved operand type ", ty_name, " in ", scope.module_name, ": no declaration to derive a tag from"))
-      }
+      // THE UNRESOLVED OPERAND REFUSES (P1c, side chat via manager msg 3d6d1a11). The former
+      // admission (empty type name plus any bounded generic of the enclosing fn) emitted a trait
+      // call WITHOUT establishing that the operand inhabits that parameter, and the deleted
+      // first-typed-descendant search had the same flaw: the first typed descendant of a
+      // call-shaped operand is not that operand's type. An operand whose own Resolved stamp,
+      // binder (scope.locals -- the same TypeBinding.resolved the checker bound) and declared
+      // callable signature (v1_ctor_tag_operand_type_from_callable -- the enclosing fn's declared
+      // return resolved to its declaration, whose record member arrows type the lambdas checked
+      // against them) all fail to establish a type names no declaration to derive a tag from; a
+      // type parameter's name is not its constructor tag, and answering with the spelling would
+      // fabricate identity. tag_of's lambda parameter reaches the bounded trait call through the
+      // third route: 04_infer's not-an-expectation rule keeps the member arrow from stamping the
+      // unannotated lambda's parameter, so the emitter reads the formal from the declaration --
+      // established, not assumed.
+      emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unresolved operand type ", concat(ty_name, concat(" in ", scope.module_name))), ": no declaration to derive a tag from")
   }
   }
 }
@@ -17639,7 +17987,16 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
           match fields |> first {
             Present { value: f } =>
               let fname0 = field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
-              let fval0 = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
+              // THE FIELD'S DECLARED TYPE IS THE FIELD VALUE'S EXPECTATION -- asked before the
+              // value is rendered, so an fn-valued member (std.primitives ConstructorTag.accepts
+              // is the specimen) reaches the lambda as the ARROW it is checked against: the
+              // emitter binds the lambda's parameters from that arrow's declared formals. A
+              // miss answers none and changes nothing; the value renders as before.
+              let fexpect0 = match struct_name {
+                Present { value: sn0 } => rust_struct_field_type_node_variant_aware(scope: scope, emit_info: emit_info, struct_name: sn0, field_name: fname0)
+                Absent => none
+              }
+              let fval0 = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: fexpect0), fuel: 1024)
               let single_field_names = fields |> map(ff => field_init_node_name_at(n: ff, source_indices: scope.type_env.source_indices))
               // Lane G (P1.5 step 2, v1-interface-cull-audit@63a464ed): one candidate set drives
               // zero/one/many. With no hints the shared helper returns the shape roster unchanged

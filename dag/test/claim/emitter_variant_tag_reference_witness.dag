@@ -160,3 +160,65 @@ test data non_coproduct_at_tag_of_earns_no_impl_and_refuses_spelling: CompileFix
 
 test data forwarding_a_generic_to_a_bounded_callee_owes_the_bound: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module vgen\n\nimport std.types { String }\n\nfn needs_tag<U>(u: U) -> String {\n  std.reflection.discriminant(v: u)\n}\n\nfn tag_forward<T>(v: T) -> String {\n  let t = needs_tag(u: v)\n  t\n}\n")), "src/vgen.rs", ["fn tag_forward<T: Clone + v1_rt::DagConstructorTag>(v: T)", "fn needs_tag<U: Clone + v1_rt::DagConstructorTag>(u: U)"], ["\"T\".to_string()", "unsupported operand T"])
+
+// THE DEMAND FAMILY IS IDENTITY-KEYED, END TO END (manager msg 3d6d1a11, P1a/P1b). Bound
+// derivation, forwarding and impl demand consult ONE table keyed by declaration identity; the
+// impl census has NO callee special case -- std.primitives::tag_of is a row like any other, and a
+// USER-DEFINED bounded generic drives demand for its OWN concrete instantiations. The rows below
+// are the controls; the executed emitted-crate half (controls 1, 2, 5) is
+// dag/gunbc/instruments/constructor_tag_demand_native.dag.
+
+// CONTROL 1 (emitted text; the executed half runs in the native instrument): a concrete coproduct
+// passed to a USER-DEFINED bounded generic. wants_tag earns the bound by the same seed rule that
+// earns it for std.primitives::tag_of -- its body passes its generic as the operand of a resolved
+// discriminant-primitive call -- and the CONCRETE call site is where the coproduct earns its
+// structural impl. Red before P1a: the census special-cased std.primitives::tag_of, so a
+// user-defined bounded generic minted no impl and the emitted call site failed its bound.
+
+test data concrete_coproduct_at_user_defined_bounded_generic_earns_impl_at_the_call: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vdem1\n\nimport std.types { String }\n\ntype Shade\n  = Dark\n  | Light { tone: String }\n\nfn wants_tag<T>(x: T) -> String {\n  std.reflection.discriminant(v: x)\n}\n\nfn tag_dark() -> String {\n  wants_tag(x: Dark)\n}\n")), "src/vdem1.rs", ["fn wants_tag<T: Clone + v1_rt::DagConstructorTag>(x: T)", "x.dag_constructor_tag()", "impl v1_rt::DagConstructorTag for Shade", "Shade::Dark => \"Dark\".to_string()"], ["\"T\".to_string()", "format!", "v1_rt::discriminant", "compile_error!"])
+
+// CONTROL 2 (emitted text; the executed half runs in the native instrument): the same demand
+// through a generic forwarding chain. The bound propagates hop by hop (middle_tag and outer_tag
+// earn ONLY through the fixpoint reading resolved callee identities), and the impl is minted at
+// the concrete call. The wrappers that stay generic carry the bound, never an impl of their own.
+
+test data forwarding_chain_bounds_every_hop_and_demands_impl_at_the_concrete_call: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vdem2\n\nimport std.types { String }\n\ntype Tone\n  = Warm\n  | Cold\n\nfn inner_tag<U>(u: U) -> String {\n  std.reflection.discriminant(v: u)\n}\n\nfn middle_tag<M>(m: M) -> String {\n  let s = inner_tag(u: m)\n  s\n}\n\nfn outer_tag<Q>(q: Q) -> String {\n  let s = middle_tag(m: q)\n  s\n}\n\nfn tag_warm() -> String {\n  outer_tag(q: Warm)\n}\n")), "src/vdem2.rs", ["fn inner_tag<U: Clone + v1_rt::DagConstructorTag>(u: U)", "fn middle_tag<M: Clone + v1_rt::DagConstructorTag>(m: M)", "fn outer_tag<Q: Clone + v1_rt::DagConstructorTag>(q: Q)", "impl v1_rt::DagConstructorTag for Tone"], ["\"M\".to_string()", "\"Q\".to_string()", "\"U\".to_string()", "format!"])
+
+// CONTROL 3a (P1b, the discriminating red on the spelling key): a LEXICAL binding that shares a
+// bounded declaration's spelling must not transmit the bound. tag_wrapper calls the local fn value
+// named needs_tag; the global needs_tag IS bounded, and the pre-fix forwarding read callees by
+// SPELLING (expr_call_func_at then a name-keyed lookup), so the wrapper earned a bound it never
+// uses. Under the identity-keyed family the lexical callee is not a declaration identity at all:
+// no bound on the wrapper, no impl anywhere in the module.
+
+test data lexical_same_spelled_callee_earns_no_bound: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vshl\n\nimport std.types { String }\n\nfn needs_tag<U>(u: U) -> String {\n  std.reflection.discriminant(v: u)\n}\n\nfn tag_wrapper<T>(v: T) -> String {\n  let needs_tag = fn(u) { \"local\" }\n  needs_tag(v)\n}\n")), "src/vshl.rs", ["fn needs_tag<U: Clone + v1_rt::DagConstructorTag>(u: U)", "fn tag_wrapper<T: Clone>(v: T)"], ["fn tag_wrapper<T: Clone + v1_rt::DagConstructorTag>", "impl v1_rt::DagConstructorTag for", "\"T\".to_string()"])
+
+// CONTROL 3b (P1b, foreign identity): the same SPELLING does not fuse two DECLARATIONS. The
+// fixture module declares two generic callees that differ in name only in their bodies --
+// needs_tag hands its generic to the discriminant primitive (bounded by the seed rule) and
+// needs_tag_decl answers a string (on no bound row) -- plus one hop to each. The hop to the
+// bounded declaration earns the bound through forwarding; the hop to the unbounded one earns
+// nothing. A name-keyed lookup over a closure-wide fn index cannot tell the two callees apart:
+// whichever needs_tag claimed the name decides BOTH hops -- that is the class this row retires
+// for this family. The same pair, with a concrete instantiation of the unbounded hop, builds and
+// runs under the emitted-crate route (gunbc.instruments.constructor_tag_demand_native).
+
+test data foreign_same_spelled_callee_earns_no_bound: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vfdn\n\nimport std.types { String }\n\nfn needs_tag<U>(u: U) -> String {\n  std.reflection.discriminant(v: u)\n}\n\nfn needs_tag_decl<U>(u: U) -> String {\n  \"spelled\"\n}\n\nfn bounded_hop<T>(v: T) -> String {\n  needs_tag(u: v)\n}\n\nfn unbounded_hop<T>(v: T) -> String {\n  needs_tag_decl(u: v)\n}\n")), "src/vfdn.rs", ["fn bounded_hop<T: Clone + v1_rt::DagConstructorTag>(v: T)", "fn unbounded_hop<T: Clone>(v: T)"], ["fn unbounded_hop<T: Clone + v1_rt::DagConstructorTag>", "impl v1_rt::DagConstructorTag for", "\"T\".to_string()", "format!"])
+
+// CONTROL 4 (emitted text; the executed rustc refusal is measured and recorded beside the PR): a
+// NON-COPRODUCT passed ONLY to a bounded generic, with no separate direct discriminant call in
+// the fixture. The census admits COPRODUCTS, so the record earns no impl; the bound rides the
+// generic; rustc refuses the instantiation (E0277: DagConstructorTag not satisfied for Rec). The
+// refusal belongs to rustc at the call site -- this emitter answers with neither a spelled tag nor
+// a fabricated impl.
+
+test data record_at_bounded_generic_earns_no_impl_and_refuses_at_the_instantiation: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vrec4\n\nimport std.types { String }\n\ntype Rec {\n  label: String\n}\n\nfn wants_tag<T>(x: T) -> String {\n  std.reflection.discriminant(v: x)\n}\n\nfn tag_rec() -> String {\n  wants_tag(x: Rec { label: \"a\" })\n}\n")), "src/vrec4.rs", ["fn wants_tag<T: Clone + v1_rt::DagConstructorTag>(x: T)", "x.dag_constructor_tag()"], ["impl v1_rt::DagConstructorTag for Rec", "\"Rec\".to_string()", "\"T\".to_string()", "format!"])
+
+test data tag_of_shaped_member_lambda_earns_impl_at_concrete_call: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vprobe\n\nimport std.types { String, Bool }\n\ntype Wrap<T> sole_constructor {\n  accepts: fn(T) -> Bool\n}\n\ntype Color\n  = Red\n  | Green(Int)\n  | Blue { name: String }\n\nfn wrap_of<T>(v: T) -> Wrap<T> {\n  Wrap { accepts: fn(w) { discriminant(v: v) == discriminant(v: w) }\n  }\n}\n\nfn use_color() -> Bool {\n  let t = wrap_of(v: Blue { name: \"b\" })\n  discriminant(v: Blue { name: \"b\" }) == discriminant(v: Green(2))\n}\n")), "src/vprobe.rs", ["impl v1_rt::DagConstructorTag for Color", "w.dag_constructor_tag()", "Color::Blue => \"Blue\".to_string()"], ["compile_error!", "\"T\".to_string()", "format!", "{:?}"])
+

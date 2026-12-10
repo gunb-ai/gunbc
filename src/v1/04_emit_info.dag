@@ -632,10 +632,14 @@ type EmitGraphInfo {
   clone_impl_required_type_params: Map<String, Set<String>>
   map_key_bounded_type_params: Map<String, Set<String>>
   // gunbc#17565: the constructor-tag bound family (see v1_rt::DagConstructorTag).
-  // fn_constructor_tag_bounds: per fn identity, the generic params whose bodies pass them to
-  // std.reflection.discriminant (seed) or forward them to a bounded callee (fixpoint).
-  // constructor_tag_impl_types: coproduct type names that instantiate a bound-carrying
-  // generic in this closure -- exactly the population that earns a generated impl.
+  // fn_constructor_tag_bounds: keyed by DECLARATION IDENTITY (type_decl_identity -- the key
+  // fn_decl_identity_items is built on), each fn's generic params that owe v1_rt::DagConstructorTag:
+  // passed as the operand of a resolved discriminant-primitive call (seed) or handed at a RESOLVED
+  // callee's bounded formal (forwarding fixpoint). Bound derivation, forwarding and impl demand
+  // share this ONE identity-keyed population (manager msg 3d6d1a11); no spelling key enters it.
+  // constructor_tag_impl_types: the coproduct IDENTITIES instantiated CONCRETELY at any row's
+  // bounded formal -- exactly the population that earns a generated impl; std.primitives::tag_of
+  // is a row like any other, special-cased nowhere.
   // fn_constructor_tag_params: the constructor-tag-bounded generic params of the fn currently
   // being emitted (inherited by its closures, where the seam call usually lives -- the tag_of
   // closure is the specimen). Computed once per fn where fn_emit_info is assembled; the fn
