@@ -1,0 +1,36 @@
+# redctl results — co-landing first slices (executed)
+
+Executed 2026-12-10 on binary sha256 `af66a3baf5c39a3c9a5498a70e7fc9b8b39d8c25ab0c756f5c253a53dfa48ed6`
+(cargo release build of tree head `c57b6cd4f74a43c5ecaf3570f8de4036df27904b`, base merge 186f267a458),
+from inside the tree with `GUNBC_ROOT=$PWD`, command form:
+`gunbc compile --output-dir <out> --source-root dag --source-root src/v2 --source-root fixtures/sk11_regression --entry <file> --target rust`.
+
+## full-path-direct-read — callable kind (the kind chosen at approval)
+
+| fixture | expect | result | diagnostic (verbatim, located) |
+| --- | --- | --- | --- |
+| fx_redctl_rightkind.dag | ACCEPT | rc=0 ACCEPT | (full path std.algebra.list_head is the only mention of std.algebra in the file) |
+| fx_redctl_missing.dag | REFUSE (missing path, same last segment exists at std.algebra.list_head) | rc=1 REFUSE | `unresolved qualified reference 'std.nonexistent.list_head': nothing in scope binds its root and no loaded module declares the path (…:7:24)` |
+| fx_redctl_wrongkind.dag | REFUSE (wrong kind: non-generic callable path in a type position) | rc=1 REFUSE | `type std.algebra.ordering_is_less expects 1 type arguments, got 0 (…:6:21)` — refuses, but the message names type-arity, not "wrong kind"; naming weakness recorded, not a misverdict |
+| fx_redctl_dup.dag | REFUSE (two providers for one path, naming both) | rc=1 REFUSE | `duplicate declaration 'dup' in module 'fixtures.sk11_regression.fx_redctl_dup' … (…:7:1)` AND `(…:8:1)` — both sites named. This is the existing duplicate check (record out_of_scope keeps duplicate checks until the index refuses duplicates itself); row records the current answer honestly. |
+| fx_redctl_probe_home.dag + fx_redctl_probe_caller.dag | ACCEPT (cross-module full path, no import) | rc=0 ACCEPT | caller path `fixtures.sk11_regression.fx_redctl_probe_home.probe` binds with no import |
+| (transient) same caller after moving probe to module …fx_redctl_probe_moved | REFUSE old path / ACCEPT new path | rc=1 / rc=0 | old path: `unresolved qualified reference 'fixtures.sk11_regression.fx_redctl_probe_home.probe': nothing in scope binds its root and no loaded module declares the path (…:5:77)`; new path accepts — the path reads the declaration's home, not the file text. The moved file was transient in the probe run and is not committed; the refusal text and the accepted pre-move twin are the witnesses. |
+| (transient) two files declaring module fixtures.sk11_regression.fx_redctl_dup each with `fn dup` | REFUSE, naming both files | rc=1 REFUSE | `module fixtures.sk11_regression.fx_redctl_dup is declared in both fixtures/sk11_regression/fx_redctl_dup.dag and fixtures/sk11_regression/fx_redctl_dup_a.dag` (demand-acquire). Transient probe files, not committed. |
+
+## v1-one-type-checker — declared return position (first slice position)
+
+Recorded type facts at the position, saved with the exact version (head c57b6cd4f74 + binary af66a3baf5c3 above):
+the qualified call `std.algebra.list_head(xs: hits)` at the declared-return position of
+`fn bad_position(hits: List<Int>) -> Int` carries produced type `Node(Optional<Primitive(Int)>)`
+against declared `Primitive(Int)`.
+
+| fixture | expect | result | diagnostic (verbatim, located) |
+| --- | --- | --- | --- |
+| fx_redctl_invalidpos.dag | REFUSE (invalid program through the normal compiler) | rc=1 REFUSE | `value does not inhabit its declared type at the declared return: declared 'Primitive(Int)', produced 'Node(Optional<Primitive(Int)>)' (…:7:14)` |
+| fx_redctl_rightkind.dag (valid twin, same call shape) | ACCEPT | rc=0 ACCEPT | match arms bind the instantiated Optional<Int> result with no import |
+
+The refusal above is the saved record of v1's recorded type facts at this position (its diagnostic
+prints both sides); the accepted twin shows the same facts bind when they agree. This is the
+first-slice snapshot only: the item's handback (every declared position uses the one checker,
+name recovery / value-type reconstruction / per-position rules deleted, no undecided required
+check accepted) is not met by this PR and no acceptance is requested for it.
