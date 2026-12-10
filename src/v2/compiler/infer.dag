@@ -11176,7 +11176,7 @@ fn infer_atom_is_rigid_binder_in_scope(id: Symbol, rigid_binders: List<Symbol>) 
 fn infer_gather_child_context_unscoped(parent: Node, frame: InferFrame, acc: InferGatherFoldAcc, slot: ChildSlot, resolved: ResolvedTree) -> InferFrame {
   let edge = slot.edge
   if infer_application_actual_is_callback(application: parent, edge: edge) {
-    infer_callback_argument_frame(application: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved)
+    infer_callback_argument_frame(application: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved, expected: frame.declared_position_expected)
   } else if infer_construct_field_is_callback(construct: parent, edge: edge) {
     infer_construct_callback_frame(construct: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved)
   } else {
@@ -11296,7 +11296,17 @@ type InferCallbackExpectation {
   type_params: List<Symbol>
 }
 
-fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
+// THE EXPECTATION'S INSTANCES COME FROM BOTH INDEPENDENT SOURCES AT THE APPLICATION, in the one environment the
+// callback's formal is instantiated by: the position's declared type, seeded by `infer_expected_return_seed` (RULE A,
+// the same call the argument judgment makes, with the same site -- it is not recomputed here), and the settled actuals
+// read by `infer_settled_actual_instances`. Neither source is a second unifier and neither reads the callback's own
+// underived result. `expected` is the enclosing position's declared type as the PARENT frame carried it: the frame the
+// callback is entered under has it cleared (`infer_frame_inherited`), which is why it has to arrive as an argument.
+// A disagreement between the two sources is not settled here -- the matcher only learns (first-wins,
+// infer_match_generic_formal's binder arm) and the row's declared-position judgment owns every refusal, located at the
+// application: measured 2026-12-10, a callback body or a settled actual that contradicts the seeded instance refuses
+// `application_argument_does_not_inhabit` at the application node, for both conflict sources.
+fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, expected: Optional<Node>) -> Optional<InferCallbackExpectation> {
   match infer_application_formals(node: application, entries: entries) {
     FormalsUnresolved => optional_absent()
     FormalsOrderRefused { reason: _ } => optional_absent()
@@ -11304,14 +11314,16 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
       match infer_application_formal_args(node: application, formals: formals, entries: entries) {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: pairs, diagnostics: _ } =>
+          let type_params = infer_application_type_params(node: application, entries: entries)
           infer_callback_expectation_at(
             pairs: pairs,
-            type_params: infer_application_type_params(node: application, entries: entries),
+            type_params: type_params,
             callback: callback,
             entries: entries,
             declarations: declarations,
             bindings: bindings,
-            close: fn(instances) { infer_instances_with_bound_generators(application: application, entries: entries, declarations: declarations, bindings: bindings, instances: instances) }
+            close: fn(instances) { infer_instances_with_bound_generators(application: application, entries: entries, declarations: declarations, bindings: bindings, instances: instances) },
+            seed: infer_expected_return_seed(site: JudgedAtApplication { application: application }, entries: entries, declarations: declarations, bindings: bindings, type_params: type_params, expected: expected)
           )
       }
   }
@@ -11321,7 +11333,7 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
 // arguments or a record construction's fields are one pairing (InhabitanceFormalArg), so a callback in either is framed
 // and judged by this one reading.
 fn infer_callback_expectation_over(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
-  infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances })
+  infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances }, seed: infer_no_type_variable_instances())
 }
 
 // A GENERATOR IS FIXED BY ITS INHABITANT. A type parameter bounded by a structure (`M: FreeMonoid<E>`, the collection
@@ -11382,11 +11394,11 @@ fn infer_instances_with_binder_generator(binder: Edge, declarations: SymbolIndex
   }
 }
 
-fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, close: fn(List<TypeVariableInstance>) -> List<TypeVariableInstance>) -> Optional<InferCallbackExpectation> {
+fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, close: fn(List<TypeVariableInstance>) -> List<TypeVariableInstance>, seed: List<TypeVariableInstance>) -> Optional<InferCallbackExpectation> {
   match infer_callback_formal_arg(pairs: pairs, callback: callback) {
     Absent => optional_absent()
     Present { value: pair } =>
-      let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings))
+      let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings, seed: seed))
       optional_present(value: InferCallbackExpectation {
         expected: infer_type_alias_normalized_at(t: infer_type_instantiated(t: pair.formal.declared, instances: instances), bodies: declarations, bindings: bindings),
         type_params: type_params
@@ -11394,8 +11406,8 @@ fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params:
   }
 }
 
-fn infer_callback_argument_frame(application: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
-  match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
+fn infer_callback_argument_frame(application: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree, expected: Optional<Node>) -> InferFrame {
+  match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, expected: expected) {
     Absent => frame
     Present { value: e } => infer_callback_formal_frame(frame: frame, expected: e.expected, callback: callback, type_params: e.type_params)
   }
@@ -11416,8 +11428,8 @@ fn infer_callback_formal_arg(pairs: List<InhabitanceFormalArg>, callback: Node) 
 // matcher's Arrow arm (infer_match_generic_arrow), not through a second reading of its body. An actual not yet
 // settled, whose type is not derived, or that does not match its formal's shape, contributes nothing here -- the row
 // judging it afterwards reports that, typed and located.
-fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> List<TypeVariableInstance> {
-  fold(pairs, init: infer_no_type_variable_instances(), f: fn(instances, pair) {
+fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex, seed: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
+  fold(pairs, init: seed, f: fn(instances, pair) {
       match lookup_inferred_facts_in_entries(entries: entries, key: pair.arg) {
         Absent => instances
         Present { value: facts } =>
@@ -11751,7 +11763,7 @@ fn infer_entries_with_callback_arity_refutations(application: Node, pairs: List<
       infer_entries_at_callback_signature(
         acc: acc,
         callback: pair.arg,
-        signature: match infer_callback_expectation(application: application, callback: pair.arg, entries: entries, declarations: declarations, bindings: bindings) {
+        signature: match infer_callback_expectation(application: application, callback: pair.arg, entries: entries, declarations: declarations, bindings: bindings, expected: Absent) {
           Absent => optional_absent()
           Present { value: e } => infer_callback_arity_refutation(expectation: e, callback: pair.arg, entries: entries)
         }

@@ -169,6 +169,25 @@ data crg_carrier_ok_arm: String = crg_prelude_carrier_swapped + crg_pass_decl
 data crg_carrier_bad_arm: String = crg_prelude_carrier_swapped + crg_pass_decl
   + "fn g(x: Int) -> Tagged<Int> {\n  pass(f: t => Bad { value: t })\n}\n"
 
+// THE POSITION NAMES NOTHING (added with the context-instance fold, 2026-12-10). `keep_open`'s OWN result is Int and
+// only its formal's codomain carries the coproduct's parameter, so `infer_expected_return_seed` matches Int against Int
+// and fixes NO binder: neither source of the callback's instance environment has anything to say about the parameter.
+// These fixtures keep the counted frontier covered now that the `pass<C>` family is settled by the position, which the
+// controls below cite by name.
+data crg_callback_position_names_nothing: String = crg_prelude
+  + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+data crg_callback_position_names_nothing_swapped: String = crg_prelude_swapped
+  + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+// THE SAME ON A COPRODUCT whose parameter-bearing payload sits in the OTHER arm, again with nothing in the position to
+// pre-empt the payload: the arm without payload evidence loses its type, the arm carrying the parameter settles.
+data crg_carrier_ok_arm_no_position: String = crg_prelude_carrier_swapped
+  + "fn keep_open<U>(f: fn(Int) -> Tagged<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Ok { payload: Diagnostic { code: t } })\n}\n"
+
+data crg_carrier_bad_arm_no_position: String = crg_prelude_carrier_swapped
+  + "fn keep_open<U>(f: fn(Int) -> Tagged<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Bad { value: t })\n}\n"
+
 data crg_field_position: String = crg_prelude
   + "type Box2 {\n  slot: Outcome<Int>\n}\n\nfn g(x: Int) -> Box2 {\n  Box2 { slot: Rejected { diagnostics: Diagnostic { code: x } } }\n}\n"
 
@@ -574,8 +593,22 @@ test fn crg_a_bare_binder_formal_names_the_coproduct_parameter() -> Bool {
   crg_missing_instance_of(src: crg_binder_formal, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
 }
 
-test fn crg_a_callback_without_a_signature_names_the_coproduct_parameter() -> Bool {
-  crg_missing_instance_of(src: crg_payload_omits_parameter, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+// EVIDENCE CHAIN (the context-instance fold, 2026-12-10). The position is `fn g(x: Int) -> Outcome<Int>` and the
+// callee is `pass<C>(f: fn(Int) -> C) -> C`, so `infer_expected_return_seed` matches the callee's declared result `C`
+// against the position's `Outcome<Int>` and fixes C := Outcome<Int> BEFORE the callback is framed. That instance is
+// one of the two sources of the callback's instance environment, so the codomain the callee declares becomes ground
+// and the callback codomain delivery hands it to the body: the body's construction is typed by the POSITION, through
+// the callee's signature. This fixture is therefore no longer a counted site; the frontier for this shape is
+// crg_callback_position_names_nothing, pinned by the control that follows.
+test fn crg_a_callback_without_a_signature_settles_when_the_position_names_the_callees_codomain() -> Bool {
+  crg_settled_as(src: crg_payload_omits_parameter, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// THE FRONTIER SURVIVES WHERE NOTHING NAMES THE BINDER. `keep_open` returns Int, so the seed matches Int against Int
+// and fixes nothing, and this arm's payload (`diagnostics: Diagnostic`) names no parameter either: the site stays
+// counted, naming the coproduct's parameter.
+test fn crg_a_callback_with_nothing_in_the_position_still_names_the_coproduct_parameter() -> Bool {
+  crg_missing_instance_of(src: crg_callback_position_names_nothing, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
 }
 
 test fn crg_a_enclosing_return_does_not_reach_an_arguments_construction() -> Bool {
@@ -585,9 +618,14 @@ test fn crg_a_enclosing_return_does_not_reach_an_arguments_construction() -> Boo
 // THE READER ITSELF IS CONTROLLED. A construct site whose cause was lost must NOT read as settled (regime 7 read
 // through the positive assertion), and a settled construction must NOT read as missing (regime 1 read through the
 // negative assertion). Both directions refuse, so neither reading can be a coincidence of the fixture.
+// THE TWO READINGS DO NOT BLUR, on the boundary that still exists. EVIDENCE CHAIN: `crg_closed_return` is settled by
+// its OWN declared return (the tail position names the parameter), while `crg_callback_position_names_nothing` has no
+// position to name it -- `keep_open` returns Int, so the seed fixes nothing -- and stays counted. The pair used to sit
+// on the `pass<C>` callback, which the position now settles; pairing a settled fixture with a still-counted one keeps
+// the anti-blurring claim what it was.
 test fn crg_a_settled_fixture_is_not_read_as_missing_and_versa_versa() -> Bool {
   !crg_missing_instance_of(src: crg_closed_return, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
-    && !crg_settled_as(src: crg_payload_omits_parameter, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && !crg_settled_as(src: crg_callback_position_names_nothing, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
 }
 
 // THE DISCRIMINATOR CONTROLS. These pin the WHY, not just the WHERE: which boundary fails to hand a construction an
@@ -611,14 +649,39 @@ test fn crg_a_variant_declaration_order_does_not_decide_settlement() -> Bool {
   crg_settled_as(src: crg_swapped_order_tail, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
 }
 
-test fn crg_a_variant_declaration_order_does_not_decide_the_missing_instance() -> Bool {
-  crg_missing_instance_of(src: crg_swapped_order_callback, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+// DECLARATION ORDER DECIDES NOTHING ON THE SETTLED SIDE. EVIDENCE CHAIN: the position (`-> Outcome<Int>`) fixes the
+// callee's `C` via `infer_expected_return_seed`, so whichever order the coproduct declares its variants in, the same
+// instance is recorded for the body's construction.
+test fn crg_a_variant_declaration_order_in_a_callback_does_not_decide_the_settled_instance() -> Bool {
+  crg_settled_as(src: crg_payload_omits_parameter, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && crg_settled_as(src: crg_swapped_order_callback, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
 }
 
-// THE EVIDENCE DECIDES, NOT THE NAME: on a fresh coproduct whose parameter-bearing payload sits in the OTHER arm, the
-// arm without payload evidence is the one that loses its type and the arm with it settles.
+// AND IT DECIDES NOTHING ON THE FRONTIER SIDE: with nothing in the position to name the binder, both declaration
+// orders leave the same site counted, naming the same parameter.
+test fn crg_a_variant_declaration_order_does_not_decide_the_missing_instance() -> Bool {
+  crg_missing_instance_of(src: crg_callback_position_names_nothing, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+    && crg_missing_instance_of(src: crg_callback_position_names_nothing_swapped, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+// THE EVIDENCE DECIDES, NOT THE NAME. EVIDENCE CHAIN: with NOTHING in the position (`keep_open` returns Int, so the
+// seed fixes no binder), the only source for the parameter is the arm's own payload -- so on a coproduct whose
+// parameter-bearing payload sits in the OTHER arm, the arm without payload evidence loses its type and the arm that
+// carries the parameter settles. Under a position that DOES name the binder this discriminator is not live: the
+// position supplies what an arm that names no parameter lacks (the next control), and a payload that MENTIONS the
+// parameter with a conflicting type is a refusal (cbci_i, in the context-instance-fold claim).
 test fn crg_a_the_missing_instance_follows_the_payload_evidence_not_the_variant_name() -> Bool {
-  crg_missing_instance_of(src: crg_carrier_ok_arm, tag: "p.Tagged.Ok", head: "p.Tagged", binder: "T")
+  crg_missing_instance_of(src: crg_carrier_ok_arm_no_position, tag: "p.Tagged.Ok", head: "p.Tagged", binder: "T")
+    && crg_settled_as(src: crg_carrier_bad_arm_no_position, tag: "p.Tagged.Bad", head: "p.Tagged", instance: "#dag_binding_type_int")
+}
+
+// WHAT A POSITION DOES FOR AN ARM THAT NAMES NO PARAMETER. `Ok { payload: Diagnostic }` does not mention `T`, so a
+// position instance T := Int contradicts nothing -- it supplies exactly what the payload does not -- and both arms of
+// the SAME coproduct settle as `Tagged<Int>` from the position. Read alongside the control above, this is what
+// "the evidence decides" means when there are two independent evidence sources: each arm takes what it lacks from the
+// position and nothing overrides the payload it does carry.
+test fn crg_a_the_position_supplies_what_an_arm_that_names_no_parameter_lacks() -> Bool {
+  crg_settled_as(src: crg_carrier_ok_arm, tag: "p.Tagged.Ok", head: "p.Tagged", instance: "#dag_binding_type_int")
     && crg_settled_as(src: crg_carrier_bad_arm, tag: "p.Tagged.Bad", head: "p.Tagged", instance: "#dag_binding_type_int")
 }
 
