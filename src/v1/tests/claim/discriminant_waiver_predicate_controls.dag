@@ -120,3 +120,24 @@ test fn locally_bound_callee_refuses() -> std.types.Bool {
   let bound: v1.std.core.CallTargetIdentity = LocallyBoundCall { name: discriminant_decl().decl_name }
   !v1.std.core.discriminant_waiver_eligible(target: Present { value: bound })
 }
+
+// UNIQUENESS CONTROL (stern-ant-257 msg_82879b7f item 1). primitive_projection_row_for_primitive is a SINGULAR
+// lookup: it asserts exactly ONE declaration sits behind a primitive identity. The roster legitimately carries
+// SHARED keys -- `lookup` has two rows (map_lookup_primitive_delegate HostRealizedSeam at :208 and map_lookup
+// ModeledProjection at :281) -- so a lookup of primitive_lookup MUST refuse (answer Absent) rather than hand back
+// an arbitrary first match. The roster is NOT changed; many-to-one is legitimate, the singular consumer refuses.
+test fn shared_primitive_key_refuses() -> std.types.Bool {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_lookup) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+// The UNIQUE discriminant key answers with the one projected declaration (std.reflection::discriminant). Pairs
+// with shared_primitive_key_refuses: same lookup, one row answers, two rows refuse.
+test fn discriminant_key_answers_uniquely() -> std.types.Bool {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: prow } => prow.declaration.decl_name == "discriminant" && prow.declaration.module_path == "std.reflection"
+    Absent => false
+  }
+}
