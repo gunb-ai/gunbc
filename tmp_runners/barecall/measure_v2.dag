@@ -213,52 +213,19 @@ test fn bc_fx() -> std.process.ProcessExit {
 }
 
 
-test fn bc_typefx:
-  "fixture: type f() -> BrokenT (BrokenT refuses) vs g() -> OkT (OkT ok); prints per-decl rows for test.tmp_bc_case.bc_type; refuses by design."
-  effect: none
-  body:
-    let population: list<text> = [
-      "dag/std/prelude.dag", "dag/std/types.dag", "dag/std/numeric.dag",
-      "dag/std/access.dag", "dag/std/string_text.dag",
-      "dag/std/equality.dag", "dag/std/cmp.dag", "dag/std/occurrence_identity.dag",
-      "dag/std/algebra.dag", "dag/std/slice.dag",
-      "src/v2/compiler/lexical_scope.dag",
-      "src/v2/kernel/declared_source.dag",
-      "src/v2/kernel/identity_source.dag",
-      "src/v2/runtime/value.dag",
-      "src/v2/runtime/heap.dag",
-      "src/v2/runtime/cell.dag",
-      "src/v2/runtime/gc.dag",
-      "src/v2/claim/result.dag",
-      "src/v2/claim/outcome.dag",
-      "src/v2/claim/rejection.dag",
-      "src/v2/claim/claim.dag",
-      "dag/test/tmp_bc_case/bc_case.dag",
-      "dag/test/tmp_bc_case/bc_case2.dag",
-      "dag/test/tmp_bc_case/bc_stub.dag",
-      "dag/test/tmp_bc_case/bc_type.dag"
-    ]
-    let closure: Outcome<list<Declaration>> = declared_facts_closing_import_modules(
-      source_roots: ["dag", "src/v2"],
-      module_source_roots: ["dag", "src/v2"],
-      files: population)
-    let ready: list<Declaration> = case closure of
-      Accepted d -> d
-      Rejected _ -> []
-    end
-    let n: Int = size(list: ready)
-    let cd: ClosureDiagnostics = build_closure_diagnostic_report(
-      declarations: ready,
-      context: resolution_context(module_roots: ["dag", "src/v2"]))
-    if n > 0 && gate_ok(text: cd, mod: "test.tmp_bc_case.bc_case2") && gate_ok(text: cd, mod: "test.tmp_bc_case.bc_case") then
-      fail(concat("BCTYPE|", module_line(outcomes: cd.module_outcomes, name: "test.tmp_bc_case.bc_type")))
-    else
-      fail("BCTYPE|GATE_FAIL")
-    end
-
-fn gate_ok(text: ClosureDiagnostics, mod: text): Bool:
-  "fixture helper: every declaration of the module is Available."
-  let hits: list<DeclOutcome> = filter(p: -> d { d.module == mod }, xs: text.rows)
-  let bad: list<DeclOutcome> = filter(p: -> d { d.status != "Available" }, xs: hits)
-  size(list: hits) > 0 && size(list: bad) == 0
-
+test fn bc_typefx() -> std.process.ProcessExit {
+  match production_ctx_fx() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      fail(concat("BCTYPE|ctxrejected|", diags_text(ds: ds)))
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+      let cd = v2.compiler.name_resolve.closure_declarations_demand(shared: ctx)
+      fail(concat(
+        "BCTYPE|type:",
+        concat(
+          module_line(outcomes: cd.module_outcomes, name: "test.tmp_bc_case.bc_type"),
+          concat("||g2:", module_line(outcomes: cd.module_outcomes, name: "test.tmp_bc_case.bc_case2"))
+        )
+      ))
+    }
+  }
+}
