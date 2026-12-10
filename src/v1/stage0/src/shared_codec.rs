@@ -50,7 +50,7 @@
 //! held changes named in `gunbc.shared_codec_seed_growth`. Until they land, only the tests below call
 //! it.
 
-use std::any::{Any, TypeId};
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::hash::{BuildHasher, Hash};
@@ -194,24 +194,35 @@ impl fmt::Display for DecodeError {
 
 impl std::error::Error for DecodeError {}
 
-/// A collection already written, held so its root stays the one its address names.
-type HeldRoot = (Box<dyn Any>, u64);
+/// A collection already written, held so its root stays the one its address names. One allocation
+/// per collection, shared by its root entry and every version sample that names it.
+type HeldRoot = (Rc<dyn Any>, u64);
 
 /// The encoding side: the output (in memory, or a bounded buffer drained into a sink and hashed as
 /// it goes), the table of shared allocations already written, and the collections already written.
+///
+/// THE TABLES ARE THE ENCODER'S WHOLE WORKING SET, and they are sized by what can be named again --
+/// one entry per shared allocation and per collection root -- never by the payload, which streams
+/// out. They are ordered maps rather than hash tables for their growth: a hash table grows by
+/// allocating twice its array while the old one is still live, a transient as large as the table,
+/// in one contiguous block the allocator serves from fresh memory; an ordered map grows one small
+/// node at a time, from memory the resolve before the commit has already released. An address names
+/// one live allocation for the whole encoding (the root is borrowed throughout), so the address is
+/// the key; a type mismatch is still refused, by the decoder's downcast.
 pub struct Encoder {
     out: Vec<u8>,
     sink: Option<Box<dyn std::io::Write>>,
     digest: Sha256,
     written: u64,
     sink_error: Option<std::io::Error>,
-    seen: HashMap<(usize, TypeId), u64>,
-    /// Collections by type, length and first-entry address: a later handle on one of these roots is
-    /// a back-reference.
-    roots: HashMap<(TypeId, usize, usize), Vec<HeldRoot>>,
-    /// The latest collection written with a given type and first-entry address: the version a later
-    /// one is written as a difference from.
-    versions: HashMap<(TypeId, usize), HeldRoot>,
+    /// Shared allocations already written, by address: an `Rc` with more than one strong owner.
+    seen: BTreeMap<usize, u64>,
+    /// Collections by length, first-entry address and id: a later handle on one of these roots is a
+    /// back-reference.
+    roots: BTreeMap<(usize, usize, u64), Rc<dyn Any>>,
+    /// The latest collection written whose entries include the one at this address: the version a
+    /// later one is written as a difference from.
+    versions: BTreeMap<usize, HeldRoot>,
     next_id: u64,
 }
 
@@ -223,9 +234,9 @@ impl Encoder {
             digest: Sha256::new(),
             written: 0,
             sink_error: None,
-            seen: HashMap::new(),
-            roots: HashMap::new(),
-            versions: HashMap::new(),
+            seen: BTreeMap::new(),
+            roots: BTreeMap::new(),
+            versions: BTreeMap::new(),
             next_id: 0,
         }
     }
@@ -499,7 +510,7 @@ impl<T: SharedCodec + 'static> SharedCodec for Rc<T> {
             stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || (**self).encode(enc));
             return;
         }
-        let key = (Rc::as_ptr(self) as *const () as usize, TypeId::of::<T>());
+        let key = Rc::as_ptr(self) as *const () as usize;
         if let Some(id) = enc.seen.get(&key) {
             let id = *id;
             enc.byte(RC_BACK);
@@ -752,13 +763,12 @@ fn encode_shared_root<C: SharedRoot>(c: &C, enc: &mut Encoder, whole: impl FnOnc
         whole(enc);
         return;
     }
-    let root_key = (TypeId::of::<C>(), c.length(), address);
-    let held = enc.roots.get(&root_key).and_then(|bucket| {
-        bucket
-            .iter()
-            .find(|(h, _)| h.downcast_ref::<C>().is_some_and(|h| h.same_root(c)))
-            .map(|(_, id)| *id)
-    });
+    let length = c.length();
+    let held = enc
+        .roots
+        .range((length, address, 0)..=(length, address, u64::MAX))
+        .find(|(_, h)| h.downcast_ref::<C>().is_some_and(|h| h.same_root(c)))
+        .map(|((_, _, id), _)| *id);
     if let Some(id) = held {
         enc.byte(COLL_BACK);
         enc.varint(id);
@@ -769,7 +779,7 @@ fn encode_shared_root<C: SharedRoot>(c: &C, enc: &mut Encoder, whole: impl FnOnc
     enc.next_id += 1;
     let base: Option<(C, u64)> = samples.iter().find_map(|sample| {
         enc.versions
-            .get(&(TypeId::of::<C>(), *sample))
+            .get(sample)
             .and_then(|(h, base_id)| h.downcast_ref::<C>().map(|b| (b.clone(), *base_id)))
     });
     let difference = base
@@ -779,7 +789,7 @@ fn encode_shared_root<C: SharedRoot>(c: &C, enc: &mut Encoder, whole: impl FnOnc
         Some((write, base_id)) => {
             enc.byte(COLL_DIFF);
             enc.varint(base_id);
-            enc.length(c.length());
+            enc.length(length);
             stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || write(enc));
         }
         None => {
@@ -787,13 +797,10 @@ fn encode_shared_root<C: SharedRoot>(c: &C, enc: &mut Encoder, whole: impl FnOnc
             stacker::maybe_grow(256 * 1024, 8 * 1024 * 1024, || whole(enc));
         }
     }
-    enc.roots
-        .entry(root_key)
-        .or_default()
-        .push((Box::new(c.clone()), id));
+    let held: Rc<dyn Any> = Rc::new(c.clone());
+    enc.roots.insert((length, address, id), held.clone());
     for sample in samples {
-        enc.versions
-            .insert((TypeId::of::<C>(), sample), (Box::new(c.clone()), id));
+        enc.versions.insert(sample, (held.clone(), id));
     }
 }
 
