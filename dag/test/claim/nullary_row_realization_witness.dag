@@ -26,6 +26,12 @@ import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.languages.rust.capabilities { RustCapability }
+import std.decl_ref { DeclarationRef, decl_ref }
+import std.induction { SubValueUnknown }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v1.std.core { Node, Resolved, Arrow, Connective, Disj, NoConnective, Required, NotAModuleItem, Unmarked, NoExprData, SourceSpan }
+import v1.compiler.infer_env { TypeEnv, TypeBinding, empty_type_env, symbol_index_insert_decl }
+import v1.compiler.infer { NullarySiteOk, NullarySiteTypeParameter, NullarySiteMismatch, NullarySiteUnreadable, nullary_site_reading_probe, equality_synthetic_span }
 
 // THE NULLARY REALIZATION ROW, OBSERVED WHERE ITS TWO HALVES ARE OBSERVABLE.
 //
@@ -724,5 +730,203 @@ test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
   match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } => false
     Rejected { diagnostics: d } => diagnostics_reason_lexemes(diagnostics: d) == "coproduct_nullary_inhabitants_type_name_mismatch"
+  }
+}
+
+
+// ============================================================================
+// THE CONSERVATION DISCRIMINATORS (side-chat round 3, msg_02bd122e item 3; ruling msg_83c1b53d (C)).
+// The final reader (nullary_param_type_ref, v1.compiler.infer) has EXACTLY two reads: the parameter
+// type node's own stamped declaration, or te.inferred = Resolved { node: r } read through
+// declaration_ref_of_declaration_node -- the resolver's own bound declaration, 'the definition of the
+// identity, not a reading of a spelling' (04_env). Every other identity path is deleted. These claims
+// craft the reader's INPUT directly (through the nullary_site_reading_probe seam, which adds no logic)
+// because the discriminating shape -- an unstamped reference whose spelling IS bound in the asking env
+// -- must not be reconstructible by the very machinery under test. CLAIMS 1-2 (unqualified and
+// QUALIFIED spellings): the reader must refuse with the typed located cause; a reconstructing reader
+// resolves the spelling and answers Ok-or-Mismatch, so both go DID-NOT-HOLD at the -r6 probe, which
+// restores exactly the deleted name fallback. CLAIM 3 pins the approved hop positively: with the
+// resolver's own bound node carried, identification and the ARM LIST come from the bound declaration
+// in DECLARATION ORDER -- identity, not spelling, driving the synthesized row.
+
+fn nullary_scratch_span(name: String) -> SourceSpan {
+  equality_synthetic_span(module_name: "test.claim.nullary_row_realization_witness", name: name)
+}
+
+// An UNSTAMPED type-reference leaf whose spelling IS bound in the claim's env below: the span is a
+// synthetic (unindexed) one, so any name-reading fallback sees the leaf's spelling -- and the leaf
+// itself carries NO declaration stamp. THE discriminating condition.
+fn nullary_unstamped_scratch_leaf() -> Node {
+  let sp = nullary_scratch_span(name: "NullaryRowUnstampedScratchSum")
+  Node {
+    occurrence_identity: OccurrenceSynthetic, name: "NullaryRowUnstampedScratchSum", ident: Absent,
+    span: sp, ident_span: Present { value: sp },
+    children: [], connective: NoConnective, params: [], inferred: Absent,
+    return_cardinality: Required, uses: [], body: Absent, transport: Absent,
+    properties: [], type_annotation: Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: Absent, module_item_kind: NotAModuleItem,
+    declaration_marker: Unmarked, declaration: Absent, expr_data: NoExprData
+  }
+}
+
+fn nullary_scratch_plain(name: String, children: List<Node>, params: List<Node>, connective: Connective) -> Node {
+  let sp = nullary_scratch_span(name: name)
+  Node {
+    occurrence_identity: OccurrenceSynthetic, name: name, ident: Absent,
+    span: sp, ident_span: Present { value: sp },
+    children: children, connective: connective, params: params, inferred: Absent,
+    return_cardinality: Required, uses: [], body: Absent, transport: Absent,
+    properties: [], type_annotation: Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: Absent, module_item_kind: NotAModuleItem,
+    declaration_marker: Unmarked, declaration: Absent, expr_data: NoExprData
+  }
+}
+
+// THE BINDING A RECONSTRUCTING READER WOULD FIND: a closed two-arm coproduct under the leaf's spelling.
+fn nullary_scratch_decl_node() -> Node {
+  let sp = nullary_scratch_span(name: "NullaryRowUnstampedScratchSum")
+  let arm1 = nullary_scratch_plain(name: "ScratchFirst", children: [], params: [], connective: NoConnective)
+  let arm2 = nullary_scratch_plain(name: "ScratchSecond", children: [], params: [], connective: NoConnective)
+  Node {
+    occurrence_identity: OccurrenceSynthetic, name: "NullaryRowUnstampedScratchSum", ident: Absent,
+    span: sp, ident_span: Present { value: sp },
+    children: [arm1, arm2], connective: Disj, params: [], inferred: Absent,
+    return_cardinality: Required, uses: [], body: Absent, transport: Absent,
+    properties: [], type_annotation: Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: Absent, module_item_kind: NotAModuleItem,
+    declaration_marker: Unmarked,
+    declaration: Present { value: decl_ref(module_path: "test.claim.nullary_row_realization_witness", decl_name: "NullaryRowUnstampedScratchSum") },
+    expr_data: NoExprData
+  }
+}
+
+fn nullary_scratch_env() -> TypeEnv {
+  let e = empty_type_env()
+  let b = TypeBinding {
+    name: "NullaryRowUnstampedScratchSum",
+    resolved: nullary_scratch_decl_node(),
+    provenance: SubValueUnknown,
+    alias_rhs: Absent
+  }
+  TypeEnv {
+    module_path: "test.claim.nullary_row_realization_witness", bindings: e.bindings,
+    str_bindings: map_insert(e.str_bindings, b.name, b),
+    ancestry_str_bindings: e.ancestry_str_bindings, parents: e.parents,
+    recursive_types: e.recursive_types, recursive_type_set: e.recursive_type_set,
+    inductive_fields: e.inductive_fields, source_indices: e.source_indices,
+    intern_table: e.intern_table, source_visible_names: e.source_visible_names,
+    authored_import_names: e.authored_import_names,
+    symbol_index: symbol_index_insert_decl(index: e.symbol_index, module_path: "test.claim.nullary_row_realization_witness", binding: b),
+    unit_variant_index: e.unit_variant_index, unit_variant_index_observed: e.unit_variant_index_observed,
+    equality_by_target: e.equality_by_target
+  }
+}
+
+fn nullary_unstamped_scratch_call() -> Node {
+  let param = nullary_scratch_plain(name: "value", children: [nullary_unstamped_scratch_leaf()], params: [], connective: NoConnective)
+  let arrow = nullary_scratch_plain(name: "arrow", children: [], params: [param], connective: Arrow)
+  let arg_name = nullary_scratch_plain(name: "type_name", children: [nullary_scratch_plain(name: "tn", children: [], params: [], connective: NoConnective)], params: [], connective: NoConnective)
+  let arg_disc = nullary_scratch_plain(name: "discriminant_of", children: [arrow], params: [], connective: NoConnective)
+  nullary_scratch_plain(name: "coproduct_nullary_inhabitants", children: [arg_name, arg_disc], params: [], connective: NoConnective)
+}
+
+// THE CONSERVATION DISCRIMINATORS (side-chat round 3, msg_02bd122e item 3 + ruling msg_83c1b53d (C)).
+// The final reader has EXACTLY two reads: te.declaration, or te.inferred = Resolved { node: r } read
+// through declaration_ref_of_declaration_node -- the resolver's own bound declaration. Every other
+// identity path is deleted, so a leaf that carries neither is a located typed refusal, even when its
+// spelling (UNQUALIFIED, CLAIM 1; QUALIFIED, CLAIM 2) is bound in the env handed to the reader -- a
+// reconstructing reader answers Ok there, flipping those claims to DID-NOT-HOLD. CLAIM 3 pins the
+// conserved positive: a leaf with no stamp but WITH the resolver's bound node answers Ok, arms IN
+// DECLARATION ORDER, from the bound declaration's own arms -- not from the caller-scope binding.
+
+test fn witness_nullary_row_refuses_an_unstamped_type_reference_in_scope() -> Bool {
+  match nullary_site_reading_probe(
+    call: nullary_unstamped_scratch_call(),
+    env: nullary_scratch_env(),
+    module_name: "test.claim.nullary_row_realization_witness"
+  ) {
+    NullarySiteUnreadable { subject: _ } => true
+    NullarySiteOk { t_name: _, t_ref: _, arms: _ } => false
+    NullarySiteTypeParameter { subject: _ } => false
+    NullarySiteMismatch { subject: _, cause: _ } => false
+  }
+}
+
+// CLAIM 2: the QUALIFIED spelling, the symbol index's own join key. The leaf is named
+// '<module>.NullaryRowUnstampedScratchSum' -- the exact key a reconstructing reader would look up
+// (the deleted qualified arm and symbol_index_lookup both hit the crafted declaration) -- and carries
+// neither stamp nor a bound node. The final reader refuses; the claim goes DNH where a name read lives.
+fn nullary_qualified_leaf() -> Node {
+  let qname = "test.claim.nullary_row_realization_witness.NullaryRowUnstampedScratchSum"
+  let sp = nullary_scratch_span(name: qname)
+  Node {
+    occurrence_identity: OccurrenceSynthetic, name: qname, ident: Absent,
+    span: sp, ident_span: Present { value: sp },
+    children: [], connective: NoConnective, params: [], inferred: Absent,
+    return_cardinality: Required, uses: [], body: Absent, transport: Absent,
+    properties: [], type_annotation: Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: Absent, module_item_kind: NotAModuleItem,
+    declaration_marker: Unmarked, declaration: Absent, expr_data: NoExprData
+  }
+}
+
+fn nullary_qualified_scratch_call() -> Node {
+  let param = nullary_scratch_plain(name: "value", children: [nullary_qualified_leaf()], params: [], connective: NoConnective)
+  let arrow = nullary_scratch_plain(name: "arrow", children: [], params: [param], connective: Arrow)
+  let arg_name = nullary_scratch_plain(name: "type_name", children: [nullary_scratch_plain(name: "tn", children: [], params: [], connective: NoConnective)], params: [], connective: NoConnective)
+  let arg_disc = nullary_scratch_plain(name: "discriminant_of", children: [arrow], params: [], connective: NoConnective)
+  nullary_scratch_plain(name: "coproduct_nullary_inhabitants", children: [arg_name, arg_disc], params: [], connective: NoConnective)
+}
+
+test fn witness_nullary_row_refuses_an_unstamped_qualified_type_reference_in_scope() -> Bool {
+  match nullary_site_reading_probe(
+    call: nullary_qualified_scratch_call(),
+    env: nullary_scratch_env(),
+    module_name: "test.claim.nullary_row_realization_witness"
+  ) {
+    NullarySiteUnreadable { subject: _ } => true
+    NullarySiteOk { t_name: _, t_ref: _, arms: _ } => false
+    NullarySiteTypeParameter { subject: _ } => false
+    NullarySiteMismatch { subject: _, cause: _ } => false
+  }
+}
+
+// CLAIM 3: THE APPROVED HOP, conserved. Same unstamped leaf, but the leaf carries the resolver's own
+// bound node (te.inferred = Resolved { node: the crafted declaration }). The reader identifies through
+// declaration_ref_of_declaration_node and the synthesized arm list is the BOUND declaration's children
+// IN DECLARATION ORDER -- the identity, not a spelling, drove it.
+fn nullary_hopped_scratch_call() -> Node {
+  let leaf = nullary_unstamped_scratch_leaf()
+  let bound = Node {
+    occurrence_identity: OccurrenceSynthetic, name: leaf.name, ident: Absent,
+    span: leaf.span, ident_span: leaf.ident_span,
+    children: leaf.children, connective: leaf.connective, params: leaf.params,
+    inferred: Present { value: Resolved { node: nullary_scratch_decl_node() } },
+    return_cardinality: leaf.return_cardinality, uses: [], body: Absent, transport: Absent,
+    properties: [], type_annotation: Absent, is_self_recursive: false,
+    has_non_tail_self_call: false, match_pattern: Absent, module_item_kind: NotAModuleItem,
+    declaration_marker: Unmarked, declaration: Absent, expr_data: NoExprData
+  }
+  let param = nullary_scratch_plain(name: "value", children: [bound], params: [], connective: NoConnective)
+  let arrow = nullary_scratch_plain(name: "arrow", children: [], params: [param], connective: Arrow)
+  let arg_name = nullary_scratch_plain(name: "type_name", children: [nullary_scratch_plain(name: "tn", children: [], params: [], connective: NoConnective)], params: [], connective: NoConnective)
+  let arg_disc = nullary_scratch_plain(name: "discriminant_of", children: [arrow], params: [], connective: NoConnective)
+  nullary_scratch_plain(name: "coproduct_nullary_inhabitants", children: [arg_name, arg_disc], params: [], connective: NoConnective)
+}
+
+test fn witness_nullary_row_reads_the_resolvers_bound_node_in_declaration_order() -> Bool {
+  match nullary_site_reading_probe(
+    call: nullary_hopped_scratch_call(),
+    env: nullary_scratch_env(),
+    module_name: "test.claim.nullary_row_realization_witness"
+  ) {
+    NullarySiteOk { t_name: tn, t_ref: tref, arms: arms } =>
+      tn == "NullaryRowUnstampedScratchSum"
+        && t_ref.module_path == "test.claim.nullary_row_realization_witness"
+        && tref.decl_name == "NullaryRowUnstampedScratchSum"
+        && count(arms) == 2
+        && first(arms) == Present { value: "ScratchFirst" }
+        && first(skip(arms, 1)) == Present { value: "ScratchSecond" }
+    _ => false
   }
 }
