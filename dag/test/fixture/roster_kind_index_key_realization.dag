@@ -1,0 +1,371 @@
+module test.fixture.roster_kind_index_key_realization
+
+import std.types { Bool, Int }
+import std.optional { Absent, Present }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import v2.std.node {
+  Atom, Authored, Conj, content_hash, DeclaresAt, Edge, EdgeDeclaration, node_equal_ignoring_provenance, Node,
+  NotADeclaration, Symbol, TypeNode
+}
+import v2.std.kind { Kind, RosterKindIndex, roster_kind_index, roster_kind_index_lookup }
+
+// THE KEY-REALIZATION CONTROLS for the THIRD keyed consumer of the routed-carrier key realization:
+// v2.std.kind RosterKindIndex. Its index was `Map<Node, Kind>` - a bare v2.std.node Node as a map key,
+// riding whatever field-by-field equality the emitted product happened to derive for Node. Bare Node keeps
+// `admitted_at_root: false` in v1.compiler.infer equality_route_declarations and receives NO unrestricted
+// host Eq/Hash, so the roster may not ride one: it now indexes by the provenance-free v2.std.node
+// content_hash and settles membership EXACTLY by the declared v2.std.node node_equal_ignoring_provenance
+// (v2.std.kind roster_bucket_put / roster_bucket_find). That is a REALIZATION of the key, not a second
+// equality authority.
+//
+// WHAT DISCRIMINATES. Under the old `Map<Node, Kind>` the key equality was the derived field equality, which
+// reads provenance: a probe whose occurrence ids or Edge.declaration differed from the stored member MISSED.
+// Under the declared relation it HITS - rki_provenance_rewritten_probe_still_finds_the_kind is that case, and
+// it is the case a derived field equality fails. The reverse direction is guarded too: a hash-only key would
+// report present for anything sharing a bucket, so rki_foreign_node_is_absent demands the exact settlement.
+// The precedence case (rki_record_fact_node_takes_type_fact_kind) is what the old Map<Node, _> gave by key -
+// a later put overwrites - so roster_bucket_put drops the settled match before appending; losing it would
+// silently demote TypeFactKind members to TypeDenotationKind.
+//
+// Roster MEMBERSHIP (structural, not declaration-resolved) remains the acknowledged interim defect named by
+// gunbc.recurring_failure_mode roster_membership_by_structural_equality; these controls measure the KEY
+// REALIZATION only, and the row's own five standing claims (v2.test.claim.execution.infer_product_introduction)
+// stay the guard on membership itself. Same fixture runs through the interpreter (test.claim.roster_kind_index_key_realization,
+// the CLAIM route) and the seed-emitted Rust (gunbc.instruments.roster_kind_index_key_realization_native,
+// label //gunbc/instruments:roster-kind-index-key-realization); the two agreeing is the executed evidence that
+// interpretation and emission realize one key.
+
+fn rki_subject_field() -> Symbol { ^rki_subject }
+
+fn rki_leaf(name: Symbol, at: Int) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: name } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+// A ROSTER MEMBER: a record with an authored subject edge (the field the roster authority declares) and one
+// other authored edge, whose target is the record's FACT node. Neither edge is an Arrow's declared-order edge,
+// so v2.std.kind roster_member_nodes walks both. `decl` sets the SUBJECT edge's declaration and `at` the
+// member's occurrence ids: both are provenance, which the declared relation ignores and a derived field
+// equality would read.
+fn rki_member_record(subject: Symbol, payload: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge { label: Authored { name: ^rki_subject }, target: rki_leaf(name: subject, at: at + 1), declaration: decl },
+      Edge { label: Authored { name: ^rki_payload }, target: rki_leaf(name: payload, at: at + 2), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+// A ROSTER: a Conj whose members are two records with DISTINCT payloads, so neither member's fact node is
+// structurally equal to the other's (the controls must not have to rely on the structural-membership defect to
+// tell its members apart).
+fn rki_roster(at: Int, decl: EdgeDeclaration) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge {
+        label: Authored { name: ^rki_member_one },
+        target: rki_member_record(subject: ^rki_one_subject, payload: ^rki_one_payload, at: at + 10, decl: decl),
+        declaration: NotADeclaration
+      },
+      Edge {
+        label: Authored { name: ^rki_member_two },
+        target: rki_member_record(subject: ^rki_two_subject, payload: ^rki_two_payload, at: at + 20, decl: NotADeclaration),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+fn rki_index() -> RosterKindIndex {
+  roster_kind_index(roster: rki_roster(at: 1, decl: NotADeclaration), subject_field: rki_subject_field())
+}
+
+fn rki_kind_is_denotation(k: Kind) -> Bool {
+  match k {
+    TypeDenotationKind => true
+    TypeFactKind => false
+  }
+}
+
+fn rki_kind_is_fact(k: Kind) -> Bool {
+  match k {
+    TypeDenotationKind => false
+    TypeFactKind => true
+  }
+}
+
+fn rki_probe_denotation(index: RosterKindIndex, n: Node) -> Bool {
+  match roster_kind_index_lookup(index: index, n: n) {
+    Present { value: k } => rki_kind_is_denotation(k: k)
+    Absent => false
+  }
+}
+
+fn rki_probe_fact(index: RosterKindIndex, n: Node) -> Bool {
+  match roster_kind_index_lookup(index: index, n: n) {
+    Present { value: k } => rki_kind_is_fact(k: k)
+    Absent => false
+  }
+}
+
+fn rki_probe_absent(index: RosterKindIndex, n: Node) -> Bool {
+  match roster_kind_index_lookup(index: index, n: n) {
+    Present { value: _ } => false
+    Absent => true
+  }
+}
+
+fn rki_member_one_subject(at: Int) -> Node {
+  rki_leaf(name: ^rki_one_subject, at: at + 11)
+}
+
+fn rki_member_one_payload_facts(at: Int) -> Node {
+  rki_leaf(name: ^rki_one_payload, at: at + 12)
+}
+
+fn rki_member_two_subject(at: Int) -> Node {
+  rki_leaf(name: ^rki_two_subject, at: at + 21)
+}
+
+fn rki_member_two_payload_facts(at: Int) -> Node {
+  rki_leaf(name: ^rki_two_payload, at: at + 22)
+}
+
+// 1. POSITIVE CONTROL: the roster root is a member and finds its declared kind.
+fn rki_roster_root_finds_its_denotation_kind() -> Bool {
+  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 1, decl: NotADeclaration))
+}
+
+// 2. THE DISCRIMINATOR: a probe carrying the SAME structure but DIFFERENT provenance - rewritten
+//    Edge.declaration on the member's subject edge, and occurrence ids shifted by an offset - still finds its
+//    kind. The declared relation ignores provenance, so this hits; the derived field equality that used to key
+//    the index missed here.
+fn rki_provenance_rewritten_probe_still_finds_the_kind() -> Bool {
+  rki_probe_denotation(
+    index: rki_index(),
+    n: rki_roster(
+      at: 500,
+      decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 900 } } }
+    )
+  )
+}
+
+// 3. A foreign node is ABSENT: the bucket is not consulted by hash alone, the exact relation settles.
+fn rki_foreign_node_is_absent() -> Bool {
+  rki_probe_absent(index: rki_index(), n: rki_leaf(name: ^rki_foreign, at: 77))
+}
+
+// 4. PRECEDENCE: a record's fact node (reached through an authored edge that is not the declared subject) is a
+//    TypeFactKind member, overriding the TypeDenotationKind pass that entered every reachable node first.
+fn rki_record_fact_node_takes_type_fact_kind() -> Bool {
+  rki_probe_fact(index: rki_index(), n: rki_member_one_payload_facts(at: 1))
+}
+
+// 5. The declared SUBJECT edge's target is not a fact: it stays a TypeDenotationKind member.
+fn rki_subject_edge_target_stays_type_denotation_kind() -> Bool {
+  rki_probe_denotation(index: rki_index(), n: rki_member_one_subject(at: 1))
+}
+
+// 6. DISTINCT members settle APART: each member's subject and fact node resolve to their own kind (the two
+//    members have distinct payload spellings, so this is not relying on the structural-membership defect), and
+//    a node that differs in STRUCTURE - not merely in provenance - is absent. The last conjunct is the one that
+//    would fail if the bucket were consulted by hash alone: shifting only the occurrence id of an unlisted atom
+//    keeps it unlisted, whereas the SAME shift on a listed node is a hit (control 2).
+fn rki_distinct_members_settle_apart() -> Bool {
+  let index = rki_index()
+  rki_probe_denotation(index: index, n: rki_member_one_subject(at: 1))
+    && rki_probe_fact(index: index, n: rki_member_one_payload_facts(at: 1))
+    && rki_probe_denotation(index: index, n: rki_member_two_subject(at: 1))
+    && rki_probe_fact(index: index, n: rki_member_two_payload_facts(at: 1))
+    && rki_probe_absent(index: index, n: rki_leaf(name: ^rki_unlisted_payload, at: 4012))
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE COLLISION CONTROLS.
+//
+// THE GAP THESE CLOSE. Controls 3 and 6 refuse a hash-only answer, but their nodes are spelled
+// differently (`^rki_foreign` versus the roster's atoms, `^rki_unlisted_payload` versus
+// `^rki_one_payload`), so nothing in them ESTABLISHES that the probe and any stored member share a
+// bucket. An index that answered "the first member of the matching bucket" -- or that replaced a whole
+// bucket on insert -- passes both, because for those probes the bucket is empty or the answer happens to
+// be right. A real collision control has to make the derived evidence actually collide and then demand
+// that the declared relation settle it.
+//
+// THE COLLISION IS CONSTRUCTED, NOT HUNTED. v2.std.node content_hash canonicalizes a LabeledEdges node's
+// child order (fold_node_content_hash -> canonicalize_node_for_content_hash ->
+// canonicalize_labeled_for_content_hash -> sort_labeled), while the membership relation
+// v2.std.node node_equal_ignoring_provenance compares the child list POSITIONALLY (zip_eq over
+// node_edge_equal_ignoring_provenance). So two nodes with the same kind, the same pair of authored labels
+// and the same two leaves -- differing ONLY in the order the two authored edges are listed -- land in one
+// bucket and are refused by the relation. That asymmetry is the collision, and it is deterministic: no
+// hash sweep, no luck, nothing environment-dependent. It is also the collision a caller cannot argue its
+// way out of, which is exactly why content_hash canonicalizes the order itself
+// (v2.std.node content_hash_of_children: "a construction wall rather than a convenience").
+//
+// WHY THE PREMISES ARE ASSERTED BEFORE THE INDEX IS CONSULTED. The collision claim
+// (rki_collision_pair_shares_a_bucket_and_is_not_equal) is a claim about the two v2.std.node authorities,
+// not about this index. Stated separately, a drift in either -- if content_hash stopped canonicalizing
+// labeled children, or if node_equal_ignoring_provenance began canonicalizing them too -- reports itself
+// as the premise case going red instead of silently turning controls 8 and 9 into vacuous passes.
+
+// The two leaves the colliding nodes hang. Their SPELLINGS differ, so swapping the edges that carry them
+// genuinely permutes payload between positions: with equal leaves a swap would be structural equality and
+// the collision would prove nothing.
+fn rki_collision_left_leaf() -> Node {
+  rki_leaf(name: ^rki_collision_left, at: 901)
+}
+
+fn rki_collision_right_leaf() -> Node {
+  rki_leaf(name: ^rki_collision_right, at: 902)
+}
+
+// COLLISION MEMBER A: a Conj carrying the left leaf under `^rki_collision_left` and the right leaf under
+// `^rki_collision_right`, listed left-first.
+fn rki_collision_node_a() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge { label: Authored { name: ^rki_collision_left }, target: rki_collision_left_leaf(), declaration: NotADeclaration },
+      Edge { label: Authored { name: ^rki_collision_right }, target: rki_collision_right_leaf(), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 900 } }
+  }
+}
+
+// COLLISION MEMBER B: the same node with the two authored edges listed right-first. Same kind, same label
+// multiset, same targets -- so content_hash canonicalizes both to one fold and the two share a bucket --
+// and positionally unequal, so node_equal_ignoring_provenance refuses to settle them together. The
+// occurrence ids match on purpose: this collision is about ORDER, and provenance is already carried by
+// control 2.
+fn rki_collision_node_b() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge { label: Authored { name: ^rki_collision_right }, target: rki_collision_right_leaf(), declaration: NotADeclaration },
+      Edge { label: Authored { name: ^rki_collision_left }, target: rki_collision_left_leaf(), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 900 } }
+  }
+}
+
+// A RECORD whose FACT node is collision member A: it carries the roster's declared subject field, so
+// v2.std.kind kind_record_fact_nodes enters everything in its subtree except the record and the subject --
+// A among them -- as TypeFactKind, over the TypeDenotationKind pass that entered it as a member.
+fn rki_collision_record(at: Int) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge { label: Authored { name: rki_subject_field() }, target: rki_leaf(name: ^rki_collision_subject, at: at + 1), declaration: NotADeclaration },
+      Edge { label: Authored { name: ^rki_collision_slot }, target: rki_collision_node_a(), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+  }
+}
+
+// A ROSTER HOLDING A ONLY. B is not a member, so a probe at B's structure must be refused even though its
+// bucket is non-empty -- A is in it.
+fn rki_collision_roster_one() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge {
+        label: Authored { name: ^rki_collision_record_edge },
+        target: rki_collision_record(at: 910),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 909 } }
+  }
+}
+
+// A ROSTER HOLDING BOTH, in the two kinds that must not be confused. A stays the record's fact node
+// (TypeFactKind after the precedence pass); B hangs off the roster as a value-position node with no subject
+// edge, so kind_record_fact_nodes finds no subject and B keeps the TypeDenotationKind the member pass gave
+// it. Both sit in ONE bucket, so the bucket's two entries answer with two different kinds.
+fn rki_collision_roster_both() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge {
+        label: Authored { name: ^rki_collision_record_edge },
+        target: rki_collision_record(at: 910),
+        declaration: NotADeclaration
+      },
+      Edge {
+        label: Authored { name: ^rki_collision_plain_edge },
+        target: rki_collision_node_b(),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 909 } }
+  }
+}
+
+fn rki_collision_index_one() -> RosterKindIndex {
+  roster_kind_index(roster: rki_collision_roster_one(), subject_field: rki_subject_field())
+}
+
+fn rki_collision_index_both() -> RosterKindIndex {
+  roster_kind_index(roster: rki_collision_roster_both(), subject_field: rki_subject_field())
+}
+
+// 7. THE PREMISES, stated apart from the index so a drift in either authority shows up here rather than as
+// a vacuous pass below: the two nodes share a content_hash bucket, and the declared relation refuses to
+// settle them as one member. Without the first there is no collision; without the second there is nothing
+// for the settlement to decide.
+fn rki_collision_pair_shares_a_bucket_and_is_not_equal() -> Bool {
+  content_hash(n: rki_collision_node_a()) == content_hash(n: rki_collision_node_b())
+    && !node_equal_ignoring_provenance(a: rki_collision_node_a(), b: rki_collision_node_b())
+}
+
+// 8. A COLLIDING SIBLING IN THE SAME BUCKET IS ABSENT. A is enrolled (as the record's fact node); the probe
+// is B, whose bucket is therefore NOT empty. A bucket answered by hash alone reports present, and so does a
+// find that returns the bucket's first entry without settling it. Only the exact declared relation refuses.
+fn rki_collision_sibling_in_the_same_bucket_is_absent() -> Bool {
+  rki_probe_absent(index: rki_collision_index_one(), n: rki_collision_node_b())
+}
+
+// 9. TWO COLLIDING ENTRIES KEEP THEIR OWN KINDS. Both are enrolled, in different kinds; each probe reads
+// its own. An insert that replaced the whole bucket (roster_bucket_put without the settle-then-append)
+// leaves one entry and gives both probes the last-entered kind, and a find that returned the bucket's first
+// member gives both probes the FIRST-entered kind -- either bug turns this red, which is the direction
+// control 8 cannot see.
+fn rki_collision_entries_in_one_bucket_keep_their_own_kinds() -> Bool {
+  let index = rki_collision_index_both()
+  rki_probe_fact(index: index, n: rki_collision_node_a())
+    && rki_probe_denotation(index: index, n: rki_collision_node_b())
+}
+
+// ---- THE TWO PROVENANCE REWRITES, STATED APART (review 2, item 1) ----
+//
+// Control 2 rewrites BOTH halves of provenance at once, which is the shape that used to miss under a
+// derived field equality but leaves the reader unable to say WHICH half the declared relation ignores.
+// v2.std.node node_equal_ignoring_provenance ignores BOTH: it compares kind and the child list positionally
+// through node_edge_equal_ignoring_provenance, and never reads `occurrence_id` or `Edge.declaration` at any
+// node of either tree. So both rewrites HIT, and stating them separately is what shows the roster consumes
+// that relation rather than a field equality that reads one of them. (The relation that does NOT ignore
+// occurrence ids is v2.std.node node_same_occurrence -- the map-key relation for an admitted carrier, which
+// the roster deliberately does not ride, because bare v2.std.node Node keeps `admitted_at_root: false`.)
+
+// 10. DECLARATION-ONLY rewrite: identical occurrence ids throughout, the member's subject edge carries a
+//     `DeclaresAt` instead of `NotADeclaration`. Hit.
+fn rki_declaration_only_rewrite_still_finds_the_kind() -> Bool {
+  rki_probe_denotation(
+    index: rki_index(),
+    n: rki_roster(at: 1, decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 900 } } })
+  )
+}
+
+// 11. OCCURRENCE-ONLY rewrite: identical declarations throughout, every occurrence id shifted by an offset.
+//     Hit. This is the arm a derived field equality on `Node.occurrence_id` misses, and the arm that keeps
+//     the roster's relation distinguishable from v2.std.node node_same_occurrence.
+fn rki_occurrence_only_rewrite_still_finds_the_kind() -> Bool {
+  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 500, decl: NotADeclaration))
+}

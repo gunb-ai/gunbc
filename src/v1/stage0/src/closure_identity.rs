@@ -7,11 +7,13 @@
 // representation was disarmed. The seed strings below are preserved byte-for-byte so every key a
 // receipt already carries stays the same key.
 //
-// Compiler identity is still the RUNNING BINARY's content hash. That is a known keying defect, not
-// a property of this module: the binary embeds the checkout's commit, so a corpus-only commit
-// re-keys every module. Its replacement is compiler identity derived from what the compiler IS
-// (source closure + toolchain, the v2.compiler.self_host.generation axes) through the sealed
-// per-axis observations; until that lands this function is the one authority every key consumes.
+// Compiler identity is DERIVED FROM WHAT CAUSES THE COMPILER: its read set (the declared inputs
+// that build the seed, `gunbc.seed_build_inputs`, narrowed to the crates the executable links) and
+// the toolchain that compiled it, folded under a tag of its own — see `transform_content_digest`.
+// It is deliberately not the running image's content hash and not the checkout's commit: the binary
+// embeds the commit, so a corpus-only commit used to re-key every module. Both axes are observed by
+// the build and carried in the image, which is also what keeps the guest or store unit that runs
+// `gunbc test` free of any toolchain to observe.
 
 use std::fs;
 use std::io::{self, Read};
@@ -54,41 +56,91 @@ pub fn closure_content_digest(sources: &[Rc<SourceFile>]) -> Hash {
     acc
 }
 
-/// Content hash of the running compiler binary — the compiler-identity key term.
-/// One authority for every key that must invalidate across a seed rebuild: the
-/// resolved-graph subject digest (below) and the typed-module content key
-/// (`std.interface_summary.typed_module_key`) both consume this digest rather than
-/// re-deriving the executable read.
+/// The tag that makes the native compiler's identity its OWN quantity, and the axis tags that name
+/// which input is which inside the fold. The build slice identity is a hash over the very sources
+/// this identity is keyed on; with no tag of its own the two quantities could be brought into
+/// agreement, and `native_route_reading`
+/// `witness_the_seed_binary_and_the_build_slice_are_not_one_quantity` is the precedent that carried
+/// quantities of a seed stay distinguishable. The version suffix is the preimage contract: a field
+/// added to the fold bumps it, so an identity derived under one contract is never read as one
+/// derived under another.
+pub const COMPILER_IDENTITY_TAG: &str = "gunbc.native-compiler.identity.v1";
+const READ_SET_AXIS: &[u8] = b"read-set";
+const TOOLCHAIN_AXIS: &[u8] = b"toolchain";
+
+/// THE ONE FOLD of the native compiler's identity, over the two causal inputs named by the ticket:
+/// the identity of the compiler's READ SET and the TOOLCHAIN INPUT that compiled it.
+///
+/// Preimage, length-framed (each field is its `u64` byte length then its bytes) in this order:
+/// `COMPILER_IDENTITY_TAG`, the read-set axis tag, the read-set identity, the toolchain axis tag,
+/// the toolchain identity. The framing is the one `symbol_census_key` below uses, so one reader can
+/// rely on both. The output is the `sha256_digest_wire_form` spelling
+/// (`std.content_hash` `Sha256Family`), which is what a receipt carries and what a control compares.
+///
+/// NOTHING ELSE ENTERS. The checkout's commit, its absolute path, the working-tree dirtiness,
+/// mtimes and the image's own bytes are all excluded, deliberately:
+///   * the commit is `GUNBC_BUILD_IDENTITY`, a REPORTING quantity (`gunbc --version`, the bootstrap
+///     receipt) — the binary embeds it, so an identity that folded the image moved with every
+///     corpus-only commit, which is the defect this replaced;
+///   * the absolute path is excluded for the reason
+///     `build_cache_key_includes_the_absolute_checkout_path` records for the build cache key;
+///   * the image bytes are excluded because they are an EFFECT of the causes, and they carry both of
+///     the above. Two builds of one cause set therefore share one identity although their images
+///     differ, which is the first control.
+pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String {
+    let mut hash = sha2::Sha256::new();
+    census_key_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes());
+    census_key_field(&mut hash, READ_SET_AXIS);
+    census_key_field(&mut hash, read_set_identity.as_bytes());
+    census_key_field(&mut hash, TOOLCHAIN_AXIS);
+    census_key_field(&mut hash, toolchain_identity.as_bytes());
+    let digest = hash.finalize();
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
+
+/// THE NATIVE COMPILER'S IDENTITY — the compiler-identity key term, derived from what causes the
+/// compiler rather than from the bytes it happened to be written into.
+///
+/// This is `compiler_identity_from_sources` applied to what THIS image was caused by. Both axes are
+/// observed by the build and carried in the image, so they travel with every copy (a store blob, a
+/// scratch path, a guest's staged seed) and no file beside the binary is read:
+///
+///   * the READ SET — the declared inputs that build the seed (`gunbc.seed_build_inputs`
+///     `seed_build_input_members`, narrowed to the crates the executable links), as
+///     `cli_run::build_slice_identity` `build_slice_identity`, carried in
+///     `CARRIED_BUILD_SLICE_IDENTITY`;
+///   * the TOOLCHAIN INPUT — the compiler that compiled it, observed by `build.rs` and carried in
+///     `CARRIED_BUILD_TOOLCHAIN_IDENTITY`.
+///
+/// One authority for every key that must invalidate across a seed rebuild: the resolved-graph
+/// subject digest (below), the typed-module content key (`std.interface_summary typed_module_key`),
+/// the census-reuse key (`symbol_census_key`, below) and the multi-module fixture's compiler digest
+/// all consume this digest rather than re-deriving any input.
+///
+/// It is a 16-hex `Hash`, the wire form every consumer's `hash_combine` and the typed-module key's
+/// `structural_from_wire` require; the causal identity's `sha256:` form is projected into it here, at
+/// the one point where the causal quantity meets that wire form.
 pub fn transform_content_digest() -> Hash {
     static DIGEST: OnceLock<Hash> = OnceLock::new();
     DIGEST
-        .get_or_init(|| {
-            // THE RUNNING IMAGE, NOT THE PATH IT WAS STARTED FROM. On Linux `current_exe()` is
-            // the start path, which reads `<path> (deleted)` once a cargo build re-links it.
-            // Measured 2026-08-30 (BuildBuddy, regen round cost): the in-round seed build
-            // re-linked a byte-identical binary and this read panicked on the stale path.
-            // `/proc/self/exe` resolves to the mapped image even after the directory entry is
-            // replaced; elsewhere the start path is the only spelling available.
-            let exe = if cfg!(target_os = "linux") {
-                std::path::PathBuf::from("/proc/self/exe")
-            } else {
-                std::env::current_exe().unwrap_or_else(|e| {
-                    panic!(
-                        "closure identity: cannot locate compiler executable to content-address \
-                         the transform: {e}"
-                    )
-                })
-            };
-            let bytes = fs::read(&exe).unwrap_or_else(|e| {
-                panic!(
-                    "closure identity: cannot read compiler executable {:?} to content-address \
-                     the transform: {}",
-                    exe, e
-                )
-            });
-            v1_rt::bytes_identity_hash(&bytes)
-        })
+        .get_or_init(|| v1_rt::bytes_identity_hash(carried_compiler_identity().as_bytes()))
         .clone()
+}
+
+/// THE SAME IDENTITY UNPROJECTED: `compiler_identity_from_sources` over the two axes this image
+/// carries, in its `sha256:` wire form. `transform_content_digest` projects exactly this value into the
+/// 16-hex `Hash`; a consumer whose key is itself SHA-256 -- the resolved-program store
+/// (`cli_run::resolved_program_store`), where a collision serves a wrong program -- reads it here
+/// rather than through the narrower projection, and never re-folds either axis.
+pub fn carried_compiler_identity() -> &'static str {
+    static IDENTITY: OnceLock<String> = OnceLock::new();
+    IDENTITY.get_or_init(|| {
+        compiler_identity_from_sources(
+            crate::cli_run::target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY,
+            crate::cli_run::target_invocation_host::CARRIED_BUILD_TOOLCHAIN_IDENTITY,
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,11 +218,11 @@ fn census_key_field(hash: &mut sha2::Sha256, bytes: &[u8]) {
 /// THE cache key for a reusable `v1.symbol.index::build_symbol_index_census` answer.
 ///
 /// Preimage, length-framed (each field is its byte length then its bytes), in this order:
-///   schema tag, question tag, the compiler-image identity digest consumed from
-///   `transform_content_digest` (the single authority — this does NOT re-read or re-hash the
-///   executable), the pool entry count, the closure roster count, each closure module path
-///   (sorted), then for each pool source, its `(source file path, module path, source bytes)`
-///   triple (sorted by file path then module path).
+///   schema tag, question tag, the compiler identity digest consumed from
+///   `transform_content_digest` (the single authority — this derives nothing itself: not the read
+///   set, not the toolchain, and not the executable), the pool entry count, the closure roster
+///   count, each closure module path (sorted), then for each pool source, its `(source file path,
+///   module path, source bytes)` triple (sorted by file path then module path).
 ///
 /// Two inputs are load-bearing beyond content bytes:
 ///   * The closure roster — the census is built over the ENTRY'S CLOSURE module set, not the

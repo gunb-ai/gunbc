@@ -1,76 +1,68 @@
 module test.claim.required_record_field_omission_witness
 
+import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows,
-  fixture_rows_of_class,
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture,
+  row_count, row_census, row_completed_emission, rows_all, expected_census_row,
+  selector_all_rows, cmp_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Construction control for the v1 NodeOccurrenceIdentity carrier. The negative and positive
-// manifests differ only in whether the required `occurrence_identity` field is supplied. The
-// negative reaches the isolated v1-to-Rust compiler and observes exactly one blocking MissingField
-// row naming occurrence_identity; FixtureInstrumentRefused cannot impersonate that refusal. The
-// positive reaches Rust emission with no diagnostics and a nonempty artifact population. Both
-// measured arms carry nonempty source and compiler digests, binding the receipt to the ordered
-// manifest and running transform. This instrument does not assert interpreter behavior or any
-// non-Rust render target.
+// THE SUBJECT. A record literal that omits a REQUIRED field must refuse, naming the field, and a
+// literal that supplies every field must compile clean. The refusal is located: exactly one
+// blocking diagnostic of class MissingField whose subject is the omitted field name, so a green
+// here is the compiler naming the right field, not merely refusing.
+//
+// ON THE RUNNER ROUTE (layer 2, family B). This claim used to build the fixture through
+// gunbc.instruments.multi_module_compile_fixture's seed instrument (compile_fixture over the
+// compile_dag_multi_module_fixture seed builtin) and fold the blocking rows by hand. It now
+// declares each subject as a runner fixture row on the HERMETIC host fold (manifest_fixture), the
+// same acquisition the seed drove -- a single module at its authored path required_field/entry.dag,
+// that path as the entry, the ordinary compiler rendering every module. It is NOT the measure-armed
+// single_module_fixture, which resolves against the live corpus and renders nothing: the seed was
+// hermetic even at one module, so the port keeps the hermetic acquisition. The runner compares the
+// census against the pinned whole blocking histogram. The measured arm pins the WHOLE blocking
+// histogram to the single MissingField/occurrence_identity/1 row -- a compile whose census could not
+// be taken is the runner's typed CensusNotRunnable, never this row holding on an empty fold. The
+// source and compiler digests the seed asserted nonempty are NONEMPTY BY THEIR PRODUCERS, not by a
+// field type: source_digest is multi_module_fixture_source_digest (atom_identity_hash/hash_combine)
+// and compiler_digest is transform_content_digest (bytes_identity_hash), each a fixed-width hex, so
+// a completed host arm exists only over digests the producer already made nonempty.
 
-fn required_record_field_fixture(source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("required_field/entry.dag", source)],
-    entry: "required_field/entry.dag",
-  })
+data required_record_field_omission_source: String = "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { label: \"red\" }\n"
+data required_record_fields_supplied_source: String = "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { occurrence_identity: 1, label: \"green\" }\n"
+
+// THE FIXTURE, HERMETIC, ONE MODULE, AUTHORED PATH. The same single-source manifest the deleted
+// seed compiled: one module at its authored path, that path as the entry, on the hermetic host fold.
+fn required_field_manifest(source: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [inline_fixture_module_at(path: "required_field/entry.dag", content: source)],
+    entry: "required_field/entry.dag")
 }
 
-fn required_record_field_omission_run() -> MultiModuleCompileFixtureOutcome {
-  required_record_field_fixture(
-    source: "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { label: \"red\" }\n"
-  )
-}
+// THE DISCRIMINATING RED. The blocking histogram is EXACTLY one row: class MissingField, subject
+// occurrence_identity, count 1. An extra blocking row, a wrong subject, or a wrong count fails.
+test data omitted_required_record_field_refuses: CompileFixtureRow =
+  row_census(
+    fixture: required_field_manifest(required_record_field_omission_source),
+    rows: [expected_census_row(diagnostic_class: "MissingField", subject_name: "occurrence_identity", count: 1)])
 
-fn required_record_fields_supplied_run() -> MultiModuleCompileFixtureOutcome {
-  required_record_field_fixture(
-    source: "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { occurrence_identity: 1, label: \"green\" }\n"
-  )
-}
-
-test fn omitted_required_record_field_refuses() -> Bool {
-  match required_record_field_omission_run() {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: source_digest, compiler_digest: compiler_digest } =>
-      let blocking = fixture_blocking_rows(rows)
-      let missing = fixture_rows_of_class(rows, "MissingField")
-      match first(missing) {
-        Present { value: row } =>
-          count(blocking) == 1
-            && count(missing) == 1
-            && row.subject_name == "occurrence_identity"
-            && row.count == 1
-            && count(source_digest as String) > 0
-            && count(compiler_digest as String) > 0
-        Absent => false
-      }
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-test fn complete_required_record_literal_accepts() -> Bool {
-  match required_record_fields_supplied_run() {
-    FixtureCompileCompleted { module_count: _, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: source_digest, compiler_digest: compiler_digest } =>
-      count(rows) == 0
-        && count(files) > 0
-        && count(source_digest as String) > 0
-        && count(compiler_digest as String) > 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
+// THE POSITIVE CONTROL, ONE CLAIM IDENTITY WITH ITS FULL CONJUNCTION. The seed positive control
+// required, on ONE completed compile: the compile completed, zero diagnostics of ANY severity, a
+// nonempty emission, and a positive module count. row_completed_emission asserts completed + zero
+// BLOCKING + emitted_files > 0 + module_count > 0; it does NOT assert zero diagnostics of ANY
+// severity, so the AllRows census row keeps that arm. rows_all composes both checks into ONE
+// identity over the SAME fixture, so the runner interns the operand once and reads both verdicts
+// from a single compile (the runner's first execution of shared acquisition). A non-run is
+// CensusNotRunnable / NotRunnable, never this row holding on an empty fold.
+test data complete_required_record_literal_accepts: CompileFixtureRow =
+  rows_all(rows: [
+    row_completed_emission(fixture: required_field_manifest(required_record_fields_supplied_source)),
+    row_count(
+      fixture: required_field_manifest(required_record_fields_supplied_source),
+      selector: selector_all_rows(),
+      cmp: cmp_eq(), k: 0),
+  ])

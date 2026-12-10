@@ -15,7 +15,10 @@ import v2.lens.module_graph {
   ModuleDeclarationUnreadable,
   module_declaration_reading,
 }
-import gunbc.compile_census_probe { total_blocking_census, census_delta_verdict, CensusHeld, CensusDisagreed, CensusUnobserved }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, row_census_pair,
+  census_relation_total_blocking_delta, delta_cmp_at_least,
+}
 import gunbc.rung_drop { rung_drop_population, RungDrop, RungDropStanding, Standing, Retired, Superseded, Dissolved, TypedDeclaration, EndedTypedDeclaration, RetiredTypedDeclaration, NotYetCounted, MembersNeverEnumeratedBeforeRetirement, rung_drop_population_at_retirement, rung_drop_population_label, rung_drop_declaration_message, RungDropPopulation, Enumerated, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_drop.roster { rung_drop_roster }
@@ -237,25 +240,19 @@ fn prose_source(extra_field: String) -> String {
 
 data probe_population_field: String = "population: Enumerated { members: FreeSemigroup { head: \"x\", tail: [] } }, "
 
-test fn w_RED_a_population_on_a_dissolved_row_is_a_compile_refusal() -> Bool {
-  let control = total_blocking_census(source: dissolved_source(extra_field: ""))
-  let red = total_blocking_census(source: dissolved_source(extra_field: probe_population_field))
-  match census_delta_verdict(red: red, control: control, holds: fn(n) { n > 0 }) {
-    CensusHeld {} => true
-    CensusDisagreed { reason: _ } => false
-    CensusUnobserved { cause: _ } => false
-  }
-}
+test data w_RED_a_population_on_a_dissolved_row_is_a_compile_refusal: CompileFixtureRow =
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: dissolved_source(extra_field: probe_population_field))),
+    source_b: dissolved_source(extra_field: ""),
+    relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1),
+  )
 
-test fn w_RED_an_authored_prose_row_cannot_spell_a_population() -> Bool {
-  let control = total_blocking_census(source: prose_source(extra_field: ""))
-  let red = total_blocking_census(source: prose_source(extra_field: probe_population_field))
-  match census_delta_verdict(red: red, control: control, holds: fn(n) { n > 0 }) {
-    CensusHeld {} => true
-    CensusDisagreed { reason: _ } => false
-    CensusUnobserved { cause: _ } => false
-  }
-}
+test data w_RED_an_authored_prose_row_cannot_spell_a_population: CompileFixtureRow =
+  row_census_pair(
+    fixture: single_module_fixture(inline_fixture_module(content: prose_source(extra_field: probe_population_field))),
+    source_b: prose_source(extra_field: ""),
+    relation: census_relation_total_blocking_delta(cmp: delta_cmp_at_least(), k: 1),
+  )
 
 data fixture_removed_commit: CommitSha = "fa44b9810259b88f721e55ae0a3bd3cf7bc9b46f" as CommitSha
 
