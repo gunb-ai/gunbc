@@ -15067,6 +15067,28 @@ fn eval_call_unshared(
     // `std.algebra.length`. When the declaration is a HOST SEAM there is no body to serve, and the
     // call refuses, located — the answer the emitted build already gives for the same record
     // (`v1_rt::unrealized_host_seam`). One rule, `primitive_call_disposition`.
+    // THE OPERATION BOUNDARY for key types the checker establishes on the operation's own
+    // occurrence: free-standing constructions (`let built = map_insert(m: empty_map(), ...)`)
+    // cross no declared position, so this is where their carriers meet the checker's evidence.
+    {
+        let primitive_spelling: Option<&str> = recorded.primitive.as_ref().map(|(p, _)| p.as_str());
+        if is_map_key_operation_spelling(func_name.as_str())
+            || primitive_spelling.is_some_and(is_map_key_operation_spelling)
+        {
+            let positions: Vec<(Rc<Node>, Value)> = arg_nodes
+                .iter()
+                .filter(|arg_node| !arg_node.children.is_empty())
+                .zip(args.iter())
+                .map(|(arg_node, (_, value))| (arg_node.clone(), value.clone()))
+                .collect();
+            establish_at_operation_boundary(
+                ctx,
+                &positions,
+                func_name.as_str(),
+                primitive_spelling,
+            )?;
+        }
+    }
     let mut projected_declaration: Option<Rc<Node>> = None;
     if lexically_bound_fn.is_none() {
         if let Some((primitive_name, _)) = &recorded.primitive {
@@ -15166,6 +15188,98 @@ fn eval_call_unshared(
 /// argument names AND values verify equal (Value::eq, the one equality authority) — a collision
 /// degrades to recompute, never a wrong value. Unkeyed calls (closure args) stay unmemoized
 /// and are counted.
+/// Map KEY-operation spellings whose arguments supply keys (PR #17729, operation boundary).
+/// Enumeration/observation (`map_keys`, `sorted_map_keys`, `map_values`, `map_is_empty`,
+/// `map_support_keys`) is deliberately absent: enumerating original keys and transporting a map
+/// execute neither declared authority, and the boundary exists to consume evidence where an
+/// authority can run. `empty_map` is absent because it receives no map: construction evidence
+/// comes from the operation that first touches the map.
+fn is_map_key_operation_spelling(name: &str) -> bool {
+    matches!(
+        name,
+        "map_insert"
+            | "map_insert_primitive_delegate"
+            | "map_lookup"
+            | "map_lookup_primitive_delegate"
+            | "map_contains_key"
+            | "map_has"
+            | "map_merge"
+            | "insert"
+            | "lookup"
+            | "map_get"
+            | "contains"
+    )
+}
+
+/// THE OPERATION BOUNDARY for key types the checker establishes on the operation's own
+/// occurrence (PR #17729, side-chat step-4 ruling: "where the checker establishes the inferred
+/// key type, consume it"). A map built without crossing a declared position --
+/// `let built = map_insert(m: empty_map(), key: k, value: v)` -- reaches its key operations with
+/// no evidence offered, which is why the claim route answered an admitted key type by the
+/// structural spine while the native route lowered the same source to the admitted authority (the
+/// enrolled expected-red this closes). This hook hands each map argument's CHECKER-RESOLVED type
+/// to the one establishment function the declared positions already use
+/// (`MapCarrier::establish_from_declared_map_type`): no second evidence computation, no Rust-held
+/// key rule, no judgment here -- the checker decides (`gunbc.design_argument::single_authority`).
+/// All gates stay where they live: a non-keyed collection carries no opinion, agreement is
+/// idempotent, an admitted offer to an already-answered map FAILS CLOSED, and a structural offer
+/// to a used unbound map is dropped, not adopted -- the legacy population keeps its unjudged
+/// standing. A generic binder key resolves to `MapKeyEvidenceGenericBinder` -> no opinion today;
+/// the call-site instantiation handoff layers onto THIS hook, not beside it.
+fn establish_at_operation_boundary(
+    ctx: &InterpContext,
+    positions: &[(Rc<Node>, Value)],
+    name: &str,
+    primitive: Option<&str>,
+) -> InterpResult<()> {
+    for (arg_node, value) in positions {
+        let Value::Map(carrier) = value else { continue };
+        if carrier.is_admitted() {
+            // Already answered by an admitted relation: the agreement check inside would be
+            // idempotent at best, and re-reading the judgment per hot operation buys nothing.
+            continue;
+        }
+        // The checker resolved the TYPE onto the argument's value expression; a named-argument
+        // wrapper carries it one level in. Read whichever node actually holds the resolution.
+        let mut type_node: Option<Rc<Node>> = None;
+        if let Some(InferredNode::Resolved { node: ty, .. }) = arg_node.inferred.as_deref() {
+            type_node = Some(ty.clone());
+        } else if !arg_node.children.is_empty() {
+            let inner = arg_value(arg_node.clone());
+            if let Some(InferredNode::Resolved { node: ty, .. }) = inner.inferred.as_deref() {
+                type_node = Some(ty.clone());
+            }
+        }
+        // (2) binder->substitution handoff: a key type still naming a generic binder resolves
+        // through the callee frame's instantiation before it reaches the judgment (next commit).
+        if let Some(ty) = type_node {
+            if !crate::v1_compiler_infer_types::node_is_keyed_collection(ty.clone(), ctx.si()) {
+                continue;
+            }
+            let ev = crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), ctx.si());
+            // ADMITTED offers only. A STRUCTURAL offer at an operation would POSITIVELY establish
+            // a kernel-keyed map the declared positions never reached, and unbound-vs-Structural
+            // is a real difference in `same_establishment_as` (memo verification, union gates):
+            // the legacy population's standing is UNJUDGED and stays that way here -- adoption is
+            // a declared position's decision, never an operation's (`gunbc.design_argument::single_authority`).
+            if !matches!(
+                &*ev,
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. }
+            ) {
+                continue;
+            }
+            carrier.try_establish(
+                ev,
+                &format!(
+                    "operation boundary {name}{}",
+                    primitive.map_or(String::new(), |p| format!(" (primitive {p})"))
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn eval_pure_named_call(
     ctx: &InterpContext,
     call_node: &Rc<Node>,
@@ -17473,6 +17587,21 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
         .iter()
         .map(|a| eval_expr(&arg_value(a.clone()), env, ctx))
         .collect::<InterpResult<_>>()?;
+    // THE OPERATION BOUNDARY, method spelling: the receiver is the map the checker typed.
+    {
+        if is_map_key_operation_spelling(&method_name) {
+            let mut positions: Vec<(Rc<Node>, Value)> =
+                vec![(method_receiver(node.clone()), receiver_val.clone())];
+            positions.extend(
+                extra_args
+                    .iter()
+                    .cloned()
+                    .zip(args.iter().cloned())
+                    .map(|(arg_node, value)| (arg_node, value)),
+            );
+            establish_at_operation_boundary(ctx, &positions, method_name.as_str(), None)?;
+        }
+    }
 
     if method_name == "lookup" {
         let key = args.first().ok_or_else(|| InterpError::TypeError {
