@@ -113,7 +113,8 @@ enum ParsedExpectation {
     /// diagnostics, at least one emitted file, positive module count. Realized only on a
     /// `HermeticRenderedManifest` operand, whose fold the runner already reads once in `observe`; the
     /// facts come from that SAME host outcome (no second compile, no re-derived digest — the digests
-    /// are `NonEmptyStr` in the outcome type). A `Single` (measure-armed, render-nothing) operand asked
+    /// are plain `String` in the outcome and nonempty by their fixed-width-hex producers). A `Single`
+    /// (measure-armed, render-nothing) operand asked
     /// for this is refused by name: rendering nothing cannot evidence an emission.
     CompletedEmission,
 }
@@ -993,9 +994,12 @@ fn intern_manifest(
 /// positive controls required these on top of "zero diagnostics"; the multi-module census arm had been
 /// projecting `CompileCompleted` down to its diagnostic set and discarding them, so a port that kept
 /// only the diagnostics could green on a compile that emitted nothing or produced no module.
-/// `source_digest`/`compiler_digest` are NOT here: they are `NonEmptyStr` in the host outcome type, so
-/// a completed arm exists only if the host built nonempty digests — their nonemptiness is discharged
-/// structurally by the producer, and re-checking a value the type already guarantees is a decoy.
+/// `source_digest`/`compiler_digest` are NOT here: they are plain `String` in the host outcome
+/// (`MultiModuleCompileFixtureOutcome` in `cli_run.rs`), and their nonemptiness is guaranteed by their
+/// PRODUCERS, not a field type — `source_digest` is `multi_module_fixture_source_digest`
+/// (`atom_identity_hash`/`hash_combine`) and `compiler_digest` is `transform_content_digest`
+/// (`bytes_identity_hash`), each a fixed-width hex, so a completed arm exists only over digests the
+/// producer already made nonempty; re-checking a value the producer guarantees is a decoy.
 #[derive(Clone, Debug)]
 struct EmissionFacts {
     /// The host reported `CompileCompleted` (as opposed to `CompileRefused`).
@@ -1466,8 +1470,9 @@ fn run_census_check(
 /// that emitted nothing. A compile that could not run is the typed `CensusNotRunnable` — NOT an empty
 /// emission read as a failure to emit; a compile that ran and decided otherwise is `DidNotHold` (the
 /// subject is not what the control claims), never a refusal hiding an empty emission as UNOBSERVED. The
-/// digests are not re-checked here: they are `NonEmptyStr` in the host outcome, so a `CompileCompleted`
-/// exists only if nonempty digests were built — discharging that by the type rather than a decoy check.
+/// digests are not re-checked here: they are plain `String` in the host outcome and are nonempty by their
+/// fixed-width-hex producers (`multi_module_fixture_source_digest`, `transform_content_digest`), so a
+/// `CompileCompleted` exists only over producer-built digests — discharged by the producer, not a decoy check.
 fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
     let rows = match &observed.census {
         super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
