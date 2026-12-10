@@ -6,7 +6,6 @@ import std.measure { Measure }
 import std.nat { Nat }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
 import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, UnprovenFact }
-import gunbc.durable_cas_file_store { cas_generation_of_digits }
 import std.durable_compare_and_set {
   CasGeneration, CasStoreFailure, CasSlotObservationRefused,
   CasSuccessorGeneration, CasSuccessorExhausted, cas_generation_count,
@@ -35,7 +34,8 @@ import product.fabric.work { Work }
 import product.fabric.selection { SelectedOffer }
 import product.fabric.budget { MoneyAccount, MoneyReservationRequest }
 import product.fabric.execution {
-  Receipt, Attempt, ExecutionGrant, ReservationRef, LeaseKey, LeaseIdentity, FabricGrantEvidence,
+  Receipt, Attempt, ExecutionGrant, ReservationRef, LeaseIdentity, FabricGrantEvidence,
+  execution_lease_identity, lease_resource,
 }
 import product.fabric.grant_issue { GrantIssue, GrantCommitted, GrantRefused, GrantIssueRefusal, issue_grant, derive_grant_key }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
@@ -103,12 +103,14 @@ type CellGrant<Q, S>
   | CellGrantAttemptRefused { slot_key: NonEmptyStr, detail: NonEmptyStr }
 
 fn cell_grant_lease(slot_key: NonEmptyStr, generation: CasGeneration) -> LeaseIdentity {
-  LeaseIdentity {
-    lease_key: (slot_key as String) as LeaseKey,
-    // The exact reserved claim is the slot: one slot key names one cell, never the host.
+  // The exact reserved claim is the slot: one slot key names one cell, never the host.
+  // The generation is carried straight through as the fence's CasGeneration -- there is
+  // no Int projection, so nothing downstream has to re-parse it.
+  execution_lease_identity(
+    resource: slot_key,
     resource_fingerprint: content_hash_of_value(value: slot_key),
-    generation: cas_generation_count(g: generation),
-  }
+    generation: generation,
+  )
 }
 
 fn cell_grant_owner(grant: ExecutionGrant<NonEmptyStr>) -> DurableHoldOwnerRef {
@@ -306,7 +308,6 @@ type CellGrantSettlement
   // generations and not a holder, so this arm carries exactly those -- never a holder it did not read.
   | CellGrantReceiptAgainstAnotherGeneration { slot_key: NonEmptyStr, receipt_generation: CasGeneration, observed: CasGeneration }
   | CellGrantReceiptLeaseNotThisCell { slot_key: NonEmptyStr }
-  | CellGrantReceiptGenerationInvalid { slot_key: NonEmptyStr, generation: Int }
   | CellGrantSanitationUnproven { cell: CellId, unproven: List<UnprovenFact> }
   | CellGrantSanitationForAnotherCell { slot_key: NonEmptyStr, sanitized: CellId }
   | CellGrantReleasedUnderAnotherReceipt { slot_key: NonEmptyStr, generation: CasGeneration, released_by: DurableHoldReleaseRef }
@@ -325,15 +326,16 @@ fn settle_cell_grant(
   receipt: Receipt<NonEmptyStr>,
   readiness: CellReadiness,
 ) -> CellGrantSettlement {
-  let slot_key = (receipt.lease.lease_key as String) as NonEmptyStr
-  // THE RECEIPT'S GENERATION IS CALLER DATA, SO IT CROSSES INTO A STORE GENERATION THROUGH THE
-  // DECLARED CHECKED ROUTE (gunbc.durable_cas_file_store cas_generation_of_digits: decimal, at least 1,
-  // within Int) and a value that route refuses is its own typed refusal, not an implicit coercion.
-  match cas_generation_of_digits(s: to_string(receipt.lease.generation)) {
-  Absent => CellGrantReceiptGenerationInvalid { slot_key: slot_key, generation: receipt.lease.generation }
-  Present { value: generation } => {
+  let slot_key = lease_resource(lease: receipt.lease)
+  // The fence carries the slot generation as a CasGeneration directly -- it no longer
+  // round-trips through an Int -- so the settle path reads the store generation off the
+  // fence itself. There is no longer a caller-digits parse to refuse: a value the old
+  // cas_generation_of_digits route could reject cannot be authored on a CasGeneration,
+  // so the typed refusal that carried it (CellGrantReceiptGenerationInvalid) is gone with
+  // it. That was a second representation of one counter, forced by the Int lease form.
+  let generation = receipt.lease.fence.generation
   let expected_lease = cell_grant_lease(slot_key: slot_key, generation: generation)
-  if serialize_content_hash(hash: receipt.lease.resource_fingerprint) != serialize_content_hash(hash: expected_lease.resource_fingerprint) {
+  if serialize_content_hash(hash: receipt.lease.claim) != serialize_content_hash(hash: expected_lease.claim) {
     CellGrantReceiptLeaseNotThisCell { slot_key: slot_key }
   } else {
     match readiness {
@@ -367,7 +369,5 @@ fn settle_cell_grant(
           }
         }
     }
-  }
-}
   }
 }

@@ -56,7 +56,7 @@ import gunbc.fabric.fabric_cell_grant {
   CellGrant, CellGranted, CellAlreadyGranted, CellGrantIssueRefused, CellGrantLost,
   CellGrantStoreUnavailable, CellGrantSlotUndecodable, CellGrantGenerationsExhausted, CellGrantAttemptRefused,
 }
-import product.fabric.execution { FabricGrantEvidence }
+import product.fabric.execution { FabricGrantEvidence, lease_resource, lease_generation_count }
 import product.fabric.grant_issue {
   GrantIssueRefusal, AttemptNamesAnotherWork, AttemptPrincipalIsNotTheWorkPrincipal, OfferNotFungibleForWork,
   OfferCapacityExhausted, GrantAlreadyIssuedForAttempt, MoneyReservationRefused, ResourceReservationRefused,
@@ -398,7 +398,7 @@ fn grant_issue_refusal_text(r: GrantIssueRefusal<NonEmptyStr, Count, One>) -> St
 fn cell_grant_text(g: CellGrant<Count, One>) -> String {
   match g {
     CellGranted { grant: grant, account: _, ledger: _ } =>
-      join(["reservation=committed slot=", grant.context.lease.lease_key as String, " generation=", to_string(grant.context.lease.generation),
+      join(["reservation=committed slot=", (lease_resource(lease: grant.context.lease) as String), " generation=", to_string(lease_generation_count(lease: grant.context.lease)),
         " grant=", grant.id.key as String, " offer=", grant.object.offer.key as String], "")
     CellAlreadyGranted { slot_key: k, holder: h, generation: n } =>
       join(["reservation=already-held slot=", k as String, " holder=", h as String, " generation=", to_string(cas_generation_count(g: n)),

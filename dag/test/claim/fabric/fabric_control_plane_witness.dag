@@ -7,7 +7,7 @@ import gunbc.host_state_root { host_state_tree }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store_path }
 import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
 import std.content_hash { content_hash_of_value }
-import product.fabric.execution {
+import product.fabric.execution { execution_lease_identity,
   ReservationRef, LeaseIdentity, Receipt, ReceiptPayload, SettlementReceipt, ExecutionReceipt,
   ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence,
 }
@@ -478,11 +478,10 @@ test fn the_encumbered_liability_is_the_full_selection_cost() -> ProcessExit {
 // admitted receipt is the ending vocabulary release already covers, and
 // re-testing it here would be asserting the same fold twice.
 fn cp_grant_lease() -> LeaseIdentity {
-  LeaseIdentity {
-    lease_key: "cell-lease-1",
+  execution_lease_identity(
+    resource: "cell-lease-1",
     resource_fingerprint: content_hash_of_value(value: "srv3-06"),
-    generation: 1,
-  }
+    generation: 1)
 }
 
 fn cp_grant() -> ExecutionGrant<NonEmptyStr>? {
