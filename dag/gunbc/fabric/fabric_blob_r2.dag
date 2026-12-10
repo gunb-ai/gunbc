@@ -25,6 +25,7 @@ import std.fabric_blob {
   FabricBlobAddress, FabricBlobReading, FabricBlobPut, FabricBlobGet,
   FabricBlobAnswer, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected,
   FabricBlobUnanswered, FabricBlobUnreachable, FabricBlobCredentialAbsent, FabricBlobOverBound, FabricBlobReplyLost,
+  FabricBlobPutVerdict, FabricBlobPutStep, FabricBlobPutPreconditionRefused,
   FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable,
   FabricBlobStoreUnreachable, FabricBlobStoreRefused, FabricBlobUnauthorized, FabricBlobStagingFailed,
   FabricBlobRead, FabricBlobReadRefused,
@@ -97,22 +98,23 @@ fn resolve_fabric_blob_target(direction: FabricBlobDirection, key: NonEmptyStr, 
   resolve_fabric_blob_target_under(direction: direction, key: key, standing: bucket_purpose_origin_standing(purpose: purpose))
 }
 
-// THE PUT'S WHOLE ANSWER: the blob plane's verdict and the write credential's custody, two facts.
+// THE PUT'S WHOLE ANSWER: the blob plane's verdict (a coproduct -- a carrier step, or a local
+// precondition refusal beside it) and the write credential's custody, two facts.
 type FabricBlobPutResult {
-  verdict: FabricBlobPut
+  verdict: FabricBlobPutVerdict
   credential: WriteCredentialCustody
 }
 
 fn fabric_blob_put_result_of(address: FabricBlobAddress, put: R2Put) -> FabricBlobPutResult {
   FabricBlobPutResult {
-    verdict: match put.verdict {
+    verdict: FabricBlobPutStep { delivery: match put.verdict {
       Answered { answer: R2ObjectStored { tag: _ }, running: _ } => settled_by_answer(answer: FabricBlobStored { address: address })
       Answered { answer: R2ObjectAlreadyPresent, running: _ } => settled_by_answer(answer: FabricBlobOccupied { address: address })
       Answered { answer: R2ObjectTagMoved, running: _ } => settled_by_answer(answer: FabricBlobRejected { address: address, fault: FabricBlobStoreRefused { cause: "the store answered that an If-Match precondition failed; a blob put is create-only and never sends one" } })
       Answered { answer: R2PutStoreRefused { cause: cause }, running: _ } => settled_by_answer(answer: FabricBlobRejected { address: address, fault: FabricBlobStoreRefused { cause: cause } })
       ProvenNotSent { cause: cause } => proven_not_sent(cause: FabricBlobUnreachable { address: address, cause: cause })
       Uncertain { cause: cause } => uncertain(cause: FabricBlobReplyLost { address: address, cause: cause })
-    },
+    } },
     credential: put.credential,
   }
 }
@@ -121,14 +123,16 @@ fn fabric_blob_put_result_of(address: FabricBlobAddress, put: R2Put) -> FabricBl
 fn put_fabric_blob(address: FabricBlobAddress, reading: FabricBlobReading, key: NonEmptyStr, bound: ByteSize, purpose: BucketPurpose, token_source: AccessTokenSource) -> FabricBlobPutResult {
   match fabric_blob_put_plan(address: address, reading: reading, bound: bound) {
     FabricBlobPutTooLarge { address: a, size: size, bound: b } =>
-      FabricBlobPutResult { verdict: proven_not_sent(cause: FabricBlobOverBound { address: a, size: size, bound: b }), credential: WriteCredentialShredded }
+      // Over the bound is decided by the plan LOCAL to this call: the object never reaches the network,
+      // and re-sending the same bytes can only fail the same check. A local precondition, not a send.
+      FabricBlobPutResult { verdict: FabricBlobPutPreconditionRefused { precondition: FabricBlobOverBound { address: a, size: size, bound: b } }, credential: WriteCredentialShredded }
     FabricBlobPutAdmitted { address: a, reading: r } =>
       match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: key, purpose: purpose) {
         FabricBlobTargetRefused { cause: cause } =>
-          // The target refused before any request leaves: this arm is reached from resolve_fabric_blob_target
-          // alone, before the r2_put_staged_file call in the FabricBlobTargetReady arm below. The request
-          // was never constructed, so it is ProvenNotSent, not an answer.
-          FabricBlobPutResult { verdict: proven_not_sent(cause: FabricBlobCredentialAbsent { address: a, cause: cause }), credential: WriteCredentialShredded }
+          // The target resolution refused before any request was constructed: no request was sent, so
+          // this is NOT a ProvenNotSent delivery (which would license a re-send of a create that cannot
+          // be signed). It is a local precondition refused, beside the carrier.
+          FabricBlobPutResult { verdict: FabricBlobPutPreconditionRefused { precondition: FabricBlobCredentialAbsent { address: a, cause: cause } }, credential: WriteCredentialShredded }
         FabricBlobTargetReady { target: target } =>
           fabric_blob_put_result_of(address: a, put: r2_put_staged_file(target: target, local_path: fabric_blob_reading_path(reading: r) as FilePath, token_source: token_source))
       }

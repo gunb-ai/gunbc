@@ -171,11 +171,32 @@ type FabricBlobAnswer
 
 type FabricBlobUnanswered
   = FabricBlobUnreachable { address: FabricBlobAddress, cause: NonEmptyStr }
-  | FabricBlobCredentialAbsent { address: FabricBlobAddress, cause: NonEmptyStr }
-  | FabricBlobOverBound { address: FabricBlobAddress, size: ByteSize, bound: ByteSize }
   | FabricBlobReplyLost { address: FabricBlobAddress, cause: NonEmptyStr }
 
 type FabricBlobPut = Delivery<FabricBlobAnswer, FabricBlobUnanswered>
+
+// THE PUT'S WHOLE ANSWER IS A COPRODUCT, not a bare carrier. An over-bound object and an unresolvable
+// credential are LOCAL preconditions decided by the caller and resolve_fabric_blob_target BEFORE any
+// transport runs -- nothing left, so there is no delivery to describe, and a ProvenNotSent here would
+// wrongly hand back a re-send licence for a send that was never attempted (and re-sending the same
+// over-bound bytes can only fail the same local check). They ride BESIDE the carrier (the
+// fabric_object_r2_unput / R2HeadAdvanceVerdict pattern); only once the target is ready and the size is
+// within bound is the PUT issued, and THAT is the carrier step.
+type FabricBlobPutPrecondition
+  = FabricBlobOverBound { address: FabricBlobAddress, size: ByteSize, bound: ByteSize }
+  | FabricBlobCredentialAbsent { address: FabricBlobAddress, cause: NonEmptyStr }
+
+type FabricBlobPutVerdict
+  = FabricBlobPutStep { delivery: FabricBlobPut }
+  | FabricBlobPutPreconditionRefused { precondition: FabricBlobPutPrecondition }
+
+// THE CARRIER, WHEN THERE IS ONE. A precondition refusal has no delivery to ask.
+fn fabric_blob_put_delivered(verdict: FabricBlobPutVerdict) -> FabricBlobPut? {
+  match verdict {
+    FabricBlobPutStep { delivery: delivery } => Present { value: delivery }
+    FabricBlobPutPreconditionRefused { precondition: _ } => none
+  }
+}
 
 // A GET ANSWERS THE STAGED BLOB WITH ITS READING, ITS ESTABLISHED ABSENCE, OR WHY NEITHER. Absence is
 // the only arm a consumer may treat as a miss; every other non-fetch arm refuses.
@@ -201,9 +222,16 @@ fn fabric_blob_fault_text(fault: FabricBlobFault) -> String {
 fn fabric_blob_not_sent_words(u: FabricBlobUnanswered) -> String {
   match u {
     FabricBlobUnreachable { address: _, cause: c } => join(["store unreachable: ", c as String], "")
-    FabricBlobCredentialAbsent { address: _, cause: c } => join(["credential unavailable: ", c as String], "")
-    FabricBlobOverBound { address: _, size: s, bound: b } => join(["too-large: ", to_string(measure_count(m: s)), " > ", to_string(measure_count(m: b))], "")
     FabricBlobReplyLost { address: _, cause: c } => join(["outcome-unknown: ", c as String], "")
+  }
+}
+
+// THE LOCAL PRECONDITIONS, decided before any transport: an over-bound object never sent, and a
+// credential the target resolution could not resolve. Kept beside the carrier, not inside it.
+fn fabric_blob_precondition_words(p: FabricBlobPutPrecondition) -> String {
+  match p {
+    FabricBlobOverBound { address: _, size: s, bound: b } => join(["too-large: ", to_string(measure_count(m: s)), " > ", to_string(measure_count(m: b))], "")
+    FabricBlobCredentialAbsent { address: _, cause: c } => join(["credential unavailable: ", c as String], "")
   }
 }
 
@@ -216,5 +244,13 @@ fn fabric_blob_put_landed(put: FabricBlobPut) -> Bool {
     Answered { answer: FabricBlobStored { address: _ }, running: _ } => true
     Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => true
     _ => false
+  }
+}
+
+// LANDED OVER THE WHOLE PUT VERDICT. A local precondition refusal never landed -- there was no send.
+fn fabric_blob_put_verdict_landed(verdict: FabricBlobPutVerdict) -> Bool {
+  match verdict {
+    FabricBlobPutStep { delivery: delivery } => fabric_blob_put_landed(put: delivery)
+    FabricBlobPutPreconditionRefused { precondition: _ } => false
   }
 }
