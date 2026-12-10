@@ -1,0 +1,90 @@
+module tmp.probe_entry
+
+// PROBE entry (still-cat-267, probe branch only; NEVER merge). Loads the production context exactly
+// as the ordinary compile route does (fixture census importers + reference-derived pool over the
+// governed root dag), then asks the resolver's OWN equivalence probe (v2.compiler.resolve.
+// callees_equivalence_probe, added on this branch) whether the walk's occurrence BINDINGS reproduce
+// today's marks-read callee sequences per declaration (manager msg_3b007256 item 4, msg_71e2efd0).
+
+import v2.std.text { String }
+
+fn fail(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: reason }
+}
+
+fn probe_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
+fn probe_ctx() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: [
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_case.dag"),
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_case2.dag"),
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_stub.dag")
+      ],
+      pool_roots: ["dag"]
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest),
+            f: fn(items) {
+              v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items).context
+            }
+          )
+        }
+      )
+    }
+  )
+}
+
+
+fn head_occ_probe() -> String {
+  match probe_ctx() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      concat("OCCX|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds), " @ ", diag_loci(ds: ds))
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      concat("OCCX|", v2.compiler.resolve.probe_head_occurrences(shared: ctx))
+  }
+}
+
+fn head_occ_run() -> std.process.ProcessExit {
+  fail(head_occ_probe())
+}
+
+fn probe_run() -> std.process.ProcessExit {
+  match probe_ctx() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      fail(concat("PROBE|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      fail(concat("PROBE|", v2.compiler.resolve.callees_equivalence_probe(shared: ctx)))
+  }
+}
+
+fn diag_one(d: v2.std.diagnostic.Diagnostic) -> String {
+  match d.at {
+    v2.std.diagnostic.DeclarationLocus { declaration: q } =>
+      concat(v2.std.node.symbol_lexeme(sym: d.reason), "@", v2.std.qualified_name.qualified_name_to_dotted_string(qn: q))
+    _ => concat(v2.std.node.symbol_lexeme(sym: d.reason), "@noloc")
+  }
+}
+
+fn diag_join_acc(acc: String, d: v2.std.diagnostic.Diagnostic) -> String {
+  if acc == "" {
+    diag_one(d: d)
+  } else {
+    concat(acc, " | ", diag_one(d: d))
+  }
+}
+
+fn diag_loci(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
+  std.algebra.fold_list(
+    xs: concat([ds.head], ds.tail),
+    empty: "",
+    cons: tmp.probe_entry.diag_join_acc
+  )
+}
