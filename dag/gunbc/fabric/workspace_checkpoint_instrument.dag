@@ -61,12 +61,12 @@ import gunbc.fabric.fabric_blob_r2 {
 import gunbc.fabric.fabric_blob_placement { fabric_workspace_object_bound }
 import gunbc.fabric.fabric_object_r2 {
   put_fabric_object_r2, get_fabric_object_r2,
-  FabricObjectR2PutVerdict, FabricObjectR2Answer, FabricObjectR2Unanswered, FabricObjectR2PreconditionRefused, FabricObjectR2PutStep, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2TargetRefused,
+  FabricObjectR2PutVerdict, FabricObjectR2Answer, FabricObjectR2Unanswered, FabricObjectR2PreconditionRefused, FabricObjectR2PutStep, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2AlreadyPresent, FabricObjectR2Verification, FabricObjectR2Verified, FabricObjectR2Foreign, FabricObjectR2VerificationUnresolved, FabricObjectR2OccupiedByOther, FabricObjectR2TargetRefused,
 }
 import gunbc.fabric.workspace_source { fabric_workspace_source_key, workspace_put_words, workspace_put_landed, workspace_transcript_caveat }
 import gunbc.fabric.fabric_storage_r2_head {
   R2HeadBinding, R2HeadCredential, r2_head_binding, r2_head_read, r2_head_advance, r2_head_fabric_advance,
-  R2HeadAdvance, R2HeadStagingCustody, r2_head_staging_of,
+  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadStagingCustody, r2_head_staging_of,
   R2HeadCasAdmission, R2HeadCasAdmittedArm, R2HeadCasNotGrounded, R2HeadCasAdmitted, r2_head_cas_admission, r2_head_cas_ground,
 }
 import gunbc.hostname_read { hostname_short_read, HostnameShortCaptured, HostnameShortCaptureRefused }
@@ -365,6 +365,7 @@ fn workspace_put_stored_object(verdict: FabricObjectR2PutVerdict) -> FabricObjec
   match verdict {
     FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: o }, running: _ } } => Present { value: o }
     FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: o }, running: _ } } => Present { value: o }
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: o, verification: FabricObjectR2Verified { object: _ } }, running: _ } } => Present { value: o }
     FabricObjectR2PreconditionRefused { object: _, cause: _ } => none
     FabricObjectR2PutStep { delivery: _ } => none
   }
@@ -375,6 +376,9 @@ fn workspace_object_put_words(v: FabricObjectR2PutVerdict) -> String {
     FabricObjectR2PreconditionRefused { object: _, cause: c } => join(["precondition-refused ", c as String], "")
     FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: _ }, running: _ } } => "stored"
     FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: _ }, running: _ } } => "present-verified"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2Verified { object: _ } }, running: _ } } => "already-present-verified"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2Foreign { detail: d } }, running: _ } } => join(["already-present-foreign ", d as String], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2VerificationUnresolved { cause: c } }, running: _ } } => join(["already-present-unverified ", c as String], "")
     FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2OccupiedByOther { object: _, fault: f }, running: _ } } => join(["occupied-by-other-bytes ", fabric_storage_fault_wire(fault: f)], "")
     FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2TargetRefused { fault: f }, running: _ } } => join(["target-refused ", fabric_storage_fault_wire(fault: f)], "")
     FabricObjectR2PutStep { delivery: ProvenNotSent { cause: u } } => join(["not-sent ", u.cause as String], "")
@@ -412,10 +416,11 @@ fn workspace_commit_words(c: WorkspaceInstrumentCommit) -> String {
     InstrumentCommitCasNotGrounded { read_obligation: o } => join(["refused-cas-not-grounded read_obligation=", o as String], "")
     InstrumentCommitObjectUnput { verdict: v } => join(["refused-revision-object-unput ", workspace_object_put_words(v: v)], "")
     InstrumentCommitHeadAdvance { advance: a } =>
-      match a.delivery {
-        Uncertain { cause: c } => join(["head-advance-outcome-unknown ", c as String], "")
-        ProvenNotSent { cause: c } => join(["head-advance-not-sent ", c as String], "")
-        Answered { answer: _, running: _ } => "head-advance-answered"
+      match a.verdict {
+        R2HeadPreconditionRefused { cause: c } => join(["head-advance-precondition-refused ", c as String], "")
+        R2HeadAdvanceStep { delivery: Uncertain { cause: c } } => join(["head-advance-outcome-unknown ", c as String], "")
+        R2HeadAdvanceStep { delivery: ProvenNotSent { cause: c } } => join(["head-advance-not-sent ", c as String], "")
+        R2HeadAdvanceStep { delivery: Answered { answer: _, running: _ } } => "head-advance-answered"
       }
     InstrumentCommitClassified { commit: k, state: _ } =>
       match k {

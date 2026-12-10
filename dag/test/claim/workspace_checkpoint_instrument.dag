@@ -23,7 +23,7 @@ import extdeps.tools.kopia { kopia_snapshot_summary_of }
 import gunbc.instruments.workspace_entry_decode_scaling { DecodeScalingStep, decode_scaling_verdict, DecodeScalingLinear, DecodeScalingSuperlinear, DecodeScalingIncorrect }
 import gunbc.secret_provision { fleet_secret_ref }
 import gunbc.auth.access_token_source { WorkloadIdentityToken }
-import gunbc.fabric.fabric_storage_r2_head { R2HeadCredential, r2_head_binding, R2HeadCasNotGrounded, R2HeadAdvance, R2HeadAdvancedTo, R2HeadStagingCustody, r2_head_staging_of, R2StagingNotCreated }
+import gunbc.fabric.fabric_storage_r2_head { R2HeadCredential, r2_head_binding, R2HeadCasNotGrounded, R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadAdvancedTo, R2HeadStagingCustody, r2_head_staging_of, R2StagingNotCreated }
 import gunbc.fabric.workspace_source {
   WorkspaceSourceRoot, workspace_credential_exclusions, workspace_exclusions, workspace_path_exclusion, workspace_source_tally,
   workspace_pack_readback, WorkspacePackReadback, WorkspacePackClean, WorkspacePackCarriesExcluded, WorkspacePackPlaceholderAbsent, WorkspacePackPlaceholderSizeDiffers,
@@ -558,18 +558,51 @@ fn occupant(content: FabricObject) -> std.fabric_storage.FabricObjectGet {
   FabricObjectFetched { stored: FabricStoredObject { object: fabric_object_ref_of(object: put_object), content: content } }
 }
 
-// RED: the key answered "already present" and its occupant carries other bytes -- a structural
-// locator collision -- so the put is NOT stored. Positive control: matching bytes are.
+// RED (P1-b line-161 fix): the key answered "already present" -- the DELIVERY is answered -- and its
+// occupant carries other bytes, so the CONTENT VERIFICATION is Foreign and the put is NOT stored/advanced.
+// The delivery is NOT made Uncertain to express the open verification. Positive control: matching bytes are
+// Answered AlreadyPresent{Verified}, which is what the consumer advances on.
 test fn an_occupied_key_with_other_bytes_is_not_stored() -> Bool {
   let mismatch = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: other_object) }) {
-    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2OccupiedByOther { object: _, fault: _ }, running: _ } } => true
+    FabricObjectR2PutStep { delivery: d } => match d {
+      Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2Foreign { object: _, detail: _ } }, running: _ } => is_settled(d: d) && (! may_resend_non_idempotent(d: d))
+      other => false
+    }
     other => false
   }
   let matching = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: put_object) }) {
-    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: _ }, running: _ } } => true
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2Verified { object: _ } }, running: _ } } => true
     other => false
   }
   mismatch && matching
+}
+
+// RED (P1-b control): a genuinely Uncertain PUT is settled ONLY through the shared readback transition.
+// A readback that fetches our own bytes is an ObservedFinished and settles it to an Answered PresentVerified;
+// no second PUT is issued (may_resend is false once settled).
+test fn an_uncertain_put_settles_by_a_resolving_readback() -> Bool {
+  let step = fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: Present { value: occupant(content: put_object) })
+  match step {
+    FabricObjectR2PutStep { delivery: d } => match d {
+      Answered { answer: FabricObjectR2PresentVerified { object: _ }, running: _ } => is_settled(d: d) && (! may_resend_non_idempotent(d: d))
+      other => false
+    }
+    other => false
+  }
+}
+
+// RED (P1-b control): an ANSWERED occupied-object PUT whose content readback is UNAVAILABLE stays an
+// Answered AlreadyPresent with the verification UNRESOLVED -- it is neither turned Uncertain nor advanced
+// as verified. The consumer's advance gate is the Verified arm, which this is not.
+test fn an_answered_occupied_put_with_unreadable_content_stays_answered_unverified() -> Bool {
+  let step = fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: FabricObjectGetRefused { fault: FabricStoreUnreachable { detail: "the content read was refused" as NonEmptyStr } } })
+  match step {
+    FabricObjectR2PutStep { delivery: d } => match d {
+      Answered { answer: FabricObjectR2AlreadyPresent { object: _, verification: FabricObjectR2VerificationUnresolved { object: _, cause: _ } }, running: _ } => is_settled(d: d) && (! is_open(d: d)) && (! may_resend_non_idempotent(d: d))
+      other => false
+    }
+    other => false
+  }
 }
 
 // RED: an outcome-unknown put with no readback, or a readback that found nothing, stays OPEN (a carrier
@@ -635,11 +668,7 @@ test fn a_precondition_refusal_is_neither_open_nor_a_delivery_state() -> Bool {
 // a commit that stands AND an exit that fails naming both. Positive control: clean custody exits
 // with the outcome it was given.
 test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
-  let advanced = R2HeadAdvance {
-    delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: fabric_object_ref_of(object: put_object), generation: cas_generation_first() }),
-    credential: WriteCredentialResidueRemains { cause: "the write credential's private directory could not be removed" },
-    staging: R2HeadStagingCustody { residue_paths: ["/tmp/tmp.head-stage"] },
-  }
+  let advanced = R2HeadAdvance { verdict: R2HeadAdvanceStep { delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: fabric_object_ref_of(object: put_object), generation: cas_generation_first() }) }, credential: WriteCredentialResidueRemains { cause: "the write credential's private directory could not be removed" }, staging: R2HeadStagingCustody { residue_paths: ["/tmp/tmp.head-stage"] } }
   let dirty = match workspace_exit_with_custody(outcome: ExitSuccess, custody: workspace_custody_of_head_advance(r: advanced)) {
     ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "/tmp/tmp.head-stage") && string_contains(s: r, pattern: "private directory could not be removed")
     ExitSuccess => false
