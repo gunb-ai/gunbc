@@ -1,8 +1,5 @@
 module gunbc.instrument.sc267_slice1
 
-import std.process { ProcessExit, ExitSuccess }
-import std.text { String, to_string }
-
 // FIRST SLICE (node namespace-reference-derived-closure, ticket first_slice text; module pick
 // src/v2/compiler/lexical_scope.dag accepted by manager msg_60a01001). One native-seven-closure
 // module: its dependency set DERIVED from what its references resolved to (the reference-derived
@@ -10,7 +7,7 @@ import std.text { String, to_string }
 // (import_resolution_facts_live rows for the same path). Both sets printed; the difference printed
 // with the target_declared flag (the per-module reason field). Measure-only; drivers branch.
 
-fn fail(reason: String) -> ProcessExit {
+fn fail(reason: String) -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: reason }
 }
 
@@ -35,7 +32,7 @@ fn declared_edges(
   v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
 }
 
-fn slice1() -> ProcessExit {
+fn slice1() -> std.process.ProcessExit {
   let facts = filter(
     xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["src/v2/compiler"]),
     predicate: fn(fact) { fact.path == target_path() }
