@@ -22806,7 +22806,7 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
   }
   match nullary_discriminant_param_type(call: call, env: env, module_name: module_name) {
     Absent => NullarySiteUnreadable { subject: nullary_callee_name() }
-    Present { value: te } => match nullary_param_type_ref(te: te) {
+    Present { value: te } => match nullary_param_type_ref(te: te, source_indices: env.source_indices, env: env) {
       NullaryRefUnreadable => NullarySiteUnreadable { subject: nullary_callee_name() }
       NullaryRefTypeParameter { name: tp } => NullarySiteTypeParameter { subject: tp }
       NullaryRefResolved { value: t_ref } =>
@@ -23097,19 +23097,31 @@ type NullaryParamRead
   | NullaryRefTypeParameter { name: String }
   | NullaryRefUnreadable
 
-// THE CARRIER READ, AND NOTHING ELSE. The reader consults ONLY the parameter type node's own stamped
-// declaration -- the identity the PRODUCERS write: the resolve pass stamps every reference it resolves
-// (`reference_with_declaration`, 04_env) and type-parameter stamps name their binder, and the nullary
-// route's own mint, `nullary_concretize`, stamps the declaration into every type node it mints. NO
-// helper is called: `type_reference_declaration_ref` and `carried_declaration_ref` are NOT used even
-// for their carrier step, because both FALL THROUGH to `lookup_type_for`/`lookup_type_by_name` in the
-// asking env -- the caller-re-resolution escape 04_env itself names. A node that reaches the reader
-// unstamped is UNREADABLE -- a located refusal at the call (`NullarySiteUnreadable`); an absent stamp
-// proves nothing about the name, so `NullaryRefTypeParameter` is only ever the stamp itself marking a
-// TYPE PARAMETER (`declaration_ref_is_type_parameter` on the carried reference), never a lookup's
-// absence.
-fn nullary_param_type_ref(te: Node) -> NullaryParamRead {
-  match te.declaration {
+// THE CARRIER, OR THE RESOLVER'S OWN BOUND NODE -- THE ONLY TWO READS (mgr ruling msg_83c1b53d (B)).
+// FIRST: the parameter type node's own stamped declaration -- the identity the PRODUCERS write: the
+// resolve pass stamps every reference it resolves (`reference_with_declaration`, 04_resolve) and
+// type-parameter stamps name their binder, and the nullary route's own mint, `nullary_concretize`,
+// stamps the declaration into every type node it mints. SECOND, and ONLY if the carrier is absent:
+// the node the resolver BOUND to (`te.inferred = Resolved { node: r }`), read through
+// `declaration_ref_of_declaration_node` -- the resolver's own bound declaration, minted by its
+// declaring span; 04_env names that read 'the definition of the identity, not a reading of a
+// spelling'. There is NO THIRD READ: no `declaration_reading_of_type_node`, no qualified-name arm, no
+// `type_reference_declaration_ref`/`carried_declaration_ref`/`lookup_type_for`/`lookup_type_by_name`
+// -- every env lookup by name is the caller-re-resolution escape 04_env itself names, and a node that
+// carries neither stamp nor a resolvable bound node is UNREADABLE: a located refusal at the call
+// (`NullarySiteUnreadable`). An absent stamp proves nothing about the name, so
+// `NullaryRefTypeParameter` is only ever the stamp itself (or the bound declaration's own stamp)
+// marking a TYPE PARAMETER (`declaration_ref_is_type_parameter`), never a lookup's absence.
+fn nullary_param_type_ref(te: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> NullaryParamRead {
+  let from_carrier = match te.declaration {
+    Present { value: d } => Present { value: d }
+    Absent =>
+      match te.inferred {
+        Present { value: Resolved { node: r } } => declaration_ref_of_declaration_node(decl: r, source_indices: source_indices, env: env)
+        _ => none
+      }
+  }
+  match from_carrier {
     Present { value: d } =>
       if declaration_ref_is_type_parameter(ref: d) { NullaryRefTypeParameter { name: d.decl_name } }
       else { NullaryRefResolved { value: d } }
