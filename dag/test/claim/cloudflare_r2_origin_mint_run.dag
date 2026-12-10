@@ -996,7 +996,13 @@ test fn a_pre_existing_same_name_token_does_not_settle_the_uncertain_mint() -> B
   }
   let settled = reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
   match settled {
-    Uncertain { cause: _ } => may_resend_non_idempotent(d: settled) == false
+    // Uncertainty retained (no re-send licence), AND the operator-facing cause carries the candidate id, so
+    // the human actually receives the reconciliation candidate rather than only the raw uncertainty cause.
+    Uncertain { cause: c } =>
+      may_resend_non_idempotent(d: settled) == false
+        && string_contains(s: c as String, pattern: "tok-9")
+        && string_contains(s: c as String, pattern: "RECONCILIATION CANDIDATES")
+        && string_contains(s: c as String, pattern: "the create may have committed")
     _ => false
   }
 }

@@ -647,29 +647,43 @@ fn list_account_tokens(
 // this run never minted. The readback only ever keeps the create RUNNING and surfaces a same-name token as a
 // RECONCILIATION CANDIDATE a human confirms -- never as completion, never as a licence to create again.
 fn r2_token_mint_readback(
+  outcome: R2TokenMintOutcome,
   listing: R2AccountTokenListing,
   intended_name: String,
 ) -> Readback<R2TokenMintAnswer, NonEmptyStr> {
   match listing {
-    R2AccountTokenListRefused { cause: cause } => ReadbackUnavailable { cause: cause }
+    R2AccountTokenListRefused { cause: cause } =>
+      ReadbackUnavailable { cause: r2_token_mint_refused_note(outcome: outcome, cause: cause) }
+    // A LISTING OF THE ACCOUNT'S TOKENS IS NOT A READBACK OF THIS MINT. A shared name cannot identify the
+    // create, and seeing a same-name token does not establish that THIS attempt is running -- so the listing
+    // can never settle the delivery. It returns ReadbackUnavailable, whose cause PRESERVES the original
+    // uncertainty (settle_by_readback moves an Uncertain to Uncertain{cause: rc}, so the enriched cause is
+    // what the operator receives) and names any same-name token only as a reconciliation CANDIDATE.
     R2AccountTokensListed { tokens: rows } =>
-      ObservedRunning { at: r2_token_mint_reconciliation_note(rows: rows, intended_name: intended_name) }
+      ReadbackUnavailable { cause: r2_token_mint_reconciliation_note(outcome: outcome, rows: rows, intended_name: intended_name) }
   }
+}
+
+// The original uncertainty is preserved so a refused listing does not erase the create's own reason.
+fn r2_token_mint_refused_note(outcome: R2TokenMintOutcome, cause: NonEmptyStr) -> NonEmptyStr {
+  let original = match outcome { Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as NonEmptyStr }
+  concat(original, concat("; the account token listing was refused: ", cause)) as NonEmptyStr
 }
 
 // WHAT THE LISTING CAN AND CANNOT SAY. The same-name, non-revoked tokens are listed as candidate ids in the
 // running reason; an operator holding the identity's read confirms which (if any) is this attempt and revokes
 // it by id. No arm here can settle the create, which is the point.
-fn r2_token_mint_reconciliation_note(rows: List<AccountTokenListRow>, intended_name: String) -> NonEmptyStr {
+fn r2_token_mint_reconciliation_note(outcome: R2TokenMintOutcome, rows: List<AccountTokenListRow>, intended_name: String) -> NonEmptyStr {
+  let original = match outcome { Uncertain { cause: c } => c  _ => "the create's outcome is unresolved" as NonEmptyStr }
   let candidate_ids = fold(rows, init: "", f: (acc, row) =>
     if row.name == intended_name && row.status != "revoked" {
       concat(acc, concat(concat(row.id as String, ","), ""))
     } else { acc }
   )
   if candidate_ids == "" {
-    concat("no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created")) as NonEmptyStr
+    concat(original, concat("; no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created"))) as NonEmptyStr
   } else {
-    concat("tokens named ", concat(intended_name, " are listed as RECONCILIATION CANDIDATES [", concat(concat(candidate_ids, "] -- a shared name does not identify THIS mint, so the create stays UNRESOLVED; a human confirms which candidate is this attempt and revokes it by id; this run never creates again")))) as NonEmptyStr
+    concat(original, concat(concat(" tokens named ", intended_name), concat(" are listed as RECONCILIATION CANDIDATES [", concat(concat(candidate_ids, "] -- a shared name does not identify THIS mint, so the create stays UNRESOLVED; a human confirms which candidate is this attempt and revokes it by id; this run never creates again"))))) as NonEmptyStr
   }
 }
 
@@ -679,7 +693,7 @@ fn r2_token_mint_reconciliation_note(rows: List<AccountTokenListRow>, intended_n
 // create stays Uncertain through this route: the listing reports candidates, and a human settles it. There is
 // no re-create on any path.
 fn reconcile_r2_token_mint(outcome: R2TokenMintOutcome, listing: R2AccountTokenListing, intended_name: String) -> R2TokenMintOutcome {
-  settle_by_readback(d: outcome, rb: r2_token_mint_readback(listing: listing, intended_name: intended_name))
+  settle_by_readback(d: outcome, rb: r2_token_mint_readback(outcome: outcome, listing: listing, intended_name: intended_name))
 }
 
 // THE PIN, NOT A TRANSCRIBED TOKEN ID, IS WHETHER ORIGIN-READ CUSTODY EXISTS. The stored secret

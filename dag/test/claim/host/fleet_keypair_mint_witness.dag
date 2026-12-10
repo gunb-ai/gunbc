@@ -3,7 +3,7 @@ module test.claim.host.fleet_keypair_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Optional, Present, Absent }
-import std.delivery { Answered, Uncertain, ProvenNotSent, settled_by_answer, uncertain, may_resend_non_idempotent }
+import std.delivery { Answered, Uncertain, ProvenNotSent, settled_by_answer, uncertain, proven_not_sent, may_resend_non_idempotent }
 import v2.std.diagnostic { outcome_accepted_value }
 import gunbc.host_command_binding { HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched }
 import gunbc.host.fleet_keypair_mint {
@@ -11,7 +11,7 @@ import gunbc.host.fleet_keypair_mint {
   fleet_keypair_mint_subject_rows, fleet_keypair_mint_subject_for,
   MintDirOnTmpfs, MintDirRefusedAt, fleet_keypair_mint_dir_verdict,
   GenerationYielded, GenerationRefusedWith, fleet_keypair_generation_verdict,
-  FleetAddRefusedWith, FleetAddMayHaveLanded, FleetAddStoreNeverContacted, FleetAddVersionNotSent, FleetAddContainerStep,
+  FleetAddPrecondition, FleetAddContainer, FleetAddVersion,
   MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
   MintVerdictMintStep, MintVerdictContainerStep, FleetKeypairMintUncertain,
   fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
@@ -191,7 +191,7 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
   match fleet_keypair_mint_verdict(
     pinned: Present { value: public_line },
     generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-    add: fn(half) { FleetAddMayHaveLanded { detail: "add must not be reached" } },
+    add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
   ) {
     MintVerdictAlreadyPinned { public_line: l } => l == public_line
     _ => false
@@ -201,7 +201,7 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationRefusedWith { cause: "ssh-keygen refused" } },
-      add: fn(half) { FleetAddVersionNamed { version_name: "versions/999" } },
+      add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
     ) {
       MintVerdictPreconditionRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
       _ => false
@@ -211,7 +211,7 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-      add: fn(half) { FleetAddRefusedWith { detail: concat("payload rejected: ", planted_private) } },
+      add: fn(pair) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("payload rejected: ", planted_private) }) } },
     ) {
       MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
       _ => false
@@ -222,7 +222,7 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-      add: fn(half) { FleetAddMayHaveLanded { detail: "connection reset after the request left" } },
+      add: fn(pair) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: the connection reset after the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
     ) {
       MintVerdictMintStep { delivery: Uncertain { cause: n } } =>
         string_contains(s: n.cause, pattern: "may have landed") && (n.public_line as String) == public_line && (n.fingerprint as String) == fingerprint_line
@@ -249,7 +249,7 @@ test fn a_refused_access_token_is_a_precondition_and_carries_no_delivery() -> Bo
   match fleet_keypair_mint_verdict(
     pinned: none,
     generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(half) { FleetAddStoreNeverContacted { detail: "no Secret Manager access token: ensure refused" } },
+    add: fn(pair) { FleetAddPrecondition { cause: "no Secret Manager access token: ensure refused" } },
   ) {
     MintVerdictPreconditionRefused { cause: c } =>
       string_contains(s: c, pattern: "store was never contacted")
@@ -265,12 +265,12 @@ test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_lice
   let not_sent = fleet_keypair_mint_verdict(
     pinned: none,
     generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(half) { FleetAddVersionNotSent { cause: "the connection reset before the request left" } },
+    add: fn(pair) { FleetAddVersion { delivery: proven_not_sent(FleetKeypairMintUncertain { cause: "the add never reached the fleet and may be re-run: the connection reset before the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
   )
   let may_have = fleet_keypair_mint_verdict(
     pinned: none,
     generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(half) { FleetAddMayHaveLanded { detail: "the response was lost after the request left" } },
+    add: fn(pair) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: the response was lost after the request left", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) } },
   )
   match not_sent {
     MintVerdictMintStep { delivery: d } =>
@@ -298,15 +298,18 @@ test fn an_uncertain_container_create_survives_as_an_open_delivery_not_a_precond
   let v = fleet_keypair_mint_verdict(
     pinned: none,
     generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
-    add: fn(half) { FleetAddContainerStep { container: uncertain(cause: "the container create got no response" as NonEmptyStr) } },
+    add: fn(pair) { FleetAddContainer { container: uncertain("the container create got no response" as NonEmptyStr) } },
   )
+  // The establish carrier survives VERBATIM: still Uncertain (an open delivery, not a precondition), no re-send
+  // licence, holds nothing, and the operator guidance -- "attempted effect" -- reaches the receipt beside the
+  // standing rather than being folded into the carrier.
   match v {
-    MintVerdictContainerStep { delivery: d } =>
+    MintVerdictContainerStep { container: d, public_line: _, fingerprint: _ } =>
       match d {
-        Uncertain { cause: n } =>
-          string_contains(s: n.cause, pattern: "attempted effect")
-            && may_resend_non_idempotent(d: d) == false
+        Uncertain { cause: _ } =>
+          may_resend_non_idempotent(d: d) == false
             && fleet_keypair_mint_verdict_holds(v: v) == false
+            && string_contains(s: fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v), pattern: "attempted effect")
         _ => false
       }
     _ => false
@@ -435,7 +438,7 @@ test fn an_empty_anchor_is_not_a_pin_so_the_mint_can_still_run() -> Bool {
     && match fleet_keypair_mint_verdict(
       pinned: Present { value: public_line },
       generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-      add: fn(half) { FleetAddRefusedWith { detail: "add must not be reached" } },
+      add: fn(pair) { FleetAddPrecondition { cause: "add must not be reached" } },
     ) {
       MintVerdictAlreadyPinned { public_line: l } => l == public_line
       _ => false
@@ -453,7 +456,7 @@ test fn the_host_mint_s_refusal_diagnostics_come_back_redacted_through_the_core_
   let v = fleet_keypair_mint_verdict(
     pinned: none,
     generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line, fingerprint: fingerprint_line } } },
-    add: fn(half) { FleetAddRefusedWith { detail: concat("AddVersion rejected payload: ", planted_private) } },
+    add: fn(pair) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("AddVersion rejected payload: ", planted_private) }) } },
   )
   let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v)
   match v {

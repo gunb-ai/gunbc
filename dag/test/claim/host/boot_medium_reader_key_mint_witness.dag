@@ -3,7 +3,7 @@ module test.claim.host.boot_medium_reader_key_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Present, Absent }
-import std.delivery { Answered, Uncertain, ProvenNotSent }
+import std.delivery { Answered, Uncertain, ProvenNotSent, settled_by_answer, uncertain, proven_not_sent }
 import v2.std.diagnostic { outcome_accepted_value, outcome_accepted_values }
 import extdeps.ssh.keys { SshPublicKey, Ed25519, ssh_public_key_line }
 import extdeps.ssh.openssh_client_commands { ssh_keygen_generate_command, ssh_keygen_ed25519_type }
@@ -13,9 +13,10 @@ import extdeps.cloud.gcp.secret_manager { encode_sm_access_version_payload_wire 
 import extdeps.github.actions { Job, HostedRunner, SelfHosted, RunsOnExpression, Step, RunStep, UsesStep }
 import gunbc.fleet.fleet_converge_workflow { fleet_converge_fleet_keypair_mint_job, fleet_converge_jobs, fleet_converge_fleet_keypair_mint_job_id, fleet_converge_fleet_keypair_mint_step_id }
 import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_key }
+import gunbc.secret_provision_actuator { SecretContainerCreated, SecretContainerCreateRejected }
 import gunbc.host.fleet_keypair_mint {
   boot_medium_reader_keypair_mint_subject, FleetKeypairGeneration, GenerationYielded, GenerationRefusedWith,
-  FleetAddVerdict, FleetAddVersionNamed, FleetAddRefusedWith, FleetAddMayHaveLanded,
+  FleetAddPrecondition, FleetAddContainer, FleetAddVersion, FleetKeypairMintUncertain,
   FleetKeypairMintVerdict, MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused,
   MintVerdictPreconditionRefused, MintVerdictMintStep, MintVerdictContainerStep,
   FleetMintDirVerdict, MintDirOnTmpfs, MintDirRefusedAt,
@@ -59,9 +60,9 @@ fn receipt_word(v: FleetKeypairMintVerdict) -> String {
     }
     // The container step is its own send: it never minted a version, so its words are the establish phase's,
     // never "minted". A refused create reads as refused, an uncertainty as unknown, a non-dispatch as not sent.
-    MintVerdictContainerStep { delivery: d } => match d {
-      Answered { answer: MintVerdictStoreRefused { cause: _ } } => "refused"
-      Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => "unknown"
+    MintVerdictContainerStep { container: c, public_line: _, fingerprint: _ } => match c {
+      Answered { answer: SecretContainerCreateRejected { cause: _ }, running: _ } => "refused"
+      Answered { answer: SecretContainerCreated { container: _ }, running: _ } => "created"
       Uncertain { cause: _ } => "unknown"
       ProvenNotSent { cause: _ } => "not sent"
     }
@@ -84,7 +85,7 @@ test fn the_keypair_is_generated_by_ssh_keygen_ed25519_with_no_passphrase_into_t
 // CONTROL: a generation that read both halves and the fingerprint, with its directory removed, yields the
 // pair; the mint adds it and the receipt names the version, the public key and the fingerprint.
 test fn a_minted_key_receipt_names_the_version_public_key_and_fingerprint() -> Bool {
-  let v = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersionNamed { version_name: "projects/1/secrets/boot-medium-reader-ssh-key/versions/1" } })
+  let v = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictMinted { version_name: "projects/1/secrets/boot-medium-reader-ssh-key/versions/1", public_line: p.public_line, fingerprint: p.fingerprint }) } })
   let text = fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: v)
   receipt_word(v: v) == "minted" && fleet_keypair_mint_verdict_holds(v: v)
     && starts_with(s: text, prefix: "reader_key=minted")
@@ -97,10 +98,10 @@ test fn a_minted_key_receipt_names_the_version_public_key_and_fingerprint() -> B
 // the uploaded file are both this rendering -- and every arm the mint can end in is rendered over a pair
 // whose private half is planted: minted, outcome unknown, refused by the store, and refused at generation.
 test fn no_receipt_the_mint_can_produce_contains_private_key_material() -> Bool {
-  let minted = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersionNamed { version_name: "v1" } })
-  let unknown = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddMayHaveLanded { detail: "timeout" } })
-  let refused = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddRefusedWith { detail: "403" } })
-  let unremoved = fleet_keypair_mint_verdict(pinned: none, generate: fn() { fleet_keypair_generation_verdict(removed: false, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) }, add: fn(p) { FleetAddVersionNamed { version_name: "v1" } })
+  let minted = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictMinted { version_name: "v1", public_line: p.public_line, fingerprint: p.fingerprint }) } })
+  let unknown = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: timeout", public_line: p.public_line, fingerprint: p.fingerprint }) } })
+  let refused = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "the store refused the version: 403" }) } })
+  let unremoved = fleet_keypair_mint_verdict(pinned: none, generate: fn() { fleet_keypair_generation_verdict(removed: false, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line }) }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictMinted { version_name: "v1", public_line: p.public_line, fingerprint: p.fingerprint }) } })
   receipt_word(v: minted) == "minted" && receipt_word(v: unknown) == "unknown" && receipt_word(v: refused) == "refused" && receipt_word(v: unremoved) == "refused"
     && no_private_in(text: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: minted))
     && no_private_in(text: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: unknown))
@@ -113,8 +114,8 @@ test fn no_receipt_the_mint_can_produce_contains_private_key_material() -> Bool 
 // asked for; an ambiguous add does not hold; a refused add does not hold.
 test fn an_unremoved_directory_refuses_and_an_unsettled_add_does_not_hold() -> Bool {
   gen_word(g: fleet_keypair_generation_verdict(removed: false, generated: HostCommandDone { stdout: "" }, private_read: true, private_text: planted_private, public_text: public_line, fingerprint: HostCommandDone { stdout: fingerprint_line })) == "refused"
-    && !fleet_keypair_mint_verdict_holds(v: fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddMayHaveLanded { detail: "timeout" } }))
-    && !fleet_keypair_mint_verdict_holds(v: fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddRefusedWith { detail: "403" } }))
+    && !fleet_keypair_mint_verdict_holds(v: fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed: timeout", public_line: p.public_line, fingerprint: p.fingerprint }) } }))
+    && !fleet_keypair_mint_verdict_holds(v: fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "the store refused the version: 403" }) } }))
 }
 
 // RED: only an ed25519 public line and a SHA256 fingerprint are admitted; a failed generation refuses.
@@ -134,7 +135,7 @@ test fn a_pinned_key_mints_nothing() -> Bool {
   receipt_word(v: fleet_keypair_mint_verdict(
     pinned: Present { value: ssh_public_key_line(k: pinned) },
     generate: fn() { GenerationRefusedWith { cause: "generation must not be reached" } },
-    add: fn(p) { FleetAddRefusedWith { detail: "add must not be reached" } },
+    add: fn(p) { FleetAddPrecondition { cause: "add must not be reached" } },
   )) == "pinned"
     && (match boot_medium_reader_ssh_key { Present { value: _ } => false  Absent => true })
 }
@@ -163,10 +164,10 @@ test fn the_key_is_generated_only_in_a_created_directory_on_tmpfs() -> Bool {
 // of it is kept verbatim. THE REDACTION IS THE FOLD'S: this is the end-to-end claim, a stubbed store echoing
 // the material into the verdict and out through the core renderer keyed on this key's row.
 test fn a_failing_add_that_echoes_the_key_renders_no_private_material() -> Bool {
-  let whole = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddRefusedWith { detail: concat("400 bad payload: ", planted_private) } })
-  let one_line = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddRefusedWith { detail: "400 near PLANTED-PRIVATE-MATERIAL-7f3a" } })
-  let wire = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddRefusedWith { detail: concat("400 data=", encode_sm_access_version_payload_wire(credential: planted_private as Secret)) } })
-  let ambiguous = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddMayHaveLanded { detail: concat("connection reset after sending ", planted_private) } })
+  let whole = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("400 bad payload: ", planted_private) }) } })
+  let one_line = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "400 near PLANTED-PRIVATE-MATERIAL-7f3a" }) } })
+  let wire = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("400 data=", encode_sm_access_version_payload_wire(credential: planted_private as Secret)) }) } })
+  let ambiguous = fleet_keypair_mint_verdict(pinned: none, generate: fn() { generated() }, add: fn(p) { FleetAddVersion { delivery: uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: connection reset after sending ", planted_private), public_line: p.public_line, fingerprint: p.fingerprint }) } })
   no_private_in(text: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: whole))
     && no_private_in(text: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: wire))
     && no_private_in(text: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: ambiguous))
