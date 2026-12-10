@@ -28,7 +28,7 @@ import v2.compiler.lexical_scope { bind_binder, bind_value }
 import v2.compiler.resolve { LexicalBinding, LexicalDeclared, LexicalOwedFormal, LexicalUntyped, LexicalValued, ResolvedTree, resolved_tree_lexical_binding, resolved_tree_unavailable_provider }
 import v2.compiler.body_lowering_fold { TypeDeclModifier, TypeDeclModifierModuleUncovered, TypeDeclModifierRowAbsent, TypeDeclModifierRowPresent, type_decl_modifiers_include_sole_constructor, type_declaration_modifier_row_at }
 import v2.std.grammar { node_atom_identity_optional }
-import v2.compiler.inferred_tree { authored_occurrence_id, RefinementObligation, DerivedGrounding, GroundingNotDerived, NotDerivedSite, BinderTypeNodeUnfacted, BinderTypeUnjudged, DeclarationWrapperEvidenceEdgesAbsent, ProductEvidenceEdgesAbsent, LexicalReferenceValued, LexicalReferenceUntyped, LiteralTypeUnknown, RosterMemberTypeAbsent, ProjectionReceiverUnderived, ReferenceRejectedGrounding, DeclarationReferenceWithoutPath, ReferenceLookupMiss, VariantArmValueNotDerived, CallableEvidenceAbsent, MatchFrontier, ComparisonNotDerived, LiteralPayloadMember, ConstructFieldsUnbound, ConstructFormalsAuthored, ConstructTypeAbsent, FunctionValueSignatureUndetermined, InferredFacts, InferredFactsEntry, InferredTree, ObligatedInferredTree, NodeGrounding }
+import v2.compiler.inferred_tree { authored_occurrence_id, RefinementObligation, ConstructTypeAbsentCause, DerivedGrounding, GroundingNotDerived, NotDerivedSite, BinderTypeNodeUnfacted, BinderTypeUnjudged, DeclarationWrapperEvidenceEdgesAbsent, ProductEvidenceEdgesAbsent, LexicalReferenceValued, LexicalReferenceUntyped, LiteralTypeUnknown, RosterMemberTypeAbsent, ProjectionReceiverUnderived, ReferenceRejectedGrounding, DeclarationReferenceWithoutPath, ReferenceLookupMiss, VariantArmValueNotDerived, CallableEvidenceAbsent, MatchFrontier, ComparisonNotDerived, LiteralPayloadMember, ConstructFieldsUnbound, ConstructFormalsAuthored, ConstructTypeAbsent, FunctionValueSignatureUndetermined, InferredFacts, InferredFactsEntry, InferredTree, ObligatedInferredTree, NodeGrounding }
 import v2.std.algebra_structure_signature { FieldDeclared, FieldNotDeclared, GeneratorDeclared, GeneratorMalformed, GeneratorNotDeclared, InhabitanceFieldRead, InhabitanceFieldReadMalformed, InhabitanceMalformed, algebra_field_operation_type, algebra_inhabitance_field_declaration, algebra_inhabitance_field_reading, free_monoid_structure_generator_declaration, ordering_predicate_signature_node }
 import v2.std.model_core { AlgebraInhabitanceDecl }
 import std.literal_elaboration { DirectLiteral, HomomorphismDuplicated, KernelGroundingAbsent, KernelGroundingAmbiguous, KernelGroundingFound, KernelIntLiteral, KernelStringLiteral, LiteralElaborationRefusal, LiteralElaborationRefused, ViaHomomorphism, elaborate_literal_at, kernel_grounding_admits, kernel_grounding_for }
@@ -535,14 +535,20 @@ fn inferred_facts_from_grounding(
   inferred_facts_construction(grounding: grounding, descent: descent)
 }
 
-fn inferred_facts_not_derived(
+// ONE FACT CONSTRUCTION FOR EVERY NOT-DERIVED ANSWER. The grounding arm, the descent, the denotation, the
+// instance list, the refinement carrier and the diagnostic are built HERE and nowhere else: a second copy of an
+// InferredFacts literal for the same disposition is how the two doors drifted apart in other parts of this
+// compiler, and the two entrypoints below differ only in what they PASS, never in what they build
+// (gunbc.design_argument::fail_closed -- a duplicated constructor that must stay in sync silently does not).
+fn inferred_facts_not_derived_fact(
   node: Node,
   site: NotDerivedSite,
   descent: Witness<v2.std.cardinality.TerminationProof>,
+  cause: Optional<ConstructTypeAbsentCause>
 ) -> Outcome<InferredFacts> {
   Accepted {
     value: InferredFacts {
-      grounding: GroundingNotDerived { node: node, site: site },
+      grounding: GroundingNotDerived { node: node, site: site, cause: cause },
       descent: descent,
       denotation: optional_absent(),
       type_instances: [],
@@ -554,6 +560,33 @@ fn inferred_facts_not_derived(
       )
     }
   }
+}
+
+// THE ORDINARY NOT-DERIVED DOOR: any class, no settlement cause.
+fn inferred_facts_not_derived(
+  node: Node,
+  site: NotDerivedSite,
+  descent: Witness<v2.std.cardinality.TerminationProof>
+) -> Outcome<InferredFacts> {
+  inferred_facts_not_derived_fact(node: node, site: site, descent: descent, cause: optional_absent())
+}
+
+// THE CONSTRUCT-SETTLEMENT DOOR. It establishes `ConstructTypeAbsent` ITSELF rather than accepting a site: a
+// `ConstructTypeAbsentCause` explains that class and no other, so this entrypoint cannot be used to hang a cause on
+// a class it does not explain (the frontier keeps its own defensive gate, `native_infer_construct_cause_for`, so the
+// instrument does not depend on this being the only door). Only `infer_record_construct_type`'s Absent answer
+// arrives here.
+fn inferred_facts_not_derived_with_construct_cause(
+  node: Node,
+  descent: Witness<v2.std.cardinality.TerminationProof>,
+  cause: ConstructTypeAbsentCause
+) -> Outcome<InferredFacts> {
+  inferred_facts_not_derived_fact(
+    node: node,
+    site: ConstructTypeAbsent,
+    descent: descent,
+    cause: optional_present(value: cause)
+  )
 }
 
 fn concat_inferred_facts_entries(
@@ -10076,48 +10109,66 @@ fn infer_record_construct_pattern(type_path: QualifiedName, type_params: List<Sy
   }
 }
 
+// THE SETTLEMENT ANSWER: today's decision, plus WHICH EXIT. `ConstructTypeDerived` is exactly the old
+// `optional_present`, and `ConstructTypeNotSettled` exactly the old `optional_absent` -- the decision is preserved
+// arm-for-arm, so no caller's grounding changes. What is new is that the Absent answer says why: the two exits were
+// always distinguishable inside this function (`!decided` above, and a declared parameter with no recorded instance
+// in the fold), and collapsing them into one `ConstructTypeAbsent` site is why a construct type could vanish with no
+// way to say which of the two happened. The cause is data here, never a second judgment: this function remains the
+// only place that decides, and `v2.compiler.source_root_eval` reads the cause rather than recomputing it.
+type ConstructTypeSettlement
+  = ConstructTypeDerived { type_node: Node }
+  | ConstructTypeNotSettled { cause: ConstructTypeAbsentCause }
+
+// THE FOLD'S STATE. Edges accumulated so far, or the ONE binder that stopped it. `ConstructStopped` is terminal: the
+// fold short-circuits on it exactly as the old accumulator short-circuited on `Absent`, so the binder named is the
+// first one this walk could not instantiate -- the parameters after it were never reached and are not claimed.
+type InferConstructFoldState
+  = ConstructEdges { edges: List<Edge> }
+  | ConstructStopped { binder: Symbol }
+
 fn infer_record_construct_type(
   type_path: QualifiedName,
   type_params: List<Symbol>,
   instances: List<TypeVariableInstance>,
   decided: Bool
-) -> Optional<Node> {
+) -> ConstructTypeSettlement {
   if !decided {
-    optional_absent()
+    ConstructTypeNotSettled { cause: ObligationsUndecided }
   } else {
     let reference = v2.std.qualified_name.canonical_introduction_reference(t: type_path)
     if length(xs: type_params) == 0 {
-      optional_present(value: reference)
+      ConstructTypeDerived { type_node: reference }
     } else {
       match fold(
         type_params,
-        init: optional_present(value: [Edge { label: Positional, target: reference, declaration: NotADeclaration }]),
+        init: ConstructEdges { edges: [Edge { label: Positional, target: reference, declaration: NotADeclaration }] },
         f: fn(acc, binder) {
           match acc {
-            Absent => acc
-            Present { value: edges } =>
+            ConstructStopped { binder: stopped } => ConstructStopped { binder: stopped }
+            ConstructEdges { edges: edges } =>
               match type_variable_instance_lookup(instances: instances, binder: binder) {
-                Absent => optional_absent()
+                Absent => ConstructStopped { binder: binder }
                 Present { value: instance } =>
-                  optional_present(
-                    value: list_snoc_item(
+                  ConstructEdges {
+                    edges: list_snoc_item(
                       xs: edges,
                       item: Edge { label: Positional, target: canonicalize_node_strip_provenance(n: instance), declaration: NotADeclaration }
                     )
-                  )
+                  }
               }
           }
         }
       ) {
-        Absent => optional_absent()
-        Present { value: edges } =>
-          optional_present(
-            value: Node {
+        ConstructStopped { binder: binder } => ConstructTypeNotSettled { cause: InstanceMissing { binder: binder } }
+        ConstructEdges { edges: edges } =>
+          ConstructTypeDerived {
+            type_node: Node {
               kind: TypeNode { connective: Instantiation },
               children: edges,
               occurrence_id: OccurrenceSynthetic
             }
-          )
+          }
       }
     }
   }
@@ -10341,14 +10392,21 @@ fn infer_construct_facts_on_entries(
                                 instances: instances,
                                 decided: infer_diagnostics_none(d: jd)
                               ) {
-                                Present { value: record_type } =>
+                                ConstructTypeDerived { type_node: record_type } =>
                                   inferred_facts_from_derived_type(
                                     node: node,
                                     derived_type: record_type,
                                     descent: Holds { value: descent_proof }
                                   )
-                                Absent =>
-                                  inferred_facts_not_derived(site: ConstructTypeAbsent, node: node, descent: Holds { value: descent_proof })
+                                // Today's disposition exactly: the same counted site, the same descent, the same
+                                // diagnostic. The cause rides the fact so the route can say which exit closed this
+                                // construction without any consumer re-deciding it.
+                                ConstructTypeNotSettled { cause: cause } =>
+                                  inferred_facts_not_derived_with_construct_cause(
+                                    node: node,
+                                    descent: Holds { value: descent_proof },
+                                    cause: cause
+                                  )
                               }
                             ),
                             entries: instantiated_entries,
