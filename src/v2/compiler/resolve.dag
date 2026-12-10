@@ -6201,3 +6201,139 @@ data non_fold_residue_frontier: List<FrontierRow> = [
   FrontierRow { subject: PathSubject { path: "resolve_loop_carrier_binder" }, reason: nfr_reason_landed_after_typed_census, dissolution: nfr_dissolve_owning_fold },
   FrontierRow { subject: PathSubject { path: "resolve_where_predicate_operator" }, reason: nfr_reason_landed_after_typed_census, dissolution: nfr_dissolve_owning_fold },
 ]
+
+// PROBE (branch session/still-cat-267-probe ONLY; never merged): measures whether the walk's own
+// occurrence observations (ResolveWalkAccepted.bindings) reproduce today's marks-read callee
+// sequences (closure_collect_declaration_callees) exactly, per declaration, over a given population
+// context. Prints rows/mismatch census; a mismatch line names module.decl with both sequences.
+fn probe_entry_decl_path(e: OccurrenceResolutionEntry) -> Optional<QualifiedName> {
+  match e.record.binding {
+    BoundByLexicalBinder { binding: _ } => optional_absent()
+    BoundToParameter { path: _ } => optional_absent()
+    BoundToTypeParameter { canonical: _ } => optional_absent()
+    BoundToDeclaration { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundToDeclaration { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    BoundAdmittedKernelName { identity: _ } => optional_absent()
+    BoundByGrammarTokenClass { token_class: _ } => optional_absent()
+    BoundByLanguageModelMint { identity: _ } => optional_absent()
+    BoundCollectionRosterRung { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundCollectionRosterRung { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    BoundByExpectedType { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundByExpectedType { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+    BoundByGeneratedReference { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
+    BoundByGeneratedReference { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
+  }
+}
+
+fn probe_dots(qs: List<QualifiedName>) -> String {
+  fold_list(
+    xs: qs,
+    empty: "",
+    cons: fn(a, q) { concat(a, concat(qualified_name_to_dotted_string(qn: q), ";")) }
+  )
+}
+
+fn probe_derived_callees(bs: List<OccurrenceResolutionEntry>) -> List<QualifiedName> {
+  fold_list(
+    xs: bs,
+    empty: [],
+    cons: fn(a, e) {
+      match probe_entry_decl_path(e: e) {
+        Present { value: qn } => list_snoc_item(xs: a, item: qn)
+        Absent => a
+      }
+    }
+  )
+}
+
+type ProbeReport {
+  rows: Int
+  refused_rows: Int
+  refused_nonempty: Int
+  mismatches: List<String>
+}
+
+fn probe_render(rep: ProbeReport) -> String {
+  concat(
+    "rows=",
+    concat(
+      std.integer.int_to_decimal_string(value: rep.rows),
+      concat(
+        " refused=",
+        concat(
+          std.integer.int_to_decimal_string(value: rep.refused_rows),
+          concat(
+            " refused_nonempty=",
+            concat(
+              std.integer.int_to_decimal_string(value: rep.refused_nonempty),
+              concat(" mismatches=", concat(std.integer.int_to_decimal_string(value: length(xs: rep.mismatches)), fold_list(xs: rep.mismatches, empty: "", cons: fn(a, m) { concat(a, concat(" <== ", m)) })))
+            )
+          )
+        )
+      )
+    )
+  )
+}
+
+fn probe_walk_module(rep: ProbeReport, shared: v2.compiler.name_resolve.ResolutionContext, nt: v2.compiler.normalized_tree.NormalizedTree) -> ProbeReport {
+  match qualified_name_from_module_node(root: nt.root) {
+    Rejected { diagnostics: _ } => rep
+    Accepted { value: module_qn, diagnostics: _ } =>
+      match v2.compiler.name_resolve.resolution_context_namespace(
+        shared: shared,
+        validate_diag: None,
+        admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: module_qn }, imports: [] }
+      ) {
+        Rejected { diagnostics: _ } => rep
+        Accepted { value: admitted, diagnostics: _ } =>
+          let ctx0 = resolve_ctx_init(namespace: admitted.namespace, lm: shared.lm, policy: shared.policy)
+          fold_list(
+            xs: v2.compiler.lexical_scope.module_root_bindings(root: admitted.subject_root.root),
+            empty: rep,
+            cons: fn(r, binding) {
+              let walk = resolve_labeled_child_edge(
+                ctx: resolve_ctx_with_under_module_root(ctx: ctx0, under_module_root: true),
+                e: Edge { label: Authored { name: binding.name }, target: binding.declaration, declaration: NotADeclaration }
+              )
+              match walk {
+                ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: bs } => {
+                  let fold_c = v2.compiler.name_resolve.closure_collect_declaration_callees(n: resolved, acc: [])
+                  let derived = probe_derived_callees(bs: bs)
+                  if probe_dots(qs: fold_c) == probe_dots(qs: derived) {
+                    ProbeReport { rows: r.rows + 1, refused_rows: r.refused_rows, refused_nonempty: r.refused_nonempty, mismatches: r.mismatches }
+                  } else {
+                    ProbeReport {
+                      rows: r.rows + 1,
+                      refused_rows: r.refused_rows,
+                      refused_nonempty: r.refused_nonempty,
+                      mismatches: list_snoc_item(
+                        xs: r.mismatches,
+                        item: concat(concat(qualified_name_to_dotted_string(qn: module_qn), "."), concat(binding.name, concat(" FOLD[", concat(probe_dots(qs: fold_c), concat("] DERIVED[", concat(probe_dots(qs: derived), "]"))))))
+                      )
+                    }
+                  }
+                }
+                ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => {
+                  let fold_r = v2.compiler.name_resolve.closure_collect_declaration_callees(n: binding.declaration, acc: [])
+                  ProbeReport {
+                    rows: r.rows,
+                    refused_rows: r.refused_rows + 1,
+                    refused_nonempty: r.refused_nonempty + fold_list(xs: fold_r, empty: 0, cons: fn(a, _q) { a + 1 }),
+                    mismatches: r.mismatches
+                  }
+                }
+              }
+            }
+          )
+      }
+  }
+}
+
+fn callees_equivalence_probe(shared: v2.compiler.name_resolve.ResolutionContext) -> String {
+  let rep = fold_list(
+    xs: shared.roots.roots,
+    empty: ProbeReport { rows: 0, refused_rows: 0, refused_nonempty: 0, mismatches: [] },
+    cons: fn(a, nt) { probe_walk_module(rep: a, shared: shared, nt: nt) }
+  )
+  probe_render(rep: rep)
+}
