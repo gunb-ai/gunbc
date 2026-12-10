@@ -644,9 +644,14 @@ test fn witness_exec_lease_real_discovery_admits_the_held_descriptor() -> Bool {
     } else {
       let disc = deployment_execution_lease_fd_discovery_command(lock_inode_identity: id as NonEmptyStr)
       let outer = concat("fd=$(sh -c '", concat(w_arg(cmd: disc, i: 1), "' sh \"$1\" 2>/dev/null); if [ -n \"$fd\" ] && flock --nonblock \"$fd\"; then echo HELD:\"$fd\"; else echo NOHELD; fi"))
+      // THE INODE IS A POSITIONAL ARGUMENT: flock forwards the trailing words to the child shell, so
+      // the inner discovery script receives the dev:inode row as $1 (baking it into the script text
+      // would let the shell re-tokenise it; leaving it unset made the discovery compare against an
+      // empty operand and never find the held descriptor — this is the same data-vs-code rule the
+      // production builders follow).
       w_starts_held(text: w_exec_text(w_argv(
         program: w_uncataloged(name: "flock"),
-        arguments: ["-n", w_lease_lock() as String, "sh", "-c", outer],
+        arguments: ["-n", w_lease_lock() as String, "sh", "-c", outer, "sh", id],
       )))
     }
   }
