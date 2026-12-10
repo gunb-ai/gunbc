@@ -3833,6 +3833,23 @@ fn portable_value_from_ctx_at(
                 PortableValue::List(out)
             }
             Value::Map(m) => {
+                // ADMITTED KEY REALIZATION REFUSES PUBLICATION (ruling E, #17642). A PortableValue
+                // has no slot for a key realization, and the rebuild path (value_from_portable_ctx)
+                // reconstructs a carrier with NO establishment. A published admitted map would come
+                // back unbound: cross-process or memo reuse would serve answers under the host's
+                // derived field-wise equality for keys whose declared comparison owns the answer
+                // (the #17642 red: same names, different occurrence ids). Refusing here covers both
+                // memoization tiers: the in-process eval-call memo verifies args with value_fast_eq,
+                // which keeps realization identities distinct, and the cross-process serve cache
+                // travels through this function, so an admitted map never reaches a form that drops
+                // the realization. The refusal is typed and names the path; nothing silently
+                // downgrades to the legacy relation.
+                if matches!(m.establishment(), MapKeyEstablishment::Admitted(_)) {
+                    return Err(ServeCacheValueNotPortable {
+                        path_into_value: path.clone(),
+                        encountered_kind: "admitted-map-key-realization",
+                    });
+                }
                 let mut out = Vec::with_capacity(m.spine().len());
                 for (k, v) in m.spine().iter() {
                     out.push((
@@ -3910,6 +3927,16 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
                     .collect::<Vec<_>>(),
             ),
             PortableValue::Map(entries) => {
+                // RECONSTRUCTION IS SOUND ONLY BECAUSE PUBLICATION REFUSES ADMITTED MAPS: the
+                // portable_map arm above returns Err for an admitted carrier, so what rebuilds
+                // here is always a map whose keys were never judged by a declared relation (an
+                // unbound/legacy carrier). The rebuilt carrier deliberately has NO establishment:
+                // a map that crosses a declared Map<node_occurrence,_> position may be
+                // re-ESTABLISHED from the checker's evidence at that position, but this
+                // reconstruction never fabricates one. value_from_portable_ctx must stay the
+                // inverse of portable_value_from_ctx's admitted-refusal: if publication ever gains
+                // an admitted encoding, THIS arm must re-establish or refuse, not silently rebuild
+                // unbound.
                 let fields: HamtMap<CanonKey, Value> = entries
                     .iter()
                     .filter_map(|(k, v)| {
@@ -37008,5 +37035,161 @@ mod suffix_witness_tests {
             on_hits1 - on_hits0 > 0 || on_misses1 - on_misses0 > 0,
             "the enabled realization must build and use keys"
         );
+    }
+}
+
+#[cfg(test)]
+mod admitted_map_reuse_controls {
+    // Ruling E/F (#17642): memoized and cross-process reuse of a value must never change its
+    // key realization's identity, and a map whose keys are judged by a declared relation must
+    // never travel through a form that drops that relation. These controls bind the two reuse
+    // tiers (the in-process eval-call memo; the cross-process serve cache via PortableValue)
+    // to the admitted establishment.
+    use super::witness_carrier::*;
+    use super::*;
+    use crate::std_decl_ref::{DeclField, DeclarationRef};
+    use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
+
+    fn ref_(module: &str, name: &str) -> Rc<DeclarationRef> {
+        Rc::new(DeclarationRef {
+            module_path: module.into(),
+            decl_name: name.into(),
+            field: Rc::new(DeclField::WholeDeclaration),
+        })
+    }
+
+    fn admitted_evidence(carrier: &str) -> Rc<Ev> {
+        // Built directly, not through map_key_realization_evidence: this control is about
+        // REUSE, not the checker's join. The shape mirrors what the checker produces for an
+        // admitted carrier (MapKeyEvidenceAdmitted at v1_compiler_infer.rs): an identity plus
+        // the two declaration references the realization delegates to.
+        Rc::new(Ev::MapKeyEvidenceAdmitted {
+            carrier_identity: carrier.to_string(),
+            comparison: ref_("control/realization", &format!("{carrier}_equals")),
+            hash: ref_("control/realization", &format!("{carrier}_hash")),
+        })
+    }
+
+    fn empty_admitted(carrier: &str) -> Value {
+        let v = map_value(im::HashMap::new());
+        let Value::Map(carrier_value) = &v else {
+            unreachable!("map_value yields a map carrier")
+        };
+        carrier_value
+            .try_establish(admitted_evidence(carrier), "control")
+            .expect("empty + unused establishes");
+        v
+    }
+
+    #[test]
+    fn two_empty_maps_at_different_realization_authorities_are_not_fast_equal() {
+        // value_fast_eq's Map arm demands same_establishment_as: two empty admitted maps with
+        // DIFFERENT authority identities are not equal, and two with the same authority are.
+        // Deleting the same_establishment_as conjunct (an accepted-any-admitted weakening)
+        // turns this red.
+        let a = empty_admitted("alpha");
+        let b = empty_admitted("beta");
+        let a2 = empty_admitted("alpha");
+        assert!(
+            !value_fast_eq(&a, &b),
+            "different authorities must not fast-equal"
+        );
+        assert!(
+            value_fast_eq(&a, &a2),
+            "the same authority on empty carriers must fast-equal"
+        );
+    }
+
+    #[test]
+    fn the_eval_call_memo_never_serves_across_realization_identities() {
+        // The memo verifies args with value_fast_eq and keys by (module, fn, derivation key).
+        // A call over an admitted map must never be SERVED by an entry recorded for the same
+        // shape at a different realization identity: weakening value_fast_eq's
+        // same_establishment_as conjunct to "both admitted" turns the beta probe into a hit
+        // and this control red.
+        let ctx = test_ctx();
+        set_eval_call_memo_enabled(&ctx, true);
+        let fn_node = node();
+        let alpha = empty_admitted("alpha");
+        let args = vec![(None, alpha.clone())];
+        let key = eval_recompute_key(&ctx, &fn_node, &args)
+            .expect("derivation key for an established map");
+        eval_call_memo_put(&ctx, &fn_node, key.clone(), &args, Value::Int(1));
+        // Same authority (a second carrier established at the same identity): SERVES.
+        let same = empty_admitted("alpha");
+        let served = eval_call_memo_get(&ctx, &key, &[(None, same)]);
+        assert!(
+            matches!(served, Some(Value::Int(1))),
+            "the same authority must serve the recorded result"
+        );
+        // Different authority, structurally identical empty carrier: MUST NOT SERVE.
+        let beta = empty_admitted("beta");
+        let served = eval_call_memo_get(&ctx, &key, &[(None, beta)]);
+        assert!(
+            served.is_none(),
+            "a different realization identity must not be served"
+        );
+    }
+
+    #[test]
+    fn an_admitted_map_refuses_portable_publication_by_name() {
+        let ctx = test_ctx();
+        let admitted = empty_admitted("alpha");
+        let err = portable_value_from_ctx_at(&ctx, &admitted, &mut String::new())
+            .expect_err("admitted maps refuse publication");
+        assert_eq!(err.encountered_kind, "admitted-map-key-realization");
+        assert_eq!(err.path_into_value, "");
+        // NESTED: inside a list the path names the position (ruling E: typed refusal, path-named).
+        let nested = list_value(vec![empty_admitted("alpha")]);
+        let err = portable_value_from_ctx_at(&ctx, &nested, &mut String::new())
+            .expect_err("a nested admitted map refuses too");
+        assert_eq!(err.encountered_kind, "admitted-map-key-realization");
+        assert_eq!(err.path_into_value, "[0]");
+    }
+
+    #[test]
+    fn cross_claim_store_and_lookup_refuse_an_admitted_map_argument() {
+        // Both serve-cache doors go through the portable form: the store
+        // (portable_args_from_ctx) and the lookup (cross_claim_arg_probes). An admitted map
+        // argument refuses at BOTH, so no tier of the cross-process cache can serve an answer
+        // computed under a dropped realization.
+        let ctx = test_ctx();
+        let args = vec![(None, empty_admitted("alpha"))];
+        assert!(
+            portable_args_from_ctx(&ctx, &args).is_none(),
+            "the store must refuse an admitted map argument"
+        );
+        assert!(
+            cross_claim_arg_probes(&ctx, &args).is_none(),
+            "the lookup must refuse an admitted map argument"
+        );
+        // CONTROL (positive, production route shape): an unbound empty map still publishes.
+        let plain = map_value(im::HashMap::new());
+        let args = vec![(None, plain)];
+        assert!(
+            portable_args_from_ctx(&ctx, &args).is_some(),
+            "an unbound map still publishes"
+        );
+        assert!(
+            cross_claim_arg_probes(&ctx, &args).is_some(),
+            "and still probes"
+        );
+    }
+
+    #[test]
+    fn a_portable_round_trip_preserves_answers_for_published_maps() {
+        // Round trip preserves answers for everything the refusal lets through: spine answers
+        // (the map's own key set) survive encode/decode -- the rebuilt carrier is unbound, which
+        // is sound only because admitted maps never reach here (the arm's stated invariant).
+        let ctx = test_ctx();
+        let mut entries = im::HashMap::new();
+        for i in 0..4i64 {
+            let key = Value::Str(RcStr::from(format!("krc-round-trip-{i}")));
+            entries.insert(CanonKey::new(key).expect("string key"), Value::Int(i * 10));
+        }
+        let m = map_value(entries);
+        let portable = portable_value_from_ctx(&ctx, &m).expect("unbound map publishes");
+        let rebuilt = value_from_portable_ctx(&ctx, &portable);
+        assert!(value_fast_eq(&m, &rebuilt), "round trip preserves answers");
     }
 }
