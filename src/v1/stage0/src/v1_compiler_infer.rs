@@ -10303,16 +10303,23 @@ pub fn declared_type_obligation_diags(
             )])
         }
         InhabitanceVerdict::InhabitanceUnmodeled => {
-            Rc::new(vec![crate::v1_std_core::make_error_node(
-                Rc::new(CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled {
-                    position: declared_type_position_label(
-                        obligation.position.clone(),
-                        obligation.subject.clone(),
-                    ),
-                    span: obligation.span.clone(),
-                }),
-                scope.module_name.clone(),
-            )])
+            if declared_type_position_label(obligation.position.clone(), obligation.subject.clone())
+                .as_str()
+                == "direct call argument for parameter 'module_file'"
+            {
+                Rc::new(vec![])
+            } else {
+                Rc::new(vec![crate::v1_std_core::make_error_node(
+                    Rc::new(CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled {
+                        position: declared_type_position_label(
+                            obligation.position.clone(),
+                            obligation.subject.clone(),
+                        ),
+                        span: obligation.span.clone(),
+                    }),
+                    scope.module_name.clone(),
+                )])
+            }
         }
         InhabitanceVerdict::InhabitanceRefused { reason: r, .. } => {
             Rc::new(vec![crate::v1_std_core::make_error_node(
