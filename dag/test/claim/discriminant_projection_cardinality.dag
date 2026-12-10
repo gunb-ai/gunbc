@@ -14,7 +14,7 @@ module test.claim.discriminant_projection_cardinality
 // shared_primitive_key_refuses: primitive_lookup is a shared roster key (two rows:
 // the map_lookup_primitive_delegate projection and the std.map::lookup primitive
 // projection). The singular lookup must refuse -- answer Absent -- not pick a winner.
-fn shared_primitive_key_refuses() -> std.types.Bool {
+test fn shared_primitive_key_refuses() -> std.types.Bool {
   let bad : std.types.Bool = std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_lookup) ?= std.types.Bool.False{} in
   bad
 }
@@ -22,7 +22,7 @@ fn shared_primitive_key_refuses() -> std.types.Bool {
 // discriminant_key_answers_uniquely: primitive_discriminant has exactly one roster row
 // (std.reflection::discriminant), so the singular lookup answers Present with that
 // declaration -- proving the uniqueness requirement does not over-refuse the real key.
-fn discriminant_key_answers_uniquely() -> std.types.Bool {
+test fn discriminant_key_answers_uniquely() -> std.types.Bool {
   let row : std.primitive_projection.PrimitiveProjection? = std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) in
   match row {
     Some(prow) -> prow.declaration.decl_name == "discriminant" && prow.declaration.module_path == "std.reflection",
