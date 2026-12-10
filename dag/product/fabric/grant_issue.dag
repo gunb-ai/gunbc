@@ -29,9 +29,10 @@ import product.fabric.work { Work }
 import product.fabric.selection { SelectedOffer }
 import product.fabric.budget {
   MoneyAccount, MoneyReservationRequest, MoneyRefusal,
-  AccountAdvanced, MoneyRefused, reserve_money, money_epoch_current,
+  AccountAdvanced, MoneyRefused, reserve_money, money_epoch_current, money_fence_of,
 }
 import std.durable_compare_and_set { CasGeneration }
+import std.durable_fence { Fence }
 import extdeps.accounting.encumbrance {
   EncumbranceLedger, EncumbranceRefusal,
   LedgerAdvanced, EncumbranceRefused, reserve_encumbrance,
@@ -566,7 +567,7 @@ type GrantAuthorization
 fn grant_authorizes_reservation(
   grant: ExecutionGrant<NonEmptyStr>,
   account: MoneyAccount,
-  money_generation: CasGeneration,
+  money_fence: Fence,
   work: FabricIdentity<NonEmptyStr, WorkKey>,
   demand: FabricIdentity<NonEmptyStr, DemandKey>,
   offer: FabricIdentity<NonEmptyStr, OfferKey>,
@@ -575,7 +576,7 @@ fn grant_authorizes_reservation(
     a: account,
     account_id: account.account,
     reference: grant.money_reservation,
-    presented: money_generation,
+    presented: money_fence,
   ) {
     GrantFenceRefused
   } else if !fabric_identity_eq(left: grant.context.work, right: work) {

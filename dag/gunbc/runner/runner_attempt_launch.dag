@@ -29,7 +29,7 @@ import gunbc.fabric.fabric_required_build_cell { RequiredBuildCellSnapshot, Requ
 import gunbc.fabric.fabric_cell_converge { fabric_cell_id_for_slot }
 import gunbc.runner.runner_microvm_attempt_bounds { runner_attempt_vmm_deadline, runner_attempt_vmm_kill_grace }
 import product.fabric.execution { ExecutionGrant }
-import product.fabric.budget { MoneyAccount }
+import product.fabric.budget { MoneyAccount, money_fence_of }
 import std.durable_compare_and_set { CasGeneration }
 import product.fabric.grant_issue {
   GrantAuthorization, GrantAuthorizes, GrantFenceRefused,
@@ -499,7 +499,7 @@ fn plan_attempt_launch(
   let authorization = grant_authorizes_reservation(
     grant: grant,
     account: account,
-    money_generation: money_generation,
+    money_fence: money_fence_of(account: account.account, reference: grant.money_reservation, generation: money_generation),
     work: work,
     demand: demand,
     offer: offer,

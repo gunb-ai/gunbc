@@ -84,13 +84,11 @@ test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Boo
   // The generation the in-memory persist wrote. Compared against the resumed record by typed
   // identity, not an Int: an offer/commit record's generation is a CasGeneration?, and a literal
   // 2 would compare an optional against a required value with no single meaning.
-  let mem_written_generation: CasGeneration? = Present { value: wet_cas_gen(n: 2) }
   let persisted = persist_waiting_durable(
     root: persist_root,
     snapshot: empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation_written),
-    generation: mem_written_generation,
   )
   let persist_record = match persisted {
     DurableWaitingPersisted { record: r } => Present { value: r }
@@ -106,7 +104,6 @@ test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Boo
   let disk_record = waiting_record(
     work: work,
     seat: seat_of(reservation: "grant-work-b" as ReservationRef),
-    generation: Present { value: wet_cas_gen(n: 9) },
   )
   let disk_payload = match encode_waiting(record: disk_record) {
     WaitingWireEncoded { payload: p } => p as String
@@ -129,9 +126,7 @@ test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Boo
         Present { value: expected } =>
           (r.work as String) == (expected.work as String)
             && res_text(seat: r.seat) == res_text(seat: expected.seat)
-            && r.generation == expected.generation
             && res_text(seat: r.seat) != (reservation_written as String)
-            && r.generation != mem_written_generation
       }
     DurableResumedTerminal { phase: _ } => false
     DurableResumeUnknownWork => false
@@ -145,7 +140,6 @@ test fn persist_then_resume_reads_the_slot_not_memory_by_real_execution() -> Boo
       match resumed {
         DurableResumedWaiting { record: r } =>
           res_text(seat: r.seat) != res_text(seat: in_memory.seat)
-            && r.generation != in_memory.generation
         DurableResumedTerminal { phase: _ } => false
         DurableResumeUnknownWork => false
         DurableResumeStoreUnreadable { detail: _ } => false
@@ -173,14 +167,12 @@ test fn persist_cancel_and_commit_resume_as_terminal_by_real_execution() -> Bool
     snapshot: empty_caller_backlog,
     work: cancel_work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let commit_persist = persist_waiting_durable(
     root: root,
     snapshot: empty_caller_backlog,
     work: commit_work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let cancel_snap = match cancel_persist {
     DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
@@ -304,7 +296,6 @@ test fn persist_recovery_history_survives_resume_by_real_execution() -> Bool {
     snapshot: empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let snap0 = match persisted {
     DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
@@ -433,7 +424,6 @@ test fn persist_idempotent_observes_the_slot_by_real_execution() -> Bool {
     snapshot: empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let snap = match first {
     DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
@@ -449,7 +439,7 @@ test fn persist_idempotent_observes_the_slot_by_real_execution() -> Bool {
   let confirmed = match snap {
     Absent => false
     Present { value: s } =>
-      match persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation), generation: Present { value: wet_cas_gen(n: 2) }) {
+      match persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation)) {
         DurablePersistIdempotent { record: r } => (r.work as String) == (work as String)
         DurableWaitingPersisted { record: _ } => false
         DurablePhasePersisted { record: _ } => false
@@ -466,7 +456,7 @@ test fn persist_idempotent_observes_the_slot_by_real_execution() -> Bool {
   let rewritten = match snap {
     Absent => false
     Present { value: s } =>
-      match persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation), generation: Present { value: wet_cas_gen(n: 2) }) {
+      match persist_waiting_durable(root: root, snapshot: s, work: work, seat: seat_of(reservation: reservation)) {
         DurableWaitingPersisted { record: r } => (r.work as String) == (work as String)
         DurablePersistIdempotent { record: _ } => false
         DurablePhasePersisted { record: _ } => false
@@ -510,7 +500,6 @@ test fn stale_waiting_snapshot_cannot_commit_over_cancel_by_real_execution() -> 
     snapshot: empty_caller_backlog,
     work: work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let waiting = match first {
     DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
@@ -596,7 +585,6 @@ test fn stale_recovery_cannot_truncate_or_revive_terminal_by_real_execution() ->
     snapshot: empty_caller_backlog,
     work: hist_work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let hist_waiting = match hist_persist {
     DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
@@ -664,7 +652,6 @@ test fn stale_recovery_cannot_truncate_or_revive_terminal_by_real_execution() ->
     snapshot: empty_caller_backlog,
     work: term_work,
     seat: seat_of(reservation: reservation),
-    generation: Present { value: wet_cas_gen(n: 2) },
   )
   let term_waiting = match term_persist {
     DurableWaitingPersisted { record: r } => Present { value: CallerBacklogSnapshot { records: [r] } }
@@ -765,7 +752,6 @@ test fn slash_bearing_dispatch_node_derives_a_persistable_resumable_work_id_by_r
           snapshot: empty_caller_backlog,
           work: work,
           seat: seat_of(reservation: "grant-slash" as ReservationRef),
-          generation: Present { value: wet_cas_gen(n: 1) },
         ) {
           DurableWaitingPersisted { record: _ } => true
           DurablePhasePersisted { record: _ } => false
@@ -832,7 +818,7 @@ test fn only_one_of_two_retries_claims_the_seat_by_real_execution() -> Bool {
       let store = FabricStorageLocalFiles { operations: ops }
       let partition = "claim-partition" as PartitionId
       let hold = HarnessCallerHold { work: work, root: root }
-      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none, generation: Present { value: wet_cas_gen(n: 1) })
+      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none)
       match claim_acquire(store: store, partition: partition, reference: "seat-a", at: 100) {
         Absent => false
         Present { value: ga } => match claim_acquire(store: store, partition: partition, reference: "seat-b", at: 101) {
@@ -872,7 +858,7 @@ fn completion_fixture(ordinal: Nat, acquired_at_offset: Int, release_before: Boo
           let store = FabricStorageLocalFiles { operations: ops }
           let partition = "claim-partition" as PartitionId
           let hold = HarnessCallerHold { work: work, root: state_root }
-          let persisted = persist_waiting_durable(root: state_root, snapshot: empty_caller_backlog, work: work, seat: none, generation: Present { value: wet_cas_gen(n: 1) })
+          let persisted = persist_waiting_durable(root: state_root, snapshot: empty_caller_backlog, work: work, seat: none)
           match claim_acquire(store: store, partition: partition, reference: "seat-completion", at: now + acquired_at_offset) {
             Absent => "setup: acquire"
             Present { value: g } => match harness_claim_seat(hold: hold, grant: g, store: store, partition: partition) {
@@ -931,7 +917,7 @@ fn failover_fixture(scenario: Int) -> String {
       let card_a = "card-a" as PartitionId
       let card_b = "card-b" as PartitionId
       let hold = HarnessCallerHold { work: work, root: root }
-      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none, generation: Present { value: wet_cas_gen(n: 1) })
+      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none)
       match claim_acquire(store: store, partition: card_a, reference: "seat-a", at: 100) {
         Absent => "setup: acquire a"
         Present { value: ga } => match harness_claim_seat(hold: hold, grant: ga, store: store, partition: card_a) {
@@ -1008,7 +994,7 @@ test fn only_one_of_two_acquired_seats_for_one_hold_leaves_settle_bound_by_real_
       let store = FabricStorageLocalFiles { operations: ops }
       let partition = "claim-partition" as PartitionId
       let hold = HarnessCallerHold { work: work, root: root }
-      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none, generation: Present { value: wet_cas_gen(n: 1) })
+      let persisted = persist_waiting_durable(root: root, snapshot: empty_caller_backlog, work: work, seat: none)
       let placed = PlacementRound { done: none, excluded: [] as List<String>, notes: [] as List<String>, retryable: false, ready: 2, recovery: [] as List<RecoveryEvent> }
       match claim_acquire(store: store, partition: partition, reference: "seat-s1", at: 100) {
         Absent => false

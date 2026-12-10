@@ -1287,7 +1287,7 @@ fn harness_caller_admit(turn: HarnessCallerTurn) -> HarnessCallerAdmission {
         DurableResumePayloadUndecodable => HarnessCallerRefused { detail: "the caller backlog slot does not decode" }
         DurableResumeWorkMismatch => HarnessCallerRefused { detail: "the caller backlog slot names different work" }
         DurableResumeUnknownWork =>
-          match persist_waiting_durable(root: turn.state_root, snapshot: empty_caller_backlog, work: w, seat: none, generation: none) {
+          match persist_waiting_durable(root: turn.state_root, snapshot: empty_caller_backlog, work: w, seat: none) {
             DurableWaitingPersisted { record: _ } => HarnessCallerHeld { hold: hold }
             DurablePersistIdempotent { record: _ } => HarnessCallerHeld { hold: hold }
             DurablePhasePersisted { record: _ } => HarnessCallerRefused { detail: "persisting a waiting record answered a phase transition" }

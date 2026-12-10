@@ -13,6 +13,7 @@ import extdeps.accounting.encumbrance {
 import std.algebra { Cons, Empty }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
 import std.durable_fence { Fence, FenceScope, FenceResource, fence_admits_current }
+import std.judgment_contract { length_prefixed_encode }
 
 // The fabric's money binding over the generic encumbrance kernel. Everything
 // about reserve-settle-release lives upstream; what is added here is the one
@@ -78,7 +79,9 @@ type MoneyReservationRequest {
 
 type MoneySettlementRequest {
   reference: ReservationRef
-  generation: CasGeneration
+  // The presenter carries its OWN fence (scope + resource + generation). The settlement boundary
+  // compares it against the held head; it does not rebuild the presented side from the reference.
+  fence: Fence
   actual_spend: MoneyAmountMicro
   currency: CurrencyCode
   settled_at: Timestamp
@@ -110,10 +113,24 @@ fn lease_generation_for(a: MoneyAccount, reference: ReservationRef) -> List<CasG
 // fences and calls the shared std fence_admits_current, so fence-current has one home.
 fn money_fence_scope() -> FenceScope { "product.fabric.budget" as FenceScope }
 
+// THE FENCE RESOURCE, UNAMBIGUOUSLY COMPOSED. The resource is the (account, reservation) pair. A
+// bare join with a separator is NOT injective: both account and reservation are NonEmptyStr with no
+// separator exclusion, so account "a|b"/reservation "c" and account "a"/reservation "b|c" would land
+// on the same resource and a settlement for one would be admitted against the other's head. We reuse
+// the existing length framing (std.judgment_contract::length_prefixed_encode, the same length-framed
+// composition the S6 compiler identity uses): each field is "<scalar_count>#<field>", self-delimiting,
+// so the concatenation is uniquely decodable and distinct pairs give distinct resources.
+fn money_fence_resource(account: BudgetAccountId, reference: ReservationRef) -> FenceResource {
+  join(
+    [length_prefixed_encode(s: account as String), length_prefixed_encode(s: reference as String)],
+    "",
+  ) as FenceResource
+}
+
 fn money_fence_of(account: BudgetAccountId, reference: ReservationRef, generation: CasGeneration) -> Fence {
   Fence {
     counter_scope: money_fence_scope(),
-    resource: join([(account as String), (reference as String)], "|") as FenceResource,
+    resource: money_fence_resource(account: account, reference: reference),
     generation: generation,
   }
 }
@@ -127,18 +144,21 @@ fn held_money_generation(a: MoneyAccount, reference: ReservationRef) -> CasGener
   }
 }
 
-// THE MONEY-LEASE READER: reads the held epoch (a carried CasGeneration), builds current and
-// presented money fences and delegates to the SHARED std fence_admits_current. This is the money
-// equivalent of the seat arm calling fence_verdict; the fence-current DECISION lives once in
-// std.durable_fence. settle_money, release_money, grant_authorizes_reservation and the
-// caller_backlog money arm all route through here, so there is no second fence-current name.
-fn money_epoch_current(a: MoneyAccount, account_id: BudgetAccountId, reference: ReservationRef, presented: CasGeneration) -> Bool {
+// THE MONEY-LEASE READER: reads the held epoch (a carried CasGeneration), builds the CURRENT money
+// fence from the account and the reservation being acted on, and compares it against the PRESENTED
+// fence the caller supplies -- never a fence rebuilt from the expected identity. This is the money
+// equivalent of the caller_backlog seat arm calling fence_verdict: the presenter's OWN scope and
+// resource are really compared, so a fence for a different reservation (or account, or scope) at the
+// current generation is refused, not silently admitted. The fence-current DECISION lives once in
+// std.durable_fence::fence_admits_current. settle_money, release_money, grant_authorizes_reservation
+// and the caller_backlog money arm all route through here, so there is no second fence-current name.
+fn money_epoch_current(a: MoneyAccount, account_id: BudgetAccountId, reference: ReservationRef, presented: Fence) -> Bool {
   match held_money_generation(a: a, reference: reference) {
     none => false
     Present { value: held } =>
       fence_admits_current(
         current: money_fence_of(account: account_id, reference: reference, generation: held),
-        presented: money_fence_of(account: account_id, reference: reference, generation: presented),
+        presented: presented,
       )
   }
 }
@@ -209,11 +229,11 @@ fn reserve_money(a: MoneyAccount, request: MoneyReservationRequest) -> MoneyOutc
 }
 
 fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcome {
-  if !money_epoch_current(a: a, account_id: a.account, reference: request.reference, presented: request.generation) {
+  if !money_epoch_current(a: a, account_id: a.account, reference: request.reference, presented: request.fence) {
     MoneyRefused {
       refusal: StaleLeaseGeneration {
         reference: request.reference,
-        presented: request.generation,
+        presented: request.fence.generation,
       }
     }
   } else if a.currency != request.currency {
@@ -245,13 +265,13 @@ fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcom
 fn release_money(
   a: MoneyAccount,
   reference: ReservationRef,
-  generation: CasGeneration,
+  fence: Fence,
   reason: NonEmptyStr,
   released_at: Timestamp,
 ) -> MoneyOutcome {
-  if !money_epoch_current(a: a, account_id: a.account, reference: reference, presented: generation) {
+  if !money_epoch_current(a: a, account_id: a.account, reference: reference, presented: fence) {
     MoneyRefused {
-      refusal: StaleLeaseGeneration { reference: reference, presented: generation }
+      refusal: StaleLeaseGeneration { reference: reference, presented: fence.generation }
     }
   } else {
     project_outcome(

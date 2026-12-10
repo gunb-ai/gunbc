@@ -3,7 +3,7 @@ module test.claim.serving_caller_backlog_witness
 import std.types { Bool, String, NonEmptyStr, Int, List, EpochSecs }
 import std.algebra { list_append }
 import product.capacity.lease { LeaseGrant, capacity_fence_scope }
-import std.durable_fence { Fence, FenceResource, FenceScope }
+import std.durable_fence { Fence, FenceResource, FenceScope, fence_verdict, FenceForeignResource, FenceForeignScope }
 import std.nat { Nat }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count, cas_generation_first }
 import std.algebra { length, list_append }
@@ -12,6 +12,7 @@ import extdeps.currency.currency { Usd }
 import extdeps.accounting.budget { Appropriation }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
 import product.fabric.budget { MoneyAccount, MoneyLease, money_fence_of }
+import product.fabric.demand { BudgetAccountId }
 import product.fabric.execution { ReservationRef }
 import gunbc.serving.caller_backlog {
   LogicalWorkId,
@@ -201,8 +202,26 @@ test fn money_fence_from_a_foreign_counter_scope_cannot_commit() -> Bool {
     && (match foreign { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
 }
 
+// The money fence resource must be INJECTIVE over (account, reservation). Both are NonEmptyStr with
+// no "|" exclusion, so a bare join would collide: account "a|b" with reservation "c", and account "a"
+// with reservation "b|c", both fold to "a|b|c". The length framing keeps them distinct, and a fence
+// presented for one pair is refused as a FOREIGN RESOURCE against the other's head -- same scope, same
+// generation, only the (account, reservation) pair differs.
+test fn the_money_fence_resource_is_injective_over_account_and_reservation() -> Bool {
+  let gen = cas_generation_first()
+  let r1 = money_fence_of(account: "a|b" as BudgetAccountId, reference: "c" as ReservationRef, generation: gen)
+  let r2 = money_fence_of(account: "a" as BudgetAccountId, reference: "b|c" as ReservationRef, generation: gen)
+  let distinct_resources = (r1.resource as String) != (r2.resource as String)
+  let cross_is_foreign_resource = match fence_verdict(current: r1, presented: r2) {
+    FenceForeignResource { presented: _, current: _ } => true
+    FenceForeignScope { presented: _, current: _ } => false
+    _ => false
+  }
+  distinct_resources && cross_is_foreign_resource
+}
+
 fn persisted_waiting() -> CallerBacklogSnapshot {
-  match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a, generation: Present { value: witness_cas_generation(n: 2) }) {
+  match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a) {
     WaitingPersisted { record: r } => snapshot_after_persist(snapshot: empty_caller_backlog, standing: WaitingPersisted { record: r })
     PersistIdempotent { record: r } => snapshot_after_persist(snapshot: empty_caller_backlog, standing: PersistIdempotent { record: r })
     PersistRefusedTerminal { phase: _ } => empty_caller_backlog
@@ -228,7 +247,7 @@ fn is_waiting(s: CallerBacklogSnapshot) -> Bool {
 // identity is offered. A second persist of waiting work is idempotent, not a second record.
 test fn w_persist_before_offer_and_duplicate_persist_is_one_waiting_record() -> Bool {
   (match offer_persisted(snapshot: empty_caller_backlog, work: work_a) { OfferRefusedUnpersisted => true  OfferedAfterPersist { record: _ } => false  OfferRefusedPhase { phase: _ } => false  OfferRefusedDuplicate => false })
-    && (match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a, generation: Present { value: witness_cas_generation(n: 2) }) {
+    && (match persist_waiting(snapshot: empty_caller_backlog, work: work_a, seat: seat_a) {
       WaitingPersisted { record: r } =>
         match offer_persisted(snapshot: snapshot_after_persist(snapshot: empty_caller_backlog, standing: WaitingPersisted { record: r }), work: work_a) {
           OfferedAfterPersist { record: offered } => (offered.work as String) == (work_a as String)
@@ -240,7 +259,7 @@ test fn w_persist_before_offer_and_duplicate_persist_is_one_waiting_record() -> 
       PersistRefusedTerminal { phase: _ } => false
       PersistRefusedDuplicate => false
     })
-    && (match persist_waiting(snapshot: persisted_waiting(), work: work_a, seat: seat_a, generation: Present { value: witness_cas_generation(n: 2) }) {
+    && (match persist_waiting(snapshot: persisted_waiting(), work: work_a, seat: seat_a) {
       PersistIdempotent { record: r } => (r.work as String) == (work_a as String) && is_waiting(s: persisted_waiting())
       WaitingPersisted { record: _ } => false
       PersistRefusedTerminal { phase: _ } => false
@@ -360,7 +379,7 @@ test fn w_cancellation_is_terminal() -> Bool {
       ResumeUnknownWork => false
       ResumeDuplicateWork => false
     })
-    && (match persist_waiting(snapshot: cancelled, work: work_a, seat: seat_a, generation: Present { value: witness_cas_generation(n: 2) }) {
+    && (match persist_waiting(snapshot: cancelled, work: work_a, seat: seat_a) {
       PersistRefusedTerminal { phase: p } => match p { WorkCancelled => true  WorkWaiting => false  WorkCompleted => false  WorkRecoveryBoundExceeded { deficit: _ } => false }
       WaitingPersisted { record: _ } => false
       PersistIdempotent { record: _ } => false
@@ -530,7 +549,7 @@ test fn w_duplicate_records_refuse_persist_and_do_not_revive() -> Bool {
     standing: cancel_work(snapshot: persisted_waiting(), work: work_a),
   )
   let dup = CallerBacklogSnapshot { records: concat(cancelled.records, cancelled.records) }
-  (match persist_waiting(snapshot: dup, work: work_a, seat: seat_a, generation: Present { value: witness_cas_generation(n: 9) }) {
+  (match persist_waiting(snapshot: dup, work: work_a, seat: seat_a) {
     PersistRefusedDuplicate => true
     WaitingPersisted { record: _ } => false
     PersistIdempotent { record: _ } => false
@@ -543,7 +562,7 @@ test fn w_duplicate_records_refuse_persist_and_do_not_revive() -> Bool {
     })
     && (match snapshot_after_persist(
       snapshot: dup,
-      standing: persist_waiting(snapshot: dup, work: work_a, seat: seat_a, generation: Present { value: witness_cas_generation(n: 9) }),
+      standing: persist_waiting(snapshot: dup, work: work_a, seat: seat_a),
     ) {
       CallerBacklogSnapshot { records: rs } => length(rs) == 2
     })
@@ -560,7 +579,7 @@ data waiting_idempotent_bypass_source: String = "module test.probe.caller_backlo
 // `persist_waiting_durable` that is NOT a bypass: it routes a waiting persist through the admitted
 // durable-persist path, so its compile carries no `ConstructorCallAdmissionRefused`. The census half of
 // the restored claim reads this source; the keyed-read premise below reads the home module.
-data admitted_waiting_persist_source: String = "module test.probe.caller_backlog_admitted_waiting_persist\nimport std.types { NonEmptyStr }\nimport std.durable_compare_and_set { CasGeneration }\nimport gunbc.serving.caller_backlog { LogicalWorkId, CallerBacklogSnapshot, DurablePersistStanding, persist_waiting_durable }\nfn go(root: NonEmptyStr, snap: CallerBacklogSnapshot, work: LogicalWorkId, generation: CasGeneration?) -> DurablePersistStanding {\n  persist_waiting_durable(root: root, snapshot: snap, work: work, seat: none, generation: generation)\n}\n"
+data admitted_waiting_persist_source: String = "module test.probe.caller_backlog_admitted_waiting_persist\nimport std.types { NonEmptyStr }\nimport gunbc.serving.caller_backlog { LogicalWorkId, CallerBacklogSnapshot, DurablePersistStanding, persist_waiting_durable }\nfn go(root: NonEmptyStr, snap: CallerBacklogSnapshot, work: LogicalWorkId) -> DurablePersistStanding {\n  persist_waiting_durable(root: root, snapshot: snap, work: work, seat: none)\n}\n"
 
 // THE BASELINE FOR THE WHOLE-POPULATION DELTA. The IDENTICAL import list to the admitted source -- same
 // std.types members, same gunbc.serving.caller_backlog members -- and a body that touches none of the
@@ -1026,59 +1045,66 @@ test fn w_a_commit_against_an_unplaced_record_refuses_at_the_fence() -> Bool {
 // from -- the arm is fixed by which AttemptFence admitted the commit. Recorded limit, not a wire
 // to widen here.
 
-test fn a_pre_change_offer_record_at_generation_zero_roundtrips_byte_identical() -> Bool {
-  // A pre-change stored offer record carried generation 0 (the never-fenced sentinel). The new
-  // decoder reads 0 as absent; encoding that record back must be stable (byte-identical across a
-  // second decode/encode), so pre-change bytes are preserved at the wire level.
-  let stored = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":0,\"phase\":{\"kind\":\"waiting\"},\"recovery\":[]}" as NonEmptyStr
-  match decode_waiting(payload: stored) {
+// A pre-change offer record stored a "generation" key. The record no longer carries a generation:
+// the old field mixed a 0-based money epoch with a 1-based seat generation and the bytes never said
+// which, so reading it invented provenance. The decoder now ignores that key. This control ships the
+// ORIGINAL canonical bytes a genuine (waiting, seated) record encodes to, decodes them, and checks the
+// re-encode reproduces those bytes exactly (a real fidelity check against an external reference, not an
+// encode-twice). It then decodes a LEGACY payload that still carries "generation": 0 and checks it is
+// tolerated on read and dropped on write (re-encode equals the same reference bytes).
+test fn a_pre_change_offer_record_roundtrips_and_ignores_the_legacy_generation_key() -> Bool {
+  let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
+  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 0, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
+  match decode_waiting(payload: reference) {
     Absent => false
     Present { value: rec } =>
-      (match rec.generation { Present { value: _ } => false  Absent => true })
-        && match encode_waiting(record: rec) {
-          WaitingWireUnencodable { reason: _ } => false
-          WaitingWireEncoded { payload: e1 } =>
-            match decode_waiting(payload: e1) {
-              Absent => false
-              Present { value: rec2 } =>
-                (match rec2.generation { Present { value: _ } => false  Absent => true })
-                  && match encode_waiting(record: rec2) {
-                    WaitingWireUnencodable { reason: _ } => false
-                    WaitingWireEncoded { payload: e2 } => (e2 as String) == (e1 as String)
-                  }
-            }
-        }
+      match encode_waiting(record: rec) {
+        WaitingWireUnencodable { reason: _ } => false
+        WaitingWireEncoded { payload: e } => (e as String) == (reference as String)
+      }
   }
+    && match decode_waiting(payload: legacy) {
+      Absent => false
+      Present { value: rec2 } =>
+        match encode_waiting(record: rec2) {
+          WaitingWireUnencodable { reason: _ } => false
+          WaitingWireEncoded { payload: e2 } => (e2 as String) == (reference as String)
+        }
+    }
 }
 
-test fn a_pre_change_committed_record_at_generation_two_roundtrips_byte_identical() -> Bool {
-  // A pre-change stored committed record carried generation 2. The new decoder reads it as the
-  // Present CasGeneration at count 2; encoding back must be byte-identical across a second pass.
-  let stored = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":2,\"phase\":{\"kind\":\"waiting\"},\"recovery\":[]}" as NonEmptyStr
-  match decode_waiting(payload: stored) {
+// The committed control, on a GENUINE completed record (not a waiting record mislabelled as committed).
+// Ships the original canonical bytes for a completed, seated record; decode -> re-encode must reproduce
+// them. A legacy "generation": 2 payload is tolerated on read and dropped on write, re-encoding to the
+// same completed bytes.
+test fn a_pre_change_committed_record_roundtrips_and_ignores_the_legacy_generation_key() -> Bool {
+  let reference = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as NonEmptyStr
+  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": 2, \"phase\": {\"kind\": \"completed\"}, \"recovery\": []}" as NonEmptyStr
+  match decode_waiting(payload: reference) {
     Absent => false
     Present { value: rec } =>
-      (match rec.generation { Absent => false  Present { value: g } => cas_generation_count(g: g) == 2 })
-        && match encode_waiting(record: rec) {
-          WaitingWireUnencodable { reason: _ } => false
-          WaitingWireEncoded { payload: e1 } =>
-            match decode_waiting(payload: e1) {
-              Absent => false
-              Present { value: rec2 } =>
-                (match rec2.generation { Absent => false  Present { value: g } => cas_generation_count(g: g) == 2 })
-                  && match encode_waiting(record: rec2) {
-                    WaitingWireUnencodable { reason: _ } => false
-                    WaitingWireEncoded { payload: e2 } => (e2 as String) == (e1 as String)
-                  }
-            }
-        }
+      match encode_waiting(record: rec) {
+        WaitingWireUnencodable { reason: _ } => false
+        WaitingWireEncoded { payload: e } => (e as String) == (reference as String)
+      }
   }
+    && match decode_waiting(payload: legacy) {
+      Absent => false
+      Present { value: rec2 } =>
+        match encode_waiting(record: rec2) {
+          WaitingWireUnencodable { reason: _ } => false
+          WaitingWireEncoded { payload: e2 } => (e2 as String) == (reference as String)
+        }
+    }
 }
 
-test fn a_negative_stored_generation_is_refused_by_the_decoder() -> Bool {
-  let stored = "{\"work\":\"logical-work-a\",\"reservation\":\"grant-work-a\",\"partition\":\"part-a\",\"generation\":-1,\"phase\":{\"kind\":\"waiting\"},\"recovery\":[]}" as NonEmptyStr
-  match decode_waiting(payload: stored) {
-    Absent => true
-    Present { value: _ } => false
+// Because the caller record no longer models a generation, a stored "generation" key -- even a negative
+// one, which the old decoder refused -- is now simply ignored and the record still decodes. The genuine
+// negative-generation refusals live in the money-epoch and cell decoders (real CAS generations), not here.
+test fn a_legacy_negative_generation_key_is_tolerated_by_the_decoder() -> Bool {
+  let legacy = "{\"work\": \"logical-work-a\", \"reservation\": \"grant-work-a\", \"partition\": \"part-a\", \"generation\": -1, \"phase\": {\"kind\": \"waiting\"}, \"recovery\": []}" as NonEmptyStr
+  match decode_waiting(payload: legacy) {
+    Absent => false
+    Present { value: _ } => true
   }
 }
