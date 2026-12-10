@@ -755,32 +755,56 @@ fn deployment_execution_lease_base_root_guard(
   allowed_owners: List<NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBaseRoot {
   match read {
-    ProcessOutputPresent { text: raw } => {
-      let fields = trim(s: raw).split(delimiter: " ")
-      match fields {
-        Cons { head: kind, tail: t1 } =>
-          match t1 {
-            Cons { head: mode, tail: t2 } =>
-              match t2 {
-                Cons { head: owner, tail: rest } =>
-                  match rest {
-                    Empty => deployment_execution_lease_base_root_judgment(kind: kind, mode: mode, owner: owner, base_root: base_root, allowed_owners: allowed_owners)
-                    Cons { head: _, tail: _ } =>
-                      BaseRootRefused { cause: concat("the base root's kernel report carries more than three fields (type, mode, owner): ", trim(s: raw)) as NonEmptyStr }
-                  }
-                Empty => BaseRootRefused { cause: "the base root's kernel report carries no owner field" as NonEmptyStr }
-              }
-            Empty => BaseRootRefused { cause: "the base root's kernel report carries no mode field" as NonEmptyStr }
-          }
-        Empty => BaseRootRefused { cause: "the base root's kernel report is empty (the guard read produced nothing to decide on)" as NonEmptyStr }
-      }
-    }
+    ProcessOutputPresent { text: raw } =>
+      // THE FIELD CONTRACT READS FROM BOTH ENDS: `stat -L -c '%F %a %U'` puts the OWNER last and the
+      // MODE second-to-last, and the TYPE WORD (`%F`) may itself carry spaces — "regular file",
+      // "regular empty file", "symbolic link" are single kernel kind names with a space in them. A
+      // fixed three-field split would truncate those kinds into foreign ones; the walk below pins owner
+      // and mode from the tail and keeps EVERYTHING before them as the kind.
+      deployment_execution_lease_base_root_fields(acc: "", words: trim(s: raw).split(delimiter: " "), base_root: base_root, allowed_owners: allowed_owners)
     ProcessOutputAbsent =>
       BaseRootRefused { cause: "the base root produced no kernel report (the guard read is silent — the ground is not established)" as NonEmptyStr }
     ProcessRefused { exit_code: code, stderr: err } =>
       BaseRootRefused {
         cause: concat("the base root could not even be statted (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim(), " — no lease is addressed inside ground this principal cannot read"))) as NonEmptyStr
       }
+  }
+}
+
+// THE TAIL-PINNED WALK: [kind..., mode, owner]. Fewer than three words refuses with the missing role
+// named — never a defaulted proceed.
+fn deployment_execution_lease_base_root_fields(
+  acc: String,
+  words: List<String>,
+  base_root: String,
+  allowed_owners: List<NonEmptyStr>,
+) -> DeploymentExecutionLeaseBaseRoot {
+  match words {
+    Cons { head: h, tail: t } =>
+      match t {
+        Cons { head: mode, tail: t2 } =>
+          match t2 {
+            Cons { head: owner, tail: rest } =>
+              match rest {
+                Empty => deployment_execution_lease_base_root_judgment(
+                  kind: if acc == "" { h } else { concat(concat(acc, " "), h) },
+                  mode: mode,
+                  owner: owner,
+                  base_root: base_root,
+                  allowed_owners: allowed_owners,
+                )
+                Cons { head: _, tail: _ } => deployment_execution_lease_base_root_fields(
+                  acc: if acc == "" { h } else { concat(concat(acc, " "), h) },
+                  words: t,
+                  base_root: base_root,
+                  allowed_owners: allowed_owners,
+                )
+              }
+            Empty => BaseRootRefused { cause: "the base root's kernel report carries no owner field (the owner is the LAST word of the %F %a %U row)" as NonEmptyStr }
+          }
+        Empty => BaseRootRefused { cause: "the base root's kernel report carries no mode field (the mode is the SECOND-TO-LAST word of the %F %a %U row)" as NonEmptyStr }
+      }
+    Empty => BaseRootRefused { cause: "the base root's kernel report is empty (the guard read produced nothing to decide on)" as NonEmptyStr }
   }
 }
 

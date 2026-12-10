@@ -2061,38 +2061,61 @@ test fn witness_lease_adoption_base_root_guard_admits_closed_ground_owned_by_a_p
   })
 }
 
-test fn witness_lease_adoption_base_root_guard_refuses_writable_foreign_or_missing_ground() -> Bool {
-  // THE LOCK INODE'S LIFETIME DEPENDS ON ITS DIRECTORY: group- or other-writable ground lets a writer
-  // OUTSIDE the deployment's principals replace the lock while a holder has it — the guard refuses
-  // BEFORE any probe, create, or verify effect runs (a non-directory kind, an owner outside the
-  // admitted principals, a non-octal mode, and a silent stat all locate).
+test fn witness_lease_adoption_base_root_guard_refuses_group_writable_775() -> Bool {
   let allowed = ["root", "ghrunner", "briansrls"]
-  (match deployment_execution_lease_base_root_guard(
+  match deployment_execution_lease_base_root_guard(
     read: ProcessOutputPresent { text: "directory 775 ghrunner" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
     BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
     _ => false
-  }) &&
-  (match deployment_execution_lease_base_root_guard(
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_other_writable_757() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
     read: ProcessOutputPresent { text: "directory 757 ghrunner" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
     BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
     _ => false
-  }) &&
-  (match deployment_execution_lease_base_root_guard(
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_foreign_owner() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
     read: ProcessOutputPresent { text: "directory 755 nobody" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
     BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "nobody")
     _ => false
-  }) &&
-  (match deployment_execution_lease_base_root_guard(
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_non_directory_kind() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
     read: ProcessOutputPresent { text: "regular file 755 ghrunner" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "must be a directory")
+    _ => false
+  }
+}
+
+test fn witness_lease_adoption_base_root_guard_reads_the_space_carrying_kind_whole() -> Bool {
+  // THE TAIL-PINNED PARSE: "symbolic link" is ONE kernel kind with a space; the guard still decides on
+  // its (non-)directory-ness rather than truncating it into a bogus field split — and a row too short
+  // to carry all three roles refuses with the missing role named.
+  let allowed = ["root", "ghrunner", "briansrls"]
+  (match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "symbolic link 777 ghrunner" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
@@ -2100,21 +2123,25 @@ test fn witness_lease_adoption_base_root_guard_refuses_writable_foreign_or_missi
     _ => false
   }) &&
   (match deployment_execution_lease_base_root_guard(
-    read: ProcessOutputPresent { text: "symbolic link 777 ghrunner" },
+    read: ProcessOutputPresent { text: "directory" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
-    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "more than three fields")
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "no mode field")
     _ => false
-  }) &&
-  (match deployment_execution_lease_base_root_guard(
+  })
+}
+
+test fn witness_lease_adoption_base_root_guard_refuses_unstattable_ground() -> Bool {
+  let allowed = ["root", "ghrunner", "briansrls"]
+  match deployment_execution_lease_base_root_guard(
     read: ProcessRefused { exit_code: 1, stderr: "cannot stat 'x': No such file or directory" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
     BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "could not even be statted")
     _ => false
-  })
+  }
 }
 
 test fn witness_lease_adoption_capture_refuses_wrong_verb_wrong_entry_and_unsafe_words() -> Bool {
