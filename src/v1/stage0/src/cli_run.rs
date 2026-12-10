@@ -14391,6 +14391,10 @@ pub enum LoadEntryRefusal {
     /// The resolved-program store refused: a corrupt or unreadable entry, an unreadable store, or a
     /// store whose key cannot be completed. Nothing was resolved.
     Store(String),
+    /// The file system denied the running account a read in the store: an account or mode mismatch,
+    /// never a corrupt store, so it names the store, the running uid and the denying directory's owner
+    /// uid and mode, and asks for nothing to be removed. Nothing was resolved.
+    WrongAccount(resolved_program_store::AccountMismatch),
 }
 
 impl LoadEntryRefusal {
@@ -14398,7 +14402,7 @@ impl LoadEntryRefusal {
     pub fn exit_status(&self) -> i32 {
         match self {
             LoadEntryRefusal::Resolve(_) => 1,
-            LoadEntryRefusal::Store(_) => 2,
+            LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_) => 2,
         }
     }
 }
@@ -14408,6 +14412,11 @@ impl std::fmt::Display for LoadEntryRefusal {
         match self {
             LoadEntryRefusal::Resolve(cause) => f.write_str(cause),
             LoadEntryRefusal::Store(cause) => write!(f, "resolved-program store: {cause}"),
+            LoadEntryRefusal::WrongAccount(mismatch) => write!(
+                f,
+                "resolved-program store: {mismatch}. Nothing was resolved and nothing in the store was \
+                 touched"
+            ),
         }
     }
 }
@@ -14417,7 +14426,7 @@ impl std::fmt::Display for LoadEntryRefusal {
 /// pass this; the instrument readers of `gunbc test` pass `None`.
 pub fn resolved_program_store_beside_running_binary(
 ) -> Result<Option<std::path::PathBuf>, LoadEntryRefusal> {
-    resolved_program_store::store_beside_running_binary().map_err(LoadEntryRefusal::Store)
+    resolved_program_store::store_beside_running_binary()
 }
 
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
@@ -14518,6 +14527,9 @@ pub fn load_entry_for_functions(
                     entry.display()
                 )));
             }
+            resolved_program_store::Lookup::Denied(mismatch) => {
+                return Err(LoadEntryRefusal::WrongAccount(mismatch));
+            }
             resolved_program_store::Lookup::Miss => {
                 eprintln!(
                     "[resolved-program] miss seed_build={} scope={} store={}",
@@ -14568,6 +14580,9 @@ pub fn load_entry_for_functions(
             ),
             resolved_program_store::Commit::Refused { cause } => eprintln!(
                 "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
+            ),
+            resolved_program_store::Commit::Denied(mismatch) => eprintln!(
+                "[resolved-program] commit refused: {mismatch}; the run proceeds with its own resolve"
             ),
         }
     }
@@ -14747,7 +14762,7 @@ pub fn run_bootstrap_dag_operation(
         Err(cause) => {
             let what = match cause {
                 LoadEntryRefusal::Resolve(_) => "resolve failed",
-                LoadEntryRefusal::Store(_) => "refused",
+                LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_) => "refused",
             };
             eprintln!("REFUSED: bootstrap operation {what} at `{entry_path}`: {cause}");
             std::process::exit(cause.exit_status());

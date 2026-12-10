@@ -132,22 +132,24 @@ pub(crate) fn store_root_beside(executable: &Path) -> Option<PathBuf> {
 /// (gunbc.design_ruling resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). A path that
 /// is there and is not a directory, or that
 /// cannot be inspected, REFUSES: a store the instance provisioned and this process cannot read is not the
-/// same fact as no store, and treating it as absent would resolve silently past it.
-pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, String> {
-    let exe = std::env::current_exe()
-        .map_err(|e| format!("the running binary's path could not be read: {e}"))?;
+/// same fact as no store, and treating it as absent would resolve silently past it. A path the running
+/// account was DENIED is refused as [`AccountMismatch`], never as an unusable or corrupt store.
+pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, super::LoadEntryRefusal> {
+    let exe = std::env::current_exe().map_err(|e| {
+        super::LoadEntryRefusal::Store(format!("the running binary's path could not be read: {e}"))
+    })?;
     let root = store_root_beside(&exe).ok_or_else(|| {
-        format!(
+        super::LoadEntryRefusal::Store(format!(
             "the running binary's path {} has no directory to look for a store in",
             exe.display()
-        )
+        ))
     })?;
     match std::fs::metadata(&root) {
         Ok(m) if m.is_dir() => Ok(Some(root)),
-        Ok(_) => Err(format!(
+        Ok(_) => Err(super::LoadEntryRefusal::Store(format!(
             "{} is beside the running binary but is not a directory",
             root.display()
-        )),
+        ))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             eprintln!(
                 "[resolved-program] no store: {} does not exist; this run resolves and stores nothing",
@@ -155,7 +157,102 @@ pub(crate) fn store_beside_running_binary() -> Result<Option<PathBuf>, String> {
             );
             Ok(None)
         }
-        Err(e) => Err(format!("{} could not be inspected: {e}", root.display())),
+        Err(e) => Err(match fault(&root, "inspecting", &root, e) {
+            Fault::Denied(m) => super::LoadEntryRefusal::WrongAccount(m),
+            Fault::Cause(cause) => super::LoadEntryRefusal::Store(cause),
+        }),
+    }
+}
+
+// ── THE RUNNING ACCOUNT ──────────────────────────────────────────────────────────────────────────────
+
+/// A store operation the file system DENIED to the account this process runs as. Its own cause, never a
+/// corrupt or unusable store: the entry is not damaged, the account is not the one the store was
+/// provisioned for (or the store's mode admits no account). The diagnostic names the store, the path
+/// denied, the running uid, and the owner uid and mode of the directory that denied it -- the nearest
+/// path, walking up from the denied one, whose own metadata this account can read -- so the operator
+/// reads an account or mode mismatch off the line without a second observation.
+#[derive(Debug)]
+pub struct AccountMismatch {
+    pub store: PathBuf,
+    pub operation: &'static str,
+    pub path: PathBuf,
+    pub cause: String,
+    pub running_uid: u32,
+    /// The denying directory with its owner uid and permission bits; `None` when no ancestor's metadata
+    /// could be read either.
+    pub denier: Option<(PathBuf, u32, u32)>,
+}
+
+impl AccountMismatch {
+    fn observe(store: &Path, operation: &'static str, path: &Path, e: &std::io::Error) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        let denier = path.ancestors().find_map(|at| {
+            std::fs::symlink_metadata(at)
+                .ok()
+                .map(|m| (at.to_path_buf(), m.uid(), m.mode() & 0o7777))
+        });
+        AccountMismatch {
+            store: store.to_path_buf(),
+            operation,
+            path: path.to_path_buf(),
+            cause: e.to_string(),
+            // SAFETY: geteuid takes no arguments, cannot fail and touches no memory of this process.
+            running_uid: unsafe { libc::geteuid() },
+            denier,
+        }
+    }
+}
+
+impl std::fmt::Display for AccountMismatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "wrong account or mode: the running uid {} was denied {} {} ({}) in the store {}; ",
+            self.running_uid,
+            self.operation,
+            self.path.display(),
+            self.cause,
+            self.store.display()
+        )?;
+        match &self.denier {
+            Some((at, owner, mode)) => write!(
+                f,
+                "{} is owned by uid {owner} with mode {mode:04o}",
+                at.display()
+            )?,
+            None => f.write_str("no directory on its path could be inspected for its owner")?,
+        }
+        write!(
+            f,
+            ". This is a permissions refusal, not a corrupt store: run the binary as the account that \
+             owns the store, or give the store to uid {}",
+            self.running_uid
+        )
+    }
+}
+
+/// A store I/O failure: DENIED to this account, or any other cause, rendered as `{operation} {path}: {e}`.
+#[derive(Debug)]
+pub(super) enum Fault {
+    Denied(AccountMismatch),
+    Cause(String),
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Fault::Denied(m) => m.fmt(f),
+            Fault::Cause(cause) => f.write_str(cause),
+        }
+    }
+}
+
+fn fault(store: &Path, operation: &'static str, path: &Path, e: std::io::Error) -> Fault {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        Fault::Denied(AccountMismatch::observe(store, operation, path, &e))
+    } else {
+        Fault::Cause(format!("{operation} {}: {e}", path.display()))
     }
 }
 
@@ -486,23 +583,39 @@ pub(super) enum Lookup {
     /// A stored manifest or program could not be read, verified or decoded. The run REFUSES: nothing
     /// is resolved past it and nothing is rewritten. `entry` is the file to remove.
     Corrupt { entry: PathBuf, cause: String },
+    /// The file system denied this account a read inside the store. The run REFUSES, as for a corrupt
+    /// entry, but under its own cause: nothing in the store is damaged and nothing should be removed.
+    Denied(AccountMismatch),
 }
 
-fn manifests_newest_first(dir: &Path) -> Result<Vec<PathBuf>, (PathBuf, String)> {
+/// The lookup's answer for a store read of `entry` that failed with `e`: [`Lookup::Denied`] when the
+/// file system denied this account, otherwise the entry is corrupt for `{operation}: {e}`.
+fn unreadable(root: &Path, operation: &'static str, entry: &Path, e: std::io::Error) -> Lookup {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        Lookup::Denied(AccountMismatch::observe(root, operation, entry, &e))
+    } else {
+        Lookup::Corrupt {
+            entry: entry.to_path_buf(),
+            cause: format!("{operation}: {e}"),
+        }
+    }
+}
+
+fn manifests_newest_first(root: &Path, dir: &Path) -> Result<Vec<PathBuf>, Lookup> {
     let listing = match std::fs::read_dir(dir) {
         Ok(l) => l,
         Err(e) if is_absent(&e) => return Ok(Vec::new()),
-        Err(e) => return Err((dir.to_path_buf(), format!("listing: {e}"))),
+        Err(e) => return Err(unreadable(root, "listing", dir, e)),
     };
     let mut found = Vec::new();
     for entry in listing {
-        let entry = entry.map_err(|e| (dir.to_path_buf(), format!("listing: {e}")))?;
+        let entry = entry.map_err(|e| unreadable(root, "listing", dir, e))?;
         let path = entry.path();
         if path.extension().is_some_and(|x| x == MANIFEST_SUFFIX) {
             let modified = entry
                 .metadata()
                 .and_then(|m| m.modified())
-                .map_err(|e| (path.clone(), format!("reading its time: {e}")))?;
+                .map_err(|e| unreadable(root, "reading the time of", &path, e))?;
             found.push((modified, path));
         }
     }
@@ -511,9 +624,9 @@ fn manifests_newest_first(dir: &Path) -> Result<Vec<PathBuf>, (PathBuf, String)>
 }
 
 pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -> Lookup {
-    let manifests = match manifests_newest_first(&scope_dir(root, scope)) {
+    let manifests = match manifests_newest_first(root, &scope_dir(root, scope)) {
         Ok(m) => m,
-        Err((entry, cause)) => return Lookup::Corrupt { entry, cause },
+        Err(refused) => return refused,
     };
     for manifest in manifests {
         let corrupt = |cause: String| Lookup::Corrupt {
@@ -524,7 +637,7 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             Ok(t) => t,
             // Removed between the listing and the read (the budget's sweep): not this lookup's answer.
             Err(e) if is_absent(&e) => continue,
-            Err(e) => return corrupt(format!("reading: {e}")),
+            Err(e) => return unreadable(root, "reading", &manifest, e),
         };
         let facts = match parse_manifest(&text, scope) {
             Ok(f) => f,
@@ -553,12 +666,7 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
         let (mut file, size) = match opened {
             Ok(opened) => opened,
             Err(e) if is_absent(&e) => return Lookup::Miss,
-            Err(e) => {
-                return Lookup::Corrupt {
-                    entry: program,
-                    cause: format!("reading: {e}"),
-                }
-            }
+            Err(e) => return unreadable(root, "reading", &program, e),
         };
         let corrupt_program = |cause: String| Lookup::Corrupt {
             entry: program.clone(),
@@ -608,6 +716,19 @@ pub(super) enum Commit {
     Occupied { key: String },
     /// Nothing was committed, for the named reason. The run proceeds: it resolved correctly.
     Refused { cause: String },
+    /// Nothing was committed because the file system denied this account a write in the store -- a
+    /// store provisioned for another account, or one whose mode admits no writer. The run proceeds, and
+    /// the line names the account mismatch on every run until the store or the account is changed.
+    Denied(AccountMismatch),
+}
+
+impl From<Fault> for Commit {
+    fn from(f: Fault) -> Self {
+        match f {
+            Fault::Denied(m) => Commit::Denied(m),
+            Fault::Cause(cause) => Commit::Refused { cause },
+        }
+    }
 }
 
 /// A private sibling of `dest` that this process writes before linking it into place.
@@ -656,9 +777,7 @@ pub(super) fn commit(
     };
     for dir in [layout(root).join(PROGRAMS_DIR), scope_dir(root, scope)] {
         if let Err(e) = std::fs::create_dir_all(&dir) {
-            return Commit::Refused {
-                cause: format!("creating {}: {e}", dir.display()),
-            };
+            return fault(root, "creating", &dir, e).into();
         }
     }
     let record = ResolvedProgramRecord {
@@ -679,9 +798,7 @@ pub(super) fn commit(
         Ok((_, size)) => size,
         Err(e) => {
             let _ = std::fs::remove_file(&staging);
-            return Commit::Refused {
-                cause: format!("writing {}: {e}", staging.display()),
-            };
+            return fault(root, "writing", &staging, e).into();
         }
     };
     if size > FAMILY_BUDGET_BYTES {
@@ -697,11 +814,7 @@ pub(super) fn commit(
     let occupied = match linked {
         Ok(()) => false,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
-        Err(e) => {
-            return Commit::Refused {
-                cause: format!("publishing {}: {e}", program.display()),
-            }
-        }
+        Err(e) => return fault(root, "publishing", &program, e).into(),
     };
     // The manifest is published AFTER the program, so a manifest names a program that was complete
     // when it appeared. An existing manifest for these facts is the same text.
@@ -709,18 +822,15 @@ pub(super) fn commit(
     match publish(manifest.as_path(), manifest_text(scope, &facts).as_bytes()) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => {
-            return Commit::Refused {
-                cause: format!("publishing {}: {e}", manifest.display()),
-            }
-        }
+        Err(e) => return fault(root, "publishing", &manifest, e).into(),
     }
     if occupied {
         return Commit::Occupied { key };
     }
     let evicted = match bound_to_budget(root, &key, FAMILY_BUDGET_BYTES) {
         Ok(n) => n,
-        Err(cause) => {
+        Err(Fault::Denied(m)) => return Commit::Denied(m),
+        Err(Fault::Cause(cause)) => {
             return Commit::Refused {
                 cause: format!("the program was stored but the budget could not be held: {cause}"),
             }
@@ -737,22 +847,22 @@ pub(super) fn commit(
 /// Remove the least recently used programs until the programs held fit `budget`, never the one just
 /// committed; then remove every manifest whose program is gone, so a lookup does not observe a read set
 /// for a program that no longer exists. Answers how many programs were removed.
-pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<usize, String> {
+pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<usize, Fault> {
     let dir = layout(root).join(PROGRAMS_DIR);
     let mut held = Vec::new();
     let mut total: u64 = 0;
-    for entry in std::fs::read_dir(&dir).map_err(|e| format!("listing {}: {e}", dir.display()))? {
-        let entry = entry.map_err(|e| format!("listing {}: {e}", dir.display()))?;
+    for entry in std::fs::read_dir(&dir).map_err(|e| fault(root, "listing", &dir, e))? {
+        let entry = entry.map_err(|e| fault(root, "listing", &dir, e))?;
         let path = entry.path();
         if path.extension().is_none_or(|x| x != PROGRAM_SUFFIX) {
             continue;
         }
         let m = entry
             .metadata()
-            .map_err(|e| format!("inspecting {}: {e}", path.display()))?;
+            .map_err(|e| fault(root, "inspecting", &path, e))?;
         let modified = m
             .modified()
-            .map_err(|e| format!("reading the time of {}: {e}", path.display()))?;
+            .map_err(|e| fault(root, "reading the time of", &path, e))?;
         total += m.len();
         held.push((modified, m.len(), path));
     }
@@ -771,7 +881,7 @@ pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<us
                 removed += 1;
             }
             Err(e) if is_absent(&e) => total = total.saturating_sub(size),
-            Err(e) => return Err(format!("removing {}: {e}", path.display())),
+            Err(e) => return Err(fault(root, "removing", &path, e)),
         }
     }
     if removed > 0 {
@@ -780,15 +890,15 @@ pub(super) fn bound_to_budget(root: &Path, keep: &str, budget: u64) -> Result<us
     Ok(removed)
 }
 
-fn remove_orphan_manifests(root: &Path) -> Result<(), String> {
+fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
     let scopes = layout(root).join(SCOPES_DIR);
     let listing = match std::fs::read_dir(&scopes) {
         Ok(l) => l,
         Err(e) if is_absent(&e) => return Ok(()),
-        Err(e) => return Err(format!("listing {}: {e}", scopes.display())),
+        Err(e) => return Err(fault(root, "listing", &scopes, e)),
     };
     for slot in listing {
-        let slot = slot.map_err(|e| format!("listing {}: {e}", scopes.display()))?;
+        let slot = slot.map_err(|e| fault(root, "listing", &scopes, e))?;
         let Ok(manifests) = std::fs::read_dir(slot.path()) else {
             continue;
         };

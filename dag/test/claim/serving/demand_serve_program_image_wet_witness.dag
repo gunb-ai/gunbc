@@ -307,6 +307,83 @@ test fn a_corrupted_product_is_refused_typed_and_never_resolved_past() -> Bool {
   kept && removed
 }
 
+// A STORE THIS ACCOUNT MAY NOT READ IS A WRONG ACCOUNT, NEVER A CORRUPT STORE. An instance's store is
+// provisioned for the account that owns the instance; a binary run by another account -- or a store whose
+// mode admits no account -- is denied by the file system, and that denial is its own cause
+// (resolved_program_store AccountMismatch, LoadEntryRefusal::WrongAccount): exit 2, no resolve, and a line
+// naming the store, the running uid, and the owner uid and mode of the directory that denied it, with no
+// instruction to remove anything. The denial is staged as mode 0000 on a store that already holds this
+// run's entry, under the witness's own uid (no elevation: the bits bind the owner, who has no CAP_FOWNER
+// here), so the line names the same uid twice; after the mode is restored the stored entry serves, which
+// is the evidence nothing was removed or rewritten. A root principal cannot be denied by mode bits, so
+// under uid 0 the claim answers DID-NOT-HOLD rather than certifying a denial it never staged. RED: the
+// denial reads as "refusing the stored entry ... remove that file" (the corrupt-entry cause), resolves past
+// the store, or omits either uid or the mode.
+test fn a_store_this_account_may_not_read_refuses_as_a_wrong_account_never_as_corrupt() -> Bool {
+  let dir = w_stage(label: "denied")
+  let bins = w_bin_dir(label: "denied")
+  let bin = w_bin(dir: bins, store: true)
+  let store = resolved_program_store_root(serve_binary: bin as FilePath) as String
+  let uid = trim(s: shell.Id.UserId().stdout)
+  let stored = w_child(dir: dir, bin: bin, qty: 40)
+  let closed = shell.Chmod.NotSearchableDirectory(path: store as FilePath).success
+  let denied = w_child(dir: dir, bin: bin, qty: 40)
+  let reopened = shell.Chmod.OwnerOnlyDirectory(path: store as FilePath).success
+  let after = w_child(dir: dir, bin: bin, qty: 40)
+  let kept =
+    bin != ""
+      && uid != ""
+      && uid != "0"
+      && stored.code == w_expected_code(qty: 40)
+      && closed
+      && denied.code == 2
+      && string_contains(s: denied.stderr, pattern: "resolved-program store: wrong account or mode")
+      && string_contains(s: denied.stderr, pattern: concat("the running uid ", uid, " was denied "))
+      && string_contains(s: denied.stderr, pattern: concat(store, " is owned by uid ", uid, " with mode 0000"))
+      && !string_contains(s: denied.stderr, pattern: "refusing the stored entry")
+      && !string_contains(s: denied.stderr, pattern: "remove that file")
+      && !w_reused(stderr: denied.stderr)
+      && !w_paid_resolve(stderr: denied.stderr)
+      && reopened
+      && after.code == w_expected_code(qty: 40)
+      && w_reused(stderr: after.stderr)
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
+// THE WRITE SIDE NAMES THE SAME FACTS. A store this account may read but not write cannot take a commit;
+// the run has resolved correctly, so it answers, and its commit line -- printed on every run until the
+// store or the account changes -- names the account mismatch with the store, the running uid and the
+// denying directory's owner uid and mode (resolved_program_store Commit::Denied). Staged as the
+// provisioned 0700 store with its write bits withdrawn (0500), under the witness's own uid; uid 0 answers
+// DID-NOT-HOLD as above. RED: the commit line reads only "creating ...: Permission denied", or names
+// neither uid, or the run fails instead of answering.
+test fn a_store_this_account_may_read_but_not_write_answers_and_names_the_account() -> Bool {
+  let dir = w_stage(label: "readonly")
+  let bins = w_bin_dir(label: "readonly")
+  let bin = w_bin(dir: bins, store: true)
+  let store = resolved_program_store_root(serve_binary: bin as FilePath) as String
+  let uid = trim(s: shell.Id.UserId().stdout)
+  let closed = shell.Chmod.RecursiveReadOnly(path: store as FilePath).success
+  let run = w_child(dir: dir, bin: bin, qty: 40)
+  let reopened = shell.Chmod.OwnerOnlyDirectory(path: store as FilePath).success
+  let kept =
+    bin != ""
+      && uid != ""
+      && uid != "0"
+      && closed
+      && run.code == w_expected_code(qty: 40)
+      && w_paid_resolve(stderr: run.stderr)
+      && string_contains(s: run.stderr, pattern: "[resolved-program] commit refused: wrong account or mode")
+      && string_contains(s: run.stderr, pattern: concat("the running uid ", uid, " was denied creating "))
+      && string_contains(s: run.stderr, pattern: concat(store, " is owned by uid ", uid, " with mode 0500"))
+      && string_contains(s: run.stderr, pattern: "the run proceeds with its own resolve")
+      && !string_contains(s: run.stderr, pattern: "[resolved-program] committed entry")
+      && reopened
+  let removed = w_cleanup(dirs: [dir, bins])
+  kept && removed
+}
+
 // THE NESTED LAYOUT IS REFUSED, NOT SILENTLY MISSED. A binary whose store sits inside a source root would
 // have its published entries enumerated by the resolve that keys them, so every later lookup would miss --
 // a store that looks dead while resolving every time. The seed names the store and refuses with exit 2; the

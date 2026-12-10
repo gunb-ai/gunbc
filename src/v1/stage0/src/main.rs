@@ -1058,7 +1058,8 @@ fn run_verb(
         Err(cause) => {
             let what = match cause {
                 cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
-                cli_run::LoadEntryRefusal::Store(_) => "run refused",
+                cli_run::LoadEntryRefusal::Store(_)
+                | cli_run::LoadEntryRefusal::WrongAccount(_) => "run refused",
             };
             return Verdict {
                 status: cause.exit_status(),
