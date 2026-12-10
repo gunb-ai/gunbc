@@ -206,6 +206,22 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
+    /// COMPLEMENT of `Classes`: every row at `severity` whose class is NOT in `classes` (an empty
+    /// `classes` selects nothing to exclude, so it counts every row at `severity`). A general
+    /// "only these rows" selector: reusable by any claim asserting all blocking rows lie outside a
+    /// class set, not a one-claim shape.
+    NotClasses {
+        classes: Vec<String>,
+        severity: Severity,
+    },
+    /// COMPLEMENT of `Located`: every row at `severity` whose `(class, subject)` is NOT the given key.
+    /// Combined with `Located { class, subject, severity } >= 1` this expresses "exactly the blocking
+    /// rows are at this key", which needs no cross-selector equality and no literal count.
+    NotLocated {
+        class: String,
+        subject: String,
+        severity: Severity,
+    },
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -442,6 +458,15 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
                 severity: parse_census_severity(ctx, fields)?,
             }),
             "Located" => Ok(CensusSelector::Located {
+                class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "NotClasses" => Ok(CensusSelector::NotClasses {
+                classes: str_list_field(ctx, fields, "classes")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "NotLocated" => Ok(CensusSelector::NotLocated {
                 class: str_field(ctx, fields, "diagnostic_class")?,
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
@@ -1516,6 +1541,17 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 severity_matches(severity, *blocking)
                     && class == want_class
                     && subject == want_subject
+            }
+            CensusSelector::NotClasses { classes, severity } => {
+                severity_matches(severity, *blocking) && !(classes.iter().any(|c| c == class))
+            }
+            CensusSelector::NotLocated {
+                class: want_class,
+                subject: want_subject,
+                severity,
+            } => {
+                severity_matches(severity, *blocking)
+                    && !(class == want_class && subject == want_subject)
             }
         })
         .map(|(_, _, _, count)| *count)
