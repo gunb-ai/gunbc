@@ -147,6 +147,32 @@ fn sha256_hex_of_text(text: String) -> String {
   sha256_hex_of_text(text: text)
 }
 
+// THE NATIVE COMPILER'S IDENTITY, COMPUTED BY A READER THAT HOLDS ITS CAUSES. The identity the seed's build
+// stamps (GUNBC_BUILD_IDENTITY, what `gunbc --version` prints) is a fold of two axes: the SHA-256 of the build
+// slice's members, each a length-prefixed (path, bytes) pair in byte order of the path, and the build
+// toolchain's `rustc --version --verbose` answer, its lines trimmed and joined; the two are folded under the
+// tag gunbc.native-compiler.identity.v1 (src/v1/stage0/src/cli_run/build_slice_identity.rs
+// compiler_identity_from_sources). This declaration is that same value for members and an answer HANDED IN:
+// PATHS[i] is the member whose content is CONTENTS[i], in any order, and RUSTC_VERBOSE is the toolchain's
+// answer as read. It is pure over its arguments -- it reads no file and runs no toolchain -- and it is a host
+// seam because the fold must be the very code the build stamps with (one Rust implementation,
+// build_slice_identity.rs compiler_identity_of_entries, behind build.rs, transform_content_digest and this),
+// not a second spelling of it. A member's content is text, so a member that is not UTF-8 cannot be handed in;
+// the caller that reads it refuses at the read. Refused, with the cause: path and content lists of different
+// lengths, a path twice, no member, an answer with no line. The answer is the 64 hex digits; the caller types
+// it through sha256_hex_digest.
+//
+// CONSUMED BY EXECUTION: gunbc.compute.restricted_compile_serve keys its stored build of the compiler on it
+// (std.materialization_provider CompilerBuildRequest), over the slice members of the submitted tree and the
+// approved bundle's toolchain answer, so a stored binary is found under the identity that binary stamps.
+type BuildSliceCompilerIdentityAnswer
+  = BuildSliceCompilerIdentity { hex: String }
+  | BuildSliceCompilerIdentityRefused { cause: String }
+
+fn compiler_identity_of_build_slice(paths: List<String>, contents: List<String>, rustc_verbose: String) -> BuildSliceCompilerIdentityAnswer {
+  compiler_identity_of_build_slice(paths: paths, contents: contents, rustc_verbose: rustc_verbose)
+}
+
 fn sha1_hex_digest(hex: String) -> Sha1Digest? {
   if content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 40) {
     Present { value: Sha1Digest { hex: hex as Sha1DigestHex } }

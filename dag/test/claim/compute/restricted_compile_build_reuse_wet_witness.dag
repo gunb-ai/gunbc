@@ -1,0 +1,339 @@
+module test.claim.compute.restricted_compile_build_reuse_wet_witness
+
+// THE BUILD A RESTRICTED COMPILE DEPENDS ON IS USED ONLY THROUGH A VERIFIED STORE READ, AND A STORED BUILD THAT
+// DOES NOT VERIFY REFUSES THE REQUEST -- IT IS NEVER REBUILT (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guard two), AND THAT BUILD IS KEYED ON THE COMPILER IT
+// MAKES. The key is the native compiler identity of the request's build slice under the bundle's toolchain answer
+// (std.materialization_provider CompilerBuildRequest, over std.content_hash compiler_identity_of_build_slice): the
+// pure claims supply member reads and answers at the route's fold, and two run it for real -- once over a member that
+// is not text, and once over this checkout, where the identity the route derives must be the version the checkout's
+// own build prints. The decision is the route's own (gunbc.compute.restricted_compile_serve
+// restricted_compile_build_dependency_of); its claims supply store readings at that interface, and the last runs it
+// once over the real store: a build record committed with the route's payloads and its binary part under the route's
+// own request, read back through the route's own deciders over the store's real lookups, then the stored part's bytes
+// changed on disk and read again.
+
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemInvalidData }
+import std.types { Bool, String, NonEmptyStr, List }
+import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
+import std.measure { byte_size }
+import std.materialization_provider { ArtifactRequest, CompilerBuildRequest, AddressedRequest, AddressedRequestAdmission, RequestAddressed, RequestAddressRefused, addressed_request_with_supplied_digest, request_key }
+import std.materialization_object { StoreCommitSettled }
+import std.materialization_store_grant { WitnessScratchRoot }
+import std.cache_identity { compute_work_artifact_kind }
+import std.fabric_blob { fabric_blob_reading_path, read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused }
+import std.optional { Present, Absent }
+import std.algebra { trim, zip_map }
+import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text, serialize_content_hash, sha256_digest_wire_form }
+import extdeps.realization.materialization_store_local {
+  LocalStoreFamilyBudget, LocalStoreStagedPart, LocalStoreCapability, LocalStoreOpened, LocalStoreUnavailable,
+  local_store_commit_addressed, local_store_lookup_addressed, local_store_lookup_parts_addressed,
+}
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import gunbc.compute.work_request {
+  WorkSucceeded, DependencyNotSucceeded, CompileEntry, GunbcDriver, WorkSubject, GitTreeProvenance,
+  work_default_build, work_outcome_wire, work_outcome_wire_beside, work_build_slice_source,
+}
+import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition }
+import gunbc.compute.work_provider_local {
+  ComputeStore, compute_work_binary_output, compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_store_read_decide, compute_dependency_decide,
+  ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted, ComputeStoreServed,
+  ComputeDependencyRefused, ComputeDependencyResolved, NoComputeDependency, VerifiedBuildBinaries, compute_dependency_build_isolation,
+}
+import gunbc.compute.restricted_compile_serve {
+  restricted_compile_build_request, restricted_compile_build_dependency_of, RestrictedCompileBuildDependency, RestrictedBuildToMake, RestrictedBuildStored, RestrictedBuildRefused,
+  restricted_compile_store_payloads, restricted_compile_build_members, RestrictedCompileBinaryUse,
+  RestrictedCompileBuildIdentity, RestrictedBuildIdentityDerived, RestrictedBuildSliceMemberNotText, RestrictedBuildSliceMemberUnreadable, RestrictedBuildIdentityRefused,
+  restricted_compile_build_identity, restricted_compile_build_identity_of, restricted_compile_slice_member_read, restricted_compile_slice_member_stop,
+}
+
+fn refused_as_dependency(d: RestrictedCompileBuildDependency, identity: String) -> Bool {
+  match d {
+    RestrictedBuildRefused { cause } => match cause {
+      DependencyNotSucceeded { dependency_identity, ending: _ } => dependency_identity == identity
+      _ => false
+    }
+    RestrictedBuildToMake => false
+    RestrictedBuildStored { identity: _, gunbc: _ } => false
+  }
+}
+
+fn builds(d: RestrictedCompileBuildDependency) -> Bool {
+  match d {
+    RestrictedBuildToMake => true
+    RestrictedBuildStored { identity: _, gunbc: _ } => false
+    RestrictedBuildRefused { cause: _ } => false
+  }
+}
+
+fn manifest_of(hex: String) -> Sha256Digest {
+  match sha256_hex_digest(hex: hex) { Present { value: d } => d  Absent => Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" } }
+}
+
+// THE BUILD'S REQUEST IS THE COMPILER IDENTITY AT THE BUILD ISOLATION. RED: a moved identity is another request.
+// CONTROL: the request carries exactly the identity it was given, at the provider's fixed build isolation whatever the
+// dependent operation is.
+fn request_compiler_hex(r: ArtifactRequest) -> String {
+  match r {
+    CompilerBuildRequest { compiler, isolation: _ } => compiler.hex as String
+    _ => ""
+  }
+}
+
+fn at_build_isolation(r: ArtifactRequest) -> Bool {
+  match r {
+    CompilerBuildRequest { compiler: _, isolation } => isolation == compute_dependency_build_isolation
+    _ => false
+  }
+}
+
+test fn the_build_request_is_the_compiler_identity_at_the_build_isolation() -> Bool {
+  let compiler = manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555555")
+  let moved = manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555556")
+  let r = restricted_compile_build_request(compiler: compiler)
+  request_compiler_hex(r: r) == (compiler.hex as String)
+    && request_compiler_hex(r: restricted_compile_build_request(compiler: moved)) != (compiler.hex as String)
+    && at_build_isolation(r: r)
+}
+
+// THE ROUTE'S FOLD OVER SUPPLIED MEMBER READS AND TOOLCHAIN ANSWERS (gunbc.compute.restricted_compile_serve
+// restricted_compile_build_identity_of). The answers are a `rustc --version --verbose` answer as the bundle returns it,
+// and the same answer in the one-line form a build stamps (GUNBC_BUILD_TOOLCHAIN_IDENTITY): the stamped toolchain read
+// back is its own axis, so a stored build is found again from either spelling.
+data answer_lines: String = "rustc 1.93.0 (254b59607 2026-01-19)\nbinary: rustc\ncommit-hash: 254b59607d4417e9dffbc307138ae5c86280fe4c\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.0\nLLVM version: 21.1.8\n"
+data answer_stamped: String = "rustc 1.93.0 (254b59607 2026-01-19); binary: rustc; commit-hash: 254b59607d4417e9dffbc307138ae5c86280fe4c; host: x86_64-unknown-linux-gnu; release: 1.93.0; LLVM version: 21.1.8"
+data answer_other_commit: String = "rustc 1.93.0 (254b59607 2026-01-19)\nbinary: rustc\ncommit-hash: 254b59607d4417e9dffbc307138ae5c86280fe4d\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.0\nLLVM version: 21.1.8\n"
+
+fn read_of(path: String, content: String) -> FilesystemExactRead {
+  FilesystemExactPathRead { path: path, content: content }
+}
+
+fn derived_hex(i: RestrictedCompileBuildIdentity) -> String {
+  match i {
+    RestrictedBuildIdentityDerived { compiler } => compiler.hex as String
+    _ => ""
+  }
+}
+
+fn identity_over(members: List<String>, contents: List<String>, answer: String) -> String {
+  derived_hex(i: restricted_compile_build_identity_of(members: members, reads: zip_map(a: members, b: contents, f: (p, c) => read_of(path: p, content: c)), rustc_verbose: answer))
+}
+
+// THE KEY IS THE SLICE AND THE TOOLCHAIN, AND NOTHING ELSE. RED: a member's content changing, and a toolchain answer
+// differing in one field the release line does not show (the commit hash), each move the identity. CONTROL: the same
+// members in another order, and the answer in its stamped form, are the same identity.
+test fn the_compiler_identity_moves_with_a_member_and_the_toolchain_and_with_nothing_else() -> Bool {
+  let base = identity_over(members: ["Cargo.lock", "src/v1/stage0/src/lib.rs"], contents: ["lock\n", "pub fn f() {}\n"], answer: answer_lines)
+  base != ""
+    && identity_over(members: ["src/v1/stage0/src/lib.rs", "Cargo.lock"], contents: ["pub fn f() {}\n", "lock\n"], answer: answer_lines) == base
+    && identity_over(members: ["Cargo.lock", "src/v1/stage0/src/lib.rs"], contents: ["lock\n", "pub fn f() {}\n"], answer: answer_stamped) == base
+    && identity_over(members: ["Cargo.lock", "src/v1/stage0/src/lib.rs"], contents: ["lock\n", "pub fn g() {}\n"], answer: answer_lines) != base
+    && identity_over(members: ["Cargo.lock", "src/v1/stage0/src/lib.rs"], contents: ["lock\n", "pub fn f() {}\n"], answer: answer_other_commit) != base
+}
+
+fn stopped_not_text(i: RestrictedCompileBuildIdentity, path: String) -> Bool {
+  match i {
+    RestrictedBuildSliceMemberNotText { path: p } => p == path
+    _ => false
+  }
+}
+
+fn stopped_unreadable(i: RestrictedCompileBuildIdentity, path: String) -> Bool {
+  match i {
+    RestrictedBuildSliceMemberUnreadable { path: p, detail: _ } => p == path
+    _ => false
+  }
+}
+
+fn fold_refused(i: RestrictedCompileBuildIdentity) -> Bool {
+  match i {
+    RestrictedBuildIdentityRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+// A SLICE THE FOLD CANNOT TAKE REFUSES, AND SAYS WHY; NO MEMBER IS EVER SKIPPED. RED, each its own typed arm: a member
+// the host could not decode as text stops the identity at that member; an absent member is unreadable, not dropped; a
+// path twice, no member at all, and an answer with no line are refused by the fold. CONTROL: the same members, all
+// read, derive an identity.
+test fn a_slice_the_fold_cannot_take_refuses_and_names_the_member() -> Bool {
+  let members = ["Cargo.lock", "src/v1/stage0/src/lib.rs"]
+  let good = read_of(path: "Cargo.lock", content: "lock\n")
+  derived_hex(i: restricted_compile_build_identity_of(members: members, reads: [good, read_of(path: "src/v1/stage0/src/lib.rs", content: "x")], rustc_verbose: answer_lines)) != ""
+    && stopped_not_text(i: restricted_compile_build_identity_of(members: members, reads: [good, FilesystemExactPathUnreadable { path: "./src/v1/stage0/src/lib.rs", kind: FilesystemInvalidData, error: "stream did not contain valid UTF-8" }], rustc_verbose: answer_lines), path: "src/v1/stage0/src/lib.rs")
+    && stopped_unreadable(i: restricted_compile_build_identity_of(members: members, reads: [good, FilesystemExactPathAbsent { path: "./src/v1/stage0/src/lib.rs" }], rustc_verbose: answer_lines), path: "src/v1/stage0/src/lib.rs")
+    && fold_refused(i: restricted_compile_build_identity_of(members: ["Cargo.lock", "Cargo.lock"], reads: [good, good], rustc_verbose: answer_lines))
+    && fold_refused(i: restricted_compile_build_identity_of(members: [], reads: [], rustc_verbose: answer_lines))
+    && fold_refused(i: restricted_compile_build_identity_of(members: members, reads: [good, good], rustc_verbose: "\n  \n"))
+}
+
+// A MEMBER THAT IS NOT TEXT, READ FOR REAL. The route's own member read (restricted_compile_slice_member_read) over a
+// tracked PNG, whose first byte is not UTF-8, and the host's own failure kind carry it to the typed stop; nothing reads
+// the host's error text. CONTROL: a text member, read the same way, does not stop the identity.
+data not_text_member: String = "dag/test/fixture/browser/chromium_151_bodied_502.png"
+
+test fn a_member_that_is_not_text_refuses_by_real_execution() -> Bool {
+  stopped_not_text(i: match restricted_compile_slice_member_stop(path: not_text_member, read: restricted_compile_slice_member_read(src: ".", path: not_text_member)) |> first { Present { value: s } => s  Absent => RestrictedBuildIdentityRefused { cause: "not stopped" } }, path: not_text_member)
+    && count(restricted_compile_slice_member_stop(path: "Cargo.lock", read: restricted_compile_slice_member_read(src: ".", path: "Cargo.lock"))) == 0
+}
+
+// THE IDENTITY THE ROUTE DERIVES IS THE VERSION THE BUILD PRINTS: the parity this key rests on, by real execution over
+// this checkout. The members are every file under the build slice's declared roots (gunbc.compute.work_request
+// work_build_slice_source) as git lists them, tracked or not, which is what the build reads; the answer is this
+// checkout's `rustc --version --verbose`, the toolchain its rust-toolchain.toml pins; the route derives the identity
+// with its own member read and fold (restricted_compile_build_identity). The binary is the driver this checkout built,
+// which `gunbc test` has already found fresh against this checkout's slice. RED: the same members under another
+// toolchain answer are not that version. A stale build of the driver (one whose toolchain or slice is not this
+// checkout's) makes this red, and that red is the fact: the stored build would not be found under its own version.
+fn slice_roots() -> List<String> {
+  match work_build_slice_source {
+    DeclaredRootsComposition { directory_roots, file_paths } => concat(directory_roots |> map(d => d as String), file_paths |> map(f => f as String))
+    _ => []
+  }
+}
+
+test fn the_route_identity_of_this_checkout_is_the_version_its_build_prints() -> Bool {
+  let listed = shell.Exec.RunArgv(program: "git", arguments: concat(["ls-files", "--cached", "--others", "--"], slice_roots()))
+  let paths = split(s: listed.stdout, delimiter: "\n") |> filter(p => p != "")
+  let answer = shell.Exec.RunArgv(program: "rustc", arguments: ["--version", "--verbose"])
+  let version = shell.Exec.RunArgv(program: "target/release/gunbc", arguments: ["--version"])
+  let derived = restricted_compile_build_identity(src: ".", paths: paths, rustc_verbose: answer.stdout)
+  let other = restricted_compile_build_identity(src: ".", paths: paths, rustc_verbose: answer_other_commit)
+  listed.exit_code == 0 && answer.exit_code == 0 && version.exit_code == 0
+    && (match derived {
+      RestrictedBuildIdentityDerived { compiler } => trim(s: version.stdout) == concat("gunbc ", sha256_digest_wire_form(digest: compiler) as String)
+      _ => false
+    })
+    && derived_hex(i: other) != ""
+    && derived_hex(i: other) != derived_hex(i: derived)
+}
+
+// A MISS IS THE ONE ARM THAT BUILDS. RED: a refused lookup, an unconsulted store, a stored success whose part does
+// not verify, and a stored success that resolves to no binary each refuse as DependencyNotSucceeded under the build's
+// identity, and none of them builds -- a decision that read any of them as a miss would rebuild past a store fault.
+// CONTROL: the miss builds, and its read is never opened (the thunk would answer a verified-looking refusal).
+test fn a_missing_build_is_the_only_arm_that_builds() -> Bool {
+  let never = fn() { ComputeDependencyRefused { detail: "the read was opened on a miss" } }
+  let refused = fn() { ComputeDependencyRefused { detail: "the build record carries no verified part" } }
+  let empty = fn() { ComputeDependencyResolved { dependency: NoComputeDependency } }
+  let served = ComputeStoreServed { ending: "succeeded", identity: "stored-build", document: "{}" }
+  builds(d: restricted_compile_build_dependency_of(identity: "build", record: ComputeStoreAbsent, read: never))
+    && refused_as_dependency(d: restricted_compile_build_dependency_of(identity: "build", record: ComputeStoreRefused { detail: "integrity" }, read: never), identity: "build")
+    && refused_as_dependency(d: restricted_compile_build_dependency_of(identity: "build", record: ComputeStoreNotConsulted, read: never), identity: "build")
+    && refused_as_dependency(d: restricted_compile_build_dependency_of(identity: "build", record: served, read: refused), identity: "stored-build")
+    && refused_as_dependency(d: restricted_compile_build_dependency_of(identity: "build", record: served, read: empty), identity: "stored-build")
+}
+
+// A STORED BUILD RUNS ITS VERIFIED READING, AND THE ANSWER NAMES THAT BINARY (guards two and three, acceptance 4), with
+// the store's answers supplied at the decision interface. The reading is minted the one way a FabricBlobReading can be
+// (std.fabric_blob read_staged_fabric_blob, over a staged file), so its digest is the bytes' own. CONTROL: a served
+// record whose verified read resolves to that reading decides as stored under the stored build's identity, launches no
+// build, and runs exactly that reading; and the operation document built beside it names the build's identity and the
+// binary's SHA-256. RED: the same operation's document without the build members carries no build member, so the
+// SHA-256 is there because the route put it there.
+test fn a_stored_build_runs_its_verified_reading_and_the_answer_names_its_sha256() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_buildreuse.XXXXXX").path
+  let staged_path = join([root_path, "/build.gunbc"], "")
+  let staged = Filesystem.WriteCreateNew(path: staged_path, content: "gunbc-bytes")
+  let reading = read_staged_fabric_blob(path: staged_path as NonEmptyStr)
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  let tree = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
+  let subject = WorkSubject { manifest: manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555555"), provenance: GitTreeProvenance { tree: tree } }
+  let compile = WorkSucceeded { identity: "fixture-compile", outputs: [], log_path: "store:compute-work-log" }
+  let served = ComputeStoreServed { ending: "succeeded", identity: "fixture-build", document: "{}" }
+  staged.success
+    && (match reading {
+      FabricBlobReadRefused { fault: _ } => false
+      FabricBlobRead { reading: r } => {
+        let d = restricted_compile_build_dependency_of(identity: "build", record: served, read: fn() { ComputeDependencyResolved { dependency: VerifiedBuildBinaries { gunbc: r } } })
+        !builds(d: d)
+          && (match d {
+            RestrictedBuildStored { identity, gunbc } => {
+              let document = work_outcome_wire_beside(o: compile, subject: subject, op: CompileEntry { entry: "dag/x.dag" }, beside: restricted_compile_build_members(binary: RestrictedCompileBinaryUse { identity: identity, gunbc: gunbc, launched: false }))
+              identity == "fixture-build"
+                && (fabric_blob_reading_path(reading: gunbc) as String) == staged_path
+                && (gunbc.digest.hex as String) == sha256_hex_of_text(text: "gunbc-bytes")
+                && string_contains(s: document, pattern: join(["\"build\": {\"identity\": \"fixture-build\", \"gunbc_sha256\": \"", sha256_hex_of_text(text: "gunbc-bytes"), "\"}"], ""))
+                && !string_contains(s: work_outcome_wire(o: compile, subject: subject, op: CompileEntry { entry: "dag/x.dag" }), pattern: "\"build\":")
+            }
+            _ => false
+          })
+      }
+    })
+}
+
+// THE ADDRESS DIGEST IS SUPPLIED; THE ADMISSION IS NOT (the store witnesses' shape,
+// test.claim.materialization_store_witness witness_supplied_addressed). Deriving the store address of a
+// build request runs its SHA-256 in the evaluator, which is most of a real commit's eval steps and is not this
+// claim's subject; std.materialization_provider addressed_request_with_supplied_digest still derives the identity and
+// preimage from the request and still judges every component. The real derivation is
+// test.claim.materialization_provider_witness's subject, where it is compared with a digest derived outside this corpus.
+fn witness_supplied_addressed(req: ArtifactRequest) -> AddressedRequestAdmission {
+  addressed_request_with_supplied_digest(req: req, digest: manifest_of(hex: sha256_hex_of_text(text: serialize_content_hash(hash: request_key(req: req)) as String)))
+}
+
+fn opened(store: ComputeStore) -> LocalStoreCapability? {
+  match compute_store_open(store: store) {
+    ComputeStoreOpened { opening } => match opening { LocalStoreOpened { capability, durability: _ } => Present { value: capability }  LocalStoreUnavailable { root_path: _, cause: _ } => Absent }
+    ComputeStoreOpenRefused { detail: _ } => Absent
+  }
+}
+
+// The route's decision over the real store, as the route reads it: the record through compute_store_read's decider
+// and the part through compute_dependency_read's, each over the real store's lookup of the supplied address.
+fn decided_over(capability: LocalStoreCapability, addressed: AddressedRequest, identity: String) -> RestrictedCompileBuildDependency {
+  restricted_compile_build_dependency_of(identity: identity,
+    record: compute_store_read_decide(lookup: local_store_lookup_addressed(capability: capability, addressed: addressed)),
+    read: fn() { compute_dependency_decide(read: local_store_lookup_parts_addressed(capability: capability, addressed: addressed)) })
+}
+
+// THE REAL STORE, ONCE, THROUGH THE ROUTE'S COMMIT AND DECISION: the inhabitance claim the supplied readings above are
+// paired with. The request is the route's own (restricted_compile_build_request), and the record it commits carries the
+// compiler identity it is keyed on as its outcome identity, which the stored decision then names. Only the address
+// digest is supplied (witness_supplied_addressed); the record is written by the store's
+// real commit with the route's own payloads (restricted_compile_store_payloads) and the binary as its gunbc byte part,
+// and read back by the store's real lookups through the route's own deciders. CONTROL: the committed record decides as
+// stored, its binary the store's verified reading under the store root, whose SHA-256 is the staged bytes' own. RED:
+// after its stored binary's bytes are changed on disk, the record read itself refuses (the store verifies a record's
+// byte parts on lookup, so the corruption is caught before the part is read), and the decision is a refusal under
+// the build's identity, not a build -- so a corrupted part launches no build. The route is asserted, not only the
+// verdict: a refusal reached any other way is not this claim's.
+test fn a_corrupted_stored_binary_refuses_and_is_never_rebuilt_by_real_execution() -> Bool {
+  let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_buildreuse.XXXXXX").path
+  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
+  let staged_path = join([root_path, "/build.gunbc"], "")
+  let staged = Filesystem.WriteCreateNew(path: staged_path, content: "gunbc-bytes")
+  let tree = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
+  let subject = WorkSubject { manifest: manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555555"), provenance: GitTreeProvenance { tree: tree } }
+  let compiler = manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555555")
+  let identity = sha256_digest_wire_form(digest: compiler) as String
+  let request = restricted_compile_build_request(compiler: compiler)
+  let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: "store:compute-work-log" }
+  let held = match opened(store: store) {
+    Absent => false
+    Present { value: capability } => match witness_supplied_addressed(req: request) {
+      RequestAddressRefused { components: _, scope: _ } => false
+      RequestAddressed { addressed } => {
+        let committed = local_store_commit_addressed(capability: capability, addressed: addressed,
+          payloads: restricted_compile_store_payloads(document: work_outcome_wire(o: outcome, subject: subject, op: work_default_build()), log: "built\n"),
+          parts: [LocalStoreStagedPart { id: compute_work_binary_output(b: GunbcDriver), staged: staged_path as NonEmptyStr }])
+        let before = decided_over(capability: capability, addressed: addressed, identity: identity)
+        let part = match before { RestrictedBuildStored { identity: _, gunbc } => fabric_blob_reading_path(reading: gunbc) as String  _ => "" }
+        let verified = match before { RestrictedBuildStored { identity: stored, gunbc } => stored == identity && (gunbc.digest.hex as String) == sha256_hex_of_text(text: "gunbc-bytes")  _ => false }
+        let tampered = part != "" && Filesystem.Write(path: part, content: "gunbc-bytez").success
+        let record_after = compute_store_read_decide(lookup: local_store_lookup_addressed(capability: capability, addressed: addressed))
+        let after = decided_over(capability: capability, addressed: addressed, identity: identity)
+        (match committed.commit { StoreCommitSettled { receipt: _ } => true  _ => false })
+          && starts_with(s: part, prefix: root_path)
+          && verified
+          && tampered
+          && (match record_after { ComputeStoreRefused { detail: _ } => true  _ => false })
+          && refused_as_dependency(d: after, identity: identity)
+          && !builds(d: after)
+      }
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: root_path)
+  staged.success && held
+}

@@ -1,6 +1,6 @@
 module extdeps.tools.sha256sum
 
-import std.types { NonEmptyStr, Bool, Unit }
+import std.types { NonEmptyStr, Bool, Unit, String, List }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.tools { CliTool, SourceCoreutils }
@@ -171,4 +171,17 @@ fn sha256sum_verify_via_shell(path: NonEmptyStr, expected_digest: NonEmptyStr) -
       }
     }
   }
+}
+
+// sha256sum PATH: one line, the file's SHA-256 in lower-case hex, two spaces, and PATH (GNU coreutils manual,
+// "sha2 utilities", which share md5sum's output format).
+fn sha256sum_file_arguments(path: String) -> List<String> {
+  [path]
+}
+
+// sha256sum --check --status LIST: read each "HEX  PATH" line of LIST and verify PATH against HEX, printing nothing;
+// the exit status alone says whether every file matched (md5sum invocation, --status: "Exit successfully if all
+// files were verified, and with failure status otherwise").
+fn sha256sum_check_status_arguments(list_file: String) -> List<String> {
+  ["--check", "--status", list_file]
 }

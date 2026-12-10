@@ -188,6 +188,7 @@ type ArtifactRequest
   | ComputeWorkRequest { subject: WorkSubject, operation: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile }
   | FabricBlobRequest { address: FabricBlobAddress }
   | SourceSubjectRequest { tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest }
+  | CompilerBuildRequest { compiler: Sha256Digest, isolation: IsolationProfile }
 
 // THE NATIVE ROUTE'S THREE REQUEST FAMILIES (operator rulings 2026-09-11: the replacement native CI
 // job is a materialization). Each is a VARIANT for the reason the header gives: kind, declared
@@ -437,7 +438,8 @@ fn request_evaluation_bucket(identity: EvaluationIdentity, req: ArtifactRequest)
     module_verdict_bundle: s => evaluation_identity_index_bucket(evaluation: identity),
     compute_work: (sj, op, tc, iso) => evaluation_identity_index_bucket(evaluation: identity),
     fabric_blob: a => evaluation_identity_index_bucket(evaluation: identity),
-    source_subject: (t, pr, e) => evaluation_identity_index_bucket(evaluation: identity)
+    source_subject: (t, pr, e) => evaluation_identity_index_bucket(evaluation: identity),
+    compiler_build: (c, iso) => evaluation_identity_index_bucket(evaluation: identity)
   )
 }
 
@@ -534,7 +536,8 @@ fn request_git_object_rows(req: ArtifactRequest) -> List<EvaluationIdentityCompo
     source_subject: (t, pr, e) => [
       EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: git_object_identity_component(oid: t) },
       EvaluationIdentityComponentRow { ref: source_subject_provider_revision_ref, component: git_object_identity_component(oid: pr) }
-    ]
+    ],
+    compiler_build: (c, iso) => []
   )
 }
 
@@ -701,7 +704,8 @@ fn addressed_request_with_supplied_digest(req: ArtifactRequest, digest: Sha256Di
   decl_ref(module_path: "test.claim.materialization_provider_witness", decl_name: "witness_supplied_addressed"),
   decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "witness_supplied_addressed"),
   decl_ref(module_path: "test.claim.materialization_store_local_wet_witness", decl_name: "witness_supplied_addressed"),
-  decl_ref(module_path: "test.claim.materialization_store_local_immutable_pin_wet_witness", decl_name: "witness_supplied_addressed")
+  decl_ref(module_path: "test.claim.materialization_store_local_immutable_pin_wet_witness", decl_name: "witness_supplied_addressed"),
+  decl_ref(module_path: "test.claim.compute.restricted_compile_build_reuse_wet_witness", decl_name: "witness_supplied_addressed")
 ] {
   let bucket = evaluation_bucket_for_request(req: req)
   let refused = bucket.persistent_refusals
@@ -1208,6 +1212,49 @@ fn source_subject_judgment_contract(tree: GitObjectId, provider_revision: GitObj
   }
 }
 
+// CompilerBuildRequest: THE SEED'S COMPILER DRIVER BUILT FROM ONE CAUSE SET, keyed on that cause set's NATIVE
+// COMPILER IDENTITY -- the fold of the build slice's members and the build toolchain's `rustc -vV` answer that the
+// built binary itself stamps and prints as its version (std.content_hash compiler_identity_of_build_slice) -- and
+// on the isolation the build ran under. Those are the whole key, because they are the whole cause set the identity
+// names: the slice carries every source, manifest, lockfile and build configuration the binary links, and the
+// toolchain answer carries the compiler that built it. A provider-only fact (which serving program ran the build,
+// which packages its host carries) is not a cause the identity names, so it does not key apart: a later serving
+// program that builds the same slice under the same toolchain reaches the same stored binary.
+//
+// It names ONE operation, the release build of the gunbc driver (gunbc.compute.work_request work_default_build), so
+// the operation is a constant of the family rather than a field; a second build of one identity (another profile,
+// another binary) would be a field here before it was a request. Its record is the compute-work record every build
+// commits -- outcome, log, outputs manifest and the driver's byte part -- so it shares compute work's artifact kind,
+// decode and family budget; only the KEY RELATION is its own, and its declared-input refs are its own, so no
+// CompilerBuildRequest key can equal a ComputeWorkRequest key.
+//
+// CONSUMED BY EXECUTION: gunbc.compute.restricted_compile_serve keys its stored compiler build on it
+// (restricted_compile_build_request), reads it before any build runs and commits it after a build succeeds.
+fn compiler_build_judgment_contract(compiler: Sha256Digest, isolation: IsolationProfile) -> JudgmentContract {
+  JudgmentContract {
+    demand_identity: DemandIdentity {
+      kind: compute_work_artifact_kind,
+      subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: compiler)),
+      declared_inputs: [
+        DeclaredInput { ref: "compiler_build.requirement.isolation", component: identity_text_component(content: isolation_material(profile: isolation) as String) }
+      ]
+    },
+    result: ResultContract {
+      carries_semantic_value: true,
+      ordered_diagnostics: true,
+      carries_effect_requests_receipts: false,
+      carries_refusal_arm: true,
+      required_persisted_outputs: [
+        persisted_output(id: output_compute_work_outcome, occurrence_contract: SemanticOnly),
+        persisted_output(id: output_compute_work_log, occurrence_contract: SemanticOnly),
+        persisted_output(id: output_compute_work_outputs, occurrence_contract: SemanticOnly),
+        persisted_output(id: output_compute_work_gunbc_binary, occurrence_contract: SemanticOnly)
+      ]
+    },
+    demand_nature: IdempotentEffect
+  }
+}
+
 fn request_judgment_contract(req: ArtifactRequest) -> JudgmentContract {
   request_fold(
     req: req,
@@ -1220,7 +1267,8 @@ fn request_judgment_contract(req: ArtifactRequest) -> JudgmentContract {
     module_verdict_bundle: module_verdict_bundle_judgment_contract,
     compute_work: compute_work_judgment_contract,
     fabric_blob: fabric_blob_judgment_contract,
-    source_subject: source_subject_judgment_contract
+    source_subject: source_subject_judgment_contract,
+    compiler_build: compiler_build_judgment_contract
   )
 }
 
@@ -1235,7 +1283,8 @@ fn request_fold<T>(
   module_verdict_bundle: fn(NativeModuleVerdictBundleSubject) -> T,
   compute_work: fn(WorkSubject, WorkOperation, AdmittedToolchain, IsolationProfile) -> T,
   fabric_blob: fn(FabricBlobAddress) -> T,
-  source_subject: fn(GitObjectId, GitObjectId, Sha256Digest) -> T
+  source_subject: fn(GitObjectId, GitObjectId, Sha256Digest) -> T,
+  compiler_build: fn(Sha256Digest, IsolationProfile) -> T
 ) -> T {
   match req {
     ParseModuleRequest { source_digest: sd, compiler: c } => parse_module(sd, c)
@@ -1249,6 +1298,7 @@ fn request_fold<T>(
     ComputeWorkRequest { subject: sj, operation: op, toolchain: tc, isolation: iso } => compute_work(sj, op, tc, iso)
     FabricBlobRequest { address: a } => fabric_blob(a)
     SourceSubjectRequest { tree: t, provider_revision: pr, environment: e } => source_subject(t, pr, e)
+    CompilerBuildRequest { compiler: c, isolation: iso } => compiler_build(c, iso)
   }
 }
 

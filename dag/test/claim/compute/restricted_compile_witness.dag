@@ -35,14 +35,16 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText, RestrictedCompileUnitsRendering,
   restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
-  restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
+  restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
   restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name, restricted_compile_command_seconds_maximum,
+  RestrictedBuildUnit, RestrictedOperationUnit, restricted_compile_build_service_template_name, restricted_compile_build_socket_unit_name,
+  restricted_compile_miss_command_seconds_maximum, restricted_compile_built_gunbc, restricted_compile_kind_start_step_names,
 }
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
   restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
-  restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak,
+  restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak, restricted_compile_measured_binary_bytes,
 }
 import gunbc.compute.restricted_compile_time_rule {
   RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
@@ -54,7 +56,7 @@ import gunbc.compute.restricted_compile_time_rule {
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
-  restricted_compile_archive_members,
+  restricted_compile_archive_members, restricted_compile_build_archive_members,
   RestrictedCompileSourceFile,
 }
 import gunbc.compute.restricted_compile_serve {
@@ -70,6 +72,8 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
   restricted_compile_environment_preimage,
+  restricted_compile_build_trailer_of, RestrictedBuildTrailerRead, RestrictedBuildTrailerAbsent,
+  restricted_compile_build_members, RestrictedCompileBinaryUse,
 }
 import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
@@ -187,7 +191,7 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: max.free_disk_floor }
   (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: max }) { RestrictedCompileApproved { bundle: _, limits: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Absent, limits: Present { value: max }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Absent) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
@@ -281,8 +285,13 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
   let units = w_units(limits: restricted_compile_limit_maximums())
   let service = w_unit_text(units: units, name: restricted_compile_service_template_name)
   let socket = w_unit_text(units: units, name: restricted_compile_socket_unit_name)
-  count(units) == 3
+  let build = w_unit_text(units: units, name: restricted_compile_build_service_template_name)
+  let build_socket = w_unit_text(units: units, name: restricted_compile_build_socket_unit_name)
+  count(units) == 5
     && all(w_sandbox_lines, l => w_has_line(text: service, line: l))
+    && all(w_sandbox_lines, l => w_has_line(text: build, line: l))
+    && w_has_line(text: build_socket, line: "ListenStream=/run/gunbc-build.sock") && w_has_line(text: socket, line: "ListenStream=/run/gunbc-compile.sock")
+    && w_has_line(text: build_socket, line: "Accept=yes") && !string_contains(s: build_socket, pattern: "[Install]") && !string_contains(s: build, pattern: "[Install]")
     && w_has_line(text: socket, line: "Accept=yes") && w_has_line(text: socket, line: "MaxConnections=1") && w_has_line(text: socket, line: "SocketMode=0600")
     && !string_contains(s: socket, pattern: "[Install]") && !string_contains(s: service, pattern: "[Install]")
     // The empty root is the one the setup creates, and /dev/shm follows the private /dev.
@@ -296,7 +305,7 @@ test fn w_sandbox_settings_all_rendered() -> Bool {
 // is a plain cmp. RED: the alternatives link, a cmp with -s (which answers from the sizes /proc reports as
 // zero), and a build environment with no workspace root.
 test fn the_build_environment_names_real_programs_and_the_workspace() -> Bool {
-  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_service_template_name)
+  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_build_service_template_name)
   w_has_line(text: service, line: "Environment=CC=/usr/bin/gcc")
     && w_has_line(text: service, line: "Environment=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
     && w_has_line(text: service, line: "Environment=GUNBC_WORKSPACE_ROOT=/tmp")
@@ -318,9 +327,9 @@ fn w_build_line(service: String) -> String {
 
 test fn the_build_runs_as_many_jobs_as_its_cpu_bound() -> Bool {
   let at8 = w_approved()
-  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, free_disk_floor: at8.free_disk_floor }
-  let s8 = w_unit_text(units: w_units(limits: at8), name: restricted_compile_service_template_name)
-  let s4 = w_unit_text(units: w_units(limits: at4), name: restricted_compile_service_template_name)
+  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, build_output_bytes: at8.build_output_bytes, free_disk_floor: at8.free_disk_floor }
+  let s8 = w_unit_text(units: w_units(limits: at8), name: restricted_compile_build_service_template_name)
+  let s4 = w_unit_text(units: w_units(limits: at4), name: restricted_compile_build_service_template_name)
   let l8 = w_build_line(service: s8)
   let l4 = w_build_line(service: s4)
   hardware_thread_count_value(t: at8.cpu) == 8
@@ -329,12 +338,58 @@ test fn the_build_runs_as_many_jobs_as_its_cpu_bound() -> Bool {
     && count(split(s: l8, delimiter: "--jobs")) == 2
 }
 
+// ONLY THE BUILD UNIT BUILDS (gunbc.design_ruling restricted_compile_build_reuse_operator_approved_2026_12_09, guard
+// one). GREEN: the build template runs cargo with the bundle in its view and writes the binary and its trailer; the
+// operation template checks the supplied binary, then makes it executable, and runs the compile with it. RED: the
+// operation template names cargo, the bundle's toolchain, a cargo environment or the build's output path; the build
+// template names the compile or the claim run.
+test fn only_the_build_unit_builds_and_the_operation_unit_runs_the_supplied_binary() -> Bool {
+  let units = w_units(limits: restricted_compile_limit_maximums())
+  let build = w_unit_text(units: units, name: restricted_compile_build_service_template_name)
+  let operation = w_unit_text(units: units, name: restricted_compile_service_template_name)
+  w_build_line(service: build) != ""
+    && w_has_line(text: build, line: "BindReadOnlyPaths=/opt/gunbc-compile/bundle/fixture-1")
+    && w_has_line(text: build, line: concat("ExecStart=/usr/bin/cat -- ", restricted_compile_built_gunbc()))
+    && string_contains(s: build, pattern: join(["\nExecStart=/usr/bin/echo\nExecStart=/usr/bin/wc -c ", restricted_compile_built_gunbc(), "\nExecStart=/usr/bin/sha256sum ", restricted_compile_built_gunbc(), "\nExecStopPost="], ""))
+    && w_has_line(text: build, line: concat("ExecStart=/usr/bin/sha256sum ", restricted_compile_built_gunbc()))
+    && !string_contains(s: build, pattern: " compile --source-root") && !string_contains(s: build, pattern: "/tmp/.remote-compile/gunbc")
+    && w_build_line(service: operation) == ""
+    && !string_contains(s: operation, pattern: "cargo") && !string_contains(s: operation, pattern: "/opt/gunbc-compile/bundle")
+    && !string_contains(s: operation, pattern: "RUSTC") && !string_contains(s: operation, pattern: restricted_compile_built_gunbc())
+    && string_contains(s: operation, pattern: "ExecStart=/usr/bin/echo start-step binary-digest\nExecStart=/usr/bin/sha256sum --check --status /tmp/.remote-compile/gunbc.sha256\nExecStart=/usr/bin/echo start-step binary-mode\nExecStart=/usr/bin/chmod 0500 /tmp/.remote-compile/gunbc\n")
+    && string_contains(s: operation, pattern: "ExecStart=/usr/bin/xargs -0 -r -a /tmp/.remote-compile/path -n 1 -x /tmp/.remote-compile/gunbc compile ")
+    && w_has_line(text: operation, line: "Environment=GUNBC_WORKSPACE_ROOT=/tmp")
+}
+
+// THE BUILD ANSWER'S TRAILER LOCATES THE BINARY BY ITS BYTE COUNT. GREEN: a five-line trailer naming the built path
+// gives the text's length as the answer's size less the binary, its newline and the trailer. RED: a trailer naming
+// another path, a short digest, four lines, and a byte count larger than the answer.
+fn w_trailer(count_text: String, hex: String, path: String) -> String {
+  join([concat(concat(count_text, " "), path), join([hex, "  ", path], ""), "success", "exited", "0", ""], "\n")
+}
+
+data w_hex: String = "a3605185b4a9c6b1e1c0a3605185b4a9c6b1e1c0a3605185b4a9c6b1e1c04e21"
+
+test fn the_build_trailer_locates_the_binary_by_its_byte_count() -> Bool {
+  let built = restricted_compile_built_gunbc()
+  let tail = w_trailer(count_text: "1000", hex: w_hex, path: built)
+  (match restricted_compile_build_trailer_of(tail: tail, size: 1500) {
+    RestrictedBuildTrailerRead { head_bytes, binary_bytes, sha256, markers } =>
+      head_bytes == 1500 - 1000 - 1 - string_length(s: tail) && binary_bytes == 1000 && sha256 == w_hex && markers == "success\nexited\n0\n"
+    RestrictedBuildTrailerAbsent => false
+  })
+    && restricted_compile_build_trailer_of(tail: w_trailer(count_text: "1000", hex: w_hex, path: "/var/tmp/other"), size: 1500) == RestrictedBuildTrailerAbsent
+    && restricted_compile_build_trailer_of(tail: w_trailer(count_text: "1000", hex: substring(s: w_hex, start: 0, end: 63), path: built), size: 1500) == RestrictedBuildTrailerAbsent
+    && restricted_compile_build_trailer_of(tail: join(["success", "exited", "0", "x", ""], "\n"), size: 1500) == RestrictedBuildTrailerAbsent
+    && restricted_compile_build_trailer_of(tail: tail, size: 900) == RestrictedBuildTrailerAbsent
+}
+
 // EVERY STEP BEFORE THE BUILD IS LABELLED, IN ORDER: each check and the unpack is preceded by its own label
 // line, so the answer names the step that stopped a start. RED: a check with no label before it.
 test fn every_start_step_is_labelled_before_it_runs() -> Bool {
   let max = restricted_compile_limit_maximums()
   let service = w_unit_text(units: w_units(limits: max), name: restricted_compile_service_template_name)
-  let names = restricted_compile_start_step_names()
+  let names = restricted_compile_kind_start_step_names(kind: RestrictedOperationUnit)
   let lines = split(s: service, delimiter: "\n")
   count(names) > 1
     && all(names, n => any(lines, l => l == join(["ExecStartPre=/usr/bin/echo start-step ", n], "")) || any(lines, l => l == join(["ExecStart=/usr/bin/echo start-step ", n], "")))
@@ -354,7 +409,7 @@ test fn a_command_word_systemd_would_reinterpret_refuses() -> Bool {
 
 test fn w_unit_start_checks_read_slice_limits() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: max.free_disk_floor }
   let service = w_unit_text(units: w_units(limits: lower), name: restricted_compile_service_template_name)
   let around_unpack = split(s: service, delimiter: "\nExecStart=/usr/bin/tar")
   let before = match around_unpack |> first { Present { value: b } => b  Absent => "" }
@@ -369,7 +424,7 @@ test fn w_unit_start_checks_read_slice_limits() -> Bool {
 
 test fn w_limits_above_maximum_refuse() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: max.free_disk_floor }
   restricted_compile_limits_within_maximums(limits: max)
     && restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
     && !restricted_compile_limits_within_maximums(limits: more_memory)
@@ -416,7 +471,12 @@ test fn the_units_render_only_an_admitted_supplied_time() -> Bool {
   }
   let zero = match w_units_at(command_seconds: 0) { RestrictedCompileUnitsRefused { reason } => string_contains(s: reason, pattern: "per-command time is zero or above its maximum")  RestrictedCompileUnitsRendered { units: _ } => false }
   let over = match w_units_at(command_seconds: restricted_compile_command_seconds_maximum() + 1) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false }
-  let at_max = match w_units_at(command_seconds: restricted_compile_command_seconds_maximum()) { RestrictedCompileUnitsRendered { units: _ } => true  RestrictedCompileUnitsRefused { reason: _ } => false }
+  // The largest time that renders is the one whose miss path -- a build transfer and an operation transfer under one
+  // seat -- fits the term (restricted_compile_miss_command_seconds_maximum), below the lease maximum of one transfer.
+  let miss_max = restricted_compile_miss_command_seconds_maximum(limits: restricted_compile_limit_maximums())
+  let at_max = match w_units_at(command_seconds: miss_max) { RestrictedCompileUnitsRendered { units: _ } => true  RestrictedCompileUnitsRefused { reason: _ } => false }
+    && miss_max < restricted_compile_command_seconds_maximum()
+    && match w_units_at(command_seconds: miss_max + 1) { RestrictedCompileUnitsRefused { reason } => string_contains(s: reason, pattern: "one seat")  RestrictedCompileUnitsRendered { units: _ } => false }
   timed && zero && over && at_max
 }
 
@@ -496,11 +556,30 @@ test fn a_time_above_the_lease_maximum_refuses() -> Bool {
 // THE FREE-DISK FLOOR MAY ONLY BE RAISED: a floor above the least is admitted, and one byte below it refuses.
 test fn the_free_disk_floor_may_only_be_raised() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
-  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
+  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
+  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
   restricted_compile_limits_within_maximums(limits: raised)
     && !restricted_compile_limits_within_maximums(limits: lowered)
     && match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: lowered }) { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
+}
+
+// THE BUILD UNIT'S OUTPUT BOUND HAS A LEAST AND A MAXIMUM (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, item 3). RED: one byte below the measured binary plus
+// the log's bound refuses -- every build's answer would reach its bound and none could be stored -- and so does one
+// byte above the share of the compute_work family a stored build may take. CONTROL: the least itself is admitted,
+// and the approved row stands approved.
+fn w_build_output_at(max: RestrictedCompileLimits, n: Int) -> RestrictedCompileLimits {
+  RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: n, free_disk_floor: max.free_disk_floor }
+}
+
+test fn w_build_output_bound_has_a_least_and_a_maximum() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let least = restricted_compile_measured_binary_bytes + max.output_bytes
+  restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: least))
+    && !restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: least - 1))
+    && restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: max.build_output_bytes))
+    && !restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: max.build_output_bytes + 1))
+    && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
 }
 
 // THE DISK ADMISSION: every file system a build writes to must have the floor free. RED: one below the
@@ -578,6 +657,20 @@ test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
     && (match restricted_compile_archive_check(listing: join([line(name: "dag/x.dag"), line(name: "Cargo.lock")], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
 }
 
+// THE BUILD UNIT'S ARCHIVE IS EXACTLY THE SLICE (the control of gunbc.integration_concern
+// restricted_compile_stored_build_serves_later_requests). RED: a .dag module, a v2 file, a request file and a source
+// file of a workspace member the executable does not link are all admitted paths of the tree, and none reaches the
+// build unit. CONTROL: the slice's own members do, in listing order -- the workspace files, the executable's source,
+// and the unlinked member's manifest, which cargo needs to load the workspace.
+test fn w_build_unit_archive_is_exactly_the_slice() -> Bool {
+  let paths = [
+    "Cargo.lock", "Cargo.toml", ".remote-compile/path", "dag/gunbc/x.dag", "src/v1/stage0/src/lib.rs",
+    "src/v1/stage0_emit_core/Cargo.toml", "src/v1/stage0_emit_core/src/emit.rs", "src/v2/std/b.dag",
+  ]
+  restricted_compile_build_archive_members(paths: paths)
+    == ["Cargo.lock", "Cargo.toml", "src/v1/stage0/src/lib.rs", "src/v1/stage0_emit_core/Cargo.toml"]
+}
+
 // THE TREE RECEIPT IS THE SERVICE'S MEMBER: it is archived after the submitted files, and a submitted path
 // that names it refuses. CONTROL: the same row under another name is admitted.
 test fn the_tree_receipt_is_the_services_own_member() -> Bool {
@@ -624,11 +717,11 @@ data w_unit_name: String = "gunbc-compile@3-4242-2000.service"
 data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
 
 fn w_answer(text: String) -> Bool {
-  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()))
+  restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(kind: RestrictedOperationUnit, text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()))
 }
 
 fn w_no_result(text: String, size: Int) -> Bool {
-  match restricted_compile_answer_reading(text: text, size_bytes: size, limits: restricted_compile_limit_maximums()) {
+  match restricted_compile_answer_reading(kind: RestrictedOperationUnit, text: text, size_bytes: size, limits: restricted_compile_limit_maximums()) {
     RestrictedCompileNoResult { reason: _ } => true
     RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileAnswered { invocation: _, body: _, ending: _ } => false
@@ -636,11 +729,11 @@ fn w_no_result(text: String, size: Int) -> Bool {
 }
 
 fn w_labels(n: Int) -> List<String> {
-  map(take_prefix(restricted_compile_start_step_names(), n), name => concat("start-step ", name))
+  map(take_prefix(restricted_compile_kind_start_step_names(kind: RestrictedOperationUnit), n), name => concat("start-step ", name))
 }
 
 fn w_all_labels() -> List<String> {
-  w_labels(n: count(restricted_compile_start_step_names()))
+  w_labels(n: count(restricted_compile_kind_start_step_names(kind: RestrictedOperationUnit)))
 }
 
 // THE OPENING EVERY ANSWER HAS: the unit's own name, then the labels.
@@ -672,7 +765,7 @@ test fn the_end_markers_read_as_the_managers_ending() -> Bool {
   let killed = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "oom-kill", "killed", "TERM", ""])), "\n")
   let killed_numbered = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "oom-kill", "killed", "0", ""])), "\n")
   let exited_named = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiling", "success", "exited", "TERM", ""])), "\n")
-  (match restricted_compile_answer_reading(text: killed, size_bytes: string_length(s: killed), limits: max) {
+  (match restricted_compile_answer_reading(kind: RestrictedOperationUnit, text: killed, size_bytes: string_length(s: killed), limits: max) {
     RestrictedCompileAnswered { invocation: _, body: _, ending } =>
       restricted_unit_ending_wire(ending: ending) == "oom-kill signal(TERM)" && restricted_unit_over_memory_grant(ending: ending)
     _ => false
@@ -686,16 +779,16 @@ test fn the_end_markers_read_as_the_managers_ending() -> Bool {
 // printed is the detail. RED: labels out of the unit's order, and a build that started with a label missing.
 test fn a_failed_start_step_reaches_the_client_named() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let names = restricted_compile_start_step_names()
+  let names = restricted_compile_kind_start_step_names(kind: RestrictedOperationUnit)
   let third = match names |> skip(n: 2) |> first { Present { value: n } => n  Absent => "" }
   let refused = join(w_opened(lines: concat(w_labels(n: 3), ["/proc/net/dev differs", "exit-code", ""])), "\n")
   let shuffled = join(w_opened(lines: concat(concat(w_labels(n: 1), ["start-step unpack"]), ["exit-code", ""])), "\n")
   let skipped = join(w_opened(lines: concat(w_all_labels() |> skip(n: 1), [w_invocation, "compiled", "success", "exited", "0", ""])), "\n")
-  (match restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max) {
+  (match restricted_compile_answer_reading(kind: RestrictedOperationUnit, text: refused, size_bytes: string_length(s: refused), limits: max) {
     RestrictedCompileStartRefused { step, detail } => step == third && third != "" && string_contains(s: detail, pattern: "/proc/net/dev differs")
     _ => false
   })
-    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max))
+    && !restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(kind: RestrictedOperationUnit, text: refused, size_bytes: string_length(s: refused), limits: max))
     && string_contains(s: restricted_compile_start_refusal_text(step: third, detail: "x"), pattern: third)
     && w_no_result(text: shuffled, size: string_length(s: shuffled))
     && w_no_result(text: skipped, size: string_length(s: skipped))
@@ -731,13 +824,19 @@ test fn release_needs_all_four_conditions() -> Bool {
 // two-field instance, and a name that is not the first line.
 test fn the_answer_names_its_own_build_unit() -> Bool {
   let opened = join(w_opened(lines: [w_invocation, ""]), "\n")
-  (match restricted_compile_answer_unit(text: opened) { Present { value: u } => (u as String) == w_unit_name  Absent => false })
-    && restricted_compile_unit_of_attribution(line: "0::/user.slice/gunbc-compile@3-4242-2000.service") == none
-    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile-transfer@3-4242-2000.service") == none
-    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-42x2-2000.service") == none
-    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-4242.service") == none
-    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service/x") == none
-    && restricted_compile_answer_unit(text: join([w_invocation, w_attribution, ""], "\n")) == none
+  let op = RestrictedOperationUnit
+  (match restricted_compile_answer_unit(kind: op, text: opened) { Present { value: u } => (u as String) == w_unit_name  Absent => false })
+    && restricted_compile_unit_of_attribution(line: "0::/user.slice/gunbc-compile@3-4242-2000.service", kind: op) == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile-transfer@3-4242-2000.service", kind: op) == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-42x2-2000.service", kind: op) == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-4242.service", kind: op) == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service/x", kind: op) == none
+    && restricted_compile_answer_unit(kind: op, text: join([w_invocation, w_attribution, ""], "\n")) == none
+    // EACH SOCKET'S ANSWER NAMES A UNIT OF ITS OWN TEMPLATE. GREEN: the build unit's name read for the build socket.
+    // RED: the same name read for the operation socket, and the operation unit's name read for the build socket.
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-build@3-4242-2000.service", kind: RestrictedBuildUnit) != none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-build@3-4242-2000.service", kind: op) == none
+    && restricted_compile_unit_of_attribution(line: w_attribution, kind: RestrictedBuildUnit) == none
 }
 
 // THE ATTRIBUTION IS THE UNIT'S FIRST COMMAND, before any start check reads anything and before the
@@ -763,14 +862,14 @@ data w_pool_192gib: ByteSize = byte_size(count: 206158430208)
 fn w_approved() -> RestrictedCompileLimits {
   match restricted_compile_approved_limits {
     Present { value: l } => l
-    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
+    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, output_bytes: 0, build_output_bytes: 0, free_disk_floor: byte_size(count: 0) }
   }
 }
 data w_serving_measured: ByteSize = byte_size(count: 9649573888)
 
 // ONE BUILD'S LIMITS AS A SUPPLIED VALUE: 6 GiB, 8 threads.
 fn w_limits_6gib() -> RestrictedCompileLimits {
-  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, build_output_bytes: 53303805, free_disk_floor: byte_size(count: 2600000000) }
 }
 
 // THE MEMORY LIMIT IS WHOLE 64 KiB GRANULES, ROUNDED UP BY THE FORMULA (gunbc.design_ruling
@@ -954,7 +1053,7 @@ test fn the_units_carry_the_count_of_builds_at_once() -> Bool {
   let socket = w_unit_text(units: units, name: restricted_compile_socket_unit_name)
   let service = w_unit_text(units: units, name: restricted_compile_service_template_name)
   let slice = restricted_compile_slice_bounds(limits: limits, slots: 8)
-  count(units) == 3
+  count(units) == 5
     && w_has_line(text: socket, line: "MaxConnections=8") && !w_has_line(text: socket, line: "MaxConnections=1")
     && byte_size_count(b: slice.memory) == byte_size_count(b: restricted_compile_memory_bytes(memory: limits.memory)) * 8
     && hardware_thread_count_value(t: slice.cpu) == hardware_thread_count_value(t: limits.cpu) * 8
@@ -1118,7 +1217,9 @@ test fn the_reservation_reference_names_the_attempt_not_the_identity() -> Bool {
   (one as String) != (two as String)
     && (one as String) != (id as String)
     && starts_with(s: one as String, prefix: id as String)
-    && (restricted_compile_transfer_unit(identity: id, ordinal: 1) as String) != (restricted_compile_transfer_unit(identity: id, ordinal: 2) as String)
+    && (restricted_compile_transfer_unit(kind: RestrictedOperationUnit, identity: id, ordinal: 1) as String) != (restricted_compile_transfer_unit(kind: RestrictedOperationUnit, identity: id, ordinal: 2) as String)
+    // The build transfer and the operation transfer of one attempt are two units.
+    && (restricted_compile_transfer_unit(kind: RestrictedBuildUnit, identity: id, ordinal: 1) as String) != (restricted_compile_transfer_unit(kind: RestrictedOperationUnit, identity: id, ordinal: 1) as String)
 }
 
 fn w_is_served(e: RemoteBuildServeEnding) -> Bool {
@@ -1250,7 +1351,7 @@ test fn the_check_reads_pending_reloads_and_the_systemd_version() -> Bool {
   let none_pending = restricted_compile_reload_findings(units: units, need_reload: map(units, u => Present { value: "no" }))
   let one_pending = restricted_compile_reload_findings(units: units, need_reload: concat([Present { value: "yes" }], map(units |> skip(n: 1), u => Present { value: "no" })))
   let unread = restricted_compile_reload_findings(units: units, need_reload: map(units, u => Absent))
-  n == 3 && count(none_pending) == n && all(none_pending, f => f.holds)
+  n == 5 && count(none_pending) == n && all(none_pending, f => f.holds)
     && !all(one_pending, f => f.holds) && !any(unread, f => f.holds)
     && restricted_compile_systemd_finding(running: Present { value: "systemd 255 (255.4-1ubuntu8)" }, approved: Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds
     && !restricted_compile_systemd_finding(running: Present { value: "systemd 256 (256.1)" }, approved: Present { value: "systemd 255 (255.4-1ubuntu8)" }).holds

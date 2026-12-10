@@ -1,0 +1,50 @@
+module gunbc.integration_concern.restricted_compile_stored_build_serves_later_requests
+
+// One row of the integration-concern register; the roster derives it from this file. The restricted compile
+// route's accepted risk of reusing a stored build (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09): the risk, what limits it, and when it is revisited,
+// with no host detail. It is not a rung drop -- reuse lowers no existing guarantee.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.optional { Present }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged, restricted_compile_build_reuse_risks_accepted_revision }
+
+data restricted_compile_stored_build_serves_later_requests: IntegrationConcern = IntegrationConcern {
+  identity: "restricted_compile_stored_build_serves_later_requests",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_served_or_built"),
+    requirement: "a stored gunbc build is the build of its slice, and nothing a later request depends on was chosen by an earlier submitter",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_build_reuse_operator_approved_2026_12_09") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_served_or_built"),
+    tail: [decl_ref(module_path: "gunbc.compute.restricted_compile_source", decl_name: "restricted_compile_build_archive_members")],
+  },
+  question: "A stored build serves every later request with the same build slice. A build in the slice-only unit can read only its slice and root's read-only environment, so its binary is chosen by the slice's own source. A slice someone else wrote is that person's code whether it is stored or rebuilt. A sandbox escape that tampers with a stored build affects every request with that slice until eviction or redeploy, not one tree. Accepted by the operator on 2026-12-09. What limits it: slice-only build units; the key is the full slice's bytes (SHA-256) plus the toolchain and the build's fixed isolation; reuse only through a verified store read, whose refusal refuses the request and never rebuilds; each answer names the build and the binary it ran; the binary never leaves the route.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: restricted_compile_build_reuse_risks_accepted_revision,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_build_reuse_operator_approved_2026_12_09") },
+        tail: [],
+      },
+      account: "Accepted by the operator with the compile-reuse design on 2026-12-09 (option D, content-addressed); recorded with the build unit's archive that confines it.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.restricted_compile_source", decl_name: "restricted_compile_build_archive_members") },
+    preserve: [
+      PreservedObligation {
+        holder: decl_ref(module_path: "gunbc.compute.restricted_compile_source", decl_name: "restricted_compile_build_archive_members"),
+        control: Present { value: decl_ref(module_path: "test.claim.compute.restricted_compile_witness", decl_name: "w_build_unit_archive_is_exactly_the_slice") },
+        statement: "the build unit receives exactly the build slice of the admitted tree, so no path outside the key reaches the unit whose binary later requests run",
+      },
+    ],
+    next: climbs_when(capability: "revisit when a stored build or its binary is used outside the compile unit (returned to a client, run as a seed, or cited as proof)"),
+  },
+}

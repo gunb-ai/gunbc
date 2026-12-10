@@ -146,14 +146,25 @@ pub fn observed_build_toolchain_identity() -> Result<String, String> {
     // which is the under-approximation this axis exists to prevent. The lines are joined with the
     // separator `; ` so every field survives the stamp, and this function is the single spelling of
     // the answer for both the build and any reader that re-observes it, so the two cannot drift.
-    let lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
+    toolchain_identity_of_answer(&String::from_utf8_lossy(&output.stdout))
+        .map_err(|cause| format!("{rustc} --version --verbose {cause}"))
+}
+
+/// THE TOOLCHAIN AXIS OF AN ANSWER ALREADY IN HAND: a `rustc --version --verbose` answer, each line
+/// trimmed, empty lines dropped, the rest joined with `; ` (why one line: `observed_build_toolchain_identity`).
+/// The build observes its own `$RUSTC` and passes the answer here; a reader that was handed an
+/// answer -- the remote compile route reading its approved bundle's toolchain (`std.content_hash`
+/// `compiler_identity_of_build_slice`) -- passes it here too, so the two spell the axis one way.
+/// The normalisation is idempotent: a stamped axis, read back, is its own axis. An answer with no
+/// line refuses.
+pub fn toolchain_identity_of_answer(answer: &str) -> Result<String, String> {
+    let lines: Vec<&str> = answer
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .map(str::to_string)
         .collect();
     if lines.is_empty() {
-        return Err(format!("{rustc} --version --verbose answered nothing"));
+        return Err("answered nothing".to_string());
     }
     Ok(lines.join("; "))
 }
@@ -328,17 +339,91 @@ fn length_prefixed(bytes: &[u8], into: &mut sha2::Sha256) {
     into.update(bytes);
 }
 
+/// THE SLICE IDENTITY'S ONE HASHER: length-prefixed (path, bytes) members, each path strictly after
+/// the one before it in byte order. Every producer of a slice identity folds through this, whether
+/// it walks a checkout (`build_slice_identity`) or was handed the members (`slice_identity_of_entries`),
+/// so the two cannot frame or order the preimage differently. A member out of order, or a path
+/// twice, refuses: the order is part of what makes the encoding injective over a SET of members.
+pub struct SliceIdentityFold {
+    hasher: sha2::Sha256,
+    last: Option<String>,
+}
+
+impl Default for SliceIdentityFold {
+    fn default() -> Self {
+        use sha2::Digest;
+        SliceIdentityFold {
+            hasher: sha2::Sha256::new(),
+            last: None,
+        }
+    }
+}
+
+impl SliceIdentityFold {
+    pub fn member(&mut self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        if let Some(last) = &self.last {
+            if path.as_bytes() <= last.as_bytes() {
+                return Err(format!(
+                    "slice member {path} is not strictly after {last} in byte order (a path twice, or out of order)"
+                ));
+            }
+        }
+        length_prefixed(path.as_bytes(), &mut self.hasher);
+        length_prefixed(bytes, &mut self.hasher);
+        self.last = Some(path.to_string());
+        Ok(())
+    }
+
+    /// The identity in the `sha256:<hex>` wire form. A fold with no member refuses: an empty slice
+    /// names no compiler.
+    pub fn finish(self) -> Result<String, String> {
+        use sha2::Digest;
+        if self.last.is_none() {
+            return Err("the build slice has no member".to_string());
+        }
+        let digest = self.hasher.finalize();
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        Ok(format!("sha256:{hex}"))
+    }
+}
+
 /// THE IDENTITY of this checkout's build slice, in the `sha256:<hex>` wire form.
 pub fn build_slice_identity(workspace: &Path) -> Result<String, String> {
-    use sha2::Digest;
-    let mut hasher = sha2::Sha256::new();
+    let mut fold = SliceIdentityFold::default();
     for (rel, path) in build_slice_files(workspace)? {
         let bytes =
             std::fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        length_prefixed(rel.as_bytes(), &mut hasher);
-        length_prefixed(&bytes, &mut hasher);
+        fold.member(&rel, &bytes)?;
     }
-    let digest = hasher.finalize();
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    Ok(format!("sha256:{hex}"))
+    fold.finish()
+}
+
+/// THE IDENTITY of a build slice whose members were HANDED IN as (path, bytes) entries rather than
+/// walked: sorted into byte order of the path and folded by the one hasher, so a set of members
+/// equal to a checkout's slice has that checkout's identity whatever order it arrived in. A path
+/// twice refuses (the fold sees it), as does an empty set.
+pub fn slice_identity_of_entries(entries: &[(&str, &[u8])]) -> Result<String, String> {
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by(|a, b| entries[*a].0.as_bytes().cmp(entries[*b].0.as_bytes()));
+    let mut fold = SliceIdentityFold::default();
+    for index in order {
+        let (path, bytes) = entries[index];
+        fold.member(path, bytes)?;
+    }
+    fold.finish()
+}
+
+/// THE COMPILER IDENTITY OF A HANDED-IN SLICE AND TOOLCHAIN ANSWER: `compiler_identity_from_sources`
+/// over `slice_identity_of_entries` and `toolchain_identity_of_answer` -- the value build.rs stamps
+/// as `COMPILER_IDENTITY_ENV`, computed by a reader that holds the members and the `rustc -vV`
+/// answer instead of building them. This is the host realization of `std.content_hash`
+/// `compiler_identity_of_build_slice`; it holds no framing, order or normalisation of its own.
+pub fn compiler_identity_of_entries(
+    entries: &[(&str, &[u8])],
+    rustc_verbose: &str,
+) -> Result<String, String> {
+    let read_set = slice_identity_of_entries(entries)?;
+    let toolchain = toolchain_identity_of_answer(rustc_verbose)
+        .map_err(|cause| format!("the toolchain answer {cause}"))?;
+    Ok(compiler_identity_from_sources(&read_set, &toolchain))
 }
