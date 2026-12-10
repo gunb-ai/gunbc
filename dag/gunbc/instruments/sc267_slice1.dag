@@ -189,6 +189,18 @@ test fn s_order() -> std.process.ProcessExit {
   }
 }
 
+fn step_mark(a: Bacc, path: String, suffix: String) -> Bacc {
+  let nm = concat(a.marks, concat("|", concat(path, suffix)))
+  Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: nm)
+  Bacc { last_read: path, reads: a.reads + 1, root_count: a.root_count, marks: nm }
+}
+
+fn step_ok(a: Bacc, path: String, n: Int) -> Bacc {
+  let nm = concat(a.marks, concat("|", concat(path, concat(" ok ", int_to_decimal_string(value: n)))))
+  Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: nm)
+  Bacc { last_read: path, reads: a.reads + 1, root_count: a.root_count + n, marks: nm }
+}
+
 fn locf_over(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>, ds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
   let acc = fold_list(
     xs: ds,
@@ -197,32 +209,13 @@ fn locf_over(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>, 
       match list_at_optional(xs: ig, index: a.reads) {
         Present { value: w } =>
           match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [w]) {
-            Accepted { value: roots, diagnostics: _ } =>
-              Bacc {
-                last_read: fact.path,
-                reads: a.reads + 1,
-                root_count: a.root_count + std.algebra.length(xs: roots),
-                marks: concat(a.marks, concat("|", concat(fact.path, concat(" ok ", int_to_decimal_string(value: std.algebra.length(xs: roots))))))
-              }
-            Rejected { diagnostics: _ } =>
-              Bacc {
-                last_read: fact.path,
-                reads: a.reads + 1,
-                root_count: a.root_count,
-                marks: concat(a.marks, concat("|", concat(fact.path, " locfail")))
-              }
+            Accepted { value: roots, diagnostics: _ } => step_ok(a: a, path: fact.path, n: std.algebra.length(xs: roots))
+            Rejected { diagnostics: _ } => step_mark(a: a, path: fact.path, suffix: " locfail")
           }
-        Absent =>
-          Bacc {
-            last_read: fact.path,
-            reads: a.reads + 1,
-            root_count: a.root_count,
-            marks: concat(a.marks, concat("|", concat(fact.path, " noindex")))
-          }
+        Absent => step_mark(a: a, path: fact.path, suffix: " noindex")
       }
     }
   )
-  Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: acc.marks)
   fail(concat("L|done|reads=", concat(int_to_decimal_string(value: acc.reads), concat("|roots=", concat(int_to_decimal_string(value: acc.root_count), concat("|", acc.marks))))))
 }
 
