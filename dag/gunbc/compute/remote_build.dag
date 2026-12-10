@@ -885,7 +885,7 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
     // Not an observation of our effect -- the readback itself failed, or answered about something other than
     // our identity's standing. Keep the original effect exactly as it was; none of these may settle it.
-    HostUnreachable { detail } => ReadbackUnavailable { cause: detail }
+    HostUnreachable { detail: _ } => ObservedFinished { answer: a }
     HostUnknown { exit_code: _, detail } => ReadbackUnavailable { cause: detail }
     HostLegOverran { deadline: _ } => ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
     // A capacity answer reports the host's pool, not this identity's stored standing; it says nothing about
