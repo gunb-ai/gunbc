@@ -1706,21 +1706,24 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   decomposition(node: "dispatched-claims-close-with-one-terminal-entry", waits_on: [], stages: [
     [
       leaf(label: "the lab's attempt report reads each attempt's recorded change, audit verdict, review verdicts and publication instead of the constant dispatch_attempt_evidence builds, an unrecorded outcome reported as unrecorded", days: 3),
+      leaf(label: "an automatic roadmap dispatch opens one durable claim with a declared actor and return_to principal and binds its attempt to it (LaunchForClaim) before work starts, a retry or replay opening no second claim", days: 3),
     ],
     [
-      leaf(label: "each attempt's terminal outcome appended to the roadmap event log as the one terminal entry of its claim, an audit or review rejection's reasons carried as an escalation", days: 3),
+      leaf(label: "each attempt's outcome appended to the roadmap event log under its claim, the law declaring which entry settles a claim (ResultReturned once per attempt, acceptance once per node), two attempts under one claim settling it once, an audit or review rejection's reasons carried as an escalation", days: 4),
     ],
     [
       leaf(label: "the balance projection served beside the standings and the append law refusing a re-claim over an open claim, controlled on the 2026-12-10 log (37 re-claims, 9 open)", days: 3),
       leaf(label: "a claim open past its declared deadline reported as an escalation, never as nothing", days: 2),
     ],
   ]),
-  decomposition(node: "replan-criterion-and-decision-modeled", waits_on: [], stages: [
+  decomposition(node: "replan-criterion-and-decision-modeled", waits_on: [
+    waits(item: "roadmap-typed-handback", from_stage: 0, into_stage: 1),
+  ], stages: [
     [
       leaf(label: "the classifier over the typed escalation sources (worker submission, supervisor verdict, goal audit, attempt budget) deciding which meet a replan criterion", days: 3),
     ],
     [
-      leaf(label: "the typed replan decision: closed outcomes including escalated to the parent, the operator's at the top level with no escalate arm, each recording its cause and the plan the node serves", days: 3),
+      leaf(label: "the typed replan decision: closed outcomes including escalated to the parent, the operator's at the top level with no escalate arm, each recording its cause and the plan the node serves, its Split and ReEstimate the constructors roadmap-typed-handback declares, consumed and never redeclared", days: 3),
     ],
     [
       leaf(label: "the owed replan as a work item, claimed by its deciding owner and closed by its decision in the event log", days: 3),
@@ -1788,9 +1791,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
       leaf(label: "crossing the factor raises an escalation into the replan route, native-seven's 2026-12-10 state raising one", days: 2),
     ],
   ]),
-  decomposition(node: "review-and-hand-in-outcomes-are-typed", waits_on: [
-    waits(item: "fabric-worker-event-log", from_stage: 2, into_stage: 0),
-  ], stages: [
+  decomposition(node: "review-and-hand-in-outcomes-are-typed", waits_on: [], stages: [
     [
       leaf(label: "the reviewer's typed verdict joined to the process-exit observation under one attempt, criterion, head and invocation identity, an exit with no admitted verdict remaining no verdict with its cause", days: 3),
     ],
@@ -1822,7 +1823,7 @@ data roadmap_decompositions: List<WorkDecomposition> = [
   ]),
   decomposition(node: "reviewers-derived-from-touched-domains", waits_on: [], stages: [
     [
-      leaf(label: "the touched domains of one change derived from its imports, only their reviewers spawned, and one review compared against the full roster's findings", days: 4),
+      leaf(label: "reviewers selected from the change's dependency closure and each criterion's declared review responsibilities, a domain the derivation cannot decide keeping its reviewer, a reused review invalidated when its declared inputs change, and one review compared against the full roster's findings", days: 5),
     ],
   ]),
 ]
