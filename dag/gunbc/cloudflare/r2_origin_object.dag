@@ -264,6 +264,16 @@ fn origin_target_transfer(target: OriginTarget) -> R2TransferTarget? {
   }
 }
 
+// ONE HOME FOR THE LOCAL-REFUSAL CLASSIFICATION. When resolve_origin_target refuses (no account, no
+// bucket, no minted credential) BEFORE any transport, nothing was sent: the outcome is OriginPutPreconditionRefused,
+// a process step BESIDE the carrier -- never a ProvenNotSent delivery (which would license a re-send of
+// a create that cannot even be signed) and never an Answered (the store never saw a request). put_origin_object
+// routes its refused arm through here, and the witness drives the same function, so the classification has
+// one home and a red that turns it back into a delivery is caught at the consumer's reading.
+fn origin_put_verdict_of_refused_target(key: NonEmptyStr, cause: NonEmptyStr) -> OriginPutVerdict {
+  OriginPutPreconditionRefused { key: key, cause: cause }
+}
+
 // THE WRITE. local_path is the bytes to store and key is where; the credential is the origin's
 // WRITE token, which the reader never holds.
 fn put_origin_object(
@@ -273,7 +283,7 @@ fn put_origin_object(
 ) -> OriginPut {
   match resolve_origin_target(direction: OriginWrite, key: key) {
     OriginTargetRefused { cause: cause } =>
-      OriginPut { verdict: OriginPutPreconditionRefused { key: key, cause: cause }, credential: WriteCredentialShredded }
+      OriginPut { verdict: origin_put_verdict_of_refused_target(key: key, cause: cause), credential: WriteCredentialShredded }
     OriginTargetReady { locator: locator, access_key_id: access_key_id, token_value: token_value, precondition: precondition } => {
       let put = r2_put_staged_file(
         target: R2TransferTarget { locator: locator, access_key_id: access_key_id, token_value: token_value, precondition: precondition, report: ReportStatus },

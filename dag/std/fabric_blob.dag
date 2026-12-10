@@ -198,6 +198,21 @@ fn fabric_blob_put_delivered(verdict: FabricBlobPutVerdict) -> FabricBlobPut? {
   }
 }
 
+// ONE HOME FOR EACH LOCAL-REFUSAL CLASSIFICATION. An object over the bound never reaches the network,
+// and a target whose credential cannot be minted cannot even sign a request -- both are decided LOCAL to
+// the call, before anything is sent. So each is a precondition refused BESIDE the carrier: never a
+// ProvenNotSent delivery (which would license a re-send of a create that cannot be signed) and never an
+// Answered (the store never saw a request). put_fabric_blob routes both its pre-transport arms through
+// here, and the witness drives the same functions, so the classification has one home and a red that turns
+// a refusal back into a delivery is caught at the consumer's reading (fabric_blob_put_delivered).
+fn fabric_blob_verdict_of_over_bound(address: FabricBlobAddress, size: ByteSize, bound: ByteSize) -> FabricBlobPutVerdict {
+  FabricBlobPutPreconditionRefused { precondition: FabricBlobOverBound { address: address, size: size, bound: bound } }
+}
+
+fn fabric_blob_verdict_of_target_refused(address: FabricBlobAddress, cause: NonEmptyStr) -> FabricBlobPutVerdict {
+  FabricBlobPutPreconditionRefused { precondition: FabricBlobCredentialAbsent { address: address, cause: cause } }
+}
+
 // A GET ANSWERS THE STAGED BLOB WITH ITS READING, ITS ESTABLISHED ABSENCE, OR WHY NEITHER. Absence is
 // the only arm a consumer may treat as a miss; every other non-fetch arm refuses.
 type FabricBlobGet

@@ -26,6 +26,7 @@ import std.fabric_blob {
   FabricBlobAnswer, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected,
   FabricBlobUnanswered, FabricBlobUnreachable, FabricBlobCredentialAbsent, FabricBlobOverBound, FabricBlobReplyLost,
   FabricBlobPutVerdict, FabricBlobPutStep, FabricBlobPutPreconditionRefused,
+  fabric_blob_verdict_of_over_bound, fabric_blob_verdict_of_target_refused,
   FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable,
   FabricBlobStoreUnreachable, FabricBlobStoreRefused, FabricBlobUnauthorized, FabricBlobStagingFailed,
   FabricBlobRead, FabricBlobReadRefused,
@@ -125,14 +126,14 @@ fn put_fabric_blob(address: FabricBlobAddress, reading: FabricBlobReading, key: 
     FabricBlobPutTooLarge { address: a, size: size, bound: b } =>
       // Over the bound is decided by the plan LOCAL to this call: the object never reaches the network,
       // and re-sending the same bytes can only fail the same check. A local precondition, not a send.
-      FabricBlobPutResult { verdict: FabricBlobPutPreconditionRefused { precondition: FabricBlobOverBound { address: a, size: size, bound: b } }, credential: WriteCredentialShredded }
+      FabricBlobPutResult { verdict: fabric_blob_verdict_of_over_bound(address: a, size: size, bound: b), credential: WriteCredentialShredded }
     FabricBlobPutAdmitted { address: a, reading: r } =>
       match resolve_fabric_blob_target(direction: FabricBlobWriteDirection, key: key, purpose: purpose) {
         FabricBlobTargetRefused { cause: cause } =>
           // The target resolution refused before any request was constructed: no request was sent, so
           // this is NOT a ProvenNotSent delivery (which would license a re-send of a create that cannot
           // be signed). It is a local precondition refused, beside the carrier.
-          FabricBlobPutResult { verdict: FabricBlobPutPreconditionRefused { precondition: FabricBlobCredentialAbsent { address: a, cause: cause } }, credential: WriteCredentialShredded }
+          FabricBlobPutResult { verdict: fabric_blob_verdict_of_target_refused(address: a, cause: cause), credential: WriteCredentialShredded }
         FabricBlobTargetReady { target: target } =>
           fabric_blob_put_result_of(address: a, put: r2_put_staged_file(target: target, local_path: fabric_blob_reading_path(reading: r) as FilePath, token_source: token_source))
       }

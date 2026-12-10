@@ -269,7 +269,17 @@ fn r2_head_advance_step(delivery: Delivery<R2HeadSettled, R2HeadUnanswered>, cre
 }
 
 fn r2_head_advance_precondition(cause: NonEmptyStr, credential: WriteCredentialCustody, staging: R2HeadStagingCustody) -> R2HeadAdvance {
-  R2HeadAdvance { verdict: R2HeadPreconditionRefused { cause: cause }, credential: credential, staging: staging }
+  R2HeadAdvance { verdict: r2_head_verdict_of_staging_failure(cause: cause), credential: credential, staging: staging }
+}
+
+// ONE HOME FOR THE STAGING-FAILURE CLASSIFICATION. When the private staging directory could not be minted
+// or the head body could not be written, NOTHING was put, so the outcome is a precondition refused BESIDE
+// the carrier -- never the store answering (settled R2HeadStoreRefused claims a PUT the store never saw,
+// the earlier defect) and never a send. r2_head_advance routes both of its staging guards through here via
+// r2_head_advance_precondition, and the witness drives the same function, so a red that turns a staging
+// failure into a store answer or a delivery is caught at the consumer's reading (r2_head_advance_delivered).
+fn r2_head_verdict_of_staging_failure(cause: NonEmptyStr) -> R2HeadAdvanceVerdict {
+  R2HeadPreconditionRefused { cause: cause }
 }
 
 // THE CARRIER, WHEN THERE IS ONE. A local head-store refusal (mktemp / staging write) has no delivery to ask.

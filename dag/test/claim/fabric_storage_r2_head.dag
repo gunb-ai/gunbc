@@ -25,7 +25,7 @@ import gunbc.fabric.fabric_storage_r2_head {
   R2HeadObserved, R2HeadObservedAbsent, R2HeadObservedAt, R2HeadObservedRefused, r2_head_observed_of,
   R2HeadAdvanceSettledUnwritten, R2HeadAdvancePut, r2_head_advance_plan,
   R2HeadAdvancedTo, R2HeadMovedFrom, R2HeadStoreRefused,
-  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadAdvanceVerdict, r2_head_advance_precondition, r2_head_advance_delivered, r2_head_result_of,
+  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadAdvanceVerdict, r2_head_advance_precondition, r2_head_advance_delivered, r2_head_verdict_of_staging_failure, r2_head_result_of,
   R2HeadStagingCustody, r2_head_staging_of, r2_head_staging_join,
   R2HeadCredential, r2_head_binding, r2_head_read_target, r2_head_write_target,
   r2_head_cas_ground, r2_head_cas_ground_headers, r2_head_cas_ground_linearizability,
@@ -230,9 +230,13 @@ test fn the_r2_cas_is_admitted_on_the_race_probe_receipt() -> Bool {
 // so it is never settled, never a re-send licence, and never an answer claiming the store replied. It was
 // previously settled_by_answer(R2HeadStoreRefused), which claimed a store answer for a PUT never attempted.
 test fn a_local_head_store_refusal_is_a_precondition_not_a_delivery() -> Bool {
-  let r = r2_head_advance_precondition(cause: "the staging write failed: the private directory could not be written", credential: WriteCredentialShredded, staging: none_left())
-  match r2_head_advance_delivered(verdict: r.verdict) {
-    none => true
+  // Drive the SAME classification both r2_head_advance staging guards route through, then read it the way
+  // the consumer does: no carrier to ask (never a re-send licence) and specifically a precondition, not a
+  // store answer. A red that turns a staging failure into a settled R2HeadStoreRefused or a delivery makes
+  // r2_head_advance_delivered hand back a Present and flips this claim.
+  let verdict = r2_head_verdict_of_staging_failure(cause: "the staging write failed: the private directory could not be written" as NonEmptyStr)
+  match r2_head_advance_delivered(verdict: verdict) {
+    none => match verdict { R2HeadPreconditionRefused { cause: _ } => true  _ => false }
     Present { value: _ } => false
   }
 }
