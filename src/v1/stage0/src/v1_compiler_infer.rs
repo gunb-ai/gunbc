@@ -32865,7 +32865,7 @@ pub fn realization_audit(
                 v1_rt::rc_empty_map::<String, Rc<RealizationEdge>>(),
                 |acc: Rc<HashMap<String, Rc<RealizationEdge>>>, edge: Rc<RealizationEdge>| {
                     if ((runtime_key_reader_designates(edge.clone())
-                        && !realization_reader_declared(realization.clone(), edge.clone()))
+                        && !v1_rt::map_has(&realization.declared.clone(), edge.name.clone()))
                         && !v1_rt::map_has(&acc, edge.name.clone()))
                     {
                         v1_rt::rc_map_insert(acc.clone(), edge.name.clone(), edge.clone())
