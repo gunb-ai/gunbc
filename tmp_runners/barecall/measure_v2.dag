@@ -229,3 +229,82 @@ test fn bc_typefx() -> std.process.ProcessExit {
     }
   }
 }
+
+// CENSUS+DUPLICATES leg (still-cat-267, phase1 evidence): over the fixture population's ctx, walk every
+// module-root binding through the resolver, collect the bindings LOGGED per declaration, and print the
+// population per module: total entries | duplicate count via the production duplicate scan | count of
+// entries whose logged declaration path is std.algebra.FreeMonoid.
+fn cdup_walk(ctx: v2.compiler.name_resolve.ResolutionContext, binding: v2.compiler.lexical_scope.ModuleRootBinding) -> List<v2.compiler.resolve.OccurrenceResolutionEntry> {
+  match v2.compiler.resolve.resolve_labeled_child_edge(
+    ctx: v2.compiler.resolve.resolve_ctx_with_under_module_root(ctx: ctx, under_module_root: true),
+    e: v2.std.node.Edge { label: v2.std.node.Authored { name: binding.name }, target: binding.declaration, declaration: v2.std.node.NotADeclaration }
+  ) {
+    v2.compiler.resolve.ResolveWalkAccepted { value: _v, diagnostics: _d, bindings: bs } => bs
+    v2.compiler.resolve.ResolveWalkRefused { first: _f, rest: _r, observation: _o, partial: ps } => ps
+  }
+}
+
+fn cdup_count_entry(e: v2.compiler.resolve.OccurrenceResolutionEntry) -> Int {
+  1
+}
+
+fn cdup_is_fm(e: v2.compiler.resolve.OccurrenceResolutionEntry) -> Bool {
+  match e.record.binding {
+    v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } =>
+      starts_with(s: dotted(qn: p), prefix: "std.algebra.FreeMonoid")
+    _ => false
+  }
+}
+
+fn cdup_module(ctx: v2.compiler.name_resolve.ResolutionContext, nt: v2.compiler.normalized_tree.NormalizedTree) -> String {
+  match v2.compiler.resolve.qualified_name_from_module_node(root: nt.root) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+      concat(v2.compiler.resolve.qualified_name_to_dotted_string(qn: module_qn), concat(":", concat(
+        int_to_decimal_string(value: fold_list(
+          xs: v2.compiler.lexical_scope.module_root_bindings(root: nt.root),
+          empty: 0,
+          cons: fn(k, binding) {
+            k + fold_list(xs: cdup_walk(ctx: ctx, binding: binding), empty: 0, cons: fn(k2, _e) { k2 + 1 })
+          }
+        )),
+        concat("|", concat(
+          int_to_decimal_string(value: fold_list(
+            xs: v2.compiler.lexical_scope.module_root_bindings(root: nt.root),
+            empty: 0,
+            cons: fn(k, binding) {
+              k + fold_list(
+                xs: v2.compiler.resolve.occurrence_resolution_duplicates(entries: cdup_walk(ctx: ctx, binding: binding)),
+                empty: 0,
+                cons: fn(k2, _e) { k2 + 1 }
+              )
+            }
+          )),
+          concat("|fm:", int_to_decimal_string(value: fold_list(
+            xs: v2.compiler.lexical_scope.module_root_bindings(root: nt.root),
+            empty: 0,
+            cons: fn(k, binding) {
+              k + fold_list(
+                xs: cdup_walk(ctx: ctx, binding: binding),
+                empty: 0,
+                cons: fn(k2, e) { if cdup_is_fm(e: e) { k2 + 1 } else { k2 } }
+              )
+            }
+          )))
+        ))
+      )))
+  }
+}
+
+test fn census_dup() -> std.process.ProcessExit {
+  match production_ctx_fx() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      fail(concat("CDUP|ctxrejected|", diags_text(ds: ds)))
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      fail(concat("CDUP|", fold_list(
+        xs: ctx.roots.roots,
+        empty: "",
+        cons: fn(acc, nt) { concat(acc, concat(cdup_module(ctx: ctx, nt: nt), ";")) }
+      )))
+  }
+}
