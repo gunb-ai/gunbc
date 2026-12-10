@@ -53,11 +53,21 @@ fn probe_run() -> std.process.ProcessExit {
 fn diag_one(d: v2.std.diagnostic.Diagnostic) -> String {
   match d.at {
     v2.std.diagnostic.DeclarationLocus { declaration: q } =>
-      concat(symbol_lexeme(sym: d.reason), "@", v2.std.qualified_name.qualified_name_to_dotted_string(qn: q))
-    _ => concat(symbol_lexeme(sym: d.reason), "@noloc")
+      concat(v2.std.node.symbol_lexeme(sym: d.reason), "@", v2.std.qualified_name.qualified_name_to_dotted_string(qn: q))
+    _ => concat(v2.std.node.symbol_lexeme(sym: d.reason), "@noloc")
   }
 }
 
 fn diag_loci(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
-  join(map(concat([ds.head], ds.tail), d => diag_one(d)), " | ")
+  std.algebra.fold_list(
+    xs: concat([ds.head], ds.tail),
+    empty: "",
+    cons: fn(acc: String, d: v2.std.diagnostic.Diagnostic) {
+      if acc == "" {
+        diag_one(d: d)
+      } else {
+        concat(acc, " | ", diag_one(d: d))
+      }
+    }
+  )
 }
