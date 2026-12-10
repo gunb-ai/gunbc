@@ -19118,13 +19118,14 @@ fn demand_wave_add(w: DemandWave, entry: ScanEntry, source_indices: Map<String, 
   // The names one declaration's row makes the checker read: its spelled extent plus, for a type, the
   // alias or refinement right-hand side it is declared to be. THE SAME INVENTORY the boundary audit
   // holds a module to (realization_row_names), so growth cannot drift behind the edges it refuses on.
-  // `grown` records every name the wave read off a SCANNED declaration, whether or not the name was
-  // already demanded, plus the scanned declaration's OWN qualified identity: the audit's exact-identity
-  // test for derived edges asks this census, so a name a seed planted before any scan must not be able
-  // to answer for a declaration the wave never reached, and reaching the declaration is what earns it.
+  // Row names are DEMAND GROWTH only: a name another declaration merely DESIGNATES grows the demand
+  // but earns nothing -- `grown` is the census of scan-EARNED qualified identities, filled by exactly
+  // one population: the scanned declaration's OWN identity below. The audit's exact-identity test for
+  // derived edges asks this census, so neither a seed planted before any scan nor a read that names a
+  // qualified name from some other row can answer for a declaration the wave never actually scanned.
   let with_rows = fold(realization_row_names(item: entry.item, source_indices: source_indices), init: w, f: (acc, nm) =>
-    if map_has(m: acc.demanded, key: nm) { DemandWave { demanded: acc.demanded, fresh: acc.fresh, grown: map_insert(acc.grown, nm, true) } }
-    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm), grown: map_insert(acc.grown, nm, true) } })
+    if map_has(m: acc.demanded, key: nm) { acc }
+    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm), grown: acc.grown } })
   DemandWave {
     demanded: with_rows.demanded,
     fresh: with_rows.fresh,

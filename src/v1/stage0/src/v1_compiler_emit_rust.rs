@@ -156,6 +156,7 @@ use self::PhantomMarkerDecision::*;
 use self::PhantomZstMarker::*;
 use self::RecordLiteralPhantom::*;
 use self::SealReading::*;
+use self::MapWriteBridgeVerdict::*;
 use self::HostOptionArmReading::*;
 use self::ValueRefRouting::*;
 use self::IterOwnedReceiverCloneDisposition::*;
@@ -18599,14 +18600,38 @@ v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::con
     }
 }
 
-pub fn admitted_map_write_bridge_override(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum MapWriteBridgeVerdict {
+    KeepSelectedBridge,
+    AdoptAdmittedBridge,
+    RefuseMapWriteAt { carrier: String, reason: String },
+}
+impl MapWriteBridgeVerdict {
+    pub fn carrier(&self) -> String {
+        match self {
+            MapWriteBridgeVerdict::KeepSelectedBridge => panic!("no carrier on unit variant"),
+            MapWriteBridgeVerdict::AdoptAdmittedBridge => panic!("no carrier on unit variant"),
+            MapWriteBridgeVerdict::RefuseMapWriteAt { carrier: __val, .. } => __val.clone(),
+        }
+    }
+    pub fn reason(&self) -> String {
+        match self {
+            MapWriteBridgeVerdict::KeepSelectedBridge => panic!("no reason on unit variant"),
+            MapWriteBridgeVerdict::AdoptAdmittedBridge => panic!("no reason on unit variant"),
+            MapWriteBridgeVerdict::RefuseMapWriteAt { reason: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+pub fn admitted_map_write_bridge_verdict(
     selected_bridge: String,
     map_arg: Option<Rc<Node>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
+) -> Rc<MapWriteBridgeVerdict> {
     {
         if (selected_bridge.clone() != "rc_map_insert".to_string()) {
-            return "".to_string();
+            return Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge);
         }
         match map_arg.clone() {
             Some(arg) => match arg.inferred.clone().as_deref().cloned() {
@@ -18618,21 +18643,45 @@ pub fn admitted_map_write_bridge_override(
                     .clone()
                     {
                         MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. } => {
-                            "rc_map_insert_admitted".to_string()
+                            Rc::new(MapWriteBridgeVerdict::AdoptAdmittedBridge)
                         }
-                        MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => "".to_string(),
+                        MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => {
+                            Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge)
+                        }
                         MapKeyRealizationEvidence::MapKeyEvidenceStructural {
                             basis: _, ..
-                        } => "".to_string(),
-                        MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => "".to_string(),
-                        MapKeyRealizationEvidence::MapKeyEvidenceRefused { .. } => "".to_string(),
+                        } => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
+                        MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => {
+                            Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge)
+                        }
+                        MapKeyRealizationEvidence::MapKeyEvidenceRefused {
+                            carrier,
+                            reason,
+                            ..
+                        } => Rc::new(MapWriteBridgeVerdict::RefuseMapWriteAt {
+                            carrier: carrier.clone(),
+                            reason: reason.clone(),
+                        }),
                     }
                 }
-                _ => "".to_string(),
+                _ => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
             },
-            std::option::Option::None => "".to_string(),
+            std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
         }
     }
+}
+
+pub fn map_write_site_emission_refusal(carrier: String, reason: String) -> String {
+    emit_rust_compile_error_expr(v1_rt::concat(
+        v1_rt::concat(
+            "EMIT REFUSED: admitted key realization for map-key carrier ".to_string(),
+            carrier.clone(),
+        ),
+        v1_rt::concat(
+            " is refused at a map write site: ".to_string(),
+            reason.clone(),
+        ),
+    ))
 }
 
 pub fn emit_struct_from_children(
@@ -30432,21 +30481,21 @@ pub fn emit_typed_call(
             std::option::Option::None => rust_runtime_bridge_name(runtime_primitive_name.clone()),
         };
         let si = scope.type_env.source_indices.clone();
-        let map_write_arg = if is_rt.clone() {
+        let map_write_verdict = if is_rt.clone() {
             match filled_args.clone().first().cloned() {
-                Some(a) => Some(crate::v1_std_core::arg_value(a.clone())),
-                std::option::Option::None => std::option::Option::None,
+                Some(a) => admitted_map_write_bridge_verdict(
+                    runtime_name.clone(),
+                    Some(crate::v1_std_core::arg_value(a.clone())),
+                    si.clone(),
+                ),
+                std::option::Option::None => Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge),
             }
         } else {
-            std::option::Option::None
+            Rc::new(MapWriteBridgeVerdict::KeepSelectedBridge)
         };
-        let runtime_name = match admitted_map_write_bridge_override(
-            runtime_name.clone(),
-            map_write_arg,
-            si.clone(),
-        ) {
-            ref __s if __s == "" => runtime_name.clone(),
-            override_name => override_name.clone(),
+        let runtime_name = match (*map_write_verdict.clone()).clone() {
+            MapWriteBridgeVerdict::AdoptAdmittedBridge => "rc_map_insert_admitted".to_string(),
+            _ => runtime_name.clone(),
         };
         let callee_self_capture = if is_rt.clone() {
             false
@@ -30583,13 +30632,18 @@ pub fn emit_typed_call(
             {
                 emit_nested_rt_concat(all_args.clone(), "".to_string(), shared_types.clone())
             } else {
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(func_name.clone(), "(".to_string()),
-                        args_str.clone(),
+                match (*map_write_verdict.clone()).clone() {
+                    MapWriteBridgeVerdict::RefuseMapWriteAt {
+                        carrier, reason, ..
+                    } => map_write_site_emission_refusal(carrier.clone(), reason.clone()),
+                    _ => v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(func_name.clone(), "(".to_string()),
+                            args_str.clone(),
+                        ),
+                        ")".to_string(),
                     ),
-                    ")".to_string(),
-                )
+                }
             }
         };
         match callee.clone() {
@@ -33022,30 +33076,38 @@ pub fn emit_rust_generic_method_call(
                         function_name.clone()
                     };
                     let bridge_name_base = rust_runtime_bridge_name(bridge_function_name.clone());
-                    let bridge_name = match admitted_map_write_bridge_override(
+                    let map_write_verdict = admitted_map_write_bridge_verdict(
                         bridge_name_base.clone(),
                         Some(receiver.clone()),
                         scope.type_env.source_indices.clone(),
-                    ) {
-                        ref __s if __s == "" => bridge_name_base.clone(),
-                        override_name => override_name.clone(),
+                    );
+                    let bridge_name = match (*map_write_verdict.clone()).clone() {
+                        MapWriteBridgeVerdict::AdoptAdmittedBridge => {
+                            "rc_map_insert_admitted".to_string()
+                        }
+                        _ => bridge_name_base.clone(),
                     };
-                    let lowered = v1_rt::concat(
-                        v1_rt::concat(
+                    let lowered = match (*map_write_verdict.clone()).clone() {
+                        MapWriteBridgeVerdict::RefuseMapWriteAt {
+                            carrier, reason, ..
+                        } => map_write_site_emission_refusal(carrier.clone(), reason.clone()),
+                        _ => v1_rt::concat(
                             v1_rt::concat(
                                 v1_rt::concat(
-                                    "v1_rt::".to_string(),
-                                    crate::v1_compiler_emit::emit_ident(
-                                        bridge_name,
-                                        RenderTarget::Rust,
+                                    v1_rt::concat(
+                                        "v1_rt::".to_string(),
+                                        crate::v1_compiler_emit::emit_ident(
+                                            bridge_name,
+                                            RenderTarget::Rust,
+                                        ),
                                     ),
+                                    "(".to_string(),
                                 ),
-                                "(".to_string(),
+                                all_strs.clone().join(&", ".to_string()),
                             ),
-                            all_strs.clone().join(&", ".to_string()),
+                            ")".to_string(),
                         ),
-                        ")".to_string(),
-                    );
+                    };
                     if rust_runtime_bridge_result_wraps_in_rc(bridge_function_name.clone()) {
                         rust_shared_wrap_ctor(lowered)
                     } else {

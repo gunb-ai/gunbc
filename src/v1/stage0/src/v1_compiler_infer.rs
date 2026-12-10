@@ -33163,16 +33163,12 @@ pub fn demand_wave_add(
             .cloned()
             .fold(w.clone(), |acc: Rc<DemandWave>, nm: String| {
                 if v1_rt::map_has(&acc.demanded.clone(), nm.clone()) {
-                    Rc::new(DemandWave {
-                        demanded: acc.demanded.clone(),
-                        fresh: acc.fresh.clone(),
-                        grown: v1_rt::rc_map_insert(acc.grown.clone(), nm.clone(), true),
-                    })
+                    acc.clone()
                 } else {
                     Rc::new(DemandWave {
                         demanded: v1_rt::rc_map_insert(acc.demanded.clone(), nm.clone(), true),
                         fresh: v1_rt::rc_list_push(acc.fresh.clone(), nm.clone()),
-                        grown: v1_rt::rc_map_insert(acc.grown.clone(), nm.clone(), true),
+                        grown: acc.grown.clone(),
                     })
                 }
             });
