@@ -15,7 +15,7 @@ import v2.compiler.normalized_tree {
 }
 import v2.std.declaration_marker { TestCodeIndex, test_code_index_add_module, test_code_index_empty }
 import v2.std.namespace_alias { AliasBindingRow, CapturedImportTarget }
-import v2.std.symbol_index { SymbolIndex, SymbolEntryMode, empty_symbol_index, empty_symbol_index_authored_facts, symbol_index_empty_like, FullNodeMode, AuthoredFactsMode, symbol_index_enclosing_declaration_paths, symbol_index_owning_module_of }
+import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_enclosing_declaration_paths, symbol_index_owning_module_of }
 import v2.compiler.body_lowering_fold { TypeDeclarationModifierChannel }
 import v2.compiler.resolve {
   empty_module_outcome_index,
@@ -260,7 +260,7 @@ type ResolutionContext {
   type_declaration_modifiers: TypeDeclarationModifierChannel
   // The entry carrier the context's fills mint with (symbol-index slice, gunbc#17716). The compile
   // route's contexts are FullNodeMode; the reference-derived route builds AuthoredFactsMode contexts.
-  entry_mode: SymbolEntryMode
+  entry_mode: v2.std.symbol_index.SymbolEntryMode
 }
 
 // THE CLOSURE'S RESOLVED DECLARATIONS AND THE MODULE-OUTCOME ROSTER. Both are the one demand's
@@ -296,7 +296,7 @@ fn resolution_context(
     active_roots: active_roots,
     policy: policy,
     blocked_members: Empty,
-    entry_mode: FullNodeMode
+    entry_mode: v2.std.symbol_index.FullNodeMode
   )
 }
 
@@ -312,7 +312,7 @@ fn resolution_context_with_blocked_members(
   active_roots: FreeMonoid<SourceRootRef>,
   policy: NameResolutionPolicy,
   blocked_members: FreeMonoid<BlockedMember>,
-  entry_mode: SymbolEntryMode
+  entry_mode: v2.std.symbol_index.SymbolEntryMode
 ) -> Outcome<ResolutionContext> {
   match validate_module_roots(roots: roots) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -323,8 +323,8 @@ fn resolution_context_with_blocked_members(
           roots: validated_module_roots_with_blocked_members(roots: validated_roots, blocked_members: blocked_members),
           symbol_index: symbol_index_fill_module_roots(
             index: match entry_mode {
-              AuthoredFactsMode => empty_symbol_index_authored_facts()
-              FullNodeMode => empty_symbol_index()
+              v2.std.symbol_index.AuthoredFactsMode => v2.std.symbol_index.empty_symbol_index_authored_facts()
+              v2.std.symbol_index.FullNodeMode => empty_symbol_index()
             },
             roots: normalized_tree_roots_to_binding_sources(roots: validated_roots.roots)
           ),
@@ -1812,7 +1812,7 @@ fn closure_declarations_demand(shared: ResolutionContext) -> ClosureDeclarations
         }
       )
       let blocked = closure_phase2_blocked(index: phase1.context.symbol_index, rows: phase1.rows, unavailable: phase1.unavailable)
-      let index = fold_list(xs: phase1.trees, empty: symbol_index_empty_like(index: phase1.context.symbol_index), cons: fn(acc, nt) {
+      let index = fold_list(xs: phase1.trees, empty: v2.std.symbol_index.symbol_index_empty_like(index: phase1.context.symbol_index), cons: fn(acc, nt) {
         match qualified_name_from_module_node(root: nt.root) {
           Rejected { diagnostics: _ } => acc
           Accepted { value: module_qn, diagnostics: _ } =>

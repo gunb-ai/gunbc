@@ -150,13 +150,11 @@ import v2.std.provenance {
 }
 import v2.std.sorted_floor { SortedFloorStrides, sorted_floor_position, sorted_floor_strides_empty, sorted_floor_strides_grown }
 import v2.std.symbol_index {
-  FullNodeMode,
   MentionDeclaringContested,
   MentionDeclaringUnavailable,
   MentionDeclaringUnique,
   symbol_index_declaring_path_of,
   symbol_index_entry_at,
-  symbol_index_entry_occurrence_at,
 }
 import v2.std.source_position {
   SourceLineCol,
@@ -649,7 +647,7 @@ fn native_infer_owner_claims(resolved: ResolvedTree) -> Map<Int, List<QualifiedN
           // node this enumeration happens to be standing on. A binding key and its declaration share a node only
           // when the binding got there first, so reading the stored node here would attach every claimant to one
           // occurrence and turn two independent declarations into a false contest.
-          match symbol_index_entry_occurrence_at(index: index, qualified_path: declaring) {
+          match v2.std.symbol_index.symbol_index_entry_occurrence_at(index: index, qualified_path: declaring) {
             Present { value: occurrence_id } =>
               match occurrence_id {
                 OccurrenceMinted { id: id } => native_infer_claim_add(
@@ -1333,7 +1331,7 @@ fn native_test_context_finish(
       active_roots: source_root_set_from_ingest(ingest: ingest),
       policy: v2.std.resolution_policy.default_name_resolution_policy(),
       blocked_members: state.blocked,
-      entry_mode: FullNodeMode
+      entry_mode: v2.std.symbol_index.FullNodeMode
     ),
     file_refusals: state.file_refusals,
     accepted_file_advisories: state.accepted_file_advisories,

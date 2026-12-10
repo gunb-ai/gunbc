@@ -58,7 +58,7 @@ import std.optional {
 import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
 import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection, positional_payload_field_name }
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
-import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_node_at }
+import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
 import v2.compiler.fold_lowering { FoldMemberFormal, RosterSignatureLookup, NotARosterPrimitiveCallRow, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_signature_at, FoldMemberRole, FoldStepTakesCollectionMember, FoldStepTakesNoMember, fold_collection_member_type, fold_loop_step, fold_realized_member_role, fold_step_body_node, fold_step_carrier_formal, fold_step_declared_return, fold_step_formal_at, fold_step_member_formal }
 import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration }
 import v2.std.list_introduction { list_introduction_elements_optional, list_introduction_head_path }
@@ -1016,7 +1016,7 @@ fn infer_parameter_reference_facts(n: Node, path: QualifiedName, index: SymbolIn
   match infer_descent_witness_for_node(n: n) {
     Violates { diagnostic: d } => Rejected { diagnostics: diagnostics_singleton(d: d) }
     Holds { value: descent_proof } =>
-      match symbol_index_node_at(index: index, qualified_path: path) {
+      match v2.std.symbol_index.symbol_index_node_at(index: index, qualified_path: path) {
         Present { value: declared } =>
           inferred_facts_from_derived_type(node: n, derived_type: declared, descent: Holds { value: descent_proof })
         Absent =>
@@ -1315,7 +1315,7 @@ fn infer_projection_receiver_of_type(receiver_type: Node, declarations: SymbolIn
   match denotation {
     Absent => ReceiverTypeNotADeclaration
     Present { value: d } =>
-      match symbol_index_node_at(index: declarations, qualified_path: d.declaration) {
+      match v2.std.symbol_index.symbol_index_node_at(index: declarations, qualified_path: d.declaration) {
         Absent => ReceiverDeclarationUnavailable { path: d.declaration }
         Present { value: payload } =>
           if length(xs: d.type_arguments) == 0 {
@@ -1760,7 +1760,7 @@ fn infer_nullary_zero_param_coproduct_arm_declared(
   match declaration_reference_path_optional(node: node) {
     Absent => false
     Present { value: path } =>
-      match symbol_index_node_at(index: index, qualified_path: path) {
+      match v2.std.symbol_index.symbol_index_node_at(index: index, qualified_path: path) {
         Absent => false
         Present { value: declared } =>
           if !infer_empty_product_shape(node: declared) {
@@ -2213,7 +2213,7 @@ fn refinement_declaration(index: SymbolIndex, reference: Node) -> Optional<Refin
       match declaration_reference_path_optional(node: reference) {
         Absent => Absent
         Present { value: path } =>
-          match symbol_index_node_at(index: index, qualified_path: path) {
+          match v2.std.symbol_index.symbol_index_node_at(index: index, qualified_path: path) {
             Absent => Absent
             Present { value: decl } => refinement_declaration_of_node(decl: decl)
           }
@@ -3709,7 +3709,7 @@ fn infer_match_coproduct_of_type(scrutinee_type: Node, resolved: ResolvedTree) -
   match declaration_denotation_of_type(t: infer_type_alias_normalized_at(t: scrutinee_type, bodies: resolved.resolved_declarations, bindings: resolved.symbol_index)) {
     Absent => CoproductNotDeclared
     Present { value: denotation } =>
-      match symbol_index_node_at(index: resolved.resolved_declarations, qualified_path: denotation.declaration) {
+      match v2.std.symbol_index.symbol_index_node_at(index: resolved.resolved_declarations, qualified_path: denotation.declaration) {
         Absent => CoproductNotDeclared
         Present { value: declared } =>
           // NEVER IS DECIDED BY DECLARATION IDENTITY, BEFORE ANY SHAPE. An opaque `type Never` lowers to
@@ -5685,7 +5685,7 @@ fn infer_match_generic_arrow_inputs(formal: Node, produced: Node, formal_inputs:
 fn infer_indexes_lookup(bindings: SymbolIndex, bodies: SymbolIndex, path: QualifiedName) -> Optional<Node> {
   match symbol_index_declaring_path_of(index: bindings, target: path) {
     MentionDeclaringUnique { declaring: declaring } =>
-      symbol_index_node_at(index: bodies, qualified_path: declaring)
+      v2.std.symbol_index.symbol_index_node_at(index: bodies, qualified_path: declaring)
     MentionDeclaringUnavailable => optional_absent()
     MentionDeclaringContested { claimants: _ } => optional_absent()
   }
@@ -11794,7 +11794,7 @@ fn infer_match_arm_unpaid_frame(frame: InferFrame, arm: Node, resolved: Resolved
       match construct_tag_path_optional(n: pat) {
         Absent => infer_frame_inherited(frame: frame)
         Present { value: arm_path } =>
-          match symbol_index_node_at(index: resolved.resolved_declarations, qualified_path: qualified_name_init(qn: arm_path)) {
+          match v2.std.symbol_index.symbol_index_node_at(index: resolved.resolved_declarations, qualified_path: qualified_name_init(qn: arm_path)) {
             Absent => infer_frame_inherited(frame: frame)
             Present { value: declared } =>
               match declared.kind {
@@ -13007,7 +13007,7 @@ fn infer_caller_admission_callee_diags(
 fn infer_callee_declaration_from_declarations(declarations: SymbolIndex, callee_ref: Node) -> Optional<Node> {
   match declaration_reference_path_optional(node: callee_ref) {
     Absent => optional_absent()
-    Present { value: qn } => symbol_index_node_at(index: declarations, qualified_path: qn)
+    Present { value: qn } => v2.std.symbol_index.symbol_index_node_at(index: declarations, qualified_path: qn)
   }
 }
 
