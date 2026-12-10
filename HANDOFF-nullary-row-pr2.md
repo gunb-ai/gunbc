@@ -281,3 +281,21 @@ ONE commit off green head, single hunk swapping the hop arm for
 AND mirror in lockstep (helper still imported at 04_infer.dag:146); expect the two discriminator claims DNH,
 positive hop + realization suite + controls HELD; push ref red-control/nullary-inhabitants-is-compiler-generated-r6;
 old refs stay put; (6) PR body round-3 sections + evidence comment; handback; request-acceptance stays ON HOLD.
+
+ROUND-3 SECOND HALF (same evening, after first population run):
+- f_claims_r6.log at d5ad4871975 showed the hop ALONE insufficient: real-route calls still refused
+  (probe_real_call_forces_synthesis UNOBSERVED at the located refusal; refusal_reason_ownership_join
+  corpus 206:9 refused) — the reader was handed the AUTHORED sig.params te; resolve stamps THAT node
+  nowhere. Producer fix (1651ae91754): nullary_discriminant_param_type prefers the first
+  DECLARATION-BOUND resolved formal's declared_type (resolver's stamped output; same field ordinary
+  call typing consumes); authored node only as fallback when no resolved formals; reader unchanged.
+- Discriminators MOVED to new NATIVE module test/claim/nullary_row_identity_native (NativeClaimDriver,
+  phantom_alias_opacity_native pattern): interpreter test route cannot import v1.std.core /
+  v1.compiler.infer_env (ClosureDiagnostics module-not-found); native claims craft Node/TypeEnv inputs.
+  WATCH: native population observability in this environment was previously an uncredited limitation —
+  if the three native claims come back UNOBSERVED, report them as unobserved, not verified.
+- heal_r6b (regen for producer read) -> commit -> build2b -> install -> claims_r6.sh (7 populations:
+  realization, identity_native, probe_census, competing, trap, join, rung). Then probe -r6 via
+  notes/probe_prep_r6.py (needs green head sha arg), run at probe worktree with its own target dir,
+  then PR body (notes/pr_body_r6_section.md, fill <GREEN>/<PROBE_SHA>/<VERDICTS>), evidence comment,
+  handback. request-acceptance stays ON HOLD.
