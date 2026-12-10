@@ -160,7 +160,7 @@ fn network_install_store_hold_acquire(
   slot: NonEmptyStr,
 ) -> NetworkInstallHoldReading {
   match file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as DurableHoldOwnerRef) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => HoldFree
+    FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
     FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => HoldHeldBy { owner: holder as NonEmptyStr }
     FileHoldAcquireLost { slot_key: _ } => HoldUnreadable { detail: "the hold was taken by another acquirer first" }
     FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => HoldUnreadable { detail: "the hold store could not be read" }
@@ -169,47 +169,55 @@ fn network_install_store_hold_acquire(
   }
 }
 
-// THE RELEASE, and it is owner-checked twice: the slot is RE-OBSERVED and released only when the owner
-// read now is the owner this run carries, at the generation just read. A run that lost its hold to a
-// reclaim never releases someone else's slot, and a run that cannot read the slot learns nothing it
-// could destroy. Releasing is not proof the run succeeded; it is only the door being left unlocked.
+// THE RELEASE, and the PRESENTED FENCE is the whole point of it.
+//
+// When this run ACQUIRED the hold it hands back that acquisition fence (Some): the release is then fenced
+// against what this run took, so a hold reclaimed and re-taken after the take refuses on generation staleness
+// instead of quietly unlocking a newer generation. Absent is the authorized reattachment for crash re-entry:
+// this run never freshly took the hold, so it may free only the head it now OBSERVES itself to own (owner-match
+// on the live read), presenting that observed head through assessment and CAS -- never someone else's slot.
+// Releasing is not proof the run succeeded; it is only the door being left unlocked.
 fn network_install_store_hold_release(
   store: NetworkInstallStore,
   slot: NonEmptyStr,
   owner: NonEmptyStr,
+  presented: Fence?,
 ) -> Bool {
-  match observe_file_hold(root: store.root, key: slot) {
-    HoldSlotHeld { generation: generation, owner: current } =>
-      if (current as String) == (owner as String) {
-        // THE ASSESSMENT IS NOT THE PLAN. file_hold_release_assess reads the slot and either PLANS the
-        // release (carrying the generation it just saw) or says the hold is not eligible; only the planned
-        // one may reach the commit, so a slot this run does not own is never unlocked by this run.
-        match file_hold_release_assess(
-          // OBSERVER RELEASE (named (c)): this route never acquired the hold; it re-OBSERVES the slot and
-          // frees the head it observes only when the owner read now is this run's. It therefore presents the
-          // observed head -- the owner and generation just read -- and the guard that acts is owner-match and
-          // generation staleness, not resource. There is no acquisition of its own to conserve here.
-          root: store.root,
-          slot_key: slot,
-          owner: owner as DurableHoldOwnerRef,
-          presented: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation),
-          released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef,
-        ) {
-          FileHoldReleasePlanned { plan: plan } => match file_hold_release_commit(plan: plan) {
-            FileHoldReleased { slot_key: _, generation: _ } => true
-            FileHoldReleaseLost { slot_key: _ } => false
-            FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
-            FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
-          }
-          FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+  // THE ASSESSMENT IS NOT THE PLAN. file_hold_release_assess reads the slot and either PLANS the release
+  // against the presented fence or says the hold is not eligible; only the planned one reaches the commit, so
+  // a slot this run does not own, or one that advanced past what this run acquired, is never unlocked here.
+  let fence_to_present = match presented {
+    Present { value: fence } => present(value: fence)
+    Absent => match observe_file_hold(root: store.root, key: slot) {
+      HoldSlotHeld { generation: generation, owner: current } =>
+        if (current as String) == (owner as String) {
+          present(value: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation))
+        } else {
+          none
         }
-      } else {
-        false
+      HoldSlotAbsent => none
+      HoldSlotFree { generation: _, released_by: _ } => none
+      HoldSlotUndecodable { generation: _, detail: _ } => none
+      HoldObservationUnavailable { cause: _ } => none
+    }
+  }
+  match fence_to_present {
+    Absent => false
+    Present { value: fence } => match file_hold_release_assess(
+      root: store.root,
+      slot_key: slot,
+      owner: owner as DurableHoldOwnerRef,
+      presented: fence,
+      released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef,
+    ) {
+      FileHoldReleasePlanned { plan: plan } => match file_hold_release_commit(plan: plan) {
+        FileHoldReleased { slot_key: _, generation: _ } => true
+        FileHoldReleaseLost { slot_key: _ } => false
+        FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } => false
+        FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } => false
       }
-    HoldSlotAbsent => false
-    HoldSlotFree { generation: _, released_by: _ } => false
-    HoldSlotUndecodable { generation: _, detail: _ } => false
-    HoldObservationUnavailable { cause: _ } => false
+      FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => false
+    }
   }
 }
 

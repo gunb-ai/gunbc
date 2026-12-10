@@ -23,7 +23,7 @@ import extdeps.uri.percent_encoding { uri_component_is_unreserved }
 import std.types { Secret, path_segment_is_safe }
 import gunbc.auth.approval_gate { approval_instant_now }
 import gunbc.provisioning.nbd_boot_approval { nbd_boot_approval_request, with_nbd_boot_approval }
-import gunbc.host.network_install { NetworkInstallHoldRequest, HoldFree }
+import gunbc.host.network_install { NetworkInstallHoldRequest, HoldFree, HoldAcquired }
 import gunbc.host.network_install_store { network_install_store, network_install_hold_slot_key, network_install_store_hold_acquire, network_install_store_hold_release }
 import std.scoped_authorization { grant_not_expired_at, grant_reached_at }
 import std.types { Timestamp }
@@ -114,12 +114,12 @@ fn srv3_nbd_boot_while_claimed(stage: Srv3NbdOverrideStage, escalation_id: NonEm
   let store = network_install_store()
   let slot = network_install_hold_slot_key(subject_wire: operator_host_srv3 as NonEmptyStr)
   let owner = concat("nbd-override/", escalation_id as String) as NonEmptyStr
-  match network_install_store_hold_acquire(store: store, request: NetworkInstallHoldRequest { host: operator_host_srv3, owner: owner }, slot: slot) {
-    HoldFree => {}
+  let acquired_fence = match network_install_store_hold_acquire(store: store, request: NetworkInstallHoldRequest { host: operator_host_srv3, owner: owner }, slot: slot) {
+    HoldAcquired { fence: fence } => fence
     _ => return exit_failure(reason: "cannot acquire the shared install hold for this board")
   }
   let result = srv3_nbd_boot_under_hold(stage: stage, started: started, deadline: deadline)
-  if network_install_store_hold_release(store: store, slot: slot, owner: owner) { result }
+  if network_install_store_hold_release(store: store, slot: slot, owner: owner, presented: present(value: acquired_fence)) { result }
   else { exit_failure(reason: "cannot release the NBD boot override install hold") }
 }
 

@@ -50,6 +50,7 @@ module gunbc.host.network_install_ci
 import std.logic { Bool }
 import std.types { EpochMs, Int, List, Milliseconds, NonEmptyStr, PathSegment, String }
 import std.optional { Optional, Present, Absent }
+import std.durable_fence { Fence }
 import std.algebra { length }
 import std.list { first_where }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -872,7 +873,7 @@ fn network_install_ci_ports(plan: NetworkInstallCiPlan) -> NetworkInstallRunPort
     withdraw_binding: unit => network_install_ci_withdraw(store: store, plan: plan, host: unit),
     observe_install: query => network_install_ci_observe(plan: plan, query: query),
     commit_completion: completion => network_install_ci_commit_completion(store: store, completion: completion),
-    release_hold: (unit, owner) => network_install_ci_release_hold(store: store, host: unit, owner: owner),
+    release_hold: (unit, owner, presented) => network_install_ci_release_hold(store: store, host: unit, owner: owner, presented: presented),
   }
 }
 
@@ -894,8 +895,8 @@ fn network_install_ci_acquire_hold(store: NetworkInstallStore, request: NetworkI
   network_install_store_hold_acquire(store: store, request: request, slot: network_install_ci_slot(host: request.host))
 }
 
-fn network_install_ci_release_hold(store: NetworkInstallStore, host: HostIdentity, owner: NonEmptyStr) -> Bool {
-  network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner)
+fn network_install_ci_release_hold(store: NetworkInstallStore, host: HostIdentity, owner: NonEmptyStr, presented: Fence?) -> Bool {
+  network_install_store_hold_release(store: store, slot: network_install_ci_slot(host: host), owner: owner, presented: presented)
 }
 
 fn network_install_ci_commit_completion(store: NetworkInstallStore, completion: NetworkInstallCompletion) -> Bool {
