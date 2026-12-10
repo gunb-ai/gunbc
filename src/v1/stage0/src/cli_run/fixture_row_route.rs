@@ -116,6 +116,22 @@ enum ParsedExpectation {
     /// are `NonEmptyStr` in the outcome type). A `Single` (measure-armed, render-nothing) operand asked
     /// for this is refused by name: rendering nothing cannot evidence an emission.
     CompletedEmission,
+    /// THE STRUCTURED REGISTRY PROJECTION over the hermetic host fold: the resolved-registry
+    /// signature for `(owner_module, declaration_name)` must have EXACTLY `ordered_parameter_names`
+    /// as its ordered parameter names. This is the one check that is inexpressible as emitted text:
+    /// the emitted Rust folds params into a rendering (emit_ident/resource transforms), so a text
+    /// `includes` on the emitted file cannot pin the ORDER and MEMBERSHIP of the authored parameter
+    /// names at registry grain — only the registry projection can. It reads `resolved_rust_functions`
+    /// from the SAME hermetic host outcome `CompletedEmission` reads (no second compile). A `Single`
+    /// (measure-armed) operand builds no such projection and is refused by name. When the named
+    /// `(owner, declaration)` is absent that is the harness's, not the subject's: a typed refusal
+    /// (`ProjectionDeclarationAbsent`), never a did-not-hold that would let a mistyped name pass as
+    /// discriminating. Present-but-wrong parameter names is `DidNotHold` (the subject differs).
+    Projection {
+        owner_module: String,
+        declaration_name: String,
+        ordered_parameter_names: Vec<String>,
+    },
 }
 
 /// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
@@ -664,6 +680,15 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     ParsedExpectation::CensusPair { source_b, relation }
                 }
                 "CompletedEmissionExpected" => ParsedExpectation::CompletedEmission,
+                "ResolvedRustFnsExpected" => ParsedExpectation::Projection {
+                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
+                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
+                    ordered_parameter_names: str_list_field(
+                        ctx,
+                        expectation_fields,
+                        "ordered_parameter_names",
+                    )?,
+                },
                 other => {
                     return Err(format!(
                         "`CompileExpectation` variant `{other}` is not one the runner realizes"
@@ -912,6 +937,14 @@ enum CheckPlan {
     /// Text/refusal arm: the readout compiles these fixture bytes itself (the layer-1 readout is not
     /// the census fold and is not memoized).
     Readout { source: String },
+    /// HERMETIC TEXT arm: the `(path, content)` list is `observations[slot].emission.emitted`, the
+    /// SAME host outcome the census and positive control read — the fold rendered every module, so no
+    /// second compile. Planned only for a `Manifest` operand whose text names a path the fold emitted.
+    ReadoutHermetic { slot: usize },
+    /// PROJECTION arm: the resolved-registry signatures are `observations[slot].emission
+    /// .resolved_rust_functions`, read from the SAME hermetic host outcome. Planned only for a
+    /// `Manifest` operand; the measure-armed fold builds no projection.
+    Projection { slot: usize },
 }
 
 /// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
@@ -1004,6 +1037,13 @@ struct EmissionFacts {
     module_count: i64,
     /// How many files the host fold emitted.
     emitted_files: usize,
+    /// The emitted files as `(path, content)` pairs, in emit order — the SAME bytes the fold rendered
+    /// (`result.files`), retained so a hermetic text check reads them from THIS outcome (no second
+    /// compile). Empty for a refused compile (it emitted nothing).
+    emitted: Vec<(String, String)>,
+    /// The resolved-registry projection the fold built BEFORE emit, for the structured projection
+    /// check (ordered parameter names are inexpressible as emitted text). Empty for a refused compile.
+    resolved_rust_functions: Vec<super::ResolvedRustFnSignature>,
 }
 
 /// ONE OPERAND'S ACQUIRED OBSERVATION: the census (the representation both folds share) plus, for a
@@ -1044,6 +1084,8 @@ fn observe(operand: &FixtureOperand) -> Observation {
             super::MultiModuleCompileFixtureOutcome::CompileCompleted {
                 module_count,
                 emitted_files,
+                emitted_file_contents,
+                resolved_rust_functions,
                 diagnostics,
                 ..
             } => Observation {
@@ -1052,6 +1094,8 @@ fn observe(operand: &FixtureOperand) -> Observation {
                     completed: true,
                     module_count,
                     emitted_files: emitted_files.len(),
+                    emitted: emitted_file_contents,
+                    resolved_rust_functions,
                 }),
             },
             super::MultiModuleCompileFixtureOutcome::CompileRefused {
@@ -1064,6 +1108,8 @@ fn observe(operand: &FixtureOperand) -> Observation {
                     completed: false,
                     module_count,
                     emitted_files: 0,
+                    emitted: Vec::new(),
+                    resolved_rust_functions: Vec::new(),
                 }),
             },
             super::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => Observation {
@@ -1133,11 +1179,17 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                 ParsedExpectation::CompletedEmission => CheckPlan::CompletedEmission {
                     slot: intern_manifest(operands, &paths, &contents, &check.entry),
                 },
-                ParsedExpectation::Text { .. } => CheckPlan::Refused {
-                    refusal: FixtureCheckRefusal::ManifestArmUnsupported {
-                        module_count: check.modules.len(),
-                        arm: "emitted_text".to_string(),
-                    },
+                // HERMETIC TEXT: read the emitted (path, content) from the SAME host outcome the census
+                // and positive control read — the fold rendered every module, so this is the layer-1
+                // `Text` arm's comparison applied to the manifest's already-rendered bytes. A byte-
+                // identical manifest shares its interned operand with the census/emission arms.
+                ParsedExpectation::Text { .. } => CheckPlan::ReadoutHermetic {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                },
+                // HERMETIC PROJECTION: read resolved_rust_functions from the SAME host outcome. Ordered
+                // parameter names are inexpressible as emitted text, which is why this arm exists.
+                ParsedExpectation::Projection { .. } => CheckPlan::Projection {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
                 },
                 ParsedExpectation::Refusal { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
@@ -1206,8 +1258,14 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
                     slot_b: intern_single(operands, source_b),
                 },
                 // The measure-armed fold renders nothing; a completed/emitted/module-count control has
-                // no subject there. Refused by name, never answered from the empty render.
+                // no subject there. Refused by name, never answered from the empty render. The
+                // resolved-registry projection is built by the SAME rendering fold, so a projection over
+                // the non-rendering fold has no subject either — the same hermetic-only reason, named by
+                // the same refusal rather than a near-duplicate variant.
                 ParsedExpectation::CompletedEmission => CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
+                },
+                ParsedExpectation::Projection { .. } => CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::PositiveControlNotHermetic,
                 },
                 _ => CheckPlan::Readout { source },
@@ -1242,6 +1300,27 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 "a completed-emission plan pairs with a completed-emission expectation"
             ),
         },
+        CheckPlan::ReadoutHermetic { slot } => match &check.expectation {
+            ParsedExpectation::Text {
+                emitted_file,
+                includes,
+                excludes,
+            } => run_readout_hermetic_check(emitted_file, includes, excludes, &observations[*slot]),
+            _ => unreachable!("a hermetic-readout plan pairs with a text expectation"),
+        },
+        CheckPlan::Projection { slot } => match &check.expectation {
+            ParsedExpectation::Projection {
+                owner_module,
+                declaration_name,
+                ordered_parameter_names,
+            } => run_projection_check(
+                owner_module,
+                declaration_name,
+                ordered_parameter_names,
+                &observations[*slot],
+            ),
+            _ => unreachable!("a projection plan pairs with a projection expectation"),
+        },
         CheckPlan::CensusPair { slot_a, slot_b } => match &check.expectation {
             ParsedExpectation::CensusPair { relation, .. } => run_census_pair_check(
                 &observations[*slot_a].census,
@@ -1262,7 +1341,8 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
                 // `ParsedExpectation` is a compile error here rather than a silently dropped path.
                 ParsedExpectation::Census { .. }
                 | ParsedExpectation::CensusPair { .. }
-                | ParsedExpectation::CompletedEmission => None,
+                | ParsedExpectation::CompletedEmission
+                | ParsedExpectation::Projection { .. } => None,
             };
             // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
             // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -1379,7 +1459,8 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
         // silently dropped expectation -- the same reason the `read_path` match names the census arm.
         (ParsedExpectation::Census { .. }, _)
         | (ParsedExpectation::CensusPair { .. }, _)
-        | (ParsedExpectation::CompletedEmission, _) => {
+        | (ParsedExpectation::CompletedEmission, _)
+        | (ParsedExpectation::Projection { .. }, _) => {
             unreachable!("a census or completed-emission check takes its fold, never the fixture readout")
         }
     }
@@ -1489,6 +1570,106 @@ fn run_completed_emission_check(observed: &Observation) -> CheckVerdict {
         facts.completed, facts.module_count, facts.emitted_files
     );
     if facts.completed && blocking == 0 && facts.emitted_files > 0 && facts.module_count > 0 {
+        CheckVerdict::Held { detail }
+    } else {
+        CheckVerdict::DidNotHold { detail }
+    }
+}
+
+/// THE HERMETIC TEXT ARM: the emitted `(path, content)` read from the SAME hermetic host outcome the
+/// census and positive control read (the fold rendered every module), compared with the row's
+/// `includes`/`excludes` exactly as the single-source `Text` arm does — the SAME comparison, different
+/// acquisition. A clean compile whose emitted set lacks the named path is the typed `ReadPathNotEmitted`
+/// (a misspelled path must not pass as a discriminating red), and a measure-armed operand reaching here
+/// (which `plan_check` refuses by name) is the typed `PositiveControlNotHermetic`, never an empty render
+/// read as "the file emitted nothing."
+fn run_readout_hermetic_check(
+    emitted_file: &str,
+    includes: &[String],
+    excludes: &[String],
+    observed: &Observation,
+) -> CheckVerdict {
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    };
+    let Some((_, content)) = facts.emitted.iter().find(|(path, _)| path == emitted_file) else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
+            read_path: emitted_file.to_string(),
+            emitted: facts.emitted.iter().map(|(p, _)| p.clone()).collect(),
+        });
+    };
+    if emitted_text_matches(content, includes, excludes) {
+        CheckVerdict::Held {
+            detail: String::new(),
+        }
+    } else {
+        let missing: Vec<&String> = includes
+            .iter()
+            .filter(|needle| !content.contains(needle.as_str()))
+            .collect();
+        let present: Vec<&String> = excludes
+            .iter()
+            .filter(|needle| content.contains(needle.as_str()))
+            .collect();
+        CheckVerdict::DidNotHold {
+            detail: format!(
+                "arm=hermetic_text emitted_file={emitted_file} missing_include={missing:?} \
+                 present_exclude={present:?}"
+            ),
+        }
+    }
+}
+
+/// THE STRUCTURED PROJECTION ARM: the resolved-registry signature for `(owner_module,
+/// declaration_name)` read from the SAME hermetic host outcome, its `ordered_parameter_names` compared
+/// for EXACT ORDERED EQUALITY against the row. Ordered parameter names are inexpressible as emitted
+/// text (the Rust emit folds params through `emit_ident`/resource transforms), which is why this arm
+/// reads the registry projection instead of the emitted bytes. An absent `(owner, declaration)` is the
+/// harness's error — the typed `ProjectionDeclarationAbsent` (a mistyped name must not pass as a
+/// discriminating red, the same rule as `ReadPathNotEmitted`); a present signature with different
+/// parameter names is `DidNotHold` (the subject differs from the claim). A measure-armed operand
+/// reaching here (`plan_check` refuses it by name) is `PositiveControlNotHermetic`.
+fn run_projection_check(
+    owner_module: &str,
+    declaration_name: &str,
+    ordered_parameter_names: &[String],
+    observed: &Observation,
+) -> CheckVerdict {
+    match &observed.census {
+        super::CompileDiagnosticCensus::Observed(_) => {}
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
+        }
+    }
+    let Some(facts) = &observed.emission else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
+    };
+    let Some(sig) = facts
+        .resolved_rust_functions
+        .iter()
+        .find(|s| s.owner_module == owner_module && s.declaration_name == declaration_name)
+    else {
+        return CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent {
+            owner_module: owner_module.to_string(),
+            declaration_name: declaration_name.to_string(),
+        });
+    };
+    let detail = format!(
+        "arm=projection owner={owner_module} declaration={declaration_name} \
+         observed_params={:?} expected_params={:?}",
+        sig.ordered_parameter_names, ordered_parameter_names
+    );
+    if sig.ordered_parameter_names == ordered_parameter_names {
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
@@ -2731,10 +2912,13 @@ mod tests {
         assert!(ops.is_empty(), "a refused manifest registers no operand");
     }
 
-    /// THE UNSUPPORTED MULTI-MODULE ARMS REFUSE THROUGH THE PLANNER WITHOUT REGISTERING A PARTIAL
-    /// OPERAND (executing the real planner). A readout, a census-pair, or a tree-file member over a
-    /// multi-module manifest is refused by name, and the operand list stays empty so a half-built subject
-    /// is never folded.
+    /// THE HERMETIC READOUT/PROJECTION ARMS ARE REALIZED AND THE UNSUPPORTED ARMS STILL REFUSE WITHOUT
+    /// REGISTERING A PARTIAL OPERAND (executing the real planner). After the readout route change a
+    /// hermetic `Text` (readout) and `Projection` arm fold through the host realization — they plan a
+    /// `ReadoutHermetic`/`Projection` over the interned manifest and register exactly the one complete
+    /// operand they read. The arms the host realization cannot answer — a `Refusal`/`UnnamedRefusal`
+    /// (needs the single-module render selection), a census-pair, or a tree-file member — are still
+    /// refused by name with the operand list left empty, so a half-built subject is never folded.
     #[test]
     fn unsupported_multi_module_arms_refuse_without_registering_a_partial_operand() {
         let two_inline = || -> Vec<ParsedModule> {
@@ -2749,7 +2933,10 @@ mod tests {
                 },
             ]
         };
-        // Readout (Text) arm over a manifest.
+        // HERMETIC TEXT arm over a manifest is REALIZED (this is the readout route change): it plans a
+        // ReadoutHermetic over the interned manifest operand and registers EXACTLY that one operand (the
+        // fold the emission/census/projection arms share) — never a refused arm and never a partial
+        // half-built subject. The emitted bytes come from the same host outcome, no second compile.
         let mut ops: Vec<FixtureOperand> = Vec::new();
         let text = ParsedCheck {
             modules: two_inline(),
@@ -2764,6 +2951,56 @@ mod tests {
         assert!(
             matches!(
                 plan_check(&text, &mut ops),
+                CheckPlan::ReadoutHermetic { slot: 0 }
+            ),
+            "a hermetic readout arm must be realized (ReadoutHermetic), not refused"
+        );
+        assert!(
+            ops.len() == 1,
+            "a realized hermetic text check registers exactly one (complete) operand, got {}",
+            ops.len()
+        );
+
+        // HERMETIC PROJECTION arm over a manifest is REALIZED: it plans a Projection over the interned
+        // operand and registers exactly one operand.
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let proj = ParsedCheck {
+            modules: two_inline(),
+            entry: "m/entry.dag".to_string(),
+            acquisition: Acquisition::Manifest,
+            expectation: ParsedExpectation::Projection {
+                owner_module: "m.peer".to_string(),
+                declaration_name: "f".to_string(),
+                ordered_parameter_names: Vec::new(),
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&proj, &mut ops),
+                CheckPlan::Projection { slot: 0 }
+            ),
+            "a hermetic projection arm must be realized (Projection), not refused"
+        );
+        assert!(
+            ops.len() == 1,
+            "a realized hermetic projection check registers exactly one operand, got {}",
+            ops.len()
+        );
+
+        // REFUSAL arm over a manifest is STILL refused by name (it needs the single-module render
+        // selection the host fold does not provide).
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let refusal = ParsedCheck {
+            modules: two_inline(),
+            entry: "m/entry.dag".to_string(),
+            acquisition: Acquisition::Manifest,
+            expectation: ParsedExpectation::UnnamedRefusal {
+                rendered_path: "m/entry.dag".to_string(),
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&refusal, &mut ops),
                 CheckPlan::Refused {
                     refusal: FixtureCheckRefusal::ManifestArmUnsupported {
                         module_count: 2,
@@ -2771,11 +3008,11 @@ mod tests {
                     }
                 }
             ),
-            "a hermetic readout arm must be refused by name, not folded"
+            "a hermetic unnamed-refusal arm must be refused by name, not folded"
         );
         assert!(
             ops.is_empty(),
-            "a refused readout registers no partial operand"
+            "a refused refusal arm registers no partial operand"
         );
 
         // Census-pair arm over a manifest.
@@ -2957,6 +3194,8 @@ mod tests {
                 completed,
                 module_count,
                 emitted_files,
+                emitted: Vec::new(),
+                resolved_rust_functions: Vec::new(),
             }),
         };
         // The genuine positive control: completed, one emitted file, one module -> HELD.
@@ -2991,6 +3230,94 @@ mod tests {
         match run_completed_emission_check(&could_not_run) {
             CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
             other => panic!("a not-runnable compile must be the typed refusal, got {other:?}"),
+        }
+    }
+
+    /// HERMETIC TEXT READS THE RENDERED BYTES FROM THE SAME OUTCOME (P1 discriminator, executing the
+    /// real comparator). A hermetic text check must compare against the emitted `(path, content)` the
+    /// fold ALREADY rendered (retained in `emission.emitted`), never a second compile and never the
+    /// measure-armed render-nothing fold. A present needle HELD; an absent required needle is
+    /// DID-NOT-HOLD (the subject differs); a clean compile that did not emit the named path is the
+    /// TYPED `ReadPathNotEmitted` refusal — a misspelled path must not pass as a discriminating red,
+    /// the same rule the single-source `Text` arm records.
+    #[test]
+    fn hermetic_text_reads_the_rendered_bytes_from_the_same_outcome() {
+        let obs = |emitted: Vec<(String, String)>| Observation {
+            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count: 1,
+                emitted_files: emitted.len(),
+                emitted,
+                resolved_rust_functions: Vec::new(),
+            }),
+        };
+        let o = obs(vec![(
+            "m/a.rs".to_string(),
+            "fn answer() -> i64 { 42 }".to_string(),
+        )]);
+        assert!(matches!(
+            run_readout_hermetic_check("m/a.rs", &["answer".to_string()], &[], &o),
+            CheckVerdict::Held { .. }
+        ));
+        match run_readout_hermetic_check("m/a.rs", &["missing".to_string()], &[], &o) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("missing_include"),
+                    "the did-not-hold must name the missing include: {detail}"
+                );
+            }
+            other => panic!("an absent needle must be did-not-hold, got {other:?}"),
+        }
+        match run_readout_hermetic_check("m/absent.rs", &["x".to_string()], &[], &o) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted { .. }) => {}
+            other => panic!(
+                "a clean compile that did not emit the read path must be the typed refusal, got {other:?}"
+            ),
+        }
+    }
+
+    /// THE PROJECTION PINS ORDERED PARAMETER NAMES AND REFUSES AN ABSENT DECLARATION (P1 discriminator,
+    /// executing the real comparator). This is the check inexpressible as emitted text: ordered
+    /// EXACTITY of the registry-grain parameter names. An exact ordered match HELD; a WRONG ORDER is
+    /// DID-NOT-HOLD (ordered equality is real, not set membership); a named `(owner, declaration)` the
+    /// projection never produced is the TYPED `ProjectionDeclarationAbsent` refusal — a mistyped name
+    /// must not pass as a discriminating red, the same rule as an unemitted read path.
+    #[test]
+    fn projection_pins_ordered_parameter_names_and_refuses_an_absent_declaration() {
+        let sig = super::ResolvedRustFnSignature {
+            owner_module: "m".to_string(),
+            declaration_name: "f".to_string(),
+            ordered_parameter_names: vec!["x".to_string(), "y".to_string()],
+        };
+        let obs = Observation {
+            census: super::CompileDiagnosticCensus::Observed(Vec::new()),
+            emission: Some(EmissionFacts {
+                completed: true,
+                module_count: 1,
+                emitted_files: 1,
+                emitted: Vec::new(),
+                resolved_rust_functions: vec![sig],
+            }),
+        };
+        assert!(matches!(
+            run_projection_check("m", "f", &["x".to_string(), "y".to_string()], &obs),
+            CheckVerdict::Held { .. }
+        ));
+        match run_projection_check("m", "f", &["y".to_string(), "x".to_string()], &obs) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("observed_params"),
+                    "the did-not-hold must print the observed vs expected order: {detail}"
+                );
+            }
+            other => panic!("a wrong parameter ORDER must be did-not-hold, got {other:?}"),
+        }
+        match run_projection_check("m", "absent", &[], &obs) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => {
+                panic!("an absent (owner, declaration) must be the typed refusal, got {other:?}")
+            }
         }
     }
 

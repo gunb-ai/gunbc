@@ -565,6 +565,22 @@ type CompileExpectation
   // pairing by name.
   | CompletedEmissionExpected { }
 
+// THE STRUCTURED REGISTRY PROJECTION. The resolved-registry signature for
+// `(owner_module, declaration_name)` must have EXACTLY `ordered_parameter_names` (ordered, exact).
+// This is the one fact inexpressible as emitted text: the Rust emit folds parameters through
+// `emit_ident`/resource-use transforms, so an `includes` on the emitted file cannot pin the ORDER and
+// MEMBERSHIP of the authored parameter names at registry grain — only the resolved-registry projection
+// can. The names are read off one run of the claim (`[fixture-row] ... arm=projection
+// observed_params=[...]`), not invented. Authorable only on a `HermeticRenderedManifest`; the
+// measure-armed fold builds no projection and the runner refuses that pairing by name. A named
+// `(owner, declaration)` the closure does not contain is the harness's error — a typed refusal, never a
+// did-not-hold that would let a mistyped name pass as a discriminating red.
+  | ResolvedRustFnsExpected {
+      owner_module: NonEmptyStr
+      declaration_name: NonEmptyStr
+      ordered_parameter_names: List<String>
+    }
+
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
 type CompileFixtureCheck {
@@ -729,6 +745,28 @@ fn row_refused(
 // actually compiled and emitted something, so the pair does not green on an empty compile.
 fn row_completed_emission(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
   compile_fixture_row_for(fixture: fixture, expectation: CompletedEmissionExpected { })
+}
+
+// THE STRUCTURED PROJECTION ROW: the resolved-registry signature for (owner_module, declaration_name)
+// must have EXACTLY ordered_parameter_names (ordered, exact). Ordered parameter names are inexpressible
+// as emitted text (the Rust emit folds params through emit_ident/resource-use transforms), which is why
+// this reads the registry projection rather than the emitted bytes. The names are copied from one run of
+// the claim (`arm=projection observed_params=[...]`), not retyped. Authorable only on a
+// HermeticRenderedManifest; an absent (owner, declaration) is a typed refusal, not a did-not-hold.
+fn row_resolved_rust_fn(
+  fixture: RunnerFixtureManifest,
+  owner_module: String,
+  declaration_name: String,
+  ordered_parameter_names: List<String>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: ResolvedRustFnsExpected {
+      owner_module: owner_module as NonEmptyStr,
+      declaration_name: declaration_name as NonEmptyStr,
+      ordered_parameter_names: ordered_parameter_names
+    }
+  )
 }
 
 // THE SAME REFUSAL, LOCATED: the claim names WHICH diagnostics refuse the fixture, and the row is
