@@ -28,7 +28,9 @@ use self::InhabitanceVerdict::*;
 use self::LiteralBoundary::*;
 use self::NonTextKernel::*;
 use self::NullaryArms::*;
+use self::NullaryParamRead::*;
 use self::NullarySite::*;
+use self::NullaryTypeRead::*;
 use self::OptionalDeclarationReading::*;
 use self::PeanoPatternReading::*;
 use self::RealizeOutcome::*;
@@ -87,8 +89,8 @@ pub use crate::std_content_hash::{
 };
 use crate::std_decl_ref::DeclField::{NamedField, TypeParameter, WholeDeclaration};
 pub use crate::std_decl_ref::{
-    decl_field_ref, decl_ref, declaration_ref_display_key, declaration_ref_eq, DeclField,
-    DeclarationRef,
+    decl_field_ref, decl_ref, declaration_ref_display_key, declaration_ref_eq,
+    declaration_ref_is_type_parameter, DeclField, DeclarationRef,
 };
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{
@@ -41705,76 +41707,63 @@ pub fn nullary_site_reading(
                 std::option::Option::None => "".to_string(),
             },
         };
-        match nullary_type_argument_name(call.clone(), env.clone(), module_name) {
+        match nullary_discriminant_param_type(call.clone(), env.clone(), module_name.clone()) {
             std::option::Option::None => Rc::new(NullarySite::NullarySiteUnreadable {
                 subject: nullary_callee_name(),
             }),
-            Some(t_name) => {
-                if ((requested.clone() != "".to_string()) && (requested.clone() != t_name.clone()))
+            Some(te) => {
+                match (*nullary_param_type_ref(te.clone(), env.clone(), module_name.clone()))
+                    .clone()
                 {
-                    Rc::new(NullarySite::NullarySiteMismatch {
-                        subject: t_name.clone(),
-                        cause: v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat("requested type ^".to_string(), requested.clone()),
-                                " does not match the typed discriminator's type ".to_string(),
-                            ),
-                            t_name.clone(),
-                        ),
-                    })
-                } else {
-                    match crate::v1_compiler_infer_env::declaration_named_by_type_name(
-                        t_name.clone(),
-                        env.clone(),
-                    ) {
-                        std::option::Option::None => {
-                            Rc::new(NullarySite::NullarySiteTypeParameter {
+                    NullaryParamRead::NullaryRefUnreadable => {
+                        Rc::new(NullarySite::NullarySiteUnreadable {
+                            subject: nullary_callee_name(),
+                        })
+                    }
+                    NullaryParamRead::NullaryRefTypeParameter { name: tp, .. } => {
+                        Rc::new(NullarySite::NullarySiteTypeParameter {
+                            subject: tp.clone(),
+                        })
+                    }
+                    NullaryParamRead::NullaryRefResolved { value: t_ref, .. } => {
+                        let t_name = t_ref.decl_name.clone();
+                        if ((requested.clone() != "".to_string())
+                            && (requested.clone() != t_name.clone()))
+                        {
+                            Rc::new(NullarySite::NullarySiteMismatch {
                                 subject: t_name.clone(),
+                                cause: v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            "requested type ^".to_string(),
+                                            requested.clone(),
+                                        ),
+                                        " does not match the typed discriminator's type "
+                                            .to_string(),
+                                    ),
+                                    t_name.clone(),
+                                ),
                             })
-                        }
-                        Some(t_ref) => {
-                            match (*nullary_inhabitant_arms(t_ref.clone(), env.clone())).clone() {
-                                NullaryArms::NullaryNotCoproduct => {
-                                    Rc::new(NullarySite::NullarySiteMismatch {
-                                        subject: t_name.clone(),
-                                        cause: v1_rt::concat(
-                                            t_name.clone(),
-                                            " is not a visible closed coproduct".to_string(),
-                                        ),
-                                    })
-                                }
-                                NullaryArms::NullaryPayloadArm { arm: bad, .. } => {
-                                    Rc::new(NullarySite::NullarySiteMismatch {
-                                        subject: t_name.clone(),
-                                        cause: v1_rt::concat(
-                                            v1_rt::concat(
-                                                v1_rt::concat(
-                                                    v1_rt::concat(
-                                                        v1_rt::concat(
-                                                            v1_rt::concat(
-                                                                "arm ".to_string(),
-                                                                bad.clone(),
-                                                            ),
-                                                            " of ".to_string(),
-                                                        ),
-                                                        t_name.clone(),
-                                                    ),
-                                                    " carries a payload, so ".to_string(),
-                                                ),
-                                                t_name.clone(),
-                                            ),
-                                            " has no nullary inhabitant list".to_string(),
-                                        ),
-                                    })
-                                }
-                                NullaryArms::NullaryArmsOf { arms: arms, .. } => {
-                                    Rc::new(NullarySite::NullarySiteOk {
-                                        t_name: t_name.clone(),
-                                        t_ref: t_ref.clone(),
-                                        arms: arms.clone(),
-                                    })
-                                }
-                            }
+                        } else {
+                            match (*nullary_inhabitant_arms(t_ref.clone(), env.clone(), module_name.clone())).clone() {
+    NullaryArms::NullaryNotCoproduct => Rc::new(NullarySite::NullarySiteMismatch {
+    subject: t_name.clone(),
+    cause: v1_rt::concat(t_name.clone(), " is not a visible closed coproduct".to_string()),
+}),
+    NullaryArms::NullaryPayloadArm { arm: bad, .. } => Rc::new(NullarySite::NullarySiteMismatch {
+    subject: t_name.clone(),
+    cause: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("arm ".to_string(), bad.clone()), " of ".to_string()), t_name.clone()), " carries a payload, so ".to_string()), t_name.clone()), " has no nullary inhabitant list".to_string()),
+}),
+    NullaryArms::NullaryIdentityNotConserved { reading: reading, .. } => Rc::new(NullarySite::NullarySiteMismatch {
+    subject: t_name.clone(),
+    cause: v1_rt::concat(v1_rt::concat("the declaration read at '".to_string(), reading.clone()), "' is not the declaration the discriminator's parameter names".to_string()),
+}),
+    NullaryArms::NullaryArmsOf { arms, .. } => Rc::new(NullarySite::NullarySiteOk {
+    t_name: t_name.clone(),
+    t_ref: t_ref.clone(),
+    arms: arms.clone(),
+}),
+}
                         }
                     }
                 }
@@ -41786,69 +41775,137 @@ pub fn nullary_site_reading(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NullaryArms {
-    NullaryArmsOf { arms: Rc<Vec<String>> },
+    NullaryArmsOf {
+        arms: Rc<Vec<String>>,
+        t_node: Rc<Node>,
+    },
     NullaryNotCoproduct,
-    NullaryPayloadArm { arm: String },
+    NullaryPayloadArm {
+        arm: String,
+    },
+    NullaryIdentityNotConserved {
+        reading: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NullaryTypeRead {
+    NullaryDeclRead { node: Rc<Node> },
+    NullaryDeclMissing,
+    NullaryDeclIdentityNotConserved { reading: String },
 }
 
 pub fn nullary_type_declaration_node(
     t_ref: Rc<DeclarationRef>,
     env: Rc<TypeEnv>,
-) -> Option<Rc<Node>> {
-    match crate::v1_compiler_infer_env::lookup_type_by_name(
-        env.clone(),
-        v1_rt::concat(
+    module_name: String,
+) -> Rc<NullaryTypeRead> {
+    {
+        let qualified = v1_rt::concat(
             t_ref.module_path.clone(),
             v1_rt::concat(".".to_string(), t_ref.decl_name.clone()),
-        ),
-    ) {
-        Some(n) => Some(n.clone()),
-        std::option::Option::None => {
-            crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), t_ref.decl_name.clone())
+        );
+        match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), qualified.clone()) {
+            Some(n) => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                n.clone(),
+                env.source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(d) => {
+                    if crate::std_decl_ref::declaration_ref_eq(d.clone(), t_ref.clone()) {
+                        Rc::new(NullaryTypeRead::NullaryDeclRead { node: n.clone() })
+                    } else {
+                        Rc::new(NullaryTypeRead::NullaryDeclIdentityNotConserved {
+                            reading: qualified.clone(),
+                        })
+                    }
+                }
+                std::option::Option::None => {
+                    Rc::new(NullaryTypeRead::NullaryDeclRead { node: n.clone() })
+                }
+            },
+            std::option::Option::None => match crate::v1_compiler_infer_env::lookup_type_by_name(
+                env.clone(),
+                t_ref.decl_name.clone(),
+            ) {
+                std::option::Option::None => Rc::new(NullaryTypeRead::NullaryDeclMissing),
+                Some(n) => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                    n.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                ) {
+                    Some(d) => {
+                        if crate::std_decl_ref::declaration_ref_eq(d.clone(), t_ref.clone()) {
+                            Rc::new(NullaryTypeRead::NullaryDeclRead { node: n.clone() })
+                        } else {
+                            Rc::new(NullaryTypeRead::NullaryDeclIdentityNotConserved {
+                                reading: t_ref.decl_name.clone(),
+                            })
+                        }
+                    }
+                    std::option::Option::None => {
+                        if (t_ref.module_path.clone() == module_name.clone()) {
+                            Rc::new(NullaryTypeRead::NullaryDeclRead { node: n.clone() })
+                        } else {
+                            Rc::new(NullaryTypeRead::NullaryDeclIdentityNotConserved {
+                                reading: t_ref.decl_name.clone(),
+                            })
+                        }
+                    }
+                },
+            },
         }
     }
 }
 
-pub fn nullary_inhabitant_arms(t_ref: Rc<DeclarationRef>, env: Rc<TypeEnv>) -> Rc<NullaryArms> {
-    {
-        let t_name = t_ref.decl_name.clone();
-        match nullary_type_declaration_node(t_ref.clone(), env.clone()) {
-            std::option::Option::None => Rc::new(NullaryArms::NullaryNotCoproduct),
-            Some(t_node) => {
-                if (t_node.connective.clone() != Connective::Disj) {
-                    Rc::new(NullaryArms::NullaryNotCoproduct)
-                } else {
-                    match Rc::new({
-                        let mut __result = Vec::new();
-                        for v in t_node.children.clone().iter().cloned() {
-                            if ((v.children.clone().len() as i64) > 0) {
-                                __result.push(v);
-                            }
+pub fn nullary_inhabitant_arms(
+    t_ref: Rc<DeclarationRef>,
+    env: Rc<TypeEnv>,
+    module_name: String,
+) -> Rc<NullaryArms> {
+    match (*nullary_type_declaration_node(t_ref, env.clone(), module_name)).clone() {
+        NullaryTypeRead::NullaryDeclMissing => Rc::new(NullaryArms::NullaryNotCoproduct),
+        NullaryTypeRead::NullaryDeclIdentityNotConserved {
+            reading: reading, ..
+        } => Rc::new(NullaryArms::NullaryIdentityNotConserved {
+            reading: reading.clone(),
+        }),
+        NullaryTypeRead::NullaryDeclRead { node: t_node, .. } => {
+            if (t_node.connective.clone() != Connective::Disj) {
+                Rc::new(NullaryArms::NullaryNotCoproduct)
+            } else {
+                match Rc::new({
+                    let mut __result = Vec::new();
+                    for v in t_node.children.clone().iter().cloned() {
+                        if ((v.children.clone().len() as i64) > 0) {
+                            __result.push(v);
                         }
-                        __result
-                    })
-                    .first()
-                    .cloned()
-                    {
-                        Some(payload) => Rc::new(NullaryArms::NullaryPayloadArm {
-                            arm: crate::v1_std_core::authored_name_at(
-                                env.source_indices.clone(),
-                                payload.clone(),
-                            ),
-                        }),
-                        std::option::Option::None => Rc::new(NullaryArms::NullaryArmsOf {
-                            arms: Rc::new({
-                                let mut __result = Vec::new();
-                                for v in t_node.children.clone().iter().cloned() {
-                                    __result.push(crate::v1_std_core::authored_name_at(
-                                        env.source_indices.clone(),
-                                        v.clone(),
-                                    ));
-                                }
-                                __result
-                            }),
-                        }),
                     }
+                    __result
+                })
+                .first()
+                .cloned()
+                {
+                    Some(payload) => Rc::new(NullaryArms::NullaryPayloadArm {
+                        arm: crate::v1_std_core::authored_name_at(
+                            env.source_indices.clone(),
+                            payload.clone(),
+                        ),
+                    }),
+                    std::option::Option::None => Rc::new(NullaryArms::NullaryArmsOf {
+                        arms: Rc::new({
+                            let mut __result = Vec::new();
+                            for v in t_node.children.clone().iter().cloned() {
+                                __result.push(crate::v1_std_core::authored_name_at(
+                                    env.source_indices.clone(),
+                                    v.clone(),
+                                ));
+                            }
+                            __result
+                        }),
+                        t_node: t_node.clone(),
+                    }),
                 }
             }
         }
@@ -41971,25 +42028,16 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
         };
         let value_children = match (*n.expr_data.clone()).clone() {
             ExprData::ExprLet => match n.children.clone().first().cloned() {
-                std::option::Option::None => n.children.clone(),
+                std::option::Option::None => Rc::new(vec![]),
                 Some(v) => Rc::new(vec![v.clone()]),
             },
+            _ => Rc::new(vec![]),
+        };
+        let rest_children = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprLet => Rc::new(v1_rt::list_skip(&n.children.clone(), 1)),
             _ => n.children.clone(),
         };
-        let body_of_let = match (*n.expr_data.clone()).clone() {
-            ExprData::ExprLet => {
-                if ((n.children.clone().len() as i64) > 1) {
-                    match n.children.clone().get((1) as usize).cloned() {
-                        std::option::Option::None => n.body.clone(),
-                        Some(_) => n.body.clone(),
-                    }
-                } else {
-                    n.body.clone()
-                }
-            }
-            _ => n.body.clone(),
-        };
-        let under = Rc::new({
+        let under_value = Rc::new({
             let mut __result = Vec::new();
             for c in value_children.iter().cloned() {
                 __result.extend(
@@ -42000,40 +42048,18 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
             }
             __result
         });
-        let under_rest = match (*n.expr_data.clone()).clone() {
-            ExprData::ExprLet => {
-                if ((n.children.clone().len() as i64) > 1) {
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for c in Rc::new(v1_rt::list_skip(&n.children.clone(), 1))
-                            .iter()
-                            .cloned()
-                        {
-                            __result.extend(
-                                (*nullary_call_sites(c.clone(), descent.clone()))
-                                    .iter()
-                                    .cloned(),
-                            );
-                        }
-                        __result
-                    })
-                } else {
-                    Rc::new(vec![])
-                }
+        let under_rest = Rc::new({
+            let mut __result = Vec::new();
+            for c in rest_children.iter().cloned() {
+                __result.extend(
+                    (*nullary_call_sites(c.clone(), descent.clone()))
+                        .iter()
+                        .cloned(),
+                );
             }
-            _ => Rc::new({
-                let mut __result = Vec::new();
-                for c in n.children.clone().iter().cloned() {
-                    __result.extend(
-                        (*nullary_call_sites(c.clone(), descent.clone()))
-                            .iter()
-                            .cloned(),
-                    );
-                }
-                __result
-            }),
-        };
-        let under_body = match body_of_let.clone() {
+            __result
+        });
+        let under_body = match n.body.clone() {
             std::option::Option::None => Rc::new(vec![]),
             Some(b) => nullary_call_sites(b.clone(), descent.clone()),
         };
@@ -42046,7 +42072,7 @@ pub fn nullary_call_sites(n: Rc<Node>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>
         } else {
             v1_rt::concat(
                 v1_rt::concat(
-                    v1_rt::concat(here.clone(), under.clone()),
+                    v1_rt::concat(here.clone(), under_value.clone()),
                     under_rest.clone(),
                 ),
                 under_body.clone(),
@@ -42172,16 +42198,19 @@ pub fn nullary_call_argument(call: Rc<Node>, arg_name: String) -> Option<Rc<Node
     }
 }
 
-pub fn nullary_type_argument_name(
+pub fn nullary_discriminant_param_type(
     call: Rc<Node>,
     env: Rc<TypeEnv>,
     module_name: String,
-) -> Option<String> {
+) -> Option<Rc<Node>> {
     match nullary_call_argument(call, nullary_discriminant_param()) {
         std::option::Option::None => std::option::Option::None,
         Some(f) => {
             if (f.connective.clone() == Connective::Arrow) {
-                nullary_first_param_type(f.params.clone(), env.clone())
+                match f.params.clone().first().cloned() {
+                    std::option::Option::None => std::option::Option::None,
+                    Some(p) => Some(crate::v1_std_core::param_node_type_expr(p.clone())),
+                }
             } else {
                 match (*call_target_for_direct_call(
                     equality_synthesis_scope(env.clone(), module_name),
@@ -42190,7 +42219,10 @@ pub fn nullary_type_argument_name(
                 .clone()
                 {
                     CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => {
-                        nullary_first_param_type(s.params.clone(), env.clone())
+                        match s.params.clone().first().cloned() {
+                            std::option::Option::None => std::option::Option::None,
+                            Some(p) => Some(crate::v1_std_core::param_node_type_expr(p.clone())),
+                        }
                     }
                     _ => std::option::Option::None,
                 }
@@ -42199,13 +42231,58 @@ pub fn nullary_type_argument_name(
     }
 }
 
-pub fn nullary_first_param_type(params: Rc<Vec<Rc<Node>>>, env: Rc<TypeEnv>) -> Option<String> {
-    match params.clone().first().cloned() {
-        std::option::Option::None => std::option::Option::None,
-        Some(p) => Some(crate::v1_std_core::authored_name_at(
-            env.source_indices.clone(),
-            crate::v1_std_core::param_node_type_expr(p.clone()),
-        )),
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum NullaryParamRead {
+    NullaryRefResolved { value: Rc<DeclarationRef> },
+    NullaryRefTypeParameter { name: String },
+    NullaryRefUnreadable,
+}
+
+pub fn nullary_param_type_ref(
+    te: Rc<Node>,
+    env: Rc<TypeEnv>,
+    module_name: String,
+) -> Rc<NullaryParamRead> {
+    {
+        let from_carrier = match te.declaration.clone() {
+            Some(d) => Some(d.clone()),
+            std::option::Option::None => {
+                crate::v1_compiler_infer_env::type_reference_declaration_ref(
+                    te.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                )
+            }
+        };
+        match from_carrier.clone() {
+            Some(d) => {
+                if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
+                    Rc::new(NullaryParamRead::NullaryRefTypeParameter {
+                        name: d.decl_name.clone(),
+                    })
+                } else {
+                    Rc::new(NullaryParamRead::NullaryRefResolved { value: d.clone() })
+                }
+            }
+            std::option::Option::None => {
+                match crate::v1_compiler_infer_env::declaration_named_by_type_name(
+                    crate::v1_std_core::authored_name_at(env.source_indices.clone(), te.clone()),
+                    env.clone(),
+                ) {
+                    Some(d) => {
+                        if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone()) {
+                            Rc::new(NullaryParamRead::NullaryRefTypeParameter {
+                                name: d.decl_name.clone(),
+                            })
+                        } else {
+                            Rc::new(NullaryParamRead::NullaryRefResolved { value: d.clone() })
+                        }
+                    }
+                    std::option::Option::None => Rc::new(NullaryParamRead::NullaryRefUnreadable),
+                }
+            }
+        }
     }
 }
 
@@ -42348,15 +42425,19 @@ pub fn nullary_synthesize_item(
         let env = scope.env.clone();
         let m = scope.module_name.clone();
         let t_name = t_ref.decl_name.clone();
-        match (*nullary_inhabitant_arms(t_ref.clone(), env.clone())).clone() {
+        match (*nullary_inhabitant_arms(t_ref.clone(), env.clone(), scope.module_name.clone()))
+            .clone()
+        {
             NullaryArms::NullaryNotCoproduct => std::option::Option::None,
             NullaryArms::NullaryPayloadArm { arm: _, .. } => std::option::Option::None,
-            NullaryArms::NullaryArmsOf { arms: arms, .. } => {
+            NullaryArms::NullaryIdentityNotConserved { reading: _, .. } => {
+                std::option::Option::None
+            }
+            NullaryArms::NullaryArmsOf { arms, t_node, .. } => {
                 match nullary_host_declaration(env.clone()) {
                     std::option::Option::None => std::option::Option::None,
                     Some(decl) => {
                         let param_name = nullary_generic_param_name(decl.clone(), env.clone());
-                        let _ = t_ref.clone();
                         let params = Rc::new({
                             let mut __result = Vec::new();
                             for p in Rc::new({
@@ -42377,6 +42458,7 @@ pub fn nullary_synthesize_item(
                                     t_name.clone(),
                                     m.clone(),
                                     env.clone(),
+                                    t_node.clone(),
                                 ));
                             }
                             __result
@@ -42391,6 +42473,7 @@ pub fn nullary_synthesize_item(
                                 t_name.clone(),
                                 m.clone(),
                                 env.clone(),
+                                t_node.clone(),
                             ),
                         };
                         Some(equality_synthetic_fn(
@@ -42398,7 +42481,12 @@ pub fn nullary_synthesize_item(
                             nullary_synthesized_fn_name(t_ref.module_path.clone(), t_name.clone()),
                             params,
                             return_type,
-                            nullary_inhabitants_body(arms.clone(), m.clone(), t_name.clone()),
+                            nullary_inhabitants_body(
+                                arms.clone(),
+                                m.clone(),
+                                t_name.clone(),
+                                t_ref.clone(),
+                            ),
                         ))
                     }
                 }
@@ -42437,6 +42525,7 @@ pub fn nullary_concretize(
     to: String,
     m: String,
     env: Rc<TypeEnv>,
+    t_node: Rc<Node>,
 ) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let nm = if (n.name.clone() == from.clone()) {
@@ -42453,16 +42542,25 @@ pub fn nullary_concretize(
                     to.clone(),
                     m.clone(),
                     env.clone(),
+                    t_node.clone(),
                 ),
             })),
             _ => {
                 if ((n.connective.clone() == Connective::NoConnective)
                     && ((n.children.clone().len() as i64) == 0))
                 {
-                    match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), nm.clone())
-                    {
-                        Some(t) => Some(Rc::new(InferredNode::Resolved { node: t.clone() })),
-                        std::option::Option::None => std::option::Option::None,
+                    if (nm.clone() == to.clone()) {
+                        Some(Rc::new(InferredNode::Resolved {
+                            node: t_node.clone(),
+                        }))
+                    } else {
+                        match crate::v1_compiler_infer_env::lookup_type_by_name(
+                            env.clone(),
+                            nm.clone(),
+                        ) {
+                            Some(t) => Some(Rc::new(InferredNode::Resolved { node: t.clone() })),
+                            std::option::Option::None => std::option::Option::None,
+                        }
                     }
                 } else {
                     std::option::Option::None
@@ -42484,6 +42582,7 @@ pub fn nullary_concretize(
                         to.clone(),
                         m.clone(),
                         env.clone(),
+                        t_node.clone(),
                     ));
                 }
                 __result
@@ -42498,6 +42597,7 @@ pub fn nullary_concretize(
                         to.clone(),
                         m.clone(),
                         env.clone(),
+                        t_node.clone(),
                     ));
                 }
                 __result
@@ -42540,6 +42640,7 @@ pub fn nullary_inhabitants_body(
     arms: Rc<Vec<String>>,
     module_name: String,
     t_name: String,
+    t_ref: Rc<DeclarationRef>,
 ) -> Rc<Node> {
     {
         let sp = equality_synthetic_span(
@@ -42552,7 +42653,12 @@ pub fn nullary_inhabitants_body(
             Rc::new({
                 let mut __result = Vec::new();
                 for a in arms.iter().cloned() {
-                    __result.push(nullary_arm_node(a.clone(), module_name.clone()));
+                    __result.push(nullary_arm_node(
+                        a.clone(),
+                        module_name.clone(),
+                        t_name.clone(),
+                        t_ref.clone(),
+                    ));
                 }
                 __result
             }),
@@ -42565,7 +42671,7 @@ pub fn nullary_inhabitants_body(
             "coproduct_inhabitants_checked".to_string(),
             Rc::new(vec![
                 equality_synth_var(module_name.clone(), nullary_type_name_param()),
-                nullary_synth_symbol_literal(module_name.clone(), t_name),
+                nullary_synth_symbol_literal(module_name.clone(), t_name.clone()),
                 nullary_synth_symbol_literal(module_name.clone(), module_name.clone()),
                 values.clone(),
             ]),
@@ -42590,8 +42696,33 @@ pub fn nullary_bare_variant_node(arm_name: String, module_name: String) -> Rc<No
     }
 }
 
-pub fn nullary_arm_node(arm_name: String, module_name: String) -> Rc<Node> {
-    nullary_bare_variant_node(arm_name, module_name)
+pub fn nullary_arm_node(
+    arm_name: String,
+    module_name: String,
+    t_name: String,
+    t_ref: Rc<DeclarationRef>,
+) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name, arm_name.clone());
+        crate::v1_std_core::make_named_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            arm_name.clone(),
+            Rc::new(ExprData::ExprVar {
+                binding_kind: Some(Rc::new(VarBindingKind::VariantValueBinding {
+                    parent_enum: t_name.clone(),
+                    parent_identity: Rc::new(VariantParentIdentity::VariantParentIdentified {
+                        key: Rc::new(VariantParentKey::VariantParentDeclaration {
+                            declaration: t_ref.clone(),
+                        }),
+                    }),
+                })),
+            }),
+            Rc::new(vec![]),
+            std::option::Option::None,
+            sp.clone(),
+            sp.clone(),
+        )
+    }
 }
 
 pub fn nullary_redirect_call(texpr: Rc<Node>, scope: Rc<InferScope>) -> Rc<Node> {
