@@ -250,7 +250,8 @@ data known_answer_cases: List<KnownAnswerCase> = [
 // THE COMMITTED LEDGER: every retained executed-pair observation of the emitted-compiler
 // field, independently enumerated from the archives' FIRE-META receipts (NOT generated from
 // this ledger -- the witness re-checks that the enumeration covers the contiguous seq range
-// 28 to 41 with no duplicates), classified under this rule. DUTY: when a new reading lands,
+// from the retained-window floor (28) through the LATEST COMMITTED READING in the carrier log
+// (gunbc.roadmap.native_route_reading::latest_reading), with no duplicates), classified under this rule. DUTY: when a new reading lands,
 // its observation is APPENDED HERE (append-only; never rewrite an earlier entry) in the same
 // PR that records the row, and each seal carries the ledger identity (ledger_identity).
 data ledger_entries: List<LedgerEntry> = [
@@ -378,6 +379,33 @@ data ledger_entries: List<LedgerEntry> = [
     class_tuple: "000|101" as NonEmptyStr,
     direction: ObservedDiffers,
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  // Appended by the reading-43 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. The seq-42 row is the omission this duty had missed:
+  // the r42 row landed without a ledger entry, so r43's pre-fire derivation ran on
+  // an incomplete ledger (5 eligible where 6 were due). The disposition was
+  // unaffected (6 consistent ObservedSame still force SAME_REQUIRED); r43's row
+  // discloses the deficit. These two entries shift ledger_identity from
+  // eb10457a57184975614101460bd699f71c1d65bde3ddc39fe2fa7a3ca0ca9e7e to the value
+  // computed over the 16 committed entries and named in that PR's body and row.
+  LedgerEntry {
+    comparison_seq: 42,
+    base_head_full: "36a21bc555bd920e03e75eb476a8276ec436d16a..0961b72a312484cec6ab9257a95bbc9d50a533b9" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 43,
+    base_head_full: "2203ca2e1e0006f61e3194d58e0c5e537cc4c49e..dd2d38724b5f8e66822a7880e636342a32fdac56" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: labelled_compiler_authority,
     scored: true,
   },
 ]
