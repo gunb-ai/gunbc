@@ -12,16 +12,34 @@ fn fail(reason: String) -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: reason }
 }
 
+fn probe_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
 fn probe_ctx() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
   v2.std.diagnostic.bind_outcome(
-    o: v2.lens.module_graph.declared_facts_closing_import_modules(
-      importers: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag/test/claim/tmp_bc_case"]),
-      pool_roots: ["dag/test/claim/tmp_bc_case"]
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: [
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_case.dag"),
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_case2.dag"),
+        probe_fact(path: "dag/test/claim/tmp_bc_case/bc_stub.dag")
+      ],
+      pool_roots: ["dag"]
     ),
-    f: fn(declared) {
+    f: fn(refs) {
       v2.std.diagnostic.bind_outcome(
-        o: v2.lens.module_graph.load_reference_derived_pool(declared: declared, pool_roots: ["dag"]),
-        f: fn(pool) { pool.context }
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.std.diagnostic.bind_outcome(
+            o: v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest),
+            f: fn(items) {
+              v2.std.diagnostic.outcome_accepted(
+                value: v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items).context,
+                diagnostics: v2.std.diagnostic.None
+              )
+            }
+          )
+        }
       )
     }
   )
