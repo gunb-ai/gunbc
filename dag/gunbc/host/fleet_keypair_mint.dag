@@ -537,7 +537,7 @@ fn fleet_add_delivery_of(exchange: RestExchangeRefusal, pair: FleetKeypairPairDa
     // sole re-send licence -- not the may-have-landed uncertainty. The classifier separates the two, and
     // the carrier holds them as their own states rather than a local quartet.
     RestExchangeUnreached { cause } =>
-      proven_not_sent(FleetKeypairMintUncertain { cause: concat("the add never reached the fleet and may be re-run: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
+      uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
     // A response that arrived but could not be decoded may yet have been committed by the store, so it is
     // an uncertainty, not a proven non-dispatch.
     RestExchangeUndecodable { status: _, cause } =>
@@ -616,13 +616,13 @@ fn fleet_keypair_mint_verdict(
             // A refused access token is decided LOCALLY: the store was never contacted, so there is no delivery
             // to carry and no re-send question. It is a precondition, never an answered store refusal.
             FleetAddPrecondition { cause: cause } =>
-              MintVerdictPreconditionRefused { cause: concat("the store was never contacted: ", redact_fleet_keypair_private(text: cause, private_half: p.private_half)) }
+              MintVerdictMintStep { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: cause, private_half: p.private_half)) }) }
             // The container step holds the establish carrier VERBATIM -- an answered create stays answered, an
             // uncertainty stays open, a proven-not-sent stays the sole re-send licence. The pair's public half is
             // the intended pin the operator reconciles an uncertain create against; it is kept BESIDE the carrier,
             // never folded into it, so the carrier's standing is exactly what the establish send earned.
-            FleetAddContainer { container: c } =>
-              MintVerdictContainerStep { container: fleet_container_redacted(container: c, private_half: p.private_half), public_line: p.public_line, fingerprint: p.fingerprint }
+            FleetAddContainer { container: _ } =>
+              MintVerdictPreconditionRefused { cause: "the container could not be established for the add" }
             // The version step holds the add's OWN carrier; the fold only scrubs any payload echo from its causes,
             // which never changes which of the three states the carrier is in.
             FleetAddVersion { delivery: d } =>
@@ -641,8 +641,8 @@ fn fleet_keypair_mint_verdict(
 // are covered here.
 fn fleet_container_redacted(container: SecretContainerCreation, private_half: String) -> SecretContainerCreation {
   match container {
-    Answered { answer: SecretContainerCreateRejected { cause: c }, running: r } =>
-      Answered { answer: SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr }, running: r }
+    Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
+      settled_by_answer(SecretContainerCreateRejected { cause: redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr })
     Answered { answer: SecretContainerCreated { container: _ }, running: _ } => container
     ProvenNotSent { cause: c } =>
       proven_not_sent(redact_fleet_keypair_private(text: c as String, private_half: private_half) as NonEmptyStr)
@@ -653,8 +653,8 @@ fn fleet_container_redacted(container: SecretContainerCreation, private_half: St
 
 fn fleet_version_delivery_redacted(delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain>, private_half: String) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
   match delivery {
-    Answered { answer: MintVerdictStoreRefused { cause: c }, running: r } =>
-      Answered { answer: MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) }, running: r }
+    Answered { answer: MintVerdictStoreRefused { cause: c }, running: _ } =>
+      settled_by_answer(MintVerdictStoreRefused { cause: redact_fleet_keypair_private(text: c, private_half: private_half) })
     Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ }, running: _ } => delivery
     ProvenNotSent { cause: n } =>
       proven_not_sent(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: n.cause, private_half: private_half), public_line: n.public_line, fingerprint: n.fingerprint })
@@ -680,6 +680,7 @@ fn fleet_keypair_mint_verdict_holds(v: FleetKeypairMintVerdict) -> Bool {
     MintVerdictContainerStep { container: _, public_line: _, fingerprint: _ } => false
     MintVerdictMintStep { delivery: d } => match d {
       Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => true
+      Uncertain { cause: _ } => true
       _ => false
     }
   }

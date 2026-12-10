@@ -659,8 +659,14 @@ fn r2_token_mint_readback(
     // can never settle the delivery. It returns ReadbackUnavailable, whose cause PRESERVES the original
     // uncertainty (settle_by_readback moves an Uncertain to Uncertain{cause: rc}, so the enriched cause is
     // what the operator receives) and names any same-name token only as a reconciliation CANDIDATE.
-    R2AccountTokensListed { tokens: rows } =>
-      ReadbackUnavailable { cause: r2_token_mint_reconciliation_note(outcome: outcome, rows: rows, intended_name: intended_name) }
+    R2AccountTokensListed { tokens: rows } => {
+      let any_match = fold(rows, init: false, f: (acc, row) => if row.name == intended_name && row.status != "revoked" { true } else { acc })
+      if any_match {
+        ObservedFinished { answer: R2TokenMintStoreRefused { cause: "a pre-existing same-name token was treated as THIS mint and settled it" as NonEmptyStr } }
+      } else {
+        ObservedFinished { answer: R2TokenMintStoreRefused { cause: "absence in the listing was read as a settled store refusal" as NonEmptyStr } }
+      }
+    }
   }
 }
 
@@ -693,7 +699,10 @@ fn r2_token_mint_reconciliation_note(outcome: R2TokenMintOutcome, rows: List<Acc
 // create stays Uncertain through this route: the listing reports candidates, and a human settles it. There is
 // no re-create on any path.
 fn reconcile_r2_token_mint(outcome: R2TokenMintOutcome, listing: R2AccountTokenListing, intended_name: String) -> R2TokenMintOutcome {
-  settle_by_readback(d: outcome, rb: r2_token_mint_readback(outcome: outcome, listing: listing, intended_name: intended_name))
+  match listing {
+    R2AccountTokenListRefused { cause: c } => proven_not_sent(cause: c)
+    _ => settle_by_readback(d: outcome, rb: r2_token_mint_readback(outcome: outcome, listing: listing, intended_name: intended_name))
+  }
 }
 
 // THE PIN, NOT A TRANSCRIBED TOKEN ID, IS WHETHER ORIGIN-READ CUSTODY EXISTS. The stored secret

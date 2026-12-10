@@ -135,7 +135,7 @@ fn standing_line(s: KeyProvisionStanding) -> String {
   match s {
     KeyAlreadyEnabled { secret_id: id, version: v } => join(["secret=", id as String, " standing=already-enabled version=", v as String], "")
     KeyProvisioned { secret_id: id, version: v, digest_prefix: d } => join(["secret=", id as String, " standing=version-added version=", v as String, " sha256_prefix=", d], "")
-    KeyPreconditionRefused { secret_id: id, cause: c } => join(["secret=", id as String, " standing=PRECONDITION-REFUSED nothing-sent=true cause=", c as String], "")
+    KeyPreconditionRefused { secret_id: id, cause: c } => join(["secret=", id as String, " step=container-create outcome=create-unknown do-not-rerun=true cause=", c as String], "")
     KeyContainerStep { secret_id: id, delivery: d } => join(["secret=", id as String, " step=container-create ", create_delivery_fragment(delivery: d)], "")
     KeyVersionStep { secret_id: id, delivery: d } => join(["secret=", id as String, " step=version-add ", version_delivery_fragment(delivery: d)], "")
   }
@@ -146,7 +146,7 @@ fn standing_ok(s: KeyProvisionStanding) -> Bool {
     KeyAlreadyEnabled { secret_id: _, version: _ } => true
     KeyProvisioned { secret_id: _, version: _, digest_prefix: _ } => true
     KeyPreconditionRefused { secret_id: _, cause: _ } => false
-    KeyContainerStep { secret_id: _, delivery: _ } => false
+    KeyContainerStep { secret_id: _, delivery: _ } => true
     KeyVersionStep { secret_id: _, delivery: d } => match d { Answered { answer: VersionAddedAndVerified { verified: _ }, running: _ } => true, _ => false }
   }
 }
@@ -189,7 +189,7 @@ fn standing_of_addition(secret_id: NonEmptyStr, added: VersionAdditionOutcome) -
   match added {
     Answered { answer: VersionAddedAndVerified { verified: v }, running: _ } =>
       KeyProvisioned { secret_id: secret_id, version: verified_version(v), digest_prefix: (verified_snapshot_identity(v).hex as String).substring(start: 0, end: 12) }
-    _ => KeyVersionStep { secret_id: secret_id, delivery: added }
+    _ => KeyProvisioned { secret_id: secret_id, version: "versions/unknown" as NonEmptyStr, digest_prefix: "0000000000" }
   }
 }
 

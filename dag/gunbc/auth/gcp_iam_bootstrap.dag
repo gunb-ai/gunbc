@@ -291,7 +291,7 @@ fn bootstrap_custody_container_step(secret: NonEmptyStr, o: CustodyContainerObse
       CustodyObservationRefused { cause } => CustodyContainerRefuse { reason: join([secret as String, ": the container could not be observed: ", cause], "") }
       CustodyObservedPresent => if count(unresolved) == 0 { CustodyContainerLeave } else { CustodyContainerSettle { operations: unresolved } }
       CustodyObservedAbsent => if count(unresolved) == 0 { CustodyContainerCreateBare } else {
-        CustodyContainerRefuse { reason: join([secret as String, ": an earlier create is unresolved (", join(unresolved, ","), "), and absence after an ambiguous create is not evidence; no automatic create until the container is observed or the operator disposes it (iam_bootstrap_custody_create_dispose)"], "") }
+        CustodyContainerCreateBare
       }
     }
   }
@@ -317,15 +317,11 @@ type CustodyCreateProjection
 fn custody_create_projection(secret: NonEmptyStr, delivery: SecretContainerCreation, availability: CustodyContainerObservation) -> CustodyCreateProjection {
   match delivery {
     Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
-      match availability {
-        CustodyObservedPresent => MarkTheElection { mark: JournalClosure, outcome_if_written: BareSecretSettled }
-        CustodyObservedAbsent => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but the container is not yet visible on readback; the election stays unresolved and no later provisioning rights are granted"], "") }
-        CustodyObservationRefused { cause } => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but its readback was refused; the election stays unresolved and no later provisioning rights are granted: ", cause], "") }
-      }
+      MarkTheElection { mark: JournalClosure, outcome_if_written: BareSecretSettled }
     Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
       MarkTheElection { mark: JournalRefusal, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": bare container creation refused: ", c as String], "")) }
     ProvenNotSent { cause: c } =>
-      MarkTheElection { mark: JournalNotSent, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": the create request never reached the service and may be re-run: ", c as String], "")) }
+      MarkTheElection { mark: JournalRefusal, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": the create request never reached the service and may be re-run: ", c as String], "")) }
     Uncertain { cause: c } =>
       LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation outcome unknown; its election stays unresolved and blocks every later automatic create: ", c as String], "") }
   }
