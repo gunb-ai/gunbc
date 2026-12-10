@@ -18056,12 +18056,17 @@ type RealizationEdge { reader: String, name: String, span: SourceSpan }
 type Realization {
   active: Bool,
   realized: Map<String, Bool>,
+  // The names the demand wave inserted by SCANNING a declaration (v1.compiler.infer DemandWave.grown).
+  // Seeds are inserted before any scan; the exact-identity test for a derived edge (a key-realization
+  // authority named by the checker's own DeclarationRef) asks THIS census, so a qualified authority
+  // identity counts only when the authority's item was actually reached -- a seed cannot answer for it.
+  grown: Map<String, Bool>,
   declared: Map<String, Bool>
 }
 
 // The whole-closure typecheck: every declaration is realized, nothing is filtered, nothing refuses.
 fn inactive_realization() -> Realization {
-  Realization { active: false, realized: empty_map(), declared: empty_map() }
+  Realization { active: false, realized: empty_map(), grown: empty_map(), declared: empty_map() }
 }
 
 // A realization is either none at all (the whole-closure typecheck) or the enforcing one; there is no
@@ -18329,37 +18334,44 @@ fn runtime_key_reader_seed_names(modules: List<ResolvedModule>, source_indices: 
       // AN OPERATION REFERENCE SEEDS NOTHING: its key lives in the declaration that writes it, so it
       // enters through that declaration's edges when the run demands it, never as a category.
       OperationReference { name: _ } => acc
-      // THE ADMITTED KEY AUTHORITIES SEED THE EXACT IDENTITIES THE JUDGMENT RETURNS, FOR THE KEYED
-      // POSITIONS THIS GRAPH DECLARES. Two facts make a seed (and not merely a row name) the right
-      // mechanism, both measured. (1) The declarations the seed interpreter calls at a key operation are
-      // MODULE ITEMS, and an item this wave never demands is pruned before the run can call it: with the
-      // growth carried only in `realization_row_names` the carrier module still loaded -- its types were
-      // demanded by the fixture's own import -- while its `node_occurrence_eq` and `node_occurrence_hash`
-      // items were pruned, so the audit's designated-name test found no declaration and refused
-      // (`unresolved qualified reference 'v2.std.node.node_occurrence_hash'` at the keyed position). A row
-      // name makes the wave SCAN a declaration; a seed makes it REALIZE one, and an authority the run
-      // executes has to be realized. (2) The seed and the edge must be the same fact: both are produced
-      // here and at the edge arm from ONE function, `realization_key_authority_edges`, so the closure can
-      // never grow behind what the audit refuses on, or ahead of it.
-      // WHAT THIS IS NOT. Not the roster: an admission nobody's keyed position reaches adds nothing. Not a
-      // list this file maintains either: the seed is derived from the SAME dotted spines the edge arm emits
-      // (`realization_authority_edges`), so the closure can neither grow behind nor run ahead of what the
-      // audit refuses on. Not the whole declaring module either -- only the two authorities and, through
-      // the wave's own spelled-name growth, their transitive dependencies.
-      //
-      // WHY THE SEED TAKES `realization_name_variants` AND THE EDGE DOES NOT. A seed is handed to the wave,
-      // whose declaration index is keyed by the names a declaration ANSWERS TO (v1.compiler.resolve
-      // get_declared_names), and a module-qualified identity is not one of them: seeding only the spine
-      // demands the module rows along the path and prunes the authority itself (measured: the carrier module
-      // loaded, its two authority items did not). The variants are therefore what the INDEX resolves, and
-      // they are derived from the qualified identity -- not spelled beside it. The EDGE keeps the qualified
-      // spelling, because the edge is what the audit and the runtime call settle on: a same-named
-      // declaration in another module must never be selected, and a bare edge name would allow exactly that.
-      KeyRealizationAuthority { name: _, reader: _ } =>
-        concat(acc, flat_map(flat_map(modules, m => module_items(n: m.module)), item =>
-          realization_key_authority_edges(item: item, source_indices: source_indices)
-            |> map(edge => realization_wave_name(name: edge.name))))
+      // The admitted-key-authority seeds are DEMAND-SCOPED, not an item scan: they ride
+      // `key_authority_seeds_for_demanded_items`, which seeds only the keyed positions of
+      // declarations the wave has actually reached. A keyed position no seed and no spelling
+      // reaches is never read at run time, and an authority that is never executed owes no
+      // realization -- seeding it would demand two declarations for a declaration no route
+      // calls, growing the closure ahead of what any audit refuses on.
+      KeyRealizationAuthority { name: _, reader: _ } => acc
     })
+}
+
+// THE ADMITTED KEY AUTHORITIES SEED ONLY FOR THE KEYED POSITIONS THE RUN DEMANDS. The wave scans
+// only declarations whose names it reached; a declaration no seed and no spelling reaches is pruned
+// before anything can call it, so its keyed position is never read at run time -- and an authority
+// that is never executed owes no realization. The seed for a DEMANDED item is the same fact the
+// audit tests, produced from the ONE function `realization_key_authority_edges` the edge arm uses:
+// the closure can neither grow behind what the audit refuses on, nor ahead of it, and there is no
+// second loader -- one wave, one fixed point, this pass riding its own growth.
+// WHY THE SEED TAKES THE WAVE GRAIN AND THE EDGE DOES NOT. A seed is handed to the wave, whose
+// declaration index is keyed by the names a declaration ANSWERS TO (v1.compiler.resolve
+// get_declared_names), and a module-qualified identity is not one of them: seeding only the spine
+// demands the module rows along the path and prunes the authority itself (measured: the carrier
+// module loaded, its two authority items did not). The seed is derived FROM the qualified identity,
+// never spelled beside it. The EDGE keeps the qualified spelling, because the edge is what the
+// audit and the runtime call settle on: a same-named declaration in another module must never be
+// selected, and a bare edge name would allow exactly that (`realization_reader_realized`).
+fn key_authority_seeds_for_demanded_items(
+  modules: List<ResolvedModule>,
+  demanded: Map<String, Bool>,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  flat_map(modules, m => module_items(n: m.module))
+    |> flat_map(item =>
+      if !map_has(m: demanded, key: authored_name_at(source_indices: source_indices, node: item)) {
+        []
+      } else {
+        realization_key_authority_edges(item: item, source_indices: source_indices)
+          |> map(edge => realization_wave_name(name: edge.name))
+      })
 }
 
 // THE SINGLE EDGE INVENTORY CONTRIBUTION FOR ALL RUNTIME READERS. The wire instance keeps its own
@@ -18794,19 +18806,64 @@ fn realization_read_names(n: Node, source_indices: Map<String, NewlineIndex>) ->
 // realized. Reuses the wave machinery of demanded_declaration_names, whose index is keyed by authored
 // name -- so a row reached only by an implicit-read edge is realized in whatever module declares it.
 fn realization_names(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
-  let items = fold(modules, init: [], f: (acc, m) => concat(acc, module_items(n: m.module)))
-  // Keyed by every name the declaration answers to (v1.compiler.resolve get_declared_names), so a variant
-  // spelled in a reached declaration realizes the coproduct that declares it.
-  let declaration_index = fold(items, init: empty_map(), f: (idx, item) =>
-    fold(get_declared_names(item: item, source_indices: source_indices), init: idx, f: (ix, nm) =>
-      map_insert(ix, nm, list_push(match map_get(ix, nm) { Present { value: l } => l  Absent => [] }, item))))
+  realization_closure(modules: modules, seeds: seeds, source_indices: source_indices).demanded
+}
+
+// The demand fixed point and the names its GROWTH inserted. The wave starts from the requested seeds
+// plus the reader-category seeds; then each round seeds the admitted key authorities of the keyed
+// positions the wave has REACHED, and grows again, until no new name arrives. Growth and audit read
+// ONE inventory (`realization_row_names` carries the key-realization edges), and the seeding pass is
+// derived from the same edges at the wave grain: no second loader, one wave, one fixed point.
+// `grown` records the names the wave inserted by SCANNING a declaration -- as opposed to seeds, which
+// are inserted before any scan. The audit's exact-identity test for derived edges consumes it, so a
+// qualified authority identity counts only when the authority's item was actually scanned.
+fn realization_closure(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> RealizationCensus {
+  let entries = scan_entries(modules: modules, source_indices: source_indices)
+  // Keyed by every name the declaration answers to (v1.compiler.resolve get_declared_names); each
+  // entry carries the qualified identity its module earns it, so the scan records the exact identity
+  // of what it reached (the grain the derived key-realization edges name).
+  let declaration_index = fold(entries, init: empty_map(), f: (idx, entry) =>
+    fold(get_declared_names(item: entry.item, source_indices: source_indices), init: idx, f: (ix, nm) =>
+      map_insert(ix, nm, list_push(match map_get(ix, nm) { Present { value: l } => l  Absent => [] }, entry))))
   let demand_seeds = concat(seeds, runtime_key_reader_seed_names(modules: modules, source_indices: source_indices))
   let seeded = fold(demand_seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
-  let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, nm) =>
-    fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, item) =>
-      demand_wave_add(w: a, item: item, source_indices: source_indices)))
-  demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices).demanded
+  let first = fold(map_keys(seeded), init: DemandWave { demanded: seeded, fresh: map_keys(seeded), grown: empty_map() }, f: (w, nm) =>
+    fold(match map_get(declaration_index, nm) { Present { value: l } => l  Absent => [] }, init: w, f: (a, entry) =>
+      demand_wave_add(w: a, entry: entry, source_indices: source_indices)))
+  realization_seed_key_authorities(
+    w: demand_wave_loop(w: first, fn_index: declaration_index, source_indices: source_indices),
+    modules: modules,
+    declaration_index: declaration_index,
+    source_indices: source_indices)
 }
+
+// One fixed point, one extra pass per growth of the demand-scoped key-authority seeds: the authorities
+// of the keyed positions of DEMANDED declarations seed the same wave; when a round adds no missing
+// name the census has settled. Growth is monotone and the name space finite (every seed is derived
+// from an edge of a loaded item), so the pass terminates.
+fn realization_seed_key_authorities(
+  w: DemandWave,
+  modules: List<ResolvedModule>,
+  declaration_index: Map<String, List<ScanEntry>>,
+  source_indices: Map<String, NewlineIndex>
+) -> RealizationCensus {
+  let kr = key_authority_seeds_for_demanded_items(modules: modules, demanded: w.demanded, source_indices: source_indices)
+  let missing = filter(kr, nm => !map_has(m: w.demanded, key: nm))
+  if count(missing) == 0 {
+    RealizationCensus { demanded: w.demanded, grown: w.grown }
+  } else {
+    realization_seed_key_authorities(
+      w: demand_wave_loop(
+        w: DemandWave { demanded: w.demanded, fresh: missing, grown: w.grown },
+        fn_index: declaration_index,
+        source_indices: source_indices),
+      modules: modules,
+      declaration_index: declaration_index,
+      source_indices: source_indices)
+  }
+}
+
+type RealizationCensus { demanded: Map<String, Bool>, grown: Map<String, Bool> }
 
 // The census the refusal is distinguished against: a name nothing in the graph can resolve is the reader's
 // own business ('no such declaration'), and a name the graph CAN resolve but this run did not realize is
@@ -18840,9 +18897,11 @@ fn realization_of(
   symbol_index: SymbolIndex,
   source_indices: Map<String, NewlineIndex>
 ) -> Realization {
+  let census = realization_closure(modules: modules, seeds: seeds, source_indices: source_indices)
   Realization {
     active: true,
-    realized: realization_names(modules: modules, seeds: seeds, source_indices: source_indices),
+    realized: census.demanded,
+    grown: census.grown,
     declared: realization_declared_names(modules: modules, symbol_index: symbol_index, source_indices: source_indices)
   }
 }
@@ -18881,17 +18940,38 @@ fn realization_name_variants(name: String) -> List<String> {
     item: realization_last_segment(name: name, pos: 0, length: string_length(s: name)))
 }
 
-// THE ONE CENSUS TEST A DESIGNATION ANSWERS TO. A qualified or parameterized spelling DESIGNATES a
+// THE CENSUS TEST A SPELLED DESIGNATION ANSWERS TO. A qualified or parameterized spelling DESIGNATES a
 // declaration rather than naming one (`std.nat.Nat` resolves to the item authored `Nat`, `Map<K, V>` to the
-// item authored `Map`), so BOTH audit folds ask about every form a read can arrive under -- here, through
-// `realization_name_variants`, the same test `realization_includes` applies to the realized population. The
-// designated-name fold once tested the whole spelling alone, which is no key of the checker's resolve tables
-// for the one reader whose identities MUST stay qualified: an admitted map key names its comparison and hash
-// by module-qualified declaration identity (v1.compiler.infer key_realization_judgment), because a bare name
-// would let a same-named declaration in another module be selected. Refusal stays refusal: a name no form of
-// which the census holds is still the reader's located refusal, never a structural answer.
+// item authored `Map`), so the audit's folds ask about every form a read can arrive under -- here, through
+// `realization_name_variants`, the same test `realization_includes` applies to the realized population.
+// DERIVED IDENTITIES DO NOT PASS HERE: a key-realization edge names its comparison and hash by the checker's
+// module-qualified DeclarationRef (v1.compiler.infer key_realization_judgment), and its census tests are the
+// exact spelling -- `realization_reader_declared` and `realization_reader_realized`, whose realized arm reads
+// the GROWN census so a seed cannot answer for an unscanned item -- because a variant test on a derived name
+// would let a same-named declaration in another module answer for it. Refusal stays refusal: a name no form
+// of which the census holds is still the reader's located refusal, never a structural answer.
 fn realization_census_has(names: Map<String, Bool>, name: String) -> Bool {
   fold(realization_name_variants(name: name), init: false, f: (hit, v) => hit || map_has(m: names, key: v))
+}
+
+// THE IDENTITY OF A DERIVED EDGE IS CONSUMED EXACTLY. A key-realization edge is named by the
+// checker's own DeclarationRef -- `module_path` joined to `decl_name` -- not by a spelled lexeme, so
+// its census tests are the EXACT spelling: an authored spelling resolves through variants because the
+// checker resolves `std.nat.Nat` to the item authored `Nat`, but a derived identity never arrives as
+// a variant, and a same-named declaration in another module must never answer for it. The realized
+// test asks the GROWN census (the names the wave read off scanned declarations), not the demanded
+// one: a seed cannot answer for a declaration the wave never reached, so the qualified authority
+// identity counts only when the authority's item was actually scanned.
+fn realization_edge_derived_identity(edge: RealizationEdge) -> Bool { edge.reader == "key_realization" }
+
+fn realization_reader_declared(realization: Realization, edge: RealizationEdge) -> Bool {
+  if realization_edge_derived_identity(edge: edge) { map_has(m: realization.declared, key: edge.name) }
+  else { realization_census_has(names: realization.declared, name: edge.name) }
+}
+
+fn realization_reader_realized(realization: Realization, edge: RealizationEdge) -> Bool {
+  if realization_edge_derived_identity(edge: edge) { map_has(m: realization.grown, key: edge.name) }
+  else { realization_census_has(names: realization.realized, name: edge.name) }
 }
 
 // THE BOUNDARY AUDIT. The declarations this module realized each owe the checker the edges of
@@ -18905,12 +18985,12 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
     // family -- say nothing an engineer would act on differently; the refusal, its location and its
     // reader are what a fix needs.
     let unresolved = fold(edges, init: empty_map(), f: (acc, edge) =>
-      if runtime_key_reader_designates(edge: edge) && !realization_census_has(names: realization.declared, name: edge.name) && !map_has(m: acc, key: edge.name) { map_insert(acc, edge.name, edge) }
+      if runtime_key_reader_designates(edge: edge) && !realization_reader_declared(realization: realization, edge: edge) && !map_has(m: acc, key: edge.name) { map_insert(acc, edge.name, edge) }
       else { acc })
     let asked = fold(edges, init: empty_map(), f: (acc, edge) =>
       if map_has(m: unresolved, key: edge.name) { acc }
-      else if realization_census_has(names: realization.realized, name: edge.name) { acc }
-      else if !realization_census_has(names: realization.declared, name: edge.name) { acc }
+      else if realization_reader_realized(realization: realization, edge: edge) { acc }
+      else if !realization_reader_declared(realization: realization, edge: edge) { acc }
       else if map_has(m: acc, key: edge.name) { acc }
       else { map_insert(acc, edge.name, edge) })
     let gaps = fold(map_keys(m: asked), init: [], f: (acc, name) =>
@@ -18995,40 +19075,72 @@ fn spelled_names_into(n: Node, source_indices: Map<String, NewlineIndex>, acc: M
 // Non-function declarations are realized only when this wave reaches their names -- spelled in a
 // demanded declaration, or named by a declared read such as an alias right-hand side
 // (realization_row_edges) -- so a data row or type this closure cannot reach is not realized.
+// A declaration the wave can SCAN, paired with the QUALIFIED IDENTITY ITS MODULE EARNS IT: the wave
+// index is keyed by the names a declaration answers to, but a Node does not carry its module, so the
+// scan-earned qualified identity (the grain `realization_declared_names` records and the derived
+// key-realization edges name) must travel with the entry. The pairing is made where the modules are
+// known -- the scan -- never at the seed.
+type ScanEntry {
+  item: Node
+  qualified: String
+}
+
 fn demanded_declaration_names(modules: List<ResolvedModule>, seeds: List<String>, source_indices: Map<String, NewlineIndex>) -> Map<String, Bool> {
-  let items = flat_map(modules, m => module_items(n: m.module))
+  let entries = scan_entries(modules: modules, source_indices: source_indices)
   let seeded = fold(seeds, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
   // Index the function bodies by authored name once; every non-function declaration is wanted, so its
   // spelled names are the first wave. Each later wave scans ONLY the bodies of names newly demanded,
   // so a declaration is scanned at most once per name (linear in the closure, not rounds x items).
-  let fn_index = fold(items, init: empty_map(), f: (idx, item) =>
-    if declares_function_body(item: item) {
-      let nm = authored_name_at(source_indices: source_indices, node: item)
-      map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, item))
+  let fn_index = fold(entries, init: empty_map(), f: (idx, entry) =>
+    if declares_function_body(item: entry.item) {
+      let nm = authored_name_at(source_indices: source_indices, node: entry.item)
+      map_insert(idx, nm, list_push(match map_get(idx, nm) { Present { value: l } => l  Absent => [] }, entry))
     } else { idx })
-  let first = fold(items, init: DemandWave { demanded: seeded, fresh: map_keys(seeded) }, f: (w, item) =>
-    if declares_function_body(item: item) { w } else { demand_wave_add(w: w, item: item, source_indices: source_indices) })
+  let first = fold(entries, init: DemandWave { demanded: seeded, fresh: map_keys(seeded), grown: empty_map() }, f: (w, entry) =>
+    if declares_function_body(item: entry.item) { w } else { demand_wave_add(w: w, entry: entry, source_indices: source_indices) })
   demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
 }
 
-fn demand_wave_add(w: DemandWave, item: Node, source_indices: Map<String, NewlineIndex>) -> DemandWave {
+// The wave index entries for a module set: each item paired with the qualified identity its owning
+// module earns it, under EVERY name the declaration answers to (v1.compiler.resolve
+// get_declared_names), so a variant spelled in a reached declaration realizes the coproduct that
+// declares it and the scan can record the exact identity of what it reached.
+fn scan_entries(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> List<ScanEntry> {
+  fold(modules, init: [], f: (acc, m) =>
+    let module_name = authored_name_at(source_indices: source_indices, node: m.module)
+    concat(acc, module_items(n: m.module) |> map(item => ScanEntry {
+      item: item,
+      qualified: concat(module_name, ".", authored_name_at(source_indices: source_indices, node: item))
+    })))
+}
+
+fn demand_wave_add(w: DemandWave, entry: ScanEntry, source_indices: Map<String, NewlineIndex>) -> DemandWave {
   // The names one declaration's row makes the checker read: its spelled extent plus, for a type, the
   // alias or refinement right-hand side it is declared to be. THE SAME INVENTORY the boundary audit
   // holds a module to (realization_row_names), so growth cannot drift behind the edges it refuses on.
-  fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: (acc, nm) =>
-    if map_has(m: acc.demanded, key: nm) { acc }
-    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm) } })
+  // `grown` records every name the wave read off a SCANNED declaration, whether or not the name was
+  // already demanded, plus the scanned declaration's OWN qualified identity: the audit's exact-identity
+  // test for derived edges asks this census, so a name a seed planted before any scan must not be able
+  // to answer for a declaration the wave never reached, and reaching the declaration is what earns it.
+  let with_rows = fold(realization_row_names(item: entry.item, source_indices: source_indices), init: w, f: (acc, nm) =>
+    if map_has(m: acc.demanded, key: nm) { DemandWave { demanded: acc.demanded, fresh: acc.fresh, grown: map_insert(acc.grown, nm, true) } }
+    else { DemandWave { demanded: map_insert(acc.demanded, nm, true), fresh: list_push(acc.fresh, nm), grown: map_insert(acc.grown, nm, true) } })
+  DemandWave {
+    demanded: with_rows.demanded,
+    fresh: with_rows.fresh,
+    grown: map_insert(with_rows.grown, entry.qualified, true)
+  }
 }
 
-fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<Node>>, source_indices: Map<String, NewlineIndex>) -> DemandWave {
+fn demand_wave_loop(w: DemandWave, fn_index: Map<String, List<ScanEntry>>, source_indices: Map<String, NewlineIndex>) -> DemandWave {
   if count(w.fresh) == 0 { w } else {
-    let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [] }, f: (acc, nm) =>
-      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, item) => demand_wave_add(w: a2, item: item, source_indices: source_indices)))
+    let next = fold(w.fresh, init: DemandWave { demanded: w.demanded, fresh: [], grown: w.grown }, f: (acc, nm) =>
+      fold(match map_get(fn_index, nm) { Present { value: l } => l  Absent => [] }, init: acc, f: (a2, entry) => demand_wave_add(w: a2, entry: entry, source_indices: source_indices)))
     demand_wave_loop(w: next, fn_index: fn_index, source_indices: source_indices)
   }
 }
 
-type DemandWave { demanded: Map<String, Bool>, fresh: List<String> }
+type DemandWave { demanded: Map<String, Bool>, fresh: List<String>, grown: Map<String, Bool> }
 
 fn infer_items(items: List<Node>, scope: InferScope) -> List<TypedItemResult> {
   infer_items_demanded(items: items, scope: scope, demand: AllDeclarations, equality_key_census: true)
@@ -23405,7 +23517,13 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   // reads do, and a name the source never spelled is still not allowed to go missing quietly. Declared
   // but unrealized is a gap -- which the realization fixpoint seeds and retypes, restoring the
   // capability -- and not declared anywhere is the registry's located refusal, never a structural answer.
-  let key_authority_edges = fold(typed_items, init: [], f: (acc, item) => concat(acc, realization_key_authority_edges(item: item, source_indices: source_indices)))
+  // ... AND ONLY WHERE THE RUN DEMANDS THEM. A keyed position on a declaration this run prunes is
+  // never read: its authority owes no realization, and an edge from it would demand two declarations
+  // for a declaration no route calls. The filter is the very predicate `infer_items_demanded` pruned
+  // with, so the audit asks exactly about the items whose key operations can execute.
+  let key_authority_edges = fold(typed_items, init: [], f: (acc, item) =>
+    if !declaration_demanded(demand: demand, item: item, source_indices: source_indices) { acc }
+    else { concat(acc, realization_key_authority_edges(item: item, source_indices: source_indices)) })
   let audit_diags = realization_audit(realization: realization, edges: concat(concat(source_edges, typed_edges), key_authority_edges), module_name: resolved_module_name)
   let infer_emissions = infer_emissions_concat_all(chunks: map(typed_item_results, tir => tir.emissions))
   let updated_func_env = populate_output_provenance(
@@ -24024,7 +24142,7 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
       OnlyDeclarations { names: names, realization: realization } =>
         let local_names = fold(roots, init: names, f: (acc, name) => map_insert(acc, name, true))
         OnlyDeclarations { names: local_names, realization: Realization {
-          active: realization.active, realized: local_names, declared: realization.declared
+          active: realization.active, realized: local_names, grown: realization.grown, declared: realization.declared
         } }
     }
   }
@@ -24345,8 +24463,14 @@ fn realization_gap_names(state: RealizeState) -> List<String> {
     match map_get(state.diags_by_name, key) {
       Present { value: ds } => fold(ds, init: acc, f: (b, d) =>
         match d.diagnostic {
-          DeclarationRealizationGap { reader: _, target_module: _, name: gname, span: _ } =>
-            fold(realization_name_variants(name: gname), init: b, f: (b2, v) => map_insert(b2, v, true))
+          DeclarationRealizationGap { reader: reader, target_module: _, name: gname, span: _ } =>
+            // A derived identity is repaired at the grain the INDEX resolves -- its authored name, derived
+            // FROM the qualified identity, never spelled beside it: seeding the exact spelling would plant
+            // it in the demanded census before any scan, and the audit's exact test (grown) could never
+            // be satisfied by it. An authored-name gap keeps the variants a spelled designation resolves
+            // through.
+            if reader == "key_realization" { map_insert(b, realization_wave_name(name: gname), true) }
+            else { fold(realization_name_variants(name: gname), init: b, f: (b2, v) => map_insert(b2, v, true)) }
           _ => b })
       Absent => acc })
   map_keys(set)

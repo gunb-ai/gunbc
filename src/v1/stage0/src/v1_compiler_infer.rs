@@ -31118,6 +31118,7 @@ pub struct RealizationEdge {
 pub struct Realization {
     pub active: bool,
     pub realized: Rc<HashMap<String, bool>>,
+    pub grown: Rc<HashMap<String, bool>>,
     pub declared: Rc<HashMap<String, bool>>,
 }
 
@@ -31125,6 +31126,7 @@ pub fn inactive_realization() -> Rc<Realization> {
     Rc::new(Realization {
         active: false,
         realized: v1_rt::rc_empty_map::<String, bool>(),
+        grown: v1_rt::rc_empty_map::<String, bool>(),
         declared: v1_rt::rc_empty_map::<String, bool>(),
     })
 }
@@ -31502,47 +31504,57 @@ pub fn runtime_key_reader_seed_names(
                 }
             }
             RuntimeKeyReader::OperationReference { name: _, .. } => acc.clone(),
-            RuntimeKeyReader::KeyRealizationAuthority { .. } => v1_rt::concat(
-                acc.clone(),
-                Rc::new({
-                    let mut __result = Vec::new();
-                    for item in Rc::new({
+            RuntimeKeyReader::KeyRealizationAuthority { .. } => acc.clone(),
+        },
+    )
+}
+
+pub fn key_authority_seeds_for_demanded_items(
+    modules: Rc<Vec<Rc<ResolvedModule>>>,
+    demanded: Rc<HashMap<String, bool>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for item in Rc::new({
+            let mut __result = Vec::new();
+            for m in modules.iter().cloned() {
+                __result.extend(
+                    (*crate::v1_std_core::module_items(m.module.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        {
+            __result.extend(
+                (*if !v1_rt::map_has(
+                    &demanded,
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), item.clone()),
+                ) {
+                    Rc::new(vec![])
+                } else {
+                    Rc::new({
                         let mut __result = Vec::new();
-                        for m in modules.iter().cloned() {
-                            __result.extend(
-                                (*crate::v1_std_core::module_items(m.module.clone()))
-                                    .iter()
-                                    .cloned(),
-                            );
+                        for edge in
+                            realization_key_authority_edges(item.clone(), source_indices.clone())
+                                .iter()
+                                .cloned()
+                        {
+                            __result.push(realization_wave_name(edge.name.clone()));
                         }
                         __result
                     })
-                    .iter()
-                    .cloned()
-                    {
-                        __result.extend(
-                            (*Rc::new({
-                                let mut __result = Vec::new();
-                                for edge in realization_key_authority_edges(
-                                    item.clone(),
-                                    source_indices.clone(),
-                                )
-                                .iter()
-                                .cloned()
-                                {
-                                    __result.push(realization_wave_name(edge.name.clone()));
-                                }
-                                __result
-                            }))
-                            .iter()
-                            .cloned(),
-                        );
-                    }
-                    __result
-                }),
-            ),
-        },
-    )
+                })
+                .iter()
+                .cloned(),
+            );
+        }
+        __result
+    })
 }
 
 pub fn runtime_key_reader_row_edges(
@@ -32522,33 +32534,40 @@ pub fn realization_names(
     seeds: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, bool>> {
+    realization_closure(modules, seeds, source_indices)
+        .demanded
+        .clone()
+}
+
+pub fn realization_closure(
+    modules: Rc<Vec<Rc<ResolvedModule>>>,
+    seeds: Rc<Vec<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<RealizationCensus> {
     {
-        let items =
-            modules
+        let entries = scan_entries(modules.clone(), source_indices.clone());
+        let declaration_index = entries.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
+            |idx: _, entry: Rc<ScanEntry>| {
+                crate::v1_compiler_resolve::get_declared_names(
+                    entry.item.clone(),
+                    source_indices.clone(),
+                )
                 .iter()
                 .cloned()
-                .fold(Rc::new(vec![]), |acc: _, m: Rc<ResolvedModule>| {
-                    v1_rt::concat(acc, crate::v1_std_core::module_items(m.module.clone()))
-                });
-        let declaration_index = items.iter().cloned().fold(
-            v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
-            |idx: _, item: _| {
-                crate::v1_compiler_resolve::get_declared_names(item.clone(), source_indices.clone())
-                    .iter()
-                    .cloned()
-                    .fold(idx, |ix: _, nm: String| {
-                        v1_rt::rc_map_insert(
-                            ix.clone(),
-                            nm.clone(),
-                            v1_rt::rc_list_push(
-                                match v1_rt::map_get(&ix, nm.clone()) {
-                                    Some(l) => l.clone(),
-                                    std::option::Option::None => Rc::new(vec![]),
-                                },
-                                item.clone(),
-                            ),
-                        )
-                    })
+                .fold(idx, |ix: _, nm: String| {
+                    v1_rt::rc_map_insert(
+                        ix.clone(),
+                        nm.clone(),
+                        v1_rt::rc_list_push(
+                            match v1_rt::map_get(&ix, nm.clone()) {
+                                Some(l) => l.clone(),
+                                std::option::Option::None => Rc::new(vec![]),
+                            },
+                            entry.clone(),
+                        ),
+                    )
+                })
             },
         );
         let demand_seeds = v1_rt::concat(
@@ -32565,6 +32584,7 @@ pub fn realization_names(
             Rc::new(DemandWave {
                 demanded: seeded.clone(),
                 fresh: Rc::new(v1_rt::map_keys(&seeded)),
+                grown: v1_rt::rc_empty_map::<String, bool>(),
             }),
             |w: Rc<DemandWave>, nm: String| {
                 match v1_rt::map_get(&declaration_index, nm.clone()) {
@@ -32573,15 +32593,84 @@ pub fn realization_names(
                 }
                 .iter()
                 .cloned()
-                .fold(w, |a: Rc<DemandWave>, item: _| {
-                    demand_wave_add(a, item.clone(), source_indices.clone())
+                .fold(w, |a: Rc<DemandWave>, entry: _| {
+                    demand_wave_add(a, entry.clone(), source_indices.clone())
                 })
             },
         );
-        demand_wave_loop(first, declaration_index.clone(), source_indices.clone())
-            .demanded
-            .clone()
+        realization_seed_key_authorities(
+            demand_wave_loop(first, declaration_index.clone(), source_indices.clone()),
+            modules.clone(),
+            declaration_index.clone(),
+            source_indices.clone(),
+        )
     }
+}
+
+pub fn realization_seed_key_authorities(
+    mut __tco_loop_w: Rc<DemandWave>,
+    mut __tco_loop_modules: Rc<Vec<Rc<ResolvedModule>>>,
+    mut __tco_loop_declaration_index: Rc<HashMap<String, Rc<Vec<Rc<ScanEntry>>>>>,
+    mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<RealizationCensus> {
+    {
+        loop {
+            #[allow(unused_mut)]
+            let mut w = __tco_loop_w;
+            #[allow(unused_mut)]
+            let mut modules = __tco_loop_modules;
+            #[allow(unused_mut)]
+            let mut declaration_index = __tco_loop_declaration_index;
+            #[allow(unused_mut)]
+            let mut source_indices = __tco_loop_source_indices;
+            let kr = key_authority_seeds_for_demanded_items(
+                modules.clone(),
+                w.demanded.clone(),
+                source_indices.clone(),
+            );
+            let missing = Rc::new({
+                let mut __result = Vec::new();
+                for nm in kr.iter().cloned() {
+                    if !v1_rt::map_has(&w.demanded.clone(), nm.clone()) {
+                        __result.push(nm);
+                    }
+                }
+                __result
+            });
+            if ((missing.clone().len() as i64) == 0) {
+                break Rc::new(RealizationCensus {
+                    demanded: w.demanded.clone(),
+                    grown: w.grown.clone(),
+                });
+            } else {
+                {
+                    let __tco_0 = demand_wave_loop(
+                        Rc::new(DemandWave {
+                            demanded: w.demanded.clone(),
+                            fresh: missing.clone(),
+                            grown: w.grown.clone(),
+                        }),
+                        declaration_index.clone(),
+                        source_indices.clone(),
+                    );
+                    let __tco_1 = modules;
+                    let __tco_2 = declaration_index.clone();
+                    let __tco_3 = source_indices.clone();
+                    __tco_loop_w = __tco_0;
+                    __tco_loop_modules = __tco_1;
+                    __tco_loop_declaration_index = __tco_2;
+                    __tco_loop_source_indices = __tco_3;
+                    continue;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RealizationCensus {
+    pub demanded: Rc<HashMap<String, bool>>,
+    pub grown: Rc<HashMap<String, bool>>,
 }
 
 pub fn realization_declared_names(
@@ -32645,11 +32734,19 @@ pub fn realization_of(
     symbol_index: Rc<SymbolIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Realization> {
-    Rc::new(Realization {
-        active: true,
-        realized: realization_names(modules.clone(), seeds, source_indices.clone()),
-        declared: realization_declared_names(modules.clone(), symbol_index, source_indices.clone()),
-    })
+    {
+        let census = realization_closure(modules.clone(), seeds, source_indices.clone());
+        Rc::new(Realization {
+            active: true,
+            realized: census.demanded.clone(),
+            grown: census.grown.clone(),
+            declared: realization_declared_names(
+                modules.clone(),
+                symbol_index,
+                source_indices.clone(),
+            ),
+        })
+    }
 }
 
 pub fn realization_includes(realization: Rc<Realization>, name: String) -> bool {
@@ -32729,6 +32826,32 @@ pub fn realization_census_has(names: Rc<HashMap<String, bool>>, name: String) ->
         })
 }
 
+pub fn realization_edge_derived_identity(edge: Rc<RealizationEdge>) -> bool {
+    (edge.reader.clone() == "key_realization".to_string())
+}
+
+pub fn realization_reader_declared(
+    realization: Rc<Realization>,
+    edge: Rc<RealizationEdge>,
+) -> bool {
+    if realization_edge_derived_identity(edge.clone()) {
+        v1_rt::map_has(&realization.declared.clone(), edge.name.clone())
+    } else {
+        realization_census_has(realization.declared.clone(), edge.name.clone())
+    }
+}
+
+pub fn realization_reader_realized(
+    realization: Rc<Realization>,
+    edge: Rc<RealizationEdge>,
+) -> bool {
+    if realization_edge_derived_identity(edge.clone()) {
+        v1_rt::map_has(&realization.grown.clone(), edge.name.clone())
+    } else {
+        realization_census_has(realization.realized.clone(), edge.name.clone())
+    }
+}
+
 pub fn realization_audit(
     realization: Rc<Realization>,
     edges: Rc<Vec<Rc<RealizationEdge>>>,
@@ -32742,10 +32865,7 @@ pub fn realization_audit(
                 v1_rt::rc_empty_map::<String, Rc<RealizationEdge>>(),
                 |acc: Rc<HashMap<String, Rc<RealizationEdge>>>, edge: Rc<RealizationEdge>| {
                     if ((runtime_key_reader_designates(edge.clone())
-                        && !realization_census_has(
-                            realization.declared.clone(),
-                            edge.name.clone(),
-                        ))
+                        && !realization_reader_declared(realization.clone(), edge.clone()))
                         && !v1_rt::map_has(&acc, edge.name.clone()))
                     {
                         v1_rt::rc_map_insert(acc.clone(), edge.name.clone(), edge.clone())
@@ -32760,13 +32880,10 @@ pub fn realization_audit(
                     if v1_rt::map_has(&unresolved, edge.name.clone()) {
                         acc.clone()
                     } else {
-                        if realization_census_has(realization.realized.clone(), edge.name.clone()) {
+                        if realization_reader_realized(realization.clone(), edge.clone()) {
                             acc.clone()
                         } else {
-                            if !realization_census_has(
-                                realization.declared.clone(),
-                                edge.name.clone(),
-                            ) {
+                            if !realization_reader_declared(realization.clone(), edge.clone()) {
                                 acc.clone()
                             } else {
                                 if v1_rt::map_has(&acc, edge.name.clone()) {
@@ -32935,37 +33052,33 @@ pub fn spelled_names_into(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ScanEntry {
+    pub item: Rc<Node>,
+    pub qualified: String,
+}
+
 pub fn demanded_declaration_names(
     modules: Rc<Vec<Rc<ResolvedModule>>>,
     seeds: Rc<Vec<String>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<HashMap<String, bool>> {
     {
-        let items = Rc::new({
-            let mut __result = Vec::new();
-            for m in modules.iter().cloned() {
-                __result.extend(
-                    (*crate::v1_std_core::module_items(m.module.clone()))
-                        .iter()
-                        .cloned(),
-                );
-            }
-            __result
-        });
+        let entries = scan_entries(modules, source_indices.clone());
         let seeded = seeds.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, bool>(),
             |acc: Rc<HashMap<String, bool>>, name: String| {
                 v1_rt::rc_map_insert(acc, name.clone(), true)
             },
         );
-        let fn_index = items.iter().cloned().fold(
+        let fn_index = entries.iter().cloned().fold(
             v1_rt::rc_empty_map::<String, Rc<Vec<_>>>(),
-            |idx: _, item: Rc<Node>| {
-                if declares_function_body(item.clone()) {
+            |idx: _, entry: Rc<ScanEntry>| {
+                if declares_function_body(entry.item.clone()) {
                     {
                         let nm = crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
-                            item.clone(),
+                            entry.item.clone(),
                         );
                         v1_rt::rc_map_insert(
                             idx.clone(),
@@ -32975,7 +33088,7 @@ pub fn demanded_declaration_names(
                                     Some(l) => l.clone(),
                                     std::option::Option::None => Rc::new(vec![]),
                                 },
-                                item.clone(),
+                                entry.clone(),
                             ),
                         )
                     }
@@ -32984,16 +33097,17 @@ pub fn demanded_declaration_names(
                 }
             },
         );
-        let first = items.iter().cloned().fold(
+        let first = entries.iter().cloned().fold(
             Rc::new(DemandWave {
                 demanded: seeded.clone(),
                 fresh: Rc::new(v1_rt::map_keys(&seeded)),
+                grown: v1_rt::rc_empty_map::<String, bool>(),
             }),
-            |w: Rc<DemandWave>, item: Rc<Node>| {
-                if declares_function_body(item.clone()) {
+            |w: Rc<DemandWave>, entry: Rc<ScanEntry>| {
+                if declares_function_body(entry.item.clone()) {
                     w
                 } else {
-                    demand_wave_add(w, item.clone(), source_indices.clone())
+                    demand_wave_add(w, entry.clone(), source_indices.clone())
                 }
             },
         );
@@ -33003,29 +33117,76 @@ pub fn demanded_declaration_names(
     }
 }
 
+pub fn scan_entries(
+    modules: Rc<Vec<Rc<ResolvedModule>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ScanEntry>>> {
+    modules.iter().cloned().fold(
+        Rc::new(vec![]),
+        |acc: Rc<Vec<Rc<ScanEntry>>>, m: Rc<ResolvedModule>| {
+            let module_name =
+                crate::v1_std_core::authored_name_at(source_indices.clone(), m.module.clone());
+            v1_rt::concat(
+                acc,
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for item in crate::v1_std_core::module_items(m.module.clone())
+                        .iter()
+                        .cloned()
+                    {
+                        __result.push(Rc::new(ScanEntry {
+                            item: item.clone(),
+                            qualified: v1_rt::concat(
+                                v1_rt::concat(module_name.clone(), ".".to_string()),
+                                crate::v1_std_core::authored_name_at(
+                                    source_indices.clone(),
+                                    item.clone(),
+                                ),
+                            ),
+                        }));
+                    }
+                    __result
+                }),
+            )
+        },
+    )
+}
+
 pub fn demand_wave_add(
     w: Rc<DemandWave>,
-    item: Rc<Node>,
+    entry: Rc<ScanEntry>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<DemandWave> {
-    realization_row_names(item, source_indices)
-        .iter()
-        .cloned()
-        .fold(w.clone(), |acc: Rc<DemandWave>, nm: String| {
-            if v1_rt::map_has(&acc.demanded.clone(), nm.clone()) {
-                acc.clone()
-            } else {
-                Rc::new(DemandWave {
-                    demanded: v1_rt::rc_map_insert(acc.demanded.clone(), nm.clone(), true),
-                    fresh: v1_rt::rc_list_push(acc.fresh.clone(), nm.clone()),
-                })
-            }
+    {
+        let with_rows = realization_row_names(entry.item.clone(), source_indices)
+            .iter()
+            .cloned()
+            .fold(w.clone(), |acc: Rc<DemandWave>, nm: String| {
+                if v1_rt::map_has(&acc.demanded.clone(), nm.clone()) {
+                    Rc::new(DemandWave {
+                        demanded: acc.demanded.clone(),
+                        fresh: acc.fresh.clone(),
+                        grown: v1_rt::rc_map_insert(acc.grown.clone(), nm.clone(), true),
+                    })
+                } else {
+                    Rc::new(DemandWave {
+                        demanded: v1_rt::rc_map_insert(acc.demanded.clone(), nm.clone(), true),
+                        fresh: v1_rt::rc_list_push(acc.fresh.clone(), nm.clone()),
+                        grown: v1_rt::rc_map_insert(acc.grown.clone(), nm.clone(), true),
+                    })
+                }
+            });
+        Rc::new(DemandWave {
+            demanded: with_rows.demanded.clone(),
+            fresh: with_rows.fresh.clone(),
+            grown: v1_rt::rc_map_insert(with_rows.grown.clone(), entry.qualified.clone(), true),
         })
+    }
 }
 
 pub fn demand_wave_loop(
     mut __tco_loop_w: Rc<DemandWave>,
-    mut __tco_loop_fn_index: Rc<HashMap<String, Rc<Vec<Rc<Node>>>>>,
+    mut __tco_loop_fn_index: Rc<HashMap<String, Rc<Vec<Rc<ScanEntry>>>>>,
     mut __tco_loop_source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<DemandWave> {
     {
@@ -33043,6 +33204,7 @@ pub fn demand_wave_loop(
                     Rc::new(DemandWave {
                         demanded: w.demanded.clone(),
                         fresh: Rc::new(vec![]),
+                        grown: w.grown.clone(),
                     }),
                     |acc: Rc<DemandWave>, nm: String| {
                         match v1_rt::map_get(&fn_index, nm.clone()) {
@@ -33051,9 +33213,12 @@ pub fn demand_wave_loop(
                         }
                         .iter()
                         .cloned()
-                        .fold(acc, |a2: Rc<DemandWave>, item: Rc<Node>| {
-                            demand_wave_add(a2, item.clone(), source_indices.clone())
-                        })
+                        .fold(
+                            acc,
+                            |a2: Rc<DemandWave>, entry: Rc<ScanEntry>| {
+                                demand_wave_add(a2, entry.clone(), source_indices.clone())
+                            },
+                        )
                     },
                 );
                 {
@@ -33074,6 +33239,7 @@ pub fn demand_wave_loop(
 pub struct DemandWave {
     pub demanded: Rc<HashMap<String, bool>>,
     pub fresh: Rc<Vec<String>>,
+    pub grown: Rc<HashMap<String, bool>>,
 }
 
 pub fn infer_items(
@@ -42976,10 +43142,14 @@ pub fn typecheck_module_demanded(
                 .iter()
                 .cloned()
                 .fold(Rc::new(vec![]), |acc: _, item: Rc<Node>| {
-                    v1_rt::concat(
-                        acc,
-                        realization_key_authority_edges(item.clone(), source_indices.clone()),
-                    )
+                    if !declaration_demanded(demand.clone(), item.clone(), source_indices.clone()) {
+                        acc
+                    } else {
+                        v1_rt::concat(
+                            acc,
+                            realization_key_authority_edges(item.clone(), source_indices.clone()),
+                        )
+                    }
                 });
         let audit_diags = realization_audit(
             realization,
@@ -44301,6 +44471,7 @@ pub fn scoped_module_demand(
                     realization: Rc::new(Realization {
                         active: realization.active.clone(),
                         realized: local_names.clone(),
+                        grown: realization.grown.clone(),
                         declared: realization.declared.clone(),
                     }),
                 })
@@ -44999,13 +45170,28 @@ pub fn realization_gap_names(state: Rc<RealizeState>) -> Rc<Vec<String>> {
                         .clone()
                         {
                             CompilerDiagnostic::DeclarationRealizationGap {
-                                name: gname, ..
-                            } => realization_name_variants(gname.clone())
-                                .iter()
-                                .cloned()
-                                .fold(b.clone(), |b2: Rc<HashMap<String, bool>>, v: String| {
-                                    v1_rt::rc_map_insert(b2, v.clone(), true)
-                                }),
+                                reader,
+                                name: gname,
+                                ..
+                            } => {
+                                if (reader.clone() == "key_realization".to_string()) {
+                                    v1_rt::rc_map_insert(
+                                        b.clone(),
+                                        realization_wave_name(gname.clone()),
+                                        true,
+                                    )
+                                } else {
+                                    realization_name_variants(gname.clone())
+                                        .iter()
+                                        .cloned()
+                                        .fold(
+                                            b.clone(),
+                                            |b2: Rc<HashMap<String, bool>>, v: String| {
+                                                v1_rt::rc_map_insert(b2, v.clone(), true)
+                                            },
+                                        )
+                                }
+                            }
                             _ => b.clone(),
                         },
                     ),

@@ -1794,6 +1794,11 @@ impl MapCarrier {
     ) -> InterpResult<Option<Value>> {
         match self.establishment() {
             MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
+                // A SUCCESSFUL lookup -- hit or absent -- is an answer the map gave, so it closes
+                // the establishment window (side-chat ruling on #17642, msg_0aabb584: the used bit
+                // was never set here, wrongly permitting construct-unbound -> lookup Absent ->
+                // establish Admitted). A REFUSED op need not set it; this arm never refuses.
+                self.used.set(true);
                 Ok(Self::spine_key(key).and_then(|k| self.entries.get(&k).cloned()))
             }
             MapKeyEstablishment::Admitted(r) => {
@@ -1805,16 +1810,22 @@ impl MapCarrier {
                     .get(&h)
                     .map(|v| v.iter().cloned().collect())
                     .unwrap_or_default();
+                let mut found: Option<Value> = None;
                 for cand in chain.iter() {
                     if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
                         if let Some(ck) = Self::spine_key(cand) {
                             if let Some(v) = self.entries.get(&ck) {
-                                return Ok(Some(v.clone()));
+                                found = Some(v.clone());
+                                break;
                             }
                         }
                     }
                 }
-                Ok(None)
+                // Same discipline on the admitted door: the answer was given by the established
+                // relation, the window closes. Every fallible step above already returned on
+                // refusal, so reaching here means the operation SUCCEEDED.
+                self.used.set(true);
+                Ok(found)
             }
         }
     }
@@ -37191,5 +37202,61 @@ mod admitted_map_reuse_controls {
         let portable = portable_value_from_ctx(&ctx, &m).expect("unbound map publishes");
         let rebuilt = value_from_portable_ctx(&ctx, &portable);
         assert!(value_fast_eq(&m, &rebuilt), "round trip preserves answers");
+    }
+
+    #[test]
+    fn an_unused_empty_map_admits_establishment_before_any_answer() {
+        // The window half of the used-bit ruling: a map that has answered NOTHING qualifies.
+        let ctx = test_ctx();
+        let _ = ctx;
+        let v = map_value(im::HashMap::new());
+        let Value::Map(carrier) = &v else {
+            unreachable!("map_value yields a map carrier")
+        };
+        carrier
+            .try_establish(admitted_evidence("window_open"), "control")
+            .expect("a map that has answered nothing qualifies for admitted establishment");
+        assert!(carrier.is_admitted());
+    }
+
+    #[test]
+    fn a_queried_empty_map_refuses_later_admission_through_the_real_lookup_door() {
+        // Used-bit ruling (#17642, side chat via msg_0aabb584): an ABSENT lookup is still an
+        // answer, and the establishment window closes on ANY successful key operation. Both
+        // queries run through the real doors -- op_lookup_value and op_contains_value -- which
+        // are exactly what the map_lookup / map_contains_key builtins reach. Before the fix the
+        // absent lookup left the map unused, so construct-unbound -> lookup Absent -> establish
+        // Admitted was wrongly permitted; this control is that exact transition.
+        let ctx = test_ctx();
+        let v = map_value(im::HashMap::new());
+        let Value::Map(carrier) = &v else {
+            unreachable!("map_value yields a map carrier")
+        };
+        let miss = carrier.op_lookup_value(&ctx, None, &Value::Int(1)).expect(
+            "an absent lookup on a spine map SUCCEEDS (it answers absent, it does not refuse)",
+        );
+        assert!(miss.is_none(), "the queried empty map answers absent");
+        assert!(
+            carrier
+                .try_establish(admitted_evidence("window_closed"), "control")
+                .is_err(),
+            "a map that already answered -- even absent -- is out of the establishment window"
+        );
+        let v2 = map_value(im::HashMap::new());
+        let Value::Map(carrier2) = &v2 else {
+            unreachable!("map_value yields a map carrier")
+        };
+        assert!(
+            !carrier2
+                .op_contains_value(&ctx, None, &Value::Int(1))
+                .expect("an absent contains on a spine map succeeds"),
+            "the contains door answers absent"
+        );
+        assert!(
+            carrier2
+                .try_establish(admitted_evidence("window_closed_contains"), "control")
+                .is_err(),
+            "the contains door closes the window too"
+        );
     }
 }

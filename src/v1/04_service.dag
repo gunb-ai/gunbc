@@ -328,12 +328,55 @@ fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, regis
             if emit_map_has(m: a.seen, key: key) { a }
             else {
               let found = match map_get(registry, key: key) {
+                Present { value: _ } =>
+                  // EXISTENCE carries no purity opinion here. Whether this authority is
+                  // EFFECT-FREE is judged only after the effect closure completes -- see
+                  // `admitted_key_authority_purity_findings` and the note on
+                  // `expand_transitive_services`. One hop of call graph is not a closed summary,
+                  // and judging purity against a pre-closure registry let an authority that calls
+                  // an effectful helper pass (side-chat ruling on #17642, msg_0aabb584).
+                  a.result
+                Absent => list_push(a.result, AdmittedKeyAuthorityUngrounded { authority: authority, call_site: call_site })
+              }
+              AuthorityFindingAccum { seen: map_insert(a.seen, key, true), result: found }
+            }
+          PrimitiveCallee => a
+          FunctionValueCallee { call_site: _ } => a
+          LocalBindingCallee { name: _, call_site: _ } => a
+          UnresolvedCallee { spelling: _, call_site: _ } => a
+        })
+    })
+  walked.result
+}
+
+// THE PURITY ARM OF THE SAME FINDINGS, JUDGED AT THE COMPLETED-SUMMARY BOUNDARY. Effect freedom
+// is a property of a CALLER'S WHOLE TRANSITIVE CLOSURE, so it is decidable only once
+// `expand_transitive_services_loop` has converged: a direct `uses`, and a pure body two hops from
+// an effectful helper, are the same violation seen from different depths. The pre-loop registry
+// shows only direct services, so judging here (as an earlier revision did) passed transitive
+// offenders -- the side-chat ruling on #17642 (msg_0aabb584) requires BOTH discriminators: a
+// direct-effect authority refuses, a transitive-effect authority refuses, a pure one admits.
+// Registry ABSENCE is NOT re-checked here: rows never appear during the loop, so the ungrounded
+// finding stays where it belongs -- `admitted_key_authority_findings`, pre-loop.
+fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
+  let callers = map_keys(derived)
+  let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
+  let walked = fold(callers, init: seeded, f: (acc, caller) =>
+    match map_get(derived, caller) {
+      Absent => acc
+      Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
+        match edge {
+          ResolvedCallee { identity: authority, call_site: call_site } =>
+            let key = callable_identity(id: authority)
+            if emit_map_has(m: a.seen, key: key) { a }
+            else {
+              let found = match map_get(registry, key: key) {
                 Present { value: info } =>
                   match info.service_names |> first {
                     Present { value: service } => list_push(a.result, AdmittedKeyAuthorityNotEffectFree { authority: authority, service: service, call_site: call_site })
                     Absent => a.result
                   }
-                Absent => list_push(a.result, AdmittedKeyAuthorityUngrounded { authority: authority, call_site: call_site })
+                Absent => a.result
               }
               AuthorityFindingAccum { seen: map_insert(a.seen, key, true), result: found }
             }
@@ -635,6 +678,10 @@ fn expansion_pass_bound(registry: Map<String, ItemInfo>) -> Int {
 // authorities, and refuses over them, but never decides what a key relation is.
 fn expand_transitive_services(modules: List<TypedModule>, registry: Map<String, ItemInfo>, derived: Map<String, List<CalleeEdge>>) -> ServiceEffectAnalysis {
   let module_callees = build_module_callees(modules: modules, derived: derived)
+  // Pre-closure findings: what a SINGLE pass over the authored registry can already see --
+  // unresolvable edges, unjoinable edges, and admitted authorities the registry does not ground
+  // at all. Purity is NOT among them: it needs the closed summary, so it is judged below, at the
+  // completion boundary, against the converged registry.
   let unresolved = concat(
     concat(
       unresolved_callee_edges(module_callees: module_callees),
@@ -645,8 +692,12 @@ fn expand_transitive_services(modules: List<TypedModule>, registry: Map<String, 
   let closed = expand_transitive_services_loop(module_callees: module_callees, registry: registry, remaining_passes: expansion_pass_bound(registry: registry), before: total_service_count(registry: registry))
   match closed {
     EffectsComplete { registry: closed_registry } =>
-      if unresolved |> count == 0 { EffectsComplete { registry: closed_registry } }
-      else { EffectsIncomplete { partial: closed_registry, causes: unresolved } }
+      let complete = concat(
+        unresolved,
+        admitted_key_authority_purity_findings(derived: derived, registry: closed_registry)
+      )
+      if complete |> count == 0 { EffectsComplete { registry: closed_registry } }
+      else { EffectsIncomplete { partial: closed_registry, causes: complete } }
     EffectsIncomplete { partial: partial, causes: causes } =>
       EffectsIncomplete { partial: partial, causes: concat(unresolved, causes) }
   }

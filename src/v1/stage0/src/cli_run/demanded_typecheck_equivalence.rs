@@ -2353,3 +2353,304 @@ fn a_declared_but_unloaded_frame_reference_is_no_verdict() {
         }
     });
 }
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// DEMAND-SCOPED KEY-AUTHORITY SEEDING (node routed-carrier-key-equality-realization, gunbc#17642).
+// The admitted comparison and hash a keyed position runs under are realized when -- and only when --
+// the run DEMANDS that position. The two fixtures are the same keyed declaration on the same carrier
+// (test.fixture.key_realization_seeding_demanded exercises its reader through the entry;
+// test.fixture.key_realization_seeding_unused names its reader nowhere). Demand-scoped seeding rides
+// the ONE wave and the ONE fixed point -- growth carries the edge names through
+// `realization_row_names`, the seeding pass is derived from the same `realization_key_authority_edges`
+// at the wave grain -- so this witness measures the closure the audit enforces, not a second loader.
+// Before the demand gate the seeding arm scanned EVERY item of every loaded module, so the unused
+// fixture realized both authorities for a declaration no route can execute; the exact-identity audit
+// (v1.compiler.infer realization_reader_realized) consumes `grown`, which only an actual scan writes.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+
+fn key_authority_census(entry: &str, seed: &str) -> Rc<infer::Realization> {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, _intern, si, modules, _graph) = graph_from_scoped(entry, &roots);
+    let census = infer::build_symbol_index_census(modules.clone(), si.clone());
+    let seeds: Rc<im::Vector<String>> = Rc::new(
+        vec![seed.to_string()]
+            .into_iter()
+            .collect::<im::Vector<String>>(),
+    );
+    infer::realization_of(modules.clone(), seeds.clone(), census, si.clone())
+}
+
+/// The demanded keyed position loads its admitted authorities THROUGH THE EXISTING FIXED POINT:
+/// round 0 the reader is demanded (the entry spells it) and the keyed position's authorities are
+/// not in the census -- their identity is the typed items' fact, the audit's, not the wave's. The
+/// production pass then runs: the audit's key-realization edge refuses, the gap seeds its wave
+/// grain, the same wave scans the authority items, and the settle completes -- no residue of the
+/// authority names survives in the pass's diagnostics, and no refusal mentions the key relation.
+/// If the demand-scoped seeding failed to restore the capability the fixpoint would exhaust its
+/// rounds and leave the located gap here: that is this witness' red.
+#[test]
+fn a_demanded_keyed_position_loads_its_admitted_authorities() {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        &roots,
+    );
+    let realization = key_authority_census(
+        "dag/test/fixture/key_realization_seeding_demanded.dag",
+        "kr_seed_entry",
+    );
+    assert!(
+        realization.realized.contains_key("kr_seed_reader"),
+        "the keyed reader is demanded -- the entry spells it: {:?}",
+        realization.realized.keys().collect::<Vec<_>>()
+    );
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec!["kr_seed_entry".to_string()])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    for d in pass.graph.diagnostics.iter() {
+        // The refusal family the settle owes: a boundary gap, an unresolved qualified reference or
+        // an authority refusal NAMING either authority. The rung-drop census row for
+        // `derived_equality_residual_field_equality` is an advisory about where derived equality
+        // still answers a keyed position -- it is this node's own ledger line, not a refusal, and
+        // the pass keeps it enrolled.
+        let names_authority = matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { name, .. }
+                if name.contains("node_occurrence")
+        ) || matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path, .. }
+                if path.contains("node_occurrence")
+        );
+        let m = crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
+        assert!(
+            !names_authority
+                && !m.starts_with("key realization authority ungrounded:")
+                && !m.starts_with("key realization authority is not effect free:"),
+            "the fixed point settled: no refusal of the demanded key authorities survives in the pass: {m}"
+        );
+    }
+}
+
+/// An unused keyed declaration seeds NOTHING: the same carrier's authorities stay out of the census
+/// -- not under the wave names, and not under the qualified identities -- and the production pass
+/// reports no gap for them either (the audit asks only about DEMANDED keyed positions, the very
+/// predicate inference pruned with). They are still DECLARED (the census that makes crossing out a
+/// refusal, not an absence), so the closure's silence is a fact about demand, not about visibility.
+#[test]
+fn an_unused_keyed_declaration_seeds_no_key_authorities() {
+    let roots = ["dag".to_string(), "src/v2".to_string()];
+    let (_sources, intern, si, _modules, graph) = graph_from_scoped(
+        "dag/test/fixture/key_realization_seeding_unused.dag",
+        &roots,
+    );
+    let scope = Rc::new(infer::DeclarationScope::ReachableFrom {
+        requested: Rc::new(im::Vector::from(vec!["kr_unused_entry".to_string()])),
+    });
+    let pass = infer::typecheck_with_provider_roots(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        Rc::new(im::Vector::new()),
+        true,
+    );
+    for d in pass.graph.diagnostics.iter() {
+        let names_authority = matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { name, .. }
+                if name.contains("node_occurrence")
+        ) || matches!(
+            &*d.diagnostic,
+            crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path, .. }
+                if path.contains("node_occurrence")
+        );
+        let m = crate::v1_std_core::diagnostic_to_message(d.diagnostic.clone());
+        assert!(
+            !names_authority
+                && !m.starts_with("key realization authority ungrounded:")
+                && !m.starts_with("key realization authority is not effect free:"),
+            "an unreachable keyed declaration asks the audit for nothing: {m}"
+        );
+    }
+    let realization = key_authority_census(
+        "dag/test/fixture/key_realization_seeding_unused.dag",
+        "kr_unused_entry",
+    );
+    for name in ["node_occurrence_eq", "node_occurrence_hash"] {
+        assert!(
+            !realization.realized.contains_key(name),
+            "an unreachable keyed declaration must not realize the authority {name}: {:?}",
+            realization.realized.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            !realization
+                .grown
+                .contains_key(&format!("v2.std.node.{name}")),
+            "no scan of the authority item may be recorded for an unreachable keyed declaration"
+        );
+        assert!(
+            realization
+                .declared
+                .contains_key(&format!("v2.std.node.{name}")),
+            "the unseeded authority is still DECLARED -- that is what keeps a real gap a refusal"
+        );
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// ADMITTED-AUTHORITY PURITY IS JUDGED AT THE COMPLETED-SUMMARY BOUNDARY (gunbc#17642, side-chat
+// ruling msg_0aabb584). `admitted_key_authority_findings` establishes the authority's EXISTENCE
+// (absence -> located `AdmittedKeyAuthorityUngrounded`) and carries no purity opinion;
+// `admitted_key_authority_purity_findings` refuses when the COMPLETED summary of the authority
+// names any service. A direct effect and an effect two hops down the callee graph are the same
+// observation at this boundary -- `expand_transitive_services_loop` has folded the callee graph
+// into `service_names` by the time the boundary is crossed -- so the discriminators below are the
+// ruling's: a direct-effect authority refuses, a transitive-effect authority refuses (its closed
+// summary is non-empty exactly like the direct one), and a pure, complete one admits. Registry
+// ABSENCE is refused pre-loop and must NOT gain a purity finding: absence is not impurity.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+
+fn purity_authority_identity() -> Rc<crate::v1_std_core::DeclaredCallableIdentity> {
+    Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
+        owner_module_path: "v2.std.node".to_string(),
+        decl_name: "node_occurrence_eq".to_string(),
+    })
+}
+
+fn purity_derived_edges(
+) -> Rc<im::HashMap<String, Rc<im::Vector<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>>> {
+    let edge = Rc::new(
+        crate::v1_compiler_infer_service::CalleeEdge::ResolvedCallee {
+            identity: purity_authority_identity(),
+            call_site: Rc::new(crate::std_types::SourceSpan {
+                file: "dag/test/fixture/purity.dag".to_string(),
+                start: 0,
+                end: 1,
+            }),
+        },
+    );
+    crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_empty_map::<
+            String,
+            Rc<im::Vector<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>,
+        >(),
+        "test.fixture.purity_reader".to_string(),
+        Rc::new(im::Vector::from(vec![edge])),
+    )
+}
+
+fn purity_item_info(service_names: Vec<String>) -> Rc<crate::v1_compiler_infer_items::ItemInfo> {
+    Rc::new(crate::v1_compiler_infer_items::ItemInfo {
+        name: "node_occurrence_eq".to_string(),
+        module_name: "v2.std.node".to_string(),
+        kind: crate::v1_compiler_infer_items::ItemKind::FnItem,
+        service_names: Rc::new(service_names.into_iter().collect::<im::Vector<String>>()),
+        resource_requirements: Rc::new(im::Vector::new()),
+        params: Rc::new(im::Vector::new()),
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+    })
+}
+
+fn purity_registry(
+    service_names: Vec<String>,
+) -> Rc<im::HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>> {
+    crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(),
+        crate::v1_std_core::callable_identity(purity_authority_identity()),
+        purity_item_info(service_names),
+    )
+}
+
+/// An effectful completed summary -- whether the effect is declared directly or folded in from a
+/// helper by the loop -- refuses the admission at the keyed position; existence alone passes.
+#[test]
+fn an_effectful_admitted_authority_refuses_at_the_completed_summary_boundary() {
+    for effect in [
+        ["FileWrite".to_string()]
+            .into_iter()
+            .collect::<Vec<String>>(),
+        ["TransitiveHelperEffect".to_string()]
+            .into_iter()
+            .collect::<Vec<String>>(),
+    ] {
+        let findings = crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            purity_derived_edges(),
+            purity_registry(effect),
+        );
+        assert!(
+            findings.len() == 1
+                && matches!(
+                    findings[0].as_ref(),
+                    crate::v1_compiler_infer_service::EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree { .. }
+                ),
+            "an authority whose COMPLETED summary names an effect (direct or transitive) refuses"
+        );
+        let existence = crate::v1_compiler_infer_service::admitted_key_authority_findings(
+            purity_derived_edges(),
+            purity_registry(vec![]),
+        );
+        assert!(
+            existence.is_empty(),
+            "existence carries no purity opinion: the pre-loop pass stays silent on a present authority"
+        );
+    }
+}
+
+/// A complete, effect-free summary admits: neither boundary function produces a finding.
+#[test]
+fn a_pure_effect_free_admitted_authority_admits() {
+    let registry = purity_registry(vec![]);
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            purity_derived_edges(),
+            registry.clone(),
+        )
+        .is_empty(),
+        "an empty COMPLETE summary is purity: nothing refuses"
+    );
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_findings(
+            purity_derived_edges(),
+            registry
+        )
+        .is_empty(),
+        "the authority is grounded: no ungrounded finding"
+    );
+}
+
+/// Registry absence is the pre-loop refusal, located -- and it never masquerades as impurity.
+#[test]
+fn a_missing_admitted_authority_is_ungrounded_not_impure() {
+    let empty_registry =
+        crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>();
+    let findings = crate::v1_compiler_infer_service::admitted_key_authority_findings(
+        purity_derived_edges(),
+        empty_registry.clone(),
+    );
+    assert!(
+        findings.len() == 1
+            && matches!(
+                findings[0].as_ref(),
+                crate::v1_compiler_infer_service::EffectIncompleteness::AdmittedKeyAuthorityUngrounded { .. }
+            ),
+        "the missing authority refuses as ungrounded, at the keyed position"
+    );
+    assert!(
+        crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
+            purity_derived_edges(),
+            empty_registry,
+        )
+        .is_empty(),
+        "absence is not impurity: the boundary pass produces no purity finding for a row that does not exist"
+    );
+}

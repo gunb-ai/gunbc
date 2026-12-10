@@ -1,0 +1,35 @@
+module test.fixture.key_realization_seeding_demanded
+
+import std.types { Bool, Map }
+import std.algebra { empty_map, map_insert, map_lookup }
+import std.optional { Present, Absent }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
+import v2.std.node { Atom, Node, NodeOccurrence, TypeNode }
+
+// THE DEMANDED KEYED POSITION (gunbc.roadmap::routed-carrier-key-equality-realization, #17642).
+// `kr_seed_reader`'s Map<NodeOccurrence, Bool> keyed position is EXERCISED by the entry: the run
+// resolves keys through the admitted carrier, so the comparison and hash the ONE judgment names
+// (v2.std.node::node_occurrence_eq, v2.std.node::node_occurrence_hash) are executed and must be
+// realized -- by the wave's own growth and the demand-scoped seeding pass, through the same fixed
+// point, with no second loader. The witness is the census: cli_run's
+// `demanded_keyed_positions_seed_their_authorities_and_unused_ones_do_not` reads it.
+
+fn kr_seed_reader(m: Map<NodeOccurrence, Bool>, key: NodeOccurrence) -> Bool {
+  match map_lookup(m: m, key: key) {
+    Present { value: v } => v
+    Absent => false
+  }
+}
+
+fn kr_seed_occurrence() -> NodeOccurrence {
+  NodeOccurrence { node: Node {
+    kind: TypeNode { connective: Atom { identity: ^kr_seed_probe } },
+    children: [],
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 7 } }
+  } }
+}
+
+fn kr_seed_entry() -> Bool {
+  let key = kr_seed_occurrence()
+  kr_seed_reader(m: map_insert(m: empty_map(), key: key, value: true), key: key)
+}
