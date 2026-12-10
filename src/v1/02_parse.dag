@@ -5697,16 +5697,27 @@ fn parse_caret_expr(tokens: TokenStream, ctx: ParseContext) -> ExprResult {
       // the reference that carries its declaration, so the parser emits the SAME dotted callee an author writes
       // (`std.reflection.discriminant(v)` -- population B of the identity waiver, which resolves by identity and is
       // immune to a same-spelled local because the dotted name never equals the bare `discriminant` body-local key).
-      // The path is built from THE ONE row (v1.std.core.std_reflection_discriminant_row.module_path + decl_name),
-      // never re-spelled, so the lowered reference and the declaration identity are one fact -- not a path plus a stamp.
-      let caret_callee_path = concat(concat(v1.std.core.std_reflection_discriminant_row.module_path, "."), v1.std.core.std_reflection_discriminant_row.decl_name)
-      let callee = make_named_expr_node(occurrence_identity: callee_mint.identity, name: caret_callee_path, expr_data: ExprVar { binding_kind: none }, children: [], inferred: none, span: call_span, name_span: kernel_span(name: caret_callee_path))
-      let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: FromToken { start: span, to: r2.tokens })
-      // ONE CARRIER, NOT TWO (condition 5): the identity now travels in the qualified path itself, so the call carries
-      // NO separate SourceDeclarationCall stamp -- a second carrier would be a second authority for one call (route A's
-      // mistake). The call is built through the one make_call_expr builder (stern-ant-257 review msg_a2a3003c).
-      let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices)
-      ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
+      // The path is built from THE ONE primitive-projection row -- std.primitive_projection
+      // .primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant).declaration
+      // (module_path + "." + decl_name) -- never re-spelled, so the lowered reference and the declaration identity
+      // are one fact. Absent (no projection row) REFUSES with a location; it never guesses a spelling.
+      match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+        Absent => ExprResult {
+          expr: parse_recovery_expr(span: span, message: "no std.reflection::discriminant primitive projection row"),
+          tokens: r2.tokens, ctx: r.ctx,
+          err: Present { value: parse_error(msg: "no std.reflection::discriminant primitive projection row for primitive_discriminant", span: span) }
+        }
+        Present { value: projection_row } => {
+          let caret_callee_path = concat(concat(projection_row.declaration.module_path, "."), projection_row.declaration.decl_name)
+          let callee = make_named_expr_node(occurrence_identity: callee_mint.identity, name: caret_callee_path, expr_data: ExprVar { binding_kind: none }, children: [], inferred: none, span: call_span, name_span: kernel_span(name: caret_callee_path))
+          let call_mint = mint_parsed_node_identity(ctx: callee_mint.ctx, at: FromToken { start: span, to: r2.tokens })
+          // ONE CARRIER, NOT TWO (condition 5): the identity travels in the qualified path itself, so the call carries
+          // NO separate SourceDeclarationCall stamp -- a second carrier would be a second authority for one call (route A's
+          // mistake). The call is built through the one make_call_expr builder (stern-ant-257 review msg_a2a3003c).
+          let call = make_call_expr(occurrence_identity: call_mint.identity, lhs: callee, args: [r.expr], span: call_span, source_indices: ctx.source_indices)
+          ExprResult { expr: call, tokens: r2.tokens, ctx: call_mint.ctx, err: none }
+        }
+      }
     }
     _ => {
       let found = match next_shape {

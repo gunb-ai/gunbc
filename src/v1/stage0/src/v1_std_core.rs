@@ -320,13 +320,13 @@ pub enum CallTargetIdentity {
     CallableTargetUndetermined,
 }
 
-pub fn std_reflection_discriminant_row() -> Rc<DeclarationRef> {
-    thread_local! {
-        static CACHED: Rc<DeclarationRef> = {
-            crate::std_decl_ref::decl_ref("std.reflection".to_string(), "discriminant".to_string())
-        };
+pub fn std_reflection_discriminant_declaration() -> Option<Rc<DeclarationRef>> {
+    match crate::std_primitive_projection::primitive_projection_row_for_primitive(
+        crate::std_primitive_projection::primitive_discriminant(),
+    ) {
+        Some(row) => Some(row.declaration.clone()),
+        std::option::Option::None => std::option::Option::None,
     }
-    CACHED.with(|c: &Rc<DeclarationRef>| c.clone())
 }
 
 pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> bool {
@@ -335,17 +335,23 @@ pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> 
             owner_module_path: m,
             decl_name: dn,
             ..
-        } => crate::std_decl_ref::declaration_ref_eq(
-            crate::std_decl_ref::decl_ref(m.clone(), dn.clone()),
-            std_reflection_discriminant_row(),
-        ),
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(m.clone(), dn.clone()),
+                dref.clone(),
+            ),
+            std::option::Option::None => false,
+        },
         CallTargetIdentity::RuntimePrimitiveCall {
             projected_from: Some(d),
             ..
-        } => crate::std_decl_ref::declaration_ref_eq(
-            crate::std_decl_ref::decl_ref(d.owner_module_path.clone(), d.decl_name.clone()),
-            std_reflection_discriminant_row(),
-        ),
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => crate::std_decl_ref::declaration_ref_eq(
+                crate::std_decl_ref::decl_ref(d.owner_module_path.clone(), d.decl_name.clone()),
+                dref.clone(),
+            ),
+            std::option::Option::None => false,
+        },
         CallTargetIdentity::RuntimePrimitiveCall {
             projected_from: std::option::Option::None,
             ..
@@ -361,7 +367,10 @@ pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> boo
             primitive_name: pn,
             projected_from: std::option::Option::None,
             ..
-        } => (pn.clone() == std_reflection_discriminant_row().decl_name.clone()),
+        } => match std_reflection_discriminant_declaration() {
+            Some(dref) => (pn.clone() == dref.decl_name.clone()),
+            std::option::Option::None => false,
+        },
         _ => false,
     }
 }

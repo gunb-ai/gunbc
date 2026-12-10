@@ -285,6 +285,22 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
   ]
 }
 
+// THE PRIMITIVE-KEYED PROJECTION LOOKUP: the ONE place the declaration identity of a runtime primitive
+// (e.g. std.reflection::discriminant, keyed by primitive_discriminant) is READ, by PrimitiveIdentity.
+// This is the single authority for "which declaration does this primitive project onto" -- both the seed
+// (v1.std.core eligibility, 02_parse caret lowering) and v2 (caret_application lowering) read module_path
+// and decl_name through it, by full path, so no tree keeps a private copy of the fact. Returns Absent when
+// the primitive has no projection row; the caller refuses with a location rather than guessing a spelling.
+fn primitive_projection_row_for_primitive(primitive: PrimitiveIdentity) -> PrimitiveProjection? {
+  primitive_projection_roster()
+    |> fold(init: none, f: fn(acc, row) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if row.primitive.slug == primitive.slug { Present { value: row } } else { acc }
+      }
+    })
+}
+
 fn primitive_projection_row_for_declaration(declaration: DeclarationRef) -> PrimitiveProjection? {
   primitive_projection_roster()
     |> fold(init: none, f: fn(acc, row) {

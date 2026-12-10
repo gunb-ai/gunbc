@@ -38,23 +38,32 @@ module test.claim.discriminant_waiver_predicate_controls
 // exactly as the phantom frontier behaves). The ENROLLED executing evidence for the waiver is the required-floor
 // claim test.claim.infer_discriminant_identity_waiver (admitted by the `test.claim.infer_` prefix).
 
-// The ONE row the predicate compares against -- referenced by full path, never re-spelled, so a rename of
-// v1.std.core.std_reflection_discriminant_row moves these expectations with it.
+// The ONE discriminant declaration identity, read from the primitive projection (stern-ant-257 ruling
+// msg_39520c91: the old v1.std.core data row was a duplicate of std.primitive_projection's primitive_discriminant
+// row). If the authority ever loses the row, this returns a sentinel so the identity checks FAIL -- the claim goes
+// RED rather than passing on a re-spelled guess.
+fn discriminant_decl() -> std.decl_ref.DeclarationRef {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: prow } => prow.declaration
+    Absent => std.decl_ref.decl_ref(module_path: "ABSENT_DISCRIMINANT_PROJECTION", decl_name: "ABSENT_DISCRIMINANT_PROJECTION")
+  }
+}
+
 fn the_row() -> v1.std.core.CallTargetIdentity {
   v1.std.core.SourceDeclarationCall {
-    owner_module_path: v1.std.core.std_reflection_discriminant_row.module_path,
-    decl_name: v1.std.core.std_reflection_discriminant_row.decl_name,
+    owner_module_path: discriminant_decl().module_path,
+    decl_name: discriminant_decl().decl_name,
   }
 }
 
 // A foreign module carrying the SAME declaration name: a homonym on the qualified path.
 fn foreign_row() -> v1.std.core.CallTargetIdentity {
-  v1.std.core.SourceDeclarationCall { owner_module_path: "test.claim.foreign_owner", decl_name: v1.std.core.std_reflection_discriminant_row.decl_name }
+  v1.std.core.SourceDeclarationCall { owner_module_path: "test.claim.foreign_owner", decl_name: discriminant_decl().decl_name }
 }
 
 // The bare ambient head: builtin resolution answered a primitive by spelling with NO projected declaration.
 fn bare_row_head() -> v1.std.core.CallTargetIdentity {
-  v1.std.core.RuntimePrimitiveCall { primitive_name: v1.std.core.std_reflection_discriminant_row.decl_name, projected_from: Absent }
+  v1.std.core.RuntimePrimitiveCall { primitive_name: discriminant_decl().decl_name, projected_from: Absent }
 }
 
 // A bare ambient head of a DIFFERENT primitive -- the bounded spelling arm must not admit it.
@@ -78,7 +87,7 @@ test fn no_target_refuses() -> std.types.Bool {
 }
 
 // CONTROL: a bare ambient head whose primitive spelling is NOT the row's decl_name does not admit -- the
-// exception is bounded to v1.std.core.std_reflection_discriminant_row.decl_name, not any bare head.
+// exception is bounded to the discriminant declaration's name (primitive projection), not any bare head.
 test fn bare_wrong_primitive_refuses() -> std.types.Bool {
   !v1.std.core.discriminant_waiver_eligible(target: Present { value: bare_foreign_head() })
 }
@@ -93,5 +102,5 @@ test fn qualified_homonym_refuses() -> std.types.Bool {
 // CONTROL: a LocallyBoundCall (a function value bound to the name / a shadower) is neither a RuntimePrimitiveCall
 // nor the row, so it refuses.
 test fn locally_bound_callee_refuses() -> std.types.Bool {
-  !v1.std.core.discriminant_waiver_eligible(target: Present { value: v1.std.core.LocallyBoundCall { name: v1.std.core.std_reflection_discriminant_row.decl_name } })
+  !v1.std.core.discriminant_waiver_eligible(target: Present { value: v1.std.core.LocallyBoundCall { name: discriminant_decl().decl_name } })
 }

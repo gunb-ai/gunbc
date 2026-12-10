@@ -231,14 +231,29 @@ type CallTargetIdentity
 // and a `LocallyBoundCall` or `CallableTargetUndetermined` answers false, which is why the separate
 // `callee_is_body_binding` test is subsumed: a local binding answers `LocallyBoundCall`, not a
 // declaration identity.
-data std_reflection_discriminant_row: DeclarationRef = std.decl_ref.decl_ref(module_path: "std.reflection", decl_name: "discriminant")
+// THE ONE authority for the std.reflection::discriminant declaration identity is the primitive projection
+// row keyed by primitive_discriminant, read through std.primitive_projection.primitive_projection_row_for_primitive
+// by full path. No tree keeps a private copy (the old v1.std.core data row was a duplicate of that fact); this
+// reader is the single seed-side access. Absent (no projection row) answers "not the discriminant" (false), never a guess.
+fn std_reflection_discriminant_declaration() -> DeclarationRef? {
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: row } => Present { value: row.declaration }
+    Absent => none
+  }
+}
 
 fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
   match target {
     SourceDeclarationCall { owner_module_path: m, decl_name: dn } =>
-      std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: m, decl_name: dn), b: std_reflection_discriminant_row)
+      match std_reflection_discriminant_declaration() {
+        Present { value: dref } => std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: m, decl_name: dn), b: dref)
+        Absent => false
+      }
     RuntimePrimitiveCall { primitive_name: _, projected_from: Present { value: d } } =>
-      std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: d.owner_module_path, decl_name: d.decl_name), b: std_reflection_discriminant_row)
+      match std_reflection_discriminant_declaration() {
+        Present { value: dref } => std.decl_ref.declaration_ref_eq(a: std.decl_ref.decl_ref(module_path: d.owner_module_path, decl_name: d.decl_name), b: dref)
+        Absent => false
+      }
     RuntimePrimitiveCall { primitive_name: _, projected_from: Absent } => false
     LocallyBoundCall { name: _ } => false
     CallableTargetUndetermined => false
@@ -256,7 +271,7 @@ fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
 // that binds by PRIMITIVE SPELLING with no declaration in scope, so its RESOLVED identity is
 // `RuntimePrimitiveCall{primitive_name, projected_from: Absent}` (see 04_infer, which no longer fills
 // `declared`/`projected_from` -- resolution stays honest). This arm admits such a head by its primitive
-// spelling ONLY when it equals std_reflection_discriminant_row.decl_name AND the caller's structural
+// spelling ONLY when it equals the primitive projection row's decl_name (primitive_projection_row_for_primitive(primitive_discriminant).declaration) AND the caller's structural
 // scope conditions already hold (exactly one actual, an empty record literal, a waiver_pairs-listed bare
 // arm -- enforced in v1.compiler.infer.payload_arm_tag_reference_waiver_results, so this arm never sees a
 // call that is not already an arm-tag-reference waiver candidate). It is the SAME carve-out as the
@@ -268,7 +283,7 @@ fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
 // v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope names this arm by symbol
 // (v1.std.core::discriminant_bare_legacy_exception), its population, and the removal trigger. THE BOUND
 // IS STRUCTURAL, NOT A LIST OF SITES: it admits any bare ambient head meeting the shape (RuntimePrimitiveCall{
-// primitive_name == row.decl_name, projected_from: Absent}) whose call ALSO meets the structural scope
+// primitive_name == the projection row's decl_name, projected_from: Absent}) whose call ALSO meets the structural scope
 // conditions above -- exactly one actual, an empty record literal, a waiver-listed bare arm. So today it
 // is exercised by the bare discriminant sites in src/v2/std/compilers/target_model.dag, but ANY other
 // bare head meeting that shape is admitted too, until removal -- this is the honest reach of the exception.
@@ -278,14 +293,17 @@ fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
 fn discriminant_bare_legacy_exception(target: CallTargetIdentity) -> Bool {
   match target {
     RuntimePrimitiveCall { primitive_name: pn, projected_from: Absent } =>
-      pn == std_reflection_discriminant_row.decl_name
+      match std_reflection_discriminant_declaration() {
+        Present { value: dref } => pn == dref.decl_name
+        Absent => false
+      }
     _ => false
   }
 }
 
 // THE WAIVER DECISION OVER THE RESOLVED TARGET (amendment B: the two-witness agreement predicate is retired).
 // A discriminant empty-record probe is waived only when its RESOLVED call target names the ONE
-// std_reflection_discriminant_row (identity), OR it is the bounded legacy ambient-bare spelling exception. The
+// the primitive projection row (identity, read via primitive_projection_row_for_primitive(primitive_discriminant)), OR it is the bounded legacy ambient-bare spelling exception. The
 // old second witness -- the parse-mint source-decl -- and its disagreement arm are GONE: once the caret's
 // CallTargetOutcome is derived FROM the mint through call_target_outcome_for_declaration (04_lookup), the resolved
 // target IS the minted row identity by construction, so "mint and resolution disagree" is now unreachable and the
