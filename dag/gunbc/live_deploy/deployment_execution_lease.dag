@@ -689,7 +689,11 @@ fn deployment_execution_lease_has_space(cs: List<Char>) -> Bool {
 fn deployment_execution_lease_ident_chars(cs: List<Char>) -> List<Char> {
   match cs {
     Empty => Empty
-    Cons { head: h, tail: t } => if h == 32 { Empty } else { Cons { head: h, tail: deployment_execution_lease_ident_chars(cs: t) } }
+    Cons { head: h, tail: t } =>
+      match h == 32 {
+        true => Empty
+        false => Cons { head: h, tail: deployment_execution_lease_ident_chars(cs: t) }
+      }
   }
 }
 
@@ -1228,7 +1232,11 @@ fn deployment_execution_lease_drop_trailing_empty(lines: List<String>) -> List<S
     Empty => Empty
     Cons { head: h, tail: t } =>
       match t {
-        Empty => if h == "" { Empty } else { Cons { head: h, tail: Empty } }
+        Empty =>
+          match h == "" {
+            true => Empty
+            false => Cons { head: h, tail: Empty }
+          }
         Cons { head: _, tail: _ } => Cons { head: h, tail: deployment_execution_lease_drop_trailing_empty(lines: t) }
       }
   }

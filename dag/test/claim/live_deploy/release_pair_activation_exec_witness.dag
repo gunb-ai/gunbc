@@ -167,6 +167,7 @@ import gunbc.live_deploy.apply_receipt {
   RetainChildReceipts,
   PublishNothingZeroReceipts,
   PublishNothingUnreadable,
+  classify_dashboard_receipt_document,
   live_deploy_transaction_outer_failed_verdict,
   live_deploy_transaction_outer_failed_observation,
   DashboardReceiptDocument,
@@ -2091,11 +2092,19 @@ test fn witness_lease_adoption_base_root_guard_refuses_writable_foreign_or_missi
     _ => false
   }) &&
   (match deployment_execution_lease_base_root_guard(
+    read: ProcessOutputPresent { text: "regular file 755 ghrunner" },
+    base_root: "/opt/gunbc",
+    allowed_owners: allowed,
+  ) {
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "must be a directory")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_base_root_guard(
     read: ProcessOutputPresent { text: "symbolic link 777 ghrunner" },
     base_root: "/opt/gunbc",
     allowed_owners: allowed,
   ) {
-    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "directory")
+    BaseRootRefused { cause: why } => string_contains(s: why as String, pattern: "more than three fields")
     _ => false
   }) &&
   (match deployment_execution_lease_base_root_guard(
@@ -2119,7 +2128,12 @@ test fn witness_lease_adoption_capture_refuses_wrong_verb_wrong_entry_and_unsafe
     expected_entry_file: entry,
     expected_entry_function: ftxn,
   ) {
-    InvocationCaptured { argv_tail: t } => length(t) == 5 && list_at_optional(list: t, index: 0) == Present { value: "run" }
+    InvocationCaptured { argv_tail: t } =>
+      length(t) == 5 &&
+        (match list_at_optional(xs: t, index: 0) {
+          Present { value: v } => v == "run"
+          Absent => false
+        })
     _ => false
   }) &&
   (match deployment_execution_lease_invocation_capture(
@@ -2184,7 +2198,7 @@ test fn witness_lease_adoption_binding_verify_accepts_only_the_exact_row() -> Bo
     _ => false
   }) &&
   (match deployment_execution_lease_binding_verdict(read: ProcessOutputPresent { text: "gunbc-deployment-execution-lease/1 host=elsewhere deployment=other instance=x base=/y" }, expected: row) {
-    BindingRefused { cause: why } => string_contains(s: why, pattern: "elsewhere")
+    BindingRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
     _ => false
   }) &&
   (match deployment_execution_lease_binding_verdict(read: ProcessOutputAbsent, expected: row) {
@@ -2550,7 +2564,7 @@ test fn witness_lease_adoption_transaction_fold_contention_writes_the_refusal_re
     ExitSuccess => false
   }
   let listed = Filesystem.List(path: dir)
-  let docs = filter(listed.entries.split(delimiter: "\n"), n => n != "" && ends_with(s: n, suffix: ".json"))
+  let docs = filter(listed.entries.split("\n"), n => n != "" && ends_with(s: n, suffix: ".json"))
   let classified = length(docs) == 1 &&
     (match classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
       ReceiptDocumentRefusal { name: _ } => true
@@ -2594,27 +2608,27 @@ test fn witness_lease_adoption_transaction_fold_outer_failed_keeps_the_child_rec
     ExitSuccess => false
   }
   let listed = Filesystem.List(path: dir)
-  let docs = filter(listed.entries.split(delimiter: "\n"), n => n != "" && ends_with(s: n, suffix: ".json"))
+  let docs = filter(listed.entries.split("\n"), n => n != "" && ends_with(s: n, suffix: ".json"))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   wrote.success && verdict_ok && listed.success && length(docs) == 1
 }
 
 test fn witness_lease_adoption_transaction_fold_outer_failed_zero_directory_fabricates_nothing() -> Bool {
-  // HOST LANE: with the directory PROVABLY EMPTY (removed first), the OuterFailed arm exits naming its
-  // own uncertainty and leaves the directory as found — no document appears, so the deploy job's own
-  // assertion keeps the honest zero-receipt hand-off. The old arm wrote a pre-mutation refusal here.
+  // HOST LANE: with the directory PRESENT AND PROVABLY EMPTY, the OuterFailed arm exits naming its own
+  // uncertainty and publishes NOTHING — no document appears, so the deploy job's own zero-receipt
+  // assertion keeps its honest hand-off. The old arm wrote a pre-mutation refusal here.
   let deployment = srv1_production_desired_deployment()
   let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
-  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let staged = w_exec_ok(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\"", "sh", dir]))
   let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterFailed { exit_code: 9, stderr: "boom" })
   let reason_ok = match e {
     ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "fabricates none") && !string_contains(s: r, pattern: "refusal receipt written")
     ExitSuccess => false
   }
-  let missing = match Filesystem.List(path: dir) {
-    listed => !listed.success
-  }
-  reason_ok && missing
+  let listed = Filesystem.List(path: dir)
+  let docs = filter(listed.entries.split("\n"), n => n != "" && ends_with(s: n, suffix: ".json"))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  staged && reason_ok && listed.success && length(docs) == 0
 }
 
 test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
