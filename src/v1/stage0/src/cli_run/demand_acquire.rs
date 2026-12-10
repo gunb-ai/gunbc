@@ -69,9 +69,7 @@ pub(crate) fn read_set_collect_take() -> Option<BTreeSet<(String, String)>> {
 }
 
 fn read_set_collecting() -> bool {
-    READ_SET_COLLECTOR
-        .lock()
-        .map_or(false, |slot| slot.is_some())
+    READ_SET_COLLECTOR.lock().is_ok_and(|slot| slot.is_some())
 }
 
 /// Whether any consumer of the read-set receipt is listening: the `GUNBC_READ_SET_OUT` file or the

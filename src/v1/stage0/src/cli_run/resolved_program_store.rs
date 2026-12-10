@@ -544,8 +544,11 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
         }
         let key = program_key(scope, &closure);
         let program = program_path(root, &key);
-        let sealed = match std::fs::read(&program) {
-            Ok(b) => b,
+        // The program is decoded as it is read, never held whole: a load costs the program it
+        // rebuilds, not the file besides (shared_codec::open_root_from).
+        let opened = std::fs::File::open(&program).and_then(|f| f.metadata().map(|m| (f, m.len())));
+        let (mut file, size) = match opened {
+            Ok(opened) => opened,
             Err(e) if is_absent(&e) => return Lookup::Miss,
             Err(e) => {
                 return Lookup::Corrupt {
@@ -558,21 +561,17 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             entry: program.clone(),
             cause,
         };
-        if sealed.len() as u64 > FAMILY_BUDGET_BYTES {
+        if size > FAMILY_BUDGET_BYTES {
             return corrupt_program(format!(
-                "{} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}",
-                sealed.len()
+                "{size} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}"
             ));
         }
         let key32 = match key_bytes(&key) {
             Ok(k) => k,
             Err(cause) => return corrupt_program(cause),
         };
-        let payload = match shared_codec::open(&key32, &sealed) {
-            Ok(p) => p,
-            Err(e) => return corrupt_program(format!("envelope: {e}")),
-        };
-        return match decode_root::<ResolvedProgramRecord>(payload) {
+        return match shared_codec::open_root_from::<ResolvedProgramRecord>(&key32, &mut file, size)
+        {
             Ok(record) => {
                 // Recency for the budget's least-recently-used order. A program whose time cannot be
                 // refreshed is still the verified program; only its place in the eviction order is stale.
@@ -587,7 +586,7 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
                     facts: facts.len(),
                 }
             }
-            Err(e) => corrupt_program(format!("payload: {e}")),
+            Err(e) => corrupt_program(e.to_string()),
         };
     }
     Lookup::Miss
@@ -608,9 +607,14 @@ pub(super) enum Commit {
     Refused { cause: String },
 }
 
+/// A private sibling of `dest` that this process writes before linking it into place.
+fn staging_path(dest: &Path) -> PathBuf {
+    dest.with_extension(format!("staging.{}", std::process::id()))
+}
+
 /// Publish `bytes` at `dest`, create-new: a private sibling is written and hard-linked into place.
 fn publish(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let staging = dest.with_extension(format!("staging.{}", std::process::id()));
+    let staging = staging_path(dest);
     std::fs::write(&staging, bytes)?;
     let linked = std::fs::hard_link(&staging, dest);
     let _ = std::fs::remove_file(&staging);
@@ -658,17 +662,36 @@ pub(super) fn commit(
         graph: graph.clone(),
         source_indices: source_indices.clone(),
     };
-    let sealed = shared_codec::seal(&key32, &encode_root(&record));
-    if sealed.len() as u64 > FAMILY_BUDGET_BYTES {
+    // The program is encoded straight into its private staging file and sealed there, never held
+    // whole (shared_codec::seal_root_to), then linked into place create-new.
+    let program = program_path(root, &key);
+    let staging = staging_path(&program);
+    let sealed = std::fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&staging)
+        .and_then(|file| shared_codec::seal_root_to(&key32, &record, file));
+    let size = match sealed {
+        Ok((_, size)) => size,
+        Err(e) => {
+            let _ = std::fs::remove_file(&staging);
+            return Commit::Refused {
+                cause: format!("writing {}: {e}", staging.display()),
+            };
+        }
+    };
+    if size > FAMILY_BUDGET_BYTES {
+        let _ = std::fs::remove_file(&staging);
         return Commit::Refused {
             cause: format!(
-                "the program is {} bytes, over the family budget of {FAMILY_BUDGET_BYTES}",
-                sealed.len()
+                "the program is {size} bytes, over the family budget of {FAMILY_BUDGET_BYTES}"
             ),
         };
     }
-    let program = program_path(root, &key);
-    let occupied = match publish(&program, &sealed) {
+    let linked = std::fs::hard_link(&staging, &program);
+    let _ = std::fs::remove_file(&staging);
+    let occupied = match linked {
         Ok(()) => false,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => true,
         Err(e) => {
@@ -702,7 +725,7 @@ pub(super) fn commit(
     };
     Commit::Stored {
         key,
-        bytes: sealed.len(),
+        bytes: size as usize,
         facts: facts.len(),
         evicted,
     }
