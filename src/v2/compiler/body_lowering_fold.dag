@@ -1951,6 +1951,62 @@ fn body_lower_caret_symbol_literal_optional(captured: Node) -> Optional<Node> {
   }
 }
 
+// THE CARET APPLICATION `^( expr )` -- the registered production v2.extdeps.languages.dag
+// dag_grammar_caret_application_expr (emitted ^dag_surface_caret_application_expr). It is compiler-minted sugar
+// for a call to std.reflection::discriminant. Like the seed (src/v1/02_parse.dag parse_caret_expr), the callee is
+// the CANONICAL QUALIFIED REFERENCE built from THE ONE primitive-projection row -- std.primitive_projection
+// .primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant).declaration -- built by
+// full path (no import name, no re-spelled bare `discriminant`), so infer resolves it by DECLARATION IDENTITY and a
+// same-spelled body-local `discriminant` cannot divert it (route B, stern-ant-257). Absent (no projection row)
+// REFUSES with a location; it never guesses a spelling. The `(` ... `)` group's inner is read as its already-folded
+// value exactly as the paren-group arm reads it (body_lower_paren_group_inner_optional / _lowered). ONE positional
+// argument, matching the seed's make_call_expr([r.expr]) -- one carrier, not two.
+fn body_lower_caret_application(shell: Node) -> Outcome<Node> {
+  let captured = match body_lower_unwrap_captured(shell: shell) {
+    Present { value: inner } => inner
+    Absent => shell
+  }
+  match sugar_sequence_pair_optional(node: captured) {
+    Absent => outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: shell))
+    Present { value: outer } =>
+      if !sugar_node_is_token(node: outer.left, token: ^dag_token_caret) {
+        outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: shell))
+      } else {
+        match body_lower_paren_group_inner_optional(node: outer.right) {
+          Absent => outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: shell))
+          Present { value: inner } =>
+            match body_lower_paren_group_lowered(group: outer.right, inner: inner) {
+              Rejected { diagnostics: r } => Rejected { diagnostics: r }
+              Accepted { value: lowered_inner, diagnostics: d } =>
+                match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+                  Absent =>
+                    Rejected {
+                      diagnostics: diagnostics_singleton(
+                        d: body_lower_diagnostic(reason: ^body_lowering_reason_unsupported_form, n: shell)
+                      )
+                    }
+                  Present { value: projection_row } =>
+                    let callee = declaration_reference_node(
+                      qn: v2.std.qualified_name.qualified_name_from_dotted_string(
+                        dotted: concat(projection_row.declaration.module_path as String, ".", projection_row.declaration.decl_name as String)
+                      ),
+                      occurrence_id: shell.occurrence_id
+                    )
+                    outcome_with_diagnostics(
+                      value: body_lower_primary_call_node(
+                        operator: callee,
+                        args: [Edge { label: Positional, target: lowered_inner, declaration: NotADeclaration }],
+                        source: shell
+                      ),
+                      diagnostics: d
+                    )
+                }
+            }
+        }
+      }
+  }
+}
+
 fn body_lower_sequence_left_is_lbrace(captured: Node) -> Bool {
   match sugar_sequence_pair_optional(
     node: sugar_unwrap_surface_shell(node: captured)
@@ -3556,6 +3612,8 @@ fn body_lower_reduce_emitted_non_leaf(folded: Node, emitted: Symbol) -> Outcome<
     }
   } else if emitted == ^dag_surface_postfix_expr {
     body_lower_reduce_or_keep(o: body_term_sealed_outcome(o: body_lower_postfix_expr(shell: folded), shape: LoweredPostfix), folded: folded)
+  } else if emitted == ^dag_surface_caret_application_expr {
+    body_lower_reduce_or_keep(o: body_term_sealed_outcome(o: body_lower_caret_application(shell: folded), shape: LoweredPrimary), folded: folded)
   } else if emitted == ^dag_surface_primary_expr {
     body_lower_reduce_or_keep(o: body_term_sealed_outcome(o: body_lower_primary_expr(shell: folded), shape: LoweredPrimary), folded: folded)
   } else if sugar_is_pass_through_emitted(emitted: emitted) {
