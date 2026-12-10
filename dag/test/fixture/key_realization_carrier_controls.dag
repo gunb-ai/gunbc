@@ -1,9 +1,9 @@
 module test.fixture.key_realization_carrier_controls
 
 import std.types { Bool, Int, Map }
-import std.algebra { Cons, Empty, empty_map, map_insert, map_lookup, map_contains_key, map_support_keys }
+import std.algebra { Cons, Empty, empty_map, list_head, map_insert, map_lookup, map_contains_key, map_support_keys }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
-import std.optional { Present }
+import std.optional { Present, Absent }
 import v2.std.node {
   Atom, DeclaresAt, Edge, EdgeDeclaration, Node, NodeOccurrence, NotADeclaration, Positional, Symbol, TypeNode
 }
@@ -14,20 +14,20 @@ import v2.std.node {
 // `test.fixture.key_realization_lookup` proves the KEY itself answers by the declared relation, and
 // `test.fixture.inference_index_key_realization` drives that realization through the production consumer.
 // This fixture holds the controls neither of them reaches: that a difference DEEP IN the key's subtree
-// splits the key (the relation is recursive, not a top-level field test), that a DECLARED NON-KERNEL key the
-// ONE judgment answers NotAdmitted keeps exactly the answers it had before this node existed, that an
-// established realization survives generic transport (a generic binder decides nothing), and -- enrolled as
-// the frontier's expected-red evidence in v2.workflow.floor_expected_red -- that a map whose key type never
-// crosses a declared position must not be allowed to answer by a second, structural relation. That last arm
-// is what distinguishes a repair of the audited consumers from a repair of the realization, so it stays
-// enrolled while it refuses.
-//
-// A FIFTH CONTROL (equivalent-key overwrite keeps the ORIGINAL representative, read back by enumeration) was
-// measured at head d92af5d6d61 and is HELD on the interpreted route but NOT HELD on the emitted route -- the
-// emitted admitted-carrier map insert re-keys an equivalent overwrite, against `rc_map_insert`/`HashMap::insert`
-// and the seed's own v1_interpreter original-key-retention contract. That is a RECORDED ROUTE DIVERGENCE, not
-// an agreement, so it is held OUT of this committed pair (the manager has the finding) rather than committed
-// with one arm flipped to bless the divergence; it returns as a two-arm control when the emitted route retains.
+// splits the key (the relation is recursive, not a top-level field test), that an equivalent key overwrites
+// the entry WITHOUT replacing the stored representative (original-key preservation, read back through
+// enumeration rather than trusted from a lookup), that the same retention holds when the overlay arrives
+// through a MERGE expressed as the insert-authority fold (base representative, overlay value), that DISTINCT
+// keys the coarser declared hash buckets together COEXIST, that the retention also holds when the write is
+// performed inside a GENERIC FRAME whose value type is generic while the key type is the admitted carrier,
+// that a DECLARED NON-KERNEL key the ONE judgment answers
+// NotAdmitted keeps exactly the answers it had before this node existed, that a parameter-position map at a
+// declared boundary keys by the declared relation, that an established realization
+// survives generic transport (a generic binder decides nothing), and -- enrolled as the frontier's
+// expected-red evidence in v2.workflow.floor_expected_red -- that a map whose key type never crosses a
+// declared position must not be allowed to answer by a second, structural relation. That last arm is what
+// distinguishes a repair of the audited consumers from a repair of the realization, so it stays enrolled
+// while it refuses.
 //
 // WHY THE ANSWERS ARE WHAT THEY ARE. The declared relation (v2.std.node node_same_occurrence, reached
 // through the equality route) compares kind and edges, DROPS `Edge.declaration`, and compares nested
@@ -81,6 +81,13 @@ fn krc_insert(index: KrcOccurrenceIndex, key: NodeOccurrence, value: Int) -> Krc
   KrcOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
 }
 
+fn krc_value_at(index: KrcOccurrenceIndex, key: NodeOccurrence) -> Int {
+  match map_lookup(m: index.entries, key: key) {
+    Present { value: v } => v
+    Absent => -1
+  }
+}
+
 fn krc_contains(index: KrcOccurrenceIndex, key: NodeOccurrence) -> Bool {
   map_contains_key(m: index.entries, key: key)
 }
@@ -94,6 +101,55 @@ fn krc_descendant_occurrence_splits_the_key() -> Bool {
   let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
   let probe = krc_occurrence(name: ^krc_a, at: 1, child_at: 101, decl: NotADeclaration)
   !krc_contains(index: krc_insert(index: krc_empty_index(), key: stored, value: 7), key: probe)
+}
+
+// CONTROL 2 -- an EQUIVALENT key overwrites the VALUE and keeps the ORIGINAL representative. The declared
+// relation drops `Edge.declaration`, so the second insert is the SAME key: the entry is updated in place, the
+// key that stays in the map is the one first entered, and enumeration reads that key back. Asserting the
+// readback off `map_support_keys` rather than off a lookup is the point -- a lookup cannot see which key the
+// map is holding. (Matches emitted `rc_map_insert` / `HashMap::insert`, which keep the EXISTING key.)
+fn krc_equivalent_key_overwrite_keeps_the_original_representative() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let equivalent = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let index = krc_insert(
+    index: krc_insert(index: krc_empty_index(), key: stored, value: 7),
+    key: equivalent,
+    value: 9
+  )
+  krc_value_at(index: index, key: equivalent) == 9
+    && krc_value_at(index: index, key: stored) == 9
+    && krc_single_entry_holds_the_first_key(index)
+}
+
+// Exactly one entry, and its key is the one first entered -- read back as the enumerated key's own
+// `Edge.declaration` (`NotADeclaration`), not the overwriting `DeclaresAt`.
+fn krc_single_entry_holds_the_first_key(index: KrcOccurrenceIndex) -> Bool {
+  match map_support_keys(m: index.entries) {
+    Cons { head: k, tail: rest } =>
+      match rest {
+        Empty => krc_key_holds_not_a_declaration(k)
+        _ => false
+      }
+    Empty => false
+  }
+}
+
+// Read the enumerated key's own child-edge declaration with a CONCRETE parameter type: the check that the
+// map still holds the FIRST key must not depend on generic instantiation reaching the field, so the field
+// access sits behind a typed boundary rather than inside the enumeration pattern.
+fn krc_key_holds_not_a_declaration(k: NodeOccurrence) -> Bool {
+  match list_head(xs: k.node.children) {
+    Present { value: e } => match e.declaration {
+      NotADeclaration => true
+      _ => false
+    }
+    Absent => false
+  }
 }
 
 // CONTROL 3 -- a declared non-kernel key the judgment answers NotAdmitted is UNTOUCHED: two structurally
@@ -165,8 +221,138 @@ fn krc_generic_identity_preserves_the_realization() -> Bool {
   map_contains_key(m: carried, key: probe)
 }
 
+// CONTROL 5b -- a DECLARED PARAMETER position establishes: the map is built by the CALLER and crosses into
+// this body through a parameter of declared keyed-collection type, so the one establishment function runs at
+// the parameter boundary BEFORE the body performs any key op, and the map answers by the declared relation.
+fn krc_param_probe_put(m: Map<NodeOccurrence, Int>, k: NodeOccurrence, v: Int) -> Map<NodeOccurrence, Int> {
+  map_insert(m: m, key: k, value: v)
+}
+
+fn krc_param_boundary_keys_by_the_declared_relation() -> Bool {
+  let stored = NodeOccurrence {
+    node: krc_leaf_with_declared_edge(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  }
+  let probe = NodeOccurrence {
+    node: krc_leaf_with_declared_edge(
+      name: ^krc_a,
+      at: 1,
+      child_at: 100,
+      decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+    )
+  }
+  let built = krc_param_probe_put(m: empty_map(), k: stored, v: 7)
+  map_contains_key(m: built, key: probe)
+}
+
 // Generic transport with NO declared key type on the path: a generic binder, decided by the concrete
 // instantiation, never by the binder.
 fn krc_identity_map<K, V>(m: Map<K, V>) -> Map<K, V> {
   m
+}
+
+// CONTROL 6 -- an EQUIVALENT-key MERGE keeps the BASE representative and takes the overlay VALUE. The
+// same declared relation that makes the two inserts one key (the relation drops `Edge.declaration`) makes
+// the overlay entry land ON the base entry: the value updates to the overlay's, and the key the map keeps
+// answering with in enumeration is the BASE's, not the overlay's. The merge is expressed as the fold the
+// seed's own merge authorities perform: every overlay entry re-enters through `map_insert` -- on the
+// interpreted route `op_union_value` re-enters overlay entries through `op_insert_value`, the seed's own
+// single representative-preserving authority, and on the emitted route `v1_rt::rc_map_merge_admitted`
+// CONSUMES `rc_map_insert_admitted` (retention is implemented once, never twice). The v2 language has no
+// executable merge SURFACE today (the algebra signature `map_merge` has no interpreter arm -- the free
+// builtin is the v1-dialect surface, and the emitted bridge `rc_map_merge` has no v2 consumer), so this
+// control binds the merge SEMANTICS through the executing insert authority; the admitted merge bridge is
+// ready for the day a v2 consumer exists. The readback is enumeration again -- `map_support_keys` --
+// because a lookup cannot see which key the map is holding.
+fn krc_merge_overlay(
+    acc: KrcOccurrenceIndex,
+    overlay: KrcOccurrenceIndex,
+    keys: List<NodeOccurrence>
+) -> KrcOccurrenceIndex {
+  match keys {
+    Empty => acc
+    Cons { head: k, tail: rest } => krc_merge_overlay(
+      acc: krc_insert(index: acc, key: k, value: krc_value_at(index: overlay, key: k)),
+      overlay: overlay,
+      keys: rest
+    )
+  }
+}
+
+fn krc_equivalent_key_merge_keeps_the_base_representative() -> Bool {
+  let base_key = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let overlay_key = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let base = krc_insert(index: krc_empty_index(), key: base_key, value: 7)
+  let overlay = krc_insert(index: krc_empty_index(), key: overlay_key, value: 9)
+  let merged = krc_merge_overlay(acc: base, overlay: overlay, keys: map_support_keys(m: overlay.entries))
+  krc_value_at(index: merged, key: base_key) == 9
+    && krc_value_at(index: merged, key: overlay_key) == 9
+    && krc_single_entry_holds_the_first_key(merged)
+}
+
+// CONTROL 7 -- DISTINCT keys the COARSER declared hash buckets together COEXIST. The declared hash
+// (node_occurrence_hash) is coarser than the declared comparison: content_hash ignores occurrence ids, so
+// these two keys land in one bucket, and the finer relation is what settles the bucket -- it distinguishes
+// them (control 1 refuses their equality; here the positive side: each keeps its own value and enumeration
+// counts two). On the emitted route the same pair lands in one `im::HashMap` bucket whose Eq is the
+// delegating impl, so a broken insert that replaced the whole bucket would fail here.
+fn krc_distinct_keys_sharing_the_coarser_hash_both_survive() -> Bool {
+  let k1 = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let k2 = krc_occurrence(name: ^krc_a, at: 1, child_at: 101, decl: NotADeclaration)
+  let index = krc_insert(
+    index: krc_insert(index: krc_empty_index(), key: k2, value: 8),
+    key: k1,
+    value: 7
+  )
+  krc_value_at(index: index, key: k1) == 7
+    && krc_value_at(index: index, key: k2) == 8
+    && krc_occurrence_count_is_two(map_support_keys(m: index.entries))
+}
+
+fn krc_occurrence_count_is_two(keys: List<NodeOccurrence>) -> Bool {
+  match keys {
+    Cons { head: _, tail: rest } => match rest {
+      Cons { head: _, tail: more } => match more {
+        Empty => true
+        _ => false
+      }
+      Empty => false
+    }
+    Empty => false
+  }
+}
+
+// CONTROL 8 -- an equivalent-key OVERWRITE THROUGH A GENERIC FRAME keeps the original representative. The
+// insert happens inside a frame generic over the map's VALUE type; the map's KEY type is the concrete
+// admitted carrier at every position, so the one judgment says Admitted at the lowered write op and the
+// emitted op rides the representative-preserving authority too -- a generic binder elsewhere in the
+// signature is no reason to fall back to the plain (re-keying) insert. The readback is again enumeration.
+fn krc_generic_insert<V>(m: Map<NodeOccurrence, V>, k: NodeOccurrence, v: V) -> Map<NodeOccurrence, V> {
+  map_insert(m: m, key: k, value: v)
+}
+
+fn krc_equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative() -> Bool {
+  let stored = krc_occurrence(name: ^krc_a, at: 1, child_at: 100, decl: NotADeclaration)
+  let equivalent = krc_occurrence(
+    name: ^krc_a,
+    at: 1,
+    child_at: 100,
+    decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
+  )
+  let built = krc_generic_insert(
+    m: krc_generic_insert(m: empty_map(), k: stored, v: 7),
+    k: equivalent,
+    v: 9
+  )
+  match map_support_keys(m: built) {
+    Cons { head: k, tail: rest } => match rest {
+      Empty => krc_key_holds_not_a_declaration(k)
+      _ => false
+    }
+    Empty => false
+  }
 }

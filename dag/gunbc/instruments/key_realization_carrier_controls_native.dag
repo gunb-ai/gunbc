@@ -4,32 +4,27 @@ import std.types { Int, List, String, Bool }
 import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
 import test.fixture.key_realization_carrier_controls {
   krc_descendant_occurrence_splits_the_key,
+  krc_equivalent_key_overwrite_keeps_the_original_representative,
   krc_unadmitted_declared_key_answers_structurally,
   krc_free_standing_keys_by_the_declared_relation,
-  krc_generic_identity_preserves_the_realization
+  krc_generic_identity_preserves_the_realization,
+  krc_param_boundary_keys_by_the_declared_relation,
+  krc_equivalent_key_merge_keeps_the_base_representative,
+  krc_distinct_keys_sharing_the_coarser_hash_both_survive,
+  krc_equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative
 }
 
 // THE EMITTED ARM of the focused carrier controls (test.fixture.key_realization_carrier_controls): the
-// same four fixture calls, executed inside the seed-emitted product, where each keyed collection is a Rust
+// same fixture calls (nine rows), executed inside the seed-emitted product, where each keyed collection is a Rust
 // HashMap whose Eq/Hash for an admitted carrier are the DELEGATING impls (Eq -> node_occurrence_eq ->
 // node_same_occurrence; Hash -> node_occurrence_hash). On this route every control answers by the declared
-// relation, INCLUDING the free-standing one (control whose key type crosses no declared position): the
+// relation, INCLUDING the free-standing one (control 4) whose key type crosses no declared position: the
 // emitted HashMap demands the carrier's Eq + Hash wherever the map was built, so the emitted route holds the
-// declared answers for all four. The interpreted arm refuses the free-standing row while the frontier is open
-// (that arm is enrolled expected-red in v2.workflow.floor_expected_red); this arm says what the emitted
-// product already guarantees, and the interpreted arm owes the same answer when the construction-site
-// grounding closes the frontier. Agreement on all four here and on the interpreted arm is the executed
-// two-route comparison for the realization itself (gunbc.roadmap::routed-carrier-key-equality-realization).
-//
-// The equivalent-key-overwrite original-key-readback control is HELD OUT of this pair: at head d92af5d6d61
-// it was false on BOTH routes as authored - a fixture artifact, not the product: the map reached its key ops
-// transported through a generic identity call with an erased key type, where the seed has no key identity to
-// consult and refuses (the frontier this node's prerequisite owns; the control is kept enrolled there).
-// Re-authored with a DIRECTLY-BINDING map, so establishment precedes every key op per the establishment
-// ruling, it is true on the interpreted route (the seed retains the existing key on an equivalent overwrite,
-// matching rc_map_insert/HashMap::insert) but false on the emitted route (the admitted-carrier map insert
-// re-keys an equivalent overwrite). That is a RECORDED route divergence, held out pending the emitted fix
-// rather than committed with an arm flipped to bless the divergence; the manager holds the finding.
+// declared answers for all nine. The interpreted arm refuses control 4 while the free-standing frontier is
+// open (that arm is enrolled expected-red in v2.workflow.floor_expected_red); this arm says what the emitted
+// product already guarantees, and the interpreted arm owes the same answers when the construction-site
+// grounding closes the frontier. Agreement on the eight non-frontier rows, and here on all nine, is the
+// executed two-route comparison for the realization itself (gunbc.roadmap::routed-carrier-key-equality-realization).
 
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
@@ -42,9 +37,14 @@ type FixtureCase {
 fn fixture_cases() -> List<FixtureCase> {
   [
     FixtureCase { name: "descendant_occurrence_splits_the_key", observed: krc_descendant_occurrence_splits_the_key(), expected: true },
+    FixtureCase { name: "equivalent_key_overwrite_keeps_the_original_representative", observed: krc_equivalent_key_overwrite_keeps_the_original_representative(), expected: true },
     FixtureCase { name: "unadmitted_declared_key_answers_structurally", observed: krc_unadmitted_declared_key_answers_structurally(), expected: true },
     FixtureCase { name: "free_standing_keys_by_the_declared_relation", observed: krc_free_standing_keys_by_the_declared_relation(), expected: true },
     FixtureCase { name: "generic_identity_preserves_the_realization", observed: krc_generic_identity_preserves_the_realization(), expected: true },
+    FixtureCase { name: "param_boundary_keys_by_the_declared_relation", observed: krc_param_boundary_keys_by_the_declared_relation(), expected: true },
+    FixtureCase { name: "equivalent_key_merge_keeps_the_base_representative", observed: krc_equivalent_key_merge_keeps_the_base_representative(), expected: true },
+    FixtureCase { name: "distinct_keys_sharing_the_coarser_hash_both_survive", observed: krc_distinct_keys_sharing_the_coarser_hash_both_survive(), expected: true },
+    FixtureCase { name: "equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative", observed: krc_equivalent_key_overwrite_through_a_generic_frame_keeps_the_original_representative(), expected: true },
   ]
 }
 
