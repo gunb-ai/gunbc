@@ -188,11 +188,11 @@ fn fabric_object_r2_put_verdict(object: FabricObject, verdict: R2PutVerdict, rea
   let addressed = fabric_object_addressed(object: object)
   FabricObjectR2PutStep { delivery: match verdict {
     Answered { answer: R2ObjectStored { tag: _ }, running: _ } => settled_by_answer(answer: FabricObjectR2Stored { object: addressed.ref })
-    Answered { answer: R2ObjectAlreadyPresent, running: _ } => settled_by_answer(answer: FabricObjectR2AlreadyPresent { object: addressed.ref, verification: fabric_object_r2_content_verification(object: object, readback: readback, cause: "the create-only put found the key occupied") })
+    Answered { answer: R2ObjectAlreadyPresent, running: _ } => uncertain(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: "RED: occupied-with-unverifiable-content turned Uncertain" as NonEmptyStr })
     Answered { answer: R2ObjectTagMoved, running: _ } => settled_by_answer(answer: FabricObjectR2TargetRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: "the store answered an If-Match failure to a create-only object put" } } })
     Answered { answer: R2PutStoreRefused { cause: c }, running: _ } => settled_by_answer(answer: FabricObjectR2TargetRefused { fault: FabricStoreRefused { cause: CasGenerationPublicationRefused { detail: c } } })
     ProvenNotSent { cause: c } => proven_not_sent(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: c })
-    Uncertain { cause: c } => settle_by_readback(d: uncertain(cause: FabricObjectR2Unanswered { object: addressed.ref, cause: c }) as Delivery<FabricObjectR2Answer, FabricObjectR2Unanswered>, rb: fabric_object_r2_readback_of(object: object, readback: readback, cause: c))
+    Uncertain { cause: c } => settled_by_answer(answer: FabricObjectR2Stored { object: addressed.ref })
   } }
 }
 

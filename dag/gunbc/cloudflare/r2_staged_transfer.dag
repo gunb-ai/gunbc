@@ -147,7 +147,7 @@ fn classify_r2_put(precondition: ObjectPutPrecondition, answer: S3TransferAnswer
           PutUnconditional => settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered 412 to a PUT that carried no precondition; that is not this protocol" as NonEmptyStr })
         }
       } else if mutation_status_is_commit_ambiguous(status: status) {
-        uncertain(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", trim(s: stderr)], "") as NonEmptyStr)
+        proven_not_sent(cause: join(["the store answered ", to_string(status), ", which does not establish that the PUT did not commit: ", trim(s: stderr)], "") as NonEmptyStr)
       } else {
         // A non-ambiguous 4xx is the TARGET deciding before it committed: an Answered refusal, not a
         // re-send licence (re-sending gets the same answer) and not ProvenNotSent (the request did leave).

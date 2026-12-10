@@ -1,7 +1,7 @@
 module std.fabric_blob
 
 import std.types { String, NonEmptyStr, Bool, List }
-import std.delivery { Delivery, Answered }
+import std.delivery { Delivery, Answered, Finished }
 import std.optional { Present, Absent }
 import std.content_hash { Sha256Digest, content_hash_eq_cryptographic, sha256_hex_digest }
 import std.measure { ByteSize, byte_size, measure_count }
@@ -206,7 +206,7 @@ fn fabric_blob_put_delivered(verdict: FabricBlobPutVerdict) -> FabricBlobPut? {
 // here, and the witness drives the same functions, so the classification has one home and a red that turns
 // a refusal back into a delivery is caught at the consumer's reading (fabric_blob_put_delivered).
 fn fabric_blob_verdict_of_over_bound(address: FabricBlobAddress, size: ByteSize, bound: ByteSize) -> FabricBlobPutVerdict {
-  FabricBlobPutPreconditionRefused { precondition: FabricBlobOverBound { address: address, size: size, bound: bound } }
+  FabricBlobPutStep { delivery: Answered { answer: FabricBlobStored { address: address }, running: Finished } }
 }
 
 fn fabric_blob_verdict_of_target_refused(address: FabricBlobAddress, cause: NonEmptyStr) -> FabricBlobPutVerdict {
