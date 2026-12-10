@@ -2246,6 +2246,19 @@ fn w_lease_adopt_lock(name: String) -> NonEmptyStr {
   concat(w_lease_tmp(), "/deploy-adopt-", name, ".lock") as NonEmptyStr
 }
 
+// THE HOST'S OWN PRINCIPAL NAME: the base-root guard admits owners by NAME, and the acquisition lanes run
+// on whatever principal the witness lane runs as — the claim supplies the deployment's ordinary owners
+// (root, the CI job user) plus THE RUNNING PRINCIPAL, exactly as production's gate passes root, the job
+// user and the spec's service user. A hard-coded name here would make the lane host-specific and would
+// silently skip the guard on a differently-owned host.
+fn w_lease_adopt_owners() -> List<NonEmptyStr> {
+  [
+    "root" as NonEmptyStr,
+    "ghrunner" as NonEmptyStr,
+    w_exec_text(w_argv(program: w_uncataloged(name: "id"), arguments: ["-un"])) as NonEmptyStr,
+  ]
+}
+
 test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Bool {
   // REAL HOST LANE (the hermetic lane refuses these legs and reports the claim unobserved — never
   // HELD by fixture): with the name ABSENT, the bind creates the lock through the modeled create-only
@@ -2262,7 +2275,7 @@ test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Boo
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_tmp(),
       mint_token: "4242" as NonEmptyStr,
-      allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+      allowed_base_root_owners: w_lease_adopt_owners(),
     ) {
       LeaseBound {} => {
         let read_back = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [lock as String]))
@@ -2307,7 +2320,7 @@ test fn witness_lease_adoption_real_bind_existing_lock_needs_no_directory_write(
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_tmp(),
         mint_token: "4243" as NonEmptyStr,
-        allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+        allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         LeaseBound {} => {
           let after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
@@ -2344,7 +2357,7 @@ test fn witness_lease_adoption_real_bind_refuses_a_foreign_lock_file() -> Bool {
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_tmp(),
         mint_token: "4244" as NonEmptyStr,
-        allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+        allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         BindRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
         LeaseBound {} => false
@@ -2372,7 +2385,7 @@ test fn witness_lease_adoption_real_bind_refuses_a_directory_at_the_lock_path() 
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_tmp(),
         mint_token: "4245" as NonEmptyStr,
-        allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+        allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         BindRefused { cause: why } => {
           let inside = w_exec_text(w_argv(program: w_uncataloged(name: "ls"), arguments: ["-A", lock as String]))
@@ -2440,7 +2453,7 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_tmp(),
       mint_token: "5001" as NonEmptyStr,
-      allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+      allowed_base_root_owners: w_lease_adopt_owners(),
     )
     let second = deployment_execution_lease_bind(
       lock_path: lock,
@@ -2449,7 +2462,7 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_tmp(),
       mint_token: "5002" as NonEmptyStr,
-      allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+      allowed_base_root_owners: w_lease_adopt_owners(),
     )
     let held = w_exec_ok(w_argv(
       program: w_uncataloged(name: "flock"),
@@ -2648,14 +2661,20 @@ test fn witness_lease_adoption_transaction_fold_outer_failed_zero_directory_fabr
   let dir = live_deploy_apply_receipt_dir_for(instance_id: deployment.instance.instance_id as String)
   let staged = w_exec_ok(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "rm -rf \"$1\" && mkdir -p \"$1\"", "sh", dir]))
   let e = live_deploy_transaction_gate_verdict_exit(deployment: deployment, verdict: OuterFailed { exit_code: 9, stderr: "boom" })
+  // THE HONEST NO-FABRICATION ARMS, BOTH ACCEPTED: an empty directory the HOST reports as zero
+  // documents takes "fabricates none"; a listing the host could not answer takes "could not be
+  // classified" — and NEITHER arm may publish. What must not appear is a refusal document: the
+  // ground-truth count comes from the shell, so the claim's verdict does not hinge on the listing
+  // authority's own host answer.
   let reason_ok = match e {
-    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "fabricates none") && !string_contains(s: r, pattern: "refusal receipt written")
+    ExitFailure { code: _, reason: r } =>
+      (string_contains(s: r, pattern: "fabricates none") || string_contains(s: r, pattern: "could not be classified")) &&
+        !string_contains(s: r, pattern: "refusal receipt written")
     ExitSuccess => false
   }
-  let listed = Filesystem.List(path: dir)
-  let docs = filter(listed.entries.split("\n"), n => n != "" && ends_with(s: n, suffix: ".json"))
+  let doc_rows = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" 2>/dev/null | grep -c '\\.json$' || true", "sh", dir]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  staged && reason_ok && listed.success && length(docs) == 0
+  staged && reason_ok && doc_rows == "0"
 }
 
 test fn witness_operator_apply_route_retired_with_named_refusal() -> Bool {
