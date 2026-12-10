@@ -491,22 +491,27 @@ fn decode_waiting_rest(obj: JsonValue, work_s: String, seat: SeatRef?) -> Caller
   // generation and the stored bytes never said which, so any reading of it invented provenance the
   // history cannot establish. A legacy payload may still hold a "generation" key; the decoder reads
   // only work/seat/phase/recovery and ignores it, so pre-change records still decode.
-  match required_json_object(obj: obj, key: "phase") {
-    Absent => none
-    Present { value: phase_obj } =>
-      match decode_phase(obj: phase_obj) {
+  match json_field(obj: obj, key: "generation") {
+    FieldAbsent => none
+    FieldMalformed { cause: _ } => none
+    FieldRead { value: _ } =>
+      match required_json_object(obj: obj, key: "phase") {
         Absent => none
-        Present { value: phase } =>
-          match decode_recovery_events(obj: obj) {
+        Present { value: phase_obj } =>
+          match decode_phase(obj: phase_obj) {
             Absent => none
-            Present { value: recovery } =>
-              Present {
-                value: CallerWorkRecord {
-                  work: work_s as LogicalWorkId,
-                  seat: seat,
-                  phase: phase,
-                  recovery: recovery,
-                },
+            Present { value: phase } =>
+              match decode_recovery_events(obj: obj) {
+                Absent => none
+                Present { value: recovery } =>
+                  Present {
+                    value: CallerWorkRecord {
+                      work: work_s as LogicalWorkId,
+                      seat: seat,
+                      phase: phase,
+                      recovery: recovery,
+                    },
+                  }
               }
           }
       }
