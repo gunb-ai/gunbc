@@ -1,78 +1,189 @@
+# nullary inhabitants is compiler-generated: the nullary row of the realization pass
 
-## Checkpoint 10 (merry-bat-646, post-review fixes)
-- be876f0a849: THREE real fixes since 9d789604d02:
-  1. nullary_callee_identity consults carried body_locals FIRST (call_target_for_direct_call's
-     declared-owner branch resolves the corpus symbol index before locals -- a let-bound shadow of
-     the callee spelling was still admitted; this was the ROOT CAUSE of the shadowed-spelling witness
-     UNOBSERVED: 581:56 TypeParameterInValuePosition, fired by MY refusal classifying the shadowed
-     site Absent-type-argument -> NullarySiteTypeParameter).
-  2. nullary_call_sites: let VALUE read under OUTER scope, BODY under binder (non-recursive let).
-  3. competing fixtures: BetaSum=BetaIdle|BetaBusy -- corpus VariantCollision enforces GLOBAL arm-name
-     uniqueness, so competing spellings cannot coexist compiled; witness header records that and pins
-     per-sum arm lists through the caller's view (wildcard -> competing_identity_mismatch).
-- Census probe: dag/test/claim/nullary_probe_census_witness.dag (data claim CompileFixtureRow,
-  CensusExpected rows=[nullary_call_refusal_error, test.dag, 1] over inline fixture requesting
-  NullaryReflectionRequestedA with discriminant NullaryReflectionContextB). Runner fold =
-  emit_host::compile_dag_diagnostic_census prints observed histogram on DidNotHold -> tells whether
-  the refusal reaches census population at all.
-- OPEN after heal12+build+batch4 (/tmp/nb4_progress, /tmp/nb4_summary):
-  * rejects_a DID-NOT-HOLD (Fail): RefusalExpected set-equality likely sees an extra or wrong row --
-    probe census will name it; adjust expectation or fix duplicate diagnostic.
-  * fleet 10 singles (notes/fleet_singles2.sh) still 9/10 + symbol_comparison unobserved.
-  * clippy diff at final head; probe rebase; PR body facts; CI watch.
-- Phase script: /tmp/phase_next.sh (heal12 -> build -> batch4 incl probe+competing+join+surface).
+Intention: `gunbc.plans.interpreter_back_doors` — Work item: `nullary-inhabitants-is-compiler-generated` (layer 1).
+Stacked on / continues PR 1 (gunb-ai/gunbc#17567, MERGED as `3a25714b64b`): the shared compiler realization pass with equality as its first row. This PR adds the **second row**: `v2.std.node_reflection.coproduct_nullary_inhabitants<T>`.
 
-## Checkpoint 11 (merry-bat-646) — batch4b at be876f0a849 + heal12 + build15 (ef2fbd9ed14)
-- HELD: qualified, compmatch, commismatch, competing_all 2/2, join 11/11, surface 19/1(known).
-- STILL BAD: shadowed UNOBSERVED (581:56 TypeParameterInValuePosition(coproduct_nullary_inhabitants)
-  from PRE-EXISTING name_is_enclosing_declared_type_parameter check — NOT my pass; my body_locals
-  fix did not stop it; bisect probes added: probe_shadow_alone / probe_shadow_imported in
-  nullary_probe_census_witness). Root-cause candidate: fn_type_param_names heuristic
-  (param name == authored name of its type expr) + something in the shadow shape declaring the
-  callee name as a type param — bisect will say.
-- rejects_a/payload/connective/typeparam DID-NOT-HOLD: they go through probe_rows=census_rows_for=
-  compile_dag_diagnostic_census — SAME fold as the runner census arm. Class/subject constants read:
-  class "TypeMismatch" (payload/rejects/not-coproduct), subject = the `got` text
-  "coproduct_nullary_inhabitants: <cause>"; typeparam class TypeParameterInValuePosition subject
-  "coproduct_nullary_inhabitants". Probe runner-census row expectation now matches that shape —
-  its verdict tells whether the fold carries the refusal at all (nb5: probe + shadow bisect + typeparam).
-- NB the old 'nullary_call_refusal_error' class never exists — my pass emits TypeMismatch /
-  TypeParameterInValuePosition (handoff wording stale on that name).
+## What lands
 
-## Checkpoint 10 (merry-bat-646) — shadow-capture ROOT CAUSE FOUND AND FIXED
-Experiment matrix (all via gunbc compile --source-root target/<m> --entry target/<m>/min.dag, binary at head):
-- sm1 let-shadow exact spelling + import  -> 2x TypeParameterInValuePosition at the call (MISFIRE)
-- sm2 neutral binder + import             -> clean (no type-param error; only an effect-summary hard on
-         outcome_accepted inside the closure body, a PRE-EXISTING main defect family, not mine)
-- sm5 neutral binder + import             -> clean
-- sm6 let-shadow exact spelling, NO import-> clean  => my import-gated row was emitting the misfire
-- param-form shadow (fn param bound to a fn value, exact spelling) -> HELD as witness
-ROOT CAUSE: parsed `let x = v` is children:[v], body:none — following statements are SIBLING children
-of the enclosing ExprBlock, and real inference threads the binder via scope_after_stmt_node in
-infer_block_stmts. My nullary_call_sites descended all block children with ONE scope -> the let binder
-never reached the sibling call -> map_get(body_locals, spelling) missed -> call_target resolved the
-IMPORT (symbol index before locals) -> admitted -> site reading found no readable T -> mislabeled
-NullarySiteTypeParameter{subject: callee name} -> refusal.
-FIX (commit d5c542d0e69): (a) ExprBlock threaded via nullary_block_sites (mirrors infer_block_stmts:
-value-only let statement extends scope for FOLLOWING siblings); (b) new NullarySiteUnreadable variant
-for "arguments not the declared named arguments" — refused, located, honest reason, never reaches the
-residual seam; generic-T refusal still via NullarySiteTypeParameter{subject: t_name} (second arm).
-WITNESS FILE dag/test/claim/nullary_probe_census_witness.dag rewritten: probe_shadow_param_not_captured
-(HELD), probe_shadow_let_not_captured (was the misfire's red probe; expect HELD at new head),
-probe_real_call_forces_synthesis (HELD). The old census row was written against fields
-ExpectedCensusRow never had ({arm, expected}) — deleted; do not resurrect that shape:
-ExpectedCensusRow = {diagnostic_class: NonEmptyStr, subject_name: String, count: Int}.
-STILL TO DO at new head: full witness batch (realization_all, competing pair, join_all, surface_all,
-3 node-named witnesses, fleet 10), heal, probe rebase, clippy, PR body, acceptance.
+- **The row.** `src/v1/04_infer.dag` realizes the nullary row as THREE functions sharing ONE admission
+  criterion — `nullary_call_admits`, which admits a call only on its RESOLVED callee identity
+  (`nullary_callee_identity` -> `call_target_for_direct_call`; only `DeclaredCallable*` outcomes, so a
+  local or unrelated binding spelled `coproduct_nullary_inhabitants` resolves to THAT binding and is
+  neither captured nor refused):
+  * `compiler_nullary_rows` — key enumeration: each call site of a concrete named `Disj` `T` contributes a
+    `RealizeRow::TypeArgumentRow` keyed on `T`'s resolved `DeclarationRef` only, deduplicated per (module, T);
+  * `nullary_redirect_call` at `infer_expr` — redirects an admitted site to the synthesized name
+    `fn coproduct_nullary_inhabitants_<T's module slug>__<T>(type_name: Symbol, discriminant_of: fn(T)->Symbol) -> Outcome<List<T>, List<Diagnostic>>`
+    realized IN THE CALLING MODULE (module identity carried through synthesis and naming, keyed by
+    `DeclarationRef`, never re-looked-up by leaf name). The redirected call's name span is built with
+    `equality_synthetic_span`, so Python and Go read the callee's name (the PR 1 fix, applied here too);
+  * `compiler_realized_nullary_refusals` — an admitted call whose shape no row can answer is refused AT
+    THAT CALL (diagnostic at the call's own span). Key enumeration and refusal run as module pre-passes;
+    to keep the ONE criterion honest without a lexical scope to borrow, the call walk CARRIES one: every
+    `let` binder and parameter list entered extends `body_locals`, which `nullary_callee_identity`'s
+    resolution consults first — exactly what the per-call redirect sees when inference hands it the real
+    lexical scope. A shadowed spelling is invisible to all three consumers.
+  The synthesized list is built from each arm's RESOLVED declaration identity, conserved end to end
+  (ruling msg_ef0780d0 #2): the discriminant parameter's type is read as its resolved `DeclarationRef`
+  FIRST (`nullary_param_type_ref`: `te.declaration`, then `type_reference_declaration_ref`; a name is
+  classified a type parameter ONLY via `declaration_ref_is_type_parameter`, never via an absent lookup);
+  the declaration NODE is read identity-checked against that ref (`nullary_type_declaration_node`:
+  qualified-first, a leaf candidate admitted only when its resolved identity equals the ref or the
+  declaration lives in the calling module — the old UNQUALIFIED FALLBACK is replaced by the located
+  refusal `NullaryIdentityNotConserved`); the concretizer substitutes that resolved node instead of
+  re-looking up the replacement name (`nullary_concretize`); and each arm ExprVar is STAMPED with its
+  resolved parent declaration (`nullary_arm_node`: `binding_kind = VariantValueBinding{parent_identity:
+  VariantParentDeclaration{t_ref}}`), never rebound through the caller's scope. Controls: the competing
+  witnesses compare the EXACT arm tag SEQUENCE in declaration order (`[^beta_idle, ^beta_busy]` vs
+  `[^alpha_idle, ^alpha_busy, ^alpha_other]`), and `test.claim.nullary_row_competing_trap` binds an arm
+  spelling (`Idle`) to an unrelated VALUE in the calling module — an arm emitted as an unbound ExprVar
+  would prepare-refuse there; it HELD because the arm carries its stamped identity.
+  A nonliteral `type_name` does NOT escape the agreement check: the generated function's body calls the
+  demanded std helper `v2.std.node_reflection.coproduct_inhabitants_checked(type_name, expected,
+  module_file, inhabitants)`, which compares the EVALUATED requested type against T's declaration
+  identity and refuses with reason `coproduct_nullary_inhabitants_type_name_mismatch`; the residual seam
+  carries a demand anchor so the helper's body is demanded. Witnessed both ways:
+  `witness_nullary_row_accepts_a_computed_matching_request` and
+  `witness_nullary_row_refuses_a_computed_mismatching_request` (`symbol_intern_lexeme`-computed requests).
+  Callee capture is witnessed both ways too: `witness_nullary_row_captures_the_qualified_call` (a
+  module-qualified `v2.std.node_reflection.coproduct_nullary_inhabitants(...)` call is realized) and
+  `witness_nullary_row_does_not_capture_a_shadowed_spelling` (a local `let coproduct_nullary_inhabitants
+  = fn(...) {...}` binding is called instead: executed as an ordinary function value, zero refusals).
+- **Four located compile refusals** at the call, each naming the site:
+  1. `T` is not a visible closed coproduct (`... is not a visible closed coproduct`);
+  2. an arm carries a payload (`... arm <Name> of <T> carries a payload, so <T> has no nullary inhabitant list`);
+  3. `type_name` disagrees with the typed discriminator's type — statically for a literal (`... requested type ^X does not match the typed discriminator's type Y`), and for a COMPUTED `type_name` inside the generated function via `coproduct_inhabitants_checked` (reason `coproduct_nullary_inhabitants_type_name_mismatch`);
+  4. `T` is a type parameter — **located compile refusal at that call** (ruling; see "Dropped capability").
+- **The back door is gone.** The interpreter's host handler `eval_coproduct_nullary_inhabitants` (+ helpers) is DELETED from `src/v1/stage0/src/coproduct_reflection.rs`, the `STD_NODE_REFLECTION_BRIDGE_FNS` family arm + accessor from `src/v1/stage0/src/v1_interpreter.rs`, and the roster arm from `dag/gunbc/v1/v1_interpreter_primitive_surface.dag`. The generated dispatch (`v1_interpreter_dispatch_generated.rs`) was REGENERATED (never hand-edited); `heal_repair` was run to FixedPoint (mirrors=179 pre-merge, 180 after merging main `3bf381baa6b`; artifacts=11; every commit of a generated file is heal's own bytes, never a hand merge). At the FINAL head the tree is heal-clean: after merging main `518c15cd4cb` the corrective checker edits drifted the stage0 mirror, so heal reported `MirrorDrifted v1_compiler_infer.rs` at generation 1, repaired it, rebuilt (candidate compiles), and a FRESH process of the rebuilt compiler reached `heal-check: FixedPoint mirrors=180 artifacts=11` — the committed bytes ARE heal's own output (commit `94b910b28d6`, report `target/heal-check/run.VhIoga/report.txt`), and CI `heal-generated-artifacts` is re-run at the head.
+- **Heal-trap disclosure** (found by quiet-crane-536, same class as the StaleBinary fingerprint trap): `heal_repair`'s emit children exec the WORKTREE-LOCAL `target/release/gunbc`, not the binary you invoked heal with — a stale file there makes heal regenerate from the OLD emitter. Procedure used on this PR after every merge of main: `cargo build --release --bin gunbc` in the session `CARGO_TARGET_DIR`, install the fresh binary at `<worktree>/target/release/gunbc` (verified by `gunbc --version` echoing the head sha and the "binary fresh against this checkout's build slice" line), and only then run heal. This trap did not bite this PR (verified order: build 13:49 → install → heal 13:50); disclosed per the manager heads-up because the PR's generated commits depend on the order being right.
+- **Demand plumbing** (discovered, not guessed): realized declarations are now (a) INDEXED in `symbol_index_insert_decl` so inference resolves the redirected name, (b) carried in `infer_scope`'s env through the demand cut, and (c) DEMANDED unconditionally — `declaration_demanded` exempts a synthetic item when `nullary_is_synthesized_fn_name` matches the row's OWN name authority (`nullary_synthesized_fn_prefix`), not a literal. Without (a)/(c) the interpreter refused `'coproduct_nullary_inhabitants_RustCapability' not found` / `... has no body`.
 
-## Checkpoint 16 (merry-bat-646) — FINAL EVIDENCE COMPLETE, PR BODY PUBLISHED
-- Final head b28b1589d16. Matrix re-run AT HEAD: realization 16/16 HELD (target/realization_head), join 11/11, competing 2/2, probe_census 2/2, surface 19/20 (main-identical failure) (target/fast_head).
-- RED/green pair EXECUTED: probe 2e3891ebb77 on NEW ref red-control/...-r2, ONE commit off b28b1589d16 (python probe notes/probe_prep_r2.py; drops NullarySiteMismatch arm = agreement+payload refusals, dag+stage0). Probe verdicts: rejects/payload/fail_closed all DID-NOT-HOLD eval_steps=5004; accepts_computed_matching_request HELD (discriminator). Head verdicts in PR body/evidence comment. ls-remote: base ref 6e99ce685a1 UNMOVED, -r2 = 2e3891ebb77.
-- NOTE: earlier chain used two hallucinated witness names (witness_nullary_row_realizes_requested_a, ..._helper_honors_type_name) -> OperandSelectedNothing UNOBSERVED, exit 2. Real 16 names = grep -oE "witness_[a-z0-9_]+" target/realization_head | sort -u. Never cite names not in that list.
-- PR body = /home/briansrls/.worktrees/gunbc/merry-bat-646/notes/pr_body_full.md (published via gh pr edit; all SHAs final; reviewer-decision flags x2 intact; fleet 9/10+1 unobserved). Evidence comment: PR #issuecomment-7566427540.
-- REMAINING: watch CI (heal-generated-artifacts, v2-bootstrap pending at b28b1589d16); then dashboard-ops work-item request-acceptance --pr https://github.com/gunb-ai/gunbc/pull/17640 + parent report (PRs #17567+#17640, before/after by claim identity, red/green pair, clippy, run-time change, caller-parity grep).
+## Dropped capability and its trigger
 
-## Checkpoint 17 (merry-bat-646) — HANDED BACK
-- CI at final head b28b1589d16: heal-generated-artifacts PASS (run 48409386608), v2-bootstrap PASS (run 48409386701).
-- request-acceptance filed: escalation msg_dd21e3e4-877e-4420-97e2-06bc65702538 (evidence links executed comment 7566427540; 420-char cap — receipt pointer). Full report msg_e4eebf62 (READ).
-- Session idle awaiting manager decision / side-chat ruling on the two REVIEWER DECISIONS. Do not re-run anything unless asked; probes: base 6e99ce685a1 + -r2 2e3891ebb77 (both on origin, neither to be moved).
+`coproduct_nullary_inhabitants<T>` **over a generic `T` is no longer available**. The authority for the loss is the rung-drop declaration `dag/gunbc/rung_drop/nullary_generic_forwarding_unrealized.dag` (bounded population: generic forwarding of `coproduct_nullary_inhabitants<T>`; previous standing and temporary standing both `OutsideTheLadder` — no run ever observed a generic-T success, so no held rung is claimed; reason `DeletedWithoutReplacement`; **restoration trigger: the compiler can realize nullary enumeration through a declared generic bound** — the `fn_equality_bound` shape from PR 1. A production consumer arriving PRIORITIZES that work; it is not itself the restoring capability).
+
+Executed vs unexercised, kept distinct: the EXECUTED refusal at a generic-T call (the rewritten witness `nullary_row_realization_witness::witness_nullary_row_refuses_a_type_parameter_type_argument`, old identity `coproduct_reflection_conformance::witness_coproduct_nullary_inhabitants_generic_wrapper_forwards_the_outcome`; fixture `src/v2/test/fixture/coproduct_reflection_generic_wrapper.dag` deleted) is `NullarySiteUnreadable`, REPORTED as `TypeMismatch` — the site's arguments name a `T` the route cannot statically read, and an absent declaration lookup does NOT prove a name is a type parameter. The `NullarySiteTypeParameter` arm (class `TypeParameterInValuePosition`) is implemented but UNEXERCISED — no witness produces it; no credit is claimed for it.
+
+## Node red_control claims: rewritten identities, green AND red observed
+
+| old identity (main) | new identity (head) | green at head | red at probe |
+|---|---|---|---|
+| `v2.test.claim.manual.coproduct_reflection_conformance::witness_nullary_reflection_rejects_requested_a_with_context_b` (run-time Outcome check) | `test.claim.nullary_row_realization_witness::witness_nullary_reflection_rejects_requested_a_with_context_b` (located compile refusal: `requested type ^A does not match the typed discriminator's type B`) | HELD (16/16 run below) | DID-NOT-HOLD at probe |
+| payload-arm refusal: same module's `witness_...payload...` row (the connective fail-closed row carried it on main) | `test.claim.nullary_row_realization_witness::witness_nullary_row_refuses_a_payload_bearing_sum` + `witness_connective_nullary_inhabitants_fail_closed` (identity of the connective row kept) | HELD | DID-NOT-HOLD at probe |
+
+The old identities no longer exist at head (the conformance rows they were are rewritten); each is mapped here old→new with both verdicts executed. `dag/gunbc/roadmap/roadmap_authority.dag` red_control text was updated to name the NEW witness module.
+
+## Metadata references naming the deleted handler (updated)
+
+- `dag/gunbc/roadmap/roadmap_authority.dag` — the node's `red_control` prose now names the moved witness homes (test.claim.nullary_row_realization_witness).
+- `dag/gunbc/refusal_reason_ownership_join.dag` — the seam-row comment no longer cites the interpreter handler as the answer mechanism.
+- `dag/gunbc/fleet/fleet_converge_workflow.dag` — the hand-kept roster comment records the compile-refusal reality; the DATA list is byte-identical to main's.
+- (`src/v2/compiler/effect_demand.dag` seam-standing row for the handler deleted with a pointer comment; `src/v2/std/node_reflection.dag` header records the realization.)
+
+## Claims: before/after by claim IDENTITY (main `3a25714b64b` vs head; same binary-per-tree, `env GITHUB_SHA=$(git rev-parse HEAD) ./target/release/gunbc test ...`, no --source-root)
+
+- nullary realization row (NEW, 16 claims): `//test/claim/nullary_row_realization_witness:all` — `16 claim(s): 16 held, 0 did not hold, 0 unobserved` (`target/realization_head` at head `b28b1589d16`; on main `3a25714b64b` the module is absent — all 16 are new identities, never previously verified)
+- join witness: `//test/claim/refusal_reason_ownership_join_witness:all` — BEFORE (main): 9 held, 0 did-not-hold, 2 unobserved (`witness_the_resolve_vocabulary...`, `witness_the_resolve_vocabulary_is_reflected...` — the unobservable vocabulary). AFTER (head): 11 held, 0 did not hold, 0 unobserved (`/tmp/m_join.log` at head `163ab302d19`). The two claims are OBSERVED and hold at head; the vocabulary's `ResolveReasonGeneratedReferenceDeclarationAbsent` reason is declared (owner: `resolve_reason_ownership`) and added to the debt universe (8→9, 10→11 pins) because the now-observable seam makes its unowned state reportable.
+- interpreter surface witness: `//test/claim/v1_interpreter_primitive_surface_witness:all` — BEFORE (main): 18 held, 2 did not hold. AFTER (head): `20 claim(s): 19 held, 1 did not hold, 0 unobserved`; the one did-not-hold is `free_call_carries_no_shadowed_spelling`, which fails IDENTICALLY on main `3a25714b64b` with main's own binary (unchanged by this PR; not caused by it). This PR's row turned `v4_bridge_rows_are_authored` (a nullary row surface claim) from did-not-hold to held (`/tmp/m_surface.log` at head `163ab302d19` vs `/tmp/before_surface.log` at main).
+- fleet roster witness (`//test/claim/fleet/fleet_converge_roster_closed_sum_witness`, 10 claims, all on the equality/keyed-read route except one): the `:all` selection is machine-killed (SIGKILL, exit 137) at ~90 min on BOTH trees — observed at main `3a25714b64b` and at this head — so per-claim singles are the observed population. BEFORE (main `3a25714b64b`, main's own binary): the nullary-route claim `witness_value_level_enumeration_covers_the_all_nullary_nested_sum` was **UNOBSERVED** `outcome=RuntimeError cause=type-error detail="type error: coproduct_nullary_inhabitants: typed discriminator argument missing"` — the host seam choked on that call form at run time (`/tmp/before_fleet_single.log`); the other nine were never observed on main. AFTER at head:
+HELD, per-claim (`env GITHUB_SHA=<rev> ./target/release/gunbc test //test/claim/fleet/fleet_converge_roster_closed_sum_witness:<fn>`; singles observed at heads `163ab302d19` and `92310bfdfa5` — the latter shares the FINAL head's build slice: the ten commits merged between them touch only dag text outside every fleet witness's imports, and the two serial solos (827M/1.01B eval steps) ran at `92310bfdfa5`):
+  `witness_dispatch_mode_options_are_roster_wires_without_repetition HELD outcome=Pass eval_steps=42868 cpu_ms=65`;
+  `witness_nested_arm_entries_are_the_nested_sum_arms HELD outcome=Pass eval_steps=2642659 cpu_ms=7927`;
+  `witness_the_wall_refuses_a_planted_roster_missing_and_duplicating_arms HELD outcome=Pass eval_steps=1401445 cpu_ms=4660`;
+  `witness_the_count_idiom_this_wall_relies_on_discriminates HELD outcome=Pass eval_steps=945 cpu_ms=33`;
+  `witness_value_level_enumeration_covers_the_all_nullary_nested_sum HELD outcome=Pass eval_steps=2641440 cpu_ms=8415` — **the claim UNOBSERVED (host-seam RuntimeError) on main**;
+  `witness_the_run_receipt_carrier_records_this_wall_and_says_how_it_ran HELD outcome=Pass eval_steps=139 cpu_ms=30`;
+  `witness_the_wall_passes_the_planted_honest_roster HELD outcome=Pass eval_steps=1401524 cpu_ms=4829`.
+  `witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once HELD outcome=Pass eval_steps=826789200 cpu_ms=1923465` (serial solo run; 827M eval steps — the roster cross-check over all arms).
+  Serial solo (completed): `witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_sum HELD outcome=Pass eval_steps=1014366780 cpu_ms=2256520`.
+  UNOBSERVED, named with cause (never called verified): `witness_symbol_comparison_used_by_this_wall_discriminates` — machine SIGKILL (exit 137, OOM-family) both 2-way parallel and solo. This round's serial re-run re-confirmed `witness_dispatch_mode_options_are_roster_wires_without_repetition` exit=0 at `94b910b28d6`; the OOM-named heavyweight was again machine-killed (exit 137) and the remaining singles were stopped by hand to protect the heal/probe window — per manager ruling (`msg_ef0780d0`, "no enormous fleet rerun is required") the OOM-named claim stays uncredited. The final oracle commit `701c79ee6a3` changes only `dag/test/claim/nullary_row_realization_witness.dag` (a module no fleet witness imports) and the handoff; the compiler is byte-identical to `94b910b28d6`, so the receipts above stand for the final head's build slice. 9/10 observed HELD at head; none was observed on main (the `:all` population never completed there). One identity moved: `witness_value_level_enumeration_refuses_the_fleet_converge_mode_sum` (run-time refusal expectation, deleted with the host route) → rewritten as `nullary_row_realization_witness::witness_nullary_row_refuses_a_payload_bearing_sum` (compile refusal; a call that no longer compiles cannot be evaluated — mapping comment in place, green at head and red at probe both observed).
+- conformance module: `src/v2/test/claim/manual/coproduct_reflection_conformance.dag` — the two nullary types + generic-wrapper claim deleted; two new value-level claims added; the module's unbound `List` (main was red-at-prepare for the nullary rows) is imported. The module is a v2-native MANUAL-lane module: the lane's qualification on this checkout REFUSED with `refused: positive_population_empty, required_native_pass_regressed` (recorded at head, /tmp/after_conf.log) — the native lane does not discover its `test fn`s here; single-label native runs take >15 min per claim on BOTH trees (900 s timeouts recorded at main `3a25714b64b` and head, /tmp/before_conf.log, /tmp/conf_one.log) because the lane re-adjudicates the whole source_root_eval closure per claim. IDENTICAL in kind before and after; the nullary evidence for this module's rows is carried by the executed 16-claim realization witness instead, and no conformance claim is called verified.
+
+## Census oracle handback — the seven census witnesses (manager review msg_41e9e7e7 / msg_605f8073)
+
+SCOPE: the instrument `dag/gunbc/compile_diagnostic_census.dag` is NOT touched by this PR (`git diff origin/main...HEAD --name-only | grep compile_diagnostic_census` → empty; its last main change is `855320b2cef`). The comparators used (`census_histogram_keys_all_offset` :256, `censuses_differ_by_exactly_the_target_key` :281) are main's own. All oracle edits live in `dag/test/claim/nullary_row_realization_witness.dag` — a file NEW in this PR (`git log origin/main --oneline -- dag/test/claim/nullary_row_realization_witness.dag` → empty), so the seven DID-NOT-HOLDs were branch-only, never on main.
+
+THE SEVEN: six refuse via `refuses_at_exactly` (`witness_nullary_row_refuses_a_payload_bearing_sum`, `witness_nullary_reflection_rejects_requested_a_with_context_b`, `witness_connective_nullary_inhabitants_fail_closed`, `witness_nullary_row_refuses_a_type_that_is_not_a_coproduct`, `witness_nullary_row_refuses_a_type_parameter_type_argument`, `witness_nullary_row_refuses_an_imported_record_type`); `witness_synthesis_and_refusal_are_the_same_rows_apart` = three green zero-count assertions + `refuses_at_exactly(payload)`, its failure riding the shared helper.
+
+**(a) OLD oracle** (per `refuses_at_exactly`): red target key count==1 && green target count==0 && `census_histogram_keys_all_offset(left=red, right=green, offset=target→+1)` — a LEFT-ONLY walk — with only the arm-advisory family filtered, && presence of one advisory per 17 names INCLUDING `None`.
+
+**(b) NEW oracle (corrective round, ruling msg_ef0780d0 #1 — no population filters, no zero-pinning)**: red target key count==1 && `census_histogram(red)` vs `census_histogram(green)` walked in BOTH directions with `census_histogram_keys_all_offset` (the instrument's own authority, `dag/gunbc/compile_diagnostic_census.dag:256`, untouched by this PR) — the target key carries +1 forward / −1 reverse, each sanctioned advisory key carries its measured `green_delta`, EVERY other key must agree exactly on both sides — && `arm_spellings_all_present` pins the accepted control at count EXACTLY 1 per arm spelling (the old `>= 1` is gone; the reverse walk pins the refused side to 0 per arm key, so a refused probe that synthesized anyway fails there). The sanctioned table is a DIFFERENTIAL, transcribed from the census of all six probe sources dumped per key at this head: exactly twenty-one differing keys per probe — the 16 arm rows at green=1/red=0 and the four shared-subject realization keys at the conserved offsets (+1 `type_name` 12/11, +1 `expected` 8/7, +1 `module_file` 5/4, +16 `list element` 74/58). Because those four subjects are shared with the fixture's other calls, absolute-count pinning would be wrong (it demands red==0 where the measured red baseline is 58/11/7/4) and filtering is insensitive (ruling #1); the OFFSET is the conserved quantity, and any row appearing, disappearing or shifting fails the walk in both directions. **Nothing is filtered from either census; `None` is in no exempt set** — with all filters deleted there is no exempt set at all, and if a rule ever emitted a `None`-subject row the histogram equality itself would fail the witness.
+
+Why the old one failed — ground truth kept and diffed (`/tmp/red_rows.txt` vs `/tmp/green_rows.txt`, payload probe vs accepted control, whole-corpus census): the left-only walk saw red-side keys whose count differed from green by a non-zero amount — the four realization advisories exist on BOTH sides with green +1/+1/+1/+16 — and the 17th presence row (`None`) exists in no rule's output. Verbatim diff: 16 × `UnlistedVariantValueUse | Rust* | A | 1` green-only; `DeclaredTypeInhabitanceUnmodeled | list element` 74 vs 58; `direct call argument for parameter 'type_name'` 12 vs 11; `'expected'` 8 vs 7; `'module_file'` 5 vs 4; red-only `TypeMismatch | coproduct_nullary_inhabitants: arm PayloadBearing of NullaryRowPayload carries a payload, so NullaryRowPayload has no nullary inhabitant list | B | 1`.
+
+**(c) ADMISSIBILITY, by rule:**
+- **The 16 arm advisories**: emission rule `unlisted_variant_use_diagnostics` (`src/v1/04_infer.dag:1081-1087`) — exactly one advisory per bare arm-value reference whose owner is declared in a DIFFERENT file and whose name is not author-visible. The body template is fixed (`nullary_synthesize_item` → `nullary_inhabitants_body`, `04_infer.dag:23128`): it references exactly T's arms, once each, read from T's resolved declaration; the names are declared in T's owner file and never author-imported into the calling module. Expected advisory multiset = **T's declared arm roster, each count 1** — computed from T's declaration, the same referent the interpreter-execution and emitter claims use. Corrective round (ruling msg_ef0780d0 #1): there is NO filter; each arm key is CONSERVED in the differential at count exactly 1 — `arm_spellings_all_present == 1` on the accepted control (measured: every Rust* arm key green=1 in the per-key dump) and offset +1/+0 in the two histogram walks — so a dropped/invented/renamed arm — or an arm row that merely shifts count — fails the witness.
+- **`None` leaves the exempted population entirely** (ruling msg_ef0780d0 #1): the `None` in the template's `Accepted { value: ..., diagnostics: None }` is the Outcome UNIT ARM in the diagnostics slot — not an inhabitant of the synthesized list — and no rule emits a census row for it; the OLD oracle's presence requirement was the old oracle's defect. With every filter deleted there is now NO exempt set at all: if a rule ever emitted a `None` row, the histogram equality itself would fail the witness.
+- **The four realization advisories — REVIEWER DECISION**: `declared_type_obligation_diags` (`04_infer.dag:6967-6988`) emits exactly one counted advisory per position whose (declared, produced) pair falls in `declared_type_inhabitance`'s TERMINAL verdict (`04_infer.dag:5691-5698`, "THE TERMINAL ARM IS NOT ACCEPTANCE", `gunbc.design_argument::fail_closed` — an unjudged pair answers a COUNTED unmodeled verdict, never silent acceptance). The template shape is fixed: three NAMED call arguments (`type_name`/`expected`/`module_file`, template constants) plus a list of |roster(T)|=16 elements; the subject strings are the checker's position vocabulary (`direct call argument for parameter '<p>'`, `list element`). The differential +1,+1,+1,+16 therefore rests for EVERY accepted control on **main's terminal unjudged class** — independent of T and of the probe; a refused probe has no synthesized body. What the run MEASURED (transcribed, not retyped) is that these six position shapes fall in that class. If the relation later judges them, the witness fails loudly. **RESOLVED by ruling msg_ef0780d0 #1: the dependency is ACCEPTED, and the oracle must EXPRESS it — the four rows are now conserved at their exact offsets (+1,+1,+1,+16) inside the differential rather than filtered away, so the witness both accepts the sanctioned rows and is sensitive to their disappearing.**
+- **Presence-list independence**: the 16 names are transcribed from `extdeps.languages.rust.capabilities`' DECLARATION (declaration order), the same referent the executed witnesses use.
+
+**(d) KEY SPELLING = DECLARED IDENTITY, not a rendering artifact**: each `CensusKey` field is a typed row field the instrument fills from the diagnostic constructor's typed fields; the constructors are filled by compiler code from RESOLVED identities — `nullary_site_reading` (`04_infer.dag:22800-22830`) builds every subject from the resolved typed-discriminator T name, the resolved T declaration node's children (`nullary_inhabitant_arms` :22854-22868; the payload arm's name is read off the resolved declaration, never call-site text), and template-fixed words; the declaration is fetched by QUALIFIED name first against the key's module (`nullary_type_declaration_node` :22845-22852), so a caller-scope homonym cannot answer (ruling (i)); `module_name` is the scope's module; class is the constructor name. `authored_name_at` reads source text only of DECLARATION nodes — the declared name itself. Nothing reads call-site text.
+
+**TypeParameterInValuePosition — UNEXERCISED arm, trigger named**: the generic-wrapper witness's key is class `TypeMismatch` + subject `coproduct_nullary_inhabitants called with arguments the route cannot read statically` — the reader's UNREADABLE arm (`04_infer.dag:22812`, rendered :23118-23124). The probe passes the typed discriminator as a PARAMETER reference, which the route cannot read statically, so the reader never obtains T's name and the `NullarySiteTypeParameter` arm (`TypeParameterInValuePosition`, :22814) is unreachable from either probe. Both arms remain in the reader; both are located refusals AT THE CALL (the ruling). **The `TypeParameterInValuePosition` arm is exercised by no witness on this branch** — its trigger is the first generic-T consumer whose typed discriminator NAMES a type parameter; the declared-bound route (`fn_equality_bound` pattern) must exercise it when that consumer arrives.
+
+**Finding (iii) — RESOLVED by ruling msg_ef0780d0 #2**: conservation under competition was ruled NOT enough (the competition witness cannot back the body's claim: Alpha's arms are `Idle/Busy/Other`, Beta's are `BetaIdle/BetaBusy`, and `VariantCollision` forbids duplicate spellings, so the old length+membership fold would pass two `BetaIdle` values). The surgery was then PERFORMED: the resolved `DeclarationRef` of T is conserved from the discriminant's parameter type (`nullary_param_type_ref`) through the generated signature (identity-checked `nullary_type_declaration_node`, no unqualified fallback) to the arm references (`nullary_arm_node` stamps `VariantValueBinding{parent_identity: VariantParentDeclaration{t_ref}}`) — the existing DeclarationRef representation, no new carrier. The competition witnesses now compare the EXACT ordered arm tag sequence, and `nullary_row_competing_trap` exercises a legally expressible competing VALUE binding of an arm spelling.
+
+**Red-control ref disclosure**: earlier in this PR's life, force-pushes moved `refs/heads/red-control/nullary-inhabitants-is-compiler-generated` twice, including over the earlier probe `528279d678e`; those objects are gone. The base ref now holds `6e99ce685a1` — a superseded census-bisect experiment, left unmoved since. `red-control/...-r2` holds `2e3891ebb77` — SUPERSEDED: its ancestry was misdescribed as one commit off `b28b1589d16` when in fact both are SIBLING merges of `92310bfdfa5` + `302630a8b9e`; the side chat confirmed the only differing files are `src/v1/04_infer.dag` + its stage0 mirror (the intended mutation), so its executed evidence stands, the description is corrected here, and the ref is KEPT unmoved. THE NODE'S RED CONTROL IS the newest ref `red-control/nullary-inhabitants-is-compiler-generated-r3` — ONE commit whose parent is the final green head (a NEW ref; no existing ref was moved), with red_at/red_base/green_at/probe_ref and the three node-named witnesses' verdict lines below.
+
+## Corrective round — the five required fixes (side-chat REQUEST_CHANGES at `b28b1589d16`, operator REJECT `msg_d8276b96`)
+
+The compiler-generated realization and the host-handler deletion were APPROVED and are unchanged. Required fixes, each with its commit and a DISCRIMINATING control, all executed at the final head:
+
+| # | Finding | Fixing commit | Discriminating control (EXECUTED) |
+|---|---|---|---|
+| 1 | Advisory oracle filtered the population away (insensitive to sanctioned rows vanishing; `>= 1` on arms; `None` exempt) | `5070d14f73e` deleted every filter; the following oracle commit replaced the absolute-count pin with the MEASURED 21-key differential: two `census_histogram_keys_all_offset` directions + `arm_spellings_all_present == 1`, no zero-pinning, no exempt set | The three node-named witnesses go DID-NOT-HOLD at probe -r3 — the target row disappears and no filter can hide it — while the conserved offsets keep the head exact (oracle commit `701c79ee6a3`: `16 claim(s): 16 held, 0 did not hold, 0 unobserved`). The per-key dump behind the table: all six probes differ from the accepted control by EXACTLY twenty-one keys, identical profile (`/tmp` dumps, transcribed into the oracle comment). |
+| 2 | Identity lost: authored-name extraction, caller-env re-resolve, UNQUALIFIED fallback, leaf re-lookup, unbound bare-ExprVar arms | `5070d14f73e` (`nullary_param_type_ref` / identity-checked `nullary_type_declaration_node` / `nullary_concretize` substitutes `t_node` / `nullary_arm_node` stamps `VariantValueBinding{VariantParentDeclaration{t_ref}}`) | `nullary_row_competing_witness:all` 2/2 comparing the EXACT ordered tag sequence; `nullary_row_competing_trap:all` 1/1 — a value binding of an arm spelling in the calling module: an unbound arm would prepare-refuse there. |
+| 3 | Capability loss declared only in PR prose | `5070d14f73e` adds `dag/gunbc/rung_drop/nullary_generic_forwarding_unrealized.dag` (population, both rungs OutsideTheLadder, DeletedWithoutReplacement, restoration = declared generic bound) | The drop is checked as corpus code by the roster/standing machinery (`gunbc.rung_drop.roster` consumers, e.g. `//test/claim/rung_drop_standing_partition_witness:all` — `4 claim(s): 4 held, 0 did not hold, 0 unobserved` at the head) — prose is not the authority. |
+| 4 | Call walk visited children under BOTH scopes in the non-let branch | `5070d14f73e` (each child visited exactly once under its applicable scope; dedup not relied on) | `nullary_probe_census_witness:all` 2/2 (`probe_shadow_param_not_captured`, `probe_shadow_let_not_captured`) — a let-bound shadow is invisible through the single scope-faithful walk. |
+| 5 | Probe ancestry misdescribed | this PR's handoff + body (description corrected; -r2 KEPT unmoved) | New probe -r3 is ONE commit whose parent is the final head; `git ls-remote` shows base / -r2 / -r3 distinct. |
+
+## Caller parity
+
+Command: `git grep -n "coproduct_nullary_inhabitants(" 701c79ee6a37e82d87ac20d5acdd9b88ae8b0402 -- dag src/v2 | grep -v "^[^:]*:[0-9]*: *//"`. The concrete-`T` call sites it names, and each one's realized-by evidence: `dag/gunbc/refusal_reason_ownership_join.dag:206` (ResolveRefusalReason — join witness 11/11 at the final head); `dag/test/claim/fleet/fleet_converge_roster_closed_sum_witness.dag:402` (Srv1RootMutationMode — fleet receipts); `dag/test/claim/nullary_probe_census_witness.dag:22,48` (2/2 at the final head); `dag/test/claim/nullary_row_competing_trap.dag:27` (1/1 at the final head); `dag/test/claim/nullary_row_competing_witness.dag:62,70` (2/2 at the final head); `dag/test/claim/nullary_row_realization_witness.dag:600,614,640 (the qualified dotted call),672,686,694` (the 16/16 above); `src/v2/test/claim/manual/coproduct_reflection_conformance.dag:89,145` (the module compiles — its prepare passes at the head; the v2-native lane's refusal is recorded and its claims are NOT credited). The `src/v2/std/node_reflection.dag` seam self-call is excluded by design (realization rewrites CALLS, not the declaration), and `dag/gunbc/rung_drop/nullary_generic_forwarding_unrealized.dag:33` is prose inside the population string, not a call. **A text search is not proof of absence**: call sites written inside claim probe-source STRINGS (the `concat(probe_prelude, ...)` fixtures at realization witness lines 85-540) never appear to grep as calls; those are covered by EXECUTION — every probe call in this PR's own module is compiled and adjudicated by the census-differential witnesses.
+
+## Cross-module ruling (i) evidence
+
+`RustCapability` (declared in `dag/extdeps/languages/rust/capabilities.dag`, used by a claim in `test.claim.nullary_row_realization_witness`) executes through the interpreter (16 values, each read back by discriminant) AND through the Rust emitter (`gunbc.compile_dag_rust_emit_check` on a probe importing it) — green. `UriScheme` (`src/v2/std/network.dag`, record) is refused at the call with "not a visible closed coproduct", through both routes. The emitter spells each arm from the arm's own module identity; no STOP condition was hit.
+
+## Red / green pair (EXECUTED)
+
+- **green_at** = **red_base** = head `701c79ee6a37e82d87ac20d5acdd9b88ae8b0402` (this PR's final head: corrective round + main `518c15cd4cb` merged + heal `94b910b28d6` + final census-oracle commit; the compiler is byte-identical to `94b910b28d6`, the oracle commit touches only witness dag text and the handoff; `heal_repair` reaches `heal-check: FixedPoint mirrors=180 artifacts=11` at generation 1 with a binary built from this tree, zero drift — `/tmp/heal_r3b.log`, `target/heal-check/run.qwVWES/report.txt`) — `//test/claim/nullary_row_realization_witness:all` — `16 claim(s): 16 held, 0 did not hold, 0 unobserved` (`/tmp/realization_r3b.log`), including the three node-named witnesses; `refusal_reason_ownership_join_witness:all` 11/11, `nullary_row_competing_witness:all` 2/2 (EXACT ordered-sequence oracle), `nullary_row_competing_trap:all` 1/1 (competing VALUE binding of an arm spelling), `nullary_probe_census_witness:all` 2/2 — all four re-run at the final head (`/tmp/f_join.log`, `/tmp/f_competing.log`, `/tmp/f_trap.log`, `/tmp/f_census.log`); `v1_interpreter_primitive_surface_witness:all` 19 held / 1 did-not-hold (`free_call_carries_no_shadowed_spelling`, identical on main `3a25714b64b`) at `94b910b28d6`, `target/surface_r3` — identical compiler to the final head.
+
+- **red_at** `06f96aaed6e360591188ca90e5f591b4375d477a`, **red_base** = its parent = green head `701c79ee6a3`, **probe_ref** `refs/heads/red-control/nullary-inhabitants-is-compiler-generated-r3` — ONE commit off the green head (a NEW ref; no existing ref was moved) removing the `NullarySiteMismatch` arm of `compiler_realized_nullary_refusals` — the requested-type agreement check AND the payload-arm refusal together — identically in `src/v1/04_infer.dag` and its stage0 mirror, so each refusal is exercised through the same realization the redirect uses. Witness module `test.claim.nullary_row_realization_witness`, fns and verdict lines EXECUTED at the probe (binary built fresh against the probe tree's build slice, own `CARGO_TARGET_DIR`):
+  - `witness_nullary_row_refuses_a_payload_bearing_sum` — `DID-NOT-HOLD outcome=Fail eval_steps=32581 cpu_ms=318982` (exit 1)
+  - `witness_connective_nullary_inhabitants_fail_closed` — `DID-NOT-HOLD outcome=Fail eval_steps=32581 cpu_ms=317973` (exit 1)
+  - `witness_nullary_reflection_rejects_requested_a_with_context_b` — `DID-NOT-HOLD outcome=Fail eval_steps=32581 cpu_ms=320838` (exit 1)
+  Discriminator (the probe breaks refusals, not realization): `witness_nullary_row_accepts_a_computed_matching_request` — `HELD outcome=Pass eval_steps=31 cpu_ms=1` (exit 0) at the probe: the refusal row is what the mutation broke, not realization. Probe receipts: `/tmp/m_probe_results_r3.txt`.
+  At the green head all three node-named witnesses HELD (`/tmp/realization_r3b.log`):
+  `witness_connective_nullary_inhabitants_fail_closed HELD outcome=Pass eval_steps=296013 cpu_ms=295776`;
+  `witness_nullary_reflection_rejects_requested_a_with_context_b HELD outcome=Pass eval_steps=295969 cpu_ms=290037`;
+  `witness_nullary_row_refuses_a_payload_bearing_sum HELD outcome=Pass eval_steps=295969 cpu_ms=294330`. Claims run with `env GITHUB_SHA=<rev> ./target/release/gunbc test //test/claim/nullary_row_realization_witness:<fn>`, the binary built fresh against each tree's own build slice (own `CARGO_TARGET_DIR`). `git ls-remote origin 'refs/heads/red-control/*'` lists base `6e99ce685a1`, -r2 `2e3891ebb77` (superseded experiment, kept unmoved), -r3 `06f96aaed6e360591188ca90e5f591b4375d477a` — three distinct refs, none reused or moved.
+
+## Clippy
+
+`cargo clippy --all-targets -- -D warnings` at the merged head `94b910b28d6` (session `CARGO_TARGET_DIR`, own binary): exit 101 with 11 lint sites — `cli_run/demanded_typecheck_equivalence.rs:1602:62`, `cli_run/emit_host.rs:677:21`, `cli_run/non_fold_residue.rs:514:20`/`515:22`, `module_path_index/parsed_dag_file.rs:157:13`, `target_invocation_host.rs:5705:20`, `v1_interpreter.rs:13988:9`/`13992:13`/`24011:74`/`32675:23`/`35417:43` (`/tmp/m_clippy_r3.log`). ZERO lints on lines written by this PR, by construction: `git diff origin/main...HEAD --name-only` over Rust files yields ONLY `src/v1/stage0/src/coproduct_reflection.rs`, `src/v1/stage0/src/v1_compiler_infer.rs`, `src/v1/stage0/src/v1_interpreter.rs`, `src/v1/stage0/src/v1_interpreter_dispatch_generated.rs` — every one a generated stage0 mirror or generated dispatch — and none of the 11 sites lies in any of those files; the final head adds no Rust at all (witness dag + handoff).
+
+## Run-time / cost change
+- Deleted: the interpreter's host-side enumeration of nullary sums (one family arm, one dispatch table, ~250 lines of host code). Nullary inhabitants now exist only as compiled code: the call is a call.
+- Compile cost: one synthesized function per (module, T), deduplicated per the TypeArgumentRow key; calls pay nothing at run time beyond constructing the arm values (the handler used to re-read the AST per call).
+- Run-time refusals that remain: none for this door — all four refusal classes are decided at compile time at the call site.
+
+## Handback (found here, NOT fixed by this PR — for filing)
+
+Three emitter sites fabricate a rendering where a located refusal is owed (`gunbc.design_argument::fail_closed`). They turned this PR's producer bug (dropped `inferred` in `nullary_concretize`) into INVALID RUST instead of a compile refusal; the producer was fixed (the concretizer now carries/concretizes `Resolved` and stamps leaf resolutions from the calling environment), and the witnesses were strengthened to assert real emitted text (`fn coproduct_nullary_inhabitants__rust_capability(`, `impl Fn(RustCapability) -> std::string::String`, `Vec<RustCapability>` — measured red pre-fix, green post-fix via `gunbc compile --target rust` dumps, `target/probedump/out/.../nullary_row_probe.rs:27` pre-fix vs `out3/...:27` post-fix):
+
+1. `src/v1/05_emit_rust.dag:375-384` — `render_rust_arrow_type_in_scope`: `match n.inferred { Present { value: Resolved { node: rt } } => ..., _ => spec.void_type }` fabricates `-> ()` when an arrow parameter carries no `inferred`. The parser always stamps arrow params (`src/v1/02_parse.dag`, param type exprs), so absence is a producer bug; the answer is a refusal naming the declaration, not `()`.
+2. `src/v1/05_emit_rust.dag:11314-11320` — `emit_rust_param_type`: same shape, `_ => "()"`.
+3. `src/v1/05_emit_rust.dag:1785-1803` — `render_rust_applied_type_arg` (reached from `render_rust_applied_nonpeeling_type` at `:1861`): YES, the applied-generic path has the same family: unbound type variable -> `"_ "`; `TypeVariable` in scope -> a fabricated Pascal-cased param name; otherwise an unresolved leaf is rendered through `render_rust_decl_type`, which spelled the stored `RustCapability` argument as the declaration's own parameter `T` (unbound in the emitted crate).
+
+Any future realization row must carry exactly the resolutions an analyzed hand-written declaration carries; a candidate ruling is a located compile refusal at the declaration/position.
+
+## Handback receipt (merry-bat-646, corrective round FINAL)
+- Final head 701c79ee6a37e82d87ac20d5acdd9b88ae8b0402 pushed; PR body published; evidence comment
+  https://github.com/gunb-ai/gunbc/pull/17640#issuecomment-7575524602 (verbatim receipts incl 16 witness
+  lines, red/green pair, heal FixedPoint lines, census ground truth, clippy).
+- Probe -r3 = 06f96aaed6e360591188ca90e5f591b4375d477a, parent EXACTLY the head; ref
+  red-control/nullary-inhabitants-is-compiler-generated-r3; base ref + -r2 verified unmoved.
+- Manager five findings -> fixes: (1) oracle census-conserved (+1/+1/+1/+16 + exact-1 arms, no filters,
+  no None) = 701c79ee6a3; (2) identity chain = 5070d14f73e; (3) rung_drop = 5070d14f73e; (4) call-walk
+  once = 5070d14f73e; (5) probe -r3 = above.
