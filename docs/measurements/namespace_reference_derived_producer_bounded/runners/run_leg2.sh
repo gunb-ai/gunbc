@@ -4,7 +4,11 @@
 set -u
 tag="$1"; BIN="$2"; WT="$3"; ENTRY="$4"; FN="$5"; TO="${6:-3000}"
 EVDIR="$WT/docs/measurements/namespace_reference_derived_producer_bounded"
-OUT="$EVDIR/out/$tag.out"; ERR="$EVDIR/out/$tag.err"; ROWS="$EVDIR/rows.tsv"
+# LIVE outputs under /tmp (appending to a tracked file would make every later leg see a dirty tree);
+# harvest.sh copies them into the committed evidence dir at commit time (manager msg_8bb2d01a).
+LIVE=/tmp/sc611-live
+OUT="$LIVE/$tag.out"; ERR="$LIVE/$tag.err"; ROWS="$LIVE/rows.tsv"
+mkdir -p "$LIVE"
 POLL="/tmp/sc611-poll.$tag"
 head_v="$(git -C "$WT" rev-parse HEAD)"; dirty="$(git -C "$WT" status --porcelain | grep -v '^??' | wc -l)"
 bin_sha="$(sha256sum "$BIN" | awk '{print $1}')"

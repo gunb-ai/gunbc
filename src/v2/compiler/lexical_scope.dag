@@ -33,7 +33,7 @@ import v2.std.node {
   bind_slot_target,
   match_positional_slot
 }
-import v2.std.node_query { construct_field_edges, construct_tag_optional, find_core_child, is_wildcard_pattern }
+import v2.std.node_query { construct_field_edges, construct_tag_optional, find_core_child, is_wildcard_pattern, node_names_value }
 import v2.std.type_binder { edge_is_cast_target, edge_is_type_annotation, edge_is_type_params }
 import v2.compiler.namespace_graft { namespace_graft_module_body_optional }
 import v2.extdeps.languages.dag { dag_pattern_atom_is_literal, namespace_graft_node_is_module_body }
@@ -498,9 +498,5 @@ fn module_node_root_bindings(root: Node, acc: List<ModuleRootBinding>) -> List<M
 // module-level value is an Arrow declaration, while a type or a namespace is not. A name bound at a module
 // root whose declaration names a value is the head of a field projection exactly as a frame binder is.
 fn declaration_names_value(declaration: Node) -> Bool {
-  match declaration.kind {
-    TypeNode { connective: Arrow } => true
-    TypeNode { connective: _ } => false
-    ComputationNode { behavior: _ } => false
-  }
+  v2.std.node_query.node_names_value(node: declaration)
 }

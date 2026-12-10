@@ -6,7 +6,7 @@ import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, contains, fold_lis
 import v2.std.witness { map_get_checked }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node_query { arrow_constant_member_codomain }
+import v2.std.node_query { arrow_constant_member_codomain, node_names_value }
 import v2.std.node { node_same_occurrence, Arrow, Atom, ComputationNode, Conj, Disj, Edge, Instantiation, Node, Symbol, TypeNode, Authored, StructuralLabel, Positional }
 import v2.std.type_binder { AliasRenaming, GenericTypeDecl, NotARenaming, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, PureRenamingOf, TypeAlias, binder_conj_names, refinement_declaration_of_node, type_alias_renaming, type_decl_view }
 import std.occurrence_identity { CallableOccurrence, ConstructorOccurrence, LexicalValueOccurrence, NamespaceSegmentOccurrence, OccurrenceCategory, TypeOccurrence, NodeOccurrenceIdentity }
@@ -224,7 +224,7 @@ fn symbol_index_lookup(index: SymbolIndex, qualified_path: QualifiedName) -> Opt
 fn symbol_index_node_read(index: SymbolIndex, qualified_path: QualifiedName) -> NodeReadResult {
   match symbol_index_entry_at(index: index, qualified_path: qualified_path) {
     Present { value: FullNode { node: n } } => NodeAt { node: n }
-    Present { value: AuthoredFacts { shape: _, occurrence_id: _, arms: _ } } => EntryIsFacts { path: qualified_path }
+    Present { value: AuthoredFacts { shape: _, occurrence_id: _, arms: _, names_value: _ } } => EntryIsFacts { path: qualified_path }
     Absent => NoEntry
   }
 }
@@ -237,7 +237,7 @@ fn symbol_index_entry_occurrence_at(
   qualified_path: QualifiedName
 ) -> Optional<NodeOccurrenceIdentity> {
   match symbol_index_entry_at(index: index, qualified_path: qualified_path) {
-    Present { value: AuthoredFacts { shape: _, occurrence_id: id } } => optional_present(value: id)
+    Present { value: AuthoredFacts { shape: _, occurrence_id: id, arms: _, names_value: _ } } => optional_present(value: id)
     Present { value: FullNode { node: n } } => optional_present(value: n.occurrence_id)
     Absent => optional_absent()
   }
@@ -259,20 +259,20 @@ fn symbol_index_node_at(index: SymbolIndex, qualified_path: QualifiedName) -> Op
 // callers came from different indexes and no identity may be granted. No arm fabricates a Node.
 fn symbol_index_entry_same_occurrence(a: SymbolEntry, b: SymbolEntry) -> Bool {
   match a {
-    AuthoredFacts { shape: _, occurrence_id: oa, arms: _ } => match b {
-      AuthoredFacts { shape: _, occurrence_id: ob, arms: _ } => oa == ob
+    AuthoredFacts { shape: _, occurrence_id: oa, arms: _, names_value: _ } => match b {
+      AuthoredFacts { shape: _, occurrence_id: ob, arms: _, names_value: _ } => oa == ob
       FullNode { node: _ } => false
     }
     FullNode { node: na } => match b {
       FullNode { node: nb } => node_same_occurrence(a: na, b: nb)
-      AuthoredFacts { shape: _, occurrence_id: _, arms: _ } => false
+      AuthoredFacts { shape: _, occurrence_id: _, arms: _, names_value: _ } => false
     }
   }
 }
 
 fn symbol_index_entry_is_facts(index: SymbolIndex, qualified_path: QualifiedName) -> Bool {
   match symbol_index_entry_at(index: index, qualified_path: qualified_path) {
-    Present { value: AuthoredFacts { shape: _, occurrence_id: _, arms: _ } } => true
+    Present { value: AuthoredFacts { shape: _, occurrence_id: _, arms: _, names_value: _ } } => true
     Present { value: FullNode { node: _ } } => false
     Absent => false
   }
@@ -428,7 +428,8 @@ fn symbol_index_entry_for_mode(
       AuthoredFacts {
         shape: type_decl_member_shape(index: index, path: qualified_path, node: resolved),
         occurrence_id: resolved.occurrence_id,
-        arms: symbol_index_authored_variant_arms(node: resolved)
+        arms: symbol_index_authored_variant_arms(node: resolved),
+        names_value: node_names_value(node: resolved)
       }
     FullNodeMode => FullNode { node: resolved }
   }
@@ -661,7 +662,7 @@ fn symbol_index_declared_binders_at(index: SymbolIndex, qualified_path: Qualifie
 fn symbol_index_global_unique_lookup(index: SymbolIndex, name: Symbol) -> GlobalBareLookup {
   match map_get_checked(index.global_bare, name) {
     Accepted { value: opt, diagnostics: _ } => match opt {
-      Present { value: GlobalBareUnique { node: n, path: p } } => GlobalBareHit { path: p }
+      Present { value: GlobalBareUnique { occurrence_id: _, path: p } } => GlobalBareHit { path: p }
       Present { value: GlobalBareAmbiguous { paths: paths } } => GlobalBareLookupAmbiguous { paths: paths }
       Absent => GlobalBareLookupUnbound
     }
@@ -751,11 +752,16 @@ fn symbol_index_declaring_path_of(
 // would have pushed a fresh match-arm BINDER toward being read as a constructor and refused.
 // Writing a spelling census from a binding is the global-spelling-search defect wearing a
 // different hat, which is the one thing this package exists to remove.
-fn symbol_index_bind_at(
+// THE ENTRY-BASED BIND (symbol-index slice): a pending binding that already found its target entry
+// re-keys THAT carrier under the binding path - in AuthoredFactsMode the facts ride over untouched,
+// no Node is re-demanded; in FullNodeMode the FullNode rides over untouched. The Node spelling below
+// is the mint-time convenience wrapper: it derives the carrier through the index's mode, exactly as
+// insert does. Both spellings reach the same fold; neither mixes carriers.
+fn symbol_index_bind_entry_at(
   index: SymbolIndex,
   binding_path: QualifiedName,
   declaring_path: QualifiedName,
-  resolved: Node
+  resolved: SymbolEntry
 ) -> SymbolIndex {
   let prior = symbol_index_claimants_at(index: index, binding_path: binding_path)
   if contains(xs: prior, item: declaring_path, eq: fn(a, b) { a == b }) {
@@ -782,7 +788,7 @@ fn symbol_index_bind_at(
     }
     if is_empty(xs: prior) {
       SymbolIndex {
-        entries: map_insert(m: recorded.entries, key: binding_path, value: symbol_index_entry_for_mode(index: index, qualified_path: binding_path, resolved: resolved)),
+        entries: map_insert(m: recorded.entries, key: binding_path, value: resolved),
         global_bare: recorded.global_bare,
         bound_declarings: recorded.bound_declarings,
         declared_payloads: recorded.declared_payloads,
@@ -800,6 +806,23 @@ fn symbol_index_bind_at(
       recorded
     }
   }
+}
+
+// THE NODE SPELLING OF THE BIND (mint-time): derives the carrier from the index's mode and hands it
+// to the entry-based core. Callers that already hold the target's SymbolEntry (the fill's pending
+// round, which looked it up) call symbol_index_bind_entry_at directly and never demand a Node.
+fn symbol_index_bind_at(
+  index: SymbolIndex,
+  binding_path: QualifiedName,
+  declaring_path: QualifiedName,
+  resolved: Node
+) -> SymbolIndex {
+  symbol_index_bind_entry_at(
+    index: index,
+    binding_path: binding_path,
+    declaring_path: declaring_path,
+    resolved: symbol_index_entry_for_mode(index: index, qualified_path: binding_path, resolved: resolved)
+  )
 }
 
 fn symbol_index_bound_declarings(
@@ -966,7 +989,11 @@ type SymbolEntry
       // THE VARIANT ARM LABELS, for a coproduct declaration, minted at fill from the declaration's
       // own children (the only body-shape read any reference-route lookup makes: resolve_kind_variant_paths_optional
       // asks which arms a variant declares, nothing more). Absent for every non-coproduct entry.
-      arms: Optional<List<Symbol>>
+      arms: Optional<List<Symbol>>,
+      // THE ONE fact the module-root field-projection head read directly from the Node kind
+      // (v2.std.node_query node_names_value, called at fill): a name bound at a module root heads a
+      // field projection exactly when its declaration is an Arrow.
+      names_value: Bool
     }
   | FullNode { node: Node }
 
@@ -1066,7 +1093,7 @@ fn symbol_index_candidate_category(index: SymbolIndex, candidate: LexicalBinding
         TypeOccurrence
       } else {
         match candidate.entry {
-          AuthoredFacts { shape: s, occurrence_id: _ } => type_decl_member_occurrence_category(shape: s)
+          AuthoredFacts { shape: s, occurrence_id: _, arms: _, names_value: _ } => type_decl_member_occurrence_category(shape: s)
           FullNode { node: n } =>
             type_decl_member_occurrence_category(
               shape: type_decl_member_shape(index: index, path: candidate.path, node: n)
@@ -1269,7 +1296,8 @@ fn symbol_index_mark_service_payload(index: SymbolIndex, qualified_path: Qualifi
     module_roots: index.module_roots,
     primitive_contracts: index.primitive_contracts,
     realization_entries: index.realization_entries,
-    service_payloads: map_insert(m: index.service_payloads, key: qualified_path, value: ServicePayloadDeclared {})
+    service_payloads: map_insert(m: index.service_payloads, key: qualified_path, value: ServicePayloadDeclared {}),
+    entry_mode: index.entry_mode
   }
 }
 

@@ -860,6 +860,19 @@ fn arrow_constant_member_codomain(arrow: Node) -> Optional<Node> {
   }
 }
 
+// A DECLARATION NAMES A VALUE EXACTLY WHEN IT IS AN ARROW (moved verbatim from
+// v2.compiler.lexical_scope declaration_names_value so the AUTHORED fill and the resolver read ONE
+// spelling of the fact; gunbc#17716 symbol-index slice). Body lowering realizes a `data` item as the
+// nullary Arrow that returns it, so a module-level value is an Arrow declaration while a type or a
+// namespace is not.
+fn node_names_value(node: Node) -> Bool {
+  match node.kind {
+    TypeNode { connective: Arrow } => true
+    TypeNode { connective: _ } => false
+    ComputationNode { behavior: _ } => false
+  }
+}
+
 fn node_labeled_child_edges(node: Node) -> List<Edge> {
   fold(node.children, init: Empty, f: fn(acc, e) {
     match e.label {
