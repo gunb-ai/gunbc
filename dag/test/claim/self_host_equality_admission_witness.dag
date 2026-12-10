@@ -23,7 +23,15 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
   row_with_emitted_text,
-  single_module_fixture
+  single_module_fixture,
+  row_count,
+  rows_all,
+  selector_located,
+  selector_not_located,
+  selector_all_blocking,
+  severity_blocking,
+  cmp_at_least,
+  cmp_eq
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -927,36 +935,60 @@ data nested_skipped_sibling_paired_green_source: String = "module eq_probe_neste
 
 data nested_skipped_sibling_via_container_red_source: String = "module eq_probe_nested_skipped_sibling\nimport std.types { Int, List }\nimport v2.std.runtime { InterpretationAlgebra }\ntype Broken {\n  f: fn(Int) -> Int\n}\ntype Host {\n  list: List<Broken>\n}\nfn same(a: Host, b: Host) -> Bool { a == b }\n"
 
-// EACH SOURCE'S CENSUS IS BOUND ONCE; every check below derives from these two values.
-data sibling_red_census: CompileDiagnosticCensus = eq_census_of(source: nested_skipped_sibling_via_container_red_source)
-data sibling_paired_green_census: CompileDiagnosticCensus = eq_census_of(source: nested_skipped_sibling_paired_green_source)
+// (the sibling's two per-source census bindings moved onto the runner route: the claim now builds
+// two single_module_fixture operands directly; see the ported test below.)
 
 test fn container_holder_stays_admitted_with_no_helper_import_by_identity() -> Bool {
   eq_admitted(source: identity_same_module_container_eq_green_source)
 }
 
-test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container_member() -> Bool {
+test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container_member() -> CompileFixtureRow {
   // Subject- AND class-pinned, restoring the original specificity: the refusal must be of class
   // EqualityOnFunctionMember AT the sibling subject Broken - the by-target descent reaches the
-  // sibling through Host's List<Broken> member and refuses it at its own name. The wall counter
-  // alone could be satisfied from either counted class (EqualityOnFunctionMember or
-  // EqualityMemberUnjudgeable) at ANY member of the closure, so it is not used. The
-  // TOTAL ACCOUNTING (existing row data only): eq_blocking_total counts every blocking row of the
-  // whole observed compile (rows carry imported-corpus closure diagnostics too), and the equality
-  // conjunct requires that set to be exactly the intended EqualityOnFunctionMember rows at Broken -
-  // no competing blocking wall of any class can hide in the closure. GENUINE CENSUS-ERROR REFUSAL:
-  // eq_census_observed fails the whole predicate when the census is CensusNotRunnable, so a
-  // not-runnable census cannot satisfy the !admitted conjunct by vacuity (the ruling's point:
-  // !admitted alone would pass on instrument failure). POSITIVE PAIRING: the structurally identical
-  // fixture minus the function member (paired green) must ADMIT, so the refusal cannot originate
-  // from the harness or the container alone - only the function-bearing sibling path
-  // can satisfy both sides. A never-walked closure yields 0 for the counted conjunct (fails).
-  eq_blocking_count_at_subject_in(census: sibling_red_census, wanted: "EqualityOnFunctionMember", subject: "Broken") >= 1
-    && eq_blocking_total_in(census: sibling_red_census)
-         == eq_blocking_count_at_subject_in(census: sibling_red_census, wanted: "EqualityOnFunctionMember", subject: "Broken")
-    && eq_census_observed_in(census: sibling_red_census)
-    && !eq_admitted_in(census: sibling_red_census)
-    && eq_admitted_in(census: sibling_paired_green_census)
+  // sibling through Host's List<Broken> member and refuses it at its own name. Ported onto the
+  // runner route (node://diagnostic-census-fixtures-are-compiled-by-the-test-runner); the seed
+  // census helper `compile_dag_diagnostic_census` is gone, replaced by `single_module_fixture`
+  // (the same single-source measure-armed acquisition) plus the census `Count` arm.
+  //
+  // The original conjunct `eq_blocking_total == eq_blocking_count_at(EqOnFnMember, Broken)` is
+  // restated WITHOUT cross-selector equality or a literal count: located(EqOnFnMember, Broken,
+  // Blocking) >= 1 AND blocking rows NOT at that key == 0 is the same proposition (manager ruling
+  // msg_b84daa8f). The complement is the general `selector_not_located` (a reusable "only these
+  // rows" selector), not a one-claim shape. GENUINE CENSUS-ERROR REFUSAL is carried by the ROUTE,
+  // not a row: an unrunnable operand yields a typed refusal or UNOBSERVED, never HELD, so a
+  // not-runnable census cannot satisfy the claim by vacuity; the original's `census_observed` adds
+  // nothing beyond that fail-closed outcome (a count is always >= 0, so an `AllRows >= 0` row would
+  // be a tautology asserting nothing). POSITIVE PAIRING: the structurally identical fixture minus the
+  // function member (paired green, its own operand) must ADMIT (zero blocking rows), so the
+  // refusal cannot originate from the harness or the container alone. The two fixtures are distinct
+  // operands inside ONE rows_all -> one claim identity; each distinct manifest interns to one host
+  // compile, so the red compiles once and the green once.
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
+      selector_located("EqualityOnFunctionMember", "Broken", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
+      selector_not_located("EqualityOnFunctionMember", "Broken", severity_blocking()),
+      cmp_eq(),
+      0
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
+      selector_all_blocking(),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_paired_green_source)),
+      selector_all_blocking(),
+      cmp_eq(),
+      0
+    )
+  ])
 }
 
 // CROSS-MODULE POSITIVE, DESIGN ONLY (not executed; not claimed by any cell above).
