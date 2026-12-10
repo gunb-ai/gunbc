@@ -1,6 +1,7 @@
 module test.claim.nullary_row_realization_witness
 
 import std.types { Bool, Int, List, Map, String }
+import std.algebra { Cons }
 import std.optional { Absent, Present }
 import gunbc.compile_diagnostic_census {
   CensusKey,
@@ -342,16 +343,18 @@ fn declared_offsets_all_present(
   hg: Map<CensusKey, Int>,
   target: CensusKey
 ) -> Bool {
-  let declared = cons(
-    target,
-    sanctioned_route_advisories()
+  let declared = Cons {
+    head: target,
+    tail: sanctioned_route_advisories()
       |> map(a => CensusKey { diagnostic_class: a.diagnostic_class, subject_name: a.subject_name, blocking: false })
-  )
-  all(
+  }
+  fold(
     declared,
-    k =>
-      census_histogram_count(h: hr, key: k) - census_histogram_count(h: hg, key: k)
-        == route_differential_offset(k: k, target: target, forward: true)
+    init: true,
+    f: (acc, k) =>
+      acc
+        && census_histogram_count(h: hr, key: k) - census_histogram_count(h: hg, key: k)
+          == route_differential_offset(k: k, target: target, forward: true)
   )
 }
 
