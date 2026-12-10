@@ -32,7 +32,8 @@
 //! environment variable carries it (gunbc.design_ruling
 //! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
 //! directory is created by the instance's own provisioning (today the restricted-compile setup plan's
-//! directory rows; the lab and srv1 instances are provisioned under roadmap node
+//! directory rows; the srv1 lab and live stores are declared by roadmap node
+//! host-accounts-are-trust-boundaries and converged by roadmap node
 //! instances-deploy-only-through-the-release-pair-route), never by this module: a binary with no such directory beside it has no
 //! store, and runs exactly as before this module existed.
 //!
