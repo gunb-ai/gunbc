@@ -5,9 +5,9 @@ import std.measure { MoneyAmountMicro, Second }
 import std.content_hash { ContentHash }
 import std.durable_fence {
   Fence, ClaimedFence, FenceScope, FenceResource,
-  claimed_fence_verdict, fence_generation_count, FenceCurrent, FenceGenerationStale,
-  FenceClaimIncomparable, FenceClaimDifferent, FenceForeignScope,
-  FenceForeignResource,
+  claimed_fence_verdict, fence_generation_count, FenceUnclaimed,
+  FenceCurrent, FenceGenerationStale, FenceForeignScope, FenceForeignResource,
+  FenceClaimIncomparable, FenceClaimDifferent,
 }
 import std.durable_compare_and_set { CasGeneration }
 import product.fabric.identity { fabric_identity_eq, FabricIdentity, ExecutionAttemptKey, DemandKey, WorkKey, GrantKey, OfferKey, ReceiptKey }
@@ -278,13 +278,15 @@ fn admit_receipt_for_grant<P>(r: Receipt<P>, g: ExecutionGrant<P>) -> ReceiptAdm
     ReceiptFromDifferentAttempt
   } else {
     match claimed_fence_verdict(current: g.context.lease, presented: r.lease) {
-      FenceCurrent => ReceiptAdmissible
-      FenceGenerationStale { presented: p, current: c } =>
-        ReceiptGenerationStale { presented: p, current: c }
       FenceClaimIncomparable => ReceiptFingerprintIncomparable
       FenceClaimDifferent => ReceiptFromDifferentLease
-      FenceForeignScope { presented: _, current: _ } => ReceiptFromDifferentLease
-      FenceForeignResource { presented: _, current: _ } => ReceiptFromDifferentLease
+      FenceUnclaimed { verdict: v } => match v {
+        FenceCurrent => ReceiptAdmissible
+        FenceGenerationStale { presented: p, current: c } =>
+          ReceiptGenerationStale { presented: p, current: c }
+        FenceForeignScope { presented: _, current: _ } => ReceiptFromDifferentLease
+        FenceForeignResource { presented: _, current: _ } => ReceiptFromDifferentLease
+      }
     }
   }
 }

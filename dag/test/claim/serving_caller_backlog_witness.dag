@@ -2,7 +2,8 @@ module test.claim.serving_caller_backlog_witness
 
 import std.types { Bool, String, NonEmptyStr, Int, List, EpochSecs }
 import std.algebra { list_append }
-import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity }
+import product.capacity.lease { LeaseGrant, capacity_fence_scope }
+import std.durable_fence { Fence, FenceResource }
 import std.nat { Nat }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_first }
 import std.algebra { length, list_append }
@@ -678,15 +679,15 @@ test fn w_typed_waiting_persist_home_binds_no_record_cas() -> Bool {
 fn seat_grant_gen2() -> LeaseGrant {
   LeaseGrant {
     reference: "grant-work-a" as NonEmptyStr,
-    fence: LeaseFence { grant: "evt-1" as GrantIdentity, generation: witness_cas_generation(n: 2) },
+    fence: Fence { counter_scope: capacity_fence_scope(), resource: "evt-1" as FenceResource, generation: witness_cas_generation(n: 2) },
     granted_at: 0,
     maximum_duration_seconds: 60,
     expires_at: 60,
   }
 }
 
-fn seat_holder(generation: CasGeneration, grant: String) -> LeaseFence {
-  LeaseFence { grant: grant as GrantIdentity, generation: generation }
+fn seat_holder(generation: CasGeneration, grant: String) -> Fence {
+  Fence { counter_scope: capacity_fence_scope(), resource: grant as FenceResource, generation: generation }
 }
 
 test fn w_seat_lease_stale_generation_cannot_commit() -> Bool {
@@ -798,7 +799,7 @@ fn seat_rebound_to(reference: String) -> CallerBacklogSnapshot {
   }
 }
 
-fn fence_commit(current: LeaseGrant?, presented: LeaseFence, at: EpochSecs?) -> AttemptCommit {
+fn fence_commit(current: LeaseGrant?, presented: Fence, at: EpochSecs?) -> AttemptCommit {
   match harness_commit_fence(current: current, presented: presented, at: at) {
     HarnessCommitFenceReady { fence: f } => commit_attempt(snapshot: seat_rebound_to(reference: "seat-2"), fence: f, work: work_a)
     HarnessCommitGrantUnread => AttemptUnknownWork
@@ -816,8 +817,8 @@ fn fence_refused(s: AttemptCommit) -> Bool {
 
 test fn w_old_holder_refuses_against_the_current_grant_read_from_the_chain() -> Bool {
   let current = harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-  let old_holder = LeaseFence { grant: "evt-a" as GrantIdentity, generation: 1 }
-  let live_holder = LeaseFence { grant: "evt-b" as GrantIdentity, generation: 3 }
+  let old_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-a" as FenceResource, generation: 1 }
+  let live_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-b" as FenceResource, generation: 3 }
   (match current { Present { value: g } => g.fence.generation == 3  Absent => false })
     && fence_refused(s: fence_commit(current: current, presented: old_holder, at: Present { value: 20 }))
     && committed(s: fence_commit(current: current, presented: live_holder, at: Present { value: 20 }))
@@ -825,14 +826,14 @@ test fn w_old_holder_refuses_against_the_current_grant_read_from_the_chain() -> 
 
 test fn w_an_unread_grant_or_clock_cannot_authorize_completion() -> Bool {
   let current = harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-  let live_holder = LeaseFence { grant: "evt-b" as GrantIdentity, generation: 3 }
+  let live_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-b" as FenceResource, generation: 3 }
   (match harness_commit_fence(current: current, presented: live_holder, at: none) { HarnessCommitClockUnread => true  HarnessCommitGrantUnread => false  HarnessCommitFenceReady { fence: _ } => false })
     && (match harness_commit_fence(current: harness_current_grant_in(oldest_first: seat_chain, reference: "seat-never" as NonEmptyStr), presented: live_holder, at: Present { value: 20 }) { HarnessCommitGrantUnread => true  HarnessCommitClockUnread => false  HarnessCommitFenceReady { fence: _ } => false })
 }
 
 test fn w_completion_time_is_observed_not_copied_from_acquisition() -> Bool {
   let current = harness_current_grant_in(oldest_first: seat_chain, reference: "seat-2" as NonEmptyStr)
-  let live_holder = LeaseFence { grant: "evt-b" as GrantIdentity, generation: 3 }
+  let live_holder = Fence { counter_scope: capacity_fence_scope(), resource: "evt-b" as FenceResource, generation: 3 }
   committed(s: fence_commit(current: current, presented: live_holder, at: Present { value: 10 }))
     && fence_refused(s: fence_commit(current: current, presented: live_holder, at: Present { value: 70 }))
 }
