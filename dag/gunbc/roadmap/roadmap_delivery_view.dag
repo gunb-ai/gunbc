@@ -1,0 +1,238 @@
+module gunbc.roadmap.roadmap_delivery_view
+
+import std.types { String, Int, Bool, List, Map }
+import std.graph { SccComponentAcc, dfs_collect_component }
+import std.markup { Fragment, attr }
+import gunbc.site.markup { el, el_attrs, el_class, txt }
+import gunbc.roadmap.roadmap_delivery_plan { DeliveryLane, DeliveryStage, delivery_lanes, delivery_stages }
+import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningIssue }
+import gunbc.roadmap.roadmap_planning_projects { planning_issue_link, planning_issue_working, planning_progress_key, planning_staffability, ReadyToStaff }
+import gunbc.roadmap.roadmap_planning_sessions { planning_session_evidence }
+import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map, program_parent_ids_index }
+
+// Each walk follows incoming declared edges and visits a shared prerequisite once.
+fn delivery_paths(graph: PlanningGraph, anchors: List<String>) -> SccComponentAcc {
+  fold(anchors,init:SccComponentAcc {visited:empty_set(),members:[]},f:(acc,id)=>
+    match map_get(graph.by_id,id) {
+      Absent => acc
+      Present {value:_} => if set_contains(acc.visited,id) {acc} else {dfs_collect_component(node:id,adjacency:graph.links.parents,acc:acc)}
+    })
+}
+
+fn delivery_issues(graph: PlanningGraph, ids: List<String>) -> List<PlanningIssue> {
+  flat_map(ids,id=>match map_get(graph.by_id,id) {Present {value:n} => [n] Absent => []})
+}
+
+type DeliveryEvidence {
+  stage: DeliveryStage, path: List<PlanningIssue>, related: List<PlanningIssue>, proposals: List<PlanningIssue>,
+  active: Int, progress: Int, done: Int, ready: Int,
+}
+
+fn delivery_evidence(stage: DeliveryStage, graph: PlanningGraph, staffed: Bool) -> DeliveryEvidence {
+  let walk = delivery_paths(graph:graph,anchors:stage.anchors)
+  let path = delivery_issues(graph:graph,ids:walk.members)
+  let related = delivery_issues(graph:graph,ids:filter(stage.related,id=>!set_contains(walk.visited,id) && !any(stage.proposals,p=>p==id)))
+  let proposals = delivery_issues(graph:graph,ids:filter(stage.proposals,id=>!set_contains(walk.visited,id)))
+  DeliveryEvidence {stage:stage,path:path,related:related,proposals:proposals,
+    active:count(filter(path,n=>planning_issue_working(issue:n))),
+    progress:count(filter(path,n=>planning_progress_key(issue:n)=="in_progress")),
+    done:count(filter(path,n=>planning_progress_key(issue:n)=="completed")),
+    ready:count(filter(path,n=>match planning_staffability(issue:n,workers_observed:staffed) {ReadyToStaff => true _ => false}))}
+}
+
+fn delivery_row(n: PlanningIssue, staffed: Bool) -> Fragment {
+  let key = planning_progress_key(issue:n)
+  let label = if key=="completed" {"Completed"} else if key=="retired" {"Retired"}
+    else if planning_issue_working(issue:n) {"Working"}
+    else if count(n.sessions)>0 {join(["In progress",planning_session_evidence(n.sessions)]," · ")}
+    else if key=="in_progress" {"In progress"}
+    else {match planning_staffability(issue:n,workers_observed:staffed) {
+      ReadyToStaff => "Ready to staff"
+      _ => if n.standing=="open" {"Open"} else {replace(n.standing,"_"," ")}
+    }}
+  el_attrs("li",[attr(name:"data-progress",value:key)],[
+    planning_issue_link(issue:n,label:n.title),el_class("span","delivery-status",[txt(label)])])
+}
+
+fn delivery_issue_group(label: String, cls: String, issues: List<PlanningIssue>, staffed: Bool) -> List<Fragment> {
+  if count(issues)==0 {[]} else {[
+    el_class("details",concat("delivery-issue-group ",cls),[
+      el("summary",[txt(join([label," · ",to_string(count(issues))],""))]),
+      el("ul",map(issues,n=>delivery_row(n:n,staffed:staffed)))])
+  ]}
+}
+
+fn delivery_stage_details(e: DeliveryEvidence, staffed: Bool) -> Fragment {
+  let s = e.stage
+  el_attrs("details",[attr(name:"id",value:concat("delivery-",s.key)),attr(name:"class",value:"delivery-stage")],[
+    el("summary",[txt(s.label)]),
+    el_class("div","delivery-proof",concat([
+      el("p",[txt(s.proof)]),
+      el_class("p","delivery-note",[txt(s.note)]),
+    ],concat(delivery_issue_group("Recorded path, including milestone","delivery-recorded",e.path,staffed),
+      concat(delivery_issue_group("Related issue records","delivery-related",e.related,staffed),
+        delivery_issue_group("Proposed contributors","delivery-proposals",e.proposals,staffed))))),
+  ])
+}
+
+fn delivery_ref(key: String, label: String) -> Fragment {
+  el_attrs("a",[attr(name:"class",value:"delivery-ref"),attr(name:"href",value:concat("#delivery-",key))],[txt(label)])
+}
+
+fn delivery_lane_details(lane: DeliveryLane, index: Map<String,DeliveryEvidence>, staffed: Bool) -> Fragment {
+  el_attrs("details",[attr(name:"class",value:concat("delivery-lane delivery-",lane.key)),attr(name:"id",value:concat("delivery-lane-",lane.key))],[
+    el("summary",[el_class("span","delivery-lane-name",[txt(lane.name)]),el("span",[txt(lane.summary)])]),
+    el_class("div","delivery-stages",flat_map(lane.stages,k=>match map_get(index,k) {
+      Present {value:e} => [delivery_stage_details(e:e,staffed:staffed)] Absent => [] })),
+  ])
+}
+
+// Positions are presentation. A solid connector requires every step of its named witness in the observed graph.
+type DeliveryPoint { key: String, x: Int, y: Int, lane: String, outcome: String }
+type DeliveryConnection { a: String, b: String, path: List<String> }
+data delivery_points: List<DeliveryPoint> = [
+  DeliveryPoint {key:"type",x:16,y:54,lane:"compiler",outcome:""},
+  DeliveryPoint {key:"gen",x:336,y:42,lane:"compiler",outcome:""},
+  DeliveryPoint {key:"prod",x:336,y:100,lane:"compiler",outcome:""},
+  DeliveryPoint {key:"noV1",x:654,y:67,lane:"compiler",outcome:"V2 compiler"},
+  DeliveryPoint {key:"save",x:16,y:164,lane:"fabric",outcome:""},
+  DeliveryPoint {key:"signin",x:16,y:220,lane:"fabric",outcome:""},
+  DeliveryPoint {key:"small",x:336,y:166,lane:"fabric",outcome:""},
+  DeliveryPoint {key:"burst",x:336,y:227,lane:"fabric",outcome:""},
+  DeliveryPoint {key:"fabric",x:654,y:186,lane:"fabric",outcome:"Fabric"},
+  DeliveryPoint {key:"place",x:16,y:282,lane:"shared",outcome:""},
+  DeliveryPoint {key:"test",x:336,y:294,lane:"factory",outcome:""},
+  DeliveryPoint {key:"attempt",x:16,y:354,lane:"factory",outcome:""},
+  DeliveryPoint {key:"review",x:336,y:354,lane:"factory",outcome:""},
+  DeliveryPoint {key:"land",x:654,y:319,lane:"factory",outcome:"Factory"},
+  DeliveryPoint {key:"debt3",x:16,y:425,lane:"debt",outcome:""},
+  DeliveryPoint {key:"debt4",x:336,y:478,lane:"debt",outcome:""},
+  DeliveryPoint {key:"debt",x:654,y:443,lane:"debt",outcome:"2026 debt"},
+]
+data delivery_connections: List<DeliveryConnection> = [
+  DeliveryConnection {a:"type",b:"gen",path:[]},
+  DeliveryConnection {a:"gen",b:"noV1",path:["v1-emitter-fixed-point","v1-emitter-delete","v1-interpreter-delete","v1-products-v1-free"]},
+  DeliveryConnection {a:"prod",b:"noV1",path:["native-production-admission","v1-interpreter-quarantine","v1-interpreter-delete","v1-products-v1-free"]},
+  DeliveryConnection {a:"save",b:"small",path:["small-workspace-acknowledged-writes-survive-site-loss","microvm-runtime-durable-state"]},
+  DeliveryConnection {a:"signin",b:"small",path:["small-workspace-reconnects-by-name-with-one-writer","microvm-runtime-durable-state"]},
+  DeliveryConnection {a:"small",b:"fabric",path:[]}, DeliveryConnection {a:"burst",b:"fabric",path:[]},
+  DeliveryConnection {a:"place",b:"burst",path:[]},
+  DeliveryConnection {a:"place",b:"test",path:["work-exec-2-durable-route-first-consumer","work-exec-3-automatic-sizing","work-exec-4-local-work-cutover","work-exec-5-ci-verdict-from-receipt"]},
+  DeliveryConnection {a:"attempt",b:"review",path:["factory-attempt-execution-on-fabric-lease","dogfood-g1-shared-computation-record","factory-dogfood-route"]},
+  DeliveryConnection {a:"test",b:"land",path:["work-exec-5-ci-verdict-from-receipt","work-exec-6-one-ledger-per-host","factory"]},
+  DeliveryConnection {a:"review",b:"land",path:["factory-dogfood-route","factory"]},
+  DeliveryConnection {a:"debt3",b:"debt",path:[]}, DeliveryConnection {a:"debt4",b:"debt",path:[]},
+]
+
+fn delivery_path_recorded(graph: PlanningGraph, path: List<String>) -> Bool {
+  count(path)>1 && all(enumerate(path.skip(n:1)),p=>match first(path.skip(n:p.first)) {
+    Present {value:parent} => set_contains(graph.links.seen,join([parent,p.second],"/")) Absent => false })
+}
+
+fn delivery_connector(c: DeliveryConnection, a: DeliveryPoint, b: DeliveryPoint, graph: PlanningGraph) -> Fragment {
+  let x = a.x+230
+  let mid = (x+b.x)/2
+  let y = a.y+23
+  let end = b.y+23
+  let observed = delivery_path_recorded(graph:graph,path:c.path)
+  el_attrs("path",[attr(name:"class",value:if observed {"delivery-wire recorded"} else {"delivery-wire proposed"}),
+    attr(name:"data-from-stage",value:a.key),attr(name:"data-to-stage",value:b.key),
+    attr(name:"d",value:join(["M",to_string(x),to_string(y),"C",to_string(mid),to_string(y),to_string(mid),to_string(end),to_string(b.x),to_string(end)]," "))],
+    [el("title",[txt(if observed {join(c.path," → ")} else {"Planned relationship"})])])
+}
+
+fn delivery_text(x: Int, y: Int, cls: String, label: String) -> Fragment {
+  el_attrs("text",[attr(name:"x",value:to_string(x)),attr(name:"y",value:to_string(y)),attr(name:"class",value:cls)],[txt(label)])
+}
+
+fn delivery_status(e: DeliveryEvidence) -> String {
+  if e.stage.key=="debt" {
+    let obligations = filter(e.path,n=>any(e.stage.anchors,id=>id==n.id))
+    if count(obligations)<count(e.stage.anchors) {"Campaign observation incomplete"} else {
+      join([to_string(count(filter(obligations,n=>n.standing=="accepted")))," / ",to_string(count(obligations))," obligations complete"],"")
+    }
+  } else if count(e.path)==0 {"Planned proof"} else {
+    join([to_string(e.done)," / ",to_string(count(e.path))," complete",
+      if e.active>0 {join(["  ·  ",to_string(e.active)," working"],"")} else if e.progress>0 {join(["  ·  ",to_string(e.progress)," in progress"],"")}
+      else if e.ready>0 {join(["  ·  ",to_string(e.ready)," ready"],"")} else {""}],"")
+  }
+}
+
+fn delivery_tile(p: DeliveryPoint, e: DeliveryEvidence) -> Fragment {
+  let end = p.outcome!=""
+  let label = e.stage.label
+  let top = if end {27} else {18}
+  let status = delivery_status(e:e)
+  let glyph = if e.active>0 {
+    el_attrs("use",[attr(name:"href",value:"#planning-worker"),attr(name:"class",value:"delivery-worker"),attr(name:"x",value:"4"),attr(name:"y",value:to_string(top-13)),attr(name:"width",value:"22"),attr(name:"height",value:"22")],[])
+  } else {el_attrs("circle",[attr(name:"class",value:if count(e.path)>0 && e.done==count(e.path) {"delivery-dot done"} else if e.progress>0 {"delivery-dot staffed"} else {"delivery-dot"}),
+    attr(name:"cx",value:"15"),attr(name:"cy",value:to_string(top-4)),attr(name:"r",value:"3.5")],[])}
+  el_attrs("a",[attr(name:"class",value:concat("delivery-ref delivery-tile delivery-",p.lane)),attr(name:"data-outcome",value:if end {"yes"} else {"no"}),
+    attr(name:"href",value:concat("#delivery-",p.key)),attr(name:"aria-label",value:join([label,status]," · ")),
+    attr(name:"transform",value:join(["translate(",to_string(p.x)," ",to_string(p.y),")"],""))],
+    concat([el("title",[txt(e.stage.proof)]),el_attrs("rect",[attr(name:"class",value:"delivery-face"),attr(name:"width",value:"230"),attr(name:"height",value:if end {"55"} else {"44"}),attr(name:"rx",value:"8")],[])],
+      concat(if end {[delivery_text(29,13,"delivery-outcome-name",p.outcome)]} else {[]},
+        [glyph,delivery_text(29,top,"delivery-tile-label",label),delivery_text(29,top+16,"delivery-tile-status",status)])))
+}
+
+fn delivery_diagram(graph: PlanningGraph, index: Map<String,DeliveryEvidence>) -> Fragment {
+  let points = fold(delivery_points,init:empty_map(),f:(m,p)=>map_insert(m,p.key,p))
+  let wires = flat_map(delivery_connections,c=>match map_get(points,c.a) {
+    Present {value:a} => match map_get(points,c.b) {Present {value:b} => [delivery_connector(c:c,a:a,b:b,graph:graph)] Absent => []} Absent => [] })
+  let tiles = flat_map(delivery_points,p=>match map_get(index,p.key) {Present {value:e} => [delivery_tile(p:p,e:e)] Absent => []})
+  el_attrs("svg",[attr(name:"class",value:"delivery-diagram"),attr(name:"viewBox",value:"0 0 902 538"),attr(name:"role",value:"group"),attr(name:"aria-label",value:"Milestones and four outcomes, in dependency order from left to right")],
+    concat([delivery_text(17,22,"delivery-axis","Foundations"),delivery_text(337,22,"delivery-axis","Milestones"),delivery_text(655,22,"delivery-axis","End-to-end outcomes")],concat(wires,tiles)))
+}
+
+fn delivery_mobile(lane: DeliveryLane, index: Map<String,DeliveryEvidence>) -> Fragment {
+  el_class("div",concat("delivery-mobile-lane delivery-",lane.key),[
+    el_class("span","delivery-mobile-name",[txt(lane.name)]),
+    el_class("div","delivery-mobile-steps",flat_map(lane.mobile,k=>match map_get(index,k) {
+      Present {value:e} => [el("span",[delivery_ref(k,e.stage.label),
+        if e.active>0 {el_class("small","delivery-mobile-activity",[txt(join([to_string(e.active)," working"],""))])} else {txt("")}])] Absent => []})),
+    match map_get(index,lane.outcome) {Present {value:e} => el_class("div","delivery-mobile-end",[
+      el("strong",[delivery_ref(lane.outcome,e.stage.label)]),el_class("span","delivery-mobile-status",[txt(delivery_status(e:e))])]) Absent => txt("")},
+  ])
+}
+
+// Following a parent one level shallower reconstructs a longest path. Equal-depth parents are alternatives.
+fn delivery_serial_chain(graph: PlanningGraph, node: String, depth: Int) -> List<String> {
+  if depth<=0 {[node]} else {
+    let parents = program_parent_ids_index(index:graph.links.parents,node:node)
+    match first(filter(parents,id=>program_depth_lookup_map(depths:graph.depths,id:id)==depth-1)) {
+      Present {value:p} => concat(delivery_serial_chain(graph:graph,node:p,depth:depth-1),[node])
+      Absent => [node]
+    }
+  }
+}
+
+fn delivery_obstacles(graph: PlanningGraph, staffed: Bool) -> Fragment {
+  let shared = delivery_paths(graph,["work-exec-2-durable-route-first-consumer"])
+  let factory = delivery_paths(graph,["factory"])
+  let common = count(filter(shared.members,id=>set_contains(factory.visited,id)))
+  let depth = map_get(graph.depths,"v1-products-v1-free")
+  el_class("div","delivery-bottlenecks",concat(match depth {Present {value:d} => [
+    el_class("div","delivery-obstacle",[
+      el("strong",[txt("Compiler bottleneck")]),
+      txt(join(["The longest recorded chain to shipping without v1 spans ",to_string(d+1)," issues."],"")),
+      el_class("details","delivery-chain",[
+        el("summary",[txt("Trace the chain")]),
+        el("ol",map(delivery_issues(graph,delivery_serial_chain(graph,"v1-products-v1-free",d)),n=>delivery_row(n:n,staffed:staffed)))])])] Absent => []},
+    if common>0 {[el_class("div","delivery-obstacle",[el("strong",[txt("Shared build")]),txt(join([to_string(common),if common==1 {" issue on the durable build path also feeds Factory. "} else {" issues on the durable build path also feed Factory. "}],"")),delivery_ref("place","Trace the shared work")])]} else {[]}))
+}
+
+fn delivery_overview(graph: PlanningGraph, staffed: Bool) -> Fragment {
+  let index = fold(delivery_stages,init:empty_map(),f:(m,s)=>map_insert(m,s.key,delivery_evidence(stage:s,graph:graph,staffed:staffed)))
+  el_attrs("section",[attr(name:"id",value:"delivery-overview"),attr(name:"aria-labelledby",value:"delivery-title")],[
+    el_attrs("h3",[attr(name:"id",value:"delivery-title")],[txt("Paths to delivery")]),
+    el_class("p","delivery-intro",[txt("Follow the work behind each outcome. Open a milestone to see what would prove it and which issues contribute.")]),
+    el_class("div","delivery-canvas",[
+      delivery_diagram(graph:graph,index:index),
+      el_class("div","delivery-mobile",map(delivery_lanes,l=>delivery_mobile(lane:l,index:index))),
+      el_class("div","delivery-key",[el_class("span","recorded",[txt("Recorded dependency path")]),el_class("span","proposed",[txt("Planned relationship")]),
+        el_class("span","delivery-path-count",[txt("Counts include recorded prerequisites. Debt counts its seven obligations.")])]),
+    ]),
+    delivery_obstacles(graph:graph,staffed:staffed),
+    el_class("div","delivery-drill",map(delivery_lanes,l=>delivery_lane_details(lane:l,index:index,staffed:staffed))),
+  ])
+}

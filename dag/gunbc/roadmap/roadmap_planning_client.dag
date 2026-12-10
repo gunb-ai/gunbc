@@ -166,7 +166,28 @@ fn planning_follow_statements() -> List<TsStmt> {
   ]
 }
 
+// A map tile and a bookmarked fragment both open the same native disclosure.
+fn planning_delivery_links() -> List<TsStmt> {
+  let reveal = js_fn(["hash"],[
+    js_when(js_not(js_send(js_id("hash"),"startsWith",[js_lit("#delivery-")])),[ts_return(none)]),
+    ts_const("stage",js_send(js_id("document"),"getElementById",[js_send(js_id("hash"),"slice",[ts_lit_num("1")])])),
+    js_when(js_or(js_not(js_id("stage")),js_not(js_send(js_id("stage"),"matches",[js_lit(".delivery-stage, .delivery-lane")]))),[ts_return(none)]),
+    ts_const("lane",js_send(js_id("stage"),"closest",[js_lit(".delivery-lane")])),
+    js_when(js_id("lane"),[js_set(planning_local_member("lane","open"),js_id("true"))]),
+    js_set(planning_local_member("stage","open"),js_id("true")),
+    js_do(js_send(js_id("stage"),"scrollIntoView",[ts_object([ts_field("block",js_lit("start"))])])),
+  ])
+  [ts_const("revealDelivery",reveal),planning_call("revealDelivery",[planning_local_member("location","hash")]),
+    planning_event(js_id("window"),"hashchange",js_fn([],[planning_call("revealDelivery",[planning_local_member("location","hash")])])),
+    planning_event(js_id("document"),"click",js_fn(["event"],[
+      ts_const("ref",js_send(planning_local_member("event","target"),"closest",[js_lit("a.delivery-ref")])),
+      js_when(js_and(js_id("ref"),js_eq(js_send(js_id("ref"),"getAttribute",[js_lit("href")]),planning_local_member("location","hash"))),[
+        planning_call("revealDelivery",[planning_local_member("location","hash")])]),
+    ])),
+  ]
+}
+
 fn planning_client_source() -> String {
   let bindings = [ts_const("picker",js_element("planning-select")),ts_const("details",js_element("planning-details"))]
-  serialize_typescript_program(p:TsProgram {ts_nocheck:false,header_lines:[],statements:concat(bindings,concat(planning_inspector_statements(),planning_follow_statements()))})
+  serialize_typescript_program(p:TsProgram {ts_nocheck:false,header_lines:[],statements:concat(bindings,concat(planning_inspector_statements(),concat(planning_follow_statements(),planning_delivery_links())))})
 }

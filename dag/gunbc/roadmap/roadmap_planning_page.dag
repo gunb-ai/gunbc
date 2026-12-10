@@ -8,6 +8,8 @@ import gunbc.site.element.build_meter { build_meter_worker_node, BuildMeterWorki
 import gunbc.roadmap.roadmap_issue_location { issue_work_path }
 import gunbc.roadmap.roadmap_planning_location { planning_client_path }
 import gunbc.roadmap.roadmap_planning_style { planning_rules }
+import gunbc.roadmap.roadmap_delivery_style { delivery_rules }
+import gunbc.roadmap.roadmap_delivery_view { delivery_overview }
 import gunbc.roadmap.roadmap_planning_graph { PlanningIssue, PlanningGraph }
 import gunbc.roadmap.roadmap_planning_projects { planning_project_overview, planning_current_workers, planning_issue_working, planning_issue_link, planning_progress_key }
 import gunbc.roadmap.roadmap_planning_sessions { planning_session_evidence, planning_working_sessions, planning_staffing_complete }
@@ -150,13 +152,15 @@ fn planning_page(graph: PlanningGraph, observed_at: String, refused: String?, st
   let goals = map(graph.goals,g=>el("h2",[match map_get(graph.by_id,g.id) {
     Present {value:n} => planning_issue_link(issue:n,label:g.title) Absent => txt(g.title)
   }]))
-  site_document(title:"Planning DAG · gunbc",heading:"planning DAG",styles:site_extend_styles(base:styles,rules:planning_rules()),content:[
+  let staffed = planning_staffing_complete(graph.session_roster) && match refused { Absent => true Present {value:_} => false }
+  site_document(title:"Planning DAG · gunbc",heading:"planning DAG",styles:site_extend_styles(base:styles,rules:concat(planning_rules(),delivery_rules())),content:[
     el_attrs("main",[attr(name:"class",value:"planning-page"),attr(name:"data-observed-at",value:observed_at)],[
       planning_glyphs(),
       el_class("div","planning-heading",concat([el_class("p","planning-eyebrow",[txt("Roadmap goal")])],
         concat(if count(goals)>0 {goals} else {[el("h2",[txt("Roadmap goal unrecorded")])]},
           [el_class("p","planning-subtle",[txt(join([counts," · Observed ",replace(replace(observed_at,"T"," "),"Z"," UTC")],""))])]))),
-      planning_project_overview(graph:graph,workers_observed:planning_staffing_complete(graph.session_roster) && match refused { Absent => true Present {value:_} => false }),
+      delivery_overview(graph:graph,staffed:staffed),
+      planning_project_overview(graph:graph,workers_observed:staffed),
       planning_current_workers(issues:graph.issues,refused:refused,dashboard_complete:planning_staffing_complete(graph.session_roster)),
       el_attrs("section",[attr(name:"id",value:"planning-inspector"),attr(name:"class",value:"planning-inspector")],[
         el_attrs("label",[attr(name:"for",value:"planning-select")],[txt("Inspect an issue")]),
@@ -164,6 +168,6 @@ fn planning_page(graph: PlanningGraph, observed_at: String, refused: String?, st
         el_attrs("div",[attr(name:"id",value:"planning-details"),attr(name:"aria-live",value:"polite")],[]),
       ]),
       planning_dependency_map(graph:graph),
-    ]),el_attrs("script",[attr(name:"src",value:concat(planning_client_path,"?v=4")),attr(name:"defer",value:"")],[]),
+    ]),el_attrs("script",[attr(name:"src",value:concat(planning_client_path,"?v=5")),attr(name:"defer",value:"")],[]),
   ])
 }
