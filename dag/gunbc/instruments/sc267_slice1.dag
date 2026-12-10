@@ -166,36 +166,40 @@ test fn s_order() -> std.process.ProcessExit {
     pool_roots: pool_roots()
   ) {
     Rejected { diagnostics: _ } => fail("L|order:REFUSED")
-    Accepted { value: ds, diagnostics: _ } => {
-      let m = fold_list(
-        xs: ds,
-        empty: LocfAcc { k: 0, marks: "" },
-        cons: fn(a, fact) {
-          LocfAcc { k: a.k + 1, marks: concat(a.marks, concat("ORDER|", concat(std.integer.int_to_decimal_string(value: a.k), concat("|", concat(fact.path, ";"))))) }
-        }
-      )
-      fail(concat("L|order|", m.marks))
-    }
+    Accepted { value: ds, diagnostics: _ } => order_over(ds)
   }
+}
+
+fn order_over(ds: List<ModuleDeclarationFact>) -> std.process.ProcessExit {
+  let m = fold_list(
+    xs: ds,
+    empty: LocfAcc { k: 0, marks: "" },
+    cons: fn(a, fact) {
+      LocfAcc { k: a.k + 1, marks: concat(a.marks, concat("ORDER|", concat(std.integer.int_to_decimal_string(value: a.k), concat("|", concat(fact.path, ";"))))) }
+    }
+  )
+  fail(concat("L|order|", m.marks))
 }
 
 test fn s_loc_all() -> std.process.ProcessExit {
   match locf_ingest() {
     Rejected { diagnostics: _ } => fail("L|ingest:REFUSED")
-    Accepted { value: ig, diagnostics: _ } => {
-      let acc = fold_list(
-        xs: ig,
-        empty: LocfAcc { k: 0, marks: "" },
-        cons: fn(a, it) {
-          let m1 = concat(a.marks, concat("LOCF|", concat(std.integer.int_to_decimal_string(value: a.k), ":start;")))
-          let w = Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: m1)
-          let r = v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [it])
-          concat(m1, "ok;")
-        }
-      )
-      fail(concat("L|done|", acc.marks))
-    }
+    Accepted { value: ig, diagnostics: _ } => locf_over(ig)
   }
+}
+
+fn locf_over(ig: FreeMonoid<DagSourceReadWitness>) -> std.process.ProcessExit {
+  let acc = fold_list(
+    xs: ig,
+    empty: LocfAcc { k: 0, marks: "" },
+    cons: fn(a, it) {
+      let m1 = concat(a.marks, concat("LOCF|", concat(std.integer.int_to_decimal_string(value: a.k), ":start;")))
+      let w = Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: m1)
+      let r = v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [it])
+      concat(m1, "ok;")
+    }
+  )
+  fail(concat("L|done|", acc.marks))
 }
 
   match v2.lens.module_graph.declared_facts_closing_import_modules(
