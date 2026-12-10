@@ -256,13 +256,14 @@ fn krc_identity_map<K, V>(m: Map<K, V>) -> Map<K, V> {
 // answering with in enumeration is the BASE's, not the overlay's. The merge is expressed as the fold the
 // seed's own merge authorities perform: every overlay entry re-enters through `map_insert` -- on the
 // interpreted route `op_union_value` re-enters overlay entries through `op_insert_value`, the seed's own
-// single representative-preserving authority, and on the emitted route `v1_rt::rc_map_merge_admitted`
-// CONSUMES `rc_map_insert_admitted` (retention is implemented once, never twice). The v2 language has no
-// executable merge SURFACE today (the algebra signature `map_merge` has no interpreter arm -- the free
-// builtin is the v1-dialect surface, and the emitted bridge `rc_map_merge` has no v2 consumer), so this
-// control binds the merge SEMANTICS through the executing insert authority; the admitted merge bridge is
-// ready for the day a v2 consumer exists. The readback is enumeration again -- `map_support_keys` --
-// because a lookup cannot see which key the map is holding.
+// single representative-preserving authority. The v2 language has no executable merge SURFACE today (the
+// algebra signature `map_merge` has no interpreter arm -- the free builtin is the v1-dialect surface --
+// and every v1-dialect `map_merge` merges `Map<String, _>`, whose kernel-spelled keys take the Structural
+// arm, so no call site reaches an admitted merge; per manager ruling msg_00c45061 (consumption rule) the
+// admitted merge helper was deleted rather than shipped unconsumed). This fold therefore pins the
+// SEMANTICS a future admitted merge must keep -- it consumes the one insert authority, retention once --
+// and it binds it on both routes through the executing insert. The readback is enumeration again --
+// `map_support_keys` -- because a lookup cannot see which key the map is holding.
 fn krc_merge_overlay(
     acc: KrcOccurrenceIndex,
     overlay: KrcOccurrenceIndex,

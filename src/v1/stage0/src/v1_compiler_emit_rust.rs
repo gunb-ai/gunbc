@@ -18605,9 +18605,7 @@ pub fn admitted_map_write_bridge_override(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     {
-        if ((selected_bridge.clone() != "rc_map_insert".to_string())
-            && (selected_bridge.clone() != "rc_map_merge".to_string()))
-        {
+        if (selected_bridge.clone() != "rc_map_insert".to_string()) {
             return "".to_string();
         }
         match map_arg.clone() {
@@ -18620,11 +18618,7 @@ pub fn admitted_map_write_bridge_override(
                     .clone()
                     {
                         MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. } => {
-                            if (selected_bridge.clone() == "rc_map_insert".to_string()) {
-                                "rc_map_insert_admitted".to_string()
-                            } else {
-                                "rc_map_merge_admitted".to_string()
-                            }
+                            "rc_map_insert_admitted".to_string()
                         }
                         MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion => "".to_string(),
                         MapKeyRealizationEvidence::MapKeyEvidenceStructural {

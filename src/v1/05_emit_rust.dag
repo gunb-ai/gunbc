@@ -9145,10 +9145,13 @@ fn key_realization_delegating_impls(name: String, map_key_required: Bool, generi
 // THE CALL-SITE JOIN FOR ADMITTED MAP WRITE OPS (node routed-carrier-key-equality-realization).
 // A map's key realization is decided ONCE by the checker (key_realization_judgment, consumed through
 // map_key_realization_evidence in 04_infer); this CONSUMES that decision at the position the write op
-// is lowered, on the map argument's instantiated type: an admitted carrier's insert/merge ride the
-// representative-preserving authorities in v1_rt (rc_map_insert_admitted / rc_map_merge_admitted), so
-// an equivalent-key overwrite keeps the ORIGINAL key on the emitted route exactly as the interpreted
-// route does. The override redirects only the two plain map-write bridges that were already selected
+// is lowered, on the map argument's instantiated type: an admitted carrier's insert rides the
+// representative-preserving authority in v1_rt (rc_map_insert_admitted), so an equivalent-key overwrite
+// keeps the ORIGINAL key on the emitted route exactly as the interpreted route does. (An admitted MERGE
+// authority was deleted before this head per manager ruling msg_00c45061, consumption rule: every
+// v1-dialect map_merge merges Map<String, _>, whose kernel-spelled keys take the Structural arm, so no
+// call site reaches an admitted merge; a future one consumes the insert authority, fold-shaped.)
+// The override redirects only the plain map-write bridge that was already selected
 // for this call -- every read op (which rides the carrier's realized Eq/Hash), every other bridge, and
 // every unadmitted map keeps the bridge the rows chose (adding a map-key demand changes no other
 // call's meaning). A key type the checker has not grounded -- a generic binder (the generic frontier's
@@ -9158,13 +9161,13 @@ fn key_realization_delegating_impls(name: String, map_key_required: Bool, generi
 // located compile_error at the type's delegating impl (the one authority, above); the write site does
 // not second-guess it with a second refusal.
 fn admitted_map_write_bridge_override(selected_bridge: String, map_arg: Node?, source_indices: Map<String, NewlineIndex>) -> String {
-  if selected_bridge != "rc_map_insert" && selected_bridge != "rc_map_merge" { return "" }
+  if selected_bridge != "rc_map_insert" { return "" }
   match map_arg {
     Present { value: arg } => match arg.inferred {
       Present { value: Resolved { node: ty } } =>
         match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
           MapKeyEvidenceAdmitted { comparison: _, hash: _, carrier_identity: _ } =>
-            if selected_bridge == "rc_map_insert" { "rc_map_insert_admitted" } else { "rc_map_merge_admitted" }
+            "rc_map_insert_admitted"
           MapKeyEvidenceNoOpinion => ""
           MapKeyEvidenceStructural { basis: _ } => ""
           MapKeyEvidenceGenericBinder => ""
