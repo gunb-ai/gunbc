@@ -82,3 +82,25 @@ test data discriminant_of_a_value_still_lowers_to_a_match: CompileFixtureRow =
 // can satisfy is the scope error this file's first row already documents.
 test data payload_variant_tag_arms_bind_without_traversal: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module vpay\n\nimport std.types { String, Int, List }\n\ntype Payload\n  = Light\n  | Heavy { rows: List<Int>, names: List<String> }\n\nfn tag_of(p: Payload) -> String {\n  discriminant(v: p)\n}\n")), "src/vpay.rs", ["match", "Payload::Heavy { .. } =>", "\"Heavy\".to_string()"], ["format!"])
+// THE QUALIFIED TWIN (side chat, manager msg 6d9611f5 item 2). The payload control above writes the
+// call BARE -- under a hypothetical regression that re-keyed the emit intercept on the callee SPELLING
+// (func == "discriminant") the bare call would still route into the structural lowering and that row
+// would still pass. This row calls the seam on its FULL PATH, std.reflection.discriminant, over the
+// SAME heavy-payload coproduct and requires the SAME structural answer -- the match with the fielded
+// arm bound as { .. } and a tag string taken from the declaration -- so the admitted population is
+// keyed by the resolved target's primitive identity, not by how the callee was spelled. The excludes
+// name the two answers a non-structural realization could take: `format!` (the deleted Debug-prefix
+// host fn rendered the whole value) and `v1_rt::discriminant` (the deleted host realization itself;
+// a qualified call that skipped the lowering would delegate there).
+test data qualified_payload_variant_tag_arms_bind_without_traversal: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vpayq\n\nimport std.types { String, Int, List }\n\ntype Payload\n  = Light\n  | Heavy { rows: List<Int>, names: List<String> }\n\nfn tag_of(p: Payload) -> String {\n  std.reflection.discriminant(v: p)\n}\n")), "src/vpayq.rs", ["match", "Payload::Heavy { .. } =>", "\"Heavy\".to_string()"], ["format!", "v1_rt::discriminant"])
+
+// THE UNSUPPORTED-OPERAND NEGATIVE (side chat, manager msg 6d9611f5 items 1 and 2). A generic type
+// parameter is neither a coproduct nor a positively established record: the lowering must REFUSE at
+// the realization boundary -- the file's located-refusal vehicle, a compile_error! naming the seam,
+// the operand and the module -- and must never answer with the type parameter's NAME. The excludes
+// carry that half: a generated constant "T".to_string() (the spelling the pre-review else/Absent arms
+// returned) does NOT satisfy this row, nor does any match (there is no declared variant set to match
+// over). No general reflection is admitted for a T.
+test data generic_operand_refuses_never_spells: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vgen\n\nimport std.types { String }\n\nfn tag_of_generic<T>(v: T) -> String {\n  std.reflection.discriminant(v: v)\n}\n")), "src/vgen.rs", ["compile_error!", "std.reflection.discriminant: unresolved operand type T in vgen"], ["\"T\".to_string()", "match"])

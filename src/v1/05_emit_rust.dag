@@ -14054,10 +14054,26 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
         }
         concat("(match ", scrut_ref, " {\n", arms |> join(separator: "\n"), "\n    })")
       } else {
-
-        emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: ty_name))
+        // THE TYPE-NAME ANSWER IS ADMITTED ONLY FOR A POSITIVELY ESTABLISHED RECORD
+        // DECLARATION (side chat, manager msg 6d9611f5 item 1): connective == Conj is the
+        // record shape in this AST -- a conjunction of declared fields; a coproduct (Disj)
+        // answered above with the structural match. A NON-COPRODUCT IS NOT NECESSARILY A
+        // RECORD: a leaf primitive, a kernel scalar or an application node reaching this arm
+        // would otherwise be handed its type name as a constructor tag -- a spelling the
+        // source never wrote. Unsupported shapes REFUSE here, at the realization boundary,
+        // through the file's own located-refusal vehicle (a green emission contains no
+        // compile_error!); they never return a spelling. No general reflection is added.
+        if enum_node.connective == Conj {
+          emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: ty_name))
+        } else {
+          emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unsupported operand ", ty_name, " in ", scope.module_name, ": the declaration is neither a coproduct nor a record; no tag derives"))
+        }
       }
-    Absent => emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: ty_name))
+    Absent =>
+      // NO DECLARATION FOUND for the operand's type (an unresolved generic type parameter, an
+      // unbound use): a type parameter's name is not its constructor tag, and answering with
+      // the spelling would fabricate identity. REFUSE at the realization boundary.
+      emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unresolved operand type ", ty_name, " in ", scope.module_name, ": no declaration to derive a tag from"))
   }
 }
 
