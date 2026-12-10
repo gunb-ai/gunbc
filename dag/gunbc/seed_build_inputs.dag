@@ -8,10 +8,12 @@ import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRo
 
 // THE BUILD SLICE: the inputs the seed executable is a function of, declared once. The seed is the generator of
 // every stage0 mirror and the binary every required-job step runs, and its identity is the identity of exactly
-// these inputs (src/v1/stage0/build.rs stamps it as GUNBC_BUILD_IDENTITY): the workspace manifest and
+// these inputs (src/v1/stage0/build.rs stamps it as GUNBC_BUILD_SLICE_IDENTITY, and folds it with the toolchain
+// that built the image into the compiler identity GUNBC_BUILD_IDENTITY): the workspace manifest and
 // lockfile, the toolchain pin in both spellings, the cargo configuration, the executable's own package (its
 // manifest, build script, this list's projection and its src), every partition crate the executable links,
-// and the manifest and library root of every other workspace member (cargo loads those before any build). They are DECLARED members (v2.std.read_set ReadSetDeclared): nothing records them as observed reads.
+// and the manifest and library root of every other workspace member (cargo loads those before any build). They
+// are DECLARED members (v2.std.read_set ReadSetDeclared): nothing records them as observed reads.
 //
 // THE NARROWING TO LINKED CRATES IS THE POINT. src/v1 also holds the v1 compiler's .dag sources, its tests and
 // testdata and crates the executable does not link; no compile of the executable reads them, so a change there

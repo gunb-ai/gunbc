@@ -8990,6 +8990,24 @@ pub enum FixtureCheckRefusal {
     /// fix. A relation read as equal, or as differing by the named key, when one side never answered
     /// would be could-not-measure wearing the subject's verdict -- the pair arm's red control.
     CensusPairNotRunnable { side: String, cause: String },
+    /// A MULTI-MODULE CENSUS MANIFEST whose a module's bytes come from a tree file. The multi-module
+    /// census arm reads inline module bodies through the host realization; a tree-file-sourced module
+    /// in a multi-module manifest is not yet read, so the harness refuses by name rather than compile
+    /// a manifest with a missing member. Single-module tree-file fixtures are unaffected.
+    MultiModuleTreeFileUnsupported { read_from: String },
+    /// A HERMETIC MANIFEST ASKED FOR AN ARM ONLY THE SINGLE-SOURCE PATH REALIZES. The host
+    /// realization lists emitted-file PATHS but not their CONTENTS, and a rendered-path compile or a
+    /// second-source census pair needs the render selection the single-module path owns. Realized
+    /// hermetic arms are the census and the positive emission control; the readout and pair arms are
+    /// refused by name, so a partial host compile is never reported as a decision about the wider
+    /// subject. `arm` names the expectation that cannot be realized over a manifest.
+    ManifestArmUnsupported { module_count: usize, arm: String },
+    /// A POSITIVE EMISSION CONTROL OVER THE MEASURE-ARMED SINGLE FOLD. That fold is armed for
+    /// measurement and renders NOTHING, so it has no emitted-file list and no module count to check:
+    /// a completed/emitted/module-count control over it could only be answered by rendering, which is
+    /// the hermetic fold's job. Refused by name rather than answered with the census's empty render,
+    /// which would make "emitted nothing" read as "emitted the expected nothing".
+    PositiveControlNotHermetic,
 }
 
 impl FixtureCheckRefusal {
@@ -9007,6 +9025,11 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
             FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
             FixtureCheckRefusal::CensusPairNotRunnable { .. } => "census_pair_not_runnable",
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
+                "multi_module_tree_file_unsupported"
+            }
+            FixtureCheckRefusal::ManifestArmUnsupported { .. } => "manifest_arm_unsupported",
+            FixtureCheckRefusal::PositiveControlNotHermetic => "positive_control_not_hermetic",
         }
     }
 }
@@ -9057,6 +9080,28 @@ impl std::fmt::Display for FixtureCheckRefusal {
                 "the census pair could not be decided: the '{side}' side's census could not be \
                  taken, so there is no operand to relate the other to, and no equal-or-differing \
                  verdict may be read from it: {cause}"
+            ),
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
+                f,
+                "a module of a multi-module census manifest reads its bytes from the tree file \
+                 '{read_from}'; the multi-module census arm reads inline module bodies, so the \
+                 harness refuses rather than compile a manifest with an unread member"
+            ),
+            FixtureCheckRefusal::ManifestArmUnsupported {
+                module_count,
+                arm,
+            } => write!(
+                f,
+                "a hermetic manifest of {module_count} module(s) asked for the '{arm}' arm, which \
+                 the host realization does not render (it lists emitted-file paths, not their \
+                 contents, and owns no render selection or second-source pair); the realized \
+                 hermetic arms are the census and the completed-emission control"
+            ),
+            FixtureCheckRefusal::PositiveControlNotHermetic => write!(
+                f,
+                "a completed/emitted/module-count positive control was asked of the measure-armed \
+                 single-source fold, which renders nothing and so reports no emitted files and no \
+                 module count; positive emission controls belong on a hermetic manifest"
             ),
         }
     }
@@ -14533,11 +14578,12 @@ pub fn run_bootstrap_dag_operation(
     receipt_parameter: &str,
     receipt_root: &str,
 ) -> ! {
-    // THE RECEIPT NAMES THE SEED BY ITS BUILD IDENTITY: the build slice it was compiled from, carried
-    // in its bytes (`target_invocation_host` `CARRIED_BUILD_SLICE_IDENTITY`). It moves only when a
-    // source the executable links moves, so a library that reads it recompiles only when it would
-    // have anyway.
-    let seed_identity = target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY;
+    // THE RECEIPT NAMES THE SEED BY ITS COMPILER IDENTITY: the fold of the build slice it was
+    // compiled from and the toolchain that compiled it, carried in its bytes
+    // (`closure_identity::CARRIED_COMPILER_IDENTITY`, what `--version` prints). It moves only when a
+    // source the executable links or its toolchain moves, so a library that reads it recompiles only
+    // when it would have anyway.
+    let seed_identity = crate::closure_identity::CARRIED_COMPILER_IDENTITY;
     if source_roots.is_empty() || entry_path.is_empty() || declaration_module.is_empty() {
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);

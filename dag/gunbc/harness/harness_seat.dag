@@ -5,6 +5,7 @@ import gunbc.serving.rented_replica { RentedReplicaIdentity, rented_replica_wire
 import gunbc.serving.session_store { ServingSessionEntry, serving_session_record_for_request }
 import std.types { String, Bool, Int, NonEmptyStr, List, EpochSecs }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
+import std.durable_fence { Fence }
 import std.nat { Nat, Zero, Succ, nat_range_inclusive, nat_min }
 import std.measure { Measure, Count, One, money_amount_micro, second, measure_count, TokenCount, Second, second_count, MoneyPerSecond, MoneyAmountMicro }
 import extdeps.accounting.encumbrance { Held, Expended, Released }
@@ -31,7 +32,7 @@ import product.capacity.pool_events {
 }
 import std.retry_law { RetryLaw }
 import std.resource_release_law { QuiescenceRequired }
-import product.capacity.lease { LeasePolicy, LeaseGrant, GrantIdentity, LeaseFence, lease_grant, lease_fence_of }
+import product.capacity.lease { LeasePolicy, LeaseGrant, GrantIdentity, lease_grant, lease_fence_of }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import gunbc.fabric.fabric_event_log {
   HeadExpectation, event_log_refusal_wire, SeatStoreRefused, SeatStandingStoreRefused, HeadObserved, HeadObservationRefused, event_log_observe_head, EventAppended,
@@ -1508,7 +1509,7 @@ type HarnessCommitFence
 // AN UNREAD GRANT OR AN UNREAD CLOCK CANNOT AUTHORIZE COMPLETION: no fence is built, so there is nothing
 // for commit_attempt_durable to admit. The time in the fence is the one observed at completion, passed in
 // by the caller that just read it; nothing here copies granted_at forward as "now".
-fn harness_commit_fence(current: LeaseGrant?, presented: LeaseFence, at: EpochSecs?) -> HarnessCommitFence {
+fn harness_commit_fence(current: LeaseGrant?, presented: Fence, at: EpochSecs?) -> HarnessCommitFence {
   match current {
     Absent => HarnessCommitGrantUnread
     Present { value: g } =>
@@ -1920,7 +1921,7 @@ type HarnessReleaseCapability {
 // bearer carries the ceiling its seat was taken against, exactly as it already carries the
 // generation and the fence.
 fn harness_release_capability(partition: PartitionId, ceiling: Nat, grant: LeaseGrant) -> HarnessReleaseCapability {
-  HarnessReleaseCapability { partition: partition, ceiling: ceiling, reference: grant.reference, grant: grant.fence.grant, generation: grant.fence.generation }
+  HarnessReleaseCapability { partition: partition, ceiling: ceiling, reference: grant.reference, grant: (grant.fence.resource as String) as GrantIdentity, generation: grant.fence.generation }
 }
 
 fn harness_release_capability_wire(c: HarnessReleaseCapability) -> String {

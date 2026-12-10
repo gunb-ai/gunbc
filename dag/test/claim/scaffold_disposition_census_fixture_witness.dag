@@ -1,7 +1,26 @@
 module test.claim.scaffold_disposition_census_fixture_witness
 
-import std.algebra { count_where, for_all, list_map, unique }
-import v2.std.decl_index { DeclFact, DataItem, FnItem }
+import std.algebra { contains, count_where, for_all, is_prefix_of, list_append, list_map, unique }
+import std.optional { Optional }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.filesystem.filesystem_io {
+  FilesystemDirectoryListed,
+  FilesystemDirectoryListingRefused,
+  FilesystemDirectorySubjectRefused,
+  FilesystemListingObservation,
+  filesystem_listing_entry_names,
+  filesystem_listing_observation,
+}
+import v2.extdeps.file_system { Filesystem }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.decl_index { DeclFact, DataItem, FnItem, OtherItem, qualified_name_from_module }
+import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import gunbc.source_root_read { source_root_child_path }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
 import v2.std.decl_facts_skeleton { decl_facts_matching_qualified_name }
 import test.fixture.scaffold_disposition_census.expected_classification {
   scaffold_disposition_census_expected_rows,
@@ -9,6 +28,7 @@ import test.fixture.scaffold_disposition_census.expected_classification {
   scaffold_census_planted_ambiguous_qualified_name,
   scaffold_census_planted_ambiguous_control_facts,
   scaffold_census_planted_missing_qualified_name,
+  scaffold_disposition_census_fixture_pool_roots,
   ExpectedScaffoldCensusRow,
   NonDisposition,
   Terminal,
@@ -27,6 +47,11 @@ import test.fixture.scaffold_disposition_census.expected_classification {
 // each specimen into its expected state -- that consumer does not exist yet; this witness proves
 // the fixtures and oracle it will consume are well-formed and non-vacuous, so the oracle counts are
 // a true oracle rather than a measurement copied from the tree.
+
+// This witness reads the checkout it is run from: the three pool homes through the keyed read, and the
+// one pool directory through `Filesystem.List`. It writes nothing, so it declares its live-tree reach
+// honestly rather than leaving the dispatch site undeclared.
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 fn qualified_names_of(facts: List<DeclFact>) -> List<String> {
   list_map(xs: facts, f: fn(f) { f.qualified_name })
@@ -116,4 +141,468 @@ test fn scaffold_disposition_census_identity_adversarial_controls_both_expect_re
         }
       }
     )
+}
+
+// ---------------------------------------------------------------------------
+// RESTORED: the six pool-side claim identities layer 0 deleted from this file with the host
+// declaration-fact reader `decl_facts(pool_roots:)` (3839fd3e9b7 / gunbc#17517, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read).
+//
+// THIS IS A BOUNDED POPULATION, NOT A CORPUS SCAN, so it is a PORT and not a retirement. The pool is
+// `scaffold_disposition_census_fixture_pool_roots` -- ONE fixture directory,
+// `dag/test/fixture/scaffold_disposition_census/pool` -- and it holds exactly THREE homes:
+// `...pool.specimens`, `...pool.decoy_record`, `...pool.decoy_nullary`. The deleted rows asked about
+// declarations in those three files, so the observation comes back on
+// `v2.compiler.module_file_read.home_module_read` of each of them (the read since gunbc#17623 refuses a
+// file whose header names another module, so a sibling file cannot stand in for a promised home), and
+// the two-sided oracle identity join is kept over the population that read acquires.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface). `scaffold_disposition_census_fixture_pool_is_nonempty`
+// is this module's ONE inhabitance claim: the only claim in the file that touches a real home. It reads
+// all THREE homes, each EXACTLY ONCE, sharing one prepared front end (two further homes after the first
+// are parses, not preparations -- gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run).
+// No cache, no memo, no module-scope data row: `scaffold_census_pool_facts` is a fn called from that claim
+// alone, and every other claim here -- the four restored controls and the seven rows that survived layer 0
+// -- reads nothing and judges supplied input shaped like the read's output.
+//
+// WHAT THE READ CAN AND CANNOT ESTABLISH, STATED HONESTLY. The keyed read hands over the NORMALIZED tree,
+// and normalize consumes the `dag_surface_data_decl` production: a `data` declaration lands as a named
+// nullary Arrow member (v2.lens.mandatory_tag records the lowered carrier shape, citing
+// v2.compiler.body_lowering_fold body_lower_data_decl_to_member, #12197). So the DataItem/FnItem SPLIT of
+// the acquired population -- the half the deleted `..._fn_kind_declarations_are_excluded_from_data_facts`
+// row carried -- is NOT derivable from the read by any shared authority today, and no consumer-side kind
+// classifier is invented here (an invented one is exactly the lexeme-shape heuristic this repo refuses).
+// That half is therefore WITHHELD at a representation-conservation prerequisite of its own -- the keyed
+// read must conserve a declaration's KIND (function vs data) the way it conserves a file's identity,
+// proposed id `keyed-read-conserves-declaration-kind-fn-vs-data`; NO roadmap node covers it at this head
+// (searched: roadmap_authority.dag has nothing on fn/data kind through the read, and the only kind
+// authorities in the tree, v2.std.decl_index.decl_facts_is_fn_like and
+// v2.compiler.lexical_scope.declaration_names_value, take a kind they are handed rather than establishing
+// one from the read). Requested of keen-otter-775 for filing. It is NOT withheld at
+// `keyed-read-conserves-construction-spelling-provenance`, which is about constructor occurrence vs
+// authored identity, not about declaration kind. Reported rather than ported around; the
+// acquired facts carry `kind: OtherItem`, which is the honest "this observation does not classify kind"
+// arm (no consumer below reads `kind`). What the single acquisition DOES establish live, over the real
+// three homes, is the identity set in BOTH directions: the pool is non-empty, it contains every oracle
+// name, it contains the two named fn declarations, it contains NOTHING ELSE (so an extra declaration, a
+// moved file, or a header that names another module all go red), the planted-missing identity has zero
+// matches in the real pool, and every acquired fact's path sits under the one declared pool root.
+// ---------------------------------------------------------------------------
+
+// The three named homes, spelled as module names, from the one declared pool root. Directory membership
+// is kept as its own obligation below (the manager's instruction), so a fourth file added to the pool
+// directory is a red this file must answer rather than an unobserved widening.
+// The ONE pool directory, named once, for the bounded directory-membership observation below. This is a
+// listing of a single declared fixture directory through the standing filesystem authority
+// (`v2.extdeps.file_system.Filesystem.List`, classified by
+// `extdeps.filesystem.filesystem_io.filesystem_listing_observation` -- the same pair the materialization
+// store sweep and `test.claim.filesystem_list_hermetic_witness` use), NOT a corpus walk: no directory
+// outside this one is ever listed, and no host reader returns.
+data scaffold_census_pool_directory: String = "dag/test/fixture/scaffold_disposition_census/pool"
+
+// What ONE keyed read of ONE promised home established. A refusal keeps its cause and contributes no
+// facts, so it can never be laundered into an observed absence.
+type ScaffoldCensusHomeObservation =
+    ScaffoldCensusHomeObserved { home: String, file: String, facts: List<DeclFact> }
+  | ScaffoldCensusHomeUnread { home: String, file: Optional<String>, cause: String }
+
+data scaffold_census_pool_home_specimens: String = "test.fixture.scaffold_disposition_census.pool.specimens"
+
+data scaffold_census_pool_home_decoy_record: String = "test.fixture.scaffold_disposition_census.pool.decoy_record"
+
+data scaffold_census_pool_home_decoy_nullary: String = "test.fixture.scaffold_disposition_census.pool.decoy_nullary"
+
+// The two root bindings the three homes carry that the oracle does NOT list: the two `fn` declarations.
+// AUTHORED (an expectation, not a measurement) rather than derived from the read, because the read's
+// normalized tree cannot classify kind for any shared authority today (see the withheld half above). The
+// inhabitance claim requires the acquired value-declaration population to be exactly the oracle's 17 names
+// plus these 2, in both directions, so a declaration added anywhere in the pool, or removed from it, goes
+// red here instead of widening the claim unnoticed.
+data scaffold_census_pool_non_oracle_names: List<String> = [
+  "test.fixture.scaffold_disposition_census.pool.specimens.compute_disposition_specimen_value",
+  "test.fixture.scaffold_disposition_census.pool.specimens.plain_fn_specimen"
+]
+
+data scaffold_census_supplied_pool_path: String = "dag/test/fixture/scaffold_disposition_census/pool/specimens.dag"
+
+data scaffold_census_supplied_body_leaf: Node = Node {
+  kind: TypeNode { connective: Atom { identity: ^scaffold_census_supplied_leaf } },
+  children: [],
+  occurrence_id: OccurrenceSynthetic
+}
+
+// The pool's whole authored name set: the oracle's data declarations plus the four authored remainder
+// names. Used both by the live join and by the supplied controls, which judge populations shaped exactly
+// like the acquisition below.
+fn scaffold_census_expected_pool_names() -> List<String> {
+  list_append(left: scaffold_disposition_census_oracle_qualified_names, right: scaffold_census_pool_non_oracle_names)
+}
+
+fn scaffold_census_fact_of(home: String, binding: ModuleRootBinding, read_file: String) -> DeclFact {
+  DeclFact {
+    qualified_name: qualified_name_from_module(module_name: home, name: symbol_lexeme(sym: binding.name)),
+    name: symbol_lexeme(sym: binding.name),
+    kind: OtherItem,
+    node: binding.declaration,
+    rel_path: read_file
+  }
+}
+
+// ONE keyed read of ONE named home: the module's own file through the front end, its root bindings as
+// facts shaped exactly like the deleted census rows. The population is PROJECTED through the SHARED
+// predicate `v2.compiler.lexical_scope.declaration_names_value` -- "A DECLARATION NAMES A VALUE EXACTLY
+// WHEN IT IS AN ARROW ... while a type or a namespace is not", the same predicate module acquisition itself
+// reads (src/v2/compiler/lexical_scope.dag). That is what makes this the census's population: the deleted
+// rows were value declarations. No witness-local shape test is invented here; the projection is the
+// compiler's own. An unread or refusing home contributes NO facts, so the identity join below goes red
+// rather than crediting an absence the read never established (a refusal is never counted as an observed
+// absence).
+fn scaffold_census_home_observation(
+  home: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules,
+) -> ScaffoldCensusHomeObservation {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: read_home, file: read_file, cause: cause } =>
+      ScaffoldCensusHomeUnread { home: read_home, file: read_file, cause: cause }
+    HomeModuleParsed { home: read_home, file: read_file, root: _, imported: _, bindings: bindings } =>
+      ScaffoldCensusHomeObserved {
+        home: read_home,
+        file: read_file,
+        facts: fold(bindings, init: [], f: fn(acc, binding) {
+          if declaration_names_value(declaration: binding.declaration) {
+            Cons { head: scaffold_census_fact_of(home: read_home, binding: binding, read_file: read_file), tail: acc }
+          } else {
+            acc
+          }
+        }),
+      }
+  }
+}
+
+// THE SINGLE ACQUISITION: the three named homes, read once each under one prepared front end, called
+// from the one inhabitance claim below and from nothing else.
+fn scaffold_census_pool_observations() -> List<ScaffoldCensusHomeObservation> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Empty
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      list_append(
+        left: [
+          scaffold_census_home_observation(
+            home: scaffold_census_pool_home_specimens,
+            prepared: prepared,
+            lex: lex,
+          ),
+        ],
+        right: list_append(
+          left: [
+            scaffold_census_home_observation(
+              home: scaffold_census_pool_home_decoy_record,
+              prepared: prepared,
+              lex: lex,
+            ),
+          ],
+          right: [
+            scaffold_census_home_observation(
+              home: scaffold_census_pool_home_decoy_nullary,
+              prepared: prepared,
+              lex: lex,
+            ),
+          ],
+        ),
+      )
+    }
+  }
+}
+
+// Projection of the single acquisition, not a second read: the value declarations each home answered with.
+fn scaffold_census_pool_facts(observations: List<ScaffoldCensusHomeObservation>) -> List<DeclFact> {
+  fold(observations, init: [], f: fn(acc, observation) {
+    match observation {
+      ScaffoldCensusHomeUnread { home: _, file: _, cause: _ } => acc
+      ScaffoldCensusHomeObserved { home: _, file: _, facts: facts } => list_append(left: acc, right: facts)
+    }
+  })
+}
+
+// Projection of the same acquisition: the file each promised home was read from.
+fn scaffold_census_pool_files(observations: List<ScaffoldCensusHomeObservation>) -> List<String> {
+  fold(observations, init: [], f: fn(acc, observation) {
+    match observation {
+      ScaffoldCensusHomeUnread { home: _, file: _, cause: _ } => acc
+      ScaffoldCensusHomeObserved { home: _, file: file, facts: _ } => list_append(left: acc, right: [ file ])
+    }
+  })
+}
+
+// Every promised home answered. An unread home is a refusal this claim reports, never an absence it accepts.
+fn scaffold_census_pool_all_read(observations: List<ScaffoldCensusHomeObservation>) -> Bool {
+  length(xs: observations) == 3
+    && for_all(xs: observations, predicate: fn(observation) {
+      match observation {
+        ScaffoldCensusHomeUnread { home: _, file: _, cause: _ } => false
+        ScaffoldCensusHomeObserved { home: _, file: _, facts: _ } => true
+      }
+    })
+}
+
+// BOUNDED DIRECTORY MEMBERSHIP, restored through the standing filesystem authority: the ONE pool directory is
+// listed and matched against the acquired files by EXACT PATH IDENTITY, in both directions.
+//
+// IDENTITY, NOT CONTAINMENT. A listed entry matches an acquired file exactly when
+// `source_root_child_path(directory: <pool>, name: entry) == file` -- the same directory-child construction
+// `v2.compiler.module_acquisition` uses to reach a host file (`gunbc.source_root_read`) -- so a listed
+// `record.dag` does NOT match the acquired `…/pool/decoy_record.dag`, which a substring test credited. The
+// executed probe `…-scaffold-record-dag-shadow-r2` is that case: a file named `record.dag` in the pool goes
+// red, not green.
+//
+// NESTED ENTRIES ARE NOT ALLOWED, and the reason is the fixture's own shape: the three promised homes are
+// SIBLING module names under one pool root, so the keyed read derives each one as ONE DIRECT CHILD of that
+// directory (`v2.compiler.source_authority module_file` maps `a.b.c` to `dag/a/b/c.dag`, and all three share
+// the pool prefix). The identity test above therefore refuses anything that is not exactly such a child -- a
+// nested spelling (`sub/x.dag`), a subdirectory, or any other name -- because no acquired path can equal it.
+// A listing that itself refuses WITHHOLDS the conclusion (the claim does not hold) rather than reading a
+// failed listing as an empty directory.
+fn scaffold_census_pool_directory_membership(observations: List<ScaffoldCensusHomeObservation>) -> Bool {
+  let listed = Filesystem.List(path: scaffold_census_pool_directory)
+  let observed = filesystem_listing_observation(
+    directory: scaffold_census_pool_directory,
+    success: listed.success,
+    entries: listed.entries,
+    error: listed.error,
+  )
+  let acquired = scaffold_census_pool_files(observations: observations)
+  match observed {
+    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => false
+    FilesystemDirectoryListingRefused { directory: _, error: _ } => false
+    FilesystemDirectoryListed(listing) => {
+      let entries = filesystem_listing_entry_names(listing: listing)
+      for_all(xs: entries, predicate: fn(entry) {
+        any(xs: acquired, predicate: fn(file) {
+          source_root_child_path(directory: scaffold_census_pool_directory, name: entry) == file
+        })
+      })
+        && for_all(xs: acquired, predicate: fn(file) {
+          any(xs: entries, predicate: fn(entry) {
+            source_root_child_path(directory: scaffold_census_pool_directory, name: entry) == file
+          })
+        })
+    }
+  }
+}
+
+// The IDENTITY set of a name list, in first-appearance order. Completeness here is an identity join, so
+// the claim ranges over distinct identities: whether the front end binds a lowered member alongside the
+// declaration it lowers is the front end's business, not this claim's. (`unique` is the predicate that
+// ASKS whether a list is duplicate-free; this is the projection that makes one.)
+fn scaffold_census_distinct(names: List<String>) -> List<String> {
+  fold(names, init: [], f: fn(acc, name) {
+    if contains(xs: acc, item: name, eq: str_eq) {
+      acc
+    } else {
+      Cons { head: name, tail: acc }
+    }
+  })
+}
+
+fn scaffold_census_facts_of_names(names: List<String>) -> List<DeclFact> {
+  list_map(xs: names, f: fn(name) {
+    DeclFact {
+      qualified_name: name,
+      name: name,
+      kind: OtherItem,
+      node: scaffold_census_supplied_body_leaf,
+      rel_path: scaffold_census_supplied_pool_path
+    }
+  })
+}
+
+// THE ONE INHABITANCE CLAIM OF THIS MODULE. Restored identity (layer 0 deleted it as
+// `scaffold_disposition_census_fixture_pool_is_nonempty`), and it carries the live set the deleted family
+// shared, all of it over the one acquired population.
+test fn scaffold_disposition_census_fixture_pool_is_nonempty() -> Bool {
+  let observations = scaffold_census_pool_observations()
+  let facts = scaffold_census_pool_facts(observations: observations)
+  // The IDENTITY set, not the multiset: completeness here is an identity join, and whether the front end
+  // binds a lowered member alongside its declaration is the front end's business, not this claim's.
+  let names = scaffold_census_distinct(names: qualified_names_of(facts: facts))
+  let expected = scaffold_census_expected_pool_names()
+  scaffold_census_pool_all_read(observations: observations)
+    // non-emptiness of the real pool, the deleted claim's own words
+    && length(xs: facts) > 0
+    // The IDENTITY JOIN is the authority on population size, not a pinned count: a literal here would
+    // refuse a probe that only ADDS a declaration before the join is ever consulted, and would need an
+    // edit for every legitimate fixture change. Completeness is established below in both directions.
+    // THE TWO-SIDED IDENTITY JOIN, over the FULL expected roster (the oracle's 17 plus the 2 authored
+    // remainder declarations), in both directions. Forward over the oracle alone was not enough: it let
+    // either authored remainder declaration vanish from the fixture unnoticed, because the reverse direction
+    // only ever asked whether what was acquired is a member of the expectation.
+    && for_all(xs: expected, predicate: fn(name) {
+      contains(xs: names, item: name, eq: str_eq)
+    })
+    && for_all(xs: names, predicate: fn(name) {
+      contains(xs: expected, item: name, eq: str_eq)
+    })
+    // the planted-missing identity has zero matches in the real pool
+    && length(xs: decl_facts_matching_qualified_name(qn: scaffold_census_planted_missing_qualified_name, facts: facts)) == 0
+    // directory membership stays its own obligation, and it is OBSERVED: every acquired fact came from
+    // under the one declared pool root (so a home answered from elsewhere is a refusal, not a silent
+    // widening), AND a real listing of that one directory covers the acquired files in both directions
+    // (so a fourth fixture file in the pool is answered, not missed).
+    && for_all(xs: facts, predicate: fn(fact) {
+      any(xs: scaffold_disposition_census_fixture_pool_roots, predicate: fn(root) {
+        is_prefix_of(prefix: root, xs: fact.rel_path, eq: str_eq)
+      })
+    })
+    && scaffold_census_pool_directory_membership(observations: observations)
+}
+
+// ---- SUPPLIED CONTROLS: the other five restored identities -----------------
+//
+// Their live content is the single acquisition above (the instruction for this node: the ONE real
+// acquisition drives every live obligation instead of six identities each paying a read). What is restored
+// here is each identity's DECISION over supplied input shaped like the read's output, including the halves
+// that must be able to fail, so the wall is not a walk that collected nothing. Each control is paired with
+// the live conjunct of the inhabitance claim it mirrors, in its comment.
+
+// SUPPLIED population for the two containment controls: the pool's expected names, shaped like the
+// acquired facts.
+fn scaffold_census_supplied_pool_facts() -> List<DeclFact> {
+  scaffold_census_facts_of_names(names: scaffold_census_expected_pool_names())
+}
+
+fn scaffold_census_supplied_pool_qualified_names() -> List<String> {
+  qualified_names_of(facts: scaffold_census_supplied_pool_facts())
+}
+
+// RESTORED identity: `..._oracle_covers_every_real_data_declaration`. Live half: the oracle-covers-acquired
+// conjunct of the inhabitance claim, over the real three homes. Here: the same containment law admits the
+// supplied pool population, is non-empty, and REFUSES a population with a planted name in it -- so the law
+// is discriminating rather than vacuously satisfied.
+data scaffold_census_planted_extra_name: String = "test.fixture.scaffold_disposition_census.pool.specimens.planted_extra_specimen"
+
+test fn scaffold_disposition_census_oracle_covers_every_real_data_declaration() -> Bool {
+  let names = scaffold_census_supplied_pool_qualified_names()
+  length(xs: names) == 19
+    && for_all(xs: names, predicate: fn(name) {
+      contains(xs: scaffold_disposition_census_oracle_qualified_names, item: name, eq: str_eq)
+        || contains(xs: scaffold_census_pool_non_oracle_names, item: name, eq: str_eq)
+    })
+    && !for_all(xs: list_append(left: names, right: [ scaffold_census_planted_extra_name ]), predicate: fn(name) {
+      contains(xs: scaffold_disposition_census_oracle_qualified_names, item: name, eq: str_eq)
+        || contains(xs: scaffold_census_pool_non_oracle_names, item: name, eq: str_eq)
+    })
+}
+
+// RESTORED identity: `..._oracle_names_no_extra_declarations`. Live half: the acquired-names-within-expected
+// conjunct of the inhabitance claim, over the real three homes. Here: every oracle name is found in the
+// supplied pool population, and dropping one declaration from that population makes the same law refuse --
+// which is what "no extras" has to mean in both directions.
+test fn scaffold_disposition_census_oracle_names_no_extra_declarations() -> Bool {
+  let names = scaffold_census_supplied_pool_qualified_names()
+  for_all(xs: scaffold_disposition_census_oracle_qualified_names, predicate: fn(name) {
+    contains(xs: names, item: name, eq: str_eq)
+  })
+    && !for_all(xs: scaffold_disposition_census_oracle_qualified_names, predicate: fn(name) {
+      contains(xs: filter(xs: names, predicate: fn(candidate) {
+        candidate != "test.fixture.scaffold_disposition_census.pool.decoy_nullary.decoy_nullary_scaffold_specimen"
+      }), item: name, eq: str_eq)
+    })
+}
+
+// RESTORED identity: the red control that the identity join discriminates rather than trivially succeeding
+// -- a smaller, deliberately incomplete name list FAILS the exact containment check the full one passes.
+data scaffold_disposition_census_deliberately_incomplete_oracle_names: List<String> = [
+  "test.fixture.scaffold_disposition_census.pool.specimens.plain_int_specimen"
+]
+
+test fn scaffold_disposition_census_identity_join_discriminates_incomplete_oracle_red() -> Bool {
+  let names = scaffold_census_supplied_pool_qualified_names()
+  !for_all(xs: names, predicate: fn(name) {
+    contains(xs: scaffold_disposition_census_deliberately_incomplete_oracle_names, item: name, eq: str_eq)
+  })
+    && for_all(xs: names, predicate: fn(name) {
+      contains(xs: scaffold_census_expected_pool_names(), item: name, eq: str_eq)
+    })
+}
+
+// RESTORED identity: fn declarations are excluded from the data facts. The MECHANISM is established here
+// over supplied input -- a population containing one FnItem and one DataItem, where the data projection
+// drops the fn and the fn projection keeps it. The real-population split (the census-era kind tags on the
+// three homes' own declarations) is WITHHELD at the declaration-kind prerequisite
+// `keyed-read-conserves-declaration-kind-fn-vs-data` (proposed id; no roadmap node covers it at this head
+// -- see the module header), because normalize lowers a data declaration to a named nullary Arrow member
+// and no shared authority re-derives the tag from the read's node. It is NOT withheld at
+// `keyed-read-conserves-construction-spelling-provenance`, which conserves constructor occurrence vs
+// authored identity and is silent on declaration kind. No witness-local classifier replaces it, and no
+// lexeme-value exclusion is built here either (that other node's own red control includes a same-spelling
+// case, so nothing in this file may depend on comparing lexeme values to classify).
+data scaffold_census_kind_split_supplied_facts: List<DeclFact> = [
+  DeclFact {
+    qualified_name: "test.fixture.scaffold_disposition_census.pool.specimens.plain_int_specimen",
+    name: "plain_int_specimen",
+    kind: DataItem,
+    node: scaffold_census_supplied_body_leaf,
+    rel_path: scaffold_census_supplied_pool_path
+  },
+  DeclFact {
+    qualified_name: "test.fixture.scaffold_disposition_census.pool.specimens.plain_fn_specimen",
+    name: "plain_fn_specimen",
+    kind: FnItem,
+    node: scaffold_census_supplied_body_leaf,
+    rel_path: scaffold_census_supplied_pool_path
+  }
+]
+
+fn is_data_item(fact: DeclFact) -> Bool {
+  match fact.kind {
+    DataItem => true
+    _ => false
+  }
+}
+
+fn is_fn_item(fact: DeclFact) -> Bool {
+  match fact.kind {
+    FnItem => true
+    _ => false
+  }
+}
+
+test fn scaffold_disposition_census_fn_kind_declarations_are_excluded_from_data_facts() -> Bool {
+  let data_names = qualified_names_of(facts: filter(xs: scaffold_census_kind_split_supplied_facts, predicate: fn(fact) {
+    is_data_item(fact: fact)
+  }))
+  let fn_names = qualified_names_of(facts: filter(xs: scaffold_census_kind_split_supplied_facts, predicate: fn(fact) {
+    is_fn_item(fact: fact)
+  }))
+  length(xs: data_names) == 1
+    && length(xs: fn_names) == 1
+    && !any(xs: data_names, predicate: fn(qn) {
+      qn == "test.fixture.scaffold_disposition_census.pool.specimens.plain_fn_specimen"
+    })
+    && contains(xs: fn_names, item: "test.fixture.scaffold_disposition_census.pool.specimens.plain_fn_specimen", eq: str_eq)
+}
+
+// RESTORED identity: the planted-missing control has zero matches in the real pool. Live half: the
+// planted-missing conjunct of the inhabitance claim, over the acquired three-home population. Here: the
+// same query returns zero over the supplied pool-shaped population, the planted name is genuinely outside
+// the oracle, and a pool that DOES contain it is found by the same query -- so the zero is an answer.
+test fn scaffold_disposition_census_planted_missing_control_has_zero_matches_in_real_pool() -> Bool {
+  length(xs: decl_facts_matching_qualified_name(
+    qn: scaffold_census_planted_missing_qualified_name,
+    facts: scaffold_census_supplied_pool_facts()
+  )) == 0
+    && !contains(
+      xs: scaffold_disposition_census_oracle_qualified_names,
+      item: scaffold_census_planted_missing_qualified_name,
+      eq: str_eq
+    )
+    && length(xs: decl_facts_matching_qualified_name(
+      qn: scaffold_census_planted_missing_qualified_name,
+      facts: list_append(
+        left: scaffold_census_supplied_pool_facts(),
+        right: scaffold_census_facts_of_names(names: [ scaffold_census_planted_missing_qualified_name ])
+      )
+    )) == 1
 }

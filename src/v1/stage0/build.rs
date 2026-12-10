@@ -8,12 +8,16 @@ use std::path::Path;
 #[path = "src/cli_run/build_slice_identity.rs"]
 mod build_slice_identity;
 
-/// Watch every build-slice member and stamp the slice identity as THE executable's identity,
-/// `GUNBC_BUILD_IDENTITY`: what `--version` prints, what a bootstrap receipt names as its seed, and
-/// what `gunbc test` compares with the checkout. It is derived from the sources that cause the
-/// binary and from nothing else -- no git HEAD, ref, index or caller-supplied tree identity -- so a
-/// commit that changes no member compiles nothing and leaves the identity where it was, and two
-/// checkouts whose members hold the same bytes stamp the same identity. Cargo reruns a build script
+/// Watch every build-slice member, observe the toolchain building this image, and stamp THE
+/// executable's identity, `GUNBC_BUILD_IDENTITY`: `compiler_identity_from_sources` over the slice
+/// identity and the toolchain observation, folded here and only here. It is what `--version`
+/// prints, what a bootstrap receipt names as its seed, and the compiler term every reuse key
+/// consumes (`closure_identity::transform_content_digest` projects this stamp; it never refolds).
+/// The slice identity is stamped beside it as `GUNBC_BUILD_SLICE_IDENTITY`, which `gunbc test`
+/// compares with the checkout. Both are derived from the causes of the binary and from nothing
+/// else -- no git HEAD, ref, index or caller-supplied tree identity -- so a commit that changes no
+/// member compiles nothing and leaves the identity where it was, two checkouts whose members hold
+/// the same bytes under one toolchain stamp the same identity, and two toolchains never do. Cargo reruns a build script
 /// only for the paths it names. The executable's identity must go stale when ANY source it links
 /// changes, not only this package's `src`. Measured 2026-09-19 (BuildBuddy, gunbc#11693): with
 /// only this package's inputs watched, an unstaged edit to `../stage0_v1_infer/src/lib.rs` was
@@ -45,6 +49,28 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
     println!(
         "cargo:rustc-env={}={identity}",
         build_slice_identity::BUILD_SLICE_IDENTITY_ENV
+    );
+    // THE OTHER CAUSAL INPUT OF THE NATIVE COMPILER'S IDENTITY. `cargo` sets `RUSTC` to the compiler
+    // it is driving, so this observes the toolchain that is producing this image — the one fact the
+    // slice cannot carry, because the slice is a CHECKOUT's declaration and its toolchain member is
+    // the pin. A rustc change is a different compiler, so the identity must move with it; cargo
+    // fingerprints the build script on the rustc version, which restamps here. Stamped apart from
+    // the slice, and folded with it under a tag of its own, so the compiler identity stays its own
+    // quantity and neither axis is read as the other.
+    println!("cargo:rerun-if-env-changed=RUSTC");
+    let toolchain =
+        build_slice_identity::observed_build_toolchain_identity().unwrap_or_else(|cause| {
+            panic!("gunbc build: the build toolchain identity is refused: {cause}")
+        });
+    println!(
+        "cargo:rustc-env={}={toolchain}",
+        build_slice_identity::BUILD_TOOLCHAIN_IDENTITY_ENV
+    );
+    // THE ONE FOLD, ONCE. Every reader of the compiler identity reads this stamp.
+    let compiler = build_slice_identity::compiler_identity_from_sources(&identity, &toolchain);
+    println!(
+        "cargo:rustc-env={}={compiler}",
+        build_slice_identity::COMPILER_IDENTITY_ENV
     );
 }
 

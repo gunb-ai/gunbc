@@ -21,7 +21,7 @@ import gunbc.stage0.stage0_executable_assembly_emit {
 }
 import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition, PublicOnlyComposition, PublicAndPrivateComposition }
 import gunbc.compute.work_request { work_build_slice_source }
-import gunbc.cli_dispatch_surface { CliBuildSliceIdentity, gunbc_cli_version_text }
+import gunbc.cli_dispatch_surface { CliCompilerIdentity, gunbc_cli_version_text }
 import std.content_hash { sha256_hex_digest }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -189,26 +189,26 @@ test fn a_member_line_reads_back_as_the_same_member() -> Bool {
   reads_back(m: ReadSetFile { path: "Cargo.toml" }) && reads_back(m: ReadSetDir { path: "src/v1/stage0/src" }) && reads_back(m: ReadSetProbe { path: "rust-toolchain" })
 }
 
-// THE VERSION IS THE SLICE'S IDENTITY, IN THE std.content_hash WIRE FORM, and names no commit. `gunbc --version`
-// prints the GUNBC_BUILD_IDENTITY build.rs stamps over the members above; this is the modeled spelling of that
-// string. Discriminating control: two slices differing in one digit report different versions, so the surface
-// cannot collapse distinct binaries' causes into one string.
-test fn the_version_is_the_build_slice_wire_form() -> Bool {
+// THE VERSION IS THE COMPILER IDENTITY, IN THE std.content_hash WIRE FORM, and names no commit. `gunbc --version`
+// prints the GUNBC_BUILD_IDENTITY build.rs folds over the members above and the toolchain that built them; this
+// is the modeled spelling of that string. Discriminating control: two identities differing in one digit report
+// different versions, so the surface cannot collapse distinct binaries' causes into one string.
+test fn the_version_is_the_compiler_identity_wire_form() -> Bool {
   match sha256_hex_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
     Present { value: slice } =>
-      gunbc_cli_version_text(identity: CliBuildSliceIdentity { slice: slice })
+      gunbc_cli_version_text(identity: CliCompilerIdentity { compiler: slice })
         == "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     Absent => false
   }
 }
 
-test fn distinct_slices_report_distinct_versions() -> Bool {
+test fn distinct_compiler_identities_report_distinct_versions() -> Bool {
   match sha256_hex_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
     Present { value: a } =>
       match sha256_hex_digest(hex: "1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
         Present { value: b } =>
-          gunbc_cli_version_text(identity: CliBuildSliceIdentity { slice: a })
-            != gunbc_cli_version_text(identity: CliBuildSliceIdentity { slice: b })
+          gunbc_cli_version_text(identity: CliCompilerIdentity { compiler: a })
+            != gunbc_cli_version_text(identity: CliCompilerIdentity { compiler: b })
         Absent => false
       }
     Absent => false

@@ -22,7 +22,7 @@ import product.fabric.demand {
   SatisfiedByTerminalReceipt, AttachToExistingExecution, RequireNewAttempt, AwaitAdmission,
   ReuseAcceptedStepReceipts, RefuseStepReuseAtDeclaredFrame,
 }
-import product.fabric.execution { ExecutionGrant, ReservationRef, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, LeaseIdentity }
+import product.fabric.execution { execution_lease_identity, ExecutionGrant, ReservationRef, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, LeaseIdentity }
 import product.fabric.supply { QuotedFlatPerGrant }
 import std.content_hash { content_hash_of_value }
 import product.fabric.arbitration {
@@ -139,11 +139,10 @@ fn running_grant() -> ExecutionGrant<NonEmptyStr>? {
           work: work_of(principal: "fabric", key: "work-1"),
           attempt: FabricIdentity { principal: "fabric", key: "attempt-1" },
           executor: "supplier",
-          lease: LeaseIdentity {
-            lease_key: "lease-1",
+          lease: execution_lease_identity(
+            resource: "lease-1",
             resource_fingerprint: content_hash_of_value(value: "slice-a"),
-            generation: 1,
-          },
+            generation: 1),
           issued_at: "2026-08-24T00:00:02Z",
           maximum_liability: money_amount_micro(count: 200000),
         },
@@ -699,11 +698,10 @@ fn second_running_grant() -> ExecutionGrant<NonEmptyStr>? {
           work: work_of(principal: "fabric", key: "work-1"),
           attempt: FabricIdentity { principal: "fabric", key: "attempt-2" },
           executor: "supplier",
-          lease: LeaseIdentity {
-            lease_key: "lease-2",
+          lease: execution_lease_identity(
+            resource: "lease-2",
             resource_fingerprint: content_hash_of_value(value: "slice-b"),
-            generation: 1,
-          },
+            generation: 1),
           issued_at: "2026-08-24T00:00:03Z",
           maximum_liability: money_amount_micro(count: 200000),
         },
