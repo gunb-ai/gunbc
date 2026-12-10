@@ -14,13 +14,14 @@ import gunbc.host.fleet_keypair_mint {
   FleetAddPrecondition, FleetAddContainer, FleetAddVersion,
   MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
   MintVerdictMintStep, MintVerdictContainerStep, FleetKeypairMintUncertain,
-  fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
+  fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds, fleet_add_delivery_of,
   redact_fleet_keypair_private, fleet_keypair_public_line_admitted, fleet_keypair_fingerprint_admitted,
   fleet_keypair_receipt_line, fleet_keypair_mint_receipt_text, fleet_keypair_mint_argv,
   FleetKeypairPairData,
   fleet_keypair_mint_key_file, fleet_keypair_mint_public_file, fleet_keypair_privkey_resource,
   fleet_keypair_unknown_outcome_guidance, fleet_keypair_pin_commit_rule,
 }
+import extdeps.transports.rest { RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable }
 import gunbc.design_ruling { the_mint_of_a_fleet_ssh_keypair_is_account_creation }
 import extdeps.github.actions { Step, RunStep, UsesStep, workflow_dispatch_max_inputs }
 import extdeps.filesystem.filesystem_io
@@ -286,6 +287,35 @@ test fn a_proven_non_dispatch_is_not_an_uncertainty_and_is_the_only_re_send_lice
           Uncertain { cause: _ } => may_resend_non_idempotent(d: dm) == false
           _ => false
         }
+      _ => false
+    }
+}
+
+// THE PRODUCTION CLASSIFIER KEEPS THEM APART, not just the carrier: driven through fleet_add_delivery_of on
+// the real REST refusal arms, a never-reached transport is a proven non-dispatch (the re-send licence), a
+// dispatched-but-unconfirmed commit and an undecodable response are uncertainties (no re-send), and a status
+// refusal is the store ANSWERING. A plant that collapses any of these onto another must flip this.
+test fn the_transport_classifier_keeps_non_dispatch_apart_from_uncertainty() -> Bool {
+  let pair = FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }
+  let unreached = fleet_add_delivery_of(exchange: RestExchangeUnreached { cause: "the connection reset before the request left" }, pair: pair)
+  let ambiguous = fleet_add_delivery_of(exchange: RestExchangeCommitAmbiguous { detail: "the connection dropped after the request reached the store" }, pair: pair)
+  let undecodable = fleet_add_delivery_of(exchange: RestExchangeUndecodable { status: 200, cause: "the version response could not be decoded" }, pair: pair)
+  let refused = fleet_add_delivery_of(exchange: RestExchangeStatusRefused { status: 403, body: concat("PERMISSION_DENIED ", planted_private) }, pair: pair)
+  match unreached {
+    ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: unreached) == true
+    _ => false
+  }
+    && match ambiguous {
+      Uncertain { cause: _ } => may_resend_non_idempotent(d: ambiguous) == false
+      _ => false
+    }
+    && match undecodable {
+      Uncertain { cause: _ } => may_resend_non_idempotent(d: undecodable) == false
+      _ => false
+    }
+    && match refused {
+      Answered { answer: MintVerdictStoreRefused { cause: c } } =>
+        !string_contains(s: c as String, pattern: planted_private)
       _ => false
     }
 }

@@ -15,7 +15,7 @@ import extdeps.cloud.gcp.secret_ref { secret_ref_secret_resource, SecretRef }
 import extdeps.cloud.gcp.secret_manager
 import extdeps.cloud.gcp.secret_manager { encode_sm_access_version_payload_wire }
 import extdeps.transports.rest {
-  classify_rest_refusal, RestMutationExchange, RestAnswered, RestRefused,
+  classify_rest_refusal, RestMutationExchange, RestAnswered, RestRefused, RestExchangeRefusal,
   RestExchangeStatusRefused, RestExchangeCommitAmbiguous, RestExchangeUnreached, RestExchangeUndecodable,
 }
 import gunbc.auth.access_token_source { WorkloadIdentityToken, ensure_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
@@ -521,6 +521,30 @@ fn fleet_keypair_establish_container(project: GcpProjectId, secret_id: NonEmptyS
 // refusal) is Answered; a transport that never reached the fleet is the PROVEN NON-DISPATCH, the sole re-send
 // licence; a dropped commit or an undecodable answer is a true Uncertainty whose only discharge is a readback.
 // The uncertainty's N carries the attempt's public half, so a later read compares against the intended pin.
+// THE ADD CLASSIFIER, PURE AND CLAIM-DRIVABLE: given the classified REST refusal for a version add, decide
+// the delivery. A proven non-dispatch (the request never reached the fleet) is the carrier's not-sent -- the
+// SOLE re-send licence. A dispatched-but-unconfirmed commit, or a response that arrived undecodable, is an
+// uncertainty: it may have landed, so nothing may be sent again. A status refusal is the store ANSWERING with
+// a refusal -- an answered delivery, not an uncertainty. Kept apart here so a control can drive each arm on
+// the production classifier rather than an injected delivery.
+fn fleet_add_delivery_of(exchange: RestExchangeRefusal, pair: FleetKeypairPairData) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
+  match exchange {
+    RestExchangeStatusRefused { status: _, body } =>
+      settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: body, private_half: pair.private_half)) })
+    RestExchangeCommitAmbiguous { detail } =>
+      uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: concat("the add was dispatched and its outcome is unknown: the connection may have dropped after the request reached the store: ", detail as String), private_half: pair.private_half), public_line: pair.public_line, fingerprint: pair.fingerprint })
+    // A transport that never reached the fleet is PROVEN NON-DISPATCH: it is the carrier's not-sent, the
+    // sole re-send licence -- not the may-have-landed uncertainty. The classifier separates the two, and
+    // the carrier holds them as their own states rather than a local quartet.
+    RestExchangeUnreached { cause } =>
+      proven_not_sent(FleetKeypairMintUncertain { cause: concat("the add never reached the fleet and may be re-run: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
+    // A response that arrived but could not be decoded may yet have been committed by the store, so it is
+    // an uncertainty, not a proven non-dispatch.
+    RestExchangeUndecodable { status: _, cause } =>
+      uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: the store answered but the response was undecodable: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
+  }
+}
+
 fn fleet_keypair_add_under_token(token: Secret, resource: String, pair: FleetKeypairPairData) -> Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> {
   match gcp.SecretManager.AddVersion(
     access_token: token,
@@ -530,21 +554,7 @@ fn fleet_keypair_add_under_token(token: Secret, resource: String, pair: FleetKey
     RestAnswered { answer: added } =>
       settled_by_answer(MintVerdictMinted { version_name: added.name as String, public_line: pair.public_line, fingerprint: pair.fingerprint })
     RestRefused { refusal } =>
-      match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
-        RestExchangeStatusRefused { status: _, body } =>
-          settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: body, private_half: pair.private_half)) })
-        RestExchangeCommitAmbiguous { detail } =>
-          uncertain(FleetKeypairMintUncertain { cause: redact_fleet_keypair_private(text: concat("the add was dispatched and its outcome is unknown: the connection may have dropped after the request reached the store: ", detail as String), private_half: pair.private_half), public_line: pair.public_line, fingerprint: pair.fingerprint })
-        // A transport that never reached the fleet is PROVEN NON-DISPATCH: it is the carrier's not-sent, the
-        // sole re-send licence -- not the may-have-landed uncertainty. The classifier separates the two, and
-        // the carrier holds them as their own states rather than a local quartet.
-        RestExchangeUnreached { cause } =>
-          proven_not_sent(FleetKeypairMintUncertain { cause: concat("the add never reached the fleet and may be re-run: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
-        // A response that arrived but could not be decoded may yet have been committed by the store, so it is
-        // an uncertainty, not a proven non-dispatch.
-        RestExchangeUndecodable { status: _, cause } =>
-          uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: the store answered but the response was undecodable: ", redact_fleet_keypair_private(text: cause as String, private_half: pair.private_half)), public_line: pair.public_line, fingerprint: pair.fingerprint })
-      }
+      fleet_add_delivery_of(exchange: classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }), pair: pair)
   }
 }
 
