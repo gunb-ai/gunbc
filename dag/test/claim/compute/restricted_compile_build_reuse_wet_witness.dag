@@ -4,13 +4,13 @@ module test.claim.compute.restricted_compile_build_reuse_wet_witness
 // DOES NOT VERIFY REFUSES THE REQUEST -- IT IS NEVER REBUILT (gunbc.design_ruling
 // restricted_compile_build_reuse_operator_approved_2026_12_09, guard two). The decision is the route's own
 // (gunbc.compute.restricted_compile_serve restricted_compile_build_dependency_of); the first claim supplies its
-// store readings at that interface, and the second runs it once over the real store: a build record committed with
-// its binary part through compute_store_commit, read back through compute_store_read and compute_dependency_read
-// as the route reads it, then the stored part's bytes changed on disk and read again.
+// store readings at that interface, and the last runs it once over the real store: a build record committed with
+// its binary part through the route's own commit (restricted_compile_store_commit), read back through compute_store_read
+// and compute_dependency_read as the route reads it, then the stored part's bytes changed on disk and read again.
 
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, String }
+import std.types { Bool, String, NonEmptyStr }
 import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
 import std.measure { byte_size }
 import std.materialization_provider { ArtifactRequest, ComputeWorkRequest }
@@ -18,23 +18,23 @@ import std.materialization_store_grant { WitnessScratchRoot }
 import std.cache_identity { compute_work_artifact_kind }
 import std.fabric_blob { fabric_blob_reading_path }
 import std.optional { Present, Absent }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget }
+import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
+import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, LocalStoreStagedPart }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.compute.compute_work_records { compute_work_log_path }
-import gunbc.compute.compute_producer_lease { compute_producer_leases }
 import gunbc.compute.work_request {
-  WorkSucceeded, WorkOutput, DependencyNotSucceeded, BuildGunbcBinaries, work_default_build, work_outcome_wire,
+  WorkSucceeded, DependencyNotSucceeded, BuildGunbcBinaries, CompileEntry, GunbcDriver, WorkSubject, GitTreeProvenance,
+  work_default_build, work_outcome_wire, work_outcome_wire_beside,
 }
 import gunbc.compute.work_provider_local {
-  ComputeStore, ComputeLayout, ComputeMaterialization, ComputeMemoized, ComputeCommitted, compute_store_commit,
+  ComputeStore, compute_work_binary_output,
   compute_store_read, compute_dependency_read, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted, ComputeStoreServed,
   ComputeDependencyRefused, ComputeDependencyResolved, NoComputeDependency, compute_dependency_build_isolation,
 }
 import gunbc.compute.restricted_compile_serve {
   restricted_compile_build_request, restricted_compile_build_dependency_of, RestrictedCompileBuildDependency, RestrictedBuildToMake, RestrictedBuildStored, RestrictedBuildRefused,
+  restricted_compile_store_commit, RestrictedCompileStored, restricted_compile_build_members, RestrictedCompileBinaryUse,
 }
-import test.claim.compute.attempt_lifecycle_wet_witness { instance_at, fixture_records, fixture_subject, fixture_toolchain }
+import test.claim.compute.attempt_lifecycle_wet_witness { fixture_subject, fixture_toolchain }
 
 fn refused_as_dependency(d: RestrictedCompileBuildDependency, identity: String) -> Bool {
   match d {
@@ -110,34 +110,41 @@ test fn a_missing_build_is_the_only_arm_that_builds() -> Bool {
     && refused_as_dependency(d: restricted_compile_build_dependency_of(identity: "build", record: served, read: empty), identity: "stored-build")
 }
 
-// THE REAL STORE, ONCE. CONTROL: a committed build record decides as stored, its binary the store's verified
-// reading under the store root. RED: the same record after its stored binary's bytes are changed on disk decides as
-// a refusal under the stored build's identity, and not as a build -- so a corrupted part launches no build.
+// THE REAL STORE, ONCE, THROUGH THE ROUTE'S OWN COMMIT AND DECISION (the inhabitance claim the supplied readings above
+// are paired with). CONTROL: a build record committed with its binary as the gunbc byte part
+// (restricted_compile_store_commit, the commit restricted_compile_build_committed makes) decides as stored, its binary
+// the store's verified reading under the store root, whose SHA-256 is the staged bytes' own; and the operation
+// document built beside that reading names the build's identity and that SHA-256 (guard three). RED: the same record
+// after its stored binary's bytes are changed on disk decides as a refusal under the stored build's identity, and not
+// as a build -- so a corrupted part launches no build.
 test fn a_corrupted_stored_binary_refuses_and_is_never_rebuilt_by_real_execution() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_buildreuse.XXXXXX").path
   let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: [LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: byte_size(count: 1048576) }] }
-  let layout = ComputeLayout {
-    root: root_path, work_dir: join([root_path, "/w"], ""), checkout: root_path, out_dir: root_path,
-    leases: compute_producer_leases(instance: instance_at(root: root_path)), producer_hold: none, identity_hex: "fixture", staging_dir: root_path, target_dir: root_path,
-    records: fixture_records(root: root_path),
-  }
-  let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: "built\n")
-  let staged = Filesystem.WriteCreateNew(path: join([root_path, "/w.gunbc"], ""), content: "gunbc-bytes")
+  let staged_path = join([root_path, "/build.gunbc"], "")
+  let staged = Filesystem.WriteCreateNew(path: staged_path, content: "gunbc-bytes")
   let tree = match git_object_id_from_untagged_hex(hex: "1111111111111111111111111111111111111111") { Present { value: oid } => oid  Absent => "1111111111111111111111111111111111111111" }
-  let request = ComputeWorkRequest { subject: fixture_subject(tree: tree), operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_dependency_build_isolation }
-  let outcome = WorkSucceeded { identity: "fixture-build", outputs: [WorkOutput { declared: "release/gunbc", blob: "b1" }], log_path: compute_work_log_path(records: layout.records) }
-  let committed = compute_store_commit(
-    materialization: ComputeMaterialization { store: store, request: request, plan: ComputeMemoized },
-    layout: layout, op: work_default_build(), outcome: outcome,
-    document: work_outcome_wire(o: outcome, subject: fixture_subject(tree: tree), op: work_default_build()))
+  let subject = WorkSubject { manifest: manifest_of(hex: "5555555555555555555555555555555555555555555555555555555555555555"), provenance: GitTreeProvenance { tree: tree } }
+  let request = ComputeWorkRequest { subject: subject, operation: work_default_build(), toolchain: fixture_toolchain(rustc: "rustc fixture"), isolation: compute_dependency_build_isolation }
+  let outcome = WorkSucceeded { identity: "fixture-build", outputs: [], log_path: "store:compute-work-log" }
+  let committed = restricted_compile_store_commit(store: store, request: request, document: work_outcome_wire(o: outcome, subject: subject, op: work_default_build()), log: "built\n",
+    parts: [LocalStoreStagedPart { id: compute_work_binary_output(b: GunbcDriver), staged: staged_path as NonEmptyStr }])
   let before = restricted_compile_build_dependency_of(identity: "fixture-build", record: compute_store_read(store: store, req: request), read: fn() { compute_dependency_read(store: store, build: request) })
   let part = match before { RestrictedBuildStored { identity: _, gunbc } => fabric_blob_reading_path(reading: gunbc) as String  _ => "" }
+  let named = match before {
+    RestrictedBuildStored { identity, gunbc } => {
+      let document = work_outcome_wire_beside(o: WorkSucceeded { identity: "fixture-compile", outputs: [], log_path: "store:compute-work-log" }, subject: subject, op: CompileEntry { entry: "dag/x.dag" }, beside: restricted_compile_build_members(binary: RestrictedCompileBinaryUse { identity: identity, gunbc: gunbc, launched: true }))
+      (gunbc.digest.hex as String) == sha256_hex_of_text(text: "gunbc-bytes")
+        && string_contains(s: document, pattern: join(["\"build\": {\"identity\": \"fixture-build\", \"gunbc_sha256\": \"", gunbc.digest.hex as String, "\"}"], ""))
+    }
+    _ => false
+  }
   let tampered = part != "" && Filesystem.Write(path: part, content: "gunbc-bytez").success
   let after = restricted_compile_build_dependency_of(identity: "fixture-build", record: compute_store_read(store: store, req: request), read: fn() { compute_dependency_read(store: store, build: request) })
   let removed = shell.Remove.RecursiveForce(path: root_path)
-  log.success && staged.success
-    && (match committed { ComputeCommitted => true  _ => false })
+  staged.success
+    && (match committed { RestrictedCompileStored => true  _ => false })
     && starts_with(s: part, prefix: root_path)
+    && named
     && tampered
     && refused_as_dependency(d: after, identity: "fixture-build")
     && !builds(d: after)

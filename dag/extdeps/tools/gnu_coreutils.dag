@@ -782,3 +782,41 @@ fn test_path_not_writable_arguments(path: NonEmptyStr) -> List<String> {
 fn echo_arguments(words: List<NonEmptyStr>) -> List<String> {
   map(words, w => w as String)
 }
+
+// wc -c PATH: print the byte count of PATH, a space and PATH, on one line (GNU coreutils manual, "wc invocation":
+// -c is "Print only the byte counts").
+fn wc_bytes_arguments(path: String) -> List<String> {
+  ["-c", path]
+}
+
+// chmod MODE PATH: set PATH's permission bits to the octal MODE (GNU coreutils manual, "chmod invocation"; an
+// octal mode replaces the bits outright, "Numeric Modes").
+fn chmod_mode_arguments(octal_mode: NonEmptyStr, path: String) -> List<String> {
+  [octal_mode as String, path]
+}
+
+fn tail_program() -> ProgramIdentity = uncataloged_program(invocation: "tail")
+fn head_program() -> ProgramIdentity = uncataloged_program(invocation: "head")
+
+// tail -n N PATH: write the last N lines of PATH (GNU coreutils manual, "tail invocation": -n "Output the last num
+// lines"). Lines are counted from the end by their newlines, so the last N complete lines are written whatever
+// bytes precede them.
+fn tail_last_lines_command(path: String, lines: Int) -> ArgvCommand {
+  argv_command(program: tail_program(), arguments: ["-n", to_string(value: lines), "--", path])
+}
+
+// head -c N PATH: write the first N bytes of PATH (GNU coreutils manual, "head invocation": -c "Print the first num
+// bytes").
+fn head_first_bytes_command(path: String, bytes: Int) -> ArgvCommand {
+  argv_command(program: head_program(), arguments: ["-c", to_string(value: bytes), "--", path])
+}
+
+// dd if=IN of=OUT iflag=skip_bytes,count_bytes skip=K count=N: copy N bytes of IN starting at byte K into OUT (GNU
+// coreutils manual, "dd invocation": skip_bytes and count_bytes make skip= and count= byte counts rather than block
+// counts). status=none keeps dd's statistics line out of the caller's log.
+fn dd_byte_span_command(input: String, output: String, skip: Int, count: Int) -> ArgvCommand {
+  argv_command(program: dd_program(), arguments: [
+    concat("if=", input), concat("of=", output), "iflag=skip_bytes,count_bytes",
+    concat("skip=", to_string(value: skip)), concat("count=", to_string(value: count)), "bs=1048576", "status=none",
+  ])
+}
