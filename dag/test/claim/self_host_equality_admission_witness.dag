@@ -11,15 +11,6 @@ import gunbc.compile_diagnostic_census {
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows,
-  fixture_has_class,
   CompileFixtureRow,
   inline_fixture_module,
   row_with_emitted_text,
@@ -33,8 +24,13 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_classes,
   selector_located,
   severity_blocking,
+  severity_either,
   cmp_eq,
-  cmp_at_least
+  cmp_at_least,
+  row_completed_emission,
+  rows_all,
+  manifest_fixture,
+  inline_fixture_module_at
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -649,36 +645,13 @@ data dk_hold_b_plain_source: String = "module dk.hold_b\nimport dk.box { DkBox }
 
 data dk_hold_b_compares_source: String = "module dk.hold_b\nimport dk.box { DkBox }\nimport dk.cell_b { DkCell }\ntype DkHoldB { b: DkBox<DkCell> }\nfn dk_same_b(x: DkHoldB, y: DkHoldB) -> Bool { x == y }\n"
 
-fn dk_run(a_compares: Bool, b_compares: Bool) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("dk/box.dag", dk_box_source),
-      fixture_source("dk/cell_a.dag", dk_cell_a_source),
-      fixture_source("dk/cell_b.dag", dk_cell_b_source),
-      fixture_source("dk/hold_a.dag", (if a_compares { dk_hold_a_compares_source } else { dk_hold_a_plain_source })),
-      fixture_source("dk/hold_b.dag", (if b_compares { dk_hold_b_compares_source } else { dk_hold_b_plain_source })),
-      fixture_source("dk/entry.dag", dk_entry_source)
-    ],
-    entry: "dk/entry.dag"
-  })
+
+test fn the_table_answers_the_holder_of_the_function_member_cell_by_identity() -> CompileFixtureRow {
+  rows_all(rows: [row_classes_at_least(dk_manifest(true, false), ["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_either(), 1), row_count(dk_manifest(true, false), selector_all_blocking(), cmp_at_least(), 1)])
 }
 
-test fn the_table_answers_the_holder_of_the_function_member_cell_by_identity() -> Bool {
-  match dk_run(a_compares: true, b_compares: false) {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "EqualityOnFunctionMember") || fixture_has_class(rows: rows, wanted: "EqualityMemberUnjudgeable")
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-test fn the_table_admits_the_holder_of_the_same_named_plain_cell_by_identity() -> Bool {
-  match dk_run(a_compares: false, b_compares: true) {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows: rows)) == 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn the_table_admits_the_holder_of_the_same_named_plain_cell_by_identity() -> CompileFixtureRow {
+  row_completed_emission(dk_manifest(false, true))
 }
 
 // AN IMPORTED GENERIC KEEPS ITS APPLIED ARGUMENTS (gunbc#15175, measured srdk22-srdk24 on gunbc compile): comparing
@@ -690,33 +663,13 @@ data dk_s9_red_source: String = "module dk.s9\nimport dk.box { DkBox }\ntype S9C
 
 data dk_s9_control_source: String = "module dk.s9\nimport dk.box { DkBox }\ntype S9Cell { v: Int }\nfn s9_same(x: DkBox<S9Cell>, y: DkBox<S9Cell>) -> Bool { x == y }\n"
 
-fn dk_s9_run(s9_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("dk/box.dag", dk_box_source),
-      fixture_source("dk/s9.dag", s9_source)
-    ],
-    entry: "dk/s9.dag"
-  })
+
+test fn an_imported_generic_applied_to_a_function_member_cell_refuses() -> CompileFixtureRow {
+  row_classes_at_least(dk_s9_manifest(dk_s9_red_source), ["EqualityMemberUnjudgeable", "EqualityOnFunctionMember"], severity_either(), 1)
 }
 
-test fn an_imported_generic_applied_to_a_function_member_cell_refuses() -> Bool {
-  match dk_s9_run(s9_source: dk_s9_red_source) {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "EqualityMemberUnjudgeable") || fixture_has_class(rows: rows, wanted: "EqualityOnFunctionMember")
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "EqualityMemberUnjudgeable") || fixture_has_class(rows: rows, wanted: "EqualityOnFunctionMember")
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-test fn an_imported_generic_applied_to_a_plain_cell_stays_admitted() -> Bool {
-  match dk_s9_run(s9_source: dk_s9_control_source) {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows: rows)) == 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn an_imported_generic_applied_to_a_plain_cell_stays_admitted() -> CompileFixtureRow {
+  row_completed_emission(dk_s9_manifest(dk_s9_control_source))
 }
 
 // A MARKER DECLARATION APPLIED AS AN ARGUMENT STAYS ADMITTED, BY A POSITIVE FACT (gunbc#15175, heal run 41981909434 on extdeps.vendor):
@@ -725,50 +678,42 @@ test fn an_imported_generic_applied_to_a_plain_cell_stays_admitted() -> Bool {
 // members, refinement, annotation or head-erasing property is a marker (equality_declaration_is_marker, read from the declaration) and the
 // table now names it. Absence from the table is still a refusal: the RED below applies the same generic to an alias of a function type, a
 // head in scope whose equality cannot be judged, and it must refuse. The positive row is the phantom marker.
+
+// THE RUNNER-ROUTE HERMETIC ACQUISITION for the dk_* claims. These drove the seed
+// `compile_fixture` (the hermetic render-everything host fold), so they port onto manifest_fixture
+// -- NOT single_module_fixture. The census-half `eq_census_fixture` above is the orthogonal
+// single-source measure-armed acquisition; acquisition is declared per constructor, not inferred
+// from module count.
+fn dk_manifest(a_compares: Bool, b_compares: Bool) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("dk/box.dag", dk_box_source), inline_fixture_module_at("dk/cell_a.dag", dk_cell_a_source), inline_fixture_module_at("dk/cell_b.dag", dk_cell_b_source), inline_fixture_module_at("dk/hold_a.dag", (if a_compares { dk_hold_a_compares_source } else { dk_hold_a_plain_source })), inline_fixture_module_at("dk/hold_b.dag", (if b_compares { dk_hold_b_compares_source } else { dk_hold_b_plain_source })), inline_fixture_module_at("dk/entry.dag", dk_entry_source)], "dk/entry.dag")
+}
+
+fn dk_s9_manifest(s9_source: String) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("dk/box.dag", dk_box_source), inline_fixture_module_at("dk/s9.dag", s9_source)], "dk/s9.dag")
+}
+
+fn dk_s10_manifest() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("dk/box.dag", dk_box_source), inline_fixture_module_at("dk/phantom.dag", dk_phantom_source), inline_fixture_module_at("dk/s10.dag", dk_s10_source)], "dk/s10.dag")
+}
+
+fn dk_s10_red_manifest() -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("dk/box.dag", dk_box_source), inline_fixture_module_at("dk/s10.dag", dk_s10_red_source)], "dk/s10.dag")
+}
+
 data dk_phantom_source: String = "module dk.phantom\ntype DkPhantom\n"
 
 data dk_s10_source: String = "module dk.s10\nimport dk.box { DkBox }\nimport dk.phantom { DkPhantom }\nfn s10_same(x: DkBox<DkPhantom>, y: DkBox<DkPhantom>) -> Bool { x == y }\n"
 
-fn dk_s10_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("dk/box.dag", dk_box_source),
-      fixture_source("dk/phantom.dag", dk_phantom_source),
-      fixture_source("dk/s10.dag", dk_s10_source)
-    ],
-    entry: "dk/s10.dag"
-  })
-}
 
-test fn an_imported_generic_applied_to_a_nullary_declared_type_stays_admitted() -> Bool {
-  match dk_s10_run() {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows: rows)) == 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn an_imported_generic_applied_to_a_nullary_declared_type_stays_admitted() -> CompileFixtureRow {
+  row_completed_emission(dk_s10_manifest())
 }
 
 data dk_s10_red_source: String = "module dk.s10\nimport dk.box { DkBox }\ntype DkFnAlias = fn(Int) -> Int\nfn s10_same(x: DkBox<DkFnAlias>, y: DkBox<DkFnAlias>) -> Bool { x == y }\n"
 
-fn dk_s10_red_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("dk/box.dag", dk_box_source),
-      fixture_source("dk/s10.dag", dk_s10_red_source)
-    ],
-    entry: "dk/s10.dag"
-  })
-}
 
-test fn an_imported_generic_applied_to_an_alias_of_a_function_type_still_refuses() -> Bool {
-  match dk_s10_red_run() {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "EqualityMemberUnjudgeable") || fixture_has_class(rows: rows, wanted: "EqualityOnFunctionMember")
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "EqualityMemberUnjudgeable") || fixture_has_class(rows: rows, wanted: "EqualityOnFunctionMember")
-    FixtureInstrumentRefused { cause: _ } => false
-  }
+test fn an_imported_generic_applied_to_an_alias_of_a_function_type_still_refuses() -> CompileFixtureRow {
+  row_classes_at_least(dk_s10_red_manifest(), ["EqualityMemberUnjudgeable", "EqualityOnFunctionMember"], severity_either(), 1)
 }
 
 // ============================================================================
