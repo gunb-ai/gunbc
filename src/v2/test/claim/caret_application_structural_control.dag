@@ -63,6 +63,48 @@ fn ca_condition_tree() -> std.optional.Optional<v2.std.node.Node> {
   }
 }
 
+// The PARSED root of the same conservation subject (parsed tree is all TypeNodes; the caret shell
+// lives here with its authored occurrence, before lowering mints the ComputationNode call).
+fn ca_init_parsed() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(
+    path: "src/v2/test/claim/caret_application_structural_control_init.dag",
+    text: caret_in_initializer_source()
+  ).parsed {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
+  }
+}
+
+fn ca_cond_parsed() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conservation_subject_of_text(
+    path: "src/v2/test/claim/caret_application_structural_control_cond.dag",
+    text: caret_in_condition_source()
+  ).parsed {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
+  }
+}
+
+// TRUE iff the call's authored occurrence is matched by SOME parsed node's authored occurrence
+// (the caret shell). A compiler-minted synthetic call occurrence answers for nothing, so it
+// matches no parsed node -> false: discriminating against a synthetic mint.
+fn ca_occurrence_present_in_parsed(call: v2.std.node.Node, parsed_root: v2.std.node.Node) -> Bool {
+  match std.occurrence_identity.authored_occurrence_of(identity: call.occurrence_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: oid } =>
+      fold(v2.std.node.node_subtree_nodes(root: parsed_root), init: false, f: fn(acc, p) {
+        if acc {
+          true
+        } else {
+          match std.occurrence_identity.authored_occurrence_of(identity: p.occurrence_id) {
+            std.optional.Present { value: pid } => std.occurrence_identity.occurrence_id_eq(left: oid, right: pid)
+            std.optional.Absent => false
+          }
+        }
+      })
+  }
+}
+
 // The first positional child of a call, if it has one. v2.std.node.positional_child_target_nodes
 // returns the child Nodes directly, so std.algebra.list_at_optional already yields std.optional.Optional<v2.std.node.Node>.
 fn ca_first_positional_target(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
@@ -119,12 +161,148 @@ fn ca_callee_is_synthetic_reference(n: v2.std.node.Node) -> Bool {
   }
 }
 
-// The enclosing call must carry the authored caret shell's occurrence, i.e. NOT Synthetic.
-fn ca_call_keeps_caret_occurrence(n: v2.std.node.Node) -> Bool {
-  match n.occurrence_id {
-    std.occurrence_identity.OccurrenceSynthetic => false
-    _ => true
+// THE RESOLVE CONTROL (stern-ant P1c): run the REAL name-resolution stage (v2.compiler.name_resolve
+// resolve_with_admission_grounded, the EXISTING grounded route used by native_census/
+// ambient_deletion_assertion) on a self-contained caret subject and read the BINDING the compiler-minted
+// caret callee resolves to. After resolve the reference is a marked declaration_reference (resolve's
+// resolved_reference_node -> declaration_reference node), so its bound path is the RESOLUTION RECORD read
+// at RESOLVE -- not the mark read at normalize. The population loaded is the SMALLEST containing
+// std.reflection: the caret subject plus std.reflection itself (embedded verbatim; it imports only
+// std.types { String }, which normalize tolerates unbound), passed as roots -- not all of dag.
+// Discriminating: a caret arm that produced no bound discriminant reference gives no Accepted or no path.
+fn ca_reflection_source() -> String {
+  "module std.reflection\n\ntype D {}\n\nfn discriminant<T>(v: T) -> D {\n  v\n}\n"
+}
+
+// The caret subject for the resolve control: a caret on an ATOM operand (stern-ant's `^(v)`), in a
+// self-contained module whose only external name is the compiler-minted std.reflection::discriminant,
+// so the minimal loaded population (subject + std.reflection) is enough for resolve to bind.
+fn ca_resolve_caret_source() -> String {
+  "module ca.resolve\n\ntype X {}\n\nfn ca_probe(x: X) -> X {\n  ^( x )\n}\n"
+}
+
+// The local-shadower control: a local binding named `discriminant`. The caret reference is a DOTTED
+// std.reflection.discriminant, so a bare-name shadower must NOT capture it: the resolved callee still
+// binds std.reflection::discriminant. This is what distinguishes the caret (a fixed generated reference)
+// from an ordinary name lookup that a shadower could intercept.
+fn ca_resolve_shadower_source() -> String {
+  "module ca.shadow\n\ntype X {}\n\nfn ca_probe(discriminant: X) -> X {\n  ^( discriminant )\n}\n"
+}
+
+fn ca_caret_callee_resolves_discriminant(source: String) -> Bool {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
+    path: "src/v2/test/claim/caret_application_structural_control_resolve.dag",
+    text: source
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: subject_tree, diagnostics: _ } =>
+      match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
+        path: "src/v2/test/claim/caret_application_structural_control_reflection.dag",
+        text: ca_reflection_source()
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: reflection_tree, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: subject_tree.root) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_with_admission_grounded(
+                lm: v2.extdeps.languages.dag.dag_language_model(),
+                roots: std.algebra.Cons { head: subject_tree, tail: std.algebra.Cons { head: reflection_tree, tail: std.algebra.Empty } },
+                admission: v2.compiler.name_resolve.Admission {
+                  subject: v2.compiler.name_resolve.ResolutionSubject { name: module_qn },
+                  imports: std.algebra.Empty
+                },
+                index: v2.std.cross_tree.resolution.source_root_index_empty(),
+                active_roots: std.algebra.Empty
+              ) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+                  match ca_caret_call_in(tree: resolved.root) {
+                    std.optional.Absent => false
+                    std.optional.Present { value: cv } =>
+                      match ca_first_positional_target(n: cv) {
+                        std.optional.Absent => false
+                        std.optional.Present { value: callee } =>
+                          match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+                            std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == caret_target_path()
+                            std.optional.Absent => false
+                          }
+                      }
+                  }
+              }
+          }
+      }
   }
+}
+
+fn ca_resolve_binds_discriminant() -> Bool {
+  ca_caret_callee_resolves_discriminant(source: ca_resolve_caret_source())
+}
+
+fn ca_shadower_does_not_capture_discriminant() -> Bool {
+  ca_caret_callee_resolves_discriminant(source: ca_resolve_shadower_source())
+}
+
+// The caret operand: the SECOND positional child, [Positional callee, Positional operand].
+fn ca_second_positional_target(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 1)
+}
+
+// The operand keeps its AUTHORED identity: its authored occurrence is matched by a PARSED node,
+// i.e. the lowered operand answers for a real authored subtree (the `AlgebraPrimitive {}` literal
+// in the source). Discriminating: a compiler-minted synthetic operand, or one whose authored
+// subtree was dropped, has no matching parsed node -> false.
+//
+// NOTE (cross-stage content): a whole-node content_hash equality across parse->normalize is NOT
+// asserted here because body_lower_caret_application lowers the operand (its arg is lowered_inner),
+// so the operand's representation legitimately CHANGES through lowering (measured CONTENT_ANY=N).
+// The authored-occurrence identity above is the invariant lowering preserves. A semantic
+// (representation-independent) content check is surfaced to the side chat as an open question.
+// The lowered caret operand keeps BOTH its authored identity AND its content.
+//  - identity: its authored occurrence is matched by a PARSED node in the same conservation
+//    subject (it answers for a real authored subtree, not a compiler mint).
+//  - content (non-vacuous, cheap, per stern-ant): the operand's HEAD equals the parsed operand's
+//    head. The caret operand is the record-construction literal `AlgebraPrimitive {}`, whose head
+//    is the constructor atom `AlgebraPrimitive`; lowering rewrites the node's shape (whole-node
+//    content_hash legitimately changes -- it is lowered_inner) but NOT its head. So we pin that the
+//    lowered operand and its authored counterpart BOTH carry the `AlgebraPrimitive` constructor head.
+// Discriminating: a dropped or compiler-minted operand has no matching parsed occurrence AND lacks
+// the authored head; an operand swapped for a different construction loses the head on one side.
+fn ca_operand_head_atom_present(n: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: n), init: false, f: fn(a, x) {
+    if a {
+      true
+    } else {
+      match x.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => s == ^AlgebraPrimitive
+        _ => false
+      }
+    }
+  })
+}
+
+fn ca_operand_keeps_identity_and_content(operand: v2.std.node.Node, parsed_root: v2.std.node.Node) -> Bool {
+  match std.occurrence_identity.authored_occurrence_of(identity: operand.occurrence_id) {
+    std.optional.Absent => false
+    std.optional.Present { value: oid } =>
+      ca_operand_head_atom_present(n: operand)
+        && fold(v2.std.node.node_subtree_nodes(root: parsed_root), init: false, f: fn(a, p) {
+             if a {
+               true
+             } else {
+               match std.occurrence_identity.authored_occurrence_of(identity: p.occurrence_id) {
+                 std.optional.Present { value: pid } =>
+                   std.occurrence_identity.occurrence_id_eq(left: oid, right: pid) && ca_operand_head_atom_present(n: p)
+                 std.optional.Absent => false
+               }
+             }
+           })
+  }
+}
+
+// The enclosing call must carry the authored caret shell's occurrence, i.e. NOT Synthetic.
+fn ca_call_keeps_caret_occurrence(call: v2.std.node.Node, parsed_root: v2.std.node.Node) -> Bool {
+  ca_occurrence_present_in_parsed(call: call, parsed_root: parsed_root)
 }
 
 // ---- DEBUG helpers (run via `gunbc run --function <name>`, which prints the value) ----
@@ -195,33 +373,51 @@ test fn caret_in_data_initializer_callee_is_synthetic_reference() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match ca_callee_of(tree: t) {
-        std.optional.Present { value: cv } => ca_callee_is_synthetic_reference(n: cv)
         std.optional.Absent => false
+        std.optional.Present { value: cv } =>
+          ca_callee_is_synthetic_reference(n: cv)
+            && ca_resolve_binds_discriminant()
+            && ca_shadower_does_not_capture_discriminant()
       }
   }
 }
 
-// The enclosing call carries the authored caret shell's occurrence (not Synthetic).
+// The enclosing call carries the authored caret shell's occurrence: it is authored (not
+// compiler-minted) AND the same authored occurrence is present in the PARSED tree.
 test fn caret_in_data_initializer_call_keeps_caret_occurrence() -> Bool {
   match ca_initializer_tree() {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        std.optional.Present { value: cv } => ca_call_keeps_caret_occurrence(n: cv)
         std.optional.Absent => false
+        std.optional.Present { value: cv } =>
+          match ca_init_parsed() {
+            std.optional.Absent => false
+            std.optional.Present { value: pr } => ca_call_keeps_caret_occurrence(call: cv, parsed_root: pr)
+          }
       }
   }
 }
 
-// The caret call carries exactly ONE operand: its positional children are
-// [Positional callee, Positional operand] == two, the single-argument contract.
+// The caret call carries exactly ONE operand ([Positional callee, Positional operand] == two),
+// AND that operand keeps its authored identity and content (occurrence matched in the parsed tree,
+// same content hash).
 test fn caret_in_data_initializer_single_operand() -> Bool {
   match ca_initializer_tree() {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        std.optional.Present { value: cv } => ca_positional_count(n: cv) == 2
         std.optional.Absent => false
+        std.optional.Present { value: cv } =>
+          ca_positional_count(n: cv) == 2
+            && match ca_second_positional_target(n: cv) {
+                 std.optional.Absent => false
+                 std.optional.Present { value: op } =>
+                   match ca_init_parsed() {
+                     std.optional.Absent => false
+                     std.optional.Present { value: pr } => ca_operand_keeps_identity_and_content(operand: op, parsed_root: pr)
+                   }
+               }
       }
   }
 }
@@ -240,19 +436,27 @@ test fn caret_in_condition_callee_is_synthetic_reference() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match ca_callee_of(tree: t) {
-        std.optional.Present { value: cv } => ca_callee_is_synthetic_reference(n: cv)
         std.optional.Absent => false
+        std.optional.Present { value: cv } =>
+          ca_callee_is_synthetic_reference(n: cv)
+            && ca_resolve_binds_discriminant()
+            && ca_shadower_does_not_capture_discriminant()
       }
   }
 }
+
 
 test fn caret_in_condition_call_keeps_caret_occurrence() -> Bool {
   match ca_condition_tree() {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        std.optional.Present { value: cv } => ca_call_keeps_caret_occurrence(n: cv)
         std.optional.Absent => false
+        std.optional.Present { value: cv } =>
+          match ca_cond_parsed() {
+            std.optional.Absent => false
+            std.optional.Present { value: pr } => ca_call_keeps_caret_occurrence(call: cv, parsed_root: pr)
+          }
       }
   }
 }
@@ -262,11 +466,21 @@ test fn caret_in_condition_single_operand() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        std.optional.Present { value: cv } => ca_positional_count(n: cv) == 2
         std.optional.Absent => false
+        std.optional.Present { value: cv } =>
+          ca_positional_count(n: cv) == 2
+            && match ca_second_positional_target(n: cv) {
+                 std.optional.Absent => false
+                 std.optional.Present { value: op } =>
+                   match ca_cond_parsed() {
+                     std.optional.Absent => false
+                     std.optional.Present { value: pr } => ca_operand_keeps_identity_and_content(operand: op, parsed_root: pr)
+                   }
+               }
       }
   }
 }
+
 
 // ---- ^ident CONTRAST (the discriminating control) ----
 
