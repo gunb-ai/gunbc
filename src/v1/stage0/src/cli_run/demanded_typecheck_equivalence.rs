@@ -2716,9 +2716,16 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
         Rc::new(im::Vector::new()),
         true,
     );
+    // The AUTHORITY is a fixture item, not the std admission: the helpers under test judge the
+    // COMPLETED ROW of every resolved callee target -- they do not consult the admission table --
+    // and production `derived_key_realization_callee_edges` carries ONLY keyed-position edges
+    // (reader -> authorities). The fold that moves an effect into a callee's completed row comes
+    // from that callee's OWN BODY (collect_callee_edges over the typed module item), so the
+    // stand-in authority's declaration must call the effectful helper. It is reached from the
+    // entry so the pass carries its typed body.
     let authority = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
-        owner_module_path: "v2.std.node".to_string(),
-        decl_name: "node_occurrence_eq".to_string(),
+        owner_module_path: "test.fixture.key_realization_seeding_demanded".to_string(),
+        decl_name: "kr_seed_purity_authority".to_string(),
     });
     let reader = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
         owner_module_path: "test.fixture.key_realization_seeding_demanded".to_string(),
@@ -2726,7 +2733,7 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
     });
     let helper = Rc::new(crate::v1_std_core::DeclaredCallableIdentity {
         owner_module_path: "test.fixture.key_realization_seeding_demanded".to_string(),
-        decl_name: "kr_seed_occurrence".to_string(),
+        decl_name: "kr_seed_effectful_helper".to_string(),
     });
     let span = Rc::new(crate::std_types::SourceSpan {
         file: "dag/test/fixture/key_realization_seeding_demanded.dag".to_string(),
@@ -2741,24 +2748,17 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
             },
         )
     };
-    // Production shape: the keyed position's declaration carries the derived edges to BOTH
-    // authorities (only the comparison is needed for the effect story). A second derived entry
-    // keys on the AUTHORITY so the closure has an edge to fold: the authority CALLS the helper.
-    let derived: Rc<
-        std::collections::HashMap<
+    // Production shape, exactly: ONE keyed position, its edges to the authorities it was judged
+    // to execute. No hand-fed edge to the helper -- the closure finds that edge in the
+    // authority's own body, the way `expand_transitive_services_once` does in production.
+    let derived = crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_empty_map::<
             String,
-            Rc<Vec<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>,
-        >,
-    > = std::collections::HashMap::from([
-        (
-            crate::v1_std_core::callable_identity(reader.clone()),
-            Rc::new(vec![edge(authority.clone())]),
-        ),
-        (
-            crate::v1_std_core::callable_identity(authority.clone()),
-            Rc::new(vec![edge(helper.clone())]),
-        ),
-    ]);
+            Rc<im::Vector<Rc<crate::v1_compiler_infer_service::CalleeEdge>>>,
+        >(),
+        crate::v1_std_core::callable_identity(reader.clone()),
+        Rc::new(im::Vector::from(vec![edge(authority.clone())])),
+    );
     let item = |identity: &Rc<crate::v1_std_core::DeclaredCallableIdentity>,
                 services: Vec<String>|
      -> Rc<crate::v1_compiler_infer_items::ItemInfo> {
@@ -2774,25 +2774,23 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
         })
     };
     // PRE-LOOP: the authority's summary is EMPTY. Existence is grounded; purity sees nothing.
-    let pre_registry: Rc<
-        std::collections::HashMap<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>,
-    > = std::collections::HashMap::from([
-        (
-            crate::v1_std_core::callable_identity(authority.clone()),
-            item(&authority, vec![]),
-        ),
-        (
+    let pre_registry = crate::v1_rt::rc_map_insert(
+        crate::v1_rt::rc_map_insert(
+            crate::v1_rt::rc_map_insert(
+                crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_items::ItemInfo>>(
+                ),
+                crate::v1_std_core::callable_identity(authority.clone()),
+                item(&authority, vec![]),
+            ),
             crate::v1_std_core::callable_identity(reader.clone()),
             item(&reader, vec![]),
         ),
-        (
-            crate::v1_std_core::callable_identity(helper.clone()),
-            item(&helper, vec!["KrTransitiveHelperEffect".to_string()]),
-        ),
-    ]);
+        crate::v1_std_core::callable_identity(helper.clone()),
+        item(&helper, vec!["KrTransitiveHelperEffect".to_string()]),
+    );
     assert!(
         crate::v1_compiler_infer_service::admitted_key_authority_findings(
-            Rc::new(derived.clone()),
+            derived.clone(),
             pre_registry.clone(),
         )
         .is_empty(),
@@ -2800,7 +2798,7 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
     );
     assert!(
         crate::v1_compiler_infer_service::admitted_key_authority_purity_findings(
-            Rc::new(derived.clone()),
+            derived.clone(),
             pre_registry.clone(),
         )
         .is_empty(),
@@ -2811,7 +2809,7 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
     let analysis = crate::v1_compiler_infer_service::expand_transitive_services(
         pass.graph.modules.clone(),
         pre_registry.clone(),
-        Rc::new(derived.clone()),
+        derived.clone(),
     );
     let closed = match analysis.as_ref() {
         crate::v1_compiler_infer_service::ServiceEffectAnalysis::EffectsIncomplete {
@@ -2822,7 +2820,7 @@ fn a_transitively_effectful_admitted_authority_refuses_only_after_the_closure_ru
                 causes.iter().any(|c| matches!(
                     c.as_ref(),
                     crate::v1_compiler_infer_service::EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree { authority, service, .. }
-                        if authority.decl_name == "node_occurrence_eq"
+                        if authority.decl_name == "kr_seed_purity_authority"
                             && service == "KrTransitiveHelperEffect"
                 )),
                 "the closed summary refuses the transitively effectful authority: {:?}",
@@ -2907,9 +2905,9 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
         crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
             "rc_map_insert".to_string(),
             Some(admitted_param.clone()),
-            crate::v1_compiler_emit_rust::verdict_test_source_indices(),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
         ),
-        crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge,
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge),
         "a declared Map<NodeOccurrence, _> parameter position rides the representative-preserving authority"
     );
     // The gate: a selected bridge that is not the plain map insert is never redirected.
@@ -2917,9 +2915,9 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
         crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
             "rc_list_push".to_string(),
             Some(admitted_param.clone()),
-            crate::v1_compiler_emit_rust::verdict_test_source_indices(),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
         ),
-        crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge,
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "the override redirects only the plain map-write bridge the rows already selected"
     );
     let structural_param = typed_fixture_param_type("kr_seed_int_reader", "m")
@@ -2928,9 +2926,9 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
         crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
             "rc_map_insert".to_string(),
             Some(structural_param.clone()),
-            crate::v1_compiler_emit_rust::verdict_test_source_indices(),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
         ),
-        crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge,
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "a kernel-keyed map keeps the bridge its rows chose"
     );
     let binder_param = typed_fixture_param_type("kr_seed_generic_param", "m")
@@ -2939,9 +2937,9 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
         crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
             "rc_map_insert".to_string(),
             Some(binder_param.clone()),
-            crate::v1_compiler_emit_rust::verdict_test_source_indices(),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
         ),
-        crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge,
+        Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "a generic binder key is UNJUDGED -- never assumed admitted"
     );
 }
