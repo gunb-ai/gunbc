@@ -1,0 +1,28 @@
+module test.claim.tmp_bc_case.bc_scc
+
+// P2 CONTROL (manager msg_b3538d3a (c)): the refused arm's narrowed callees feed the call graph,
+// so FINAL blocking and diagnostic attribution must be observed, not edge lists.
+// rec_a and rec_b form a recursive component; rec_a is REFUSED (its body references an unbound
+// symbol) and its accepted-before-the-refusal call to rec_b still carries the a->b edge through
+// the refused arm's partial dependencies (the P3 accumulation discipline). dep_c is an ACCEPTED
+// dependent OUTSIDE the component calling rec_a; free_d is an INDEPENDENT accepted twin.
+// Expectation at phase2: rec_a seeds blocked (its own refusal); rec_b blocked with rec_a's chain
+// (component propagation); dep_c blocked with rec_a's chain (callee blocking, exact-path identity);
+// free_d clean (absent from the blocked map).
+
+fn rec_a() -> Int {
+  let _x = rec_b()
+  no_such_binder_zz()
+}
+
+fn rec_b() -> Int {
+  rec_a()
+}
+
+fn dep_c() -> Int {
+  rec_a()
+}
+
+fn free_d() -> Int {
+  5
+}

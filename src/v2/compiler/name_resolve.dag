@@ -1409,47 +1409,26 @@ type ClosurePhase1Acc {
   context: ResolutionContext
 }
 
-// THE PHASE1 CALLEE SOURCE: the declaration identities the resolve walk BINDING-LOGGED for this
-// declaration's own reference occurrences. ONE PATH: what a reference RESOLVED TO is the dependency;
-// a mark read over the resolved node is not (a PROJECTED carrier on the graft forest's identity /
-// captured node projections marks std.algebra.FreeMonoid on EVERY declaration, list literal or not --
-// the artifact edge measured 2026-12-10, manager msg_682ad8a7: the scaffold PROJECTED ids are shared
-// between the depth-2 authored walk and the depth-7 graft projection, while real dependencies -- an
-// authored call, a list literal's FreeMonoid head -- appear in the bindings too). Entries bound to a
-// lexical binder, parameter, type parameter, kernel symbol, token class or LM mint name no DECLARATION
-// dependency and are dropped; roster, expected-type and generated-reference rung entries whose identity
-// is a declaration path are kept, exactly as the occurrence census reports them.
-fn phase1_decl_path_from_entry(e: v2.compiler.resolve.OccurrenceResolutionEntry) -> Optional<QualifiedName> {
-  match e.record.binding {
-    v2.compiler.resolve.BoundByLexicalBinder { binding: _ } => optional_absent()
-    v2.compiler.resolve.BoundToParameter { path: _ } => optional_absent()
-    v2.compiler.resolve.BoundToTypeParameter { canonical: _ } => optional_absent()
-    v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    v2.compiler.resolve.BoundToDeclaration { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-    v2.compiler.resolve.BoundAdmittedKernelName { identity: _ } => optional_absent()
-    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => optional_absent()
-    v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => optional_absent()
-    v2.compiler.resolve.BoundCollectionRosterRung { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    v2.compiler.resolve.BoundCollectionRosterRung { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-    v2.compiler.resolve.BoundByExpectedType { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    v2.compiler.resolve.BoundByExpectedType { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-    v2.compiler.resolve.BoundByGeneratedReference { identity: v2.compiler.resolve.ResolvedToDeclaration { path: p } } => optional_present(value: p)
-    v2.compiler.resolve.BoundByGeneratedReference { identity: v2.compiler.resolve.ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
-  }
-}
-
-fn phase1_callees_from_bindings(bs: List<v2.compiler.resolve.OccurrenceResolutionEntry>) -> List<QualifiedName> {
+// THE PHASE1 CALLEE SOURCE: the declaration-dependency carrier the resolve walk minted for this
+// declaration's own references (v2.compiler.resolve::declaration_dependency_entries, manager
+// msg_37249a8d P1 / GO msg_b3538d3a). ONE PATH: what a reference RESOLVED TO is the dependency; a
+// mark read over the resolved node is not (a PROJECTED carrier on the graft forest's identity /
+// captured node projections marks std.algebra.FreeMonoid on EVERY declaration, list literal or not
+// -- the artifact edge measured 2026-12-10, manager msg_682ad8a7: the scaffold PROJECTED ids are
+// shared between the depth-2 authored walk and the depth-7 graft projection, while real dependencies
+// -- an authored call, a list literal's FreeMonoid head -- appear in the walk's records too). The
+// keep/drop classification lives ONCE, in resolve.dag (manager msg_b3538d3a (a)); this arm reads
+// only the carrier. A REFUSED declaration's dependencies are the ones the walk accumulated before
+// AND BESIDE its refusals (ResolveWalkRefused.partial_dependencies, manager msg_b3538d3a P3) --
+// same accumulation discipline as the binding census's binding_partial rows.
+fn phase1_callees_from_dependencies(ds: List<QualifiedName>) -> List<QualifiedName> {
   fold_list(
-    xs: bs,
+    xs: ds,
     empty: [],
-    cons: fn(a, e) {
-      match phase1_decl_path_from_entry(e: e) {
-        Present { value: qn } => list_snoc_item(xs: a, item: qn)
-        Absent => a
-      }
-    }
+    cons: fn(a, d) { list_snoc_item(xs: a, item: d) }
   )
 }
+
 
 fn closure_unavailable_by_module(
   unavailable: List<ModuleOutcome>
@@ -1770,21 +1749,21 @@ fn closure_phase1_walk_module(
           list_snoc_item(
             xs: racc,
             item: match walk {
-              ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: bs } =>
+              ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: _, dependencies: ds } =>
                 DeclPhase1Row {
                   module: module_qn,
                   name: binding.name,
                   path: path,
                   local: LocallyResolved { node: resolved },
-                  callees: phase1_callees_from_bindings(bs: bs)
+                  callees: phase1_callees_from_dependencies(ds: ds)
                 }
-              ResolveWalkRefused { first: first, rest: _, observation: _, partial: ps } =>
+              ResolveWalkRefused { first: first, rest: _, observation: _, partial: _, partial_dependencies: pds } =>
                 DeclPhase1Row {
                   module: module_qn,
                   name: binding.name,
                   path: path,
                   local: LocallyRefused { refusal: first },
-                  callees: phase1_callees_from_bindings(bs: ps)
+                  callees: phase1_callees_from_dependencies(ds: pds)
                 }
             }
           )
@@ -1885,7 +1864,8 @@ fn resolve_walk_in_context(context: Outcome<ResolutionContext>, admission: Admis
           first: r,
           rest: [],
           observation: ObservationIncomplete { reason: ^resolve_observation_context_refused },
-          partial: []
+          partial: [],
+          partial_dependencies: []
         },
         context: context
       }
@@ -1916,7 +1896,8 @@ fn resolve_walk_in_context(context: Outcome<ResolutionContext>, admission: Admis
               first: r,
               rest: [],
               observation: ObservationIncomplete { reason: ^resolve_observation_namespace_refused },
-              partial: []
+              partial: [],
+              partial_dependencies: []
             },
             context: threaded
           }
