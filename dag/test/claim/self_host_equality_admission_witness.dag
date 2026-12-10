@@ -309,19 +309,20 @@ test fn node_occurrence_root_is_admitted() -> CompileFixtureRow {
 // THE RESIDUAL'S CENSUS ROWS ARE NEVER A VERDICT (gunbc.rung_drop derived_equality_residual_field_equality,
 // condition of sleek-owl-397's 2026-10-25 admission): each source below is ACCEPTED -- no blocking row --
 // while carrying its census row, so promoting either class into a gate turns these red.
-fn eq_class_count(source: String, wanted: String) -> Int {
-  match eq_census_of(source: source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 test fn generic_eq_census_row_is_present_and_the_program_stays_accepted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(generic_eq_census_row_source), selector_all_blocking(), cmp_eq(), 0)
+  let f = eq_census_fixture(generic_eq_census_row_source)
+  rows_all([
+    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_classes_at_least(f, ["EqualityInstantiationBlindGenericSite"], severity_either(), 1)
+  ])
 }
 
 test fn collection_key_census_row_is_present_and_the_program_stays_accepted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(collection_key_census_row_source), selector_all_blocking(), cmp_eq(), 0)
+  let f = eq_census_fixture(collection_key_census_row_source)
+  rows_all([
+    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_classes_at_least(f, ["CollectionKeyReachesEqualityRoute"], severity_either(), 1)
+  ])
 }
 
 // THE POPULATION IS A BOUND, NOT A SUBSET (manager ruling msg_7f0d6824, blocker 1). The declared walk
@@ -333,7 +334,11 @@ test fn collection_key_census_row_is_present_and_the_program_stays_accepted() ->
 // fresh instantiation (gunbc.recurring_failure_mode
 // field_access_on_a_generic_call_result_keeps_the_uninstantiated_parameter).
 test fn inferred_collection_key_census_row_is_present_and_the_program_stays_accepted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(collection_key_inferred_census_row_source), selector_all_blocking(), cmp_eq(), 0)
+  let f = eq_census_fixture(collection_key_inferred_census_row_source)
+  rows_all([
+    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_classes_at_least(f, ["CollectionKeyReachesEqualityRoute"], severity_either(), 1)
+  ])
 }
 
 // CONTROL: an ordinary value key is not the residual. Same shape, Int key, so the inferred walk must
@@ -341,7 +346,11 @@ test fn inferred_collection_key_census_row_is_present_and_the_program_stays_acce
 data collection_key_inferred_control_source: String = "module eq_probe_collection_key_inferred_ctl\nimport std.types { Map, Int }\nimport std.algebra { empty_map, map_insert, map_contains_key }\nfn has_one(n: Int) -> Bool {\n  let m = map_insert(m: empty_map(), key: n, value: 1)\n  map_contains_key(m: m, key: n)\n}\n"
 
 test fn inferred_collection_key_census_control_reports_nothing() -> CompileFixtureRow {
-  row_count(eq_census_fixture(collection_key_inferred_control_source), selector_all_blocking(), cmp_eq(), 0)
+  let f = eq_census_fixture(collection_key_inferred_control_source)
+  rows_all([
+    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_classes_eq(f, ["CollectionKeyReachesEqualityRoute"], severity_either(), 0)
+  ])
 }
 
 // ONE CALLING CONVENTION (sleek-owl-397's RED). A planned `==` emits as one call of the declared derived
