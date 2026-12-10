@@ -1,0 +1,53 @@
+module gunbc.instruments.generic_key_retention_native
+
+import std.types { Int, List, String, Bool }
+import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
+import test.fixture.generic_key_retention {
+  kgr_generic_build_and_query_returns_the_stored_value,
+  kgr_generic_overwrite_keeps_the_original_representative,
+  kgr_two_binders_with_nested_forwarding_keep_both_representatives,
+  kgr_unadmitted_instantiation_keeps_ordinary_behaviour
+}
+
+// THE EMITTED ARM of the generic-key retention controls (test.fixture.generic_key_retention),
+// DP-M6 #17729 narrowed ruling B: the same four fixture calls, executed inside the seed-emitted
+// product, where the frame is generic over the KEY itself and the retention disposition rides a
+// hidden v1_rt::KeyRetention parameter decided at each call site (v1.compiler.emit_rust
+// map_key_retention_call_args). This is the route whose binder-keyed writes previously lowered
+// through the plain bridge and RE-KEYED the entry: the representative arm is the red that this
+// tranche turns green, the scalar arm proves establishment reached the frame, the forwarding arm
+// proves the disposition survived a generic-to-generic hop beside a second key binder, and the
+// structural arm proves the ordinary insert is untouched where the judgment is not admitted. The
+// interpreted arm (v2.test.claim.generic_key_retention) asserts the same answers case for case.
+
+data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "generic_build_and_query_returns_the_stored_value", observed: kgr_generic_build_and_query_returns_the_stored_value(), expected: true },
+    FixtureCase { name: "generic_overwrite_keeps_the_original_representative", observed: kgr_generic_overwrite_keeps_the_original_representative(), expected: true },
+    FixtureCase { name: "two_binders_with_nested_forwarding_keep_both_representatives", observed: kgr_two_binders_with_nested_forwarding_keep_both_representatives(), expected: true },
+    FixtureCase { name: "unadmitted_instantiation_keeps_ordinary_behaviour", observed: kgr_unadmitted_instantiation_keeps_ordinary_behaviour(), expected: true },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
+  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}
