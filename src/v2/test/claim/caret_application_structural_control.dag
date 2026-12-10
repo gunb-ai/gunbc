@@ -7,7 +7,7 @@ module v2.test.claim.caret_application_structural_control
 //   1. the caret application lowers to a marked declaration-reference CALL to
 //      std.reflection.discriminant (the projection row's module_path + decl_name),
 //   2. the CALL has exactly ONE positional OPERAND (the single-argument contract), and
-//   3. the Occurrence facts: the compiler-minted callee reference is OccurrenceSynthetic
+//   3. the Occurrence facts: the compiler-minted callee reference is std.occurrence_identity.OccurrenceSynthetic
 //      (canonical_introduction_reference), while the enclosing CALL carries the authored
 //      caret shell's occurrence (not Synthetic).
 //
@@ -22,28 +22,11 @@ module v2.test.claim.caret_application_structural_control
 // std.reflection.discriminant call, never `^ident`.
 //
 // The caret call is selected BY CONTENT, not by position: it is the unique
-// ComputationNode whose first positional child resolves to std.reflection.discriminant.
-// In a data initializer the pre-order "first ComputationNode" is an OUTER wrapper, so a
+// v2.std.node.ComputationNode whose first positional child resolves to std.reflection.discriminant.
+// In a data initializer the pre-order "first v2.std.node.ComputationNode" is an OUTER wrapper, so a
 // positional pick lands on the wrong node; selecting by resolved callee makes the control
 // discriminating -- remove the caret arm and zero nodes match.
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import std.algebra { list_at_optional }
-import std.list { first_where }
-import v2.std.node {
-  Node,
-  ComputationNode,
-  node_subtree_nodes,
-  positional_child_target_nodes,
-}
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.qualified_name {
-  declaration_reference_path_optional,
-  qualified_name_to_dotted_string,
-}
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text }
-import v2.compiler.normalized_tree { NormalizedTree }
 
 // The caret lowering's target: std.reflection::discriminant, spelled from the projection
 // row (module_path = std.reflection, decl_name = discriminant).
@@ -57,98 +40,98 @@ fn caret_in_condition_source() -> String {
   "module ca.cond\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> Bool {\n  if ^( AlgebraPrimitive {} ) { true } else { false }\n}\n"
 }
 
-// conserved_normalize_of_text returns Outcome<NormalizedTree>; the root Node is on the
-// Accepted tree. An Optional lets a normalize failure show as a control that is simply
-// false (via the Absent arm) rather than a crash.
-fn ca_initializer_tree() -> Optional<Node> {
-  match conserved_normalize_of_text(
+// v2.compiler.reference_conservation_admission.conserved_normalize_of_text returns Outcome<NormalizedTree>; the root v2.std.node.Node is on the
+// v2.std.diagnostic.Accepted tree. An std.optional.Optional lets a normalize failure show as a control that is simply
+// false (via the std.optional.Absent arm) rather than a crash.
+fn ca_initializer_tree() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
     path: "src/v2/test/claim/caret_application_structural_control_init.dag",
     text: caret_in_initializer_source()
   ) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } => optional_present(value: tree.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.optional_present(value: tree.root)
   }
 }
 
-fn ca_condition_tree() -> Optional<Node> {
-  match conserved_normalize_of_text(
+fn ca_condition_tree() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
     path: "src/v2/test/claim/caret_application_structural_control_cond.dag",
     text: caret_in_condition_source()
   ) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } => optional_present(value: tree.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.optional_present(value: tree.root)
   }
 }
 
-// The first positional child of a call, if it has one. positional_child_target_nodes
-// returns the child Nodes directly, so list_at_optional already yields Optional<Node>.
-fn ca_first_positional_target(n: Node) -> Optional<Node> {
-  list_at_optional(xs: positional_child_target_nodes(node: n), index: 0)
+// The first positional child of a call, if it has one. v2.std.node.positional_child_target_nodes
+// returns the child Nodes directly, so std.algebra.list_at_optional already yields std.optional.Optional<v2.std.node.Node>.
+fn ca_first_positional_target(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0)
 }
 
-fn ca_positional_count(n: Node) -> Int {
-  fold(positional_child_target_nodes(node: n), init: 0, f: fn(acc, _e) { acc + 1 })
+fn ca_positional_count(n: v2.std.node.Node) -> Int {
+  fold(v2.std.node.positional_child_target_nodes(node: n), init: 0, f: fn(acc, _e) { acc + 1 })
 }
 
-fn ca_first_child_resolves_discriminant(n: Node) -> Bool {
+fn ca_first_child_resolves_discriminant(n: v2.std.node.Node) -> Bool {
   let c = ca_first_positional_target(n: n)
   match c {
-    Present { value: cv } =>
-      match declaration_reference_path_optional(node: cv) {
-        Present { value: p } => qualified_name_to_dotted_string(qn: p) == caret_target_path()
-        Absent => false
+    std.optional.Present { value: cv } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: cv) {
+        std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p) == caret_target_path()
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-// The caret call: a ComputationNode whose first positional child is the marked reference
+// The caret call: a v2.std.node.ComputationNode whose first positional child is the marked reference
 // to std.reflection::discriminant. Content-selected so the enclosing initializer/condition
 // wrappers cannot masquerade as the caret call.
-fn ca_is_caret_call(n: Node) -> Bool {
+fn ca_is_caret_call(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: _ } => ca_first_child_resolves_discriminant(n: n)
+    v2.std.node.ComputationNode { behavior: _ } => ca_first_child_resolves_discriminant(n: n)
     _ => false
   }
 }
 
-fn ca_caret_call_in(tree: Node) -> Optional<Node> {
-  first_where(xs: node_subtree_nodes(root: tree), keep: ca_is_caret_call)
+fn ca_caret_call_in(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: tree), keep: ca_is_caret_call)
 }
 
-fn ca_caret_call_count_in(tree: Node) -> Int {
-  fold(node_subtree_nodes(root: tree), init: 0, f: fn(acc, x) { if ca_is_caret_call(n: x) { acc + 1 } else { acc } })
+fn ca_caret_call_count_in(tree: v2.std.node.Node) -> Int {
+  fold(v2.std.node.node_subtree_nodes(root: tree), init: 0, f: fn(acc, x) { if ca_is_caret_call(n: x) { acc + 1 } else { acc } })
 }
 
-fn ca_callee_of(tree: Node) -> Optional<Node> {
+fn ca_callee_of(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   let call = ca_caret_call_in(tree: tree)
   match call {
-    Present { value: cv } => ca_first_positional_target(n: cv)
-    Absent => optional_absent()
+    std.optional.Present { value: cv } => ca_first_positional_target(n: cv)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-// The compiler-minted callee reference must be OccurrenceSynthetic.
-fn ca_callee_is_synthetic_reference(n: Node) -> Bool {
+// The compiler-minted callee reference must be std.occurrence_identity.OccurrenceSynthetic.
+fn ca_callee_is_synthetic_reference(n: v2.std.node.Node) -> Bool {
   match n.occurrence_id {
-    OccurrenceSynthetic => true
+    std.occurrence_identity.OccurrenceSynthetic => true
     _ => false
   }
 }
 
 // The enclosing call must carry the authored caret shell's occurrence, i.e. NOT Synthetic.
-fn ca_call_keeps_caret_occurrence(n: Node) -> Bool {
+fn ca_call_keeps_caret_occurrence(n: v2.std.node.Node) -> Bool {
   match n.occurrence_id {
-    OccurrenceSynthetic => false
+    std.occurrence_identity.OccurrenceSynthetic => false
     _ => true
   }
 }
 
 // ---- DEBUG helpers (run via `gunbc run --function <name>`, which prints the value) ----
 
-fn ca_is_any_computation(n: Node) -> Bool {
+fn ca_is_any_computation(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    ComputationNode { behavior: _ } => true
+    v2.std.node.ComputationNode { behavior: _ } => true
     _ => false
   }
 }
@@ -156,40 +139,40 @@ fn ca_is_any_computation(n: Node) -> Bool {
 // Reports whether each authored source normalizes at all, so a false control is not
 // mistaken for a lowering failure when the real cause is an unparsable source.
 fn ca_debug_normalize_status() -> String {
-  let init_ok = match conserved_normalize_of_text(
+  let init_ok = match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
     path: "ca.init.status",
     text: caret_in_initializer_source()
   ) {
-    Accepted { value: _, diagnostics: _ } => "INIT=OK "
-    Rejected { diagnostics: d } => "INIT=REJECT(" + diagnostics_fatal_reason(d: d) + ") "
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "INIT=OK "
+    v2.std.diagnostic.Rejected { diagnostics: d } => "INIT=REJECT(" + v2.std.diagnostic.diagnostics_fatal_reason(d: d) + ") "
   }
-  let cond_ok = match conserved_normalize_of_text(
+  let cond_ok = match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(
     path: "ca.cond.status",
     text: caret_in_condition_source()
   ) {
-    Accepted { value: _, diagnostics: _ } => "COND=OK"
-    Rejected { diagnostics: d } => "COND=REJECT(" + diagnostics_fatal_reason(d: d) + ")"
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "COND=OK"
+    v2.std.diagnostic.Rejected { diagnostics: d } => "COND=REJECT(" + v2.std.diagnostic.diagnostics_fatal_reason(d: d) + ")"
   }
   init_ok + cond_ok
 }
 
-// DEBUG: the dotted path of the FIRST pre-order ComputationNode's first positional child.
+// DEBUG: the dotted path of the FIRST pre-order v2.std.node.ComputationNode's first positional child.
 // If this is NOT std.reflection.discriminant, the positional predicate selects an outer
 // wrapper (manager's wrong-node hypothesis) and content selection is required.
 fn ca_debug_first_computation_path() -> String {
   let tree = ca_initializer_tree()
   match tree {
-    Absent => "INIT_NORMALIZE_REJECTED"
-    Present { value: t } =>
-      match first_where(xs: node_subtree_nodes(root: t), keep: ca_is_any_computation) {
-        Absent => "NO_COMPUTATION"
-        Present { value: tv } =>
+    std.optional.Absent => "INIT_NORMALIZE_REJECTED"
+    std.optional.Present { value: t } =>
+      match std.list.first_where(xs: v2.std.node.node_subtree_nodes(root: t), keep: ca_is_any_computation) {
+        std.optional.Absent => "NO_COMPUTATION"
+        std.optional.Present { value: tv } =>
           match ca_first_positional_target(n: tv) {
-            Absent => "NO_FIRST_CHILD"
-            Present { value: cv } =>
-              match declaration_reference_path_optional(node: cv) {
-                Present { value: p } => qualified_name_to_dotted_string(qn: p)
-                Absent => "FIRST_CHILD_NOT_DECLREF"
+            std.optional.Absent => "NO_FIRST_CHILD"
+            std.optional.Present { value: cv } =>
+              match v2.std.qualified_name.declaration_reference_path_optional(node: cv) {
+                std.optional.Present { value: p } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: p)
+                std.optional.Absent => "FIRST_CHILD_NOT_DECLREF"
               }
           }
       }
@@ -201,19 +184,19 @@ fn ca_debug_first_computation_path() -> String {
 // Exactly one caret call exists in the lowered data initializer.
 test fn caret_in_data_initializer_lowers_to_a_call() -> Bool {
   match ca_initializer_tree() {
-    Absent => false
-    Present { value: t } => ca_caret_call_count_in(tree: t) == 1
+    std.optional.Absent => false
+    std.optional.Present { value: t } => ca_caret_call_count_in(tree: t) == 1
   }
 }
 
-// Its compiler-minted callee reference is OccurrenceSynthetic.
+// Its compiler-minted callee reference is std.occurrence_identity.OccurrenceSynthetic.
 test fn caret_in_data_initializer_callee_is_synthetic_reference() -> Bool {
   match ca_initializer_tree() {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match ca_callee_of(tree: t) {
-        Present { value: cv } => ca_callee_is_synthetic_reference(n: cv)
-        Absent => false
+        std.optional.Present { value: cv } => ca_callee_is_synthetic_reference(n: cv)
+        std.optional.Absent => false
       }
   }
 }
@@ -221,11 +204,11 @@ test fn caret_in_data_initializer_callee_is_synthetic_reference() -> Bool {
 // The enclosing call carries the authored caret shell's occurrence (not Synthetic).
 test fn caret_in_data_initializer_call_keeps_caret_occurrence() -> Bool {
   match ca_initializer_tree() {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        Present { value: cv } => ca_call_keeps_caret_occurrence(n: cv)
-        Absent => false
+        std.optional.Present { value: cv } => ca_call_keeps_caret_occurrence(n: cv)
+        std.optional.Absent => false
       }
   }
 }
@@ -234,11 +217,11 @@ test fn caret_in_data_initializer_call_keeps_caret_occurrence() -> Bool {
 // [Positional callee, Positional operand] == two, the single-argument contract.
 test fn caret_in_data_initializer_single_operand() -> Bool {
   match ca_initializer_tree() {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        Present { value: cv } => ca_positional_count(n: cv) == 2
-        Absent => false
+        std.optional.Present { value: cv } => ca_positional_count(n: cv) == 2
+        std.optional.Absent => false
       }
   }
 }
@@ -247,40 +230,40 @@ test fn caret_in_data_initializer_single_operand() -> Bool {
 
 test fn caret_in_condition_lowers_to_a_call() -> Bool {
   match ca_condition_tree() {
-    Absent => false
-    Present { value: t } => ca_caret_call_count_in(tree: t) == 1
+    std.optional.Absent => false
+    std.optional.Present { value: t } => ca_caret_call_count_in(tree: t) == 1
   }
 }
 
 test fn caret_in_condition_callee_is_synthetic_reference() -> Bool {
   match ca_condition_tree() {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match ca_callee_of(tree: t) {
-        Present { value: cv } => ca_callee_is_synthetic_reference(n: cv)
-        Absent => false
+        std.optional.Present { value: cv } => ca_callee_is_synthetic_reference(n: cv)
+        std.optional.Absent => false
       }
   }
 }
 
 test fn caret_in_condition_call_keeps_caret_occurrence() -> Bool {
   match ca_condition_tree() {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        Present { value: cv } => ca_call_keeps_caret_occurrence(n: cv)
-        Absent => false
+        std.optional.Present { value: cv } => ca_call_keeps_caret_occurrence(n: cv)
+        std.optional.Absent => false
       }
   }
 }
 
 test fn caret_in_condition_single_operand() -> Bool {
   match ca_condition_tree() {
-    Absent => false
-    Present { value: t } =>
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
       match ca_caret_call_in(tree: t) {
-        Present { value: cv } => ca_positional_count(n: cv) == 2
-        Absent => false
+        std.optional.Present { value: cv } => ca_positional_count(n: cv) == 2
+        std.optional.Absent => false
       }
   }
 }
@@ -295,16 +278,16 @@ fn caret_tag_source() -> String {
   "module ca.tag\nfn f() -> Bool {\n  let t = ^ca_tag_symbol\n  t == ^ca_tag_symbol\n}\n"
 }
 
-fn ca_tag_tree() -> Optional<Node> {
-  match conserved_normalize_of_text(path: "ca.tag", text: caret_tag_source()) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: tree, diagnostics: _ } => optional_present(value: tree.root)
+fn ca_tag_tree() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "ca.tag", text: caret_tag_source()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.optional_present(value: tree.root)
   }
 }
 
 test fn tag_is_not_a_discriminant_call() -> Bool {
   match ca_tag_tree() {
-    Absent => false
-    Present { value: t } => ca_caret_call_count_in(tree: t) == 0
+    std.optional.Absent => false
+    std.optional.Present { value: t } => ca_caret_call_count_in(tree: t) == 0
   }
 }
