@@ -832,7 +832,33 @@ fn qualified_projection_decl_node(n: Node, module_path: String, census: SymbolIn
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
-  projection_qualify_decl_reference_positions(n: n, owner_module_path: module_path, env: env, excluded: excluded)
+  let walked = projection_qualify_decl_reference_positions(n: n, owner_module_path: module_path, env: env, excluded: excluded)
+  match walked.declaration {
+    Present { value: _ } => walked
+    // THE SELECTED INDEX NODE OWES ITS CALLERS THE CARRIER. The node is the declaration as the index
+    // records it, so its ident_span is the declaring site and the census answers it; a consumer that
+    // reads identity off the node (v1.compiler.infer variant_parent_identity_of, the pattern-subject
+    // question in resolve_pattern_subject) then needs no span re-derivation at the call site.
+    Absent =>
+      match declaration_ref_of_declaration_node(decl: walked, source_indices: source_indices, env: env) {
+        Present { value: d } => projection_node_with_declaration(n: walked, declaration: d)
+        Absent => walked
+      }
+  }
+}
+
+// Same identity-preserving copy as the walk's helpers, stamping the carrier (the v1.compiler.infer_resolve
+// node_with_declaration shape, kept local so v1.compiler.infer_env gains no dependency on it).
+fn projection_node_with_declaration(n: Node, declaration: DeclarationRef) -> Node {
+  Node {
+    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
+    children: n.children, connective: n.connective, params: n.params,
+    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
+    body: n.body, transport: n.transport, properties: n.properties,
+    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
+    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
+    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: Present { value: declaration }, expr_data: n.expr_data
+  }
 }
 
 // THE PROJECTION'S ANSWER RIDES TO CALL SITES, SO IT KEEPS ITS IDENTITIES. The census walk

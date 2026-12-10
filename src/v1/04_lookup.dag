@@ -766,9 +766,19 @@ fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, no
     let typed = match preserved.declaration {
       Present { value: _ } => preserved
       Absent =>
-        match declaration_ref_of_declaration_node(decl: raw_return, source_indices: type_env.source_indices, env: env) {
+        // THE CARRIER COMES FROM THE OWNER-POSITION READING. `raw_return` is the declaration's own
+        // reference, but for a borrowed name its span is a USE site in the declaring module, which the
+        // span-matching derivation reads as no declaration (measured: std/algebra.dag's `Optional<T>`
+        // in list_head's signature -- the missing carrier is what let emit poison the kernel-optional
+        // arms). The resolved node carries the declaring site, so it is asked first; the use-site
+        // derivation stays for returns the owner reading left bare.
+        match declaration_ref_of_declaration_node(decl: r.resolved, source_indices: type_env.source_indices, env: env) {
           Present { value: d } => node_with_declaration(n: preserved, declaration: d)
-          Absent => preserved
+          Absent =>
+            match declaration_ref_of_declaration_node(decl: raw_return, source_indices: type_env.source_indices, env: env) {
+              Present { value: d } => node_with_declaration(n: preserved, declaration: d)
+              Absent => preserved
+            }
         }
     }
     // EMITTED READERS RENDER WHAT THE NODE RECORDS. The rust emitter takes a qualified match

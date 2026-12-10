@@ -247,7 +247,8 @@ import v1.compiler.infer_patterns {
   expand_scrut_type_for_variant_lookup, instantiate_scrutinee_expansion,
   pattern_matches_constructor,
   constructor_fields,
-  qualified_constructor_is_std_optional
+  qualified_constructor_is_std_optional,
+  scrutinee_is_std_optional_identity
 }
 import v1.compiler.infer_lookup {
   KnownMethodResolution,
@@ -907,12 +908,23 @@ fn variant_parent_identity_of(owner: Node?, scope: InferScope) -> VariantParentI
   match owner {
     Absent => VariantParentUnrecovered { cause: "no owning coproduct declaration was found for the variant" as NonEmptyStr }
     Present { value: o } =>
-      match type_reference_declaration(n: o, source_indices: scope.type_env.source_indices, env: scope.type_env) {
-        Present { value: od } => VariantParentIdentified { key: VariantParentDeclaration { declaration: od.declaration } }
+      match o.declaration {
+        // THE CARRIER IS CONSULTED FIRST, by the same rule scrutinee_is_std_optional_identity states:
+        // a node that reaches this seam with its declaration recorded owes that identity to every
+        // reader; the span-matching derivation below remains for raw authored nodes that carry none.
+        // A qualified callable result (v1.compiler.infer_lookup census_qualified_return_type) and the
+        // discharged qualified projection (v1.compiler.infer_env lookup_qualified_module_projection)
+        // both arrive with the carrier; asking them the span question instead made emit lower their
+        // arms by spelling (measured: the emitted kernel-optional arm poison and E0433 bare-arm class).
+        Present { value: d } => VariantParentIdentified { key: VariantParentDeclaration { declaration: d } }
         Absent =>
-          match declaration_provenance_of(item: o) {
-            KernelMinted { minted_name: m } => kernel_mint_parent_identity(minted_name: m)
-            _ => VariantParentUnrecovered { cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)" as NonEmptyStr }
+          match type_reference_declaration(n: o, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+            Present { value: od } => VariantParentIdentified { key: VariantParentDeclaration { declaration: od.declaration } }
+            Absent =>
+              match declaration_provenance_of(item: o) {
+                KernelMinted { minted_name: m } => kernel_mint_parent_identity(minted_name: m)
+                _ => VariantParentUnrecovered { cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)" as NonEmptyStr }
+              }
           }
       }
   }
@@ -9891,7 +9903,12 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
         PatternResolved { node: resolved_scrut_node } =>
           let scrutinee_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_scrut_node)
           let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional && scrutinee_name != "Optional"
-          let optional_coproduct_subject = scrutinee_name == "Optional" && (variant_name == "Present" || variant_name == "Absent")
+          // THE SUBJECT QUESTION IS IDENTITY, NOT SPELLING. The bare `== "Optional"` arm is the kernel
+          // mint as it appears unqualified; a qualified subject (a std.optional.Optional reached by
+          // full path, e.g. the carrier stamped on a qualified callable result) is the SAME coproduct
+          // and must answer the same way — scrutinee_is_std_optional_identity asks the carrier first,
+          // then the declaring derivation. A lookalike with no carrier and no declaring row still fails.
+          let optional_coproduct_subject = (scrutinee_name == "Optional" || scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env)) && (variant_name == "Present" || variant_name == "Absent")
           let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
           let qualified_optional_constructor = optional_cardinality_subject && qualified_constructor_is_std_optional(variant_name: variant_name, env: scope.type_env)
           if ((optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent")) || qualified_optional_constructor {

@@ -1,0 +1,24 @@
+module test.claim.sk11_dotted_local2
+
+fn param_shadow(discriminant: fn(Int) -> String) -> String {
+  std.reflection.discriminant(v: 3)
+}
+
+fn lambda_shadow() -> String {
+  let apply: fn(Int) -> String = fn(discriminant) { "shadow" }
+  apply(3)
+}
+
+fn match_shadow() -> String {
+  match 1 {
+    1 => std.reflection.discriminant(v: 1)
+    _ => "x"
+  }
+}
+
+fn main() -> Int {
+  let a = param_shadow(fn(x) { "p" })
+  let b = lambda_shadow()
+  let c = match_shadow()
+  if a == "Int" && b == "shadow" && c == "Int" { 0 } else { 1 }
+}
