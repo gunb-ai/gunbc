@@ -1,4 +1,4 @@
-module test.claim.discriminant_waiver_predicate_controls
+module v1.tests.claim.discriminant_waiver_predicate_controls
 
 // SUPPLIED-INPUT CONTROLS AGAINST THE PRODUCTION WAIVER PREDICATE v1.std.core.discriminant_waiver_eligible
 // (v1.std.core / 00_core). The compile-level RED/GREEN/CONTROL set lives in the sibling module
@@ -27,16 +27,17 @@ module test.claim.discriminant_waiver_predicate_controls
 // payload_arm_tag_reference_waiver_results); the sibling compile-level claims prove the structural conditions
 // still gate the real call.
 //
-// EXECUTION ROUTE AND STATUS (honest frontier, mirrors test.claim.phantom_alias_opacity_native). This
-// module references v1.std.core by FULL PATH at every use site (no imports) to feed values into the production
-// predicate -- arms a source cannot produce (the no-target refusal, the bounded-arm name-bounding). Its module
-// name deliberately does NOT match any v2.workflow.required_floor required_gate_prefixes row, so the required
-// floor does NOT plan it (gate rosters are closed to growth without operator sign-off; a prefix match -- not a
-// roster edit -- is the only admission-by-construction); like the frontier native seed-adapter controls it is
-// executed by the routed harness over `--source-root dag --source-root src/v2 --source-root src/v1`, where
-// those full-path references resolve (UNOBSERVED / unresolved reference under the default (dag, src/v2) pair,
-// exactly as the phantom frontier behaves). The ENROLLED executing evidence for the waiver is the required-floor
-// claim test.claim.infer_discriminant_identity_waiver (admitted by the `test.claim.infer_` prefix).
+// EXECUTION ROUTE AND STATUS (v1 TEST LANE, seed route -- stern-ant-257 ruling msg_abaf1325). This module
+// tests v1 INFER internals (it feeds v1.std.core.CallTargetIdentity values DIRECTLY into the production
+// predicate v1.std.core.discriminant_waiver_eligible) and contains NO caret, so its home is the v1 test root
+// src/v1/tests/claim beside the existing v1-internals controls -- NOT a gate workaround. It references
+// v1.std.core / v1.compiler.infer_lookup by FULL PATH at every use site (no imports; import_delta stays 0);
+// those references resolve because src/v1 is in this lane's roots (a dag/test/claim witness under the default
+// (dag, src/v2) pair cannot load src/v1 -- that was the earlier UNOBSERVED frontier standing, and why a
+// v1-internals witness belongs here, cf. v1.tests.claim.bare_variant_reference_occurrence_control_test which
+// likewise imports v1 internals). ROUTE: seed route, label //v1/tests/claim/discriminant_waiver_predicate_controls:all.
+// The rows the compiler mints for a REAL call are exercised by the required-floor claim
+// test.claim.infer_discriminant_identity_waiver (admitted by the `test.claim.infer_` prefix).
 
 // The ONE discriminant declaration identity, read from the primitive projection (stern-ant-257 ruling
 // msg_39520c91: the old v1.std.core data row was a duplicate of std.primitive_projection's primitive_discriminant
@@ -50,25 +51,37 @@ fn discriminant_decl() -> std.decl_ref.DeclarationRef {
 }
 
 fn the_row() -> v1.std.core.CallTargetIdentity {
-  v1.std.core.SourceDeclarationCall {
-    owner_module_path: discriminant_decl().module_path,
-    decl_name: discriminant_decl().decl_name,
-  }
+  // Built through the REAL producer (stern-ant-257 ruling msg_cde89ddd): std.reflection::discriminant is a
+  // HostRealizedSeam projection, so resolved_declaration_call_target mints the RuntimePrimitiveCall identity the
+  // compiler ACTUALLY resolves (projected_from Present) -- a stronger control than a hand-built SourceDeclarationCall.
+  v1.compiler.infer_lookup.resolved_declaration_call_target(
+    declared: v1.std.core.DeclaredCallableIdentity {
+      owner_module_path: discriminant_decl().module_path,
+      decl_name: discriminant_decl().decl_name,
+    }
+  )
 }
 
 // A foreign module carrying the SAME declaration name: a homonym on the qualified path.
 fn foreign_row() -> v1.std.core.CallTargetIdentity {
-  v1.std.core.SourceDeclarationCall { owner_module_path: "test.claim.foreign_owner", decl_name: discriminant_decl().decl_name }
+  // Producer-routed (ruling msg_cde89ddd): a foreign owner has no projection row, so resolved_declaration_call_target
+  // yields SourceDeclarationCall { foreign_owner, discriminant } -- the qualified homonym the identity path must refuse.
+  v1.compiler.infer_lookup.resolved_declaration_call_target(
+    declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: "test.claim.foreign_owner", decl_name: discriminant_decl().decl_name }
+  )
 }
 
 // The bare ambient head: builtin resolution answered a primitive by spelling with NO projected declaration.
 fn bare_row_head() -> v1.std.core.CallTargetIdentity {
-  v1.std.core.RuntimePrimitiveCall { primitive_name: discriminant_decl().decl_name, projected_from: Absent }
+  // The producer mints projected_from Present only; the bounded bare-ambient arm needs Absent, so use (ii) the bare
+  // variant constructor, bound by the expected type v1.std.core.CallTargetIdentity (stern-ant-257 msg_c27c5a14/cde89ddd).
+  RuntimePrimitiveCall { primitive_name: discriminant_decl().decl_name, projected_from: Absent }
 }
 
 // A bare ambient head of a DIFFERENT primitive -- the bounded spelling arm must not admit it.
 fn bare_foreign_head() -> v1.std.core.CallTargetIdentity {
-  v1.std.core.RuntimePrimitiveCall { primitive_name: "not_the_discriminant_builtin", projected_from: Absent }
+  // (ii) bare variant bound by the expected type (see bare_row_head): the bounded spelling arm must refuse this head.
+  RuntimePrimitiveCall { primitive_name: "not_the_discriminant_builtin", projected_from: Absent }
 }
 
 // POSITIVE: an identity-resolved discriminant (SourceDeclarationCall for the row) admits.
@@ -102,5 +115,8 @@ test fn qualified_homonym_refuses() -> std.types.Bool {
 // CONTROL: a LocallyBoundCall (a function value bound to the name / a shadower) is neither a RuntimePrimitiveCall
 // nor the row, so it refuses.
 test fn locally_bound_callee_refuses() -> std.types.Bool {
-  !v1.std.core.discriminant_waiver_eligible(target: Present { value: v1.std.core.LocallyBoundCall { name: discriminant_decl().decl_name } })
+  // (ii) BoundByExpectedType: name CallTargetIdentity by full path at the use site so the bare variant binds
+  // (stern-ant-257 msg_c27c5a14); a bare variant inside Present { value: ... } has no expected type to bind.
+  let bound: v1.std.core.CallTargetIdentity = LocallyBoundCall { name: discriminant_decl().decl_name }
+  !v1.std.core.discriminant_waiver_eligible(target: Present { value: bound })
 }
