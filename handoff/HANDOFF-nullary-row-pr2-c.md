@@ -87,3 +87,29 @@ FIVE OWED FIXES (manager ruled; do not reopen):
 STATE: branch merge-nullary-pr2 in merry-bat-646-merge worktree; corrective commit then MERGE origin/main 518c15cd4cb = de0db39e897 (9 commits: v2 infer naming d3641c9f9c9, kind index 320cd932b36 — census-sensitive, re-run everything post-merge). Binary rebuilt+INSTALLED at worktree target/release/gunbc BEFORE heal (quiet-crane stale-binary trap). Heal launched: /tmp/heal_r3.log (command: GITHUB_SHA=$(git rev-parse HEAD) ./target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_repair; root is src/v2 NOT v2).
 TODO after heal FixedPoint: commit heal's bytes (never hand-edit); re-run matrix at new head: realization:all (16 names per grep of target/realization_head; ~50-90min), competing_witness:all (2), competing_trap (1), probe_census (2), join_all, surface (expect 19/20, 1 main-identical: witness_nullary_row_realizes_uri_scheme_list_head — verify still main-identical on main commit), fleet 9/10 + 1 OOM-unobserved (witness_symbol_comparison_used_by_this_wall_discriminates); clippy (expect only the 10 pre-existing sites incl. emit_host.rs:677 from #17595); probe -r3 = ONE commit off final head, push red-control/nullary-inhabitants-is-compiler-generated-r3, run 3 node-named witnesses RED there + green at head, ls-remote all three refs; PR body update (three findings -> fixing commits + discriminating controls, rung_drop cite, probe ancestry, decisions RESOLVED per ruling, limitations intact); re-request acceptance; do NOT merge.
 NEVER: move existing red-control refs; invent witness names (OperandSelectedNothing exit 2); call unobserved verified; hand-merge generated files.
+
+## Checkpoint 19 (merry-bat-646, post-REJECT census-oracle fix)
+
+Census-dump ground truth (EXECUTED, this head 94b910b28d6): all six probe sources differ from the
+accepted control by EXACTLY twenty-one keys — 16 UnlistedVariantValueUse arm rows (green=1 red=0),
+four DeclaredTypeInhabitanceUnmodeled shared-subject rows (type_name 12/11, expected 8/7, module_file
+5/4, list element 74/58 — the deltas are +1/+1/+1/+16; baselines nonzero because other fixture calls
+name the same subjects), one target refusal row (0/1). That is the whole differential; no other key
+moves. The seven DID-NOT-HOLD census witnesses were caused by my own sanctioned_counts_exact pinning
+the four SHARED subjects to red==0/green==absolute — an over-pin, the old filter's error mirrored.
+
+Oracle now: refuses_at_exactly = target red==1 + TWO census_histogram_keys_all_offset directions with
+route_differential_offset (target ±1, sanctioned key → measured green_delta, else 0) +
+arm_spellings_all_present (== 1 per arm on the green side; red zero forced by the reverse walk). No
+filters, no zero-pinning, no exempt set, None absent. sanctioned_route_advisories is a MEASURED
+differential table (comment cites the per-key dump). The dump module was scratch (untracked, deleted).
+
+DONE so far this round: 4-dump re-measure (record/connective/type_parameter/uri_scheme added), oracle
+rewrite, PR body oracle sections (b)/arms/corrective-row-1 rewritten to match.
+STILL TODO: 16/16 realization at oracle head -> commit+push -> heal FixedPoint check (no compiler
+change; expect zero diff, disclose stale-binary guards) -> probe -r3 via notes/probe_r3.sh <head>
+(refuses if ref exists; result in /tmp/m_probe_results_r3.txt) -> fill PR body placeholders
+(MATRIX_REALIZATION_LINE, PROBE_SHA, PROBE_*, HEAD_LINES, RUNGDROP_LINE) -> gh pr edit 17640 ->
+request-acceptance + parent report. conf lane refused (positive_population_empty,
+required_native_pass_regressed) — identical in kind to main, stays uncredited per ruling. fleet rerun
+in flight (bonus; manager said not required).
