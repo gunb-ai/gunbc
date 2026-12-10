@@ -10969,8 +10969,16 @@ fn infer_arrow_body_child_frame(parent: Node, frame: InferFrame, edge: Edge) -> 
 // function-value variables (an unwritten return: `fn(t) { .. }`), the arrow itself asserts nothing about the result,
 // and the frame it was entered under may carry the callee's declared codomain (infer_callback_expected_codomain, set
 // by infer_callback_formal_frame). That is the value's own authored contract read from the position it was passed in,
-// not a guess: where nothing delivered it, the answer is still Absent and the frontier keeps counting. A DECLARATION
-// arrow never carries a minted variable, so declarations are untouched.
+// not a guess: where nothing delivered it, the answer is still Absent and the frontier keeps counting.
+// SAY WHAT THIS TEST SELECTS ON. `infer_callback_type_is_fresh` asks only whether the codomain's atom is one of the
+// arrow's OWN declared type-parameter names (`type_param_names`), so it cannot tell a minted function-value variable
+// from a rigid binder of the same arrow. A GENERIC DECLARATION whose codomain is one of its own binders
+// (`fn fold<..>(..) -> B`) therefore takes this branch as well, and its body reads the delivered expectation -- Absent
+// unless something delivered one -- where it used to read its authored codomain `Present(B)`. That is
+// guidance-dropping, not a rewriting: the declaration's arrow node is untouched, the body still derives its own result,
+// acceptance is preserved, and a construction the position does not name still lands on the frontier. The reviewer
+// measured that shift on #17719; the sentence this replaces ("a declaration arrow never carries a minted variable, so
+// declarations are untouched") was true of the effect and false of the code path.
 fn infer_arrow_body_expected(parent: Node, frame: InferFrame) -> Optional<Node> {
   let own = list_at_optional(xs: positional_child_target_nodes(node: parent), index: 1)
   match own {
