@@ -50,18 +50,19 @@ impl ImportStatementParseCause {
 
 pub fn import_statement_parse_cause_label(cause: Rc<ImportStatementParseCause>) -> String {
     match (*cause.clone()).clone() {
-        ImportStatementParseCause::SourceHasNoModuleDeclaration => {
+        crate::std_import_statement::ImportStatementParseCause::SourceHasNoModuleDeclaration => {
             "source does not open with a module declaration".to_string()
         }
-        ImportStatementParseCause::ModuleDeclarationPathMalformed => {
+        crate::std_import_statement::ImportStatementParseCause::ModuleDeclarationPathMalformed => {
             "module declaration does not name a dotted module path".to_string()
         }
-        ImportStatementParseCause::ImportStatementMalformed => {
+        crate::std_import_statement::ImportStatementParseCause::ImportStatementMalformed => {
             "an import statement did not parse".to_string()
         }
-        ImportStatementParseCause::ImportParseInstrumentAnomaly { detail: detail, .. } => {
-            detail.clone()
-        }
+        crate::std_import_statement::ImportStatementParseCause::ImportParseInstrumentAnomaly {
+            detail: detail,
+            ..
+        } => detail.clone(),
     }
 }
 
@@ -254,12 +255,13 @@ pub fn import_strip_step(
     statement: Rc<ParsedImportStatement>,
 ) -> Rc<ImportStripProgress> {
     match (*progress.clone()).clone() {
-        ImportStripProgress::ImportStripHalted {
-            refusal: refusal, ..
+        crate::std_import_statement::ImportStripProgress::ImportStripHalted {
+            refusal: refusal,
+            ..
         } => Rc::new(ImportStripProgress::ImportStripHalted {
             refusal: refusal.clone(),
         }),
-        ImportStripProgress::ImportStripScanning {
+        crate::std_import_statement::ImportStripProgress::ImportStripScanning {
             cursor,
             rewritten_cursor,
             kept_segments,
@@ -405,12 +407,13 @@ pub fn strip_import_statements(
             },
         );
         match (*scanned.clone()).clone() {
-            ImportStripProgress::ImportStripHalted {
-                refusal: refusal, ..
+            crate::std_import_statement::ImportStripProgress::ImportStripHalted {
+                refusal: refusal,
+                ..
             } => Rc::new(ImportStripOutcome::ImportStripRefused {
                 refusal: refusal.clone(),
             }),
-            ImportStripProgress::ImportStripScanning {
+            crate::std_import_statement::ImportStripProgress::ImportStripScanning {
                 cursor,
                 rewritten_cursor,
                 kept_segments,

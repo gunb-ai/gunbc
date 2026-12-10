@@ -45,20 +45,8 @@ pub fn module_path_owner_binding_decide(
 
 pub fn ambiguity_labels_from_decide(owners: Rc<Vec<String>>, name: String) -> Rc<Vec<String>> {
     match (*module_path_owner_binding_decide(owners)).clone() {
-        ModulePathBindingProjection::ModulePathBindingAmbiguous {
-            owners: ambiguous_owners,
-            ..
-        } => Rc::new({
-            let mut __result = Vec::new();
-            for owner in ambiguous_owners.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(owner.clone(), ".".to_string()),
-                    name.clone(),
-                ));
-            }
-            __result
-        }),
-        ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => Rc::new(vec![]),
-        ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(vec![]),
-    }
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: ambiguous_owners, .. } => Rc::new({ let mut __result = Vec::new(); for owner in ambiguous_owners.iter().cloned() { __result.push(v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), name.clone())); } __result }),
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => Rc::new(vec![]),
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(vec![]),
+}
 }

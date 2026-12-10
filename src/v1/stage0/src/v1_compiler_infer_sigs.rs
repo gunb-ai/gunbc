@@ -204,13 +204,14 @@ pub struct CallableCandidate {
 
 pub fn callable_identity_label(identity: Rc<CallableIdentity>) -> String {
     match (*identity.clone()).clone() {
-        CallableIdentity::DeclaredCallable {
-            identity: identity, ..
+        crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable {
+            identity: identity,
+            ..
         } => v1_rt::concat(
             v1_rt::concat(identity.owner_module_path.clone(), ".".to_string()),
             identity.decl_name.clone(),
         ),
-        CallableIdentity::BuiltinCallable {
+        crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable {
             primitive_name: prim,
             ..
         } => v1_rt::concat(
@@ -275,37 +276,80 @@ pub enum CallTargetOutcome {
 
 pub fn call_target_is_locally_bound(outcome: Rc<CallTargetOutcome>) -> bool {
     match (*outcome.clone()).clone() {
-        CallTargetOutcome::LocallyBoundCallee { .. } => true,
-        CallTargetOutcome::DeclaredCallableResolved { .. } => false,
-        CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-        CallTargetOutcome::BuiltinCallableResolved { .. } => false,
-        CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
-        CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
-        CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => true,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved { .. } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
+            ..
+        } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
+            name: _, ..
+        } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
+            candidates: _,
+            ..
+        } => false,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing {
+            name: _,
+            ..
+        } => false,
     }
 }
 
 pub fn call_target_local_binding(outcome: Rc<CallTargetOutcome>) -> Option<Rc<TypeBinding>> {
     match (*outcome.clone()).clone() {
-        CallTargetOutcome::LocallyBoundCallee { binding: b, .. } => Some(b.clone()),
-        CallTargetOutcome::DeclaredCallableResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
-        CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
-        CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee {
+            binding: b, ..
+        } => Some(b.clone()),
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
+            name: _, ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
+            candidates: _,
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing {
+            name: _,
+            ..
+        } => std::option::Option::None,
     }
 }
 
 pub fn call_target_declared_sig(outcome: Rc<CallTargetOutcome>) -> Option<Rc<ResolvedFuncSig>> {
     match (*outcome.clone()).clone() {
-        CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => Some(s.clone()),
-        CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::BuiltinCallableResolved { .. } => std::option::Option::None,
-        CallTargetOutcome::LocallyBoundCallee { .. } => std::option::Option::None,
-        CallTargetOutcome::CallableUnresolved { name: _, .. } => std::option::Option::None,
-        CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => std::option::Option::None,
-        CallTargetOutcome::LocallyBoundBindingMissing { name: _, .. } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableResolved {
+            sig: s,
+            ..
+        } => Some(s.clone()),
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::DeclaredCallableIdentityResolved {
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundCallee { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableUnresolved {
+            name: _, ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::CallableAmbiguous {
+            candidates: _,
+            ..
+        } => std::option::Option::None,
+        crate::v1_compiler_infer_sigs::CallTargetOutcome::LocallyBoundBindingMissing {
+            name: _,
+            ..
+        } => std::option::Option::None,
     }
 }
 
@@ -339,14 +383,17 @@ pub enum DerivedCalleeSig {
 
 pub fn func_sig_for_derivation(lookup: Rc<FuncSigLookup>) -> Rc<DerivedCalleeSig> {
     match (*lookup.clone()).clone() {
-        FuncSigLookup::FuncSigResolved { sig, .. } => {
+        crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigResolved { sig, .. } => {
             Rc::new(DerivedCalleeSig::DerivedFromSig { sig: sig.clone() })
         }
-        FuncSigLookup::FuncSigUnresolved => Rc::new(DerivedCalleeSig::NoDerivableSig {
-            reason: Rc::new(NoDerivableSigReason::DerivationSigUnresolved),
-        }),
-        FuncSigLookup::FuncSigAmbiguous {
-            candidates: cands, ..
+        crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigUnresolved => {
+            Rc::new(DerivedCalleeSig::NoDerivableSig {
+                reason: Rc::new(NoDerivableSigReason::DerivationSigUnresolved),
+            })
+        }
+        crate::v1_compiler_infer_sigs::FuncSigLookup::FuncSigAmbiguous {
+            candidates: cands,
+            ..
         } => Rc::new(DerivedCalleeSig::NoDerivableSig {
             reason: Rc::new(NoDerivableSigReason::DerivationSigAmbiguous {
                 candidates: cands.clone(),
@@ -390,42 +437,22 @@ pub fn parent_closure_callable_candidates(
 }
 
 pub fn decide_callable_candidates(candidates: Rc<Vec<Rc<CallableCandidate>>>) -> Rc<FuncSigLookup> {
-    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new(
-        {
-            let mut __result = Vec::new();
-            for c in candidates.iter().cloned() {
-                __result.push(callable_identity_label(c.identity.clone()));
-            }
-            __result
-        },
-    )))
-    .clone()
-    {
-        ModulePathBindingProjection::ModulePathBindingMiss => {
-            Rc::new(FuncSigLookup::FuncSigUnresolved)
-        }
-        ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => {
-            match candidates.clone().first().cloned() {
-                Some(only) => match (*only.identity.clone()).clone() {
-                    CallableIdentity::DeclaredCallable {
-                        identity: identity, ..
-                    } => Rc::new(FuncSigLookup::FuncSigResolved {
-                        sig: only.sig.clone(),
-                        declared: identity.clone(),
-                    }),
-                    CallableIdentity::BuiltinCallable {
-                        primitive_name: _, ..
-                    } => Rc::new(FuncSigLookup::FuncSigUnresolved),
-                },
-                std::option::Option::None => Rc::new(FuncSigLookup::FuncSigUnresolved),
-            }
-        }
-        ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => {
-            Rc::new(FuncSigLookup::FuncSigAmbiguous {
-                candidates: candidates.clone(),
-            })
-        }
-    }
+    match (*crate::v1_compiler_infer_occurrence_binding::module_path_owner_binding_decide(Rc::new({ let mut __result = Vec::new(); for c in candidates.iter().cloned() { __result.push(callable_identity_label(c.identity.clone())); } __result }))).clone() {
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingMiss => Rc::new(FuncSigLookup::FuncSigUnresolved),
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingHit { owner: _, .. } => match candidates.clone().first().cloned() {
+    Some(only) => match (*only.identity.clone()).clone() {
+    crate::v1_compiler_infer_sigs::CallableIdentity::DeclaredCallable { identity: identity, .. } => Rc::new(FuncSigLookup::FuncSigResolved {
+    sig: only.sig.clone(),
+    declared: identity.clone(),
+}),
+    crate::v1_compiler_infer_sigs::CallableIdentity::BuiltinCallable { primitive_name: _, .. } => Rc::new(FuncSigLookup::FuncSigUnresolved),
+},
+    std::option::Option::None => Rc::new(FuncSigLookup::FuncSigUnresolved),
+},
+    crate::v1_compiler_infer_occurrence_binding::ModulePathBindingProjection::ModulePathBindingAmbiguous { owners: _, .. } => Rc::new(FuncSigLookup::FuncSigAmbiguous {
+    candidates: candidates.clone(),
+}),
+}
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -581,7 +608,7 @@ pub fn collect_calls_in_expr(
 ) -> Rc<Vec<Rc<CallEdge>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let this_edges = match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprCall { .. } => {
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
                 let f =
                     crate::v1_std_core::expr_call_func_at(texpr.clone(), source_indices.clone());
                 if crate::v1_compiler_infer_types::emit_map_has(local_func_set.clone(), f.clone()) {

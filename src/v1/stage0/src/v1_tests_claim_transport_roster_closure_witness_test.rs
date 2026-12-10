@@ -48,10 +48,10 @@ pub fn kind_name(t: Rc<Node>) -> String {
         t,
         v1_rt::rc_empty_map::<String, Rc<NewlineIndex>>(),
     ) {
-        Some(TransportKind::RestTransport) => "rest".to_string(),
-        Some(TransportKind::ShellTransport) => "shell".to_string(),
-        Some(TransportKind::FileTransport) => "file".to_string(),
-        Some(TransportKind::UndeclaredTransport) => "undeclared".to_string(),
+        Some(crate::v1_std_core::TransportKind::RestTransport) => "rest".to_string(),
+        Some(crate::v1_std_core::TransportKind::ShellTransport) => "shell".to_string(),
+        Some(crate::v1_std_core::TransportKind::FileTransport) => "file".to_string(),
+        Some(crate::v1_std_core::TransportKind::UndeclaredTransport) => "undeclared".to_string(),
         std::option::Option::None => "no-roster-member".to_string(),
     }
 }

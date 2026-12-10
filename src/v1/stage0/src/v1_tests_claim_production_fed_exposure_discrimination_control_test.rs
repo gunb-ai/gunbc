@@ -96,14 +96,14 @@ pub enum ExposureOutcome {
 
 pub fn outcome_under(grounding: DeclarationExposureGrounding) -> ExposureOutcome {
     match (*crate::v1_gunbc_occurrence_binding_parser_walk::parse_authored_occurrence_binding_source("exposure_control.dag".to_string(), exposure_subject())).clone() {
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => ExposureOutcome::OutcomeSubjectRefused,
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, module_path, .. } => match crate::v1_gunbc_occurrence_binding_parser_walk::reference_named(t.clone(), "ZqxProvided".to_string()) {
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => ExposureOutcome::OutcomeSubjectRefused,
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, module_path, .. } => match crate::v1_gunbc_occurrence_binding_parser_walk::reference_named(t.clone(), "ZqxProvided".to_string()) {
     std::option::Option::None => ExposureOutcome::OutcomeSubjectRefused,
     Some(reference) => match crate::v1_gunbc_occurrence_binding_parser_walk::declarations_named(t.clone(), "ZqxProvided".to_string()).first().cloned() {
     std::option::Option::None => ExposureOutcome::OutcomeSubjectRefused,
     Some(declaration) => match (*crate::std_occurrence_binding_candidates::resolve_type_reference_containment_binding(t.clone(), inputs_in_consumer_module(crate::v1_gunbc_occurrence_binding_parser_walk::occurrence_binding_inputs_from_transport(module_path.clone(), t.clone(), grounding), declaration.occurrence.clone(), "zqxexp.consumer".to_string()), reference.clone())).clone() {
-    ReferenceBindingProjection::ReferenceBindingProjectionBound { provider: _, .. } => ExposureOutcome::OutcomeBound,
-    ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => ExposureOutcome::OutcomeUnbound,
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionBound { provider: _, .. } => ExposureOutcome::OutcomeBound,
+    crate::std_occurrence_binding_candidates::ReferenceBindingProjection::ReferenceBindingProjectionUnbound { occurrence: _, .. } => ExposureOutcome::OutcomeUnbound,
     _ => ExposureOutcome::OutcomeOther,
 },
 },
@@ -113,20 +113,20 @@ pub fn outcome_under(grounding: DeclarationExposureGrounding) -> ExposureOutcome
 
 pub fn outcome_is_bound(o: ExposureOutcome) -> bool {
     match o.clone() {
-        ExposureOutcome::OutcomeBound => true,
-        ExposureOutcome::OutcomeUnbound => false,
-        ExposureOutcome::OutcomeOther => false,
-        ExposureOutcome::OutcomeSubjectRefused => false,
-    }
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeBound => true,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeUnbound => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeOther => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeSubjectRefused => false,
+}
 }
 
 pub fn outcome_is_unbound(o: ExposureOutcome) -> bool {
     match o.clone() {
-        ExposureOutcome::OutcomeUnbound => true,
-        ExposureOutcome::OutcomeBound => false,
-        ExposureOutcome::OutcomeOther => false,
-        ExposureOutcome::OutcomeSubjectRefused => false,
-    }
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeUnbound => true,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeBound => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeOther => false,
+    crate::v1_tests_claim_production_fed_exposure_discrimination_control_test::ExposureOutcome::OutcomeSubjectRefused => false,
+}
 }
 
 pub fn production_fed_exposure_discrimination_holds() -> bool {

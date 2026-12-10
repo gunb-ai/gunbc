@@ -193,12 +193,12 @@ pub fn checked_decimal_pow10(exponent: i64) -> Rc<CheckedInt> {
             Rc::new(CheckedInt::CheckedIntReady { value: 1 })
         } else {
             match (*checked_decimal_pow10(v1_rt::int_sub(exponent.clone(), 1))).clone() {
-                CheckedInt::CheckedIntReady { value: p, .. } => {
+                crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: p, .. } => {
                     crate::std_checked_arithmetic::checked_int_multiply(p.clone(), 10)
                 }
-                CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                    Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
-                }
+                crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                    cause: c, ..
+                } => Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() }),
             }
         }
     })
@@ -206,10 +206,10 @@ pub fn checked_decimal_pow10(exponent: i64) -> Rc<CheckedInt> {
 
 pub fn checked_decimal_rescale(units: i64, by: i64) -> Rc<CheckedInt> {
     match (*checked_decimal_pow10(by)).clone() {
-        CheckedInt::CheckedIntReady { value: p, .. } => {
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: p, .. } => {
             crate::std_checked_arithmetic::checked_int_multiply(units, p.clone())
         }
-        CheckedInt::CheckedIntOverflow { cause: c, .. } => {
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: c, .. } => {
             Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
         }
     }
@@ -247,43 +247,49 @@ pub fn exact_decimal_sub_admitted(a: ExactDecimal, b: ExactDecimal) -> Rc<ExactD
         ))
         .clone()
         {
-            CheckedInt::CheckedIntOverflow { cause: c, .. } => {
+            crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: c, .. } => {
                 Rc::new(ExactDecimalDifference::ExactDifferenceUnrepresentable { cause: c.clone() })
             }
-            CheckedInt::CheckedIntReady { value: au, .. } => match (*checked_decimal_rescale(
-                b.units.clone(),
-                v1_rt::int_sub(digits.clone(), b.fraction_digits.clone()),
-            ))
-            .clone()
-            {
-                CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                    Rc::new(ExactDecimalDifference::ExactDifferenceUnrepresentable {
+            crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: au, .. } => {
+                match (*checked_decimal_rescale(
+                    b.units.clone(),
+                    v1_rt::int_sub(digits.clone(), b.fraction_digits.clone()),
+                ))
+                .clone()
+                {
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                        cause: c,
+                        ..
+                    } => Rc::new(ExactDecimalDifference::ExactDifferenceUnrepresentable {
                         cause: c.clone(),
-                    })
-                }
-                CheckedInt::CheckedIntReady { value: bu, .. } => {
-                    match (*crate::std_checked_arithmetic::checked_int_subtract(
+                    }),
+                    crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                        value: bu,
+                        ..
+                    } => match (*crate::std_checked_arithmetic::checked_int_subtract(
                         au.clone(),
                         bu.clone(),
                     ))
                     .clone()
                     {
-                        CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                            Rc::new(ExactDecimalDifference::ExactDifferenceUnrepresentable {
-                                cause: c.clone(),
-                            })
-                        }
-                        CheckedInt::CheckedIntReady { value: d, .. } => {
-                            Rc::new(ExactDecimalDifference::ExactDifference {
-                                value: canonical_exact_decimal(ExactDecimal {
-                                    units: d.clone(),
-                                    fraction_digits: digits.clone(),
-                                }),
-                            })
-                        }
-                    }
+                        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                            cause: c,
+                            ..
+                        } => Rc::new(ExactDecimalDifference::ExactDifferenceUnrepresentable {
+                            cause: c.clone(),
+                        }),
+                        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                            value: d,
+                            ..
+                        } => Rc::new(ExactDecimalDifference::ExactDifference {
+                            value: canonical_exact_decimal(ExactDecimal {
+                                units: d.clone(),
+                                fraction_digits: digits.clone(),
+                            }),
+                        }),
+                    },
                 }
-            },
+            }
         }
     }
 }

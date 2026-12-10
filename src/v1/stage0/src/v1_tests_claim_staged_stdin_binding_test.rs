@@ -35,7 +35,9 @@ pub fn staged_stdin_binding_refusal(fields: String) -> Option<String> {
         match parsed.result.error.clone() {
             std::option::Option::None => std::option::Option::None,
             Some(e) => match (*e.diagnostic.clone()).clone() {
-                CompilerDiagnostic::ParseError { message, .. } => Some(message.clone()),
+                crate::v1_std_core::CompilerDiagnostic::ParseError { message, .. } => {
+                    Some(message.clone())
+                }
                 _ => Some("unexpected diagnostic".to_string()),
             },
         }

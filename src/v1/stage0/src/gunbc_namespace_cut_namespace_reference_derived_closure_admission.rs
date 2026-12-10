@@ -134,84 +134,81 @@ pub fn binding_outcome_from_resolution(
     resolution: Rc<StructuralBindingResolution>,
 ) -> Option<Rc<OccurrenceReferenceBindingOutcome>> {
     match (*resolution.clone()).clone() {
-        StructuralBindingResolution::StructuralBindingResolved {
-            binding_outcome: binding_outcome,
-            ..
-        } => Some(binding_outcome.clone()),
-        _ => std::option::Option::None,
-    }
+    crate::std_reference_binding_observation::StructuralBindingResolution::StructuralBindingResolved { binding_outcome: binding_outcome, .. } => Some(binding_outcome.clone()),
+    _ => std::option::Option::None,
+}
 }
 
 pub fn assess_reference_binding_observation(
     observation: Rc<ReferenceBindingObservation>,
 ) -> Rc<ReferenceDerivedClosureAdmission> {
     match (*observation.clone()).clone() {
-    ReferenceBindingObservation::SameFileNeighbourProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
-    ReferenceBindingObservation::SameFileNeighbourObservation { neighbour, resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::SameFileNeighbourProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
+    crate::std_reference_binding_observation::ReferenceBindingObservation::SameFileNeighbourObservation { neighbour, resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
     std::option::Option::None => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
     Some(binding_outcome) => match (*binding_outcome.clone()).clone() {
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
-    OccurrenceBindingResult::OccurrenceBound { binding: binding, .. } => if (binding.candidate.containment.terminal.value.clone() == neighbour.value.clone()) {
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceBound { binding: binding, .. } => if (binding.candidate.containment.terminal.value.clone() == neighbour.value.clone()) {
         established(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible)
     } else {
         refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing)
     },
-    OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
-    OccurrenceBindingResult::OccurrenceAmbiguous { .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceAmbiguous { .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
 } },
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::SameFileEarlierNeighbourVisible, ReferenceDerivedClosureScenarioFailure::SameFileNeighbourMissing),
 },
 },
-    ReferenceBindingObservation::SiblingBranchProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
-    ReferenceBindingObservation::SiblingBranchObservation { own_branch_declaration, sibling_branch_declaration, resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::SiblingBranchProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
+    crate::std_reference_binding_observation::ReferenceBindingObservation::SiblingBranchObservation { own_branch_declaration, sibling_branch_declaration, resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
     std::option::Option::None => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
     Some(binding_outcome) => match (*binding_outcome.clone()).clone() {
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
-    OccurrenceBindingResult::OccurrenceBound { binding: binding, .. } => if ((binding.candidate.containment.terminal.value.clone() == own_branch_declaration.value.clone()) && (binding.candidate.containment.terminal.value.clone() != sibling_branch_declaration.value.clone())) {
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceBound { binding: binding, .. } => if ((binding.candidate.containment.terminal.value.clone() == own_branch_declaration.value.clone()) && (binding.candidate.containment.terminal.value.clone() != sibling_branch_declaration.value.clone())) {
         established(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded)
     } else {
         refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked)
     },
-    OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
-    OccurrenceBindingResult::OccurrenceAmbiguous { .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceAmbiguous { .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
 } },
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::SiblingDecisionBranchExcluded, ReferenceDerivedClosureScenarioFailure::SiblingBranchLeaked),
 },
 },
-    ReferenceBindingObservation::LaterDeclarationProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
-    ReferenceBindingObservation::LaterDeclarationObservation { resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::LaterDeclarationProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
+    crate::std_reference_binding_observation::ReferenceBindingObservation::LaterDeclarationObservation { resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
     std::option::Option::None => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
     Some(binding_outcome) => match (*binding_outcome.clone()).clone() {
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
-    OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => established(ReferenceDerivedClosureCapability::LaterDeclarationExcluded),
-    OccurrenceBindingResult::OccurrenceBound { binding: _, .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
-    OccurrenceBindingResult::OccurrenceAmbiguous { .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => established(ReferenceDerivedClosureCapability::LaterDeclarationExcluded),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceBound { binding: _, .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceAmbiguous { .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
 } },
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::LaterDeclarationExcluded, ReferenceDerivedClosureScenarioFailure::LaterDeclarationLeaked),
 },
 },
-    ReferenceBindingObservation::DistinctHomonymProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
-    ReferenceBindingObservation::DistinctHomonymObservation { first_declaration, second_declaration, resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::DistinctHomonymProductionRefused { gap: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
+    crate::std_reference_binding_observation::ReferenceBindingObservation::DistinctHomonymObservation { first_declaration, second_declaration, resolution, .. } => match binding_outcome_from_resolution(resolution.clone()) {
     std::option::Option::None => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
     Some(binding_outcome) => match (*binding_outcome.clone()).clone() {
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
-    OccurrenceBindingResult::OccurrenceAmbiguous { candidates: candidates, .. } => if ((({ let __fm = candidates.rest.clone(); if __fm.is_empty() { true } else { false } } && (first_declaration.value.clone() != second_declaration.value.clone())) && (candidates.first.containment.terminal.value.clone() == first_declaration.value.clone())) && (candidates.second.containment.terminal.value.clone() == second_declaration.value.clone())) {
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingDecided { result: ref __rc_result, .. } => { match __rc_result.as_ref() {
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceAmbiguous { candidates: candidates, .. } => if ((({ let __fm = candidates.rest.clone(); if __fm.is_empty() { true } else { false } } && (first_declaration.value.clone() != second_declaration.value.clone())) && (candidates.first.containment.terminal.value.clone() == first_declaration.value.clone())) && (candidates.second.containment.terminal.value.clone() == second_declaration.value.clone())) {
         established(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved)
     } else {
         refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed)
     },
-    OccurrenceBindingResult::OccurrenceBound { binding: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
-    OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceBound { binding: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
+    crate::std_occurrence_binding::OccurrenceBindingResult::OccurrenceUnbound { occurrence: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
 } },
-    OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
+    crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused { refusal: _, .. } => refused(ReferenceDerivedClosureCapability::DistinctSameSpelledDeclarationsPreserved, ReferenceDerivedClosureScenarioFailure::DistinctDeclarationCollapsed),
 },
 },
-    ReferenceBindingObservation::RepeatedMentionDependencyObservation { provider_file, projected_dependencies, .. } => if (((projected_dependencies.clone().len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::RepeatedMentionDependencyObservation { provider_file, projected_dependencies, .. } => if (((projected_dependencies.clone().len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) {
         established(ReferenceDerivedClosureCapability::RepeatedMentionsCollapseDependency)
     } else {
         refused(ReferenceDerivedClosureCapability::RepeatedMentionsCollapseDependency, ReferenceDerivedClosureScenarioFailure::RepeatedMentionDuplicatedDependency)
     },
-    ReferenceBindingObservation::UnrelatedLoadedFileObservation { provider_file, unrelated_loaded_file, projected_dependencies, .. } => if ((((projected_dependencies.clone().len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) && !file_present(projected_dependencies.clone(), unrelated_loaded_file.clone())) {
+    crate::std_reference_binding_observation::ReferenceBindingObservation::UnrelatedLoadedFileObservation { provider_file, unrelated_loaded_file, projected_dependencies, .. } => if ((((projected_dependencies.clone().len() as i64) == 1) && file_present(projected_dependencies.clone(), provider_file.clone())) && !file_present(projected_dependencies.clone(), unrelated_loaded_file.clone())) {
         established(ReferenceDerivedClosureCapability::UnrelatedLoadedFileExcluded)
     } else {
         refused(ReferenceDerivedClosureCapability::UnrelatedLoadedFileExcluded, ReferenceDerivedClosureScenarioFailure::UnrelatedLoadedFileDependencyLeaked)

@@ -42,27 +42,27 @@ pub fn subject_without_type_declarations() -> String {
 
 pub fn category_is_type(c: OccurrenceCategory) -> bool {
     match c.clone() {
-        OccurrenceCategory::TypeOccurrence => true,
-        OccurrenceCategory::LexicalValueOccurrence => false,
-        OccurrenceCategory::CallableOccurrence => false,
-        OccurrenceCategory::ConstructorOccurrence => false,
-        OccurrenceCategory::NamespaceSegmentOccurrence => false,
-        OccurrenceCategory::FieldOccurrence => false,
-        OccurrenceCategory::MethodOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => true,
+        crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => false,
+        crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => false,
     }
 }
 
 pub fn type_declaration_count(source: String) -> i64 {
     match (*crate::v1_gunbc_occurrence_binding_parser_walk::parse_authored_occurrence_binding_source("type_declaration_control.dag".to_string(), source)).clone() {
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => v1_rt::int_sub(0, 1),
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, .. } => (Rc::new({ let mut __result = Vec::new(); for d in t.declarations.clone().iter().cloned() { if category_is_type(d.category.clone()) { __result.push(d); } } __result }).len() as i64),
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => v1_rt::int_sub(0, 1),
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, .. } => (Rc::new({ let mut __result = Vec::new(); for d in t.declarations.clone().iter().cloned() { if category_is_type(d.category.clone()) { __result.push(d); } } __result }).len() as i64),
 }
 }
 
 pub fn type_reference_count(source: String) -> i64 {
     match (*crate::v1_gunbc_occurrence_binding_parser_walk::parse_authored_occurrence_binding_source("type_declaration_control.dag".to_string(), source)).clone() {
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => v1_rt::int_sub(0, 1),
-    ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, .. } => (Rc::new({ let mut __result = Vec::new(); for r in t.references.clone().iter().cloned() { if category_is_type(r.category.clone()) { __result.push(r); } } __result }).len() as i64),
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceRefused => v1_rt::int_sub(0, 1),
+    crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::ParsedOccurrenceBindingSourceReady { transport: t, .. } => (Rc::new({ let mut __result = Vec::new(); for r in t.references.clone().iter().cloned() { if category_is_type(r.category.clone()) { __result.push(r); } } __result }).len() as i64),
 }
 }
 

@@ -392,16 +392,18 @@ pub fn test_marked_declaration_keys(
 pub fn call_semantics_source_target(semantics: Option<Rc<CallSemantics>>) -> Option<String> {
     match semantics.clone() {
         Some(s) => match (*s.clone()).clone() {
-            CallSemantics::PlainCallSemantics { target: t, .. } => {
+            crate::v1_std_core::CallSemantics::PlainCallSemantics { target: t, .. } => {
                 call_target_declaration_key(t.clone())
             }
-            CallSemantics::ResolvedDirectCallSemantics { target: t, .. } => {
+            crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                target: t, ..
+            } => call_target_declaration_key(t.clone()),
+            crate::v1_std_core::CallSemantics::LookupCallSemantics { target: t, .. } => {
                 call_target_declaration_key(t.clone())
             }
-            CallSemantics::LookupCallSemantics { target: t, .. } => {
-                call_target_declaration_key(t.clone())
+            crate::v1_std_core::CallSemantics::FunctionValueCallSemantics => {
+                std::option::Option::None
             }
-            CallSemantics::FunctionValueCallSemantics => std::option::Option::None,
         },
         std::option::Option::None => std::option::Option::None,
     }
@@ -409,7 +411,7 @@ pub fn call_semantics_source_target(semantics: Option<Rc<CallSemantics>>) -> Opt
 
 pub fn call_target_declaration_key(target: Rc<CallTargetIdentity>) -> Option<String> {
     match (*target.clone()).clone() {
-        CallTargetIdentity::SourceDeclarationCall {
+        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: owner,
             decl_name: decl,
             ..
@@ -417,9 +419,15 @@ pub fn call_target_declaration_key(target: Rc<CallTargetIdentity>) -> Option<Str
             v1_rt::concat(owner.clone(), ".".to_string()),
             decl.clone(),
         )),
-        CallTargetIdentity::RuntimePrimitiveCall { .. } => std::option::Option::None,
-        CallTargetIdentity::LocallyBoundCall { name: _, .. } => std::option::Option::None,
-        CallTargetIdentity::CallableTargetUndetermined => std::option::Option::None,
+        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { .. } => {
+            std::option::Option::None
+        }
+        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
+            std::option::Option::None
+        }
+        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
+            std::option::Option::None
+        }
     }
 }
 
@@ -532,32 +540,38 @@ pub fn function_value_target(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match (*texpr.expr_data.clone()).clone() {
-        ExprData::ExprVar {
+        crate::v1_std_core::ExprData::ExprVar {
             binding_kind: bk, ..
         } => match bk.clone() {
             Some(kind) => match (*kind.clone()).clone() {
-                VarBindingKind::FunctionValueBinding => visible_or_qualified_key(
-                    visible.clone(),
-                    crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
-                ),
-                VarBindingKind::LocalValueBinding => std::option::Option::None,
-                VarBindingKind::VariantValueBinding { .. } => std::option::Option::None,
-                VarBindingKind::MatchBoundBinding => std::option::Option::None,
-                VarBindingKind::ServiceValueBinding => std::option::Option::None,
+                crate::v1_std_core::VarBindingKind::FunctionValueBinding => {
+                    visible_or_qualified_key(
+                        visible.clone(),
+                        crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
+                    )
+                }
+                crate::v1_std_core::VarBindingKind::LocalValueBinding => std::option::Option::None,
+                crate::v1_std_core::VarBindingKind::VariantValueBinding { .. } => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::VarBindingKind::MatchBoundBinding => std::option::Option::None,
+                crate::v1_std_core::VarBindingKind::ServiceValueBinding => {
+                    std::option::Option::None
+                }
             },
             std::option::Option::None => visible_or_qualified_key(
                 visible.clone(),
                 crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
             ),
         },
-        ExprData::ExprFieldAccess { summary: s, .. } => match s.clone() {
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: s, .. } => match s.clone() {
             Some(_) => std::option::Option::None,
             std::option::Option::None => visible_or_qualified_key(
                 visible.clone(),
                 dotted_reference_text(texpr.clone(), source_indices.clone()),
             ),
         },
-        ExprData::ExprCall {
+        crate::v1_std_core::ExprData::ExprCall {
             call_semantics: cs, ..
         } => match cs.clone() {
             Some(_) => call_semantics_source_target(cs.clone()),
@@ -566,7 +580,7 @@ pub fn function_value_target(
                 crate::v1_std_core::expr_call_func_at(texpr.clone(), source_indices.clone()),
             ),
         },
-        ExprData::ExprMethodCall {
+        crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: ms,
             ..
         } => match ms.clone() {
@@ -614,10 +628,10 @@ pub fn dotted_reference_text(
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => crate::v1_std_core::authored_name_at(source_indices.clone(), texpr.clone()),
-            ExprData::ExprFieldAccess { summary: _, .. } => {
+            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 match texpr.children.clone().first().cloned() {
                     Some(base) => v1_rt::concat(
                         v1_rt::concat(
@@ -1012,14 +1026,20 @@ pub fn emit_artifact(
             });
         }
         match artifact.target.clone() {
-            RenderTarget::Rust => crate::v1_compiler_emit_rust::emit_rust_selected(
-                typed.clone(),
-                artifact.module_selection.clone(),
-                partition_rows,
-            ),
-            RenderTarget::Python => crate::v1_compiler_emit_python::emit_python(typed.clone()),
-            RenderTarget::Go => crate::v1_compiler_emit_go::emit_go(typed.clone()),
-            RenderTarget::Dag => emit_dag_artifact(typed.clone()),
+            crate::v1_compiler_artifact::RenderTarget::Rust => {
+                crate::v1_compiler_emit_rust::emit_rust_selected(
+                    typed.clone(),
+                    artifact.module_selection.clone(),
+                    partition_rows,
+                )
+            }
+            crate::v1_compiler_artifact::RenderTarget::Python => {
+                crate::v1_compiler_emit_python::emit_python(typed.clone())
+            }
+            crate::v1_compiler_artifact::RenderTarget::Go => {
+                crate::v1_compiler_emit_go::emit_go(typed.clone())
+            }
+            crate::v1_compiler_artifact::RenderTarget::Dag => emit_dag_artifact(typed.clone()),
         }
     }
 }
@@ -1082,7 +1102,7 @@ pub fn dag_emit_check_inferred_ref_target(
     key_to_id: Rc<HashMap<String, String>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     match value.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: n, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: n, .. }) => {
             dag_emit_check_ref_target(n.clone(), key_to_id)
         }
         _ => Rc::new(vec![]),
@@ -1172,44 +1192,46 @@ pub fn dag_emit_check_node_refs(
         v1_rt::concat(
             dag_emit_check_inferred_ref_target(node.inferred.clone(), key_to_id.clone()),
             match (*node.expr_data.clone()).clone() {
-                ExprData::ExprCall { call_semantics, .. } => match call_semantics.clone() {
-                    Some(semantics) => match (*semantics.clone()).clone() {
-                        CallSemantics::ResolvedDirectCallSemantics {
-                            application_plan: plan,
-                            ..
-                        } => Rc::new({
-                            let mut __result = Vec::new();
-                            for application in plan.iter().cloned() {
-                                __result.extend(
-                                    (*v1_rt::concat(
-                                        dag_emit_check_ref_target(
-                                            application.formal.declared_type.clone(),
-                                            key_to_id.clone(),
-                                        ),
-                                        v1_rt::concat(
+                crate::v1_std_core::ExprData::ExprCall { call_semantics, .. } => {
+                    match call_semantics.clone() {
+                        Some(semantics) => match (*semantics.clone()).clone() {
+                            crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                                application_plan: plan,
+                                ..
+                            } => Rc::new({
+                                let mut __result = Vec::new();
+                                for application in plan.iter().cloned() {
+                                    __result.extend(
+                                        (*v1_rt::concat(
                                             dag_emit_check_ref_target(
-                                                application
-                                                    .formal
-                                                    .declaration_bound_conformance
-                                                    .clone(),
+                                                application.formal.declared_type.clone(),
                                                 key_to_id.clone(),
                                             ),
-                                            dag_emit_check_ref_target(
-                                                application.formal.substitution_basis.clone(),
-                                                key_to_id.clone(),
+                                            v1_rt::concat(
+                                                dag_emit_check_ref_target(
+                                                    application
+                                                        .formal
+                                                        .declaration_bound_conformance
+                                                        .clone(),
+                                                    key_to_id.clone(),
+                                                ),
+                                                dag_emit_check_ref_target(
+                                                    application.formal.substitution_basis.clone(),
+                                                    key_to_id.clone(),
+                                                ),
                                             ),
-                                        ),
-                                    ))
-                                    .iter()
-                                    .cloned(),
-                                );
-                            }
-                            __result
-                        }),
-                        _ => Rc::new(vec![]),
-                    },
-                    std::option::Option::None => Rc::new(vec![]),
-                },
+                                        ))
+                                        .iter()
+                                        .cloned(),
+                                    );
+                                }
+                                __result
+                            }),
+                            _ => Rc::new(vec![]),
+                        },
+                        std::option::Option::None => Rc::new(vec![]),
+                    }
+                }
                 _ => Rc::new(vec![]),
             },
         ),
@@ -1319,48 +1341,56 @@ pub fn json_bool(value: bool) -> String {
 
 pub fn cardinality_name(value: Cardinality) -> String {
     match value.clone() {
-        Cardinality::Required => "Required".to_string(),
-        Cardinality::CardOptional => "CardOptional".to_string(),
+        crate::v1_std_core::Cardinality::Required => "Required".to_string(),
+        crate::v1_std_core::Cardinality::CardOptional => "CardOptional".to_string(),
     }
 }
 
 pub fn field_access_style_name(value: FieldAccessStyle) -> String {
     match value.clone() {
-        FieldAccessStyle::StoredField => "StoredField".to_string(),
-        FieldAccessStyle::EnumAccessor => "EnumAccessor".to_string(),
-        FieldAccessStyle::OptionalUnwrap => "OptionalUnwrap".to_string(),
-        FieldAccessStyle::TupleFirst => "TupleFirst".to_string(),
-        FieldAccessStyle::TupleSecond => "TupleSecond".to_string(),
+        crate::v1_std_core::FieldAccessStyle::StoredField => "StoredField".to_string(),
+        crate::v1_std_core::FieldAccessStyle::EnumAccessor => "EnumAccessor".to_string(),
+        crate::v1_std_core::FieldAccessStyle::OptionalUnwrap => "OptionalUnwrap".to_string(),
+        crate::v1_std_core::FieldAccessStyle::TupleFirst => "TupleFirst".to_string(),
+        crate::v1_std_core::FieldAccessStyle::TupleSecond => "TupleSecond".to_string(),
     }
 }
 
 pub fn field_value_shape_name(value: FieldValueShape) -> String {
     match value.clone() {
-        FieldValueShape::PlainValue => "PlainValue".to_string(),
-        FieldValueShape::OptionalValue => "OptionalValue".to_string(),
+        crate::v1_std_core::FieldValueShape::PlainValue => "PlainValue".to_string(),
+        crate::v1_std_core::FieldValueShape::OptionalValue => "OptionalValue".to_string(),
     }
 }
 
 pub fn var_binding_kind_name(value: Rc<VarBindingKind>) -> String {
     match (*value.clone()).clone() {
-        VarBindingKind::LocalValueBinding => "LocalValueBinding".to_string(),
-        VarBindingKind::FunctionValueBinding => "FunctionValueBinding".to_string(),
-        VarBindingKind::VariantValueBinding { .. } => "VariantValueBinding".to_string(),
-        VarBindingKind::MatchBoundBinding => "MatchBoundBinding".to_string(),
-        VarBindingKind::ServiceValueBinding => "ServiceValueBinding".to_string(),
+        crate::v1_std_core::VarBindingKind::LocalValueBinding => "LocalValueBinding".to_string(),
+        crate::v1_std_core::VarBindingKind::FunctionValueBinding => {
+            "FunctionValueBinding".to_string()
+        }
+        crate::v1_std_core::VarBindingKind::VariantValueBinding { .. } => {
+            "VariantValueBinding".to_string()
+        }
+        crate::v1_std_core::VarBindingKind::MatchBoundBinding => "MatchBoundBinding".to_string(),
+        crate::v1_std_core::VarBindingKind::ServiceValueBinding => {
+            "ServiceValueBinding".to_string()
+        }
     }
 }
 
 pub fn serialize_call_target_identity(value: Rc<CallTargetIdentity>) -> String {
     match (*value.clone()).clone() {
-        CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => v1_rt::concat(
+        crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall { primitive_name, .. } => {
             v1_rt::concat(
-                "{\"kind\": \"RuntimePrimitiveCall\", \"primitive_name\": ".to_string(),
-                crate::v1_compiler_dag_collect_support::json_quote(primitive_name.clone()),
-            ),
-            "}".to_string(),
-        ),
-        CallTargetIdentity::SourceDeclarationCall {
+                v1_rt::concat(
+                    "{\"kind\": \"RuntimePrimitiveCall\", \"primitive_name\": ".to_string(),
+                    crate::v1_compiler_dag_collect_support::json_quote(primitive_name.clone()),
+                ),
+                "}".to_string(),
+            )
+        }
+        crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
             owner_module_path: owner,
             decl_name: decl,
             ..
@@ -1377,10 +1407,10 @@ pub fn serialize_call_target_identity(value: Rc<CallTargetIdentity>) -> String {
             ),
             "}".to_string(),
         ),
-        CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
+        crate::v1_std_core::CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
             "{\"kind\": \"LocallyBoundCall\"}".to_string()
         }
-        CallTargetIdentity::CallableTargetUndetermined => {
+        crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined => {
             "{\"kind\": \"CallableTargetUndetermined\"}".to_string()
         }
     }
@@ -1388,36 +1418,38 @@ pub fn serialize_call_target_identity(value: Rc<CallTargetIdentity>) -> String {
 
 pub fn expr_error_kind_name(value: ExprErrorKind) -> String {
     match value.clone() {
-        ExprErrorKind::ParseRecoveryError => "ParseRecoveryError".to_string(),
-        ExprErrorKind::SemanticExprError => "SemanticExprError".to_string(),
-        ExprErrorKind::InternalExprError => "InternalExprError".to_string(),
-        ExprErrorKind::CensusHeadsBodyStripped => "CensusHeadsBodyStripped".to_string(),
+        crate::v1_std_core::ExprErrorKind::ParseRecoveryError => "ParseRecoveryError".to_string(),
+        crate::v1_std_core::ExprErrorKind::SemanticExprError => "SemanticExprError".to_string(),
+        crate::v1_std_core::ExprErrorKind::InternalExprError => "InternalExprError".to_string(),
+        crate::v1_std_core::ExprErrorKind::CensusHeadsBodyStripped => {
+            "CensusHeadsBodyStripped".to_string()
+        }
     }
 }
 
 pub fn bin_op_name(value: BinOp) -> String {
     match value.clone() {
-        BinOp::Add => "Add".to_string(),
-        BinOp::Sub => "Sub".to_string(),
-        BinOp::Mul => "Mul".to_string(),
-        BinOp::Div => "Div".to_string(),
-        BinOp::Mod => "Mod".to_string(),
-        BinOp::Eq => "Eq".to_string(),
-        BinOp::Ne => "Ne".to_string(),
-        BinOp::Lt => "Lt".to_string(),
-        BinOp::Gt => "Gt".to_string(),
-        BinOp::Le => "Le".to_string(),
-        BinOp::Ge => "Ge".to_string(),
-        BinOp::And => "And".to_string(),
-        BinOp::Or => "Or".to_string(),
-        BinOp::NullCoalesce => "NullCoalesce".to_string(),
+        crate::std_syntax::BinOp::Add => "Add".to_string(),
+        crate::std_syntax::BinOp::Sub => "Sub".to_string(),
+        crate::std_syntax::BinOp::Mul => "Mul".to_string(),
+        crate::std_syntax::BinOp::Div => "Div".to_string(),
+        crate::std_syntax::BinOp::Mod => "Mod".to_string(),
+        crate::std_syntax::BinOp::Eq => "Eq".to_string(),
+        crate::std_syntax::BinOp::Ne => "Ne".to_string(),
+        crate::std_syntax::BinOp::Lt => "Lt".to_string(),
+        crate::std_syntax::BinOp::Gt => "Gt".to_string(),
+        crate::std_syntax::BinOp::Le => "Le".to_string(),
+        crate::std_syntax::BinOp::Ge => "Ge".to_string(),
+        crate::std_syntax::BinOp::And => "And".to_string(),
+        crate::std_syntax::BinOp::Or => "Or".to_string(),
+        crate::std_syntax::BinOp::NullCoalesce => "NullCoalesce".to_string(),
     }
 }
 
 pub fn unary_op_name(value: UnaryOpKind) -> String {
     match value.clone() {
-        UnaryOpKind::Not => "Not".to_string(),
-        UnaryOpKind::Neg => "Neg".to_string(),
+        crate::v1_std_core::UnaryOpKind::Not => "Not".to_string(),
+        crate::v1_std_core::UnaryOpKind::Neg => "Neg".to_string(),
     }
 }
 
@@ -1513,36 +1545,36 @@ pub fn serialize_field_summary(summary: Rc<FieldSummary>) -> String {
 
 pub fn serialize_literal(value: Rc<LiteralValue>) -> String {
     match (*value.clone()).clone() {
-        LiteralValue::LitStr { value: inner, .. } => v1_rt::concat(
+        crate::std_syntax::LiteralValue::LitStr { value: inner, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"LitStr\", \"value\": ".to_string(),
                 crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
             ),
             "}".to_string(),
         ),
-        LiteralValue::LitInt { value: inner, .. } => v1_rt::concat(
+        crate::std_syntax::LiteralValue::LitInt { value: inner, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"LitInt\", \"value\": ".to_string(),
                 (inner.clone()).to_string(),
             ),
             "}".to_string(),
         ),
-        LiteralValue::LitFloat { value: inner, .. } => v1_rt::concat(
+        crate::std_syntax::LiteralValue::LitFloat { value: inner, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"LitFloat\", \"value\": ".to_string(),
                 crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
             ),
             "}".to_string(),
         ),
-        LiteralValue::LitBool { value: inner, .. } => v1_rt::concat(
+        crate::std_syntax::LiteralValue::LitBool { value: inner, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"LitBool\", \"value\": ".to_string(),
                 json_bool(inner.clone()),
             ),
             "}".to_string(),
         ),
-        LiteralValue::LitNull => "{\"kind\": \"LitNull\"}".to_string(),
-        LiteralValue::LitSymbol { value: inner, .. } => v1_rt::concat(
+        crate::std_syntax::LiteralValue::LitNull => "{\"kind\": \"LitNull\"}".to_string(),
+        crate::std_syntax::LiteralValue::LitSymbol { value: inner, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"LitSymbol\", \"value\": ".to_string(),
                 crate::v1_compiler_dag_collect_support::json_quote(inner.clone()),
@@ -1584,7 +1616,7 @@ pub fn serialize_match_pattern(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match (*pattern.clone()).clone() {
-        MatchPattern::Bind {
+        crate::v1_std_core::MatchPattern::Bind {
             declaration: declaration,
             ..
         } => v1_rt::concat(
@@ -1594,14 +1626,14 @@ pub fn serialize_match_pattern(
             ),
             "}".to_string(),
         ),
-        MatchPattern::LitPattern { value: inner, .. } => v1_rt::concat(
+        crate::v1_std_core::MatchPattern::LitPattern { value: inner, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"LitPattern\", \"value\": ".to_string(),
                 serialize_literal(inner.clone()),
             ),
             "}".to_string(),
         ),
-        MatchPattern::VariantPattern {
+        crate::v1_std_core::MatchPattern::VariantPattern {
             name: inner,
             parent_enum,
             field_bindings,
@@ -1631,7 +1663,7 @@ pub fn serialize_match_pattern(
             ),
             "}".to_string(),
         ),
-        MatchPattern::Wildcard => "{\"kind\": \"Wildcard\"}".to_string(),
+        crate::v1_std_core::MatchPattern::Wildcard => "{\"kind\": \"Wildcard\"}".to_string(),
     }
 }
 
@@ -1722,14 +1754,16 @@ pub fn serialize_call_semantics(
     key_to_id: Rc<HashMap<String, String>>,
 ) -> String {
     match value.clone().as_deref().cloned() {
-        Some(CallSemantics::PlainCallSemantics { target: target, .. }) => v1_rt::concat(
+        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target: target, .. }) => {
             v1_rt::concat(
-                "{\"kind\": \"PlainCallSemantics\", \"target\": ".to_string(),
-                serialize_call_target_identity(target.clone()),
-            ),
-            "}".to_string(),
-        ),
-        Some(CallSemantics::ResolvedDirectCallSemantics {
+                v1_rt::concat(
+                    "{\"kind\": \"PlainCallSemantics\", \"target\": ".to_string(),
+                    serialize_call_target_identity(target.clone()),
+                ),
+                "}".to_string(),
+            )
+        }
+        Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
             target,
             application_plan: plan,
             ..
@@ -1755,14 +1789,16 @@ pub fn serialize_call_semantics(
             ),
             "}".to_string(),
         ),
-        Some(CallSemantics::LookupCallSemantics { target: target, .. }) => v1_rt::concat(
+        Some(crate::v1_std_core::CallSemantics::LookupCallSemantics { target: target, .. }) => {
             v1_rt::concat(
-                "{\"kind\": \"LookupCallSemantics\", \"target\": ".to_string(),
-                serialize_call_target_identity(target.clone()),
-            ),
-            "}".to_string(),
-        ),
-        Some(CallSemantics::FunctionValueCallSemantics) => {
+                v1_rt::concat(
+                    "{\"kind\": \"LookupCallSemantics\", \"target\": ".to_string(),
+                    serialize_call_target_identity(target.clone()),
+                ),
+                "}".to_string(),
+            )
+        }
+        Some(crate::v1_std_core::CallSemantics::FunctionValueCallSemantics) => {
             "{\"kind\": \"FunctionValueCallSemantics\"}".to_string()
         }
         std::option::Option::None => "null".to_string(),
@@ -1775,10 +1811,10 @@ pub fn serialize_method_semantics(
     key_to_id: Rc<HashMap<String, String>>,
 ) -> String {
     match value.clone().as_deref().cloned() {
-        Some(MethodSemantics::PlainMethodSemantics) => {
+        Some(crate::v1_std_core::MethodSemantics::PlainMethodSemantics) => {
             "{\"kind\": \"PlainMethodSemantics\"}".to_string()
         }
-        Some(MethodSemantics::AlgebraMethodSemantics {
+        Some(crate::v1_std_core::MethodSemantics::AlgebraMethodSemantics {
             method_def,
             fold_accumulator_type,
             ..
@@ -1799,7 +1835,7 @@ pub fn serialize_method_semantics(
                 "}".to_string(),
             )
         }
-        Some(MethodSemantics::ServiceMethodSemantics {
+        Some(crate::v1_std_core::MethodSemantics::ServiceMethodSemantics {
             service_name,
             op_params,
             ..
@@ -1832,11 +1868,21 @@ pub fn serialize_method_semantics(
 
 pub fn serialize_recursion_shape(shape: RecursionShape) -> String {
     match shape.clone() {
-        RecursionShape::DirectRecursion => "{\"_variant\": \"DirectRecursion\"}".to_string(),
-        RecursionShape::ListRecursion => "{\"_variant\": \"ListRecursion\"}".to_string(),
-        RecursionShape::OptionalRecursion => "{\"_variant\": \"OptionalRecursion\"}".to_string(),
-        RecursionShape::SetRecursion => "{\"_variant\": \"SetRecursion\"}".to_string(),
-        RecursionShape::MapValueRecursion => "{\"_variant\": \"MapValueRecursion\"}".to_string(),
+        crate::std_induction::RecursionShape::DirectRecursion => {
+            "{\"_variant\": \"DirectRecursion\"}".to_string()
+        }
+        crate::std_induction::RecursionShape::ListRecursion => {
+            "{\"_variant\": \"ListRecursion\"}".to_string()
+        }
+        crate::std_induction::RecursionShape::OptionalRecursion => {
+            "{\"_variant\": \"OptionalRecursion\"}".to_string()
+        }
+        crate::std_induction::RecursionShape::SetRecursion => {
+            "{\"_variant\": \"SetRecursion\"}".to_string()
+        }
+        crate::std_induction::RecursionShape::MapValueRecursion => {
+            "{\"_variant\": \"MapValueRecursion\"}".to_string()
+        }
     }
 }
 
@@ -1875,8 +1921,12 @@ pub fn serialize_inductive_field(field: Rc<InductiveField>) -> String {
 pub fn serialize_positive_descent_amount(steps: Rc<PositiveDescentAmount>) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*steps.clone()).clone() {
-            PositiveDescentAmount::OneStep => "{\"_variant\": \"OneStep\"}".to_string(),
-            PositiveDescentAmount::AdditionalStep { previous: p, .. } => v1_rt::concat(
+            crate::std_termination::PositiveDescentAmount::OneStep => {
+                "{\"_variant\": \"OneStep\"}".to_string()
+            }
+            crate::std_termination::PositiveDescentAmount::AdditionalStep {
+                previous: p, ..
+            } => v1_rt::concat(
                 v1_rt::concat(
                     "{\"_variant\": \"AdditionalStep\", \"previous\": ".to_string(),
                     serialize_positive_descent_amount(p.clone()),
@@ -1889,40 +1939,48 @@ pub fn serialize_positive_descent_amount(steps: Rc<PositiveDescentAmount>) -> St
 
 pub fn serialize_proportional_divisor(d: Rc<ProportionalDivisor>) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || match (*d.clone()).clone() {
-        ProportionalDivisor::DivideByTwo => "{\"_variant\": \"DivideByTwo\"}".to_string(),
-        ProportionalDivisor::StrictlyLarger { inner: i, .. } => v1_rt::concat(
+        crate::std_termination::ProportionalDivisor::DivideByTwo => {
+            "{\"_variant\": \"DivideByTwo\"}".to_string()
+        }
+        crate::std_termination::ProportionalDivisor::StrictlyLarger { inner: i, .. } => {
             v1_rt::concat(
-                "{\"_variant\": \"StrictlyLarger\", \"inner\": ".to_string(),
-                serialize_proportional_divisor(i.clone()),
-            ),
-            "}".to_string(),
-        ),
+                v1_rt::concat(
+                    "{\"_variant\": \"StrictlyLarger\", \"inner\": ".to_string(),
+                    serialize_proportional_divisor(i.clone()),
+                ),
+                "}".to_string(),
+            )
+        }
     })
 }
 
 pub fn serialize_shrink_factor(factor: Rc<ShrinkFactor>) -> String {
     match (*factor.clone()).clone() {
-        ShrinkFactor::UnitShrink => "{\"_variant\": \"UnitShrink\"}".to_string(),
-        ShrinkFactor::ConstantShrink { steps: s, .. } => v1_rt::concat(
+        crate::std_computation::ShrinkFactor::UnitShrink => {
+            "{\"_variant\": \"UnitShrink\"}".to_string()
+        }
+        crate::std_computation::ShrinkFactor::ConstantShrink { steps: s, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"_variant\": \"ConstantShrink\", \"steps\": ".to_string(),
                 serialize_positive_descent_amount(s.clone()),
             ),
             "}".to_string(),
         ),
-        ShrinkFactor::ProportionalShrink { divisor: d, .. } => v1_rt::concat(
+        crate::std_computation::ShrinkFactor::ProportionalShrink { divisor: d, .. } => {
             v1_rt::concat(
-                "{\"_variant\": \"ProportionalShrink\", \"divisor\": ".to_string(),
-                serialize_proportional_divisor(d.clone()),
-            ),
-            "}".to_string(),
-        ),
+                v1_rt::concat(
+                    "{\"_variant\": \"ProportionalShrink\", \"divisor\": ".to_string(),
+                    serialize_proportional_divisor(d.clone()),
+                ),
+                "}".to_string(),
+            )
+        }
     }
 }
 
 pub fn serialize_sub_value_relation(rel: Rc<SubValueRelation>) -> String {
     match (*rel.clone()).clone() {
-        SubValueRelation::StrictSubValue {
+        crate::std_induction::SubValueRelation::StrictSubValue {
             field: f,
             factor: fac,
             ..
@@ -1939,14 +1997,14 @@ pub fn serialize_sub_value_relation(rel: Rc<SubValueRelation>) -> String {
             ),
             "}".to_string(),
         ),
-        SubValueRelation::IteratedSubValue { field: f, .. } => v1_rt::concat(
+        crate::std_induction::SubValueRelation::IteratedSubValue { field: f, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"_variant\": \"IteratedSubValue\", \"field\": ".to_string(),
                 serialize_inductive_field(f.clone()),
             ),
             "}".to_string(),
         ),
-        SubValueRelation::ArithmeticDescent {
+        crate::std_induction::SubValueRelation::ArithmeticDescent {
             param: p,
             factor: fac,
             ..
@@ -1963,13 +2021,21 @@ pub fn serialize_sub_value_relation(rel: Rc<SubValueRelation>) -> String {
             ),
             "}".to_string(),
         ),
-        SubValueRelation::PreservedValue => "{\"_variant\": \"PreservedValue\"}".to_string(),
-        SubValueRelation::NonIncreasingValue => {
+        crate::std_induction::SubValueRelation::PreservedValue => {
+            "{\"_variant\": \"PreservedValue\"}".to_string()
+        }
+        crate::std_induction::SubValueRelation::NonIncreasingValue => {
             "{\"_variant\": \"NonIncreasingValue\"}".to_string()
         }
-        SubValueRelation::StrictAxisErased => "{\"_variant\": \"StrictAxisErased\"}".to_string(),
-        SubValueRelation::MixedTop => "{\"_variant\": \"MixedTop\"}".to_string(),
-        SubValueRelation::SubValueUnknown => "{\"_variant\": \"SubValueUnknown\"}".to_string(),
+        crate::std_induction::SubValueRelation::StrictAxisErased => {
+            "{\"_variant\": \"StrictAxisErased\"}".to_string()
+        }
+        crate::std_induction::SubValueRelation::MixedTop => {
+            "{\"_variant\": \"MixedTop\"}".to_string()
+        }
+        crate::std_induction::SubValueRelation::SubValueUnknown => {
+            "{\"_variant\": \"SubValueUnknown\"}".to_string()
+        }
     }
 }
 
@@ -1995,22 +2061,22 @@ pub fn serialize_expr_data(
         let ch = expr_node.children.clone();
         let name = crate::v1_std_core::authored_name_at(source_indices.clone(), expr_node.clone());
         match (*expr_node.expr_data.clone()).clone() {
-            ExprData::NoExprData => "{\"kind\": \"NoExprData\"}".to_string(),
-            ExprData::ExprLiteral { value: value, .. } => v1_rt::concat(
+            crate::v1_std_core::ExprData::NoExprData => "{\"kind\": \"NoExprData\"}".to_string(),
+            crate::v1_std_core::ExprData::ExprLiteral { value: value, .. } => v1_rt::concat(
                 v1_rt::concat(
                     "{\"kind\": \"ExprLiteral\", \"value\": ".to_string(),
                     serialize_literal(value.clone()),
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprElaboratedLiteral { value, .. } => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprElaboratedLiteral { value, .. } => v1_rt::concat(
                 v1_rt::concat(
                     "{\"kind\": \"ExprElaboratedLiteral\", \"value\": ".to_string(),
                     serialize_literal(value.clone()),
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprError { kind, message, .. } => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprError { kind, message, .. } => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
@@ -2025,7 +2091,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: binding_kind,
                 ..
             } => v1_rt::concat(
@@ -2047,14 +2113,15 @@ pub fn serialize_expr_data(
                                     ),
                                 ),
                                 match (*inner.clone()).clone() {
-                                    VarBindingKind::VariantValueBinding { parent_enum, .. } => {
-                                        v1_rt::concat(
-                                            ", \"parent_enum\": ".to_string(),
-                                            crate::v1_compiler_dag_collect_support::json_quote(
-                                                parent_enum.clone(),
-                                            ),
-                                        )
-                                    }
+                                    crate::v1_std_core::VarBindingKind::VariantValueBinding {
+                                        parent_enum,
+                                        ..
+                                    } => v1_rt::concat(
+                                        ", \"parent_enum\": ".to_string(),
+                                        crate::v1_compiler_dag_collect_support::json_quote(
+                                            parent_enum.clone(),
+                                        ),
+                                    ),
                                     _ => "".to_string(),
                                 },
                             ),
@@ -2065,7 +2132,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprFieldAccess {
+            crate::v1_std_core::ExprData::ExprFieldAccess {
                 summary: summary, ..
             } => {
                 let field = crate::v1_std_core::field_access_field_at(
@@ -2101,7 +2168,7 @@ pub fn serialize_expr_data(
                     "}".to_string(),
                 )
             }
-            ExprData::ExprCall {
+            crate::v1_std_core::ExprData::ExprCall {
                 call_semantics,
                 descent_evidence: de,
                 ..
@@ -2147,7 +2214,7 @@ pub fn serialize_expr_data(
                     "}".to_string(),
                 )
             }
-            ExprData::ExprMethodCall {
+            crate::v1_std_core::ExprData::ExprMethodCall {
                 method_semantics: method_semantics,
                 ..
             } => {
@@ -2185,7 +2252,7 @@ pub fn serialize_expr_data(
                     "}".to_string(),
                 )
             }
-            ExprData::ExprBinOp {
+            crate::v1_std_core::ExprData::ExprBinOp {
                 op,
                 algebra_field: af,
                 ..
@@ -2223,7 +2290,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprUnaryOp { op: op, .. } => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprUnaryOp { op: op, .. } => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
@@ -2244,7 +2311,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprLambda => {
+            crate::v1_std_core::ExprData::ExprLambda => {
                 let params = crate::v1_std_core::lambda_param_names_at(
                     expr_node.clone(),
                     source_indices.clone(),
@@ -2279,7 +2346,7 @@ pub fn serialize_expr_data(
                     "}".to_string(),
                 )
             }
-            ExprData::ExprLet => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprLet => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
@@ -2298,7 +2365,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprRecordLit {
+            crate::v1_std_core::ExprData::ExprRecordLit {
                 parent_enum: parent_enum,
                 ..
             } => {
@@ -2332,7 +2399,7 @@ pub fn serialize_expr_data(
                     "}".to_string(),
                 )
             }
-            ExprData::ExprForEach => {
+            crate::v1_std_core::ExprData::ExprForEach => {
                 let variable = crate::v1_std_core::foreach_variable_at(
                     expr_node.clone(),
                     source_indices.clone(),
@@ -2357,7 +2424,7 @@ pub fn serialize_expr_data(
                     "}".to_string(),
                 )
             }
-            ExprData::ExprMatch => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprMatch => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprMatch\"".to_string(),
@@ -2373,7 +2440,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprIf => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprIf => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprIf\"".to_string(),
@@ -2389,7 +2456,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprListLit => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprListLit => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprListLit\"".to_string(),
@@ -2405,7 +2472,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprStringInterp => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprStringInterp => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprStringInterp\"".to_string(),
@@ -2421,7 +2488,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprBlock => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprBlock => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprBlock\"".to_string(),
@@ -2437,7 +2504,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprCast => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprCast => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprCast\"".to_string(),
@@ -2453,7 +2520,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprIndex => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprIndex => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprIndex\"".to_string(),
@@ -2469,7 +2536,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprSlice => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprSlice => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprSlice\"".to_string(),
@@ -2485,7 +2552,7 @@ pub fn serialize_expr_data(
                 ),
                 "}".to_string(),
             ),
-            ExprData::ExprReturn => v1_rt::concat(
+            crate::v1_std_core::ExprData::ExprReturn => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         "{\"kind\": \"ExprReturn\"".to_string(),
@@ -2510,14 +2577,14 @@ pub fn serialize_inferred_node_ref(
     key_to_id: Rc<HashMap<String, String>>,
 ) -> String {
     match (*inferred.clone()).clone() {
-        InferredNode::Resolved { node: node, .. } => v1_rt::concat(
+        crate::v1_std_core::InferredNode::Resolved { node: node, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"Resolved\", \"node\": ".to_string(),
                 serialize_node_ref(node.clone(), key_to_id),
             ),
             "}".to_string(),
         ),
-        InferredNode::CompilerError { message, span, .. } => v1_rt::concat(
+        crate::v1_std_core::InferredNode::CompilerError { message, span, .. } => v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
@@ -2530,8 +2597,8 @@ pub fn serialize_inferred_node_ref(
             ),
             "}".to_string(),
         ),
-        InferredNode::Divergent => "{\"kind\": \"Divergent\"}".to_string(),
-        InferredNode::TypeVariable { id: id, .. } => v1_rt::concat(
+        crate::v1_std_core::InferredNode::Divergent => "{\"kind\": \"Divergent\"}".to_string(),
+        crate::v1_std_core::InferredNode::TypeVariable { id: id, .. } => v1_rt::concat(
             v1_rt::concat(
                 "{\"kind\": \"TypeVariable\", \"id\": ".to_string(),
                 crate::v1_compiler_dag_collect_support::json_quote(id.clone()),
@@ -2687,10 +2754,10 @@ pub fn serialize_node_record(
     key_to_id: Rc<HashMap<String, String>>,
 ) -> String {
     v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("{\"name\": ".to_string(), crate::v1_compiler_dag_collect_support::json_quote(crate::v1_std_core::authored_name_at(source_indices.clone(), node.clone()))), ", \"imports\": ".to_string()), serialize_module_imports_json(node.clone(), source_indices.clone())), ", \"span\": ".to_string()), serialize_span(node.span.clone())), ", \"ident_span\": ".to_string()), json_optional_span(node.ident_span.clone())), ", \"children\": ".to_string()), json_list(Rc::new({ let mut __result = Vec::new(); for child in node.children.clone().iter().cloned() { __result.push(serialize_node_ref(child.clone(), key_to_id.clone())); } __result }))), ", \"connective\": ".to_string()), match node.connective.clone() {
-    Connective::Conj => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Conj)),
-    Connective::Disj => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Disj)),
-    Connective::NoConnective => "null".to_string(),
-    Connective::Arrow => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Arrow)),
+    crate::v1_std_core::Connective::Conj => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Conj)),
+    crate::v1_std_core::Connective::Disj => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Disj)),
+    crate::v1_std_core::Connective::NoConnective => "null".to_string(),
+    crate::v1_std_core::Connective::Arrow => crate::v1_compiler_dag_collect_support::json_quote(crate::v1_compiler_dag_collect_support::connective_name(Connective::Arrow)),
 }), ", \"params\": ".to_string()), serialize_node_params_json(node.clone(), source_indices.clone(), key_to_id.clone())), ", \"inferred\": ".to_string()), json_optional_inferred_node_ref(node.inferred.clone(), key_to_id.clone())), ", \"return_cardinality\": ".to_string()), crate::v1_compiler_dag_collect_support::json_quote(cardinality_name(node.return_cardinality.clone()))), ", \"uses\": ".to_string()), json_list(Rc::new({ let mut __result = Vec::new(); for item in node.uses.clone().iter().cloned() { __result.push(serialize_resource_use(item.clone(), source_indices.clone(), key_to_id.clone())); } __result }))), ", \"body\": ".to_string()), json_optional_node_ref(node.body.clone(), key_to_id.clone())), ", \"transport\": ".to_string()), json_optional_node_ref(node.transport.clone(), key_to_id.clone())), ", \"properties\": ".to_string()), json_list(Rc::new({ let mut __result = Vec::new(); for prop in node.properties.clone().iter().cloned() { __result.push(serialize_field_init(prop.clone(), source_indices.clone(), key_to_id.clone())); } __result }))), ", \"type_annotation\": ".to_string()), json_optional_node_ref(node.type_annotation.clone(), key_to_id.clone())), ", \"is_self_recursive\": ".to_string()), json_bool(node.is_self_recursive.clone())), ", \"has_non_tail_self_call\": ".to_string()), json_bool(node.has_non_tail_self_call.clone())), ", \"expr_data\": ".to_string()), serialize_expr_data(node.clone(), source_indices.clone(), key_to_id.clone())), "}".to_string())
 }
 

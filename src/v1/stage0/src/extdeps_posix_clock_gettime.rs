@@ -42,8 +42,12 @@ pub enum ClockId {
 
 pub fn clock_id_label(c: ClockId) -> String {
     match c.clone() {
-        ClockId::ClockMonotonic => "CLOCK_MONOTONIC".to_string(),
-        ClockId::ClockThreadCputimeId => "CLOCK_THREAD_CPUTIME_ID".to_string(),
+        crate::extdeps_posix_clock_gettime::ClockId::ClockMonotonic => {
+            "CLOCK_MONOTONIC".to_string()
+        }
+        crate::extdeps_posix_clock_gettime::ClockId::ClockThreadCputimeId => {
+            "CLOCK_THREAD_CPUTIME_ID".to_string()
+        }
     }
 }
 

@@ -239,19 +239,19 @@ pub fn divergent_type() -> Rc<Node> {
 
 pub fn inferred_to_node(inferred: Rc<InferredNode>) -> Option<Rc<Node>> {
     match (*inferred.clone()).clone() {
-        InferredNode::Resolved { node: n, .. } => Some(n.clone()),
-        InferredNode::CompilerError { .. } => std::option::Option::None,
-        InferredNode::TypeVariable { id: _, .. } => std::option::Option::None,
-        InferredNode::Divergent => std::option::Option::None,
+        crate::v1_std_core::InferredNode::Resolved { node: n, .. } => Some(n.clone()),
+        crate::v1_std_core::InferredNode::CompilerError { .. } => std::option::Option::None,
+        crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => std::option::Option::None,
+        crate::v1_std_core::InferredNode::Divergent => std::option::Option::None,
     }
 }
 
 pub fn is_compiler_error(inferred: Rc<InferredNode>) -> bool {
     match (*inferred.clone()).clone() {
-        InferredNode::Resolved { node: _, .. } => false,
-        InferredNode::CompilerError { .. } => true,
-        InferredNode::TypeVariable { id: _, .. } => false,
-        InferredNode::Divergent => false,
+        crate::v1_std_core::InferredNode::Resolved { node: _, .. } => false,
+        crate::v1_std_core::InferredNode::CompilerError { .. } => true,
+        crate::v1_std_core::InferredNode::TypeVariable { id: _, .. } => false,
+        crate::v1_std_core::InferredNode::Divergent => false,
     }
 }
 
@@ -370,10 +370,16 @@ pub fn callable_identity(id: Rc<DeclaredCallableIdentity>) -> String {
 
 pub fn call_semantics_target(cs: Option<Rc<CallSemantics>>) -> Rc<CallTargetIdentity> {
     match cs.clone().as_deref().cloned() {
-        Some(CallSemantics::PlainCallSemantics { target: target, .. }) => target.clone(),
-        Some(CallSemantics::ResolvedDirectCallSemantics { target, .. }) => target.clone(),
-        Some(CallSemantics::LookupCallSemantics { target: target, .. }) => target.clone(),
-        Some(CallSemantics::FunctionValueCallSemantics) => {
+        Some(crate::v1_std_core::CallSemantics::PlainCallSemantics { target: target, .. }) => {
+            target.clone()
+        }
+        Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics { target, .. }) => {
+            target.clone()
+        }
+        Some(crate::v1_std_core::CallSemantics::LookupCallSemantics { target: target, .. }) => {
+            target.clone()
+        }
+        Some(crate::v1_std_core::CallSemantics::FunctionValueCallSemantics) => {
             Rc::new(CallTargetIdentity::CallableTargetUndetermined)
         }
         std::option::Option::None => Rc::new(CallTargetIdentity::CallableTargetUndetermined),
@@ -496,10 +502,10 @@ pub enum MatchPattern {
 
 pub fn match_pattern_is_irrefutable(pattern: Rc<MatchPattern>) -> bool {
     match (*pattern.clone()).clone() {
-        MatchPattern::Wildcard => true,
-        MatchPattern::Bind { declaration: _, .. } => true,
-        MatchPattern::VariantPattern { .. } => false,
-        MatchPattern::LitPattern { value: _, .. } => false,
+        crate::v1_std_core::MatchPattern::Wildcard => true,
+        crate::v1_std_core::MatchPattern::Bind { declaration: _, .. } => true,
+        crate::v1_std_core::MatchPattern::VariantPattern { .. } => false,
+        crate::v1_std_core::MatchPattern::LitPattern { value: _, .. } => false,
     }
 }
 
@@ -1041,229 +1047,342 @@ pub fn occurrence_transport_refusal_diagnostic_span(
     refusal: Rc<OccurrenceTransportRefusal>,
 ) -> Option<Rc<SourceSpan>> {
     match (*refusal.clone()).clone() {
-        OccurrenceTransportRefusal::MissingAuthoredOccurrenceIdentity {
-            diagnostic_span: span,
-            ..
-        } => Some(span.clone()),
-        OccurrenceTransportRefusal::DuplicateAuthoredOccurrenceIdentity {
-            diagnostic_span: span,
-            ..
-        } => Some(span.clone()),
-        OccurrenceTransportRefusal::DuplicateSuppliedCandidateIdentity {
-            diagnostic_span: span,
-            ..
-        } => Some(span.clone()),
-        OccurrenceTransportRefusal::InconsistentOccurrenceContainment {
-            diagnostic_span: span,
-            ..
-        } => Some(span.clone()),
-        OccurrenceTransportRefusal::WrongOccurrenceRole {
-            diagnostic_span: span,
-            ..
-        } => Some(span.clone()),
-        OccurrenceTransportRefusal::UnknownOccurrenceIdentity { occurrence: _, .. } => {
-            std::option::Option::None
-        }
-    }
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::MissingAuthoredOccurrenceIdentity { diagnostic_span: span, .. } => Some(span.clone()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateAuthoredOccurrenceIdentity { diagnostic_span: span, .. } => Some(span.clone()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateSuppliedCandidateIdentity { diagnostic_span: span, .. } => Some(span.clone()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::InconsistentOccurrenceContainment { diagnostic_span: span, .. } => Some(span.clone()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::WrongOccurrenceRole { diagnostic_span: span, .. } => Some(span.clone()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::UnknownOccurrenceIdentity { occurrence: _, .. } => std::option::Option::None,
+}
 }
 
 pub fn occurrence_transport_refusal_diagnostic_message(
     refusal: Rc<OccurrenceTransportRefusal>,
 ) -> String {
     match (*refusal.clone()).clone() {
-    OccurrenceTransportRefusal::MissingAuthoredOccurrenceIdentity { diagnostic_span: _, .. } => "occurrence transport refused: missing authored occurrence identity".to_string(),
-    OccurrenceTransportRefusal::DuplicateAuthoredOccurrenceIdentity { occurrence, .. } => v1_rt::concat("occurrence transport refused: duplicate authored occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
-    OccurrenceTransportRefusal::DuplicateSuppliedCandidateIdentity { occurrence, .. } => v1_rt::concat("occurrence binding refused: duplicate supplied candidate identity ".to_string(), (occurrence.value.clone()).to_string()),
-    OccurrenceTransportRefusal::InconsistentOccurrenceContainment { occurrence, .. } => v1_rt::concat("occurrence transport refused: inconsistent containment for authored occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
-    OccurrenceTransportRefusal::WrongOccurrenceRole { occurrence, .. } => v1_rt::concat("occurrence transport refused: wrong role for authored occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
-    OccurrenceTransportRefusal::UnknownOccurrenceIdentity { occurrence: occurrence, .. } => v1_rt::concat("occurrence transport refused: unknown occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::MissingAuthoredOccurrenceIdentity { diagnostic_span: _, .. } => "occurrence transport refused: missing authored occurrence identity".to_string(),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateAuthoredOccurrenceIdentity { occurrence, .. } => v1_rt::concat("occurrence transport refused: duplicate authored occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::DuplicateSuppliedCandidateIdentity { occurrence, .. } => v1_rt::concat("occurrence binding refused: duplicate supplied candidate identity ".to_string(), (occurrence.value.clone()).to_string()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::InconsistentOccurrenceContainment { occurrence, .. } => v1_rt::concat("occurrence transport refused: inconsistent containment for authored occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::WrongOccurrenceRole { occurrence, .. } => v1_rt::concat("occurrence transport refused: wrong role for authored occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
+    crate::std_occurrence_identity::OccurrenceTransportRefusal::UnknownOccurrenceIdentity { occurrence: occurrence, .. } => v1_rt::concat("occurrence transport refused: unknown occurrence identity ".to_string(), (occurrence.value.clone()).to_string()),
 }
 }
 
 pub fn diagnostic_to_span(d: Rc<CompilerDiagnostic>) -> Rc<SourceSpan> {
     match (*d.clone()).clone() {
-        CompilerDiagnostic::UnresolvedImport { span: s, .. } => s.clone(),
-        CompilerDiagnostic::MissingExport { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ImportShadowedByLocalDefinition { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ImportCollidesWithKernelName { span: s, .. } => s.clone(),
-        CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { span: s, .. } => s.clone(),
-        CompilerDiagnostic::UnresolvedType { span: s, .. } => s.clone(),
-        CompilerDiagnostic::UnresolvedQualifiedReference { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TypeRefMeasureBindingDisagreement { span: s, .. } => s.clone(),
-        CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { span: s, .. } => {
+        crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::MissingExport { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ImportCollidesWithKernelName {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::UnresolvedType { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TypeMismatch { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ArityMismatch { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::VariantNotFound { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::FieldNotFound { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::MethodNotFound { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { span: s, .. } => {
             s.clone()
         }
-        CompilerDiagnostic::TypeMismatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ArityMismatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::VariantNotFound { span: s, .. } => s.clone(),
-        CompilerDiagnostic::FieldNotFound { span: s, .. } => s.clone(),
-        CompilerDiagnostic::MethodNotFound { span: s, .. } => s.clone(),
-        CompilerDiagnostic::MethodExistenceUndecided { span: s, .. } => s.clone(),
-        CompilerDiagnostic::MethodExistenceFrontierAdmitted { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ReceiverTypeUnestablished { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TextCrossingHasNoImplicitRoute { span: s, .. } => s.clone(),
-        CompilerDiagnostic::GeneratedProviderUnavailable { span: s, .. } => s.clone(),
-        CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { span: s, .. } => s.clone(),
-        CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TestCodeReferenced { span: s, .. } => s.clone(),
-        CompilerDiagnostic::MissingField { span: s, .. } => s.clone(),
-        CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { span: s, .. } => s.clone(),
-        CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { span: s, .. } => s.clone(),
-        CompilerDiagnostic::NonExhaustiveMatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CircularDependency { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DuplicateModule { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TypeAliasCycle { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DuplicateDeclaration { span: s, .. } => s.clone(),
-        CompilerDiagnostic::MissingAnnotation { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ParseError { span: s, .. } => s.clone(),
-        CompilerDiagnostic::InternalError { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ComplexityUnknown { span: s, .. } => s.clone(),
-        CompilerDiagnostic::WhereRefinementUnenforced { span: s, .. } => s.clone(),
-        CompilerDiagnostic::VariantCollision { span: s, .. } => s.clone(),
-        CompilerDiagnostic::SoleConstructorViolation { span: s, .. } => s.clone(),
-        CompilerDiagnostic::KernelMintShapeMismatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::OptionalCastNotEliminated { span: s, .. } => s.clone(),
-        CompilerDiagnostic::BareNoneNotAdmittedByFieldType { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ConstructorCallAdmissionRefused { span: s, .. } => s.clone(),
-        CompilerDiagnostic::AdmitCallersEntryNotDeclRef { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DeclaredTypeNotInhabited { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ArithmeticWithoutCarrier { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ArithmeticAmbiguousCarrier { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ArithmeticUndecidedCarrier { span: s, .. } => s.clone(),
-        CompilerDiagnostic::UnlistedImportUse { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ReferenceDerivedImportExportUnproven { span: s, .. } => s.clone(),
-        CompilerDiagnostic::UnlistedVariantValueUse { span: s, .. } => s.clone(),
-        CompilerDiagnostic::AmbiguousReference { span: s, .. } => s.clone(),
-        CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EffectfulSelfRecursionUnrealized { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ModuleFilenameCollision { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EmittedSymbolCollision { span: s, .. } => s.clone(),
-        CompilerDiagnostic::NativeEffectRealizationRefused { span: s, .. } => s.clone(),
-        CompilerDiagnostic::NativeIngressProgramRefused { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CallArgumentNameUnknown { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CallPositionalSurplus { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CallArgumentDuplicate { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CallPositionalDeficit { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CallNamedArgOnFunctionValue { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EqualityOnFunctionMember { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EqualityMemberUnjudgeable { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EqualityOnInadmissibleType { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EqualityInstantiationBlindGenericSite { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CollectionKeyReachesEqualityRoute { span: s, .. } => s.clone(),
-        CompilerDiagnostic::EqualityOptionalityMismatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TypeArgumentArityMismatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TypeArgumentKindMismatch { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TypeParameterInValuePosition { span: s, .. } => s.clone(),
-        CompilerDiagnostic::OccurrenceTransportViolation {
-            refusal: refusal, ..
+        crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TextCrossingHasNoImplicitRoute {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::GeneratedProviderUnavailable {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::FrontierOccurrenceBudgetExceeded {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::MissingField { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CircularDependency { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::DuplicateModule { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TypeAliasCycle { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::DuplicateDeclaration { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::MissingAnnotation { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ParseError { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::InternalError { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ComplexityUnknown { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::WhereRefinementUnenforced { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::VariantCollision { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::KernelMintShapeMismatch { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::OptionalCastNotEliminated { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::BareNoneNotAdmittedByFieldType {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::AdmitCallersEntryNotDeclRef { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUndecided {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ArithmeticWithoutCarrier { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::ArithmeticUndecidedCarrier { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::AmbiguousAnonymousRecordLiteral {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallPositionalDeficit { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CallNamedArgOnFunctionValue { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::EqualityOnFunctionMember { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::EqualityMemberUnjudgeable { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::EqualityOnInadmissibleType { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::EqualityInstantiationBlindGenericSite {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::EqualityOptionalityMismatch { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::TypeArgumentArityMismatch { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::TypeArgumentKindMismatch { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::TypeParameterInValuePosition {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::OccurrenceTransportViolation {
+            refusal: refusal,
+            ..
         } => match occurrence_transport_refusal_diagnostic_span(refusal.clone()) {
             Some(span) => span.clone(),
             std::option::Option::None => no_span(),
         },
-        CompilerDiagnostic::ContainerSpellingUnrecognized { span: s, .. } => s.clone(),
-        CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TransportEmissionNotModeled { span: s, .. } => s.clone(),
-        CompilerDiagnostic::RefinementCastRefused { span: s, .. } => s.clone(),
-        CompilerDiagnostic::CastRealizationRefused { span: s, .. } => s.clone(),
-        CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DeclarationRealizationGap { span: s, .. } => s.clone(),
-        CompilerDiagnostic::DeclarationRealizationProfile { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ContainerSpellingUnrecognized {
+            span: s, ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::RefinementCastRefused { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::CastRealizationRefused { span: s, .. } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor {
+            span: s,
+            ..
+        } => s.clone(),
+        crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { span: s, .. } => {
+            s.clone()
+        }
+        crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile {
+            span: s, ..
+        } => s.clone(),
     }
 }
 
 pub fn diagnostic_to_message(d: Rc<CompilerDiagnostic>) -> String {
     match (*d.clone()).clone() {
-    CompilerDiagnostic::UnresolvedImport { module_path: m, importing_module: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unresolved import: module '".to_string(), m.clone()), "' not found (imported by '".to_string()), i.clone()), "')".to_string()),
-    CompilerDiagnostic::MissingExport { name: n, module_path: m, importing_module: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("name '".to_string(), n.clone()), "' not found in module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "')".to_string()),
-    CompilerDiagnostic::ImportShadowedByLocalDefinition { name: n, module_path: m, importing_module: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' is discarded: '".to_string()), i.clone()), "' also defines '".to_string()), n.clone()), "' at module scope, and the LOCAL DEFINITION binds every bare use of the name. The import you wrote is not the binding you get. Qualify the call as '".to_string()), m.clone()), ".".to_string()), n.clone()), "(...)' to reach the imported one, or rename one of the two.".to_string()),
-    CompilerDiagnostic::ImportCollidesWithKernelName { name: n, module_path: m, importing_module: i, kernel_declaration_module: k, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') collides with the kernel name whose mint is the declaration in '".to_string()), k.clone()), "'. An authored import of a different type of that name is refused so the type environment and the field binding cannot type the same spelling two ways.".to_string()),
-    CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { name: n, module_path: m, importing_module: i, row_count: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') cannot be judged against the kernel mint: ".to_string()), (c.clone()).to_string()), " kernel_mint_declaration_rows bind that minted name, so the owning declaration is undecidable and the import is refused rather than bound to a guessed module.".to_string()),
-    CompilerDiagnostic::UnresolvedType { name: n, .. } => v1_rt::concat(v1_rt::concat("unresolved type '".to_string(), n.clone()), "'".to_string()),
-    CompilerDiagnostic::UnresolvedQualifiedReference { path: p, .. } => v1_rt::concat(v1_rt::concat("unresolved qualified reference '".to_string(), p.clone()), "': nothing in scope binds its root and no loaded module declares the path".to_string()),
-    CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name: n, production_route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type reference '".to_string(), n.clone()), "' resolves in production through ".to_string()), r.clone()), ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.".to_string()),
-    CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name: n, .. } => v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for '".to_string(), n.clone()), "'".to_string()),
-    CompilerDiagnostic::TypeMismatch { expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type mismatch: expected '".to_string(), e.clone()), "', got '".to_string()), g.clone()), "'".to_string()),
-    CompilerDiagnostic::ArityMismatch { name: n, expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type ".to_string(), n.clone()), " expects ".to_string()), (e.clone()).to_string()), " type arguments, got ".to_string()), (g.clone()).to_string()),
-    CompilerDiagnostic::VariantNotFound { variant: v, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant '".to_string(), v.clone()), "' not found in type '".to_string()), t.clone()), "'".to_string()),
-    CompilerDiagnostic::FieldNotFound { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("field '".to_string(), f.clone()), "' not found in type '".to_string()), t.clone()), "'".to_string()),
-    CompilerDiagnostic::MethodNotFound { method: m, receiver_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' not found on receiver type '".to_string()), t.clone()), "'".to_string()),
-    CompilerDiagnostic::MethodExistenceUndecided { method: m, receiver_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' cannot be resolved: receiver type '".to_string()), t.clone()), "' establishes no method surface, so the method's existence is not established and no declared frontier row admits it".to_string()),
-    CompilerDiagnostic::MethodExistenceFrontierAdmitted { method: m, receiver_type: t, trigger: tr, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' on receiver type '".to_string()), t.clone()), "' is admitted by a declared unresolved-method frontier row; dissolves on: ".to_string()), tr.clone()),
-    CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { receiver_type: t, argument_index: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("algebra receiver application evidence unavailable for '".to_string(), t.clone()), "' at argument ".to_string()), (i.clone()).to_string()), ": structural members are not type arguments".to_string()),
-    CompilerDiagnostic::TextCrossingHasNoImplicitRoute { expected: e, got: g, route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("text crossing with no implicit route: expected ".to_string(), e.clone()), ", got ".to_string()), g.clone()), " -- host text and a code-point sequence meet only through a declared conversion plan; call ".to_string()), r.clone()), " (std.coercion, named by gunbc.structural_realization_bindings conversion_plan_rows)".to_string()),
-    CompilerDiagnostic::GeneratedProviderUnavailable { declaration: d, cause: c, .. } => crate::std_generated_provider::generated_provider_unavailable_message(d.clone(), c.clone()),
-    CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { position: p, .. } => v1_rt::concat(v1_rt::concat("text boundary unjudged at ".to_string(), p.clone()), ": one side is identified text and the other side's type carries no declaration identity the compiler can read, so the text wall makes no verdict here and base type compatibility decides (gunbc.rung_drop text_boundary_identity_wall; trigger: the resolver records declaration identity on every type reference)".to_string()),
-    CompilerDiagnostic::ReceiverTypeUnestablished { .. } => "the receiver's own type was never established, so nothing is known about the method's existence here; this is an upstream type-propagation deficit, not a fact about the method".to_string(),
-    CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { method: m, receiver_type: t, declared: d, observed: o, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the declared frontier row for '".to_string(), m.clone()), v1_rt::concat("' on receiver type '".to_string(), t.clone())), v1_rt::concat(v1_rt::concat("' no longer matches what this module contains: the row declares ".to_string(), (d.clone()).to_string()), v1_rt::concat(" occurrence(s) and ".to_string(), (o.clone()).to_string()))), " were observed here. If MORE were observed, a new unresolved call has appeared and the receiver's type should be established rather than the count raised. If FEWER were observed, the deficit has partly dissolved and the row must be lowered or deleted so the ratchet keeps its new ground. The count is an equality, not a ceiling, in both directions.".to_string()),
-    CompilerDiagnostic::TestCodeReferenced { referrer: r, target: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), r.clone()), "' references test code '".to_string()), t.clone()), "': a `test` declaration is entered only by the witness runner, so no declaration may call, name or import it. Move shared logic into an ordinary fn, or delete a test that only re-asserts other tests".to_string()),
-    CompilerDiagnostic::MissingField { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("missing required field '".to_string(), f.clone()), "' in literal of type '".to_string()), t.clone()), "'".to_string()),
-    CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two sibling operands of '".to_string(), c.clone()), "' each reach a declared effect ('".to_string()), a.clone()), "' and '".to_string()), b.clone()), "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '".to_string()), c.clone()), "'".to_string()),
-    CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { pattern: p, .. } => v1_rt::concat(v1_rt::concat("a '".to_string(), p.clone()), "' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)".to_string()),
-    CompilerDiagnostic::NonExhaustiveMatch { missing: ms, .. } => v1_rt::concat("non-exhaustive match: missing variant(s) ".to_string(), ms.clone().join(&", ".to_string())),
-    CompilerDiagnostic::CircularDependency { modules: ms, .. } => v1_rt::concat("circular dependency detected: ".to_string(), ms.clone().join(&" -> ".to_string())),
-    CompilerDiagnostic::DuplicateModule { name: n, .. } => v1_rt::concat(v1_rt::concat("duplicate module declaration: '".to_string(), n.clone()), "'".to_string()),
-    CompilerDiagnostic::TypeAliasCycle { members: ms, .. } => v1_rt::concat("type alias cycle: ".to_string(), ms.clone().join(&" -> ".to_string())),
-    CompilerDiagnostic::DuplicateDeclaration { module_name: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("duplicate declaration '".to_string(), n.clone()), "' in module '".to_string()), m.clone()), "' -- a second declaration of one name silently replaced the first".to_string()),
-    CompilerDiagnostic::MissingAnnotation { fn_name: f, what: w, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("function '".to_string(), f.clone()), "' requires ".to_string()), w.clone()), " annotation".to_string()),
-    CompilerDiagnostic::ParseError { message: m, .. } => m.clone(),
-    CompilerDiagnostic::InternalError { message: m, .. } => m.clone(),
-    CompilerDiagnostic::ComplexityUnknown { func_name: f, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("complexity: ".to_string(), f.clone()), ": ".to_string()), r.clone()),
-    CompilerDiagnostic::WhereRefinementUnenforced { predicate: p, formal_type: t, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("where-refinement unenforced: predicate '".to_string(), p.clone()), "' on '".to_string()), t.clone()), "' — ".to_string()), r.clone()),
-    CompilerDiagnostic::VariantCollision { variant: v, enum1: e1, enum2: e2, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant '".to_string(), v.clone()), "' appears in both '".to_string()), e1.clone()), "' and '".to_string()), e2.clone()), "'".to_string()),
-    CompilerDiagnostic::SoleConstructorViolation { type_name: t, .. } => v1_rt::concat(v1_rt::concat("sole_constructor type '".to_string(), t.clone()), "' cannot be constructed outside its defining module".to_string()),
-    CompilerDiagnostic::KernelMintShapeMismatch { declaration_name: d, cause: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("kernel mint binding: '".to_string(), d.clone()), "' is bound to a kernel mint (gunbc.structural_realization_bindings kernel_mint_declaration_rows) but ".to_string()), c.clone()),
-    CompilerDiagnostic::OptionalCastNotEliminated { source_type: st, target_type: tt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("cannot cast optional '".to_string(), st.clone()), "' to '".to_string()), tt.clone()), "': a cast does not eliminate the absence, it re-types the wrapper — match on Present/Absent first".to_string()),
-    CompilerDiagnostic::BareNoneNotAdmittedByFieldType { field: f, type_name: t, declared_type: dt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("bare 'None' cannot inhabit field '".to_string(), f.clone()), "' of '".to_string()), t.clone()), "': declared type '".to_string()), dt.clone()), "' carries no absence — it is not optional and declares no 'None' variant".to_string()),
-    CompilerDiagnostic::ConstructorCallAdmissionRefused { constructor_module_path: cm, constructor_decl_name: cn, caller_module_path: caller_m, caller_decl_name: caller_n, permitted_callers: permitted, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("constructor call admission refused: '".to_string(), cm.clone()), ".".to_string()), cn.clone()), "' refuses call from '".to_string()), caller_m.clone()), ".".to_string()), caller_n.clone()), "' — permitted callers: [".to_string()), permitted.clone().join(&", ".to_string())), "]".to_string()),
-    CompilerDiagnostic::AdmitCallersEntryNotDeclRef { constructor_decl_name: cn, .. } => v1_rt::concat(v1_rt::concat("admit_callers entry on '".to_string(), cn.clone()), "' is not a decl_ref(module_path: \"...\", decl_name: \"...\") call: an entry that cannot be interpreted would otherwise be dropped, silently shrinking the permitted-caller roster below what was authored".to_string()),
-    CompilerDiagnostic::DeclaredTypeNotInhabited { position: pos, expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("value does not inhabit its declared type at the ".to_string(), pos.clone()), ": declared '".to_string()), e.clone()), "', produced '".to_string()), g.clone()), "'".to_string()),
-    CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { position: pos, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("declared-type inhabitance is undecidable at the ".to_string(), pos.clone()), " (".to_string()), r.clone()), "): the modeled facts do not settle whether the produced value inhabits its declared type, so no verdict is asserted in either direction".to_string()),
-    CompilerDiagnostic::ArithmeticWithoutCarrier { operation: op, operands: os, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no arithmetic carrier: no declared carrier defines ".to_string(), op.clone()), " for the operands (".to_string()), os.clone().join(&", ".to_string())), ") through the declared implicit injections".to_string()),
-    CompilerDiagnostic::ArithmeticAmbiguousCarrier { operation: op, candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("arithmetic carrier is ambiguous for ".to_string(), op.clone()), ": ".to_string()), ((cs.clone().len() as i64)).to_string()), " incomparable carriers (".to_string()), cs.clone().join(&", ".to_string())), ") define it through the declared implicit injections; name the conversion".to_string()),
-    CompilerDiagnostic::ArithmeticUndecidedCarrier { operation: op, .. } => v1_rt::concat(v1_rt::concat("arithmetic carrier is undecided for ".to_string(), op.clone()), ": an operand's alias chain is longer than the carrier reader's bound, so its carrier was not read; no carrier is assumed".to_string()),
-    CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { position: pos, .. } => v1_rt::concat(v1_rt::concat("declared-type inhabitance is UNMODELED at the ".to_string(), pos.clone()), ": no arm of the relation judges this pair yet. This is not an undecidable fact but a gap in the relation's wiring, counted here instead of read as acceptance until the class is dispositioned and the terminal arm refuses".to_string()),
-    CompilerDiagnostic::UnlistedImportUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted import use '".to_string(), n.clone()), "' (referenced but not in any import's name list)".to_string()),
-    CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { name: n, referencing_module: rm, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no provider is present for '".to_string(), n.clone()), "', referenced by module '".to_string()), rm.clone()), "': the compile closure carries no module that declares the name, so no use-line can be synthesized and the emitted Rust references a name it never imported. The remedy is to AUTHOR AN IMPORT -- closure membership is driven by imports, so a name the module never imported is a name the closure was never asked to supply".to_string()),
-    CompilerDiagnostic::ReferenceDerivedImportExportUnproven { name: n, referencing_module: rm, provider_module: p, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the provider of '".to_string(), n.clone()), "' is present but its export could not be established: module '".to_string()), rm.clone()), "' references the name, the registry maps it to '".to_string()), p.clone()), "', and that module's transitive export surface does not establish it. The remedy is NOT an import -- the provider is already in the closure -- it is that the emitter cannot prove an export the provider may well hold".to_string()),
-    CompilerDiagnostic::UnlistedVariantValueUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted variant value use '".to_string(), n.clone()), "' (a coproduct arm referenced but not in any import's name list)".to_string()),
-    CompilerDiagnostic::AmbiguousReference { name: n, candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous reference '".to_string(), n.clone()), "': ".to_string()), ((cs.clone().len() as i64)).to_string()), " candidates: ".to_string()), cs.clone().join(&", ".to_string())), " — qualify by containment path, alias, or rename".to_string()),
-    CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous anonymous record literal shape matches ".to_string(), ((cs.clone().len() as i64)).to_string()), " structs: ".to_string()), cs.clone().join(&", ".to_string())), " — add a nominal type".to_string()),
-    CompilerDiagnostic::EffectfulSelfRecursionUnrealized { name: n, .. } => v1_rt::concat(v1_rt::concat("effectful declaration '".to_string(), n.clone()), "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper.".to_string()),
-    CompilerDiagnostic::ModuleFilenameCollision { filename: f, modules: ms, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("module filename collision: ".to_string(), ((ms.clone().len() as i64)).to_string()), " modules render one emitted file name '".to_string()), f.clone()), "': ".to_string()), ms.clone().join(&", ".to_string())), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment".to_string()),
-    CompilerDiagnostic::EmittedSymbolCollision { symbol: s, identities: ids, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("emitted symbol collision: ".to_string(), ((ids.clone().len() as i64)).to_string()), " authored identities render one emitted symbol '".to_string()), s.clone()), "': ".to_string()), ids.clone().join(&", ".to_string())), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one".to_string()),
-    CompilerDiagnostic::NativeEffectRealizationRefused { entry: e, refusals: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native effect realization refused for entry '".to_string(), e.clone()), "': ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit NativeEffectRealizationAdmission: the rendered main binds only admitted handlers, so an unadmitted effect refuses here rather than failing to build or link)".to_string()),
-    CompilerDiagnostic::NativeIngressProgramRefused { program: p, reasons: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native ingress program refused for ".to_string(), p.clone()), ": ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit_rust native_ingress_program_resolution: a NativeIngressDriver names one NativeIngressProgram descriptor, and its binding constructor, handler and startup must each resolve to exactly one whole declaration of the declared kind and signature before any main is rendered)".to_string()),
-    CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { caller: c, .. } => v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer".to_string()),
-    CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { caller: c, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls the local binding '".to_string()), n.clone()), "', whose effects this pass cannot join through the registry, so the caller's summary is a lower bound rather than the answer".to_string()),
-    CompilerDiagnostic::CallArgumentNameUnknown { callee: c, argument: a, declared: ds, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': no parameter named '".to_string()), a.clone()), "' (declared: [".to_string()), ds.clone().join(&", ".to_string())), "])".to_string()),
-    CompilerDiagnostic::CallPositionalSurplus { callee: c, supplied: s, capacity: cap, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': too many positional arguments: ".to_string()), (s.clone()).to_string()), " supplied, ".to_string()), (cap.clone()).to_string()), " positional parameter(s) declared".to_string()),
-    CompilerDiagnostic::CallArgumentDuplicate { callee: c, argument: a, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': argument '".to_string()), a.clone()), "' supplied more than once".to_string()),
-    CompilerDiagnostic::CallPositionalDeficit { callee: c, parameter: p, supplied: s, required: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': missing required argument '".to_string()), p.clone()), "' (".to_string()), (s.clone()).to_string()), " of ".to_string()), (r.clone()).to_string()), " required argument(s) supplied)".to_string()),
-    CompilerDiagnostic::CallNamedArgOnFunctionValue { callee: c, argument: a, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling function value '".to_string(), c.clone()), "': named argument '".to_string()), a.clone()), "' is not supported — use positional arguments".to_string()),
-    CompilerDiagnostic::EqualityOnFunctionMember { type_name: t, member: m, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("equality is not defined for '".to_string(), t.clone()), "': member '".to_string()), m.clone()), "' is function-valued, and function equality has no denotation — compare a declared identity for this type instead of '=='".to_string()),
-    CompilerDiagnostic::EqualityOnInadmissibleType { type_name: t, .. } => v1_rt::concat(v1_rt::concat("equality is not defined for '".to_string(), t.clone()), "': it is declared equality-inadmissible (it carries provenance that derived '==' would compare) — compare through the erasure route (node_equal_ignoring_provenance for structure, node_same_occurrence for identity) instead of '=='".to_string()),
-    CompilerDiagnostic::EqualityMemberUnjudgeable { type_name: t, member: m, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("equality admission for '".to_string(), t.clone()), "' cannot be judged: ".to_string()), m.clone()), " — '==' is refused rather than admitted on an unjudged member".to_string()),
-    CompilerDiagnostic::EqualityInstantiationBlindGenericSite { operand_type: t, declaration: d, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): '==' over type variable '".to_string(), t.clone()), "' in ".to_string()), d.clone()), " is admitted instantiation-blind, so it carries no equality plan".to_string()),
-    CompilerDiagnostic::CollectionKeyReachesEqualityRoute { key_type: t, declaration: d, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): collection key type '".to_string(), t.clone()), "' in ".to_string()), d.clone()), " reaches a routed equality declaration, so membership uses derived equality, not the plan".to_string()),
-    CompilerDiagnostic::EqualityOptionalityMismatch { optional_side: side, .. } => v1_rt::concat(v1_rt::concat("'==' compares an optional value with a required one (the ".to_string(), side.clone()), " operand is optional): no declared coercion lifts T into T?, so the comparison has no single meaning -- match on the optional".to_string()),
-    CompilerDiagnostic::TypeArgumentArityMismatch { type_name: t, supplied: s, declared: d, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type argument arity mismatch applying '".to_string(), t.clone()), "': ".to_string()), (s.clone()).to_string()), " type argument(s) supplied, ".to_string()), (d.clone()).to_string()), " type parameter(s) declared".to_string()),
-    CompilerDiagnostic::TypeArgumentKindMismatch { type_name: t, param_name: p, kind_name: k, supplied: sup, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type argument does not inhabit the declared kind applying '".to_string(), t.clone()), "': parameter '".to_string()), p.clone()), "' is declared '".to_string()), k.clone()), "', and '".to_string()), sup.clone()), "' is not one of its inhabitants".to_string()),
-    CompilerDiagnostic::TypeParameterInValuePosition { name: n, .. } => v1_rt::concat(v1_rt::concat("'".to_string(), n.clone()), "' is a type parameter, not a value: a name bound as a type may not stand in an expression position".to_string()),
-    CompilerDiagnostic::OccurrenceTransportViolation { refusal: refusal, .. } => occurrence_transport_refusal_diagnostic_message(refusal.clone()),
-    CompilerDiagnostic::ContainerSpellingUnrecognized { name: n, container_leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrecognized container spelling '".to_string(), n.clone()), "': its last segment '".to_string()), leaf.clone()), "' names a container, but no arity is declared for '".to_string()), n.clone()), "' in std.types container_type_arity — declare the row or spell the container by a declared name".to_string()),
-    CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { field: f, referenced_name: n, trigger: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service config field '".to_string(), f.clone()), "' carries the reference '".to_string()), n.clone()), "', and the reference judgment does not yet run on this field -- ".to_string()), t.clone()), ". This is a counted deferral, not a pass: nothing has established that '".to_string()), n.clone()), "' names anything".to_string()),
-    CompilerDiagnostic::TransportEmissionNotModeled { transport_kind: kind, service: svc, operation: op, declaring_module: m, target: tgt, missing_realization_fact: missing, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), kind.clone()), "' transport emission is not modeled: operation '".to_string()), svc.clone()), ".".to_string()), op.clone()), "' declared in '".to_string()), m.clone()), "' cannot be emitted for target '".to_string()), tgt.clone()), "' -- ".to_string()), missing.clone()), ". Bind a realization handler for the '".to_string()), kind.clone()), "' transport (gunbc.design_argument::single_authority: interface shape and transport are two facts); do not add a per-target renderer".to_string()),
-    CompilerDiagnostic::RefinementCastRefused { source: src, target: tgt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("invalid cast: ".to_string(), src.clone()), " as ".to_string()), tgt.clone()), " is a refinement cast, not a re-typing -- a value on ".to_string()), src.clone()), " reaches ".to_string()), tgt.clone()), " only through a checked constructor (or write a bare literal in the refined position, which needs no cast)".to_string()),
-    CompilerDiagnostic::CastRealizationRefused { target: tgt, missing_realization_fact: missing, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("cast cannot be emitted for target '".to_string(), tgt.clone()), "' -- ".to_string()), missing.clone()),
-    CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name: t, declared_variants: vs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("record literal names '".to_string(), t.clone()), "' which declares no record constructor: '".to_string()), t.clone()), "' is a union with variants [".to_string()), vs.clone().join(&", ".to_string())), "]; construct one of its variants instead (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type)".to_string()),
-    CompilerDiagnostic::DeclarationRealizationGap { reader: r, target_module: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("read outside the realized set: reading check '".to_string(), r.clone()), "' asked for the row of declaration '".to_string()), n.clone()), "' in module '".to_string()), m.clone()), "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '".to_string()), r.clone()), "' to '".to_string()), n.clone()), "' in v1.compiler.infer realization_edges, or the read is a silent miss)".to_string()),
-    CompilerDiagnostic::DeclarationRealizationProfile { grain: g, summary: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("declaration-grain realization [".to_string(), g.clone()), "]: ".to_string()), s.clone()),
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { module_path: m, importing_module: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unresolved import: module '".to_string(), m.clone()), "' not found (imported by '".to_string()), i.clone()), "')".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::MissingExport { name: n, module_path: m, importing_module: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("name '".to_string(), n.clone()), "' not found in module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "')".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition { name: n, module_path: m, importing_module: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' is discarded: '".to_string()), i.clone()), "' also defines '".to_string()), n.clone()), "' at module scope, and the LOCAL DEFINITION binds every bare use of the name. The import you wrote is not the binding you get. Qualify the call as '".to_string()), m.clone()), ".".to_string()), n.clone()), "(...)' to reach the imported one, or rename one of the two.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ImportCollidesWithKernelName { name: n, module_path: m, importing_module: i, kernel_declaration_module: k, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') collides with the kernel name whose mint is the declaration in '".to_string()), k.clone()), "'. An authored import of a different type of that name is refused so the type environment and the field binding cannot type the same spelling two ways.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { name: n, module_path: m, importing_module: i, row_count: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("import of '".to_string(), n.clone()), "' from module '".to_string()), m.clone()), "' (imported by '".to_string()), i.clone()), "') cannot be judged against the kernel mint: ".to_string()), (c.clone()).to_string()), " kernel_mint_declaration_rows bind that minted name, so the owning declaration is undecidable and the import is refused rather than bound to a guessed module.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedType { name: n, .. } => v1_rt::concat(v1_rt::concat("unresolved type '".to_string(), n.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { path: p, .. } => v1_rt::concat(v1_rt::concat("unresolved qualified reference '".to_string(), p.clone()), "': nothing in scope binds its root and no loaded module declares the path".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { name: n, production_route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type reference '".to_string(), n.clone()), "' resolves in production through ".to_string()), r.clone()), ", but the N1a measure's binding authority finds no binding for it here: its qualifier is neither an ancestor of this module nor a module this module imports. The two routes disagree; the measure refuses rather than reading a production binding as unresolved.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { name: n, .. } => v1_rt::concat(v1_rt::concat("unit-variant marker identity evidence unavailable for '".to_string(), n.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TypeMismatch { expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type mismatch: expected '".to_string(), e.clone()), "', got '".to_string()), g.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ArityMismatch { name: n, expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type ".to_string(), n.clone()), " expects ".to_string()), (e.clone()).to_string()), " type arguments, got ".to_string()), (g.clone()).to_string()),
+    crate::v1_std_core::CompilerDiagnostic::VariantNotFound { variant: v, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant '".to_string(), v.clone()), "' not found in type '".to_string()), t.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::FieldNotFound { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("field '".to_string(), f.clone()), "' not found in type '".to_string()), t.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::MethodNotFound { method: m, receiver_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' not found on receiver type '".to_string()), t.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { method: m, receiver_type: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' cannot be resolved: receiver type '".to_string()), t.clone()), "' establishes no method surface, so the method's existence is not established and no declared frontier row admits it".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted { method: m, receiver_type: t, trigger: tr, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("method '".to_string(), m.clone()), "' on receiver type '".to_string()), t.clone()), "' is admitted by a declared unresolved-method frontier row; dissolves on: ".to_string()), tr.clone()),
+    crate::v1_std_core::CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { receiver_type: t, argument_index: i, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("algebra receiver application evidence unavailable for '".to_string(), t.clone()), "' at argument ".to_string()), (i.clone()).to_string()), ": structural members are not type arguments".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TextCrossingHasNoImplicitRoute { expected: e, got: g, route: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("text crossing with no implicit route: expected ".to_string(), e.clone()), ", got ".to_string()), g.clone()), " -- host text and a code-point sequence meet only through a declared conversion plan; call ".to_string()), r.clone()), " (std.coercion, named by gunbc.structural_realization_bindings conversion_plan_rows)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::GeneratedProviderUnavailable { declaration: d, cause: c, .. } => crate::std_generated_provider::generated_provider_unavailable_message(d.clone(), c.clone()),
+    crate::v1_std_core::CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { position: p, .. } => v1_rt::concat(v1_rt::concat("text boundary unjudged at ".to_string(), p.clone()), ": one side is identified text and the other side's type carries no declaration identity the compiler can read, so the text wall makes no verdict here and base type compatibility decides (gunbc.rung_drop text_boundary_identity_wall; trigger: the resolver records declaration identity on every type reference)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { .. } => "the receiver's own type was never established, so nothing is known about the method's existence here; this is an upstream type-propagation deficit, not a fact about the method".to_string(),
+    crate::v1_std_core::CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { method: m, receiver_type: t, declared: d, observed: o, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the declared frontier row for '".to_string(), m.clone()), v1_rt::concat("' on receiver type '".to_string(), t.clone())), v1_rt::concat(v1_rt::concat("' no longer matches what this module contains: the row declares ".to_string(), (d.clone()).to_string()), v1_rt::concat(" occurrence(s) and ".to_string(), (o.clone()).to_string()))), " were observed here. If MORE were observed, a new unresolved call has appeared and the receiver's type should be established rather than the count raised. If FEWER were observed, the deficit has partly dissolved and the row must be lowered or deleted so the ratchet keeps its new ground. The count is an equality, not a ceiling, in both directions.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { referrer: r, target: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), r.clone()), "' references test code '".to_string()), t.clone()), "': a `test` declaration is entered only by the witness runner, so no declaration may call, name or import it. Move shared logic into an ordinary fn, or delete a test that only re-asserts other tests".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::MissingField { field: f, type_name: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("missing required field '".to_string(), f.clone()), "' in literal of type '".to_string()), t.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { construct: c, first_operand: a, second_operand: b, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("two sibling operands of '".to_string(), c.clone()), "' each reach a declared effect ('".to_string()), a.clone()), "' and '".to_string()), b.clone()), "'), and nothing in the model orders them: sibling position is not a sequencing authority, and two realizations of this program may run them in opposite orders. Bind them with let, in the order this program needs, before constructing '".to_string()), c.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { pattern: p, .. } => v1_rt::concat(v1_rt::concat("a '".to_string(), p.clone()), "' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { missing: ms, .. } => v1_rt::concat("non-exhaustive match: missing variant(s) ".to_string(), ms.clone().join(&", ".to_string())),
+    crate::v1_std_core::CompilerDiagnostic::CircularDependency { modules: ms, .. } => v1_rt::concat("circular dependency detected: ".to_string(), ms.clone().join(&" -> ".to_string())),
+    crate::v1_std_core::CompilerDiagnostic::DuplicateModule { name: n, .. } => v1_rt::concat(v1_rt::concat("duplicate module declaration: '".to_string(), n.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TypeAliasCycle { members: ms, .. } => v1_rt::concat("type alias cycle: ".to_string(), ms.clone().join(&" -> ".to_string())),
+    crate::v1_std_core::CompilerDiagnostic::DuplicateDeclaration { module_name: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("duplicate declaration '".to_string(), n.clone()), "' in module '".to_string()), m.clone()), "' -- a second declaration of one name silently replaced the first".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::MissingAnnotation { fn_name: f, what: w, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("function '".to_string(), f.clone()), "' requires ".to_string()), w.clone()), " annotation".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ParseError { message: m, .. } => m.clone(),
+    crate::v1_std_core::CompilerDiagnostic::InternalError { message: m, .. } => m.clone(),
+    crate::v1_std_core::CompilerDiagnostic::ComplexityUnknown { func_name: f, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("complexity: ".to_string(), f.clone()), ": ".to_string()), r.clone()),
+    crate::v1_std_core::CompilerDiagnostic::WhereRefinementUnenforced { predicate: p, formal_type: t, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("where-refinement unenforced: predicate '".to_string(), p.clone()), "' on '".to_string()), t.clone()), "' — ".to_string()), r.clone()),
+    crate::v1_std_core::CompilerDiagnostic::VariantCollision { variant: v, enum1: e1, enum2: e2, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("variant '".to_string(), v.clone()), "' appears in both '".to_string()), e1.clone()), "' and '".to_string()), e2.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { type_name: t, .. } => v1_rt::concat(v1_rt::concat("sole_constructor type '".to_string(), t.clone()), "' cannot be constructed outside its defining module".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::KernelMintShapeMismatch { declaration_name: d, cause: c, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("kernel mint binding: '".to_string(), d.clone()), "' is bound to a kernel mint (gunbc.structural_realization_bindings kernel_mint_declaration_rows) but ".to_string()), c.clone()),
+    crate::v1_std_core::CompilerDiagnostic::OptionalCastNotEliminated { source_type: st, target_type: tt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("cannot cast optional '".to_string(), st.clone()), "' to '".to_string()), tt.clone()), "': a cast does not eliminate the absence, it re-types the wrapper — match on Present/Absent first".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::BareNoneNotAdmittedByFieldType { field: f, type_name: t, declared_type: dt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("bare 'None' cannot inhabit field '".to_string(), f.clone()), "' of '".to_string()), t.clone()), "': declared type '".to_string()), dt.clone()), "' carries no absence — it is not optional and declares no 'None' variant".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused { constructor_module_path: cm, constructor_decl_name: cn, caller_module_path: caller_m, caller_decl_name: caller_n, permitted_callers: permitted, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("constructor call admission refused: '".to_string(), cm.clone()), ".".to_string()), cn.clone()), "' refuses call from '".to_string()), caller_m.clone()), ".".to_string()), caller_n.clone()), "' — permitted callers: [".to_string()), permitted.clone().join(&", ".to_string())), "]".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::AdmitCallersEntryNotDeclRef { constructor_decl_name: cn, .. } => v1_rt::concat(v1_rt::concat("admit_callers entry on '".to_string(), cn.clone()), "' is not a decl_ref(module_path: \"...\", decl_name: \"...\") call: an entry that cannot be interpreted would otherwise be dropped, silently shrinking the permitted-caller roster below what was authored".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited { position: pos, expected: e, got: g, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("value does not inhabit its declared type at the ".to_string(), pos.clone()), ": declared '".to_string()), e.clone()), "', produced '".to_string()), g.clone()), "'".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { position: pos, reason: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("declared-type inhabitance is undecidable at the ".to_string(), pos.clone()), " (".to_string()), r.clone()), "): the modeled facts do not settle whether the produced value inhabits its declared type, so no verdict is asserted in either direction".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticWithoutCarrier { operation: op, operands: os, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no arithmetic carrier: no declared carrier defines ".to_string(), op.clone()), " for the operands (".to_string()), os.clone().join(&", ".to_string())), ") through the declared implicit injections".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { operation: op, candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("arithmetic carrier is ambiguous for ".to_string(), op.clone()), ": ".to_string()), ((cs.clone().len() as i64)).to_string()), " incomparable carriers (".to_string()), cs.clone().join(&", ".to_string())), ") define it through the declared implicit injections; name the conversion".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticUndecidedCarrier { operation: op, .. } => v1_rt::concat(v1_rt::concat("arithmetic carrier is undecided for ".to_string(), op.clone()), ": an operand's alias chain is longer than the carrier reader's bound, so its carrier was not read; no carrier is assumed".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { position: pos, .. } => v1_rt::concat(v1_rt::concat("declared-type inhabitance is UNMODELED at the ".to_string(), pos.clone()), ": no arm of the relation judges this pair yet. This is not an undecidable fact but a gap in the relation's wiring, counted here instead of read as acceptance until the class is dispositioned and the terminal arm refuses".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted import use '".to_string(), n.clone()), "' (referenced but not in any import's name list)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { name: n, referencing_module: rm, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("no provider is present for '".to_string(), n.clone()), "', referenced by module '".to_string()), rm.clone()), "': the compile closure carries no module that declares the name, so no use-line can be synthesized and the emitted Rust references a name it never imported. The remedy is to AUTHOR AN IMPORT -- closure membership is driven by imports, so a name the module never imported is a name the closure was never asked to supply".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { name: n, referencing_module: rm, provider_module: p, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("the provider of '".to_string(), n.clone()), "' is present but its export could not be established: module '".to_string()), rm.clone()), "' references the name, the registry maps it to '".to_string()), p.clone()), "', and that module's transitive export surface does not establish it. The remedy is NOT an import -- the provider is already in the closure -- it is that the emitter cannot prove an export the provider may well hold".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { name: n, .. } => v1_rt::concat(v1_rt::concat("unlisted variant value use '".to_string(), n.clone()), "' (a coproduct arm referenced but not in any import's name list)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { name: n, candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous reference '".to_string(), n.clone()), "': ".to_string()), ((cs.clone().len() as i64)).to_string()), " candidates: ".to_string()), cs.clone().join(&", ".to_string())), " — qualify by containment path, alias, or rename".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { candidates: cs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous anonymous record literal shape matches ".to_string(), ((cs.clone().len() as i64)).to_string()), " structs: ".to_string()), cs.clone().join(&", ".to_string())), " — add a nominal type".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { name: n, .. } => v1_rt::concat(v1_rt::concat("effectful declaration '".to_string(), n.clone()), "' calls itself outside tail position: the Rust realization lowers tail calls to a loop, but non-tail async recursion has no realization. Put the recursive call in tail position or move it into a pure helper.".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { filename: f, modules: ms, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("module filename collision: ".to_string(), ((ms.clone().len() as i64)).to_string()), " modules render one emitted file name '".to_string()), f.clone()), "': ".to_string()), ms.clone().join(&", ".to_string())), " — module_to_filename maps '.' to '_', so these names are indistinguishable at the emitted path; rename one module segment".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { symbol: s, identities: ids, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("emitted symbol collision: ".to_string(), ((ids.clone().len() as i64)).to_string()), " authored identities render one emitted symbol '".to_string()), s.clone()), "': ".to_string()), ids.clone().join(&", ".to_string())), " — two authored identities one emitted scope cannot hold apart (an undotted service with a type's name, a type spelled with `__`, dotted services differing only in first-letter case or in a segment's leading or trailing `_`); rename one".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused { entry: e, refusals: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native effect realization refused for entry '".to_string(), e.clone()), "': ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit NativeEffectRealizationAdmission: the rendered main binds only admitted handlers, so an unadmitted effect refuses here rather than failing to build or link)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { program: p, reasons: rs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("native ingress program refused for ".to_string(), p.clone()), ": ".to_string()), rs.clone().join(&"; ".to_string())), " (v1.compiler.emit_rust native_ingress_program_resolution: a NativeIngressDriver names one NativeIngressProgram descriptor, and its binding constructor, handler and startup must each resolve to exactly one whole declaration of the declared kind and signature before any main is rendered)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { caller: c, .. } => v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { caller: c, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("effect summary incomplete: ".to_string(), c.clone()), " calls the local binding '".to_string()), n.clone()), "', whose effects this pass cannot join through the registry, so the caller's summary is a lower bound rather than the answer".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { callee: c, argument: a, declared: ds, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': no parameter named '".to_string()), a.clone()), "' (declared: [".to_string()), ds.clone().join(&", ".to_string())), "])".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus { callee: c, supplied: s, capacity: cap, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': too many positional arguments: ".to_string()), (s.clone()).to_string()), " supplied, ".to_string()), (cap.clone()).to_string()), " positional parameter(s) declared".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate { callee: c, argument: a, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': argument '".to_string()), a.clone()), "' supplied more than once".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallPositionalDeficit { callee: c, parameter: p, supplied: s, required: r, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling '".to_string(), c.clone()), "': missing required argument '".to_string()), p.clone()), "' (".to_string()), (s.clone()).to_string()), " of ".to_string()), (r.clone()).to_string()), " required argument(s) supplied)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CallNamedArgOnFunctionValue { callee: c, argument: a, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("call shape mismatch calling function value '".to_string(), c.clone()), "': named argument '".to_string()), a.clone()), "' is not supported — use positional arguments".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EqualityOnFunctionMember { type_name: t, member: m, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("equality is not defined for '".to_string(), t.clone()), "': member '".to_string()), m.clone()), "' is function-valued, and function equality has no denotation — compare a declared identity for this type instead of '=='".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EqualityOnInadmissibleType { type_name: t, .. } => v1_rt::concat(v1_rt::concat("equality is not defined for '".to_string(), t.clone()), "': it is declared equality-inadmissible (it carries provenance that derived '==' would compare) — compare through the erasure route (node_equal_ignoring_provenance for structure, node_same_occurrence for identity) instead of '=='".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EqualityMemberUnjudgeable { type_name: t, member: m, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("equality admission for '".to_string(), t.clone()), "' cannot be judged: ".to_string()), m.clone()), " — '==' is refused rather than admitted on an unjudged member".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EqualityInstantiationBlindGenericSite { operand_type: t, declaration: d, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): '==' over type variable '".to_string(), t.clone()), "' in ".to_string()), d.clone()), " is admitted instantiation-blind, so it carries no equality plan".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute { key_type: t, declaration: d, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("census row (gunbc.rung_drop derived_equality_residual_field_equality): collection key type '".to_string(), t.clone()), "' in ".to_string()), d.clone()), " reaches a routed equality declaration, so membership uses derived equality, not the plan".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::EqualityOptionalityMismatch { optional_side: side, .. } => v1_rt::concat(v1_rt::concat("'==' compares an optional value with a required one (the ".to_string(), side.clone()), " operand is optional): no declared coercion lifts T into T?, so the comparison has no single meaning -- match on the optional".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TypeArgumentArityMismatch { type_name: t, supplied: s, declared: d, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type argument arity mismatch applying '".to_string(), t.clone()), "': ".to_string()), (s.clone()).to_string()), " type argument(s) supplied, ".to_string()), (d.clone()).to_string()), " type parameter(s) declared".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TypeArgumentKindMismatch { type_name: t, param_name: p, kind_name: k, supplied: sup, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("type argument does not inhabit the declared kind applying '".to_string(), t.clone()), "': parameter '".to_string()), p.clone()), "' is declared '".to_string()), k.clone()), "', and '".to_string()), sup.clone()), "' is not one of its inhabitants".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TypeParameterInValuePosition { name: n, .. } => v1_rt::concat(v1_rt::concat("'".to_string(), n.clone()), "' is a type parameter, not a value: a name bound as a type may not stand in an expression position".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::OccurrenceTransportViolation { refusal: refusal, .. } => occurrence_transport_refusal_diagnostic_message(refusal.clone()),
+    crate::v1_std_core::CompilerDiagnostic::ContainerSpellingUnrecognized { name: n, container_leaf: leaf, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("unrecognized container spelling '".to_string(), n.clone()), "': its last segment '".to_string()), leaf.clone()), "' names a container, but no arity is declared for '".to_string()), n.clone()), "' in std.types container_type_arity — declare the row or spell the container by a declared name".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { field: f, referenced_name: n, trigger: t, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("service config field '".to_string(), f.clone()), "' carries the reference '".to_string()), n.clone()), "', and the reference judgment does not yet run on this field -- ".to_string()), t.clone()), ". This is a counted deferral, not a pass: nothing has established that '".to_string()), n.clone()), "' names anything".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled { transport_kind: kind, service: svc, operation: op, declaring_module: m, target: tgt, missing_realization_fact: missing, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("'".to_string(), kind.clone()), "' transport emission is not modeled: operation '".to_string()), svc.clone()), ".".to_string()), op.clone()), "' declared in '".to_string()), m.clone()), "' cannot be emitted for target '".to_string()), tgt.clone()), "' -- ".to_string()), missing.clone()), ". Bind a realization handler for the '".to_string()), kind.clone()), "' transport (gunbc.design_argument::single_authority: interface shape and transport are two facts); do not add a per-target renderer".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::RefinementCastRefused { source: src, target: tgt, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("invalid cast: ".to_string(), src.clone()), " as ".to_string()), tgt.clone()), " is a refinement cast, not a re-typing -- a value on ".to_string()), src.clone()), " reaches ".to_string()), tgt.clone()), " only through a checked constructor (or write a bare literal in the refined position, which needs no cast)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::CastRealizationRefused { target: tgt, missing_realization_fact: missing, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("cast cannot be emitted for target '".to_string(), tgt.clone()), "' -- ".to_string()), missing.clone()),
+    crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { type_name: t, declared_variants: vs, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("record literal names '".to_string(), t.clone()), "' which declares no record constructor: '".to_string()), t.clone()), "' is a union with variants [".to_string()), vs.clone().join(&", ".to_string())), "]; construct one of its variants instead (gunbc.design_argument::guarantee_ladder: a value inhabits its declared type)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { reader: r, target_module: m, name: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("read outside the realized set: reading check '".to_string(), r.clone()), "' asked for the row of declaration '".to_string()), n.clone()), "' in module '".to_string()), m.clone()), "', which no demanded declaration names; realization refused instead of reporting it absent (declare the edge from '".to_string()), r.clone()), "' to '".to_string()), n.clone()), "' in v1.compiler.infer realization_edges, or the read is a silent miss)".to_string()),
+    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { grain: g, summary: s, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat("declaration-grain realization [".to_string(), g.clone()), "]: ".to_string()), s.clone()),
 }
 }
 
@@ -1286,13 +1405,13 @@ pub fn diagnostic_frontier_occurrence_key(
     d: Rc<CompilerDiagnostic>,
 ) -> Option<Rc<FrontierOccurrenceKey>> {
     match (*d.clone()).clone() {
-        CompilerDiagnostic::ReceiverTypeUnestablished { method: m, .. } => {
+        crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { method: m, .. } => {
             Some(Rc::new(FrontierOccurrenceKey {
                 method: m.clone(),
                 receiver_shape: "Primitive()".to_string(),
             }))
         }
-        CompilerDiagnostic::MethodExistenceFrontierAdmitted {
+        crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted {
             method: m,
             receiver_type: t,
             ..
@@ -1306,149 +1425,149 @@ pub fn diagnostic_frontier_occurrence_key(
 
 pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposition> {
     match (*d.clone()).clone() {
-    CompilerDiagnostic::UnresolvedImport { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedImport { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::MissingExport { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::MissingExport { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ImportShadowedByLocalDefinition { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ImportCollidesWithKernelName { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ImportCollidesWithKernelName { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::KernelMintDeclarationAmbiguousAtImport { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::UnresolvedType { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedType { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::UnresolvedQualifiedReference { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::UnresolvedQualifiedReference { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeRefMeasureBindingDisagreement { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::UnitVariantPhantomIdentityEvidenceUnavailable { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeMismatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeMismatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ArityMismatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ArityMismatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::VariantNotFound { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::VariantNotFound { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::FieldNotFound { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::FieldNotFound { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::MethodNotFound { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::MethodNotFound { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::MethodExistenceUndecided { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::MethodExistenceUndecided { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::MethodExistenceFrontierAdmitted { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::ReceiverTypeUnestablished { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ReceiverTypeUnestablished { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TextRepresentationUnidentifiedAtBoundary { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::TextCrossingHasNoImplicitRoute { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TextCrossingHasNoImplicitRoute { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::GeneratedProviderUnavailable { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::GeneratedProviderUnavailable { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::FrontierOccurrenceBudgetExceeded { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TestCodeReferenced { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TestCodeReferenced { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::MissingField { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::MissingField { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::SiblingOperandEffectOrderUndetermined { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::PresentArmScrutineeTypeUnresolved { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::NonExhaustiveMatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::NonExhaustiveMatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::CircularDependency { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CircularDependency { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::DuplicateModule { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DuplicateModule { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeAliasCycle { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeAliasCycle { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::DuplicateDeclaration { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DuplicateDeclaration { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::MissingAnnotation { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::MissingAnnotation { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ParseError { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ParseError { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::InternalError { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::InternalError { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ComplexityUnknown { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ComplexityUnknown { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateRenderedUncounted {
     reason: "complexity analysis is the only producer, and its violations are reported to the author without gating the corpus: they are errors about a function's cost shape rather than about its meaning, so blocking would stop the line on a cost fact and counting them as advisory would enter them in the discovery-corpus frontier they do not belong to. Preserved as measured; whether this coordinate should stay occupied is an open question and not settled here.".to_string(),
 }),
 }),
-    CompilerDiagnostic::WhereRefinementUnenforced { reason: r, .. } => if is_where_refinement_unenforced_advisory_reason(r.clone()) {
+    crate::v1_std_core::CompilerDiagnostic::WhereRefinementUnenforced { reason: r, .. } => if is_where_refinement_unenforced_advisory_reason(r.clone()) {
         Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
@@ -1459,199 +1578,199 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 })
     },
-    CompilerDiagnostic::VariantCollision { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::VariantCollision { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::SoleConstructorViolation { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::SoleConstructorViolation { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::KernelMintShapeMismatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::KernelMintShapeMismatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::OptionalCastNotEliminated { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::OptionalCastNotEliminated { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ConstructorCallAdmissionRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::AdmitCallersEntryNotDeclRef { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::DeclaredTypeNotInhabited { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeNotInhabited { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticWithoutCarrier { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticAmbiguousCarrier { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ArithmeticUndecidedCarrier { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUndecided { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DeclaredTypeInhabitanceUnmodeled { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::UnlistedImportUse { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::UnlistedImportUse { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ReferenceDerivedImportExportUnproven { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::UnlistedVariantValueUse { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::UnlistedVariantValueUse { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::AmbiguousReference { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::AmbiguousReference { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EffectfulSelfRecursionUnrealized { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ModuleFilenameCollision { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ModuleFilenameCollision { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EmittedSymbolCollision { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EmittedSymbolCollision { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::NativeEffectRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::NativeEffectRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::NativeIngressProgramRefused { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::NativeIngressProgramRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtFunctionValue { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EffectSummaryIncompleteAtLocalBinding { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::CallArgumentNameUnknown { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CallArgumentNameUnknown { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::CallPositionalSurplus { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CallPositionalSurplus { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::CallArgumentDuplicate { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CallArgumentDuplicate { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::CallPositionalDeficit { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CallPositionalDeficit { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CallNamedArgOnFunctionValue { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EqualityOnFunctionMember { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EqualityOnFunctionMember { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EqualityMemberUnjudgeable { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EqualityOnInadmissibleType { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EqualityOnInadmissibleType { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EqualityInstantiationBlindGenericSite { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CollectionKeyReachesEqualityRoute { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::EqualityOptionalityMismatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::EqualityOptionalityMismatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeArgumentArityMismatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeArgumentArityMismatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeArgumentKindMismatch { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeArgumentKindMismatch { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeParameterInValuePosition { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeParameterInValuePosition { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::OccurrenceTransportViolation { refusal: _, .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::OccurrenceTransportViolation { refusal: _, .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ContainerSpellingUnrecognized { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::ServiceConfigReferenceJudgmentDeferred { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
-    CompilerDiagnostic::TransportEmissionNotModeled { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TransportEmissionNotModeled { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::RefinementCastRefused { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::RefinementCastRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::CastRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::CastRealizationRefused { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::TypeNameCarriesNoRecordConstructor { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::DeclarationRealizationGap { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationGap { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityError,
     gate: Rc::new(DiagnosticGateDisposition::GateBlocking),
 }),
-    CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
+    crate::v1_std_core::CompilerDiagnostic::DeclarationRealizationProfile { .. } => Rc::new(DiagnosticDisposition {
     severity: DiagnosticSeverity::SeverityNonError,
     gate: Rc::new(DiagnosticGateDisposition::GateAdvisoryTypecheck),
 }),
@@ -1660,8 +1779,8 @@ pub fn diagnostic_disposition(d: Rc<CompilerDiagnostic>) -> Rc<DiagnosticDisposi
 
 pub fn is_error_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
     match diagnostic_disposition(d).severity.clone() {
-        DiagnosticSeverity::SeverityError => true,
-        DiagnosticSeverity::SeverityNonError => false,
+        crate::v1_std_core::DiagnosticSeverity::SeverityError => true,
+        crate::v1_std_core::DiagnosticSeverity::SeverityNonError => false,
     }
 }
 
@@ -1676,17 +1795,21 @@ pub fn where_refinement_deferral_reason_scaffold_note() -> Rc<DissolutionConditi
 
 pub fn is_interpreter_blocking_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
     match (*diagnostic_disposition(d).gate.clone()).clone() {
-        DiagnosticGateDisposition::GateBlocking => true,
-        DiagnosticGateDisposition::GateAdvisoryTypecheck => false,
-        DiagnosticGateDisposition::GateRenderedUncounted { reason: _, .. } => false,
+        crate::v1_std_core::DiagnosticGateDisposition::GateBlocking => true,
+        crate::v1_std_core::DiagnosticGateDisposition::GateAdvisoryTypecheck => false,
+        crate::v1_std_core::DiagnosticGateDisposition::GateRenderedUncounted {
+            reason: _, ..
+        } => false,
     }
 }
 
 pub fn is_discovery_corpus_advisory_typecheck_diagnostic(d: Rc<CompilerDiagnostic>) -> bool {
     match (*diagnostic_disposition(d).gate.clone()).clone() {
-        DiagnosticGateDisposition::GateBlocking => false,
-        DiagnosticGateDisposition::GateAdvisoryTypecheck => true,
-        DiagnosticGateDisposition::GateRenderedUncounted { reason: _, .. } => false,
+        crate::v1_std_core::DiagnosticGateDisposition::GateBlocking => false,
+        crate::v1_std_core::DiagnosticGateDisposition::GateAdvisoryTypecheck => true,
+        crate::v1_std_core::DiagnosticGateDisposition::GateRenderedUncounted {
+            reason: _, ..
+        } => false,
     }
 }
 
@@ -2628,15 +2751,15 @@ pub fn node_field_roles() -> Rc<HashMap<String, NodeFieldRole>> {
 
 pub fn is_children_list_field(field_name: String) -> bool {
     match v1_rt::lookup(&node_field_roles(), field_name.clone()) {
-        Some(NodeFieldRole::ChildrenListField) => true,
+        Some(crate::v1_std_core::NodeFieldRole::ChildrenListField) => true,
         _ => false,
     }
 }
 
 pub fn is_sub_value_field(field_name: String) -> bool {
     match v1_rt::lookup(&node_field_roles(), field_name.clone()) {
-        Some(NodeFieldRole::SubValueField) => true,
-        Some(NodeFieldRole::ChildrenListField) => true,
+        Some(crate::v1_std_core::NodeFieldRole::SubValueField) => true,
+        Some(crate::v1_std_core::NodeFieldRole::ChildrenListField) => true,
         _ => false,
     }
 }
@@ -2682,8 +2805,10 @@ pub fn function_size_effects() -> Rc<HashMap<String, Rc<FunctionSizeEffect>>> {
 pub fn is_tree_size_preserving(func_name: String) -> bool {
     match v1_rt::lookup(&function_size_effects(), func_name.clone()) {
         Some(effect) => match (*effect.clone()).clone() {
-            FunctionSizeEffect::TreeSizePreserving => true,
-            FunctionSizeEffect::PropertyContraction { domain_size: _, .. } => true,
+            crate::v1_std_core::FunctionSizeEffect::TreeSizePreserving => true,
+            crate::v1_std_core::FunctionSizeEffect::PropertyContraction {
+                domain_size: _, ..
+            } => true,
             _ => false,
         },
         std::option::Option::None => false,
@@ -2693,7 +2818,7 @@ pub fn is_tree_size_preserving(func_name: String) -> bool {
 pub fn is_tree_size_reducing(func_name: String) -> bool {
     match v1_rt::lookup(&function_size_effects(), func_name.clone()) {
         Some(effect) => match (*effect.clone()).clone() {
-            FunctionSizeEffect::TreeSizeReducing => true,
+            crate::v1_std_core::FunctionSizeEffect::TreeSizeReducing => true,
             _ => false,
         },
         std::option::Option::None => false,
@@ -2703,7 +2828,9 @@ pub fn is_tree_size_reducing(func_name: String) -> bool {
 pub fn is_property_contraction(func_name: String) -> bool {
     match v1_rt::lookup(&function_size_effects(), func_name.clone()) {
         Some(effect) => match (*effect.clone()).clone() {
-            FunctionSizeEffect::PropertyContraction { domain_size: _, .. } => true,
+            crate::v1_std_core::FunctionSizeEffect::PropertyContraction {
+                domain_size: _, ..
+            } => true,
             _ => false,
         },
         std::option::Option::None => false,
@@ -2928,10 +3055,14 @@ pub fn admit_callers_entry_uninterpretable_spans(
         for e in entries.iter().cloned() {
             __result.extend(
                 (*match (*e.clone()).clone() {
-                    AdmitCallersEntry::AdmitCallersEntryCoords { coords: _, .. } => Rc::new(vec![]),
-                    AdmitCallersEntry::AdmitCallersEntryUninterpretable { span: s, .. } => {
-                        Rc::new(vec![s.clone()])
-                    }
+                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
+                        coords: _,
+                        ..
+                    } => Rc::new(vec![]),
+                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
+                        span: s,
+                        ..
+                    } => Rc::new(vec![s.clone()]),
                 })
                 .iter()
                 .cloned(),
@@ -2949,12 +3080,14 @@ pub fn admit_callers_entry_coords(
         for e in entries.iter().cloned() {
             __result.extend(
                 (*match (*e.clone()).clone() {
-                    AdmitCallersEntry::AdmitCallersEntryCoords { coords: c, .. } => {
-                        Rc::new(vec![c.clone()])
-                    }
-                    AdmitCallersEntry::AdmitCallersEntryUninterpretable { span: _, .. } => {
-                        Rc::new(vec![])
-                    }
+                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryCoords {
+                        coords: c,
+                        ..
+                    } => Rc::new(vec![c.clone()]),
+                    crate::v1_std_core::AdmitCallersEntry::AdmitCallersEntryUninterpretable {
+                        span: _,
+                        ..
+                    } => Rc::new(vec![]),
                 })
                 .iter()
                 .cloned(),
@@ -3016,7 +3149,7 @@ pub fn field_access_field_at(
 
 pub fn expr_field_access_summary(texpr: Rc<Node>) -> Option<Rc<FieldSummary>> {
     match (*texpr.expr_data.clone()).clone() {
-        ExprData::ExprFieldAccess { summary: s, .. } => s.clone(),
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: s, .. } => s.clone(),
         _ => std::option::Option::None,
     }
 }
@@ -3033,7 +3166,7 @@ pub fn field_access_spine(
 ) -> Option<Rc<FieldAccessSpine>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => {
                 let name = expr_var_name_at(texpr.clone(), source_indices.clone());
@@ -3042,7 +3175,7 @@ pub fn field_access_spine(
                     dotted: name.clone(),
                 }))
             }
-            ExprData::ExprFieldAccess { summary: _, .. } => {
+            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 match field_access_spine(field_access_base(texpr.clone()), source_indices.clone()) {
                     Some(base_spine) => Some(Rc::new(FieldAccessSpine {
                         root: base_spine.root.clone(),
@@ -3068,7 +3201,7 @@ pub fn expr_call_func_at(
 
 pub fn expr_call_descent_evidence(texpr: Rc<Node>) -> Option<Rc<Vec<Rc<SubValueRelation>>>> {
     match (*texpr.expr_data.clone()).clone() {
-        ExprData::ExprCall {
+        crate::v1_std_core::ExprData::ExprCall {
             descent_evidence: de,
             ..
         } => de.clone(),
@@ -3093,7 +3226,7 @@ pub fn expr_method_name_at(
 
 pub fn expr_method_call_semantics(texpr: Rc<Node>) -> Option<Rc<MethodSemantics>> {
     match (*texpr.expr_data.clone()).clone() {
-        ExprData::ExprMethodCall {
+        crate::v1_std_core::ExprData::ExprMethodCall {
             method_semantics: ms,
             ..
         } => ms.clone(),
@@ -3665,16 +3798,20 @@ pub fn find_property_string(
 pub fn expr_literal_int_optional(expr: Rc<Node>) -> Option<i64> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*expr.expr_data.clone()).clone() {
-            ExprData::ExprLiteral { value: lit, .. } => match (*lit.clone()).clone() {
-                LiteralValue::LitInt { value: v, .. } => Some(v.clone()),
-                _ => std::option::Option::None,
-            },
-            ExprData::ExprElaboratedLiteral { value: lit, .. } => match (*lit.clone()).clone() {
-                LiteralValue::LitInt { value: v, .. } => Some(v.clone()),
-                _ => std::option::Option::None,
-            },
-            ExprData::ExprUnaryOp {
-                op: UnaryOpKind::Neg,
+            crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
+                match (*lit.clone()).clone() {
+                    crate::std_syntax::LiteralValue::LitInt { value: v, .. } => Some(v.clone()),
+                    _ => std::option::Option::None,
+                }
+            }
+            crate::v1_std_core::ExprData::ExprElaboratedLiteral { value: lit, .. } => {
+                match (*lit.clone()).clone() {
+                    crate::std_syntax::LiteralValue::LitInt { value: v, .. } => Some(v.clone()),
+                    _ => std::option::Option::None,
+                }
+            }
+            crate::v1_std_core::ExprData::ExprUnaryOp {
+                op: crate::v1_std_core::UnaryOpKind::Neg,
                 ..
             } => match expr_literal_int_optional(unaryop_operand(expr.clone())) {
                 Some(v) => Some(v1_rt::int_sub(0, v.clone())),
@@ -3687,20 +3824,24 @@ pub fn expr_literal_int_optional(expr: Rc<Node>) -> Option<i64> {
 
 pub fn expr_literal_string_optional(expr: Rc<Node>) -> Option<String> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprLiteral { value: lit, .. } => match (*lit.clone()).clone() {
-            LiteralValue::LitStr { value: v, .. } => Some(v.clone()),
-            _ => std::option::Option::None,
-        },
+        crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
+            match (*lit.clone()).clone() {
+                crate::std_syntax::LiteralValue::LitStr { value: v, .. } => Some(v.clone()),
+                _ => std::option::Option::None,
+            }
+        }
         _ => std::option::Option::None,
     }
 }
 
 pub fn expr_literal_symbol_optional(expr: Rc<Node>) -> Option<String> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprLiteral { value: lit, .. } => match (*lit.clone()).clone() {
-            LiteralValue::LitSymbol { value: v, .. } => Some(v.clone()),
-            _ => std::option::Option::None,
-        },
+        crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
+            match (*lit.clone()).clone() {
+                crate::std_syntax::LiteralValue::LitSymbol { value: v, .. } => Some(v.clone()),
+                _ => std::option::Option::None,
+            }
+        }
         _ => std::option::Option::None,
     }
 }
@@ -3711,19 +3852,21 @@ pub fn expr_is_any_literal(mut __tco_loop_expr: Rc<Node>) -> bool {
             #[allow(unused_mut)]
             let mut expr = __tco_loop_expr;
             match (*expr.expr_data.clone()).clone() {
-                ExprData::ExprLiteral { value: lit, .. } => match (*lit.clone()).clone() {
-                    LiteralValue::LitNull => {
-                        break false;
+                crate::v1_std_core::ExprData::ExprLiteral { value: lit, .. } => {
+                    match (*lit.clone()).clone() {
+                        crate::std_syntax::LiteralValue::LitNull => {
+                            break false;
+                        }
+                        _ => {
+                            break true;
+                        }
                     }
-                    _ => {
-                        break true;
-                    }
-                },
-                ExprData::ExprElaboratedLiteral { .. } => {
+                }
+                crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => {
                     break true;
                 }
-                ExprData::ExprUnaryOp {
-                    op: UnaryOpKind::Neg,
+                crate::v1_std_core::ExprData::ExprUnaryOp {
+                    op: crate::v1_std_core::UnaryOpKind::Neg,
                     ..
                 } => {
                     let __tco_0 = unaryop_operand(expr);
@@ -3740,7 +3883,7 @@ pub fn expr_is_any_literal(mut __tco_loop_expr: Rc<Node>) -> bool {
 
 pub fn record_lit_expr_optional(expr: Rc<Node>) -> Option<Rc<Node>> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprRecordLit { parent_enum: _, .. } => Some(expr.clone()),
+        crate::v1_std_core::ExprData::ExprRecordLit { parent_enum: _, .. } => Some(expr.clone()),
         _ => std::option::Option::None,
     }
 }
@@ -3835,7 +3978,7 @@ pub fn is_undeclared_transport(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match classify_transport(t, source_indices) {
-        Some(TransportKind::UndeclaredTransport) => true,
+        Some(crate::v1_std_core::TransportKind::UndeclaredTransport) => true,
         _ => false,
     }
 }
@@ -3864,9 +4007,9 @@ pub fn field_init_operation_modifier(
 
 pub fn operation_modifier_name(modifier: OperationModifier) -> String {
     match modifier.clone() {
-        OperationModifier::Idempotent => "idempotent".to_string(),
-        OperationModifier::Readonly => "readonly".to_string(),
-        OperationModifier::Hermetic => "hermetic".to_string(),
+        crate::v1_std_core::OperationModifier::Idempotent => "idempotent".to_string(),
+        crate::v1_std_core::OperationModifier::Readonly => "readonly".to_string(),
+        crate::v1_std_core::OperationModifier::Hermetic => "hermetic".to_string(),
     }
 }
 
@@ -4099,7 +4242,7 @@ pub fn expr_has_self_call(
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprCall { .. } => {
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
                 if (expr_call_func_at(texpr.clone(), source_indices.clone()) == fn_name.clone()) {
                     true
                 } else {
@@ -4141,7 +4284,7 @@ pub fn expr_has_non_tail_self_call(
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprCall { .. } => {
+            crate::v1_std_core::ExprData::ExprCall { .. } => {
                 if (expr_call_func_at(texpr.clone(), source_indices.clone()) == fn_name.clone()) {
                     if (in_tail.clone() == false) {
                         true
@@ -4180,13 +4323,13 @@ pub fn expr_has_non_tail_self_call(
                     }
                 }
             }
-            ExprData::ExprError { .. } => false,
-            ExprData::ExprVar {
+            crate::v1_std_core::ExprData::ExprError { .. } => false,
+            crate::v1_std_core::ExprData::ExprVar {
                 binding_kind: _, ..
             } => false,
-            ExprData::ExprLiteral { value: _, .. } => false,
-            ExprData::ExprElaboratedLiteral { .. } => false,
-            ExprData::ExprFieldAccess { summary: _, .. } => {
+            crate::v1_std_core::ExprData::ExprLiteral { value: _, .. } => false,
+            crate::v1_std_core::ExprData::ExprElaboratedLiteral { .. } => false,
+            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 let mut __found = false;
                 for child in texpr.children.clone().iter().cloned() {
                     if expr_has_non_tail_self_call(
@@ -4201,7 +4344,7 @@ pub fn expr_has_non_tail_self_call(
                 }
                 __found
             }
-            ExprData::ExprMethodCall {
+            crate::v1_std_core::ExprData::ExprMethodCall {
                 method_semantics: _,
                 ..
             } => {
@@ -4219,7 +4362,7 @@ pub fn expr_has_non_tail_self_call(
                 }
                 __found
             }
-            ExprData::ExprIf => {
+            crate::v1_std_core::ExprData::ExprIf => {
                 let cond_bad = expr_has_non_tail_self_call(
                     if_condition(texpr.clone()),
                     fn_name.clone(),
@@ -4243,7 +4386,7 @@ pub fn expr_has_non_tail_self_call(
                 };
                 ((cond_bad.clone() || then_bad.clone()) || else_bad.clone())
             }
-            ExprData::ExprMatch => {
+            crate::v1_std_core::ExprData::ExprMatch => {
                 let scrut_bad = expr_has_non_tail_self_call(
                     match_scrutinee(texpr.clone()),
                     fn_name.clone(),
@@ -4267,7 +4410,7 @@ pub fn expr_has_non_tail_self_call(
                 };
                 (scrut_bad.clone() || arms_bad.clone())
             }
-            ExprData::ExprLet => {
+            crate::v1_std_core::ExprData::ExprLet => {
                 let val_bad = expr_has_non_tail_self_call(
                     let_value(texpr.clone()),
                     fn_name.clone(),
@@ -4285,7 +4428,7 @@ pub fn expr_has_non_tail_self_call(
                 };
                 (val_bad.clone() || body_bad.clone())
             }
-            ExprData::ExprBlock => {
+            crate::v1_std_core::ExprData::ExprBlock => {
                 let ss = texpr.children.clone();
                 let ss_count = (ss.clone().len() as i64);
                 if (ss_count.clone() == 0) {
@@ -4341,7 +4484,7 @@ pub fn expr_has_non_tail_self_call(
                     }
                 }
             }
-            ExprData::ExprReturn => {
+            crate::v1_std_core::ExprData::ExprReturn => {
                 let mut __found = false;
                 for child in texpr.children.clone().iter().cloned() {
                     if expr_has_non_tail_self_call(
@@ -4356,7 +4499,7 @@ pub fn expr_has_non_tail_self_call(
                 }
                 __found
             }
-            ExprData::NoExprData => {
+            crate::v1_std_core::ExprData::NoExprData => {
                 let mut __found = false;
                 for child in texpr.children.clone().iter().cloned() {
                     if expr_has_non_tail_self_call(
@@ -4404,11 +4547,11 @@ pub enum ServiceConfigField {
 
 pub fn service_config_field_property_name(field: ServiceConfigField) -> String {
     match field.clone() {
-        ServiceConfigField::SvcEndpoint => "svc_endpoint".to_string(),
-        ServiceConfigField::SvcAuth => "svc_auth".to_string(),
-        ServiceConfigField::SvcAuthInput => "svc_auth_input".to_string(),
-        ServiceConfigField::SvcAuthSource => "svc_auth_source".to_string(),
-        ServiceConfigField::SvcRateLimit => "svc_rate_limit".to_string(),
+        crate::v1_std_core::ServiceConfigField::SvcEndpoint => "svc_endpoint".to_string(),
+        crate::v1_std_core::ServiceConfigField::SvcAuth => "svc_auth".to_string(),
+        crate::v1_std_core::ServiceConfigField::SvcAuthInput => "svc_auth_input".to_string(),
+        crate::v1_std_core::ServiceConfigField::SvcAuthSource => "svc_auth_source".to_string(),
+        crate::v1_std_core::ServiceConfigField::SvcRateLimit => "svc_rate_limit".to_string(),
     }
 }
 
@@ -4759,34 +4902,50 @@ pub fn declaration_provenance_of(item: Rc<Node>) -> Rc<TypeDeclarationProvenance
 
 pub fn type_reference_provenance(n: Rc<Node>) -> Rc<TypeDeclarationProvenance> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: rt, .. }) => declaration_provenance_of(rt.clone()),
+        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
+            declaration_provenance_of(rt.clone())
+        }
         _ => declaration_provenance_of(n.clone()),
     }
 }
 
 pub fn declaration_node_provenance(n: Rc<Node>) -> Option<Rc<TypeDeclarationProvenance>> {
     match (*declaration_provenance_of(n.clone())).clone() {
-        TypeDeclarationProvenance::KernelMinted {
+        crate::std_coercion::TypeDeclarationProvenance::KernelMinted {
             minted_name: nm, ..
         } => Some(Rc::new(TypeDeclarationProvenance::KernelMinted {
             minted_name: nm.clone(),
         })),
-        TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
+        crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
             match n.module_item_kind.clone() {
-                ParsedModuleItemKind::ModuleItemTypeDeclaration => {
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
                     Some(Rc::new(TypeDeclarationProvenance::CorpusDeclared {
                         decl_file: f.clone(),
                     }))
                 }
-                ParsedModuleItemKind::ModuleItemFunction => std::option::Option::None,
-                ParsedModuleItemKind::ModuleItemDataValue => std::option::Option::None,
-                ParsedModuleItemKind::ModuleItemService => std::option::Option::None,
-                ParsedModuleItemKind::ModuleItemResource => std::option::Option::None,
-                ParsedModuleItemKind::ModuleItemUnrecognized => std::option::Option::None,
-                ParsedModuleItemKind::NotAModuleItem => std::option::Option::None,
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemResource => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => {
+                    std::option::Option::None
+                }
+                crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => {
+                    std::option::Option::None
+                }
             }
         }
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => std::option::Option::None,
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => {
+            std::option::Option::None
+        }
     }
 }
 
@@ -4795,21 +4954,21 @@ pub fn declaration_node_unavailable_cause(
     when_not_a_declaration: ReferenceIdentityUnavailableCause,
 ) -> ReferenceIdentityUnavailableCause {
     match n.module_item_kind.clone() {
-        ParsedModuleItemKind::ModuleItemTypeDeclaration => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
             ReferenceIdentityUnavailableCause::DeclarationNodeCarriesNoSpan
         }
-        ParsedModuleItemKind::ModuleItemFunction => when_not_a_declaration,
-        ParsedModuleItemKind::ModuleItemDataValue => when_not_a_declaration,
-        ParsedModuleItemKind::ModuleItemService => when_not_a_declaration,
-        ParsedModuleItemKind::ModuleItemResource => when_not_a_declaration,
-        ParsedModuleItemKind::ModuleItemUnrecognized => when_not_a_declaration,
-        ParsedModuleItemKind::NotAModuleItem => when_not_a_declaration,
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => when_not_a_declaration,
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => when_not_a_declaration,
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => when_not_a_declaration,
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemResource => when_not_a_declaration,
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => when_not_a_declaration,
+        crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => when_not_a_declaration,
     }
 }
 
 pub fn type_variable_binder_name(n: Rc<Node>) -> Option<String> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(InferredNode::TypeVariable { id: tv, .. }) => Some(tv.clone()),
+        Some(crate::v1_std_core::InferredNode::TypeVariable { id: tv, .. }) => Some(tv.clone()),
         _ => std::option::Option::None,
     }
 }
@@ -4825,7 +4984,7 @@ pub fn type_reference_identity(n: Rc<Node>) -> Rc<TypeReferenceIdentity> {
 
 pub fn type_reference_declaration_identity(n: Rc<Node>) -> Rc<TypeReferenceIdentity> {
     match n.inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: rt, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
             match type_variable_binder_name(rt.clone()) {
                 Some(tv) => Rc::new(TypeReferenceIdentity::ReferenceIsTypeVariableBinder {
                     binder_name: tv.clone(),
@@ -4863,11 +5022,13 @@ pub fn type_reference_declaration_identity(n: Rc<Node>) -> Rc<TypeReferenceIdent
 
 pub fn provenance_reported_file(p: Rc<TypeDeclarationProvenance>) -> String {
     match (*p.clone()).clone() {
-        TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => f.clone(),
-        TypeDeclarationProvenance::KernelMinted {
+        crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
+            f.clone()
+        }
+        crate::std_coercion::TypeDeclarationProvenance::KernelMinted {
             minted_name: nm, ..
         } => kernel_span(nm.clone()).file.clone(),
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => "".to_string(),
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => "".to_string(),
     }
 }
 
@@ -5339,14 +5500,16 @@ pub fn locate_span(
 
 pub fn unlocated_cause_phrase(cause: Rc<UnlocatedCause>) -> String {
     match (*cause.clone()).clone() {
-        UnlocatedCause::FileHasNoLexemes { file: _, .. } => "file has no lexemes)".to_string(),
-        UnlocatedCause::NoSourceIndex { file: _, .. } => {
+        crate::v1_std_core::UnlocatedCause::FileHasNoLexemes { file: _, .. } => {
+            "file has no lexemes)".to_string()
+        }
+        crate::v1_std_core::UnlocatedCause::NoSourceIndex { file: _, .. } => {
             "no source index for this file)".to_string()
         }
-        UnlocatedCause::SpanOutsideIndexedSource { file: _, .. } => {
+        crate::v1_std_core::UnlocatedCause::SpanOutsideIndexedSource { file: _, .. } => {
             "the span lies outside the indexed source)".to_string()
         }
-        UnlocatedCause::SynthesizedNode {
+        crate::v1_std_core::UnlocatedCause::SynthesizedNode {
             authored_file: _, ..
         } => "the node is synthesized, not read from a file)".to_string(),
     }
@@ -5354,10 +5517,12 @@ pub fn unlocated_cause_phrase(cause: Rc<UnlocatedCause>) -> String {
 
 pub fn unlocated_cause_file(cause: Rc<UnlocatedCause>) -> String {
     match (*cause.clone()).clone() {
-        UnlocatedCause::FileHasNoLexemes { file: file, .. } => file.clone(),
-        UnlocatedCause::NoSourceIndex { file: file, .. } => file.clone(),
-        UnlocatedCause::SpanOutsideIndexedSource { file: file, .. } => file.clone(),
-        UnlocatedCause::SynthesizedNode {
+        crate::v1_std_core::UnlocatedCause::FileHasNoLexemes { file: file, .. } => file.clone(),
+        crate::v1_std_core::UnlocatedCause::NoSourceIndex { file: file, .. } => file.clone(),
+        crate::v1_std_core::UnlocatedCause::SpanOutsideIndexedSource { file: file, .. } => {
+            file.clone()
+        }
+        crate::v1_std_core::UnlocatedCause::SynthesizedNode {
             authored_file: _, ..
         } => "".to_string(),
     }
@@ -5372,7 +5537,7 @@ pub fn render_span_location(
 
 pub fn render_span_location_of(location: Rc<SpanLocation>) -> String {
     match (*location.clone()).clone() {
-        SpanLocation::Located { at: at, .. } => v1_rt::concat(
+        crate::v1_std_core::SpanLocation::Located { at: at, .. } => v1_rt::concat(
             at.file.clone(),
             v1_rt::concat(
                 ":".to_string(),
@@ -5382,7 +5547,7 @@ pub fn render_span_location_of(location: Rc<SpanLocation>) -> String {
                 ),
             ),
         ),
-        SpanLocation::Unlocated { cause: cause, .. } => {
+        crate::v1_std_core::SpanLocation::Unlocated { cause: cause, .. } => {
             let about = unlocated_cause_file(cause.clone());
             let phrase = v1_rt::concat(
                 v1_rt::concat(unlocated_position_phrase(), " ".to_string()),
@@ -5405,8 +5570,8 @@ pub fn located_span_of(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<LocatedSpan>> {
     match (*locate_span(span, source_indices)).clone() {
-        SpanLocation::Located { at: at, .. } => Some(at.clone()),
-        SpanLocation::Unlocated { cause: _, .. } => std::option::Option::None,
+        crate::v1_std_core::SpanLocation::Located { at: at, .. } => Some(at.clone()),
+        crate::v1_std_core::SpanLocation::Unlocated { cause: _, .. } => std::option::Option::None,
     }
 }
 
@@ -5567,8 +5732,8 @@ pub fn merge_intern_tables(tables: Rc<Vec<Rc<InternTable>>>) -> Rc<InternTable> 
 
 pub fn is_internable_token(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShIdent => true,
-        TokenShape::ShKeyword => true,
+        crate::v1_std_core::TokenShape::ShIdent => true,
+        crate::v1_std_core::TokenShape::ShKeyword => true,
         _ => false,
     }
 }

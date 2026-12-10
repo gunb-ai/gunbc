@@ -127,22 +127,22 @@ pub fn structural_binding_resolution_from_candidates(
     reference: Rc<ReferenceOccurrence>,
 ) -> Rc<StructuralBindingResolution> {
     match (*crate::std_occurrence_binding_candidates::occurrence_candidate_index_build(transport, inputs)).clone() {
-    OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady { index: index, .. } => Rc::new(StructuralBindingResolution::StructuralBindingResolved {
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexReady { index: index, .. } => Rc::new(StructuralBindingResolution::StructuralBindingResolved {
     binding_outcome: crate::std_occurrence_binding_resolve::resolve_reference_occurrence_binding_validated(index.validated.clone(), reference.occurrence.clone(), crate::std_occurrence_binding_candidates::candidate_occurrence_ids_for_reference(index.clone(), reference.clone())),
 }),
-    OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexTransportRefused {
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexTransportRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexTransportRefused {
     refusal: refusal.clone(),
 }),
-    OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexModulePathRefused {
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexModulePathRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexModulePathRefused {
     refusal: refusal.clone(),
 }),
-    OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexExposureRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexExposureRefused {
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexExposureRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexExposureRefused {
     refusal: refusal.clone(),
 }),
-    OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexAuthoredOrderRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexAuthoredOrderRefused {
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexAuthoredOrderRefused { refusal: refusal, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexAuthoredOrderRefused {
     refusal: refusal.clone(),
 }),
-    OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused { occurrence: occurrence, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexDeclarationBucketRefused {
+    crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::OccurrenceCandidateIndexDeclarationBucketRefused { occurrence: occurrence, .. } => Rc::new(StructuralBindingResolution::StructuralBindingIndexDeclarationBucketRefused {
     occurrence: occurrence.clone(),
 }),
 }
