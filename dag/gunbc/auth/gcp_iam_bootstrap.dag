@@ -308,10 +308,20 @@ type CustodyCreateProjection
   = MarkTheElection { mark: JournalMark, outcome_if_written: BareSecretOutcome }
   | LeaveTheElectionUnresolved { reason: String }
 
-fn custody_create_projection(secret: NonEmptyStr, delivery: SecretContainerCreation) -> CustodyCreateProjection {
+// An ANSWERED create is not enough to close the journal. The create's delivery and the container's
+// AVAILABILITY for later provisioning are separate facts: a create the store answered can still be
+// absent or unreadable on readback, and closure -- which is what grants later provisioning rights --
+// waits for the observation that the container is actually present, exactly as the pre-carrier route
+// required (main gated closure on observe_secret_container -> present). Withholding closure is never a
+// verdict on the delivery: the create stays answered, only its downstream rights are withheld.
+fn custody_create_projection(secret: NonEmptyStr, delivery: SecretContainerCreation, availability: CustodyContainerObservation) -> CustodyCreateProjection {
   match delivery {
     Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
-      MarkTheElection { mark: JournalClosure, outcome_if_written: BareSecretSettled }
+      match availability {
+        CustodyObservedPresent => MarkTheElection { mark: JournalClosure, outcome_if_written: BareSecretSettled }
+        CustodyObservedAbsent => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but the container is not yet visible on readback; the election stays unresolved and no later provisioning rights are granted"], "") }
+        CustodyObservationRefused { cause } => LeaveTheElectionUnresolved { reason: join([secret as String, ": bare container creation was answered, but its readback was refused; the election stays unresolved and no later provisioning rights are granted: ", cause], "") }
+      }
     Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
       MarkTheElection { mark: JournalRefusal, outcome_if_written: bare_secret_refused(reason: join([secret as String, ": bare container creation refused: ", c as String], "")) }
     ProvenNotSent { cause: c } =>
@@ -378,7 +388,12 @@ fn iam_bootstrap_ensure_bare_secret(secret: NonEmptyStr, operation: String, toke
       JournalMarkAlreadyPresent => bare_secret_refused(reason: concat(secret as String, ": this operation already elected a create; it is not issued twice"))
       JournalMarkRecorded => {
         let delivery = create_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token)
-        match custody_create_projection(secret: secret, delivery: delivery) {
+        // The container's availability for later provisioning is a fact SEPARATE from the create's
+        // delivery: observe it, and only a present observation lets the answered create close the
+        // journal (custody_create_projection). An absent or refused readback withholds closure and
+        // every downstream right without disturbing the answered delivery itself.
+        let availability = custody_observation_of(o: observe_secret_container(project: fleet_secrets_project_id, secret_id: secret, token: token))
+        match custody_create_projection(secret: secret, delivery: delivery, availability: availability) {
           MarkTheElection { mark: mark, outcome_if_written: outcome } =>
             if custody_marked(o: custody_mark(secret: secret, operation: operation, mark: mark, token: token)) { outcome }
             else { bare_secret_refused(reason: concat(secret as String, ": the create's journal mark could not be recorded, so its election stays unresolved")) }
