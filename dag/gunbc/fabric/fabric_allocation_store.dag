@@ -109,13 +109,17 @@ fn fabric_allocation_foreign_plan(plan_root: NonEmptyStr) -> NonEmptyStr {
   join(["the hold plan was prepared against another allocation store: ", plan_root as String], "") as NonEmptyStr
 }
 
-// ALLOCATOR SELF-RELEASE (named (c)): the fabric control plane and cell grant release an ALLOCATION they
-// hold in THIS store at THIS slot -- the release address is the recorded allocation head, so there is no
-// separate acquisition to carry; the presented fence is that recorded head (store, slot, acquired generation),
-// and the guards that act are owner-match and generation staleness. There is no independent-acquisition route
-// to launder on this self-allocation path.
-fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, generation: CasGeneration, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: key), generation: generation), released_by: released_by)
+// ALLOCATOR RELEASE CONSUMES A PRESENTED FENCE. The fabric control plane and cell grant release an
+// ALLOCATION under previously issued reservation or settlement authority -- not a current observation. So
+// the presented fence is built by the CALLER from its own recorded material (the reservation's stored slot
+// and acquired generation, or the settlement receipt's lease resource and lease-fence generation) and handed
+// in whole; this shared assessment never manufactures the identity. It reads the live head and compares it
+// against the presented fence: an allocation that advanced (was reclaimed and re-taken) after the authority
+// was issued refuses on generation staleness, and a fence presented for another slot refuses on foreign
+// resource. The allocator's role does not launder those facts -- the recorded generation, not the observed
+// head, is what the release is fenced against.
+fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
+  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
 }
 
 fn fabric_allocation_commit_release(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome {

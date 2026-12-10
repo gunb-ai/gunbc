@@ -14,7 +14,7 @@ import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef,
   HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
   HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
-  HoldAcquireOccupied, HoldAcquireSlotUndecodable, HoldAcquireObservationUnavailable,
+  HoldAcquireOccupied, HoldAcquireSlotUndecodable, HoldAcquireObservationUnavailable, hold_fence_of,
 }
 import gunbc.workspace_slot_mutation {
   workspace_slot_mutation_acquire, workspace_slot_mutation_release,
@@ -27,7 +27,7 @@ import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquirePlanned, FileHoldAcquireNotEligible,
   file_hold_acquire_plan_landing, file_hold_acquire_plan_for_owner,
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased, FileHoldReleaseLost,
-  FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
+  FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable, file_hold_ref,
 }
 import product.fabric.identity { FabricIdentity, DemandKey, WorkKey, OfferKey, ExecutionAttemptKey, GrantKey }
 import product.fabric.work { Work }
@@ -346,7 +346,7 @@ fn settle_cell_grant(
         } else {
           let owner = cell_grant_owner_at(work: work, attempt: receipt.attempt, offer: offer, slot_key: slot_key, generation: generation)
           let release_ref = cell_grant_release_ref(receipt: receipt, cell: c)
-          match fabric_allocation_assess_release(store: store, key: slot_key, owner: owner, generation: generation, released_by: release_ref) {
+          match fabric_allocation_assess_release(store: store, key: slot_key, owner: owner, presented: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot_key), generation: generation), released_by: release_ref) {
             FileHoldReleasePlanned { plan: p } => match fabric_allocation_commit_release(store: store, plan: p) {
               FileHoldReleased { slot_key: _, generation: g } => CellGrantReceiptAdmitted { slot_key: slot_key, released_at: g, released_by: release_ref }
               FileHoldReleaseLost { slot_key: _ } => CellGrantSettlementLost { slot_key: slot_key }
