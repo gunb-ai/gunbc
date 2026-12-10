@@ -10,6 +10,26 @@ import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 // into a RestBodyUndecodable cause that it did not anticipate (an allow-list over the emitted
 // causes). Its replacement, test.claim.rest_body_undecodable_emitted_cause, names two forbidden
 // spellings and nothing else, so a third splice form passes undetected. Raised by review 97514.
+//
+// CONSTRUCTION WALL LANDED (DP-M6 leaf, calm-wolf-282): v1.compiler.emit_rust rust_rest_refused was
+// generalized from a String that admitted an arbitrary refusal arm into a closed typed construction
+// (RestRefusalArm) with one exhaustive renderer, so neither undecodable-body arm can be handed a runtime
+// cause expression through the normal production interface; both take their wording solely from
+// v1.compiler.rest_cause_text and render through escape_string_literal_body. This is a wall AT THE EMITTER
+// INTERFACE only -- the public RestBodyUndecodable.cause carrier is still a NonEmptyStr, untouched.
+//
+// THE DROP STAYS STANDING, DELIBERATELY. Its restoration_trigger asks for an allow-list CLAIM over the
+// emitted causes that refuses an unforeseen splice form. The DAG witness test.claim.rest_body_undecodable_emitted_cause
+// is still a deny-list over two historical spellings: it HOLDS when a third form is planted, so it does
+// not discharge this trigger. The Rust allow-list src/v1/tests/src/rest_body_undecodable_emitted_cause_test.rs
+// therefore RETAINS its place as the discriminating regression evidence -- it reddens on a planted third
+// form (a concatenation, a helper call, a differently named binding) that the deny-list misses. The
+// CLAIM-route structural discriminator is OWED: no existing DAG builtin hands a claim the emitted text
+// (compile_dag_rust_emit_check answers present/absent only; the multi-module fixtures hand back paths and
+// diagnostics), so a claim-side allow-list needs a new host primitive, which this campaign refuses (it
+// would expand the seed the self-host is meant to retire). Restoring this drop means that claim-route
+// allow-list executing on the emitted product; only then is the Rust test deleted and this row retired.
+// Deleting the Rust test now, with only the deny-list witness standing, would activate the drop, not discharge it.
 data rest_body_undecodable_third_splice_form: RungDrop = RungDrop {
   identity: "rest_body_undecodable_third_splice_form" as NonEmptyStr,
 

@@ -59,7 +59,8 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_principal }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision, deploy_witness_full_install_plan }
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptWorkerRole,
+  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptWorkerRole, AttemptWorkerResumedRole,
+  AttemptUnitRole,
 }
 import gunbc.live_deploy.lab_host_plan { lab_plan_worker_sandbox_choice, SystemManagerLauncherSelected, LabPlanRefused, LabOsUnobserved }
 import gunbc.live_deploy.spec { deployment_attempt_unit_drain_steps }
@@ -781,6 +782,32 @@ test fn a_resumed_request_starts_under_the_plan_ordinal_bearing_unit() -> Bool {
         Absent => false
       }
   }
+}
+
+// THE STOP HOOK'S ROLE IS THE ORDINAL'S. A resume's hook is the spool's hook for that resume's role; ordinal 0
+// keeps the first run's exact hook; an ordinal below 0 names no run and is refused. The expected hook is rendered
+// by the spool from a role written here, so the claim goes RED when the launcher records every run under the
+// first run's role, whatever the hook's spelling.
+fn launched_hook_is_the_roles(instance: HostDashboardInstance, ordinal: Int, role: AttemptUnitRole) -> Bool {
+  match attempt_system_unit_start_facts_for_request(instance: instance, request: instance_request_with_ordinal(instance: instance, ordinal: ordinal)) {
+    AttemptSystemUnitStartUnderivable { reason: _ } => false
+    AttemptSystemUnitStartDerived { facts } =>
+      match attempt_exit_hook(instance_root: instance.instance_root as String, node_id: "n1", attempt_key: "k1", role: role, record_owner: instance.directory_owner) {
+        AttemptExitHookRefused { reason: _ } => false
+        AttemptExitHookRendered { exec_line } => (facts.exit_hook as String) == (exec_line as String)
+      }
+  }
+}
+
+test fn the_stop_hook_role_and_the_unit_come_from_one_ordinal() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  launched_hook_is_the_roles(instance: lab, ordinal: 0, role: AttemptWorkerRole)
+    && launched_hook_is_the_roles(instance: lab, ordinal: 2, role: AttemptWorkerResumedRole { ordinal: 2 })
+    && !launched_hook_is_the_roles(instance: lab, ordinal: 2, role: AttemptWorkerRole)
+    && (match attempt_system_unit_start_facts_for_request(instance: lab, request: instance_request_with_ordinal(instance: lab, ordinal: 0 - 1)) {
+      AttemptSystemUnitStartUnderivable { reason: _ } => true
+      AttemptSystemUnitStartDerived { facts: _ } => false
+    })
 }
 
 // ORDINAL 0 STARTS UNDER THE BASE UNIT, byte-for-byte the first run's name.

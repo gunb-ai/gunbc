@@ -12,8 +12,8 @@ import extdeps.memory.types {
   dram_generation_number,
   dram_generation_signaling_family,
 }
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, TranscribedUncited }
-import extdeps.cited_field { RowField, FromCitedFigure, NeedsReading }
+import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
+import extdeps.cited_field { RowField, FromCitedFigure }
 import extdeps.vendor { Vendor }
 import extdeps.hardware { Hardware }
 import extdeps.uri { Uri, Https }
@@ -58,19 +58,19 @@ fn jedec_ddr_generation_catalog_row(dram_gen: DramGeneration) -> JedecDdrGenerat
 // between the two is the sensor's accuracy below plus an unmodeled case-to-sensor offset, and a consumer
 // must not equate them.
 //
-// STANDING IS TranscribedUncited, NOT CitedToAuthority. JESD79-4 is distributed by JEDEC behind
-// registration and this repository holds no copy. What WAS read (2026-11-05) is Samsung's public DDR4
-// SDRAM specification, which lists a normal refresh mode for 0 C <= TCASE <= 85 C and an extended mode
-// for 0 C <= TCASE <= 95 C (a vendor restatement of JEDEC, not JEDEC). The 7.8 us / 3.9 us tREFI values
-// are the standard's normal and doubled refresh intervals and were NOT confirmed against a held document.
-// Dissolve-on: JESD79-4 (name the revision, the operating temperature table and the refresh section)
-// ingested, at which point these become CitedToAuthority.
-//
+// THESE ROWS ARE THE PART-AGNOSTIC DDR4 BANDS AND STAY TranscribedUncited (re-read 2026-12-08). Their own
+// authority, JESD79-4, is issued only to a registered JEDEC account and the operator ruled on 2026-12-08 that it is
+// not being bought, so it is named below as an alternative authority, not as the read. The bands ARE now cited per
+// vendor where a vendor's own device document is held: Samsung's "DDR4 SDRAM Device Operations" Rev. 1.1 grounds
+// them for Samsung DDR4 parts (extdeps.memory.samsung samsung_ddr4_normal_refresh_band,
+// samsung_ddr4_extended_refresh_band, CitedToAuthority), which covers srv1, srv3, srv4 and butch. srv2's SK hynix
+// parts have no such document held, so for them these rows are still the reading, uncited, and the obligation names
+// SK hynix's DDR4 device datasheet.
 // Consumers: none executing in this change. Declared frontier consumed by the P5 decision subject (the
 // 85 C hard constraint, section 7) and the B5 guard (the 95 C emergency floor) of
 // gunbc.plans.host_thermal_operating_point; the trigger is P5 landing.
 fn ddr4_band_standing(what: NonEmptyStr) -> CitedFigureStanding {
-  TranscribedUncited { read_obligation: join(["Read JEDEC JESD79-4 (name the revision and the table) for ", what as String, ". Corroborated, not cited, by Samsung's public DDR4 SDRAM specification (normal mode 0-85 C TCASE, extended mode 0-95 C TCASE); the standard is registration-gated and this repository holds no copy."], "") }
+  TranscribedUncited { read_obligation: join(["For a part whose vendor's DDR4 device document is not held -- today srv2's SK hynix HMA82GR7AFR4N-VK and HMA82GR7AFR8N-VK -- read that vendor's DDR4 SDRAM device datasheet (for SK hynix, its DDR4 device datasheet's operating temperature and refresh tables) for ", what as String, ": normal 0-85 C TCASE and extended 85-95 C TCASE with doubled refresh (tREFI). For Samsung DDR4 parts the band is already cited in extdeps.memory.samsung. JEDEC JESD79-4 is the alternative authority; it is issued only to a registered JEDEC account and is not being bought (operator, 2026-12-08)."], "") }
 }
 
 // One band is ONE relationship (its upper TCASE edge and its refresh interval come from the same table), so
@@ -97,8 +97,7 @@ data ddr4_extended_refresh_band: RowField<Ddr4RefreshBand> = FromCitedFigure {
 // DIMM ON-BOARD TEMPERATURE SENSOR ACCURACY, the margin the plan's "85 C less the P1 margin" acceptance
 // derives from. The shape is JEDEC's (the TSE2004av temperature-sensor device class); the figure of a real
 // sensor part lives in that part's own upstream module (extdeps.memory.renesas_tse2004gb2b0), and which part
-// is fitted to a given module lives with that module (extdeps.memory.samsung). The JEDEC-level accuracy
-// requirement itself is unread here.
+// is fitted to a given module lives with that module (extdeps.memory.samsung).
 // Consumer: declared frontier, the P5 margin derivation (trigger: P5 landing).
 type DimmSensorAccuracy {
   max_error: CelsiusDelta
@@ -116,7 +115,47 @@ type DimmSensorModel {
   active_range_accuracy: RowField<DimmSensorAccuracy>
 }
 
-// Consumer: P5 margin derivation (fallback when no fitted-sensor model is established). Trigger: P5 landing.
-data tse2004av_class_accuracy_requirement: RowField<DimmSensorAccuracy> = NeedsReading {
-  read_obligation: "Read the JEDEC TSE2004av temperature-sensor device specification (JC-42.4; name the revision and its accuracy table) for the accuracy class a compliant DIMM sensor must meet over 75-95 C. No JEDEC document is held; the Renesas TSE2004GB2B0 datasheet is a compliant part's own figure, not the class requirement."
+// THE CITATION IS THE DOCUMENT: JEDEC Standard No. 21-C, section 4.1.6, Release 26 -- the module-and-SPD standard's
+// definition of the TSE2004av device -- cited by its tables, never by page. The declaration's name carries that
+// identity. Its locator says only WHERE the copy that was read is retrieved: an internal, gunb.ai-only Drive copy of
+// the licensed JEDEC download. The PDF itself is not committed. JEDEC's own catalog page for the standard
+// (www.jedec.org/standards-documents/docs/jesd-21-c) refused an automated fetch (HTTP 403, 2026-12-08) and serves no
+// copy, so it is not the retrieval pointer.
+data jedec_jesd21c_4_1_6_release_26_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "drive.google.com/file/d/1dgPBFf4dVwtfpGy22MyNFiNaz6iYRP1z/view"
+  }
+}
+
+// THE CLASS EVERY TSE2004av SENSOR MUST MEET: +-1.0 C maximum over the 75-95 C active range (and +-2.0 C over the
+// 40-125 C monitor range, not modeled: only the row that brackets the 85 C and 95 C band edges is needed).
+//
+// CITED TO THE STANDARD, 2026-12-08. The authority is JEDEC Standard No. 21-C, section 4.1.6, "Definitions of the
+// EE1004-v 4 Kbit SPD EEPROM and TSE2004av 4 Kbit SPD EEPROM with Temperature Sensor (TS) for Memory Module
+// Applications", Release 26, read by the operator on 2026-12-08 (relayed to this session; the document is a licensed
+// JEDEC download and is not committed). What it states, cited by table and never by page:
+//   - Table 25, "Temperature-to-Digital Conversion Performance, TSE2004av Only", B grade: typical +-0.5 C, maximum
+//     +-1.0 C over 75 C <= TA <= 95 C (the active range); typical +-1.0 C, maximum +-2.0 C over 40-125 C (the
+//     monitor range); typical +-2.0 C, maximum +-3.0 C over -20 to 125 C. Resolution 0.25 C; worst-case conversion
+//     time 125 ms.
+//   - Table 8, "TS Capabilities Register", bit 1 (ACC): 1 means +-1 C over 75-95 C and +-2 C over 40-125 C; section 6
+//     says a TSE2004av device has bit 1 set. So every compliant DIMM sensor meets this row, whatever its maker.
+// TA is the SENSOR's own temperature, not the DRAM case temperature the DDR4 bands are stated on: the case-to-sensor
+// offset is a separate term, unread, carried per module (extdeps.memory.samsung m393a8g40d40_crb0q_case_to_sensor_offset).
+// The 0.25 C resolution is the device's; the BMC route (gunbc.bmc.altrad8ud_rail_power) reports each reading rounded
+// to a whole degree, so the instrument's resolution is 1 C. Only the active-range row is carried: it brackets the
+// 85 C and 95 C band edges, which is all a consumer reads. The two manufacturers' restatements read before the
+// standard (onsemi CAT34TS04 Rev. 6, Renesas TSE2004GB2B0, extdeps.memory.renesas_tse2004gb2b0) agree with it.
+// The retrieval pointer is jedec_jesd21c_4_1_6_release_26_authority above.
+// WHICH SENSOR PART IS FITTED is still unread on every fleet host: no SPD or sensor client is enumerated on a host
+// I2C bus (srv1, 2026-12-08), and the BMC relays each slot's reading as TEMP_DIMM_<slot> on the SoC's own sensor
+// service (gunbc.bmc.altrad8ud_rail_power), which suggests -- an inference -- that the DIMM SMBus is the SoC
+// management processor's and the TS Manufacturer ID and Device ID registers are not reachable from the host, and no module datasheet for the
+// three installed parts is held (extdeps.memory.samsung, extdeps.memory.sk_hynix). This class row is therefore what a
+// consumer reads for every installed DIMM until a fitted-sensor fact names a part.
+// Consumer: P5 margin derivation (the fallback when no fitted-sensor model is established). Trigger: P5 landing.
+data tse2004av_class_accuracy_requirement: RowField<DimmSensorAccuracy> = FromCitedFigure {
+  value: DimmSensorAccuracy { max_error: celsius_delta(1), range_low: celsius(75), range_high: celsius(95) },
+  standing: CitedToAuthority { authority: jedec_jesd21c_4_1_6_release_26_authority },
 }

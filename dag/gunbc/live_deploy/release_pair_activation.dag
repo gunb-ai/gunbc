@@ -1,0 +1,1643 @@
+module gunbc.live_deploy.release_pair_activation
+
+// THE SECOND HALF OF PAIR DELIVERY: from a DELIVERED pair on disk to the service RUNNING the delivered revision.
+//
+// deploy-pair-delivery-activates-delivered-pair (P0). The delivery leg (#17622, merged as c421d28f) places BOTH
+// members of one released pair — the content-addressed executable and its bound source tree — under a base root and
+// points the tree receipt at them. The standing contract is that the delivered pair becomes the LIVE pair: the unit
+// starts the DELIVERED executable at the DELIVERED source root with the DELIVERED revision, the operator's live view
+// reports that revision, and an interrupted delivery resumes to a running service. The live readback and the
+// restart-time re-observation are the wet witnesses' subject; what lives here is everything around them, and —
+// following the side chat's verdict on this node — ONE invocation-bound, verified release selection:
+//
+//   Resolve   the directory selector, ONCE per invocation, and retain the immutable release locus it names;
+//   Admit     read the receipt AT THAT LOCUS, with stronger parsing than presence: revision, digest, locus and
+//             executable must agree, and conflicting fields refuse;
+//   Bind      the executable to launch IS the admitted member, and the source roots belong to the same locus;
+//   Start     that member, those roots, the receipt-derived revision — the unit stays STABLE (one unit, no
+//             per-revision regeneration, no new privileged effect);
+//   Observe   the actual service invocation independently; readiness stays the separate standing boundary.
+//
+// The central invariant, in the side chat's words: revision, executable and source roots are projections of ONE
+// admitted invocation — not three independently resolved paths that happen to agree in the ordinary case. Concretely
+// every path and revision below is derived from the ONE captured selector reading, never from systemd resolving
+// current/gunbc and current/source separately (atomic publication is not atomic consumption).
+//
+// WHAT THIS MODULE DOES NOT CARRY — the honest boundary. The CLI legs (the deliver subcommand's plan gate, its
+// ancestry-gated publication switch, the start-eligibility check, the restart-time re-observation, the healthz
+// readback and the --confirm-live-deploy operator confirmation) are the next slice of this node; the wet witness and
+// the srv1 flip and readback follow. The model here is deliberately shaped so those legs consume these decisions
+// rather than re-deriving them: candidate selection, startup admission, recovery, and activation verdict each take
+// their facts as supplied observations (ProcessOutcome, FilesystemEntryLookup, receipt reads, ancestry evidence), so
+// the executor's only job is to gather observations honestly. The pair is DELIVERED, never installed: this module
+// must not reach for the old install-path fold. The healthz route stays unauthenticated and gains no new field:
+// the delivered revision reaches the live view through the existing `--arg release_revision` at unit (re)start —
+// no optional identity inside the ingress model, no second release-identity protocol.
+
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List, FreeMonoid }
+import std.algebra { length, list_at_optional, string_contains, Empty }
+import std.integer { int_to_decimal_string }
+import std.host_text { string_split_on }
+import std.checked_arithmetic { checked_int_to_nat }
+import std.nat { Nat, nat_to_decimal_string }
+import std.optional { Present, Absent }
+import std.content_hash { lower_hex_40, lower_hex_64 }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.tools.gnu_coreutils { readlink_command }
+import extdeps.linux.proc_pid {
+  proc_pid_exe_readlink_command,
+  proc_pid_cwd_readlink_command,
+}
+import extdeps.filesystem.filesystem_io {
+  FilesystemEntryLookup,
+  FilesystemEntryPresentByLookup,
+  FilesystemEntryAbsentByLookup,
+  FilesystemEntryUnobservable,
+}
+import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
+import gunbc.cli_run_workspace_root_scaffold {
+  release_locus_tree_receipt_revision_key, release_locus_tree_receipt_digest_key,
+}
+import gunbc.live_deploy.release_locus {
+  release_locus_dir,
+  RevisionBoundAtEmission,
+}
+import gunbc.live_deploy.release_pair_delivery {
+  PairInvocationSelection,
+  pair_invocation_selection,
+  release_pair_selector_path,
+  release_pair_selector_next_path,
+  release_pair_serving_dir,
+}
+import gunbc.live_deploy.release_locus { RevisionBoundAtEmission }
+
+// ---------------------------------------------------------------- the selector: ONE read, ONE locus authority
+
+// THE OBSERVATION THAT DECIDES EVERYTHING, TYPED. The selector is the only mutable pointer in the design, and the
+// decision it feeds differs by WHY it reads the way it does: an OBSERVED target selects a locus; an ESTABLISHED
+// absence (a lookup that positively reports no entry) authorizes publication; a REFUSED observation (a regular file
+// where a link belongs, a permissions wall, an unreadable ancestor) refuses every decision that depends on it. A
+// Boolean cannot carry those three meanings, and a failed readlink proves none of them: treating a refusal as
+// absence would authorize publication over a path we could not see. Absence, target, and refusal arrive here as
+// separate cases from the shared filesystem observation authority plus the link read's own ProcessOutcome — never
+// folded, and never inferred from the /proc kernel deleted-marker (that marker is process-specific: ordinary
+// symlinks whose targets vanish carry no such suffix).
+
+type PairSelectorObservation
+  = SelectorNamesTarget { target: NonEmptyStr }
+  | SelectorEstablishedAbsent { path: NonEmptyStr }
+  | SelectorUnreadable { cause: NonEmptyStr }
+
+// presence is the shared entry lookup of the SELECTOR PATH ITSELF (extdeps.filesystem.filesystem_io, not a
+// readlink exit code); link_read is the readlink observation (the command legs obtain both). Established absence
+// comes only from the lookup positively reporting no entry; a refused lookup is a refusal, not an absence. The
+// target may still carry the kernel's " (deleted)" marker when the selector pointed into a directory removed while
+// a service ran — recorded, because the launch fold must refuse a deleted target, not launder it.
+fn release_pair_selector_observation(
+  presence: FilesystemEntryLookup,
+  link_read: ProcessOutcome
+) -> PairSelectorObservation {
+  match presence {
+    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      SelectorEstablishedAbsent { path: path as NonEmptyStr }
+    FilesystemEntryUnobservable { path: path, cause: cause } =>
+      SelectorUnreadable {
+        cause: concat("the selector entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+      }
+    FilesystemEntryPresentByLookup { path: path } =>
+      match link_read {
+        ProcessOutputPresent { text: text } =>
+          let trimmed = text.trim()
+          if trimmed.is_empty() {
+            SelectorUnreadable {
+              cause: concat("readlink returned no target for the selector at ", path) as NonEmptyStr
+            }
+          } else {
+            SelectorNamesTarget { target: trimmed as NonEmptyStr }
+          }
+        ProcessOutputAbsent =>
+          SelectorUnreadable {
+            cause: concat("readlink observed nothing at the selector path ", path) as NonEmptyStr
+          }
+        ProcessRefused { exit_code: code, stderr: stderr } =>
+          SelectorUnreadable {
+            cause: concat(
+              "readlink of the selector was refused (exit ",
+              concat(
+                int_to_decimal_string(value: code),
+                concat("): ", stderr.trim())
+              )
+            ) as NonEmptyStr
+          }
+      }
+  }
+}
+
+// The selector read is gnu_coreutils' own readlink command, not a re-spelled argv: one authority for the
+// readlink shape shared with the /proc reads.
+fn release_pair_selector_read_command(base_root: String) -> ArgvCommand {
+  readlink_command(path: release_pair_selector_path(base_root: base_root))
+}
+
+// The unit's ExecStart names `current/gunbc` and WorkingDirectory names `current/source`; both resolve through the
+// selector, and the invocation must not re-resolve them (see release_pair_candidate_selection).
+fn release_pair_process_pid(pid_text: String) -> Optional<Nat> {
+  match parse_int(s: pid_text) {
+    Absent => Absent
+    Present { value: n } => checked_int_to_nat(n: n)
+  }
+}
+
+// ---------------------------------------------------------------- the selector switch: staged, never in place
+
+// WHAT THE SWITCH MAY DO, and what it refuses. The switch is the RENAME: it renames a STAGED selector link
+// (current.next) into current, never a staged-in-place edit of the live path, and only under a PUBLICATION THE
+// RECONCILE ALREADY ADMITTED (PairPublicationDecision, minted only from a ReconcilePublishThenRestart — see
+// release_pair_publication_decision). Three facts must hold, each on its own observation: the publication is
+// authorized; the staging sibling is observed and names EXACTLY the admitted incoming locus (nothing staged, a
+// foreign staged copy, or an unobservable staging slot refuses before anything is overwritten); and the live
+// selector is still in the state the decision was made against — established absent, or naming the observed
+// current. A selector that moved elsewhere in between, a selector already on the incoming release (nothing left
+// to replace), or a refused selector observation refuses. And the decision travels with its OWN SUBJECT AND ROOT:
+// the adapter cannot hand the switch a selector state the judgment never saw (absence only matches absence), and
+// a decision minted against one deployment's base root cannot be consumed against another's paths.
+
+// WHAT THE PUBLICATION WAS JUDGED AGAINST, CARRIED IN THE DECISION ITSELF. The reconciliation observes the
+// selector once; whatever it saw — an established absence, or a named current locus — is the SUBJECT of the
+// authorization and leaves reconciliation in the SAME carrier as the incoming locus. The adapter supplies none of
+// it at switch time: "reconcile authorized A -> B" can therefore never be turned into "replace C with B", and an
+// authorization premised on absence can never be spent against a named pointer (or vice versa).
+
+type PairJudgedSubject
+  = JudgedAgainstAbsent {}
+  | JudgedAgainstCurrent { locus: NonEmptyStr }
+
+type PairSelectorSwitch
+  = SwitchPublishesStaged { from: NonEmptyStr, to: NonEmptyStr }
+  | SwitchRefused { cause: NonEmptyStr }
+
+type PairStagingLinkObservation
+  = StagingNamesTarget { target: NonEmptyStr }
+  | StagingEstablishedAbsent { path: NonEmptyStr }
+  | StagingUnreadable { cause: NonEmptyStr }
+
+// The staging sibling, observed the same honest way as the selector itself: absence is established only by a lookup
+// that positively reports no entry; a refused lookup is a refusal, never an absence.
+fn release_pair_staging_link_observation(
+  presence: FilesystemEntryLookup,
+  link_read: ProcessOutcome
+) -> PairStagingLinkObservation {
+  match presence {
+    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      StagingEstablishedAbsent { path: path as NonEmptyStr }
+    FilesystemEntryUnobservable { path: path, cause: cause } =>
+      StagingUnreadable {
+        cause: concat("the staging entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+      }
+    FilesystemEntryPresentByLookup { path: path } =>
+      match link_read {
+        ProcessOutputPresent { text: text } =>
+          let trimmed = text.trim()
+          if trimmed.is_empty() {
+            StagingUnreadable {
+              cause: concat("readlink returned no target for the staging sibling at ", path) as NonEmptyStr
+            }
+          } else {
+            StagingNamesTarget { target: trimmed as NonEmptyStr }
+          }
+        ProcessOutputAbsent =>
+          StagingUnreadable {
+            cause: concat("readlink observed nothing at the staging sibling path ", path) as NonEmptyStr
+          }
+        ProcessRefused { exit_code: code, stderr: stderr } =>
+          StagingUnreadable {
+            cause: concat(
+              "readlink of the staging sibling was refused (exit ",
+              concat(
+                int_to_decimal_string(value: code),
+                concat("): ", stderr.trim())
+              )
+            ) as NonEmptyStr
+          }
+      }
+  }
+}
+
+data pair_selector_unreadable_reason: NonEmptyStr = "pair selector observation unreadable"
+
+data pair_staging_foreign_reason: NonEmptyStr = "pair staging sibling names another release"
+
+data pair_staging_unobservable_reason: NonEmptyStr = "pair staging sibling observation refused"
+
+fn release_pair_selector_switch(
+  base_root: String,
+  decision: PairPublicationDecision,
+  reading: PairSelectorObservation,
+  staging: PairStagingLinkObservation
+) -> PairSelectorSwitch {
+  match decision {
+    PublicationUnauthorized { cause: cause } =>
+      SwitchRefused {
+        cause: concat("the switch carries no authorized publication: ", cause) as NonEmptyStr
+      }
+    PublicationAuthorized { base_root: decided_root, incoming_locus: incoming_locus, judged_against: judged_against } =>
+      // THE DECISION TRAVELS WITH ITS OWN SUBJECT AND ROOT. First, the base root the publication was decided
+      // under must be THIS deployment's base root: a decision minted against one deployment's paths is refused
+      // against another's. Then the RENAME, NOT AN ACT OF WILL: current.next must exist and name EXACTLY the
+      // admitted incoming locus — nothing staged, or someone else's staged copy, refuses before anything is
+      // overwritten — and the live selector must still be in the state the publication was JUDGED against:
+      // established absence only matches established absence, a named current only matches that same named
+      // current. A selector that moved in between refuses: the decision was about a different world.
+      if (base_root as NonEmptyStr) != decided_root {
+        SwitchRefused {
+          cause: concat(
+            "the publication was authorized against another deployment's base root: ",
+            concat(decided_root, concat(" is not this deployment's ", base_root))
+          ) as NonEmptyStr
+        }
+      } else {
+        match staging {
+          StagingUnreadable { cause: cause } =>
+            SwitchRefused {
+              cause: concat(
+                pair_staging_unobservable_reason,
+                concat(": ", cause)
+              ) as NonEmptyStr
+            }
+          StagingNamesTarget { target: staged } =>
+            if staged != incoming_locus {
+              SwitchRefused {
+                cause: concat(
+                  pair_staging_foreign_reason,
+                  concat(": the staging sibling names ", staged)
+                ) as NonEmptyStr
+              }
+            } else {
+              match reading {
+                SelectorUnreadable { cause: cause } =>
+                  SwitchRefused {
+                    cause: concat(
+                      pair_selector_unreadable_reason,
+                      concat(": ", cause)
+                    ) as NonEmptyStr
+                  }
+                SelectorEstablishedAbsent { path: _ } =>
+                  match judged_against {
+                    JudgedAgainstAbsent {} =>
+                      SwitchPublishesStaged {
+                        from: release_pair_selector_next_path(base_root: base_root) as NonEmptyStr,
+                        to: release_pair_selector_path(base_root: base_root) as NonEmptyStr,
+                      }
+                    JudgedAgainstCurrent { locus: observed } =>
+                      SwitchRefused {
+                        cause: concat(
+                          "absence matches only absence: the publication was authorized against a current selection at ",
+                          concat(observed, ", but the live selector is now established absent — the selector moved after the decision")
+                        ) as NonEmptyStr
+                      }
+                  }
+                SelectorNamesTarget { target: current_target } =>
+                  if current_target == incoming_locus {
+                    SwitchRefused {
+                      cause: concat("the selector already names this release at ", concat(incoming_locus, "; the staged switch has nothing to replace")) as NonEmptyStr
+                    }
+                  } else {
+                    match judged_against {
+                      JudgedAgainstAbsent {} =>
+                        SwitchRefused {
+                          cause: concat(
+                            pair_reconcile_foreign_target_reason,
+                            concat(": the publication was authorized against an established-absent selector, but the live selector now names ",
+                              current_target)
+                          ) as NonEmptyStr
+                        }
+                      JudgedAgainstCurrent { locus: observed } =>
+                        if current_target == observed {
+                          SwitchPublishesStaged {
+                            from: release_pair_selector_next_path(base_root: base_root) as NonEmptyStr,
+                            to: release_pair_selector_path(base_root: base_root) as NonEmptyStr,
+                          }
+                        } else {
+                          SwitchRefused {
+                            cause: concat(
+                              pair_reconcile_foreign_target_reason,
+                              concat(": the selector now names ",
+                                concat(current_target, concat(", not the ", concat(observed, " the publication was authorized against"))))
+                            ) as NonEmptyStr
+                          }
+                        }
+                    }
+                  }
+              }
+            }
+          StagingEstablishedAbsent { path: path } =>
+            SwitchRefused {
+              cause: concat(
+                "nothing is staged to rename: the staging sibling ",
+                concat(path, concat(" is established absent; placement must stage ", concat(incoming_locus, " at current.next before the switch")))
+              ) as NonEmptyStr
+            }
+        }
+      }
+  }
+}
+
+// ---------------------------------------------------------------- the locus path grammar
+
+// THE ONE PATH GRAMMAR, ADMITTED AGAINST THE BASE ROOT. The release locus is the canonical
+// <base_root>/releases/<head> directory that release_locus_dir mints, with <head> a validated 40-digit lower hex —
+// and admission RECOMPUTES it from the base root: a selector target that is not this deployment's locus for that
+// head, byte for byte, names NOTHING this pair delivery may touch. A selector written by another deployment
+// (/srv/another-deployment/releases/<B>) is foreign even when the head is a head this deployment was delivered:
+// no path under a foreign root is admitted, and no local selection is ever reconstructed from a foreign target's
+// revision. The exe and source paths are NOT derived here — the admitted subject consumes pair_invocation_selection,
+// so the placement legs and the invocation share one derivation (there is nothing here to keep in agreement, and
+// no double locus: the locus directory is not passed as a base root to the member folds).
+type PairLocusAdmission
+  = LocusAdmitted { head: CommitSha, locus: NonEmptyStr }
+  | LocusRefused { cause: NonEmptyStr }
+
+data pair_locus_admission_shape_reason: NonEmptyStr = "pair locus path shape"
+
+data pair_locus_foreign_root_reason: NonEmptyStr = "pair locus outside the base root"
+
+fn release_pair_locus_admission(base_root: String, path: NonEmptyStr) -> PairLocusAdmission {
+  let text = path.trim()
+  let parts = string_split_on(s: text, delimiter: "/")
+  let absolute = text.starts_with(needle: "/")
+  let non_canonical = text.contains(needle: "//")
+  if !absolute || non_canonical {
+    LocusRefused { cause: "the locus path must be absolute and canonical (no empty or dot components)" as NonEmptyStr }
+  } else if length(xs: parts) < 3 {
+    LocusRefused { cause: "the locus path has no service root" as NonEmptyStr }
+  } else {
+    match release_pair_head_of_parts(parts: parts) {
+      Absent => LocusRefused { cause: pair_locus_admission_shape_reason }
+      Present { value: head } =>
+        if !lower_hex_40(value: head) {
+          LocusRefused {
+            cause: concat("the releases component ", head) as NonEmptyStr
+          }
+        } else {
+          let expected =
+            release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr
+          if text != expected {
+            LocusRefused {
+              cause: concat(
+                pair_locus_foreign_root_reason,
+                concat(": ",
+                  concat(text, concat(" is not this deployment's locus for ",
+                    concat(head, concat(" (expected ", concat(expected, ")"))))))
+              ) as NonEmptyStr
+            }
+          } else {
+            LocusAdmitted { head: head as CommitSha, locus: expected }
+          }
+        }
+    }
+  }
+}
+
+fn release_pair_head_of_parts(parts: List<String>) -> Optional<String> {
+  let n = length(xs: parts)
+  if n < 3 {
+    Absent
+  } else {
+    match list_at_optional(xs: parts, index: n - 2) {
+      Absent => Absent
+      Present { value: releases } =>
+        if releases != "releases" {
+          Absent
+        } else {
+          list_at_optional(xs: parts, index: n - 1)
+        }
+    }
+  }
+}
+
+
+// ---------------------------------------------------------------- publication precedence: ANCESTRY, not listing order
+
+// THE PRECEDENCE, OVER PROVEN GIT ANCESTRY. Whether the incoming pair may move the selector is a judgment about
+// git history, so it consumes the existing Git ancestry judgment (extdeps.git.inspect's merge-base outcome, the
+// same authority the retraction lane uses) as SUPPLIED typed evidence — never a position in a bounded newest-first
+// ancestry LISTING. Two commits sharing a listing window prove nothing: git history is a DAG, two sibling commits
+// can both appear under their merge, and a revision absent from a bounded window establishes no forward relation.
+// Same revision is a repetition; a proven descendant is forward publication; a proven ancestor is stale; unrelated
+// or unobserved refuses. The bounded ancestry listing keeps its proper job — finding an available BUILT ancestor to
+// roll back to — which is not this relation.
+type PairSelectionPrecedence
+  = PrecedenceRepetition
+  | PrecedenceForwardPublication
+  | PrecedenceIncomingStale { current: NonEmptyStr }
+  | PrecedenceUnrelated { reason: NonEmptyStr }
+  | PrecedenceUnobserved { reason: NonEmptyStr }
+
+data pair_selection_precedence_diverged_reason: NonEmptyStr = "pair selection precedence diverged"
+
+data pair_selection_precedence_no_common_reason: NonEmptyStr = "pair selection precedence has no common ancestor"
+
+fn release_pair_selection_precedence(
+  incoming: CommitSha,
+  current: CommitSha,
+  base: MergeBaseOutcome
+) -> PairSelectionPrecedence {
+  if incoming == current {
+    PrecedenceRepetition
+  } else {
+    match base {
+      MergeBaseReported { base_hex: base_hex } =>
+        if base_hex == current {
+          // The current revision is the merge base of the two: the incoming pair descends from it. Forward.
+          PrecedenceForwardPublication
+        } else if base_hex == incoming {
+          // The incoming pair descends from the current revision: it is older. Stale — refuse.
+          PrecedenceIncomingStale { current: current as NonEmptyStr }
+        } else {
+          // A third merge base: the two diverged. No ordering is derivable. Refuse.
+          PrecedenceUnrelated { reason: pair_selection_precedence_diverged_reason }
+        }
+      NoCommonAncestor =>
+        // Two histories without a common ancestor: unrelated by construction. Refuse.
+        PrecedenceUnrelated { reason: pair_selection_precedence_no_common_reason }
+      MergeBaseRefused { exit_code: code, stderr: stderr } =>
+        // The ancestry judgment itself was refused: the ordering is UNOBSERVED, and an unobserved ordering never
+        // authorizes a publication — it is never defaulted to either direction.
+        PrecedenceUnobserved {
+          reason: concat(
+            "the merge-base judgment was refused (exit ",
+            concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
+          ) as NonEmptyStr
+        }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- reconcile-before-restart: the total decision
+
+// WHY THIS IS ITS OWN DECISION (side chat's correction on this node, kept). Delivering a pair that is not what the
+// service runs, then acting on a fixed belief about which way to go, splits the operator's intent from the
+// machine's state. The reconcile decision reads the CURRENT selector at decision time and pairs it with the
+// ancestry judgment about the delivered revision:
+//   selector names the delivered pair          -> restart only, no new effect;
+//   selector names an older ANCESTOR           -> publish (inside the shared exclusion) then restart;
+//   selector names a NEWER or UNRELATED commit -> REFUSE to restart; retraction (the operator's authority) or a
+//                                                same-revision re-delivery;
+//   selector established absent                -> first publication (nothing is displaced);
+//   selector observation refused               -> REFUSE: an unobservable selector authorizes no publication and
+//                                                no restart (it is not treated as absent).
+type PairReconcileDecision
+  = ReconcileRestartOnly { locus: NonEmptyStr, reason: NonEmptyStr }
+  | ReconcilePublishThenRestart { base_root: NonEmptyStr, locus: NonEmptyStr, judged_against: PairJudgedSubject }
+  | ReconcileRefused { cause: NonEmptyStr }
+  | ReconcileNoLaunch { reason: NonEmptyStr }
+
+data pair_reconcile_repetition_path_reason: NonEmptyStr = "pair selection repetition"
+
+data pair_reconcile_foreign_target_reason: NonEmptyStr = "pair selector foreign target"
+
+fn release_pair_reconcile_before_restart(
+  base_root: String,
+  incoming: CommitSha,
+  reading: PairSelectorObservation,
+  base: MergeBaseOutcome,
+  restart_command: ArgvCommand
+) -> PairReconcileDecision {
+  match reading {
+    SelectorUnreadable { cause: cause } =>
+      ReconcileRefused {
+        cause: concat("the selector could not be observed, and no publication or restart is authorized over an unobservable selector: ", cause) as NonEmptyStr
+      }
+    SelectorEstablishedAbsent { path: path } =>
+      // First publication: the lookup positively established no selector; nothing is displaced, so no ordering is
+      // needed. (Reopening a retracted deployment is the retraction lane's separate authority, not this fold's.)
+      // The SUBJECT — established absence — leaves with the carrier: the switch may only spend this
+      // authorization against a selector still established absent.
+      ReconcilePublishThenRestart {
+        base_root: base_root as NonEmptyStr,
+        locus: release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr,
+        judged_against: JudgedAgainstAbsent {},
+      }
+    SelectorNamesTarget { target: target } =>
+      match release_pair_locus_admission(base_root: base_root, path: target) {
+        LocusRefused { cause: cause } =>
+          ReconcileRefused {
+            cause: concat(
+              pair_reconcile_foreign_target_reason,
+              concat(": the selector names ", concat(target, " (", cause))
+            ) as NonEmptyStr
+          }
+        LocusAdmitted { head: current, locus: locus } =>
+          match release_pair_selection_precedence(incoming: incoming, current: current, base: base) {
+            PrecedenceRepetition =>
+              ReconcileRestartOnly {
+                locus: locus,
+                reason: pair_reconcile_repetition_path_reason,
+              }
+            PrecedenceForwardPublication =>
+              // THE PUBLISHED LOCUS IS THE INCOMING RELEASE — the forward decision moves the selector to the
+              // delivered pair, not to whatever is current. Carrying the CURRENT locus here would make the
+              // composition "publish A to stay on A": the switch below could only refuse, and A -> B publication
+              // could never happen. THE SUBJECT TRAVELS WITH IT: the same reconciliation saw the selector naming
+              // the admitted current locus, and THAT is what this authorization was judged against — the switch
+              // may only spend it against that same pointer.
+              ReconcilePublishThenRestart {
+                base_root: base_root as NonEmptyStr,
+                locus: release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr,
+                judged_against: JudgedAgainstCurrent { locus: locus },
+              }
+            PrecedenceIncomingStale { current: current_head } =>
+              ReconcileNoLaunch {
+                reason: concat(
+                  "the delivered pair ",
+                  concat(
+                    incoming,
+                    concat(" is an ancestor of what the selector names (",
+                      concat(current_head, "); forward publication refuses — retraction, or a same-revision re-delivery, is the operator's authority")
+                    )
+                  )
+                ) as NonEmptyStr
+              }
+            PrecedenceUnrelated { reason: reason } =>
+              ReconcileNoLaunch {
+                reason: concat(
+                  "the delivered pair ",
+                  concat(incoming, concat(" and the current selection ", concat(current, concat(" are unrelated (", concat(reason, "); no launch is authorized")))))
+                ) as NonEmptyStr
+              }
+            PrecedenceUnobserved { reason: reason } =>
+              ReconcileRefused {
+                cause: concat("the ancestry ordering between the delivered revision and the current selection is unobserved: ", reason) as NonEmptyStr
+              }
+          }
+      }
+  }
+}
+
+// THE ADMITTED PUBLICATION, CARRIED INTO THE SWITCH. Atomic publication is not atomic consumption, and a decision
+// that evaporates between the gate and the act is worse: the forward-publication outcome of reconcile is CARRIED
+// as a value the switch consumes. The switch cannot re-derive the authorization independently (that is how a
+// selector naming the old current made A -> B publication uncomposable — the switch saw A, not the admitted move
+// to B, and refused). The carrier holds ALL THREE subjects of the act: the deployment base root the decision was
+// minted under, the admitted incoming locus, and the SUBJECT the judgment observed (established absence, or the
+// named current locus) — every one of them established by the reconciliation itself, NONE supplied by the adapter
+// at consumption time. Minted ONLY from a ReconcilePublishThenRestart. Repetition, staleness, divergence and
+// refusal mint nothing: there is no path from a refused or restart-only reconcile to an authorized switch.
+type PairPublicationDecision
+  = PublicationAuthorized {
+      base_root: NonEmptyStr,
+      incoming_locus: NonEmptyStr,
+      judged_against: PairJudgedSubject
+    }
+  | PublicationUnauthorized { cause: NonEmptyStr }
+
+data pair_publication_not_authorized_reason: NonEmptyStr = "pair publication not authorized"
+
+// THE PURE PROJECTION: no selector observation enters here, so no adapter can pair one authorized subject with a
+// different observed state. The decision is exactly what the reconciliation decided.
+fn release_pair_publication_decision(decision: PairReconcileDecision) -> PairPublicationDecision {
+  match decision {
+    ReconcilePublishThenRestart { base_root: base_root, locus: locus, judged_against: judged_against } =>
+      PublicationAuthorized { base_root: base_root, incoming_locus: locus, judged_against: judged_against }
+    ReconcileRestartOnly { locus: _, reason: reason } =>
+      PublicationUnauthorized {
+        cause: concat(pair_publication_not_authorized_reason, concat(": ", concat(reason, "; a repetition restarts, it does not republish"))) as NonEmptyStr
+      }
+    ReconcileNoLaunch { reason: reason } =>
+      PublicationUnauthorized {
+        cause: concat(pair_publication_not_authorized_reason, concat(": ", reason)) as NonEmptyStr
+      }
+    ReconcileRefused { cause: cause } =>
+      PublicationUnauthorized {
+        cause: concat(pair_publication_not_authorized_reason, concat(": ", cause)) as NonEmptyStr
+      }
+  }
+}
+
+// ---------------------------------------------------------------- recovery: typed, per interruption state
+
+// WHERE AN INTERRUPTED DELIVERY RESIDES, AND WHAT EACH STATE AUTHORIZES. The resume decision is not a Boolean
+// ("receipt matches?"). The three authorities it consumes are separate typed observations: the selector reading,
+// the STAGING sibling reading (a switch must not authorize overwriting an unreadable or foreign current.next), the
+// RECEIPT observation (established absence vs unreadable vs present-but-disagreeing vs matching — read at the
+// captured locus through the shared receipt read, so its three honest outcomes carry through), and the STABLE
+// MEMBER observation (the `gunbc` member the unit's ExecStart actually names: absent, disagreeing, unobservable,
+// or verified against the admitted digest). Each interruption state then gets its own next action; nothing that
+// cannot be VERIFIED is skipped because it "would probably have been written last".
+
+type PairReceiptObservation
+  = ReceiptEstablishedAbsent { path: NonEmptyStr }
+  | ReceiptUnreadable { cause: NonEmptyStr }
+  | ReceiptDisagrees { cause: NonEmptyStr }
+  | ReceiptMatching { revision: CommitSha, digest: NonEmptyStr }
+
+// THE RECEIPT, OBSERVED HONESTLY AND ADMITTED STRICTLY. The observation consumes the ORIGINAL read — the raw
+// ProcessOutcome of reading the receipt at the captured locus — and runs the STRICT admission (release_pair_
+// receipt_admission) over its text. It does NOT consume the first-matching-line readback: first-match semantics
+// silently keep the FIRST of two contradicting lines, and an admission layered over that reconstruction could
+// never see the contradiction it exists to refuse. Established absence comes from the lookup; a refused or empty
+// read is unreadable; malformed and disagreeing arrive at the same strict boundary the candidate uses.
+fn release_pair_receipt_observation(
+  presence: FilesystemEntryLookup,
+  read: ProcessOutcome,
+  expected_head: CommitSha,
+  expected_digest: NonEmptyStr
+) -> PairReceiptObservation {
+  match presence {
+    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      ReceiptEstablishedAbsent { path: path as NonEmptyStr }
+    FilesystemEntryUnobservable { path: path, cause: cause } =>
+      ReceiptUnreadable {
+        cause: concat("the receipt entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+      }
+    FilesystemEntryPresentByLookup { path: path } =>
+      match read {
+        ProcessOutputAbsent =>
+          ReceiptUnreadable {
+            cause: concat("the receipt read observed nothing at ", path) as NonEmptyStr
+          }
+        ProcessRefused { exit_code: code, stderr: stderr } =>
+          ReceiptUnreadable {
+            cause: concat(
+              "the receipt read was refused (exit ",
+              concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
+            ) as NonEmptyStr
+          }
+        ProcessOutputPresent { text: text } =>
+          match release_pair_receipt_admission(body: text) {
+            ReceiptMalformed { cause: cause } =>
+              ReceiptDisagrees {
+                cause: concat("the receipt at the captured locus is malformed (", cause) as NonEmptyStr
+              }
+            ReceiptAdmitted { revision: revision, digest: digest } =>
+              if revision != (expected_head as String) {
+                ReceiptDisagrees {
+                  cause: concat("the receipt names revision ", concat(revision, concat(", not the delivered ", expected_head))) as NonEmptyStr
+                }
+              } else if digest != expected_digest {
+                ReceiptDisagrees {
+                  cause: concat("the receipt names digest ", concat(digest, concat(", not the delivered ", expected_digest))) as NonEmptyStr
+                }
+              } else {
+                ReceiptMatching { revision: revision as CommitSha, digest: digest }
+              }
+          }
+      }
+  }
+}
+
+type PairStableMemberObservation
+  = MemberEstablishedAbsent { path: NonEmptyStr }
+  | MemberDisagrees { path: NonEmptyStr }
+  | MemberUnobservable { cause: NonEmptyStr }
+  | MemberVerified { path: NonEmptyStr, digest: NonEmptyStr }
+
+// The stable member the unit's ExecStart actually names (<locus>/gunbc) is observed against BOTH the expected
+// member path — this deployment's locus's stable member, from the one selection authority — and the expected
+// digest the admitted receipt carries. An entry at another path is not this release's member; a refusal to read
+// the digest is unobservable, never a default match.
+fn release_pair_stable_member_observation(
+  presence: FilesystemEntryLookup,
+  digest_read: ProcessOutcome,
+  expected_path: NonEmptyStr,
+  expected: NonEmptyStr
+) -> PairStableMemberObservation {
+  match presence {
+    FilesystemEntryAbsentByLookup { path: path, cause: _ } =>
+      MemberEstablishedAbsent { path: path as NonEmptyStr }
+    FilesystemEntryUnobservable { path: path, cause: cause } =>
+      MemberUnobservable {
+        cause: concat("the stable member entry could not be observed (", concat(path, concat(": ", cause))) as NonEmptyStr
+      }
+    FilesystemEntryPresentByLookup { path: path } =>
+      if (path as NonEmptyStr) != expected_path {
+        MemberDisagrees { path: path as NonEmptyStr }
+      } else {
+        match digest_read {
+          ProcessOutputPresent { text: text } =>
+            let trimmed = text.trim()
+            let words = string_split_on(s: trimmed, delimiter: " ")
+            match list_at_optional(xs: words, index: 0) {
+              Absent => MemberDisagrees { path: path as NonEmptyStr }
+              Present { value: hex } =>
+                if lower_hex_64(value: hex) && hex == expected {
+                  MemberVerified { path: path as NonEmptyStr, digest: hex as NonEmptyStr }
+                } else {
+                  MemberDisagrees { path: path as NonEmptyStr }
+                }
+            }
+          ProcessOutputAbsent =>
+            MemberUnobservable {
+              cause: concat("the stable member digest could not be observed at ", path) as NonEmptyStr
+            }
+          ProcessRefused { exit_code: code, stderr: stderr } =>
+            MemberUnobservable {
+              cause: concat(
+                "the stable member digest read was refused (exit ",
+                concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
+              ) as NonEmptyStr
+            }
+        }
+      }
+  }
+}
+
+type PairPublicationResume
+  = ResumeCompletePlacement { locus: NonEmptyStr }
+  | ResumeMaterializeMember { locus: NonEmptyStr }
+  | ResumeRestartOnly { locus: NonEmptyStr }
+  | ResumePublishThenRestart { locus: NonEmptyStr }
+  | ResumeHandoffToReconcile {}
+  | ResumeRefused { cause: NonEmptyStr }
+
+data pair_resume_unverified_locus_reason: NonEmptyStr = "pair resume unverified locus"
+
+data pair_resume_first_publication_reason: NonEmptyStr = "pair resume first publication"
+
+data pair_resume_staging_present_reason: NonEmptyStr = "pair resume staging sibling present"
+
+fn release_pair_selector_names_locus(reading: PairSelectorObservation, locus: NonEmptyStr) -> Bool {
+  match reading {
+    SelectorNamesTarget { target: target } => target == locus
+    SelectorEstablishedAbsent { path: _ } => false
+    SelectorUnreadable { cause: _ } => false
+  }
+}
+
+fn release_pair_publication_resume(
+  base_root: String,
+  incoming: CommitSha,
+  expected_digest: NonEmptyStr,
+  reading: PairSelectorObservation,
+  staging: PairStagingLinkObservation,
+  receipt: PairReceiptObservation,
+  member: PairStableMemberObservation
+) -> PairPublicationResume {
+  let locus =
+    release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: incoming }) as NonEmptyStr
+  match release_pair_locus_admission(base_root: base_root, path: locus) {
+    LocusRefused { cause: cause } =>
+      ResumeRefused { cause: concat(pair_resume_unverified_locus_reason, concat(": ", cause)) as NonEmptyStr }
+    LocusAdmitted { head: admitted_head, locus: bound_locus } =>
+      // THE EXPECTED STABLE MEMBER IS THE SELECTION AUTHORITY'S OWN DERIVATION for the admitted incoming head —
+      // the same pair_invocation_selection the candidate and the launch plan project. A member verified under
+      // ANOTHER selection's paths is not this release's member, however its digest reads.
+      let expected_selection = pair_invocation_selection(base_root: base_root, head: admitted_head, digest: expected_digest)
+      let expected_exe = expected_selection.executable as NonEmptyStr
+      // THE TABLE, IN ORDER. Nothing is skipped "because it would probably have been written last", and nothing
+      // is published before the placement it publishes is VERIFIED complete:
+      //   receipt or member disagrees / unobservable          -> refuse
+      //   receipt established absent (placement interrupted)   -> complete and verify placement
+      //   receipt matching but member missing                  -> complete placement (materialize the member)
+      //   complete pair, selector established absent           -> publish (own staged sibling resumes the rename;
+      //                                                          nothing staged yet: the executor stages then renames)
+      //   complete pair, selector already selects it           -> reconcile activation: restart, never republish
+      //   foreign staging / foreign selection / unreadable     -> refuse
+      // The matching arms must agree with the INCOMING revision and the expected digest — the resume consumes
+      // expected_digest here, not only at the observation sites.
+      match receipt {
+        ReceiptUnreadable { cause: cause } =>
+          ResumeRefused { cause: concat("the receipt at the delivered locus is unreadable: ", cause) as NonEmptyStr }
+        ReceiptDisagrees { cause: cause } =>
+          ResumeRefused {
+            cause: concat("the receipt at the delivered locus disagrees with the delivered pair: ", cause) as NonEmptyStr
+          }
+        ReceiptEstablishedAbsent { path: _ } =>
+          // Completion may REPAIR AN ESTABLISHED ABSENCE, NEVER A DISAGREEMENT: the member is consulted before
+          // completion is authorized — an absent member (or a member already verified under THIS selection) means
+          // the placement is merely unfinished; a disagreeing or unobservable member is a different state and
+          // refuses rather than being papered over by "completing placement" over it.
+          match member {
+            MemberEstablishedAbsent { path: _ } =>
+              ResumeCompletePlacement { locus: bound_locus }
+            MemberDisagrees { path: path } =>
+              ResumeRefused {
+                cause: concat(
+                  "the receipt is established absent while a stable member disagrees at ",
+                  concat(path, "; completion may repair an established absence, never a disagreement")
+                ) as NonEmptyStr
+              }
+            MemberUnobservable { cause: cause } =>
+              ResumeRefused {
+                cause: concat("the receipt is established absent and the stable member could not be verified: ", cause) as NonEmptyStr
+              }
+            MemberVerified { path: path, digest: member_digest } =>
+              if member_digest != expected_digest {
+                ResumeRefused {
+                  cause: concat(
+                    "the receipt is established absent while the placed member carries digest ",
+                    concat(member_digest, concat(", not the admitted ", expected_digest))
+                  ) as NonEmptyStr
+                }
+              } else if path != expected_exe {
+                ResumeRefused {
+                  cause: concat(
+                    "the receipt is established absent while the placed member was admitted under another selection: ",
+                    concat(path, concat(" is not this release's stable member ", expected_exe))
+                  ) as NonEmptyStr
+                }
+              } else {
+                ResumeCompletePlacement { locus: bound_locus }
+              }
+          }
+        ReceiptMatching { revision: revision, digest: digest } =>
+          if revision != incoming {
+            ResumeRefused {
+              cause: concat("the matching receipt names revision ", concat(revision, ", not the incoming ", incoming)) as NonEmptyStr
+            }
+          } else if digest != expected_digest {
+            ResumeRefused {
+              cause: concat("the matching receipt names digest ", concat(digest, ", not the expected ", expected_digest)) as NonEmptyStr
+            }
+          } else {
+            match member {
+              MemberEstablishedAbsent { path: path } =>
+                ResumeMaterializeMember { locus: bound_locus }
+              MemberDisagrees { path: path } =>
+                ResumeRefused {
+                  cause: concat("the stable member at ", concat(path, " exists but does not match the admitted digest or path; a digest-bound copy is the operator's step")) as NonEmptyStr
+                }
+              MemberUnobservable { cause: cause } =>
+                ResumeRefused { cause: concat("the stable member could not be verified: ", cause) as NonEmptyStr }
+              MemberVerified { path: path, digest: member_digest } =>
+                if member_digest != expected_digest {
+                  ResumeRefused {
+                    cause: concat("the verified stable member digest ", concat(member_digest, " is not the expected ", expected_digest)) as NonEmptyStr
+                  }
+                } else if path != expected_exe {
+                  ResumeRefused {
+                    cause: concat(
+                      "the verified stable member was admitted under another selection: it names ",
+                      concat(path, concat(", while this release's stable member is ", expected_exe))
+                    ) as NonEmptyStr
+                  }
+                } else {
+                  match reading {
+                    SelectorUnreadable { cause: cause } =>
+                      ResumeRefused { cause: concat("the selector could not be observed: ", cause) as NonEmptyStr }
+                    SelectorNamesTarget { target: target } =>
+                      if target == bound_locus {
+                        ResumeRestartOnly { locus: bound_locus }
+                      } else {
+                        // NOT THE TABLE'S JURISDICTION — and not a plain refusal either. The pair is VERIFIED
+                        // complete and the selector names a different locus: moving it is the reconcile
+                        // decision, gated by the ancestry judgment. Returning a bare refusal here made the
+                        // ordinary interrupted A -> B (A selected, B staged) uncomposable — the executor had
+                        // nothing to consult. This arm DISCLAIMS the state; the executor must then carry the
+                        // reconcile's own publication decision (minted only from the ancestry-authorized
+                        // reconciliation), and refuses when no such decision was ever minted.
+                        ResumeHandoffToReconcile {}
+                      }
+                    SelectorEstablishedAbsent { path: selector_path } =>
+                      match staging {
+                        StagingUnreadable { cause: cause } =>
+                          ResumeRefused { cause: concat("the staging sibling could not be observed: ", cause) as NonEmptyStr }
+                        StagingNamesTarget { target: staged } =>
+                          if staged == bound_locus {
+                            ResumePublishThenRestart { locus: bound_locus }
+                          } else {
+                            ResumeRefused {
+                              cause: concat(
+                                "the staging sibling names ",
+                                concat(staged, concat(", not this release's own staged copy at ", bound_locus))
+                              ) as NonEmptyStr
+                            }
+                          }
+                        StagingEstablishedAbsent { path: staging_path } =>
+                          ResumePublishThenRestart { locus: bound_locus }
+                      }
+                  }
+                }
+            }
+          }
+      }
+  }
+}
+
+// ---------------------------------------------------------------- receipt admission: stronger than presence
+
+// THE RECEIPT, ADMITTED. The shared receipt read establishes presence and non-empty fields with first-matching-line
+// semantics — enough for a readback, not enough for startup admission. Admission here requires ONE candidate_revision
+// line, ONE installed_digest line, and both well-formed: duplicate keys contradict, a malformed value cannot bind,
+// and conflicting fields are never silently accepted.
+type PairReceiptAdmission
+  = ReceiptAdmitted { revision: CommitSha, digest: NonEmptyStr }
+  | ReceiptMalformed { cause: NonEmptyStr }
+
+fn release_pair_receipt_admission(body: String) -> PairReceiptAdmission {
+  let rev_lines = filter_lines(body: body, key: release_locus_tree_receipt_revision_key)
+  let dig_lines = filter_lines(body: body, key: release_locus_tree_receipt_digest_key)
+  if length(xs: rev_lines) != 1 {
+    return ReceiptMalformed { cause: concat("the tree receipt carries ", concat(int_to_decimal_string(value: length(xs: rev_lines)), " candidate_revision lines; admission needs exactly one, because a receipt that says two revisions says nothing (fail-closed)")) }
+  }
+  if length(xs: dig_lines) != 1 {
+    return ReceiptMalformed { cause: concat("the tree receipt carries ", concat(int_to_decimal_string(value: length(xs: dig_lines)), " installed_digest lines; admission needs exactly one, because a receipt that says two digests says nothing (fail-closed)")) }
+  }
+  match release_pair_receipt_value(line: first_of(xs: rev_lines), key: release_locus_tree_receipt_revision_key) {
+    Absent => ReceiptMalformed { cause: "the tree receipt's candidate_revision value is not a 40-digit lower-hex revision" as NonEmptyStr }
+    Present { value: r } =>
+      match release_pair_receipt_value(line: first_of(xs: dig_lines), key: release_locus_tree_receipt_digest_key) {
+        Absent => ReceiptMalformed { cause: "the tree receipt's installed_digest value is not a 64-digit lower-hex SHA-256" as NonEmptyStr }
+        Present { value: d } => ReceiptAdmitted { revision: r as CommitSha, digest: d as NonEmptyStr }
+      }
+  }
+}
+
+// ONE KEY, ONE VALUE, WELL-FORMED OR NOTHING. A line that does not carry the key, an empty value, and a value of the
+// wrong shape all read as absent, which the fold above turns into a refusal.
+fn release_pair_receipt_value(line: Optional<String>, key: String) -> Optional<String> {
+  match line {
+    Absent => Absent
+    Present { value: l } =>
+      let marker = concat(key, "=")
+      if !l.starts_with(prefix: marker) {
+        Absent
+      } else {
+        let value = substring(s: l, start: string_length(s: marker), end: string_length(s: l))
+        if key == release_locus_tree_receipt_revision_key {
+          if lower_hex_40(value: value) { Present { value: value } } else { Absent }
+        } else if lower_hex_64(value: value) {
+          Present { value: value }
+        } else {
+          Absent
+        }
+      }
+  }
+}
+
+fn filter_lines(body: String, key: String) -> FreeMonoid<String> {
+  filter_lines_go(lines: string_split_on(s: body, delimiter: "\n"), marker: concat(key, "="))
+}
+
+fn filter_lines_go(lines: FreeMonoid<String>, marker: String) -> FreeMonoid<String> {
+  match lines {
+    Empty => Empty
+    Cons { head: h, tail: t } =>
+      if h.starts_with(prefix: marker) {
+        Cons { head: h, tail: filter_lines_go(lines: t, marker: marker) }
+      } else {
+        filter_lines_go(lines: t, marker: marker)
+      }
+  }
+}
+
+fn first_of(xs: FreeMonoid<String>) -> Optional<String> {
+  list_at_optional(xs: xs, index: 0)
+}
+
+// ---------------------------------------------------------------- the candidate: the selector read ONCE
+
+// THE CANDIDATE, NOT THE START. A valid observation of the selector plus a well-formed receipt at the captured locus
+// produces a CANDIDATE invocation selection — what this start would run, IF the executable proves to be the admitted
+// member. Nothing here credits a bound start: the selector is consulted EXACTLY ONCE (its observation is an argument,
+// never re-read here), its target must bind to a locus under this base root, the receipt must parse under the
+// stronger admission, and the receipt's revision must be the revision the locus directory is named for — which is
+// what makes "A's executable with B's receipt and sources" refuse: B's receipt cannot live inside A's locus, and a
+// receipt naming another revision contradicts the directory that carries it.
+type PairCandidateSelection
+  = CandidateSelected { selection: PairInvocationSelection }
+  | CandidateRefused { cause: NonEmptyStr }
+
+data pair_candidate_no_selector_reason: NonEmptyStr = "pair candidate has no selector selection"
+
+fn release_pair_candidate_selection(
+  base_root: String,
+  reading: PairSelectorObservation,
+  receipt_read: ProcessOutcome
+) -> PairCandidateSelection {
+  match reading {
+    SelectorEstablishedAbsent { path: path } =>
+      CandidateRefused { cause: concat(pair_candidate_no_selector_reason, concat(" (established absent at ", path)) as NonEmptyStr }
+    SelectorUnreadable { cause: cause } =>
+      CandidateRefused { cause: concat("the selector could not be observed: ", cause) as NonEmptyStr }
+    SelectorNamesTarget { target: target } =>
+      match release_pair_locus_admission(base_root: base_root, path: target) {
+        LocusRefused { cause: cause } =>
+          CandidateRefused {
+            cause: concat("the selector target is not this deployment's pair locus (", cause) as NonEmptyStr
+          }
+        LocusAdmitted { head: head, locus: locus } =>
+          // THE ORIGINAL OBSERVATION AT THE STRICT BOUNDARY: the candidate admits the RAW receipt read — never a
+          // first-matching-line reconstruction — so duplicate contradicting keys reach the strict parser that
+          // exists to refuse them.
+          match receipt_read {
+            ProcessOutputAbsent =>
+              CandidateRefused {
+                cause: concat("the receipt read observed nothing at the captured locus ", locus) as NonEmptyStr
+              }
+            ProcessRefused { exit_code: code, stderr: stderr } =>
+              CandidateRefused {
+                cause: concat(
+                  "the receipt read at the captured locus was refused (exit ",
+                  concat(int_to_decimal_string(value: code), concat("): ", stderr.trim()))
+                ) as NonEmptyStr
+              }
+            ProcessOutputPresent { text: text } =>
+              match release_pair_receipt_admission(body: text) {
+                ReceiptMalformed { cause: cause } =>
+                  CandidateRefused { cause: concat("the receipt at the selected locus cannot be admitted: ", cause) as NonEmptyStr }
+                ReceiptAdmitted { revision: revision, digest: digest } =>
+                  if revision != head {
+                    CandidateRefused {
+                      cause: concat(
+                        "the admitted receipt names revision ",
+                        concat(revision, concat(" while the selected locus is named for ", head))
+                      ) as NonEmptyStr
+                    }
+                  } else {
+                    // THE ADMITTED SUBJECT, PROJECTED — never reconstructed. The head comes from the ADMITTED
+                    // locus (base-root-relative), the digest from the receipt admitted AT it, and every launch
+                    // path is the selection authority's own derivation; a foreign selector's revision never
+                    // reappears as a local selection.
+                    CandidateSelected {
+                      selection: pair_invocation_selection(
+                        base_root: base_root,
+                        head: head,
+                        digest: digest
+                      )
+                    }
+                  }
+              }
+          }
+      }
+  }
+}
+
+// ---------------------------------------------------------------- startup admission: verified, not assumed
+
+// THE VERIFICATION, SEPARATE FROM THE CANDIDATE. The executable's observed digest is checked against the DIGEST
+// ALREADY IN THE ADMITTED RECEIPT — the fact release_pair_pack_digest_bound established at pack time and
+// release_pair_install_plan placed at the locus. StartupAdmissionBound is minted ONLY when the observed digest of
+// the pinned executable EQUALS the admitted digest: a candidate is not a start. This is why a stale publisher can
+// never have a service running an executable other than the one its receipt admitted. A refused or absent digest
+// observation is UNVERIFIED — never defaulted to a match.
+type PairExecutableVerification
+  = ExecVerified { digest: NonEmptyStr }
+  | ExecMismatch { expected: NonEmptyStr, observed: NonEmptyStr }
+  | ExecUnverified { cause: NonEmptyStr }
+
+// THE LAUNCH PLAN IS ONE PROJECTION OF THE ADMITTED SELECTION — the executable, the source root and the revision
+// a start must use, all read off the same PairInvocationSelection the candidate was selected from. There is no
+// second path derivation to keep in agreement.
+type ReleasePairLaunchPlan sole_constructor {
+  head: CommitSha
+  digest: NonEmptyStr
+  executable: String
+  source_root: String
+}
+
+fn release_pair_launch_plan(selection: PairInvocationSelection) -> ReleasePairLaunchPlan {
+  ReleasePairLaunchPlan {
+    head: selection.head,
+    digest: selection.digest,
+    executable: selection.executable,
+    source_root: selection.source_root,
+  }
+}
+
+// ---------------------------------------------------------------- the launch plan RECORD: strict framing
+//
+// THE ADMITTED LAUNCH PLAN AS DATA, NEVER AS COMMANDS (A2 slice 2, side-chat ruling (ii)). The admission leg
+// captures the selector ONCE, verifies the executable and hands the admitted subject — executable, source root,
+// revision — to the start path as a strictly framed text record at a derived path; the trampoline checks the
+// framing and execs a FIXED argument structure with the three fields as quoted arguments. There is no eval, no
+// generated shell command and no unquoted expansion anywhere on that path, and the record's three fields are the
+// ONLY things the start path consumes that admission produced. This module owns the framing both ways:
+// release_pair_launch_plan_record (validate) -> release_pair_launch_plan_record_text (render) ->
+// release_pair_launch_plan_record_parse (strict read). The writer and the reader are one authority, so the
+// trampoline's shape check and the model's parser judge the SAME grammar.
+
+data pair_launch_plan_frame_header: NonEmptyStr = "gunbc-pair-launch-plan/1"
+data pair_launch_plan_field_executable_word: NonEmptyStr = "executable"
+data pair_launch_plan_field_source_root_word: NonEmptyStr = "source_root"
+data pair_launch_plan_field_revision_word: NonEmptyStr = "revision"
+data pair_launch_plan_frame_line_separator: String = "\n"
+
+type PairLaunchPlanRecord
+  = PairLaunchPlanRecordReady { executable: NonEmptyStr, source_root: NonEmptyStr, revision: CommitSha }
+  | PairLaunchPlanRecordRefused { cause: NonEmptyStr }
+
+fn pair_launch_plan_field_absent(cause: NonEmptyStr) -> PairLaunchPlanRecord {
+  PairLaunchPlanRecordRefused { cause: cause }
+}
+
+// ADOPTION IS NOT PARSING: every field is validated here, so a record that reaches the renderer can never carry
+// a newline (which would forge an extra framing line), an empty value, a relative path or a non-hex revision.
+fn release_pair_launch_plan_record(plan: ReleasePairLaunchPlan) -> PairLaunchPlanRecord {
+  if plan.executable == "" {
+    pair_launch_plan_field_absent("the admitted executable is empty" as NonEmptyStr)
+  } else if string_contains(s: plan.executable, pattern: "\n") {
+    pair_launch_plan_field_absent("the admitted executable carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
+  } else if !plan.executable.starts_with(prefix: "/") {
+    pair_launch_plan_field_absent("the admitted executable is not an absolute path" as NonEmptyStr)
+  } else if plan.source_root == "" {
+    pair_launch_plan_field_absent("the admitted source root is empty" as NonEmptyStr)
+  } else if string_contains(s: plan.source_root, pattern: "\n") {
+    pair_launch_plan_field_absent("the admitted source root carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
+  } else if !plan.source_root.starts_with(prefix: "/") {
+    pair_launch_plan_field_absent("the admitted source root is not an absolute path" as NonEmptyStr)
+  } else if !lower_hex_40(value: plan.head as String) {
+    pair_launch_plan_field_absent("the admitted revision is not 40 lower hex characters" as NonEmptyStr)
+  } else {
+    PairLaunchPlanRecordReady {
+      executable: plan.executable as NonEmptyStr,
+      source_root: plan.source_root as NonEmptyStr,
+      revision: plan.head,
+    }
+  }
+}
+
+// RENDER: exactly four lines and a trailing newline — header, then one `word value` line per field, in this
+// order. Absent when the record was refused: a refused admission NEVER produces a body, so the leg can never
+// write framing for a subject it did not admit.
+fn release_pair_launch_plan_record_text(record: PairLaunchPlanRecord) -> Optional<String> {
+  match record {
+    PairLaunchPlanRecordRefused { cause: _ } => Absent
+    PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
+      Present {
+        value: join([
+          pair_launch_plan_frame_header as String, pair_launch_plan_frame_line_separator,
+          pair_launch_plan_field_executable_word as String, " ", exe as String, pair_launch_plan_frame_line_separator,
+          pair_launch_plan_field_source_root_word as String, " ", root as String, pair_launch_plan_frame_line_separator,
+          pair_launch_plan_field_revision_word as String, " ", rev as String, pair_launch_plan_frame_line_separator,
+        ], ""),
+      }
+  }
+}
+
+// THE VALUE OF A `word value` LINE: the first whitespace-delimited piece must be the expected word, and the
+// value is EVERYTHING after it (spaces included — re-joined exactly, never word-split). A line without the
+// word, or with nothing after it, is not that field.
+fn pair_launch_plan_line_value(line: String, word: String) -> Optional<String> {
+  match string_split_on(s: line, delimiter: " ") {
+    Empty => Absent
+    Cons { head: first, tail: rest } =>
+      if first == word {
+        match rest {
+          Empty => Absent
+          Cons { head: second, tail: _ } =>
+            match second {
+              "" => Absent
+              _ => Present { value: join(rest, " ") }
+            }
+        }
+      } else {
+        Absent
+      }
+  }
+}
+
+// STRICT READ: exactly four lines, exact header, exact field words in exact order, trailing newline present
+// (the split's fifth piece must be the terminator), and every adoption check re-applied — the reader never
+// trusts bytes that merely LOOK framed. Any deviation refuses.
+fn release_pair_launch_plan_record_parse(text: String) -> PairLaunchPlanRecord {
+  match string_split_on(s: text, delimiter: pair_launch_plan_frame_line_separator) {
+    Cons { head: l1, tail: r1 } =>
+      match r1 {
+        Cons { head: l2, tail: r2 } =>
+          match r2 {
+            Cons { head: l3, tail: r3 } =>
+              match r3 {
+                Cons { head: l4, tail: r4 } =>
+                  match r4 {
+                    Cons { head: extra, tail: more } =>
+                      match more {
+                        Empty =>
+                          match extra {
+                            "" => release_pair_launch_plan_record_fields(l1: l1, l2: l2, l3: l3, l4: l4)
+                            _ => pair_launch_plan_field_absent("the launch plan record carries trailing bytes after the revision line" as NonEmptyStr)
+                          }
+                        Cons { head: _, tail: _ } =>
+                          pair_launch_plan_field_absent("the launch plan record carries more than its four framed lines" as NonEmptyStr)
+                      }
+                    Empty =>
+                      pair_launch_plan_field_absent("the launch plan record is missing its terminating newline" as NonEmptyStr)
+                  }
+                Empty => pair_launch_plan_field_absent("the launch plan record is missing its revision line" as NonEmptyStr)
+              }
+            Empty => pair_launch_plan_field_absent("the launch plan record is missing its source root line" as NonEmptyStr)
+          }
+        Empty => pair_launch_plan_field_absent("the launch plan record is missing its executable line" as NonEmptyStr)
+      }
+    Empty => pair_launch_plan_field_absent("the launch plan record is empty" as NonEmptyStr)
+  }
+}
+
+fn release_pair_launch_plan_record_fields(l1: String, l2: String, l3: String, l4: String) -> PairLaunchPlanRecord {
+  let header = pair_launch_plan_frame_header as String
+  if l1 != header {
+    pair_launch_plan_field_absent("the launch plan record header is not the framed header" as NonEmptyStr)
+  } else {
+    match pair_launch_plan_line_value(line: l2, word: pair_launch_plan_field_executable_word as String) {
+      Absent => pair_launch_plan_field_absent("the executable line is not the framed executable field" as NonEmptyStr)
+      Present { value: exe } => match pair_launch_plan_line_value(line: l3, word: pair_launch_plan_field_source_root_word as String) {
+        Absent => pair_launch_plan_field_absent("the source root line is not the framed source root field" as NonEmptyStr)
+        Present { value: root } => match pair_launch_plan_line_value(line: l4, word: pair_launch_plan_field_revision_word as String) {
+          Absent => pair_launch_plan_field_absent("the revision line is not the framed revision field" as NonEmptyStr)
+          Present { value: rev } =>
+            // THE SAME ABSOLUTE-PATH ADMISSION AS THE MODEL FOLD (prefix, not "contains a slash"): the
+            // disk-side reader must never be weaker than the in-memory authority that wrote the bytes.
+            if !exe.starts_with(prefix: "/") {
+              pair_launch_plan_field_absent("the framed executable is not an absolute path" as NonEmptyStr)
+            } else if !root.starts_with(prefix: "/") {
+              pair_launch_plan_field_absent("the framed source root is not an absolute path" as NonEmptyStr)
+            } else if !lower_hex_40(value: rev) {
+              pair_launch_plan_field_absent("the framed revision is not 40 lower hex characters" as NonEmptyStr)
+            } else {
+              PairLaunchPlanRecordReady { executable: exe as NonEmptyStr, source_root: root as NonEmptyStr, revision: rev as CommitSha }
+            }
+        }
+      }
+    }
+  }
+}
+
+// THE PLAN RECORD'S PATH, ONE DERIVATION (beside the selector and its staging sibling, same serving dir): the
+// admission leg writes it, the trampoline reads it, the emission names it — all through this fold.
+fn release_pair_launch_plan_path(base_root: String) -> String {
+  join([release_pair_serving_dir(base_root: base_root), "/", "pair-launch-plan"], "")
+}
+
+fn release_pair_launch_plan_staging_path(base_root: String) -> String {
+  join([release_pair_launch_plan_path(base_root: base_root), ".next"], "")
+}
+
+// THE INVOCATION-PRIVATE HANDOFF TEMPLATE (side chat #17656 round-7 P1-1; round-8 P1 correction): beside
+// the plan it shadows, this is the mktemp -d TEMPLATE the launcher mints per start — an INVOCATION-PRIVATE
+// DIRECTORY (`template.XXXXXX`, mode 0700, created by the shell before the admission leg runs). THE RECORD
+// IS THEN CREATED NEW INSIDE THAT DIRECTORY (release_pair_launch_private_plan_name), on an initially ABSENT
+// path: the file-creating form of mktemp would have OCCUPIED the create-new destination before the leg ran
+// (the reviewer executed it: WriteCreateNew's hard-link publish refuses, exit 70, the admitted image never
+// runs). The leg never unlinks or truncates to make room — create-new's EEXIST stays the race guard — and
+// the launcher reads the record exactly once, then removes the record AND the directory. The published plan
+// path stays the audit copy — never read on the start path.
+fn release_pair_launch_private_plan_template(base_root: String) -> String {
+  join([release_pair_launch_plan_path(base_root: base_root), ".private"], "")
+}
+
+// THE ONE RECORD NAME INSIDE THE PRIVATE DIRECTORY (round-8 P1): the launcher derives the handoff path as
+// <private dir>/<this name> and names it to the leg through the single env row; the leg create-news the
+// bytes at exactly that path. One row, so the two sides of the handoff cannot spell it differently.
+data release_pair_launch_private_plan_name: NonEmptyStr = "plan"
+
+// THE FIRST OPERAND OF A SEALED COMMAND. ArgvCommand is sealed, so the shared readbacks ask it this one
+// question through the model instead of reaching around the seal.
+fn release_pair_command_first_argument(cmd: ArgvCommand) -> Optional<String> {
+  match cmd.arguments {
+    Empty => Absent
+    Cons { head: h, tail: _ } => Present { value: h }
+  }
+}
+
+// THE VERIFICATION, AS AN OBSERVATION. The executor hashes the pinned executable; this fold compares that
+// observed digest to the digest the admitted receipt already carries. The three states are not interchangeable:
+// a refusal to hash (ExecUnverified) is not agreement, and a disagreement must never read as unverifiable.
+fn release_pair_executable_verification(expected: NonEmptyStr, observed: NonEmptyStr) -> PairExecutableVerification {
+  if observed == expected {
+    ExecVerified { digest: observed }
+  } else {
+    ExecMismatch { expected: expected, observed: observed }
+  }
+}
+
+fn release_pair_executable_unverified(cause: NonEmptyStr) -> PairExecutableVerification {
+  ExecUnverified { cause: cause }
+}
+
+type PairStartupAdmission
+  = StartupAdmissionBound { plan: ReleasePairLaunchPlan, revision: CommitSha }
+  | StartupAdmissionRefused { cause: NonEmptyStr }
+
+fn release_pair_startup_admission(
+  candidate: PairCandidateSelection,
+  verification: PairExecutableVerification
+) -> PairStartupAdmission {
+  match candidate {
+    CandidateRefused { cause: cause } => StartupAdmissionRefused { cause: cause }
+    CandidateSelected { selection: selection } =>
+      match verification {
+        ExecUnverified { cause: cause } =>
+          StartupAdmissionRefused {
+            cause: concat("the selected executable could not be verified: ", cause) as NonEmptyStr
+          }
+        ExecMismatch { expected: expected, observed: observed } =>
+          StartupAdmissionRefused {
+            cause: concat(
+              "the selected executable at the admitted locus is not the delivered pair: digest ",
+              concat(observed, concat(" observed, digest ", concat(expected, " admitted by the receipt")))
+            ) as NonEmptyStr
+          }
+        ExecVerified { digest: digest } =>
+          if digest != selection.digest {
+            StartupAdmissionRefused {
+              cause: concat(
+                "the verified digest ",
+                concat(digest, concat(" does not equal the digest the admitted receipt names, ", selection.digest))
+              ) as NonEmptyStr
+            }
+          } else {
+            StartupAdmissionBound {
+              plan: release_pair_launch_plan(selection: selection),
+              revision: selection.head,
+            }
+          }
+      }
+  }
+}
+
+// ---------------------------------------------------------------- the launch revision: a declared source, never a fallback
+
+// THE REVISION IS A DECLARED CHOICE PER DEPLOYMENT MODE, not an anonymous optional string that tries its luck.
+//   apply-installed   — RevisionBoundAtEmission: the revision was bound when the unit was emitted (the standing
+//                       behavior of the existing launch plan; unchanged here);
+//   pair-delivered    — RevisionDerivedAtInvocation: the revision is derived from the ADMITTED release locus at
+//                       THIS invocation; an unreadable or malformed receipt REFUSES (StartupAdmissionRefused, above)
+//                       and never falls back to a frozen revision;
+//   retraction        — no launch is admitted (the retraction lane's authority).
+// The pair path supplies the EXISTING `--arg release_revision` from the admitted invocation; the identity is not
+// made optional inside the ingress model, and no new healthz field is introduced.
+type PairLaunchRevision
+  = LaunchRevisionFromPairAdmission { revision: CommitSha }
+  | LaunchRevisionRefused { cause: NonEmptyStr }
+
+fn release_pair_launch_revision_text(revision: PairLaunchRevision) -> Optional<String> {
+  match revision {
+    LaunchRevisionFromPairAdmission { revision: revision } => Present { value: revision }
+    LaunchRevisionRefused { cause: _ } => Absent
+  }
+}
+
+// ---------------------------------------------------------------- activation: what the service ACTUALLY runs
+
+// THE OBSERVED INVOCATION. The activation witness reads the running service back through /proc — the SAME reading
+// home the build-cache endpoint observer uses — and pairs it with what the service REPORTS. Every field below was
+// CARRIED by a reading that named the invocation it was taken under (PairInvocationReading), and the mint accepts
+// only readings that all carry the SAME identity — so this record cannot be assembled across different service
+// starts, and the invocation label here is correlated, not asserted. The digest and the reported revision are
+// Optional — observed only when the readback actually established them (the wet readback's job on srv1; supplied
+// here for the model).
+type PairProcessObservation sole_constructor {
+  invocation: NonEmptyStr,
+  pid: Nat,
+  exe: NonEmptyStr,
+  cwd: NonEmptyStr,
+  exe_digest: Optional<NonEmptyStr>,
+  reported_revision: Optional<String>,
+}
+
+// THE READINGS, EACH CARRYING THE INVOCATION IT WAS TAKEN UNDER — CORRELATION, NOT ASSERTION. A bare invocation
+// STRING beside independently supplied fields is an ASSERTION of correlation, and a verdict that only checks the
+// string is nonempty credits observations assembled across different service starts. Each reading of the
+// invocation (the /proc exe link, the /proc cwd link, the content digest of the executing image, the revision the
+// service reports) is minted through release_pair_invocation_reading, which refuses empty identities; the
+// observation mint below accepts the readings ONLY when every supplied reading carries the SAME invocation
+// identity. Observations from two starts cannot be laundered into one.
+type PairInvocationReading
+  = InvocationReading { invocation: NonEmptyStr, value: NonEmptyStr }
+  | ReadingUnreadable { cause: NonEmptyStr }
+
+fn release_pair_invocation_reading(invocation: String, value: String) -> Optional<PairInvocationReading> {
+  if invocation.trim().is_empty() || value.trim().is_empty() {
+    Absent
+  } else {
+    Present {
+      value: InvocationReading {
+        invocation: invocation.trim() as NonEmptyStr,
+        value: value.trim() as NonEmptyStr,
+      }
+    }
+  }
+}
+
+// A reading the executor could not take (a refused or empty /proc read) is honest absence of that reading — never
+// a value, and never a silent agreement.
+fn release_pair_reading_unreadable(cause: NonEmptyStr) -> PairInvocationReading {
+  ReadingUnreadable { cause: cause }
+}
+
+type PairObservationMint
+  = ObservedMinted { observation: PairProcessObservation }
+  | MintRefused { cause: NonEmptyStr }
+
+type PairSharedReading
+  = SharedAbsent
+  | SharedPresent { value: NonEmptyStr }
+  | SharedForeign { name: NonEmptyStr }
+
+fn pair_shared_reading(invocation: NonEmptyStr, reading: Optional<PairInvocationReading>) -> PairSharedReading {
+  match reading {
+    Absent => SharedAbsent
+    Present { value: ReadingUnreadable { cause: _ } } => SharedAbsent
+    Present { value: InvocationReading { invocation: i, value: v } } =>
+      if i == invocation { SharedPresent { value: v } } else { SharedForeign { name: i } }
+  }
+}
+
+// THE ONE MINT of an independent process observation: a RECORD of what the executor read back, correlated to ONE
+// invocation identity. The exe and cwd readings are REQUIRED (an activation observation without them observes
+// nothing); the digest and the reported revision may go unobserved — the VERDICT then declines to credit, which
+// is different from the mint inventing them. A mint is not a verdict, and nothing outside this module may write
+// one down.
+fn release_pair_process_observation(
+  pid: Nat,
+  exe: PairInvocationReading,
+  cwd: PairInvocationReading,
+  exe_digest: Optional<PairInvocationReading>,
+  reported_revision: Optional<PairInvocationReading>
+) -> PairObservationMint {
+  match exe {
+    ReadingUnreadable { cause: cause } =>
+      MintRefused { cause: concat("the executing-image reading was unreadable: ", cause) as NonEmptyStr }
+    InvocationReading { invocation: exe_invocation, value: exe_value } =>
+      match cwd {
+        ReadingUnreadable { cause: cause } =>
+          MintRefused { cause: concat("the working-root reading was unreadable: ", cause) as NonEmptyStr }
+        InvocationReading { invocation: cwd_invocation, value: cwd_value } =>
+          if cwd_invocation != exe_invocation {
+            MintRefused {
+              cause: concat(
+                "the exe and cwd readings were taken under different invocations (",
+                concat(exe_invocation, concat(" vs ", concat(cwd_invocation, "; observations assembled across service starts correlate to nothing")))
+              ) as NonEmptyStr
+            }
+          } else {
+            match pair_shared_reading(invocation: exe_invocation, reading: exe_digest) {
+              SharedForeign { name: dn } =>
+                MintRefused {
+                  cause: concat("the digest reading was taken under invocation ", concat(dn, ", not ", exe_invocation)) as NonEmptyStr
+                }
+              SharedPresent { value: d } =>
+                match pair_shared_reading(invocation: exe_invocation, reading: reported_revision) {
+                  SharedForeign { name: rn } =>
+                    MintRefused {
+                      cause: concat("the revision reading was taken under invocation ", concat(rn, ", not ", exe_invocation)) as NonEmptyStr
+                    }
+                  SharedPresent { value: r } =>
+                    ObservedMinted {
+                      observation: PairProcessObservation {
+                        invocation: exe_invocation,
+                        pid: pid,
+                        exe: exe_value,
+                        cwd: cwd_value,
+                        exe_digest: Present { value: d },
+                        reported_revision: Present { value: r },
+                      }
+                    }
+                  SharedAbsent =>
+                    ObservedMinted {
+                      observation: PairProcessObservation {
+                        invocation: exe_invocation,
+                        pid: pid,
+                        exe: exe_value,
+                        cwd: cwd_value,
+                        exe_digest: Present { value: d },
+                        reported_revision: Absent,
+                      }
+                    }
+                }
+              SharedAbsent =>
+                match pair_shared_reading(invocation: exe_invocation, reading: reported_revision) {
+                  SharedForeign { name: rn } =>
+                    MintRefused {
+                      cause: concat("the revision reading was taken under invocation ", concat(rn, ", not ", exe_invocation)) as NonEmptyStr
+                    }
+                  SharedPresent { value: r } =>
+                    ObservedMinted {
+                      observation: PairProcessObservation {
+                        invocation: exe_invocation,
+                        pid: pid,
+                        exe: exe_value,
+                        cwd: cwd_value,
+                        exe_digest: Absent,
+                        reported_revision: Present { value: r },
+                      }
+                    }
+                  SharedAbsent =>
+                    ObservedMinted {
+                      observation: PairProcessObservation {
+                        invocation: exe_invocation,
+                        pid: pid,
+                        exe: exe_value,
+                        cwd: cwd_value,
+                        exe_digest: Absent,
+                        reported_revision: Absent,
+                      }
+                    }
+                }
+            }
+          }
+      }
+  }
+}
+
+type PairActivationVerdict
+  = ActivatedWithRevision { revision: CommitSha }
+  | Refused { cause: NonEmptyStr }
+  | ActivationUndetermined { reason: NonEmptyStr }
+  | ActivationPendingReadiness { reason: NonEmptyStr }
+
+data pair_activation_unobserved_invocation_reason: NonEmptyStr = "pair activation invocation unobserved"
+
+// THE AWAITING-READINESS VERDICT (round-6 P1-3): every OBSERVABLE subject agrees with the admitted
+// selection — live invocation identity, executable, working root and the executing image's digest all read
+// back as admitted — and ONLY the health readback has not arrived. That is a started unit paying its cold
+// start on its own clock, not an undetermined reading: restarting it would restart the same admitted
+// invocation on every tick (the two-tick defect). The distinction is the fold's: ActivationUndetermined
+// stays for states whose SUBJECT agreement was never established (e.g. the executing image's digest was
+// never read back), which remain restart territory.
+data pair_activation_pending_readiness_reason: NonEmptyStr = "pair activation awaiting readiness"
+
+fn release_pair_activation_verdict(
+  selection: PairInvocationSelection,
+  observed: PairProcessObservation
+) -> PairActivationVerdict {
+  let invocation_present = !observed.invocation.is_empty()
+  if !invocation_present {
+    Refused { cause: "an activation observation without an invocation identity credits nothing: several reads that were never established to belong to one process are not evidence of a running pair" as NonEmptyStr }
+  } else if observed.exe != selection.executable {
+    Refused {
+      cause: concat(
+        "the service invocation ",
+        concat(
+          observed.invocation,
+          concat(" runs ",
+            concat(observed.exe, concat(" instead of the delivered executable ", selection.executable)))
+        )
+      ) as NonEmptyStr
+    }
+  } else if observed.cwd != selection.source_root {
+    Refused {
+      cause: concat(
+        "the service invocation ",
+        concat(
+          observed.invocation,
+          concat(" runs with working root ",
+            concat(observed.cwd, concat(" instead of the delivered source root ", selection.source_root)))
+        )
+      ) as NonEmptyStr
+    }
+  } else {
+    match observed.exe_digest {
+      Absent =>
+        ActivationUndetermined {
+          reason: concat(
+            pair_activation_unobserved_invocation_reason,
+            ": the delivered executable's identity was never read back at the running invocation, so activation is not yet observed"
+          ) as NonEmptyStr
+        }
+      Present { value: digest } =>
+        if digest != selection.digest {
+          Refused {
+            cause: concat(
+              "the running invocation ",
+              concat(
+                observed.invocation,
+                concat(" executes digest ",
+                  concat(digest, concat(" instead of the admitted digest ", selection.digest)))
+              )
+            ) as NonEmptyStr
+          }
+        } else {
+          // The invocation's OWN reported revision must be B's. A service can be launched with A's executable and
+          // B's argument, or with every path agreeing with B while it REPORTS A (the live readback reads what the
+          // process actually answers); crediting activation without the reported revision — or crediting it when the
+          // observation reports another revision — would let a mismatched invocation pass.
+          match observed.reported_revision {
+            Absent =>
+              ActivationPendingReadiness {
+                reason: concat(
+                  pair_activation_pending_readiness_reason,
+                  ": every subject reading (invocation identity, executable, working root, executing-image digest) agrees with the admitted selection and only the health readback is outstanding — a started unit paying its cold start, never a reason to restart the same invocation again"
+                ) as NonEmptyStr
+              }
+            Present { value: reported } =>
+              if reported != selection.head {
+                Refused {
+                  cause: concat(
+                    "the running invocation ",
+                    concat(
+                      observed.invocation,
+                      concat(" reports revision ",
+                        concat(reported, concat(" while the admitted pair carries ", selection.head)))
+                    )
+                  ) as NonEmptyStr
+                }
+              } else {
+                ActivatedWithRevision { revision: selection.head }
+              }
+          }
+        }
+    }
+  }
+}
+
+// The observation commands are the /proc home's own authorities, not re-spelled "/proc/..." literals: the
+// executor reads the executing image and the cwd through the same folds every other /proc observer uses.
+fn release_pair_process_exe_command(pid: Nat) -> ArgvCommand {
+  proc_pid_exe_readlink_command(pid: pid)
+}
+
+fn release_pair_process_cwd_command(pid: Nat) -> ArgvCommand {
+  proc_pid_cwd_readlink_command(pid: pid)
+}

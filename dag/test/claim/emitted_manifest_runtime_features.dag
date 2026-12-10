@@ -2,6 +2,12 @@ module test.claim.emitted_manifest_runtime_features
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // EVERY EMITTED CRATE CARRIES v1_rt.rs, AND v1_rt.rs GATES ON CARGO FEATURES.
@@ -16,11 +22,5 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // the seed unit test cli_run::emitted_crate_workspace_host::tests
 // the_runtime_crate_manifest_declares_the_runtime_gated_feature) -- so a fork between them
 // reds rather than surfacing in a CI job whose subject is something else.
-test fn emitted_runtime_gates_on_the_declared_feature() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emittedruntimecfgfix\n\nfn one() -> Int {\n  1\n}\n",
-    "src/v1_rt.rs",
-    ["#[cfg(feature = \"text_lookup_work_counter\")]"],
-    []
-  )
-}
+test data emitted_runtime_gates_on_the_declared_feature: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module emittedruntimecfgfix\n\nfn one() -> Int {\n  1\n}\n")), "src/v1_rt.rs", ["#[cfg(feature = \"text_lookup_work_counter\")]"], [])

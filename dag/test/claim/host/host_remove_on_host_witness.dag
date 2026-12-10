@@ -41,6 +41,13 @@ import gunbc.host.host_effect_realize {
   ShellExecObserved,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // -- boundary: an EMPTY RemoveForce is a TYPE ERROR, not a runtime refusal. The leaf and the pure
 // verdict used to carry an `empty path list (rm -f needs an operand)` branch each; both are deleted
 // (review 81100 on #14144) because `RemoveForce.paths` is a FreeSemigroup, so there is no value to
@@ -53,36 +60,39 @@ fn host_remove_empty_roster_fixture_source() -> String {
 }
 
 // THE POSITIVE CONTROL. The correct spelling must still compile, or the refusal above would be
-// satisfied by a checker that refuses everything and measures nothing.
+// satisfied by a checker that refuses everything and measures nothing. It does NOT compile today, and
+// the runner says whose refusal it is: see the note on the pair below -- the refusal is in an imported
+// module, not in this fixture.
+// The element carries `as NonEmptyStr` because `RemoveForce.paths` is `FreeSemigroup<NonEmptyStr>`
+// (#gunbc.host.host_effect_realize::HostRemoveTarget): `String -> NonEmptyStr` is not an implicit-safe
+// coercion (it carries a proof), and every other `RemoveForce` in the corpus writes the cast
+// (`host_remove_on_host_witness.dag:283`, `live_deploy/retract_run_witness.dag:360`). The cast is the
+// corpus spelling of that field. It is NOT what makes this fixture compile: the refusal this fixture
+// draws comes from the import closure and no cast inside the fixture can reach it.
 fn host_remove_one_roster_fixture_source() -> String {
-  "module host_remove_one_probe\n\nimport std.algebra { non_empty_singleton }\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_one_target() -> HostRemoveTarget {\n  RemoveForce { paths: non_empty_singleton(item: \"/etc/systemd/system/gunbc-oomd-sessions.slice.service\") }\n}\n"
+  "module host_remove_one_probe\n\nimport std.algebra { non_empty_singleton }\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_one_target() -> HostRemoveTarget {\n  RemoveForce { paths: non_empty_singleton(item: \"/etc/systemd/system/gunbc-oomd-sessions.slice.service\" as NonEmptyStr) }\n}\n"
 }
 
 // The fixture's `module` name IS its emitted read path (module foo_bar -> src/foo_bar.rs), so both
-// fixtures are named to match the path handed to the checker; before that, both claims were reading a
-// file that was never emitted and the negative one was passing for the wrong reason.
+// fixtures are named to match the path handed to the checker.
 //
-// They are a PAIR, and only together do they mean anything: the positive claim below proves the
-// fixture convention works at all (its own function must appear in the emitted Rust, so a fixture that
-// never emitted could not pass it). Given that proof, the negative claim's refusal can only come from
-// the empty roster itself — there is no other way for it to fail to emit.
-test fn an_empty_remove_force_roster_must_not_compile() -> Bool {
-  !compile_dag_rust_emit_check(
-    host_remove_empty_roster_fixture_source(),
-    "src/host_remove_empty_probe.rs",
-    [],
-    [],
-  )
-}
+// THE PAIR BELOW DOES NOT DISCRIMINATE, on either tree, and the runner is what says so. Both fixtures
+// import `gunbc.host.host_effect_realize`, and that import closure carries a hard diagnostic in a module
+// neither fixture mentions: `gunbc.github_effect_perform`, whose `fn publisher_jwt_from_signed`
+// (dag/gunbc/github_effect_perform.dag:647, `PublisherJwtReady { jwt: secret_of_text(jwt as String) }`)
+// refuses with TypeMismatch -- Secret expected, String got. The compile therefore refuses in the imported
+// closure before the empty roster is ever judged, and `row_refused` accepts a refusal of ANY class -- so
+// the negative claim is green without proving nonemptiness, and the positive cannot go green while the
+// imported refusal stands. What the runner reports for the negative row is BOTH refusals: the imported
+// one, and this fixture's own InternalError "empty list literal: expected type is not a collection"
+// located in `host_remove_empty_probe` at the `paths: []` literal. When the imported defect is fixed
+// (a follow-up, not this PR), the negative row must name that class and subject -- `row_refused_named` --
+// to become the discriminating control this pair was written to be.
+test data an_empty_remove_force_roster_must_not_compile: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(host_remove_empty_roster_fixture_source())), "src/host_remove_empty_probe.rs")
 
-test fn a_one_path_remove_force_roster_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    host_remove_one_roster_fixture_source(),
-    "src/host_remove_one_probe.rs",
-    ["pub fn host_remove_probe_one_target("],
-    [],
-  )
-}
+test data a_one_path_remove_force_roster_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(host_remove_one_roster_fixture_source())), "src/host_remove_one_probe.rs", ["pub fn host_remove_probe_one_target("], [])
 
 // -- the RED (discriminating): RemoveEmptyDirectory on a NON-EMPTY dir is the loud refusal, never
 // widened to -rf. Under the old bash this was an opaque `exit 1` under `set -e`; under the leaf it

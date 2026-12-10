@@ -358,6 +358,10 @@ type SystemdServiceDirective
   | RuntimeMaxSec { duration: NonEmptyStr }
   | ServiceExitType { exit_type: SystemdExitType }
   | ServiceKillMode { mode: SystemdKillMode }
+  // systemd.service(5) (v255) OOMPolicy=: what the manager does when the kernel's OOM killer kills a process of the unit.
+  // `stop` -- "the unit is stopped", its result `oom-kill` -- is DefaultOOMPolicy='s default, which a host may change, so
+  // a unit whose reading depends on it names it.
+  | ServiceOomPolicy { policy: SystemdOomPolicy }
   | RestartSec { duration: NonEmptyStr }
   | ServiceTasksMax { count: Int }
   // systemd.resource-control(5) on the service's own cgroup; the knob and value have one owner each.
@@ -571,6 +575,19 @@ type SystemdIoSchedulingClass
 type SystemdExitType
   = ExitTypeMain
   | ExitTypeCgroup
+
+type SystemdOomPolicy
+  = OomPolicyContinue
+  | OomPolicyStop
+  | OomPolicyKill
+
+fn systemd_oom_policy_wire(policy: SystemdOomPolicy) -> String {
+  match policy {
+    OomPolicyContinue => "continue"
+    OomPolicyStop => "stop"
+    OomPolicyKill => "kill"
+  }
+}
 
 type SystemdKillMode
   = KillModeControlGroup
@@ -962,6 +979,7 @@ fn systemd_service_directive_line(directive: SystemdServiceDirective) -> String 
     RuntimeMaxSec { duration: v } => join(["RuntimeMaxSec=", v as String], "")
     ServiceExitType { exit_type: v } => join(["ExitType=", systemd_exit_type_wire(exit_type: v)], "")
     ServiceKillMode { mode: v } => join(["KillMode=", systemd_kill_mode_wire(mode: v)], "")
+    ServiceOomPolicy { policy: v } => join(["OOMPolicy=", systemd_oom_policy_wire(policy: v)], "")
     RestartSec { duration: v } => join(["RestartSec=", v as String], "")
     ServiceTasksMax { count: v } => join(["TasksMax=", to_string(v)], "")
     ServiceResourceControl { directive: d } => systemd_service_resource_directive_line(directive: d)

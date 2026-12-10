@@ -28,7 +28,7 @@ import v2.compiler.lexical_scope { bind_binder, bind_value }
 import v2.compiler.resolve { LexicalBinding, LexicalDeclared, LexicalOwedFormal, LexicalUntyped, LexicalValued, ResolvedTree, resolved_tree_lexical_binding, resolved_tree_unavailable_provider }
 import v2.compiler.body_lowering_fold { TypeDeclModifier, TypeDeclModifierModuleUncovered, TypeDeclModifierRowAbsent, TypeDeclModifierRowPresent, type_decl_modifiers_include_sole_constructor, type_declaration_modifier_row_at }
 import v2.std.grammar { node_atom_identity_optional }
-import v2.compiler.inferred_tree { authored_occurrence_id, RefinementObligation, DerivedGrounding, GroundingNotDerived, NotDerivedSite, BinderTypeNodeUnfacted, BinderTypeUnjudged, DeclarationWrapperEvidenceEdgesAbsent, ProductEvidenceEdgesAbsent, LexicalReferenceValued, LexicalReferenceUntyped, LiteralTypeUnknown, RosterMemberTypeAbsent, ProjectionReceiverUnderived, ReferenceRejectedGrounding, DeclarationReferenceWithoutPath, ReferenceLookupMiss, VariantArmValueNotDerived, CallableEvidenceAbsent, MatchFrontier, ComparisonNotDerived, LiteralPayloadMember, ConstructFieldsUnbound, ConstructFormalsAuthored, ConstructTypeAbsent, FunctionValueSignatureUndetermined, InferredFacts, InferredFactsEntry, InferredTree, ObligatedInferredTree, NodeGrounding }
+import v2.compiler.inferred_tree { authored_occurrence_id, RefinementObligation, ConstructTypeAbsentCause, DerivedGrounding, GroundingNotDerived, NotDerivedSite, BinderTypeNodeUnfacted, BinderTypeUnjudged, DeclarationWrapperEvidenceEdgesAbsent, ProductEvidenceEdgesAbsent, LexicalReferenceValued, LexicalReferenceUntyped, LiteralTypeUnknown, RosterMemberTypeAbsent, ProjectionReceiverUnderived, ReferenceRejectedGrounding, DeclarationReferenceWithoutPath, ReferenceLookupMiss, VariantArmValueNotDerived, CallableEvidenceAbsent, MatchFrontier, ComparisonNotDerived, LiteralPayloadMember, ConstructFieldsUnbound, ConstructFormalsAuthored, ConstructTypeAbsent, FunctionValueSignatureUndetermined, InferredFacts, InferredFactsEntry, InferredTree, ObligatedInferredTree, NodeGrounding }
 import v2.std.algebra_structure_signature { FieldDeclared, FieldNotDeclared, GeneratorDeclared, GeneratorMalformed, GeneratorNotDeclared, InhabitanceFieldRead, InhabitanceFieldReadMalformed, InhabitanceMalformed, algebra_field_operation_type, algebra_inhabitance_field_declaration, algebra_inhabitance_field_reading, free_monoid_structure_generator_declaration, ordering_predicate_signature_node }
 import v2.std.model_core { AlgebraInhabitanceDecl }
 import std.literal_elaboration { DirectLiteral, HomomorphismDuplicated, KernelGroundingAbsent, KernelGroundingAmbiguous, KernelGroundingFound, KernelIntLiteral, KernelStringLiteral, LiteralElaborationRefusal, LiteralElaborationRefused, ViaHomomorphism, elaborate_literal_at, kernel_grounding_admits, kernel_grounding_for }
@@ -55,12 +55,12 @@ import std.optional {
   optional_absent,
   optional_present
 }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
-import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection }
+import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
+import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection, positional_payload_field_name }
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
 import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
 import v2.compiler.fold_lowering { FoldMemberFormal, RosterSignatureLookup, NotARosterPrimitiveCallRow, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_signature_at, FoldMemberRole, FoldStepTakesCollectionMember, FoldStepTakesNoMember, fold_collection_member_type, fold_loop_step, fold_realized_member_role, fold_step_body_node, fold_step_carrier_formal, fold_step_declared_return, fold_step_formal_at, fold_step_member_formal }
-import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, BindBinderSlot, BindBodySlot, BindValueSlot, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_positional_slot, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration }
+import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, content_hash, symbol_total_order, node_occurrence_allocator_after, BranchConditionSlot, BranchElseSlot, BranchThenSlot, branch_slot_target, ArrowBodyEdge, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_slot_target, match_positional_slot, match_slot_target, match_role_slots, child_slot_target, positional_child_target_nodes, symbol_lexeme, LoopBoundMeasure, LoopCarrierBinder, LoopDomainValue, LoopEdgeUnrecognized, LoopIteratedBody, LoopRealizedDeclaration, loop_edge_role, NodeFoldDependent, fold_node_dependent, loop_domain_value_target, loop_realized_declaration_target, AdmitCallersEdge, Ambiguous, NotFound, DeclarationReferenceKind, Found, MarkedReference, NodeFoldTopDown, NotMarkedReference, Symbol, arrow_body_target_lookup, arrow_named_edge_is_contract, arrow_named_edge_is_metadata, arrow_signature_order_edge, core_edge_target_lookup, edge_is_core, edge_label_of, fold_node_topdown, match_arm_pattern_edge, match_arm_node_conforms, bind_key_edge, MatchArmBodyEdge, MatchArmPatternEdge, node_subtree_nodes, resolved_reference_body_kind, symbol_eq, symbol_intern_lexeme, StructuralLabel, host_text_type_node, symbol_type_node, node_rebuild, node_with_occurrence_id, Arrow, Atom, Bind, Branch, ComputationNode, Conj, Disj, Edge, Instantiation, Loop, Match, Authored, Node, NodeFold, Positional, Transform, TypeNode, is_empty_conj_root, Value, all_edges_positional, canonicalize_node_strip_provenance, fold_node, loop_edge_contributes_to_iteration_fold, well_formed, NotADeclaration }
 import v2.std.list_introduction { list_introduction_elements_optional, list_introduction_head_path }
 import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, ApplicationSlot, ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, application_actual_edges, application_binding_plan, anonymous_signature_arrow, application_binding_plan_over, arrow_declared_parameter_order }
 import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness, canonical_grounding_from_derived_type }
@@ -367,6 +367,32 @@ fn infer_match_coverage_undecidable_diagnostic(node: Node) -> Diagnostic {
   }
 }
 
+// A NESTED FIELD PATTERN WHOSE COVERAGE THIS JUDGMENT CANNOT DERIVE. The pattern is readable and the
+// tag it spells is declared; what is missing is the rest of the field's coproduct. Located at the
+// match, because the obligation is the match's: the arms are judged together, and one arm cannot
+// answer for another. Distinct from infer_match_coverage_undecidable, which is the inhabitance
+// relation declining to decide a WHOLE-tag obligation: here the shape, not the relation, is the
+// reason -- the arms restrict a field slot and do not exhaust what that field declares.
+fn infer_match_coverage_nested_incomplete_diagnostic(node: Node) -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_match_coverage_nested_incomplete,
+    at: node_locus(node: node),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
+}
+
+// THE SAME OBLIGATION, IN A SHAPE THIS JUDGMENT DOES NOT ATTEMPT: restrictions at more than one
+// field slot of one arm, or a restriction below the first nested position, or a field whose type
+// names no declared coproduct. Refusing is the honest answer -- a general pattern matrix is not what
+// this row's subject is, and an advisory pass here would be the fail-open admission again.
+fn infer_match_coverage_nested_undecidable_diagnostic(node: Node) -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_match_coverage_nested_undecidable,
+    at: node_locus(node: node),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
+}
+
 fn infer_transform_shape_invalid_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^infer_transform_shape_invalid,
@@ -509,14 +535,20 @@ fn inferred_facts_from_grounding(
   inferred_facts_construction(grounding: grounding, descent: descent)
 }
 
-fn inferred_facts_not_derived(
+// ONE FACT CONSTRUCTION FOR EVERY NOT-DERIVED ANSWER. The grounding arm, the descent, the denotation, the
+// instance list, the refinement carrier and the diagnostic are built HERE and nowhere else: a second copy of an
+// InferredFacts literal for the same disposition is how the two doors drifted apart in other parts of this
+// compiler, and the two entrypoints below differ only in what they PASS, never in what they build
+// (gunbc.design_argument::fail_closed -- a duplicated constructor that must stay in sync silently does not).
+fn inferred_facts_not_derived_fact(
   node: Node,
   site: NotDerivedSite,
   descent: Witness<v2.std.cardinality.TerminationProof>,
+  cause: Optional<ConstructTypeAbsentCause>
 ) -> Outcome<InferredFacts> {
   Accepted {
     value: InferredFacts {
-      grounding: GroundingNotDerived { node: node, site: site },
+      grounding: GroundingNotDerived { node: node, site: site, cause: cause },
       descent: descent,
       denotation: optional_absent(),
       type_instances: [],
@@ -528,6 +560,33 @@ fn inferred_facts_not_derived(
       )
     }
   }
+}
+
+// THE ORDINARY NOT-DERIVED DOOR: any class, no settlement cause.
+fn inferred_facts_not_derived(
+  node: Node,
+  site: NotDerivedSite,
+  descent: Witness<v2.std.cardinality.TerminationProof>
+) -> Outcome<InferredFacts> {
+  inferred_facts_not_derived_fact(node: node, site: site, descent: descent, cause: optional_absent())
+}
+
+// THE CONSTRUCT-SETTLEMENT DOOR. It establishes `ConstructTypeAbsent` ITSELF rather than accepting a site: a
+// `ConstructTypeAbsentCause` explains that class and no other, so this entrypoint cannot be used to hang a cause on
+// a class it does not explain (the frontier keeps its own defensive gate, `native_infer_construct_cause_for`, so the
+// instrument does not depend on this being the only door). Only `infer_record_construct_type`'s Absent answer
+// arrives here.
+fn inferred_facts_not_derived_with_construct_cause(
+  node: Node,
+  descent: Witness<v2.std.cardinality.TerminationProof>,
+  cause: ConstructTypeAbsentCause
+) -> Outcome<InferredFacts> {
+  inferred_facts_not_derived_fact(
+    node: node,
+    site: ConstructTypeAbsent,
+    descent: descent,
+    cause: optional_present(value: cause)
+  )
 }
 
 fn concat_inferred_facts_entries(
@@ -1567,7 +1626,7 @@ fn infer_open_type_param_atom(name: Symbol) -> Node {
 }
 
 fn infer_coproduct_type_applied_open(bindings: SymbolIndex, coproduct: QualifiedName, use_id: OccurrenceId) -> Node {
-  let head = declaration_reference_node(qn: coproduct, occurrence_id: OccurrenceSynthetic)
+  let head = v2.std.qualified_name.canonical_introduction_reference(t: coproduct)
   let params = symbol_index_declared_type_params_at(index: bindings, qualified_path: coproduct)
   match params {
     Empty => head
@@ -1635,6 +1694,72 @@ fn infer_variant_arm_reference_value_optional(
               )
             Present { value: RecordTypePayload } => optional_absent()
             Absent => optional_absent()
+          }
+      }
+  }
+}
+
+// THE USE OF A VARIANT ARM IN APPLICATION POSITION, ASKED OF THE DECLARATION — THE ONE-ARGUMENT
+// ARM OF THE SAME FACT AS THE NULLARY USE ABOVE. `Boxed(41)` and `Boxed` are one fact spelled two
+// ways: an arm names a constructor whose declared field identities are `field_decl_block`'s fields,
+// and a positional argument fills the field the declaration spells "0"
+// (v2.std.node_query positional_payload_field_name) — the same edge v2.compiler.body_lowering_fold
+// body_lower_pattern_field_edges mints for the pattern `Boxed(v) =>`, and the same field
+// v1.compiler.parse parse_positional_variant_type_fields files for the declaration `Boxed(Int)`.
+// Nothing in the authored surface distinguishes that construction from a call: both are a
+// ComputationNode(Transform) with a marked reference in operator position, so the question is not
+// answerable by shape and is not answered by shape here — it is answered by the arm's declared
+// payload, through the one payload reader (infer_declared_payload_at) that the reference-position
+// rows above already ask. A list introduction is exempt before the question: its head is the marked
+// reference to the free monoid's declaration and it applies nothing (v2.std.list_introduction).
+//
+// THE CONSEQUENCE THE JUDGE READS FROM THIS: an application this answers is not a call, so no admit
+// clause rides it and no callable evidence is demanded of the arm (infer_caller_admission_application_diags).
+// That is the same reasoning that exempts a list introduction and a type instantiation there, and it
+// is asked through this reader rather than by re-deriving the shape: one reader, one answer.
+type InferVariantArmApplication {
+  reference: Node
+  fields: List<Edge>
+}
+
+fn infer_variant_arm_application_optional(
+  node: Node,
+  bindings: SymbolIndex
+) -> Optional<InferVariantArmApplication> {
+  match node.kind {
+    TypeNode { connective: _ } => optional_absent()
+    ComputationNode { behavior: _ } =>
+      match list_introduction_elements_optional(node: node) {
+        Present { value: _ } => optional_absent()
+        Absent =>
+          if count(node.children) != 2 {
+            optional_absent()
+          } else {
+            match positional_child_target_nodes(node: node) {
+              Cons { head: callee, tail: Cons { head: argument, tail: Empty } } =>
+                match declaration_reference_path_optional(node: callee) {
+                  Absent => optional_absent()
+                  Present { value: path } =>
+                    match infer_declared_payload_at(bindings: bindings, path: path) {
+                      Present { value: VariantArmPayload } =>
+                        optional_present(
+                          value: InferVariantArmApplication {
+                            reference: callee,
+                            fields: [
+                              Edge {
+                                label: Authored { name: positional_payload_field_name() },
+                                target: argument,
+                                declaration: NotADeclaration
+                              }
+                            ]
+                          }
+                        )
+                      Present { value: RecordTypePayload } => optional_absent()
+                      Absent => optional_absent()
+                    }
+                }
+              _ => optional_absent()
+            }
           }
       }
   }
@@ -2655,6 +2780,448 @@ fn infer_match_bool_arm_rows_accept(
       }
   }
 }
+// THE TAGS ONE ARM SET CREDITS ARE NOT ALWAYS THE TAGS IT ELIMINATES. An arm that binds or wildcards
+// every field slot of its payload eliminates its alternative WHOLE, and `CoversVariant` credits it
+// honestly. An arm that puts a CONSTRUCTOR PATTERN in a field slot does not: `TypeNode { connective:
+// Disj }` eliminates only the `TypeNode` values whose `connective` is `Disj`, so crediting the whole
+// alternative is a claim about the ARM SET, true only when the arms naming that tag between them spell
+// every alternative the restricted field's own coproduct declares — in every combination those
+// restrictions can take. Two arms can each look complete at their own slot and still leave a
+// combination unhandled (`{ a: A, x: X }` and `{ a: B, y: Y }` cover neither `{ a: A, y: Y }` nor
+// `{ a: B, x: X }`), so this judgment does not fold per slot: it enumerates the product of the slots
+// SOME arm restricts and asks, of each combination, whether some arm allows it. The domains are the
+// declared alternatives of the field's coproduct, so the work is bounded; where it is not decidable in
+// that bound — a product past the bound, a restricted field whose type names no declared coproduct, an
+// arm restricting below the nested position — the match REFUSES (`infer_match_coverage_nested_
+// undecidable`) rather than admitting: no arm is credited by a coverage the compiler did not derive,
+// and an advisory pass here is exactly the fail-open admission this check exists to close (the shape
+// used to refuse as unread, so admitting it unread would be a regression, not a restoration). A match
+// with a catch-all arm never reaches the enumeration: the catch-all takes every value the arms above it
+// do not (infer_coproduct_nested_coverage_check), and its own reachability is judged where it is
+// authored (infer_coproduct_arm_after_catch_all).
+type InferNestedCoverage
+  = NestedCovered
+  | NestedMissing { field: Symbol, tag: Symbol }
+  | NestedUndecided
+
+// ONE SLOT OF AN ARM'S PAYLOAD THAT THE ARM PINS TO A TAG. A record, not a tuple, because the
+// enumeration below matches on its two halves and the meaning of each position is what the refusal
+// names.
+type InferArmSlotRestriction {
+  field: Symbol
+  tag: Symbol
+}
+
+// THE BOUND ON THE ENUMERATION, IN TOTAL WORK — the one authority for it. Each outer sweep opens ONE
+// account and threads it: infer_coproduct_nested_coverage_check opens it for the obligation over the
+// declared alternatives, and the catch-all binder's remainder walk opens one for its own tally. So this
+// bounds what a MATCH enumerates, not what one alternative enumerates: an alternative answered without
+// enumerating draws nothing on the account, and the alternatives that do enumerate draw on the same one
+// after another. The domains are declared alternatives, so a real program's product stays far below it;
+// a match whose enumeration exceeds it is declined as undecided rather than run out, and nothing is
+// admitted on an unfinished walk.
+fn infer_nested_coverage_fuel() -> Int { 4096 }
+
+// THE DECLARED ALTERNATIVES A NESTED FIELD SLOT MAY HOLD. Absent means there is no domain to enumerate
+// — the field's type names no coproduct this judgment can read — and the caller declines rather than
+// assuming a domain.
+fn infer_nested_field_slot_domain(
+  field_type: Node,
+  resolved: ResolvedTree
+) -> Optional<FreeMonoid<Symbol>> {
+  match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
+    CoproductRead { coproduct: coproduct } =>
+      optional_present(value: fold(coproduct.variants.children, init: Empty, f: fn(acc, e) {
+        match e.label {
+          Authored { name: tag } => list_snoc_item(xs: acc, item: tag)
+          StructuralLabel { label: _ } => acc
+          Positional => acc
+        }
+      }))
+    UninhabitedScrutinee => optional_absent()
+    CoproductArityMismatch => optional_absent()
+    CoproductNotDeclared => optional_absent()
+  }
+}
+
+// THE TAG THIS SET OF SLOTS PINS THIS FIELD TO, if it pins it at all. Absent = the arm puts no tag
+// pattern on the slot, so it covers every tag that slot's coproduct declares.
+fn infer_nested_restriction_pin(
+  restrictions: List<InferArmSlotRestriction>,
+  field: Symbol
+) -> Optional<Symbol> {
+  fold(restrictions, init: optional_absent(), f: fn(acc, entry) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if entry.field == field { optional_present(value: entry.tag) } else { optional_absent() }
+    }
+  })
+}
+
+// DOES THIS ARM ALLOW THE SLOT TO HOLD THIS TAG? An arm that says nothing about the slot allows every
+// tag of it; an arm that pins it allows exactly the tag it pins.
+fn infer_nested_restriction_allows(
+  restriction: InferArmFieldRestriction,
+  field: Symbol,
+  tag: Symbol
+) -> Bool {
+  match restriction {
+    ArmUnrestricted => true
+    ArmRestrictionUndecided => false
+    ArmRestrictedAt { restrictions: restrictions } =>
+      match infer_nested_restriction_pin(restrictions: restrictions, field: field) {
+        Absent => true
+        Present { value: pinned } => pinned == tag
+      }
+  }
+}
+
+// THE ARMS THAT ALLOW THIS SLOT TO HOLD THIS TAG — the narrowing step of the enumeration. An empty
+// result is exactly a combination no arm reaches, which is the refusal the caller reports.
+fn infer_nested_rows_allowing(
+  rows: List<InferCoproductArmRow>,
+  field: Symbol,
+  tag: Symbol
+) -> List<InferCoproductArmRow> {
+  fold(rows, init: Empty, f: fn(acc, row) {
+    if infer_nested_restriction_allows(restriction: row.restriction, field: field, tag: tag) {
+      list_snoc_item(xs: acc, item: row)
+    } else {
+      acc
+    }
+  })
+}
+
+// DOES ANY ARM PIN THIS SLOT? Slots no arm mentions are don't-care: every tag of them is covered, so
+// the enumeration skips them and never asks their coproduct to be readable.
+fn infer_nested_any_row_restricts(rows: List<InferCoproductArmRow>, field: Symbol) -> Bool {
+  rows |> any(fn(row) {
+    match row.restriction {
+      ArmUnrestricted => false
+      ArmRestrictionUndecided => true
+      ArmRestrictedAt { restrictions: restrictions } =>
+        match infer_nested_restriction_pin(restrictions: restrictions, field: field) {
+          Present { value: _ } => true
+          Absent => false
+        }
+    }
+  })
+}
+
+// THE ENUMERATION. At each slot some arm pins, every declared alternative of that slot is visited: the
+// rows are narrowed to those allowing it and the remaining slots are asked of the narrowed set. Every
+// combination reached by an arm, at every level, is a covered combination; a level with no remaining
+// slot is covered by construction.
+// THE SWEEP ITSELF, WITH THE WORK IT HAS SPENT. `fuel` is a WORK budget, not a depth: the sibling
+// fold below hands each alternative the budget the previous siblings LEFT, so a wide field coproduct
+// costs its whole product and a deep one its whole tree. Bounding depth instead (the first draft of
+// this judgment gave every sibling the parent's `fuel - 1`) bounded nothing that mattered: a payload
+// with seventeen alternatives in each of three slots walked 4913 combinations under a 4096 budget,
+// because each branch started from 4095 again. Exhaustion answers NestedUndecided — the existing arm
+// — so an unfinished walk is never read as coverage.
+type InferNestedSweep {
+  outcome: InferNestedCoverage
+  fuel: Int
+}
+
+fn infer_nested_slots_covered(
+  rows: List<InferCoproductArmRow>,
+  payload: Node,
+  fields: FreeMonoid<Edge>,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferNestedSweep {
+  infer_nested_slots_sweep(
+    rows: rows,
+    payload: payload,
+    fields: fields,
+    fuel: fuel,
+    resolved: resolved
+  )
+}
+
+fn infer_nested_slots_sweep(
+  rows: List<InferCoproductArmRow>,
+  payload: Node,
+  fields: FreeMonoid<Edge>,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferNestedSweep {
+  match fields {
+    Empty => InferNestedSweep { outcome: NestedCovered, fuel: fuel }
+    Cons { head: e, tail: rest } =>
+      match e.label {
+        Authored { name: slot_field } =>
+          if !infer_nested_any_row_restricts(rows: rows, field: slot_field) {
+            infer_nested_slots_sweep(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+          } else if 0 >= fuel {
+            InferNestedSweep { outcome: NestedUndecided, fuel: 0 }
+          } else {
+            match infer_conj_named_type_for_binding(domain: payload, binding: slot_field) {
+              Absent => InferNestedSweep { outcome: NestedUndecided, fuel: fuel - 1 }
+              Present { value: slot_type } =>
+                match infer_nested_field_slot_domain(field_type: slot_type, resolved: resolved) {
+                  Absent => InferNestedSweep { outcome: NestedUndecided, fuel: fuel - 1 }
+                  Present { value: slot_tags } =>
+                    match slot_tags {
+                      Empty => InferNestedSweep { outcome: NestedUndecided, fuel: fuel - 1 }
+                      Cons { head: _, tail: _ } =>
+                        fold(slot_tags, init: InferNestedSweep { outcome: NestedCovered, fuel: fuel - 1 }, f: fn(acc, slot_tag) {
+                          match acc.outcome {
+                            // The first gap, and any exhausted budget, are sticky: no later sibling can
+                            // turn an unfinished walk back into a proof.
+                            NestedMissing { field: _, tag: _ } => acc
+                            NestedUndecided => acc
+                            NestedCovered =>
+                              if 0 >= acc.fuel {
+                                InferNestedSweep { outcome: NestedUndecided, fuel: 0 }
+                              } else {
+                                match infer_nested_rows_allowing(rows: rows, field: slot_field, tag: slot_tag) {
+                                  Empty =>
+                                    InferNestedSweep {
+                                      outcome: NestedMissing { field: slot_field, tag: slot_tag },
+                                      fuel: acc.fuel - 1,
+                                    }
+                                  Cons { head: _, tail: _ } =>
+                                    infer_nested_slots_sweep(
+                                      rows: infer_nested_rows_allowing(rows: rows, field: slot_field, tag: slot_tag),
+                                      payload: payload,
+                                      fields: rest,
+                                      fuel: acc.fuel - 1,
+                                      resolved: resolved
+                                    )
+                                }
+                              }
+                          }
+                        })
+                    }
+                }
+            }
+          }
+        StructuralLabel { label: _ } =>
+          infer_nested_slots_sweep(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+        Positional =>
+          infer_nested_slots_sweep(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+      }
+  }
+}
+
+// THE TAGS AN ARM SET CREDITS, CHECKED. Arms are the rows of one match; the fold in
+// infer_coproduct_nested_coverage_check credits a declared alternative only when the arms naming it
+// cover its payload whole. THE ONE VERDICT is factored out below so the two consumers of that
+// question — the coverage obligation and the catch-all binder's remainder — ask it of the same
+// judgment and cannot drift apart: a remainder that counted a merely-mentioned tag as eliminated
+// would treat `Wrapped { inner: A }` as taking every `Wrapped`, which is the fail-open admission
+// this judgment exists to refuse (gunbc.design_argument::single_authority).
+type InferTagCoverageVerdict
+  = TagCoverageUnclaimed
+  | TagCoverageEstablished
+  | TagCoverageMissing
+  | TagCoverageUndecided
+
+// ONE DECLARED ALTERNATIVE'S COVERAGE ANSWER TOGETHER WITH THE BUDGET STILL ITS OWN. The balance is the
+// point of the record: only a walk through a field's declared domain draws on the account, so an
+// alternative answered without one — no arm claims it, an arm answers its payload whole, or its payload
+// carries no slot to enumerate — is charged nothing and leaves the whole balance to the alternatives
+// after it. Dropping the balance, as the first version of this judgment did by returning only the
+// outcome, is what let a per-match bound decay into a per-alternative one.
+type InferTagCoverageReading {
+  verdict: InferTagCoverageVerdict
+  fuel: Int
+}
+
+// WHAT DO THESE ARMS ESTABLISH ABOUT ONE DECLARED ALTERNATIVE? Unclaimed: no arm names it, so this
+// judgment says nothing (the inhabitance fold raises the honest non-exhaustive refusal, and the
+// binder's remainder counts it as left over). Established: every value of the alternative reaches a
+// body. Missing: some declared value of the field's coproduct reaches none. Undecided: the walk could
+// not finish inside its bound, or met a shape it did not produce.
+fn infer_coproduct_tag_coverage_verdict(
+  coproduct: InferMatchCoproduct,
+  rows: List<InferCoproductArmRow>,
+  variant_tag: Symbol,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferTagCoverageReading {
+  let tag_rows: FreeMonoid<InferCoproductArmRow> = fold(rows, init: Empty, f: fn(acc, row) {
+    match row.covers {
+      CoversAll => list_snoc_item(xs: acc, item: row)
+      CoversVariant { tag: t } => if t == variant_tag { list_snoc_item(xs: acc, item: row) } else { acc }
+    }
+  })
+  // NOTHING BELOW THAT DOES NOT REACH THE WALK SPENDS ANYTHING. An alternative answered without
+  // enumerating a field's declared domain hands back the balance it was given, so the alternatives after
+  // it are asked of the whole account; only the Conj branch draws, and it returns what the walk left.
+  // That is what keeps a match over a wide flat coproduct paying for the work its arms required and
+  // nothing for the number of alternatives the coproduct declares.
+  match tag_rows {
+    // No arm names this alternative: this check does not credit it, and the inhabitance fold below
+    // raises the honest non-exhaustive refusal. Silence here is not coverage.
+    Empty => InferTagCoverageReading { verdict: TagCoverageUnclaimed, fuel: fuel }
+    Cons { head: _, tail: _ } =>
+      if tag_rows |> any(fn(row) {
+        match row.restriction {
+          ArmRestrictionUndecided => true
+          ArmUnrestricted => false
+          ArmRestrictedAt { restrictions: _ } => false
+        }
+      }) {
+        InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+      } else if tag_rows |> any(fn(row) {
+        match row.restriction {
+          ArmUnrestricted => true
+          ArmRestrictedAt { restrictions: _ } => false
+          ArmRestrictionUndecided => false
+        }
+      }) {
+        // Some arm binds or wildcards the whole payload, so every value of the alternative reaches a
+        // body; the other arms only add refines, never gaps. No walk, no charge.
+        InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: fuel }
+      } else {
+        match infer_match_variant_payload(variants: coproduct.variants, tag: variant_tag) {
+          // An arm names a tag with no payload yet restricts a slot: the shape this reader cannot
+          // have produced, so it is declined, not credited.
+          Absent => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+          Present { value: payload } =>
+            match payload.kind {
+              TypeNode { connective: Conj } =>
+                match infer_nested_slots_covered(
+                  rows: tag_rows,
+                  payload: payload,
+                  fields: payload.children,
+                  fuel: fuel,
+                  resolved: resolved
+                ) {
+                  InferNestedSweep { outcome: NestedCovered, fuel: spent } =>
+                    InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: spent }
+                  InferNestedSweep { outcome: NestedMissing { field: _, tag: _ }, fuel: spent } =>
+                    InferTagCoverageReading { verdict: TagCoverageMissing, fuel: spent }
+                  InferNestedSweep { outcome: NestedUndecided, fuel: spent } =>
+                    InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: spent }
+                }
+              // A payload that is not a named-field set carries no nested slot to restrict; an arm
+              // that claims a restriction against it is a shape this reader did not produce.
+              TypeNode { connective: _ } => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+              ComputationNode { behavior: _ } => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+            }
+        }
+      }
+  }
+}
+
+// WHAT THE OBLIGATION ASKS OF ONE DECLARED ALTERNATIVE: its diagnostic answer AND the budget the
+// enumeration it required left behind. The two travel together so the fold over the coproduct's
+// alternatives cannot charge a step — let alone a fresh bound — to an alternative that did no work.
+type InferTagCheckReading {
+  outcome: Outcome<Bool>
+  fuel: Int
+}
+
+fn infer_coproduct_one_tag_nested_coverage_check(
+  node: Node,
+  coproduct: InferMatchCoproduct,
+  rows: List<InferCoproductArmRow>,
+  variant_tag: Symbol,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferTagCheckReading {
+  match infer_coproduct_tag_coverage_verdict(
+    coproduct: coproduct,
+    rows: rows,
+    variant_tag: variant_tag,
+    fuel: fuel,
+    resolved: resolved
+  ) {
+    // Silence is not coverage, and it is not a refusal here either: the inhabitance fold below raises
+    // the honest non-exhaustive cause when an alternative reaches no arm at all.
+    InferTagCoverageReading { verdict: TagCoverageUnclaimed, fuel: spent } =>
+      InferTagCheckReading { outcome: outcome_accepted(value: true), fuel: spent }
+    InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: spent } =>
+      InferTagCheckReading { outcome: outcome_accepted(value: true), fuel: spent }
+    InferTagCoverageReading { verdict: TagCoverageMissing, fuel: spent } =>
+      InferTagCheckReading {
+        outcome: outcome_rejected(infer_match_coverage_nested_incomplete_diagnostic(node: node)),
+        fuel: spent
+      }
+    InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: spent } =>
+      InferTagCheckReading {
+        outcome: outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node)),
+        fuel: spent
+      }
+  }
+}
+
+// THE OBLIGATION'S FIRST QUESTION, BEFORE ANY TAG IS CREDITED. A catch-all arm answers for every value
+// the arms above it leave, so no field-slot restriction can leave an alternative unhandled and the
+// enumeration is not needed. Otherwise each declared alternative is asked of its own arms.
+fn infer_coproduct_nested_coverage_check(
+  node: Node,
+  coproduct: InferMatchCoproduct,
+  rows: List<InferCoproductArmRow>,
+  resolved: ResolvedTree
+) -> Outcome<Bool> {
+  if rows |> any(fn(row) {
+    match row.covers {
+      CoversAll => true
+      CoversVariant { tag: _ } => false
+    }
+  }) {
+    outcome_accepted(value: true)
+  } else {
+    // ONE WORK BUDGET FOR THE WHOLE OBLIGATION, opened once for this match and threaded. Each declared
+    // alternative is asked of the balance its predecessors left and returns the balance it did not draw:
+    // an alternative answered without enumerating — nothing claims it, or an arm answers its payload
+    // whole — pays nothing for being a declared alternative, so a wide flat coproduct is bounded by the
+    // work its arms required and not by how many alternatives it spells; alternatives whose arms do
+    // require a walk draw from the same account, so what the MATCH enumerates in total is what
+    // infer_nested_coverage_fuel bounds. Charging every alternative a step whether or not it walked, or
+    // handing each one the bound afresh, are both leaks: the first refuses a program that did no work,
+    // the second admits k alternatives each enumerating under the bound without ever paying for the
+    // total. An alternative whose walk does not finish is the same NestedUndecided refusal as a shallow
+    // one: the walk that ran out proves nothing, and nothing is admitted on an unfinished walk.
+    let swept = fold(
+      coproduct.variants.children,
+      init: InferNestedObligationSweep { outcome: outcome_accepted(value: true), fuel: infer_nested_coverage_fuel() },
+      f: fn(acc, e) {
+        match acc.outcome {
+          Rejected { diagnostics: d } => InferNestedObligationSweep { outcome: Rejected { diagnostics: d }, fuel: acc.fuel }
+          Accepted { value: _, diagnostics: _ } =>
+            match e.label {
+              Authored { name: variant_tag } =>
+                {
+                  let read = infer_coproduct_one_tag_nested_coverage_check(
+                    node: node,
+                    coproduct: coproduct,
+                    rows: rows,
+                    variant_tag: variant_tag,
+                    fuel: acc.fuel,
+                    resolved: resolved
+                  )
+                  match read.outcome {
+                    Rejected { diagnostics: d } =>
+                      InferNestedObligationSweep { outcome: Rejected { diagnostics: d }, fuel: read.fuel }
+                    Accepted { value: _, diagnostics: _ } =>
+                      InferNestedObligationSweep { outcome: acc.outcome, fuel: read.fuel }
+                  }
+                }
+              StructuralLabel { label: _ } => InferNestedObligationSweep { outcome: acc.outcome, fuel: acc.fuel }
+              Positional => InferNestedObligationSweep { outcome: acc.outcome, fuel: acc.fuel }
+            }
+        }
+      }
+    )
+    swept.outcome
+  }
+}
+
+// THE ONE OBLIGATION'S WALK, WITH THE WORK LEFT IN ITS BUDGET. `fuel` is total enumeration work, not
+// nesting depth: each drawn sibling alternative and each alternative the obligation asks about charges
+// the same account, so a wide product runs out the way a deep one does.
+type InferNestedObligationSweep {
+  outcome: Outcome<Bool>
+  fuel: Int
+}
+
 
 // THE ARMS' COVERED CARRIER, JUDGED BY THE ONE RELATION. The covered carrier is the scrutinee
 // coproduct's own alternative edges, rebuilt with only the alternatives the arms name, in
@@ -2669,12 +3236,17 @@ fn infer_match_bool_arm_rows_accept(
 // question: both are projections of the same declaration (the declared Disj and a subset of its
 // edges), so the exact-structural-equality fold compares atom-for-atom within one declaration and
 // its verdict cannot depend on how the parameters are instantiated at the scrutinee.
+
 fn infer_coproduct_coverage_obligation(
   node: Node,
   scrutinee_target: Node,
   coproduct: InferMatchCoproduct,
   rows: List<InferCoproductArmRow>,
+  resolved: ResolvedTree
 ) -> Outcome<Node> {
+  match infer_coproduct_nested_coverage_check(node: node, coproduct: coproduct, rows: rows, resolved: resolved) {
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    Accepted { value: _, diagnostics: _ } =>
   let covered_children = fold(coproduct.variants.children, init: Empty, f: fn(acc, e) {
     match e.label {
       Authored { name: variant_tag } =>
@@ -2709,6 +3281,7 @@ fn infer_coproduct_coverage_obligation(
       outcome_rejected(infer_match_coverage_undecidable_diagnostic(node: node))
     v2.std.inhabitance.InhabitanceRefused { find_witness_reason: _ } =>
       outcome_rejected(infer_match_non_exhaustive_diagnostic(node: node))
+  }
   }
 }
 
@@ -3398,6 +3971,7 @@ fn infer_match_arm_body_type_underived_diagnostic(body: Node) -> Diagnostic {
 // refuses. The arm's coverage is its variant's tag, or every variant for a wildcard.
 type InferCoproductArmRow {
   covers: InferCoproductArmCoverage
+  restriction: InferArmFieldRestriction
   body: Node
   arm: Node
   catch_all_binder: Bool
@@ -3407,25 +3981,98 @@ type InferCoproductArmCoverage
   = CoversVariant { tag: Symbol }
   | CoversAll
 
-fn infer_coproduct_arm_fields_check(pat: Node, payload: Node, fields: List<Edge>) -> Outcome<Bool> {
-  fold(fields, init: Accepted { value: true, diagnostics: None }, f: fn(acc, e) {
+// WHAT ONE ARM'S FIELD SET LEAVES OPEN ABOUT ITS OWN COVERAGE. An arm whose every field slot binds or
+// is the wildcard eliminates its tag WHOLE: every value of that alternative reaches that body, so
+// crediting the tag is honest. An arm that puts a CONSTRUCTOR PATTERN in a field slot does not:
+// `TypeNode { connective: Disj }` eliminates only the `TypeNode` values whose `connective` is `Disj`,
+// and the alternatives the field's own coproduct still declares (`Conj`, `Atom { ... }`) go to no body
+// at all. Reading such an arm as covering its whole tag is how a nested pattern could be admitted
+// unread AND credited with a coverage it never established -- a fail-open admission (the refusal this
+// row's subject used to be, which is why readability alone was not the repair). The restriction is
+// therefore carried on the row, not folded away into `covers`: `ArmUnrestricted` credits the tag;
+// `ArmRestrictedAt` carries every slot the arm pins and the tag it pins it to, and credits the tag only
+// where the arms naming it exhaust those slots' declared coproducts TOGETHER (the enumeration in
+// infer_nested_slots_covered — pinning each slot on its own is not enough, because coverage is a claim
+// about combinations). Anything this judgment does not decide -- a restriction below the nested
+// position, a pinned field whose type names no declared coproduct, a product past the bound -- is
+// `ArmRestrictionUndecided` and refuses. No arm is ever credited by a verdict the compiler cannot
+// derive.
+type InferArmFieldRestriction
+  = ArmUnrestricted
+  | ArmRestrictedAt { restrictions: List<InferArmSlotRestriction> }
+  | ArmRestrictionUndecided
+
+// THE FOLD THAT MERGES ONE ARM'S SLOT VERDICTS. A slot that binds or wildcards restricts nothing; the
+// pins of both halves join; anything undecided makes the arm undecided, because an arm whose innermost
+// shape this judgment cannot read cannot be credited with the coverage of its tag.
+fn infer_arm_field_restriction_combine(
+  left: InferArmFieldRestriction,
+  right: InferArmFieldRestriction
+) -> InferArmFieldRestriction {
+  match left {
+    ArmRestrictionUndecided => ArmRestrictionUndecided
+    ArmUnrestricted => right
+    ArmRestrictedAt { restrictions: ls } =>
+      match right {
+        ArmRestrictionUndecided => ArmRestrictionUndecided
+        ArmUnrestricted => left
+        ArmRestrictedAt { restrictions: rs } =>
+          ArmRestrictedAt { restrictions: append_all(xs: ls, ys: rs) }
+      }
+  }
+}
+
+// THE JOIN OF TWO PIN LISTS. `fold` over the first with the second as the seed, so no new list idiom
+// enters the file: the order of pins is irrelevant, each is read by name.
+fn append_all(xs: List<InferArmSlotRestriction>, ys: List<InferArmSlotRestriction>) -> List<InferArmSlotRestriction> {
+  fold(xs, init: ys, f: fn(acc, x) { Cons { head: x, tail: acc } })
+}
+
+// ONE ARM'S FIELD SET, CHECKED AGAINST THE DECLARATION, AT EVERY POSITION. A field slot holds a
+// binder (the row's specimen: the `node` of `Present { value: node }`, which resolve leaves as a
+// lexical reference to its own occurrence), the wildcard, or a NESTED CONSTRUCTOR PATTERN over the
+// type that field DECLARES — `TypeNode { connective: Disj }`, `Atom { identity: sym }`. The nested
+// pattern is not a second form: it is the same arm pattern one position down, so it is read by the
+// one arm-pattern reader (infer_coproduct_arm_pattern) and checked against the coproduct the
+// field's declared type names (infer_match_coproduct_of_type), which is the same reader the scrutinee
+// of a match is checked with. What this refuses is a pattern the declaration does not answer: a
+// field the variant does not declare, a tag the field's coproduct does not declare, an edge with no
+// field name at all. Fail-closed both ways — a nested pattern whose field type names no coproduct
+// stays refused here, it is never accepted unread.
+fn infer_coproduct_arm_fields_check(
+  pat: Node,
+  payload: Node,
+  fields: List<Edge>,
+  resolved: ResolvedTree
+) -> Outcome<InferArmFieldRestriction> {
+  fold(fields, init: Accepted { value: ArmUnrestricted, diagnostics: None }, f: fn(acc, e) {
     match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
-      Accepted { value: _, diagnostics: _ } =>
+      Accepted { value: restriction, diagnostics: _ } =>
         match e.label {
           Positional => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: pat))
           StructuralLabel { label: _ } => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: pat))
           Authored { name: field } =>
             match infer_conj_named_type_for_binding(domain: payload, binding: field) {
               Absent => outcome_rejected(infer_match_pattern_field_not_declared_diagnostic(pattern: pat))
-              Present { value: _ } =>
+              Present { value: field_type } =>
                 match infer_field_pattern_binds(target: e.target) {
                   Present { value: _ } => acc
                   Absent =>
                     if infer_field_pattern_is_wildcard(target: e.target) {
                       acc
                     } else {
-                      outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: e.target))
+                      match infer_nested_field_pattern_check(
+                        pat: pat,
+                        target: e.target,
+                        field: field,
+                        field_type: field_type,
+                        resolved: resolved
+                      ) {
+                        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+                        Accepted { value: slot, diagnostics: d } =>
+                          Accepted { value: infer_arm_field_restriction_combine(left: restriction, right: slot), diagnostics: d }
+                      }
                     }
                 }
             }
@@ -3434,7 +4081,62 @@ fn infer_coproduct_arm_fields_check(pat: Node, payload: Node, fields: List<Edge>
   })
 }
 
-fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct) -> Outcome<InferCoproductArmRow> {
+// THE NESTED PATTERN IN A FIELD SLOT, CHECKED AGAINST THE COPRODUCT THE FIELD DECLARES. A nullary
+// field pattern (`connective: Disj`) arrives as the resolved reference to the arm — the bare atom was
+// classified a constructor by v2.compiler.resolve resolve_pattern_atom_names_constructor and rewritten
+// to its declaration — so the tag is the reference's last segment and there are no field edges; a
+// constructed field pattern (`connective: Atom { identity: sym }`) arrives with its tag beside its
+// field edges, which are checked by the same fold one level down. A tag the field's coproduct does
+// not declare refuses as the arm-level check refuses it (infer_match_pattern_variant_not_declared);
+// a field type that names no coproduct cannot carry a constructor pattern and stays refused.
+fn infer_nested_field_pattern_check(
+  pat: Node,
+  target: Node,
+  field: Symbol,
+  field_type: Node,
+  resolved: ResolvedTree
+) -> Outcome<InferArmFieldRestriction> {
+  match infer_coproduct_arm_pattern(pat: target) {
+    ArmPatternWildcard => outcome_accepted(value: ArmUnrestricted)
+    ArmPatternBinder { name: _ } =>
+      outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
+    ArmPatternUnread => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
+    ArmPatternVariant { tag: tag, fields: fields } =>
+      match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
+        CoproductRead { coproduct: coproduct } =>
+          match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
+            Absent => outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: pat))
+            Present { value: payload } =>
+              // THE SLOT RESTRICTS ITS OUTER TAG AT THIS FIELD. What the nested pattern itself does
+              // below this position decides whether the outer arm's coverage is decidable at all: a
+              // nested arm that binds or wildcards every one of ITS slots eliminates that nested
+              // alternative whole, so the outer restriction is exactly the pin `{ field, tag }` and the
+              // enumeration can compare the arms against the field's declared coproduct. Anything
+              // restricting again below here is left undecided, never credited.
+              match infer_coproduct_arm_fields_check(pat: target, payload: payload, fields: fields, resolved: resolved) {
+                Rejected { diagnostics: d } => Rejected { diagnostics: d }
+                Accepted { value: inner, diagnostics: d } =>
+                  match inner {
+                    ArmUnrestricted =>
+                      Accepted {
+                        value: ArmRestrictedAt {
+                          restrictions: Cons { head: InferArmSlotRestriction { field: field, tag: tag }, tail: Empty }
+                        },
+                        diagnostics: d
+                      }
+                    ArmRestrictedAt { restrictions: _ } => Accepted { value: ArmRestrictionUndecided, diagnostics: d }
+                    ArmRestrictionUndecided => Accepted { value: ArmRestrictionUndecided, diagnostics: d }
+                  }
+              }
+          }
+        UninhabitedScrutinee => outcome_rejected(infer_match_scrutinee_not_coproduct_diagnostic(node: target))
+        CoproductArityMismatch => outcome_rejected(infer_match_type_argument_arity_mismatch_diagnostic(node: target))
+        CoproductNotDeclared => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
+      }
+  }
+}
+
+fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct, resolved: ResolvedTree) -> Outcome<InferCoproductArmRow> {
   match find_core_child(root: arm, marker: MatchArmPatternEdge) {
     Rejected { diagnostics: _ } => outcome_rejected(infer_match_shape_invalid_diagnostic(node: arm))
     Accepted { value: pat, diagnostics: _ } =>
@@ -3444,17 +4146,17 @@ fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct) -> Outcome
           match infer_coproduct_arm_pattern(pat: pat) {
             ArmPatternUnread => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: pat))
             ArmPatternWildcard =>
-              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, body: body, arm: arm, catch_all_binder: false })
+              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, restriction: ArmUnrestricted, body: body, arm: arm, catch_all_binder: false })
             ArmPatternBinder { name: _ } =>
-              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, body: body, arm: arm, catch_all_binder: true })
+              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, restriction: ArmUnrestricted, body: body, arm: arm, catch_all_binder: true })
             ArmPatternVariant { tag: tag, fields: fields } =>
               match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
                 Absent => outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: arm))
                 Present { value: payload } =>
                   bind_outcome(
-                    o: infer_coproduct_arm_fields_check(pat: pat, payload: payload, fields: fields),
-                    f: fn(_checked) {
-                      outcome_accepted(value: InferCoproductArmRow { covers: CoversVariant { tag: tag }, body: body, arm: arm, catch_all_binder: false })
+                    o: infer_coproduct_arm_fields_check(pat: pat, payload: payload, fields: fields, resolved: resolved),
+                    f: fn(checked) {
+                      outcome_accepted(value: InferCoproductArmRow { covers: CoversVariant { tag: tag }, restriction: checked, body: body, arm: arm, catch_all_binder: false })
                     }
                   )
               }
@@ -3647,7 +4349,7 @@ fn infer_match_coproduct_rows(
     match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
       Accepted { value: rows, diagnostics: d } =>
-        match infer_coproduct_arm_row(arm: arm, coproduct: coproduct) {
+        match infer_coproduct_arm_row(arm: arm, coproduct: coproduct, resolved: resolved) {
           Rejected { diagnostics: r } => Rejected { diagnostics: r }
           Accepted { value: row, diagnostics: _ } => Accepted { value: list_snoc_item(xs: rows, item: row), diagnostics: d }
         }
@@ -3658,10 +4360,10 @@ fn infer_match_coproduct_rows(
       match infer_coproduct_arm_after_catch_all(rows: rows) {
         Present { value: unreachable } => outcome_rejected(infer_match_arm_unreachable_diagnostic(arm: unreachable))
         Absent =>
-      match infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: rows, coproduct: coproduct) {
+      match infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: rows, coproduct: coproduct, resolved: resolved) {
         Present { value: binder_arm } => outcome_rejected(infer_match_catch_all_binder_widens_over_a_nullary_diagnostic(arm: binder_arm))
         Absent =>
-      match infer_coproduct_coverage_obligation(node: node, scrutinee_target: scrutinee_target, coproduct: coproduct, rows: rows) {
+      match infer_coproduct_coverage_obligation(node: node, scrutinee_target: scrutinee_target, coproduct: coproduct, rows: rows, resolved: resolved) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
         Accepted { value: _, diagnostics: _ } =>
           {
@@ -3719,48 +4421,133 @@ fn infer_match_coproduct_rows(
 // 2026-10-25, after review 86112; keen-heron-809 co-reviews. The residual (a misspelling over a singleton
 // remainder, accepted and behaviour-identical) is recorded on gunbc.recurring_failure_mode
 // a_misspelled_nullary_variant_in_the_last_arm_reads_as_a_catch_all_binder.
-fn infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: List<InferCoproductArmRow>, coproduct: InferMatchCoproduct) -> Optional<Node> {
-  let walked = fold(rows, init: InferBinderRemainderWalk { earlier: Empty, found: Absent }, f: fn(acc, row) {
-    match acc.found {
-      Present { value: _ } => acc
-      Absent =>
-        if row.catch_all_binder && infer_remainder_widens_over_a_nullary(variants: coproduct.variants, earlier: acc.earlier) {
-          InferBinderRemainderWalk { earlier: acc.earlier, found: Present { value: row.arm } }
-        } else {
-          match row.covers {
-            CoversVariant { tag: t } => InferBinderRemainderWalk { earlier: list_snoc_item(xs: acc.earlier, item: t), found: Absent }
-            CoversAll => acc
+// ONE PASS OVER THE ARMS FOR THE MATCH, on one budget. The walk consults the coverage authority once per
+// outer alternative while tallying what a trailing binder would still have to bind, so the balance is
+// opened here — once for this match — and every consultation is asked of what the previous ones left.
+// Reopening the account per alternative (the first version of this guard did) means a binder whose
+// remainder is made of alternatives that each need a walk is never asked to pay for the total.
+fn infer_coproduct_catch_all_binder_widening_over_a_nullary(
+  rows: List<InferCoproductArmRow>,
+  coproduct: InferMatchCoproduct,
+  resolved: ResolvedTree
+) -> Optional<Node> {
+  let walked = fold(
+    rows,
+    init: InferBinderRemainderWalk { preceding: Empty, found: Absent, fuel: infer_nested_coverage_fuel() },
+    f: fn(acc, row) {
+      match acc.found {
+        Present { value: _ } => acc
+        Absent =>
+          if !row.catch_all_binder {
+            InferBinderRemainderWalk {
+              preceding: list_snoc_item(xs: acc.preceding, item: row),
+              found: Absent,
+              fuel: acc.fuel
+            }
+          } else {
+            let read = infer_remainder_widens_over_a_nullary(
+              variants: coproduct.variants,
+              preceding: acc.preceding,
+              coproduct: coproduct,
+              fuel: acc.fuel,
+              resolved: resolved
+            )
+            if read.widens {
+              InferBinderRemainderWalk {
+                preceding: acc.preceding,
+                found: Present { value: row.arm },
+                fuel: read.fuel
+              }
+            } else {
+              InferBinderRemainderWalk {
+                preceding: list_snoc_item(xs: acc.preceding, item: row),
+                found: Absent,
+                fuel: read.fuel
+              }
+            }
           }
-        }
+      }
     }
-  })
+  )
   walked.found
 }
 
 type InferBinderRemainderWalk {
-  earlier: List<Symbol>
+  preceding: List<InferCoproductArmRow>
   found: Optional<Node>
+  fuel: Int
 }
 
-fn infer_remainder_widens_over_a_nullary(variants: Node, earlier: List<Symbol>) -> Bool {
-  let left = fold(variants.children, init: InferRemainderTally { alternatives: 0, nullary: false }, f: fn(acc, e) {
+// WHAT THE ARMS ABOVE THE BINDER LEAVE IT. An alternative is out of the remainder only when those
+// arms ESTABLISH its coverage — the same verdict the coverage obligation asks
+// (infer_coproduct_tag_coverage_verdict), never a second reading of the arms. Counting a tag the
+// moment an arm mentions it was the defect this closes: with `type Inner = A | B` and
+// `type Outer = Wrapped { inner: Inner } | Missing`, the arms `Wrapped { inner: A } => ..` and
+// `remaining => ..` leave `Wrapped { inner: B }` for the binder as well as `Missing`, so the binder
+// widens over two alternatives, one of them nullary, and refuses. `Wrapped` is not established (its
+// field's `B` reaches no body), so it stays in the remainder and the tally sees two.
+// DOES A BINDER AT THIS POSITION HAVE MORE THAN ONE ALTERNATIVE LEFT TO IT, and what did answering that
+// cost? The tally asks the coverage authority — the same judgment the obligation uses, never a second
+// reading of the arms — of each declared alternative, on the balance the previous tallies left. Anything
+// short of an established alternative counts as still there: an unclaimed one, one the arms leave a gap
+// in, and one whose walk the bound would not finish are all values a binder would have to bind, so an
+// unfinished question widens the binder rather than excusing it.
+fn infer_remainder_widens_over_a_nullary(
+  variants: Node,
+  preceding: List<InferCoproductArmRow>,
+  coproduct: InferMatchCoproduct,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferRemainderReading {
+  let swept = fold(variants.children, init: InferRemainderTally { alternatives: 0, nullary: false, fuel: fuel }, f: fn(acc, e) {
     match e.label {
       Authored { name: tag } =>
-        if contains(xs: earlier, item: tag, eq: fn(x, y) { x == y }) {
-          acc
-        } else {
-          InferRemainderTally { alternatives: acc.alternatives + 1, nullary: acc.nullary || infer_empty_product_shape(node: e.target) }
+        match infer_coproduct_tag_coverage_verdict(
+          coproduct: coproduct,
+          rows: preceding,
+          variant_tag: tag,
+          fuel: acc.fuel,
+          resolved: resolved
+        ) {
+          InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: spent } =>
+            InferRemainderTally { alternatives: acc.alternatives, nullary: acc.nullary, fuel: spent }
+          InferTagCoverageReading { verdict: TagCoverageUnclaimed, fuel: spent } =>
+            InferRemainderTally {
+              alternatives: acc.alternatives + 1,
+              nullary: acc.nullary || infer_empty_product_shape(node: e.target),
+              fuel: spent
+            }
+          InferTagCoverageReading { verdict: TagCoverageMissing, fuel: spent } =>
+            InferRemainderTally {
+              alternatives: acc.alternatives + 1,
+              nullary: acc.nullary || infer_empty_product_shape(node: e.target),
+              fuel: spent
+            }
+          InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: spent } =>
+            InferRemainderTally {
+              alternatives: acc.alternatives + 1,
+              nullary: acc.nullary || infer_empty_product_shape(node: e.target),
+              fuel: spent
+            }
         }
       StructuralLabel { label: _ } => acc
       Positional => acc
     }
   })
-  (left.alternatives >= 2) && left.nullary
+  InferRemainderReading { widens: (swept.alternatives >= 2) && swept.nullary, fuel: swept.fuel }
+}
+
+// THE BALANCE THE TALLY LEFT, beside the answer. Carrying it out is what lets the walk above spend one
+// account for the match instead of a fresh one per alternative.
+type InferRemainderReading {
+  widens: Bool
+  fuel: Int
 }
 
 type InferRemainderTally {
   alternatives: Int
   nullary: Bool
+  fuel: Int
 }
 
 fn infer_match_catch_all_binder_widens_over_a_nullary_diagnostic(arm: Node) -> Diagnostic {
@@ -4941,13 +5728,24 @@ fn infer_resolved_lookup(resolved: ResolvedTree, path: QualifiedName) -> Optiona
   infer_indexes_lookup(bindings: resolved.symbol_index, bodies: resolved.resolved_declarations, path: path)
 }
 
-fn infer_resolved_payload(resolved: ResolvedTree, path: QualifiedName) -> Optional<DeclaredPayloadKind> {
-  match symbol_index_declaring_path_of(index: resolved.symbol_index, target: path) {
+// THE DECLARED PAYLOAD KIND OF A PATH, ASKED OF THE INDEX THAT HOLDS IT. `infer_resolved_payload`
+// below is this same question at a ResolvedTree; there is one answer and one place that computes it,
+// so a consumer that holds only the index (the caller-admission judge, the application-position
+// reader) asks the identical question rather than re-deriving a payload from shape.
+fn infer_declared_payload_at(
+  bindings: SymbolIndex,
+  path: QualifiedName
+) -> Optional<DeclaredPayloadKind> {
+  match symbol_index_declaring_path_of(index: bindings, target: path) {
     MentionDeclaringUnique { declaring: declaring } =>
-      symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: declaring)
+      symbol_index_declared_payload_at(index: bindings, qualified_path: declaring)
     MentionDeclaringUnavailable => optional_absent()
     MentionDeclaringContested { claimants: _ } => optional_absent()
   }
+}
+
+fn infer_resolved_payload(resolved: ResolvedTree, path: QualifiedName) -> Optional<DeclaredPayloadKind> {
+  infer_declared_payload_at(bindings: resolved.symbol_index, path: path)
 }
 
 // A STORED COPRODUCT IS ITSELF THE DECLARATION. Its variant tags are authored edges, and v2.std.node_query
@@ -7149,7 +7947,7 @@ fn infer_freemonoid_type_of(element_type: Node) -> Node {
   Node {
     kind: TypeNode { connective: Instantiation },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: list_introduction_head_path(), occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
+      Edge { label: Positional, target: v2.std.qualified_name.canonical_introduction_reference(t: list_introduction_head_path()), declaration: NotADeclaration },
       Edge { label: Positional, target: canonicalize_node_strip_provenance(n: element_type), declaration: NotADeclaration }
     ],
     occurrence_id: OccurrenceSynthetic
@@ -7404,7 +8202,7 @@ fn infer_unsolved_constructor_type_variable_diagnostic(node: Node) -> Diagnostic
 // (`let x = Absent`): the variable is minted at the use and stays unbound. An unbound variable is the
 // counted frontier, never an admission -- the let is refused at its value.
 fn infer_unannotated_let_unsolved_refusal(node: Node, entries: Map<Node, List<InferredFacts>>, resolved: ResolvedTree) -> Outcome<Map<Node, List<InferredFacts>>> {
-  match bind_slot_target(n: node, slot: BindValueSlot) {
+  match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
     Absent => outcome_accepted(entries)
     Present { value: bound } =>
       match lookup_inferred_facts_in_entries(entries: entries, key: bound) {
@@ -7437,7 +8235,7 @@ fn infer_bind_annotation_check(node: Node, entries: Map<Node, List<InferredFacts
   match type_annotation_optional(n: node) {
     Absent => outcome_accepted(entries)
     Present { value: annotation } =>
-      match bind_slot_target(n: node, slot: BindValueSlot) {
+      match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
         Absent => outcome_rejected(infer_transform_shape_invalid_diagnostic(node: node))
         Present { value: bound } =>
           infer_judge_declared_position_closing(
@@ -9038,8 +9836,27 @@ fn infer_variant_arm_construct(
 // no parallel carrier map.
 fn infer_record_construct_read(node: Node, resolved: ResolvedTree) -> InferConstructRead {
   match construct_tag_optional(n: node) {
-    Absent => ConstructNotARecord
     Present { value: reference } =>
+      infer_construct_read_of_reference(reference: reference, resolved: resolved)
+    Absent =>
+      // THE POSITIONAL DOOR OF THE SAME READER. `Boxed(41)` carries no construct tag: the surface
+      // spells a construction and a call alike, and only the arm's declared payload tells them
+      // apart (infer_variant_arm_application_optional). Asked once, here, and the answer is the
+      // same carrier the brace spelling arrives with — the arm's path, its declared fields as the
+      // formals and the variant it inhabits — so every consumer below reads one construction
+      // either way it was written.
+      match infer_variant_arm_application_optional(node: node, bindings: resolved.symbol_index) {
+        Absent => ConstructNotARecord
+        Present { value: arm_use } =>
+          infer_construct_read_of_reference(reference: arm_use.reference, resolved: resolved)
+      }
+  }
+}
+
+fn infer_construct_read_of_reference(
+  reference: Node,
+  resolved: ResolvedTree
+) -> InferConstructRead {
       match declaration_reference_path_optional(node: reference) {
         Absent => ConstructNotARecord
         Present { value: path } =>
@@ -9083,7 +9900,6 @@ fn infer_record_construct_read(node: Node, resolved: ResolvedTree) -> InferConst
               }
           }
       }
-  }
 }
 
 // EVERY FIELD-SET REFUSAL NAMES THE RECORD AND THE FIELD. Located at the value for a field the
@@ -9208,11 +10024,32 @@ type InferRecordFieldBinding
   | RecordFieldsRefused { diagnostic: Diagnostic }
   | RecordPayloadUnread
 
-fn infer_record_field_binding(node: Node, record: Node, formals: InferRecordFormals) -> InferRecordFieldBinding {
+// THE VALUES A CONSTRUCTION SUPPLIES, EITHER SPELLING, FROM THE ONE READER OF THE FORM. The brace
+// spelling carries its values as the field edges beside the tag; the positional spelling carries the
+// value the arm's declared field "0" fills (infer_variant_arm_application_optional), the same edge
+// the pattern side mints in v2.compiler.body_lowering_fold body_lower_pattern_field_edges. A node
+// neither form supplies nothing: it is not a construction, and its consumer is not this plan.
+fn infer_construct_supplied_field_edges(node: Node, bindings: SymbolIndex) -> List<Edge> {
+  match construct_tag_optional(n: node) {
+    Present { value: _ } => construct_field_edges(n: node)
+    Absent =>
+      match infer_variant_arm_application_optional(node: node, bindings: bindings) {
+        Present { value: arm_use } => arm_use.fields
+        Absent => Empty
+      }
+  }
+}
+
+fn infer_record_field_binding(
+  node: Node,
+  record: Node,
+  formals: InferRecordFormals,
+  bindings: SymbolIndex
+) -> InferRecordFieldBinding {
   match infer_formals_from_domain(domain: infer_record_formals_payload(formals: formals)) {
     Absent => RecordPayloadUnread
     Present { value: formal_list } =>
-      let actuals = construct_field_edges(n: node)
+      let actuals = infer_construct_supplied_field_edges(node: node, bindings: bindings)
       match infer_record_first_positional_actual(actuals: actuals) {
         Present { value: unnamed } =>
           RecordFieldsRefused {
@@ -9260,7 +10097,7 @@ fn infer_record_construct_pattern(type_path: QualifiedName, type_params: List<Sy
     kind: TypeNode { connective: Instantiation },
     children: fold(
       type_params,
-      init: [Edge { label: Positional, target: declaration_reference_node(qn: type_path, occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }],
+      init: [Edge { label: Positional, target: v2.std.qualified_name.canonical_introduction_reference(t: type_path), declaration: NotADeclaration }],
       f: fn(edges, binder) {
         list_snoc_item(
           xs: edges,
@@ -9272,48 +10109,66 @@ fn infer_record_construct_pattern(type_path: QualifiedName, type_params: List<Sy
   }
 }
 
+// THE SETTLEMENT ANSWER: today's decision, plus WHICH EXIT. `ConstructTypeDerived` is exactly the old
+// `optional_present`, and `ConstructTypeNotSettled` exactly the old `optional_absent` -- the decision is preserved
+// arm-for-arm, so no caller's grounding changes. What is new is that the Absent answer says why: the two exits were
+// always distinguishable inside this function (`!decided` above, and a declared parameter with no recorded instance
+// in the fold), and collapsing them into one `ConstructTypeAbsent` site is why a construct type could vanish with no
+// way to say which of the two happened. The cause is data here, never a second judgment: this function remains the
+// only place that decides, and `v2.compiler.source_root_eval` reads the cause rather than recomputing it.
+type ConstructTypeSettlement
+  = ConstructTypeDerived { type_node: Node }
+  | ConstructTypeNotSettled { cause: ConstructTypeAbsentCause }
+
+// THE FOLD'S STATE. Edges accumulated so far, or the ONE binder that stopped it. `ConstructStopped` is terminal: the
+// fold short-circuits on it exactly as the old accumulator short-circuited on `Absent`, so the binder named is the
+// first one this walk could not instantiate -- the parameters after it were never reached and are not claimed.
+type InferConstructFoldState
+  = ConstructEdges { edges: List<Edge> }
+  | ConstructStopped { binder: Symbol }
+
 fn infer_record_construct_type(
   type_path: QualifiedName,
   type_params: List<Symbol>,
   instances: List<TypeVariableInstance>,
   decided: Bool
-) -> Optional<Node> {
+) -> ConstructTypeSettlement {
   if !decided {
-    optional_absent()
+    ConstructTypeNotSettled { cause: ObligationsUndecided }
   } else {
-    let reference = declaration_reference_node(qn: type_path, occurrence_id: OccurrenceSynthetic)
+    let reference = v2.std.qualified_name.canonical_introduction_reference(t: type_path)
     if length(xs: type_params) == 0 {
-      optional_present(value: reference)
+      ConstructTypeDerived { type_node: reference }
     } else {
       match fold(
         type_params,
-        init: optional_present(value: [Edge { label: Positional, target: reference, declaration: NotADeclaration }]),
+        init: ConstructEdges { edges: [Edge { label: Positional, target: reference, declaration: NotADeclaration }] },
         f: fn(acc, binder) {
           match acc {
-            Absent => acc
-            Present { value: edges } =>
+            ConstructStopped { binder: stopped } => ConstructStopped { binder: stopped }
+            ConstructEdges { edges: edges } =>
               match type_variable_instance_lookup(instances: instances, binder: binder) {
-                Absent => optional_absent()
+                Absent => ConstructStopped { binder: binder }
                 Present { value: instance } =>
-                  optional_present(
-                    value: list_snoc_item(
+                  ConstructEdges {
+                    edges: list_snoc_item(
                       xs: edges,
                       item: Edge { label: Positional, target: canonicalize_node_strip_provenance(n: instance), declaration: NotADeclaration }
                     )
-                  )
+                  }
               }
           }
         }
       ) {
-        Absent => optional_absent()
-        Present { value: edges } =>
-          optional_present(
-            value: Node {
+        ConstructStopped { binder: binder } => ConstructTypeNotSettled { cause: InstanceMissing { binder: binder } }
+        ConstructEdges { edges: edges } =>
+          ConstructTypeDerived {
+            type_node: Node {
               kind: TypeNode { connective: Instantiation },
               children: edges,
               occurrence_id: OccurrenceSynthetic
             }
-          )
+          }
       }
     }
   }
@@ -9494,7 +10349,7 @@ fn infer_construct_facts_on_entries(
         Violates { diagnostic: d } =>
           Rejected { diagnostics: diagnostics_singleton(d: d) }
         Holds { value: descent_proof } =>
-          match infer_record_field_binding(node: node, record: record, formals: formals) {
+          match infer_record_field_binding(node: node, record: record, formals: formals, bindings: bindings) {
             RecordFieldsRefused { diagnostic: d } => outcome_rejected(d)
             RecordPayloadUnread =>
               infer_constructed_from_facts(
@@ -9537,14 +10392,21 @@ fn infer_construct_facts_on_entries(
                                 instances: instances,
                                 decided: infer_diagnostics_none(d: jd)
                               ) {
-                                Present { value: record_type } =>
+                                ConstructTypeDerived { type_node: record_type } =>
                                   inferred_facts_from_derived_type(
                                     node: node,
                                     derived_type: record_type,
                                     descent: Holds { value: descent_proof }
                                   )
-                                Absent =>
-                                  inferred_facts_not_derived(site: ConstructTypeAbsent, node: node, descent: Holds { value: descent_proof })
+                                // Today's disposition exactly: the same counted site, the same descent, the same
+                                // diagnostic. The cause rides the fact so the route can say which exit closed this
+                                // construction without any consumer re-deciding it.
+                                ConstructTypeNotSettled { cause: cause } =>
+                                  inferred_facts_not_derived_with_construct_cause(
+                                    node: node,
+                                    descent: Holds { value: descent_proof },
+                                    cause: cause
+                                  )
                               }
                             ),
                             entries: instantiated_entries,
@@ -10083,7 +10945,7 @@ fn infer_arrow_body_child_frame(parent: Node, frame: InferFrame, edge: Edge) -> 
               instances: frame.instances,
               binder_types: frame.binder_types,
               entering: InferFrameEnteredPlain,
-              declared_position_expected: list_at_optional(xs: positional_child_target_nodes(node: parent), index: 1),
+              declared_position_expected: infer_arrow_body_expected(parent: parent, frame: frame),
               rigid_binders: frame.rigid_binders
             }
           } else {
@@ -10099,6 +10961,34 @@ fn infer_arrow_body_child_frame(parent: Node, frame: InferFrame, edge: Edge) -> 
         infer_frame_inherited(frame: frame)
       }
     ComputationNode { behavior: _ } => infer_frame_inherited(frame: frame)
+  }
+}
+
+// THE BODY'S EXPECTED NODE: the arrow's OWN codomain, always, when it is authored -- a declared signature's codomain,
+// or a function literal that wrote one, outranks anything delivered. When the codomain is one of the arrow's MINTED
+// function-value variables (an unwritten return: `fn(t) { .. }`), the arrow itself asserts nothing about the result,
+// and the frame it was entered under may carry the callee's declared codomain (infer_callback_expected_codomain, set
+// by infer_callback_formal_frame). That is the value's own authored contract read from the position it was passed in,
+// not a guess: where nothing delivered it, the answer is still Absent and the frontier keeps counting.
+// SAY WHAT THIS TEST SELECTS ON. `infer_callback_type_is_fresh` asks only whether the codomain's atom is one of the
+// arrow's OWN declared type-parameter names (`type_param_names`), so it cannot tell a minted function-value variable
+// from a rigid binder of the same arrow. A GENERIC DECLARATION whose codomain is one of its own binders
+// (`fn fold<..>(..) -> B`) therefore takes this branch as well, and its body reads the delivered expectation -- Absent
+// unless something delivered one -- where it used to read its authored codomain `Present(B)`. That is
+// guidance-dropping, not a rewriting: the declaration's arrow node is untouched, the body still derives its own result,
+// acceptance is preserved, and a construction the position does not name still lands on the frontier. The reviewer
+// measured that shift on #17719; the sentence this replaces ("a declaration arrow never carries a minted variable, so
+// declarations are untouched") was true of the effect and false of the code path.
+fn infer_arrow_body_expected(parent: Node, frame: InferFrame) -> Optional<Node> {
+  let own = list_at_optional(xs: positional_child_target_nodes(node: parent), index: 1)
+  match own {
+    Absent => frame.declared_position_expected
+    Present { value: codomain } =>
+      if infer_callback_type_is_fresh(t: codomain, callback: parent) {
+        frame.declared_position_expected
+      } else {
+        own
+      }
   }
 }
 
@@ -10294,7 +11184,7 @@ fn infer_atom_is_rigid_binder_in_scope(id: Symbol, rigid_binders: List<Symbol>) 
 fn infer_gather_child_context_unscoped(parent: Node, frame: InferFrame, acc: InferGatherFoldAcc, slot: ChildSlot, resolved: ResolvedTree) -> InferFrame {
   let edge = slot.edge
   if infer_application_actual_is_callback(application: parent, edge: edge) {
-    infer_callback_argument_frame(application: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved)
+    infer_callback_argument_frame(application: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved, expected: frame.declared_position_expected)
   } else if infer_construct_field_is_callback(construct: parent, edge: edge) {
     infer_construct_callback_frame(construct: parent, frame: infer_frame_inherited(frame: frame), acc: acc, callback: edge.target, resolved: resolved)
   } else {
@@ -10368,7 +11258,7 @@ fn infer_construct_field_is_callback(construct: Node, edge: Edge) -> Bool {
 fn infer_construct_callback_frame(construct: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
   match infer_record_construct_read(node: construct, resolved: resolved) {
     ConstructIsRecord { construct: record } =>
-      match infer_record_field_binding(node: construct, record: record.record, formals: record.formals) {
+      match infer_record_field_binding(node: construct, record: record.record, formals: record.formals, bindings: resolved.symbol_index) {
         RecordFieldsBound { pairs: pairs } =>
           match infer_callback_expectation_over(pairs: pairs, type_params: record.type_params, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
             Absent => frame
@@ -10414,7 +11304,17 @@ type InferCallbackExpectation {
   type_params: List<Symbol>
 }
 
-fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
+// THE EXPECTATION'S INSTANCES COME FROM BOTH INDEPENDENT SOURCES AT THE APPLICATION, in the one environment the
+// callback's formal is instantiated by: the position's declared type, seeded by `infer_expected_return_seed` (RULE A,
+// the same call the argument judgment makes, with the same site -- it is not recomputed here), and the settled actuals
+// read by `infer_settled_actual_instances`. Neither source is a second unifier and neither reads the callback's own
+// underived result. `expected` is the enclosing position's declared type as the PARENT frame carried it: the frame the
+// callback is entered under has it cleared (`infer_frame_inherited`), which is why it has to arrive as an argument.
+// A disagreement between the two sources is not settled here -- the matcher only learns (first-wins,
+// infer_match_generic_formal's binder arm) and the row's declared-position judgment owns every refusal, located at the
+// application: measured 2026-12-10, a callback body or a settled actual that contradicts the seeded instance refuses
+// `application_argument_does_not_inhabit` at the application node, for both conflict sources.
+fn infer_callback_expectation(application: Node, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, expected: Optional<Node>) -> Optional<InferCallbackExpectation> {
   match infer_application_formals(node: application, entries: entries) {
     FormalsUnresolved => optional_absent()
     FormalsOrderRefused { reason: _ } => optional_absent()
@@ -10422,14 +11322,16 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
       match infer_application_formal_args(node: application, formals: formals, entries: entries) {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: pairs, diagnostics: _ } =>
+          let type_params = infer_application_type_params(node: application, entries: entries)
           infer_callback_expectation_at(
             pairs: pairs,
-            type_params: infer_application_type_params(node: application, entries: entries),
+            type_params: type_params,
             callback: callback,
             entries: entries,
             declarations: declarations,
             bindings: bindings,
-            close: fn(instances) { infer_instances_with_bound_generators(application: application, entries: entries, declarations: declarations, bindings: bindings, instances: instances) }
+            close: fn(instances) { infer_instances_with_bound_generators(application: application, entries: entries, declarations: declarations, bindings: bindings, instances: instances) },
+            seed: infer_expected_return_seed(site: JudgedAtApplication { application: application }, entries: entries, declarations: declarations, bindings: bindings, type_params: type_params, expected: expected)
           )
       }
   }
@@ -10439,7 +11341,7 @@ fn infer_callback_expectation(application: Node, callback: Node, entries: Map<No
 // arguments or a record construction's fields are one pairing (InhabitanceFormalArg), so a callback in either is framed
 // and judged by this one reading.
 fn infer_callback_expectation_over(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<InferCallbackExpectation> {
-  infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances })
+  infer_callback_expectation_at(pairs: pairs, type_params: type_params, callback: callback, entries: entries, declarations: declarations, bindings: bindings, close: fn(instances) { instances }, seed: infer_no_type_variable_instances())
 }
 
 // A GENERATOR IS FIXED BY ITS INHABITANT. A type parameter bounded by a structure (`M: FreeMonoid<E>`, the collection
@@ -10500,11 +11402,11 @@ fn infer_instances_with_binder_generator(binder: Edge, declarations: SymbolIndex
   }
 }
 
-fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, close: fn(List<TypeVariableInstance>) -> List<TypeVariableInstance>) -> Optional<InferCallbackExpectation> {
+fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params: List<Symbol>, callback: Node, entries: Map<Node, List<InferredFacts>>, declarations: SymbolIndex, bindings: SymbolIndex, close: fn(List<TypeVariableInstance>) -> List<TypeVariableInstance>, seed: List<TypeVariableInstance>) -> Optional<InferCallbackExpectation> {
   match infer_callback_formal_arg(pairs: pairs, callback: callback) {
     Absent => optional_absent()
     Present { value: pair } =>
-      let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings))
+      let instances = close(infer_settled_actual_instances(pairs: pairs, entries: entries, type_params: type_params, declarations: declarations, bindings: bindings, seed: seed))
       optional_present(value: InferCallbackExpectation {
         expected: infer_type_alias_normalized_at(t: infer_type_instantiated(t: pair.formal.declared, instances: instances), bodies: declarations, bindings: bindings),
         type_params: type_params
@@ -10512,8 +11414,8 @@ fn infer_callback_expectation_at(pairs: List<InhabitanceFormalArg>, type_params:
   }
 }
 
-fn infer_callback_argument_frame(application: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
-  match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
+fn infer_callback_argument_frame(application: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree, expected: Optional<Node>) -> InferFrame {
+  match infer_callback_expectation(application: application, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index, expected: expected) {
     Absent => frame
     Present { value: e } => infer_callback_formal_frame(frame: frame, expected: e.expected, callback: callback, type_params: e.type_params)
   }
@@ -10534,8 +11436,8 @@ fn infer_callback_formal_arg(pairs: List<InhabitanceFormalArg>, callback: Node) 
 // matcher's Arrow arm (infer_match_generic_arrow), not through a second reading of its body. An actual not yet
 // settled, whose type is not derived, or that does not match its formal's shape, contributes nothing here -- the row
 // judging it afterwards reports that, typed and located.
-fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> List<TypeVariableInstance> {
-  fold(pairs, init: infer_no_type_variable_instances(), f: fn(instances, pair) {
+fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Map<Node, List<InferredFacts>>, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex, seed: List<TypeVariableInstance>) -> List<TypeVariableInstance> {
+  fold(pairs, init: seed, f: fn(instances, pair) {
       match lookup_inferred_facts_in_entries(entries: entries, key: pair.arg) {
         Absent => instances
         Present { value: facts } =>
@@ -10584,7 +11486,7 @@ fn infer_callback_formal_frame(frame: InferFrame, expected: Node, callback: Node
         }).instances,
         binder_types: frame.binder_types,
         entering: InferFrameEnteredPlain,
-        declared_position_expected: Absent,
+        declared_position_expected: infer_callback_expected_codomain(expected: expected, type_params: type_params),
         rigid_binders: frame.rigid_binders
       }
   }
@@ -10617,6 +11519,26 @@ fn infer_callback_expected_input(expected: Node, position: Int, type_params: Lis
         optional_absent()
       } else {
         optional_present(value: wanted.formal.type_node)
+      }
+  }
+}
+
+// THE CALLEE'S DECLARED CODOMAIN, as an expected node for the callback's BODY. The codomain is authored at the
+// CALLEE (`f: fn(Int) -> Outcome<Int>` says what the callback returns) and nothing else says it when the literal
+// leaves the return unwritten -- function-value lowering mints a fresh variable for it, and until this reader the
+// body was typed against that bare variable, so a construction in the body could not get an instance and the value's
+// own signature failed because an unwritten return is taken from the body's derived type. Same discipline as
+// `infer_callback_expected_input` for inputs, same reader for the position as `infer_callback_return_type`: a codomain
+// still naming an uninstantiated type parameter of the callee delivers NOTHING -- binding a body to a name that means
+// nothing in its scope would be a fabricated instance, and the construction keeps its own cause instead.
+fn infer_callback_expected_codomain(expected: Node, type_params: List<Symbol>) -> Optional<Node> {
+  match list_at_optional(xs: positional_child_target_nodes(node: expected), index: 1) {
+    Absent => optional_absent()
+    Present { value: codomain } =>
+      if inhabitance_node_mentions_type_variable(n: codomain, type_variables: type_params) {
+        optional_absent()
+      } else {
+        optional_present(value: codomain)
       }
   }
 }
@@ -10849,7 +11771,7 @@ fn infer_entries_with_callback_arity_refutations(application: Node, pairs: List<
       infer_entries_at_callback_signature(
         acc: acc,
         callback: pair.arg,
-        signature: match infer_callback_expectation(application: application, callback: pair.arg, entries: entries, declarations: declarations, bindings: bindings) {
+        signature: match infer_callback_expectation(application: application, callback: pair.arg, entries: entries, declarations: declarations, bindings: bindings, expected: Absent) {
           Absent => optional_absent()
           Present { value: e } => infer_callback_arity_refutation(expectation: e, callback: pair.arg, entries: entries)
         }
@@ -11087,7 +12009,7 @@ fn infer_match_arm_field_binder(acc: InferMatchArmBinders, rows: List<InferBinde
 fn infer_bind_encodes_collection_fold(bind: Node) -> Bool {
   match bind.kind {
     ComputationNode { behavior: Bind } =>
-      match bind_slot_target(n: bind, slot: BindBodySlot) {
+      match bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot) {
         Present { value: body } => infer_loop_takes_collection_member(loop_node: body)
         Absent => false
       }
@@ -11125,10 +12047,10 @@ fn infer_annotated_let_bound_slot(parent: Node, slot: ChildSlot) -> Bool {
       Present { value: _ } =>
         match slot.ordinal {
           PositionalOrdinal { index: i } =>
-            match bind_positional_slot(ordinal: i) {
-              BindValueSlot => true
-              BindBinderSlot => false
-              BindBodySlot => false
+            match std.occurrence_identity.bind_positional_slot(ordinal: i) {
+              std.occurrence_identity.BindValueSlot => true
+              std.occurrence_identity.BindBinderSlot => false
+              std.occurrence_identity.BindBodySlot => false
             }
           LabeledChild => false
         }
@@ -11148,16 +12070,16 @@ fn infer_annotated_let_bound_frame(bind: Node, frame: InferFrame) -> InferFrame 
   }
 }
 
-// THE LET BODY CHILD, told by its slot (v2.std.node bind_positional_slot over the slot's positional ordinal): a body whose edge equals the value's
+// THE LET BODY CHILD, told by its slot (std.occurrence_identity.bind_positional_slot over the slot's positional ordinal): a body whose edge equals the value's
 // is still the body, and the value is never mistaken for it.
 fn infer_let_body_slot(parent: Node, slot: ChildSlot) -> Bool {
   if infer_is_let_bind(bind: parent) {
     match slot.ordinal {
       PositionalOrdinal { index: i } =>
-        match bind_positional_slot(ordinal: i) {
-          BindBodySlot => true
-          BindBinderSlot => false
-          BindValueSlot => false
+        match std.occurrence_identity.bind_positional_slot(ordinal: i) {
+          std.occurrence_identity.BindBodySlot => true
+          std.occurrence_identity.BindBinderSlot => false
+          std.occurrence_identity.BindValueSlot => false
         }
       LabeledChild => false
     }
@@ -11210,10 +12132,10 @@ fn infer_gather_bind_value_no_value_refusal(
   node: Node,
   entries: Map<Node, List<InferredFacts>>,
 ) -> Optional<Diagnostic> {
-  match bind_slot_target(n: node, slot: BindBinderSlot) {
+  match bind_slot_target(n: node, slot: std.occurrence_identity.BindBinderSlot) {
     Absent => optional_absent()
     Present { value: _ } =>
-      match bind_slot_target(n: node, slot: BindValueSlot) {
+      match bind_slot_target(n: node, slot: std.occurrence_identity.BindValueSlot) {
         Absent => optional_absent()
         Present { value: value } =>
           match lookup_inferred_facts_in_entries(entries: entries, key: value) {
@@ -11268,7 +12190,7 @@ fn infer_gather_let_result_row_on_body(
   resolved: ResolvedTree,
   rigid_binders: List<Symbol>,
 ) -> InferGatherFoldAcc {
-  match bind_slot_target(n: node, slot: BindBodySlot) {
+  match bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
     Absent => infer_gather_transform_frontier_on_entries(node: node, entries: entries, pending: pending, partials: partials, kinds: kinds, resolved: resolved, instances: infer_no_type_variable_instances(), binder_types: infer_no_binder_types(), rigid_binders: rigid_binders)
     Present { value: body } =>
       match infer_settled_type_at(target: body, entries: entries) {
@@ -11333,7 +12255,7 @@ fn infer_fold_bind_check(node: Node, entries: Map<Node, List<InferredFacts>>, re
       match infer_settled_type_at(target: init, entries: entries) {
         Absent => Accepted { value: true, diagnostics: Some { diagnostics: infer_fold_member_advisory(reason: ^infer_reason_fold_carrier_type_not_derived, at: init) } }
         Present { value: carrier } =>
-          match bind_slot_target(n: node, slot: BindBodySlot) {
+          match bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
             Absent => Accepted { value: true, diagnostics: Some { diagnostics: infer_fold_member_advisory(reason: ^infer_reason_fold_member_formal_unread, at: node) } }
             Present { value: loop_node } =>
               match fold_loop_step(loop_node: loop_node) {
@@ -11448,7 +12370,7 @@ fn infer_fold_init_closed(node: Node, entries: Map<Node, List<InferredFacts>>, r
         Absent => outcome_accepted(entries)
         Present { value: carrier } =>
           if infer_type_is_open(t: carrier) {
-            match bind_slot_target(n: node, slot: BindBodySlot) {
+            match bind_slot_target(n: node, slot: std.occurrence_identity.BindBodySlot) {
               Absent => outcome_accepted(entries)
               Present { value: loop_node } =>
                 match fold_loop_step(loop_node: loop_node) {
@@ -11499,7 +12421,7 @@ fn infer_gather_schedules_first(parent: Node, slot: ChildSlot) -> Bool {
 // the key and which the value is not re-derived here: the key is the binder v2.compiler.lexical_scope
 // bind_binder reads (the reader resolve sites the binder with, and infer_is_let_bind gates on), the value
 // is v2.compiler.lexical_scope bind_value, and the body stays in the rest group, where infer_let_body_slot enters it. The
-// predicate classifies the CHILD'S SLOT, not its edge or target (v2.std.node bind_positional_slot over the slot's positional ordinal): the
+// predicate classifies the CHILD'S SLOT, not its edge or target (std.occurrence_identity.bind_positional_slot over the slot's positional ordinal): the
 // normalized tree may share one node at several positions, so a value and a body -- or an annotation and a
 // value -- can carry equal edges, and only the slot says which role a child plays. For the layouts
 // v2.std.compilers.body_lowering lower_bind and lower_bind_annotated write -- key, value, body, then the
@@ -11511,10 +12433,10 @@ fn infer_bind_schedules_key_and_value_first(parent: Node, slot: ChildSlot) -> Bo
     Present { value: _ } =>
       match slot.ordinal {
         PositionalOrdinal { index: i } =>
-          match bind_positional_slot(ordinal: i) {
-            BindBinderSlot => true
-            BindValueSlot => true
-            BindBodySlot => false
+          match std.occurrence_identity.bind_positional_slot(ordinal: i) {
+            std.occurrence_identity.BindBinderSlot => true
+            std.occurrence_identity.BindValueSlot => true
+            std.occurrence_identity.BindBodySlot => false
           }
         LabeledChild => false
       }
@@ -12080,7 +13002,8 @@ fn infer_caller_admission_application_diags(
   caller: Optional<InferAdmissionCallerKey>,
   module_symbol: Optional<Symbol>,
   entries: Map<Node, List<InferredFacts>>,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  arm_bindings: SymbolIndex
 ) -> Diagnostics {
   match application.kind {
     TypeNode { connective: Instantiation } => None
@@ -12088,7 +13011,25 @@ fn infer_caller_admission_application_diags(
     ComputationNode { behavior: _ } =>
       match list_introduction_elements_optional(node: application) {
         Present { value: _ } => None
-        Absent => infer_caller_admission_callee_diags(application: application, caller: caller, module_symbol: module_symbol, entries: entries, declarations: declarations)
+        Absent =>
+          // A POSITIONAL VARIANT-ARM CONSTRUCTION IS NOT A CALL EITHER (above). It names the arm as
+          // its operator exactly as a call names its callee, and nothing callable is applied: the
+          // arm's declared payload is what makes it a construction, which is the one question
+          // infer_variant_arm_application_optional answers and the construction reader itself asks
+          // before it binds the declared field "0". Demanding callable evidence of an arm here is
+          // how a construction was refused (caller_admission_callee_unreadable) while the same value
+          // written `A { v: x }` passed. THE QUESTION IS ASKED OF THE SAME EVIDENCE THE CONSTRUCTION
+          // READER ASKS IT OF (arm_bindings, the binding index tree.symbol_index — not the subject-
+          // scoped resolved_declarations the callable judgment below reads): two consumers asking
+          // "is this name a variant arm?" of two different indexes can answer differently, and then
+          // this exemption would be a WIDENING of the callable judgment rather than the same reader
+          // agreeing with itself. A genuine restricted function applied to one positional argument
+          // asks for an Arrow here and is unaffected: the exemption opens only on a declaration the
+          // binding index classifies VariantArmPayload.
+          match infer_variant_arm_application_optional(node: application, bindings: arm_bindings) {
+            Present { value: _ } => None
+            Absent => infer_caller_admission_callee_diags(application: application, caller: caller, module_symbol: module_symbol, entries: entries, declarations: declarations)
+          }
       }
   }
 }
@@ -12487,7 +13428,8 @@ fn infer_caller_admission_diags(tree: ResolvedTree, entries: Map<Node, List<Infe
                 caller: ctx.caller,
                 module_symbol: ctx.module_symbol,
                 entries: entries,
-                declarations: tree.resolved_declarations
+                declarations: tree.resolved_declarations,
+                arm_bindings: tree.symbol_index
               ),
               inner: infer_service_operation_reference_diags(node: self, bindings: tree.symbol_index, declarations: tree.resolved_declarations)
             )

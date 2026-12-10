@@ -1,0 +1,98 @@
+module gunbc.rung_drop_amendment.variant_field_native_run_measured_2026_12_08
+
+import std.types { NonEmptyStr }
+import gunbc.rung_drop_amendment { RungDropAmendment }
+
+// THE SECOND NATIVE RUN OF THIS DROP'S WITNESSES, AND WHAT IT MOVED. The 2026-10-02 amendment
+// (gunbc.rung_drop_amendment.variant_field_native_run_residuals) recorded two prepare-time
+// refusals, one per half of the universe, and the drop's frontier was read against them. Those two
+// refusals no longer occur. This row carries the re-measurement, so the drop's standing is read
+// against TODAY's frontier and not against a 2026-10-02 reading, and so what the 2026-12-08 change
+// restored is separated from what it did not: the drop is NOT retired by this change, because its
+// witnesses still do not execute on the native route.
+//
+// WHAT EXECUTED, and where the reading came from. The drop's subject is that the emitted compiler
+// lowers a variant's fields into declared field identities for BOTH spellings and binds pattern
+// binders from them. The compiler had one reader of variant construction per spelling except the
+// positional one: the brace form (v2.compiler.infer infer_construct_read over Named edges) and the
+// nullary arm reference (infer_variant_arm_reference_value_reference_facts) asked the declaration
+// what it declares; the one-argument arm `A(x)` was answered only by shape. The change adds
+// infer_variant_arm_application_optional as the ONE-ARGUMENT ARM OF THE SAME FACT that answers the
+// nullary reference -- not a third reader beside it -- asking the shared declared-payload question
+// (infer_declared_payload_at) and recording the positional field identity `positional_payload_field_name`
+// (v1.compiler.parse parse_positional_variant_type_fields spells "0", "1", ...; the seed is the
+// semantic home). Its siblings were checked and none needed the same repair: the brace form already
+// asks the declaration, the nullary arm already asks it, and the v1 seed's positional payload row is
+// the lowering being mirrored, not a second reader. The same change reads a variant field's PATTERN
+// SLOT (infer_nested_field_pattern_check) with the one arm-pattern reader against the coproduct the
+// field declares, which is what the specimen's `Present { value: node }` arms need.
+//
+// WHY THE DROP STILL STANDS. Below that boundary the route refuses, at three places, none of them
+// variant-shaped, each already owned in the ledger. The row is deleted by the change that clears
+// them (gunbc.design_argument::guarantee_ladder, dissolution on climb: the RED and its positive
+// control stay enrolled either way).
+//
+// THE FOLLOW-UP THAT MADE THE READING SAFE TO HAVE. Reading a nested field pattern is not covering
+// it: an arm that puts a constructor pattern in a slot eliminates only the values whose field holds
+// the tag it spells, while the arm row credited CoversVariant{tag} and the coverage obligation paid
+// the alternative's whole declared payload. The change therefore carries the restriction on the row
+// (v2.compiler.infer InferArmFieldRestriction) and derives the coverage
+// (infer_coproduct_nested_coverage_check): the arms naming an alternative must reach every
+// combination of the slots they pin, a binder, a wildcard or a catch-all arm answers for the rest,
+// and anything undecided refuses (infer_match_coverage_nested_incomplete,
+// infer_match_coverage_nested_undecidable). The construction exemption in
+// infer_caller_admission_application_diags was also moved onto the SAME declaration evidence the
+// construction reader asks its question of (tree.symbol_index), so the exemption is one reader
+// agreeing with itself rather than a widening of the callable judgment. Both are obligations of
+// THIS row's subject, owned here and not by any frontier named below.
+//
+// THE TWO FOLLOW-UPS THAT FOLLOWED FROM HOLDING THAT LINE. Reading a nested pattern made two of the
+// judgments around it answerable, and each had to be closed before the reading was safe to keep. (a)
+// THE CATCH-ALL BINDER ASKED THE WRONG QUESTION:
+// infer_coproduct_catch_all_binder_widening_over_a_nullary eliminated an outer alternative as soon as
+// an arm NAMED it, so with `type Inner = A | B` and `type Outer = Wrapped { inner: Inner } | Missing`
+// the arms `Wrapped { inner: A }` and a read binder judged `Missing` the whole remainder and admitted
+// a binder left with `Wrapped { inner: B }` as well -- a binder widening over two alternatives, one
+// nullary, which the ruling of 2026-10-25 refuses: gunbc.design_ruling::unread_catch_all_binder_refuses.
+// The remainder now consumes the SAME established-coverage verdict
+// the coverage obligation asks (v2.compiler.infer infer_coproduct_tag_coverage_verdict), so one
+// judgment answers both consumers and no second nested-coverage algorithm stands beside it. (b) THE
+// ENUMERATION'S BOUND BOUNDED THE WRONG THING: the first draft handed every sibling alternative the
+// parent's `fuel - 1`, which bounded depth and not work, so a wide product of declared alternatives
+// enumerated without paying for it. The bound is now ONE work account for the whole obligation:
+// infer_coproduct_nested_coverage_check draws the alternatives it asks about from one budget and
+// infer_nested_slots_sweep hands each sibling the budget its earlier siblings left, exhaustion
+// answering the existing infer_match_coverage_nested_undecidable refusal rather than a proof. The
+// bound itself stays the single authority infer_nested_coverage_fuel at 4096. Six controls of
+// test.claim.variant_field_nested_pattern hold these two lines -- the binder refused over a
+// restricted payload, accepted over an established one and accepted after an arm that binds the
+// field, and the product beyond the bound refused as undecided while the product inside it was
+// proved.
+//
+// THE ACCOUNT, AT BOTH ENDS -- the follow-up to the follow-up. Threading the balance downward is one
+// judgment; keeping it is another. The first threading returned only the walk's OUTCOME across the
+// tag-coverage boundary, so the obligation's fold could not see what a walk had spent and refilled the
+// account two ways: it charged every declared alternative a step whether or not it walked, and it
+// handed each one the bound afresh, while the binder's remainder walk opened a fresh budget per outer
+// tag. Either leak is refused by a row, and each row is the red for exactly one of them, on a committed
+// production-only child of the tested tree: with the bound handed to each alternative afresh
+// (0cbb33c056c695127d6cca725629feef7b2476a7) only the joint refusal below flips; with a step charged to
+// every declared alternative whether or not it walked (07e255a7d03) only the wide flat acceptance
+// flips. The sizes are the walk's own arithmetic -- a slot entered costs a step, a declared alternative
+// visited costs a step -- so three alternatives of 1 + 6*(1 + 6*(1 + 6*(1 + 6*1))) = 1813 steps each,
+// 5439 together, refuse as undecided although each fits 4096 alone, and two alternatives of 2029 steps
+// each with one hundred and twenty nullary alternatives declared between them are accepted, where
+// charging the breadth would spend 120 on alternatives that enumerated nothing and starve the walk
+// behind them (4058 + 120 = 4178). The arithmetic was checked against execution rather than assumed:
+// the same shape is accepted at sixteen alternatives in its last slot and refused at seventeen. At the
+// head all twelve identities of the module hold; at each probe the ten not named above hold.
+
+data variant_field_native_run_measured_2026_12_08: RungDropAmendment = RungDropAmendment {
+  drop_identity: "variant_fields_unlowered_on_the_native_route" as NonEmptyStr,
+
+  amended: "2026-12-08",
+
+  later_event: "the drop's witnesses were run natively again at head 0913fa163047cd8e335ad257aeaa3ae9e38d5c84 (the 2026-12-08 reading-lowering change, its nested-coverage follow-up, the binder's established remainder and the enumeration account), one `gunbc test '//v2/test/claim/<module>:all'` operand per invocation over //v2/test/claim/variant_field_native_binding and //v2/test/claim/variant_field_native_specimen, each with GITHUB_SHA naming the tested tree, the seed `cargo build --release -p v1-compiler --bin gunbc` as prerequisite and CARGO_TARGET_DIR unset; each run emitted the closure 5fca7ce08009c5abe4249dee3e16e57b98d7796255776bc43665d7d2da9a63ba, established its own discriminating red, built the emitted crate under -D warnings (warning_count=0) and adjudicated through the emitted compiler sha256 b8790cb19d943f181a8ec125aa73d128b825606cb85318f300294bfde3cbab24, driver rows persisted to target/v2-native-lane/driver-rows.jsonl and byte-for-byte verified; the red arm ran the same witness under the production-only probe afbe38d6eabf83816703dc9ad16633e78a0f7766 (branch red-control/variant_fields_unlowered_on_the_native_route, parent = the head above, +6/-115 in src/v2/compiler/infer.dag); the field-slot witness test.claim.variant_field_nested_pattern (dag/test/claim/variant_field_nested_pattern.dag) runs on the interpreted claim route, where its twelve identities held at the head, and its reds are three committed production-only children of the same head -- the coverage judgment's remainder rule back on outer-tag mention (c090cb720a6689095b34b4036ff82dac620bab8d), the enumeration bound handed to every declared alternative afresh (0cbb33c056c695127d6cca725629feef7b2476a7), and a step charged to every declared alternative whether or not it walked (07e255a7d03) -- each flipping only the rows that hold its own judgment" as NonEmptyStr,
+
+  bearing: "THE 2026-10-02 RESIDUALS ARE GONE, AND WHAT THIS ROW MEASURED SINCE IS A STAGE-ADVANCEMENT PAIR, NOT A PASSING RESTORATION: no identity of this drop's universe has obtained a verdict on the native route, so neither arm of the pair is a held native claim. BINDING MODULE, at the head above: universe=4 population=4 file_refusals=0 and prepare_ok=1 -- the module INFERs on the emitted compiler, where at the 2026-10-02 head the four round-trip identities refused at prepare with infer_match_scrutinee_not_bool. All four then refuse at EVAL with eval_rejected_grounding_not_derived (vfb_named_construction_and_match_round_trip_holds anchored on authored node occurrence #796, the other three on a synthetic occurrence): the pair's green arm advances the identities from prepare to eval and stops there. RED ARM: under the probe that deletes only the positional arm reading (branch red-control/variant_fields_unlowered_on_the_native_route, commit afbe38d6eabf83816703dc9ad16633e78a0f7766, parent = the head above, production files only: +6/-115 in src/v2/compiler/infer.dag, the reader, its carrier, its evidence parameter and the caller-admission exemption going with it and no dead spelling left), all four refuse at PREPARE with infer_reason_caller_admission_callee_unreadable -- the cause this row was measured over -- and the lane's qualification REFUSES (positive_population_empty, required_native_pass_regressed, unattributed_exclusions_present, exit 2). So the door is what carries the capability at the boundary it acts on; nothing above it is claimed. SPECIMEN MODULE, at the head above: no identity carries infer_match_pattern_unread any more -- that is a cause distribution read off the executed run, and it says the field-slot patterns the specimen needs are no longer refused unread; it does NOT establish that the recursive field-slot check ran to a verdict, and this row does not claim it: the same three identities refuse at PREPARE on the infer_grounding_not_derived chain. THE FIELD-SLOT WITNESS RUNS ON THE INTERPRETED CLAIM ROUTE, and that is where its own pair is executed. The module moved to dag/test/claim/variant_field_nested_pattern (module test.claim.variant_field_nested_pattern), the route that discovers it, and its twelve identities run there: twelve HELD at the head, zero did-not-hold, zero unobserved -- the full nested match, the catch-all match, the catch-all binder that widens over one established alternative, the binder-bearing catch-all after an arm that binds the field, the nested product inside the budget, and the wide flat coproduct (two alternatives of 2029 enumeration steps with one hundred and twenty nullary alternatives declared between them) accepted with no coverage cause; the match that leaves a declared alternative unhandled and the catch-all binder left widening over a restricted alternative refusing BY the coverage cause, the undeclared-tag negative refusing by the tag, the nested product past the budget refusing as undecided, and three alternatives of 1813 steps each -- 5439 together, over the bound, though each fits it alone -- refusing as undecided with the incomplete cause explicitly absent. Its discriminating reds are three production mutations of the same compiler, each a committed single child of the head and each flipping only the rows that hold its own judgment: with the remainder rule back on outer-tag mention, the binder-refuses row and the beyond-budget row; with the enumeration bound handed to every declared alternative afresh, only the three-alternatives-together row; with a step charged to every declared alternative whether or not it walked, only the wide flat acceptance -- the rest HOLD at each, so these refusals and acceptances are the judgment's, not the fixture's. On the native route the same shapes still refuse at the resolve stage, measured at 919ff51f74fb3b6c2dcb41cbfe62f52a19f0f7c2 with the module under src/v2/test/claim (resolve_reason_declarer_refused over resolve_reason_unbound_symbol), which is why the controls are carried by the claim route and not asserted from the native run. WHAT THIS CHANGE ALSO RESTORED, LOCALLY, IS A VARIANT-SHAPED OBLIGATION AND NOT A FRONTIER: an arm that puts a constructor pattern in a field slot eliminated only the slice where that slot holds the tag it spells, yet infer_coproduct_arm_row credited CoversVariant\{tag\} and the coverage obligation paid the whole declared payload -- so a match over `TypeNode \{ connective: Conn \}` with a single `connective: Disj` arm was ADMITTED with `Conj` and `Atom` reaching no body, which is a fail-open admission the pre-change refusal (unread) had been preventing. The restriction is now carried on the row (InferArmFieldRestriction) and coverage is derived: infer_coproduct_nested_coverage_check enumerates the product of the slots the arms pin, a binder or wildcard arm takes its payload whole, a catch-all answers only for what the arms above have ESTABLISHED coverage of (an outer tag merely mentioned by a restricted arm still counts as left over, so a binder there widens over two alternatives and is refused), and anything undecided refuses (infer_match_coverage_nested_incomplete, infer_match_coverage_nested_undecidable); the whole enumeration runs on ONE budget per match, infer_nested_coverage_fuel at 4096, charged per slot entered and per declared alternative the walk actually visits -- a declared alternative that enumerates nothing spends nothing (what the wide flat coproduct control pins), and the balance is carried out through infer_nested_slots_covered, the tag verdict and the tag check so that neither outer sweep can refill it. The construction exemption in infer_caller_admission_application_diags now asks its one question of the SAME declaration evidence the construction reader asks it of (tree.symbol_index), so the exemption is the reader agreeing with itself rather than a widening of the callable judgment. Neither of these belongs to the three frontiers named below; both are of this row's subject and are closed here. THREE EXTERNAL BOUNDARIES REMAIN, WITH THEIR OWNERS. (i) The four binding identities refuse at EVAL with eval_rejected_grounding_not_derived: v2.compiler.eval inferred_facts_for_eval refuses a node whose recorded facts carry no DerivedGrounding, and v2.workflow.compile_door_cause_ownership files that cause among known_frontier_causes -- lane SharedSelfHostCriticalPath, retiring under node_grounding_frontier_retirement over v2.compiler.inferred_tree NodeGrounding. (ii) The three specimen identities refuse at PREPARE on an infer_grounding_not_derived chain of ~100 links through the real std callees (type-variable and projected occurrences) terminating in inhabitance_undecidable_formal_unresolved -- the same frontier's prepare-grain row (infer_grounding_not_derived, SharedSelfHostCriticalPath, same retirement). (iii) The field-slot shapes on the native route refuse with resolve_reason_declarer_refused over resolve_reason_unbound_symbol at v2:std/map_introduction.dag bytes 4359..4363 on the ambient `fold` (measured at the previous tested tree 639d301ddede99a9943877102b9b887135456b1e over the ten identities then enrolled; this round enrolls two more identities and changes only infer-stage rules, no resolve rule, so the module still refuses the route at the resolve stage -- it was not re-run natively at the head above), an unimported ambient name used across src/v2/std: that is the resolve stage frontier row (resolve_reason_unbound_symbol, SharedSelfHostCriticalPath, whose own flip_trigger text records the import-cascade population: the member's file parses while a file in its import closure refuses) together with its companion resolve_reason_declarer_refused row for a name whose declaring module is in the closure's refused-provider set. It is NOT gunbc.recurring_failure_mode.fold_cons_handler_binder_unbound_on_the_native_resolver: that row's own receipts record a fold handler's binder resolving on native ingest today, and its #13423 re-attribution disclaims the ambient-name cases. None of the three is variant-shaped, so no further reading or lowering rule of this drop's subject can clear THEM; the row stays standing until they clear, and the interpretation-side controls (the claim lane over test.claim.variant_field_nested_pattern, and the binding module's own assertions under the claim route) stay enrolled meanwhile. CI enrollment of this universe still waits on gunbc.rung_drop v2_native_route_off_the_merge_path." as NonEmptyStr,
+}

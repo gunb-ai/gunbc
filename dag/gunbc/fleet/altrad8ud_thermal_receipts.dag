@@ -1,0 +1,133 @@
+module gunbc.fleet.altrad8ud_thermal_receipts
+
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.measure { celsius, watt }
+import product.host_identity { host_identity_eq }
+import gunbc.fleet.fleet_host_identity {
+  operator_host_srv1,
+  operator_host_srv2,
+  operator_host_srv3,
+  operator_host_srv4,
+  operator_host_srv14,
+}
+import gunbc.bmc.altrad8ud_fan_program { FanHost, altrad8ud_fan_hosts }
+import gunbc.bmc.altrad8ud_rail_power { DimmTemperature, HostRailPowerObservation, RailPowerObserved, RailPowerRefused }
+
+// THE RECORDED RUNS OF gunbc.bmc.altrad8ud_rail_power altrad8ud_rail_power_observe: each ALTRAD8UD board's DIMM and SoC
+// temperatures with the regulator power that loads them, one session per board, stamped by the observer's clock.
+// These are RECEIPTS in the observing (fleet) layer, never facts of the board or the DIMM (gunbc.design_argument
+// external_upstreams).
+//
+// A RUN IS THE INSTRUMENT'S, NOT THIS FILE'S. Each run below carries the report the instrument wrote, committed
+// verbatim under artifacts/bmc/ with its sha256, and the head the instrument ran at. The observations are that
+// report's lines in the instrument's own type (HostRailPowerObservation), so a row here that disagreed with its report
+// would be a transcription defect, detectable by re-rendering the row with the instrument's observation_line and
+// comparing it to the artifact. No row is authored from anything but a report.
+//
+// WHAT A RUN IS EVIDENCE OF, AND WHAT IT IS NOT: a run under whatever work the fleet was carrying is a BASELINE, not
+// a worst case. Every run says which in `load`. The worst-case receipt is the run gunbc.plans.host_thermal_operating_point
+// section 7a designs, which needs operator approval per host and has not been run.
+//
+// CONSUMER, A DECLARED FRONTIER: cut 1's per-host DIMM constraint and P3's rise and time constant in
+// gunbc.plans.host_thermal_operating_point. That selection has not landed. TRIGGER: the cut 1 selection reads a host's
+// DIMM evidence from these runs. Until then the witness test.claim.fleet.altrad8ud_thermal_receipts_witness reads them,
+// and it checks only that each run covers every ALTRAD8UD board and every populated slot.
+
+type ThermalLoadKind
+  = UnchosenLoadBaseline { load: NonEmptyStr }
+  | WorstCaseStep { step: NonEmptyStr }
+
+type AltraThermalRun {
+  ran_at_head: NonEmptyStr
+  report_path: NonEmptyStr
+  report_sha256: NonEmptyStr
+  load: ThermalLoadKind
+  observations: List<HostRailPowerObservation>
+}
+
+// A RUN COVERS THE FLEET when every board the fan program drives has an OBSERVED line in it, and that line carries every
+// slot the board's row names as populated -- an identity join on host and slot, never a count. A refused line covers
+// nothing: it is the instrument saying it did not read.
+fn observation_covers(o: HostRailPowerObservation, host: FanHost) -> Bool {
+  match o {
+    RailPowerObserved { host: h, observed_at: _, core_vrd: _, soc_vrd: _, dimm_vrs: _, soc_temperature: _, dimm_temperatures: dimms } =>
+      host_identity_eq(a: h, b: host.host.identity)
+        && (host.dimms |> all(slot => dimms |> any(d => d.slot == slot)))
+        && (dimms |> all(d => host.dimms |> any(slot => slot == d.slot)))
+    RailPowerRefused { host: _, sensor_path: _, reason: _ } => false
+  }
+}
+
+fn run_covers_hosts(run: AltraThermalRun, hosts: List<FanHost>) -> Bool {
+  hosts |> all(h => run.observations |> any(o => observation_covers(o: o, host: h)))
+}
+
+fn run_covers_the_altrad8ud_fleet(run: AltraThermalRun) -> Bool {
+  run_covers_hosts(run: run, hosts: altrad8ud_fan_hosts)
+}
+
+fn dimm(slot: NonEmptyStr, c: Int) -> DimmTemperature {
+  DimmTemperature { slot: slot, temperature: celsius(count: c) }
+}
+
+// THE FIRST RUN, 2026-12-08 about 04:31 to 04:32 UTC, from this repository's head 8ea259933bd (the commit that taught the
+// instrument to read temperatures). Exit 0: every board's every sensor read. The run's stderr, showing one
+// openbmc.PasswordSshTransport.SensorValue per sensor, is beside the report as run.log.
+data altrad8ud_thermal_run_2026_12_08: AltraThermalRun = AltraThermalRun {
+  ran_at_head: "8ea259933bd",
+  report_path: "artifacts/bmc/altrad8ud-thermal-load-2026-12-08/report.txt",
+  report_sha256: "0c01ff864a0353cf0094d570e76fbaf441e2673a24982d80f16d0aaf7f840a10",
+  load: UnchosenLoadBaseline {
+    load: "whatever work the fleet was carrying: CI runners and serving as scheduled, nothing drained, nothing started for the run. /proc/loadavg read over ssh just after the run (a host read, not this instrument's): srv1 25.49, srv2 17.68, srv3 6.62, srv4 11.89, butch 1.31 (one-minute averages on 128, 128, 128, 128 and 80 cores). Fan duties and clock caps as the boards ran them, not read back by this run.",
+  },
+  observations: [
+    RailPowerObserved {
+      host: operator_host_srv1,
+      observed_at: "2026-12-08T04:31:10Z",
+      core_vrd: watt(count: 20),
+      soc_vrd: watt(count: 7),
+      dimm_vrs: watt(count: 30),
+      soc_temperature: celsius(count: 38),
+      dimm_temperatures: [dimm(slot: "A1", c: 53), dimm(slot: "B1", c: 59), dimm(slot: "C1", c: 60), dimm(slot: "D1", c: 56), dimm(slot: "E1", c: 57), dimm(slot: "F1", c: 61), dimm(slot: "G1", c: 61), dimm(slot: "H1", c: 57)],
+    },
+    RailPowerObserved {
+      host: operator_host_srv2,
+      observed_at: "2026-12-08T04:31:28Z",
+      core_vrd: watt(count: 21),
+      soc_vrd: watt(count: 11),
+      dimm_vrs: watt(count: 15),
+      soc_temperature: celsius(count: 35),
+      dimm_temperatures: [dimm(slot: "A1", c: 41), dimm(slot: "B1", c: 44), dimm(slot: "C1", c: 45), dimm(slot: "D1", c: 42), dimm(slot: "E1", c: 42), dimm(slot: "F1", c: 44), dimm(slot: "G1", c: 44), dimm(slot: "H1", c: 41)],
+    },
+    RailPowerObserved {
+      host: operator_host_srv3,
+      observed_at: "2026-12-08T04:31:46Z",
+      core_vrd: watt(count: 15),
+      soc_vrd: watt(count: 7),
+      dimm_vrs: watt(count: 25),
+      soc_temperature: celsius(count: 49),
+      dimm_temperatures: [dimm(slot: "A1", c: 60), dimm(slot: "B1", c: 63), dimm(slot: "C1", c: 63), dimm(slot: "D1", c: 58), dimm(slot: "E1", c: 60), dimm(slot: "F1", c: 63), dimm(slot: "G1", c: 63), dimm(slot: "H1", c: 59)],
+    },
+    RailPowerObserved {
+      host: operator_host_srv4,
+      observed_at: "2026-12-08T04:32:04Z",
+      core_vrd: watt(count: 16),
+      soc_vrd: watt(count: 7),
+      dimm_vrs: watt(count: 29),
+      soc_temperature: celsius(count: 49),
+      dimm_temperatures: [dimm(slot: "A1", c: 60), dimm(slot: "B1", c: 64), dimm(slot: "C1", c: 61), dimm(slot: "D1", c: 57), dimm(slot: "E1", c: 60), dimm(slot: "F1", c: 63), dimm(slot: "G1", c: 61), dimm(slot: "H1", c: 56)],
+    },
+    RailPowerObserved {
+      host: operator_host_srv14,
+      observed_at: "2026-12-08T04:32:17Z",
+      core_vrd: watt(count: 20),
+      soc_vrd: watt(count: 7),
+      dimm_vrs: watt(count: 13),
+      soc_temperature: celsius(count: 59),
+      dimm_temperatures: [dimm(slot: "A1", c: 56), dimm(slot: "B1", c: 53), dimm(slot: "E1", c: 58), dimm(slot: "F1", c: 54)],
+    },
+  ],
+}
+
+// Every recorded run, oldest first. A new run is a new row here, beside its own report, never an edit to an old one.
+data altrad8ud_thermal_runs: List<AltraThermalRun> = [altrad8ud_thermal_run_2026_12_08]

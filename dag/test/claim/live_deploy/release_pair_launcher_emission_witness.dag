@@ -1,0 +1,243 @@
+module test.claim.live_deploy.release_pair_launcher_emission_witness
+
+// EMISSION CLAIMS FOR THE PAIR-DELIVERY LAUNCHER (A2 slice 2, ruling (ii)) — kept as a SEPARATE claim module
+// from the framing/trampoline witness because the emission closure (the unit emitter and the apply-side
+// standing chain) and the executor closure (the admission leg and its command chain) must stay separable: this
+// module asserts only what the EMITTED SERVE UNIT looks like under each deployment mode. NotPairDelivered
+// renders the standing ExecStart BYTE-IDENTICAL to the standing renderer; PairDelivered renders the launcher
+// words plus the base-root identity row and NOTHING ELSE changes — the tailnet door on a PairDelivered spec
+// keeps the standing start (node boundary: the flip covers the serve unit only).
+
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.host_text { replace }
+import std.list { first_where }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessRefused }
+import gunbc.command_runner { run_shell_command_capture }
+import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart, Environment, serialize_systemd_unit_file }
+import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
+import gunbc.live_deploy.release_pair_activation { pair_launch_plan_frame_header }
+import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
+import gunbc.live_deploy.emit {
+  live_deploy_serve_unit_file_over,
+  live_deploy_tailnet_door_serve_unit_file,
+  live_deploy_ingress_execstart,
+  pair_delivery_serve_start_path,
+  ServeUnitStartPath,
+  StartPathIngress,
+  StartPathLauncher,
+}
+import gunbc.live_deploy.spec {
+  DeploymentSpec,
+  PairDelivery,
+  PairDelivered,
+  NotPairDelivered,
+  srv1_live_deployment_names,
+  roadmap_ingress_function,
+}
+import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, ReleaseRevisionBinding }
+import gunbc.live_deploy.desired {
+  deployment_spec_for,
+  prod_role_actuated_realization,
+  deployment_srv1_target,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
+
+data e_head_text: String = "6f3cc6b38c2abcd0ef123456789abcdef0123456"
+
+fn e_head() -> CommitSha { e_head_text as CommitSha }
+
+fn e_srv1_spec() -> DeploymentSpec {
+  deployment_spec_for(
+    realization: prod_role_actuated_realization(),
+    instance: srv1_live_dashboard_instance(),
+    target: deployment_srv1_target(),
+    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
+    pair_delivery: NotPairDelivered,
+  )
+}
+
+fn e_pair_spec() -> DeploymentSpec {
+  deployment_spec_for(
+    realization: prod_role_actuated_realization(),
+    instance: srv1_live_dashboard_instance(),
+    target: deployment_srv1_target(),
+    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
+    pair_delivery: PairDelivered { base_root: "/srv/gunbc-pairtest" as NonEmptyStr },
+  )
+}
+
+fn e_rev() -> ReleaseRevisionBinding {
+  RevisionBoundAtEmission { revision: e_head() }
+}
+
+fn e_directives(file: SystemdUnitFile) -> List<SystemdServiceDirective> {
+  match file {
+    ServiceUnitFile { unit: _, service: ds, install: _ } => ds
+    _ => []
+  }
+}
+
+fn execstart_of(file: SystemdUnitFile) -> String {
+  match first_where(xs: e_directives(file: file), keep: fn(d) { match d { ExecStart { command: _ } => true, _ => false } }) {
+    Present { value: ExecStart { command: cmd } } => cmd as String
+    _ => ""
+  }
+}
+
+fn has_environment(file: SystemdUnitFile, assignment: String) -> Bool {
+  any(e_directives(file: file), d => match d {
+    Environment { assignment: a } => (a as String) == assignment
+    _ => false
+  })
+}
+
+// ---------------------------------------------------------------- (c) the mode selects the start path
+
+test fn witness_mode_maps_to_start_paths() -> Bool {
+  match pair_delivery_serve_start_path(mode: NotPairDelivered) {
+    StartPathIngress => match pair_delivery_serve_start_path(mode: PairDelivered { base_root: "/srv/x" as NonEmptyStr }) {
+      StartPathLauncher { base_root: b } => (b as String) == "/srv/x"
+      StartPathIngress => false
+    }
+    StartPathLauncher { base_root: _ } => false
+  }
+}
+
+// NotPairDelivered: the serve unit's ExecStart is the STANDING bytes — the direct standing renderer's result,
+// with no launcher anywhere. This is the byte-identity the manager holds this PR to.
+fn e_standing() -> String {
+  live_deploy_ingress_execstart(
+    binary: fixed_serve_binary_path(binary: e_srv1_spec().service.serve_binary),
+    entry: e_srv1_spec().service.serve_entry,
+    binding_function: roadmap_ingress_function,
+    handler: e_srv1_spec().service.serve_function,
+    listener: HttpIngressTcp { host: e_srv1_spec().service.listen.host, port: e_srv1_spec().service.listen.port as Int },
+    revision: e_rev(),
+    cpu_limit: e_srv1_spec().service.serve_cpu_limit,
+    wall_limit: e_srv1_spec().service.serve_wall_limit,
+  ) as String
+}
+
+test fn witness_not_pair_delivered_serve_unit_is_the_standing_execstart() -> Bool {
+  (execstart_of(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])) as String) == e_standing()
+}
+
+test fn witness_not_pair_delivered_serve_unit_has_no_trampoline() -> Bool {
+  !string_contains(s: execstart_of(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: [])), pattern: "sh -c")
+}
+
+test fn witness_not_pair_delivered_serve_unit_has_no_base_root_row() -> Bool {
+  !has_environment(file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+}
+
+// PairDelivered: the serve unit starts through the launcher, and the ONLY other difference is the base-root
+// identity row — the mode's own value, consumed verbatim.
+fn e_pair_cmd() -> String {
+  execstart_of(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
+}
+
+test fn witness_pair_delivered_serve_unit_starts_through_the_interpreter() -> Bool {
+  string_contains(s: e_pair_cmd(), pattern: "/bin/sh -c '")
+}
+
+test fn witness_pair_delivered_serve_unit_runs_the_admission_leg() -> Bool {
+  string_contains(s: e_pair_cmd(), pattern: "release_pair_launch_admit_cli")
+}
+
+test fn witness_pair_delivered_serve_unit_carries_the_frame_header() -> Bool {
+  string_contains(s: e_pair_cmd(), pattern: pair_launch_plan_frame_header as String)
+}
+
+// THE SERIALIZED LAUNCHER BYTES (round-7 note 1): the unit line carries the DOUBLED expansion bytes —
+// the trampoline's carriers, substitutions and $@ reach systemd as $$-pass-throughs — and the private
+// handoff: the mktemp template under the MODE'S OWN base root, and the single private row at its one
+// leg-call site. And NO unescaped named expansion survives: after undoing the doubling, the script
+// names no $carrier at all (the doubling is the only route these bytes take through the unit).
+test fn witness_pair_delivered_unit_bytes_carry_the_escaped_private_handoff() -> Bool {
+  let cmd = e_pair_cmd()
+  string_contains(s: cmd, pattern: "gunbc_pair_launch_bin=\"$$0\"")
+    && string_contains(s: cmd, pattern: "gunbc_pair_launch_dir=$$(mktemp -d \"/srv/gunbc-pairtest/serving/pair-launch-plan.private.XXXXXX\")")
+    && string_contains(s: cmd, pattern: "gunbc_pair_launch_tmp=\"$$gunbc_pair_launch_dir/plan\"")
+    && string_contains(s: cmd, pattern: "GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH=\"$$gunbc_pair_launch_tmp\"")
+    && string_contains(s: cmd, pattern: "exec \"$$@\"")
+    && !string_contains(s: replace(s: cmd, from: "$$", to: "@@"), pattern: "$gunbc_pair_launch")
+}
+
+test fn witness_pair_delivered_serve_unit_carries_the_mode_base_root_row() -> Bool {
+  has_environment(file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []), assignment: "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+}
+
+// THE ACTUAL RENDERED UNITS, ON DISK FOR HOST VERIFICATION (round-6 P1-2: systemd-analyze verify on the
+// EMITTED unit, not a reconstruction). This claim runs the production serializer over the production unit
+// builders for BOTH modes and stages the exact bytes apply would write; the host verification script reads
+// these files and runs systemd-analyze verify on them (binary absent on a runner, the script says so and
+// the bytes are posted verbatim so the reviewer host can verify them unchanged).
+fn e_stage_unit(path: String, file: SystemdUnitFile) -> Bool {
+  let w = Filesystem.Write(path: path, content: concat(serialize_systemd_unit_file(file: file), "\n"))
+  w.success
+}
+
+// THE STAGING DIRECTORY IS CREATED FIRST (round-7 P1-4: a prior host receipt showed the staged units
+// MISSING while the claim reported success — the directory was assumed, the writes refused, and the
+// claim still passed for the wrong reason). The claim now establishes the directory through the argv
+// wall (mkdir -p) and requires its success before staging, so "staged" means WRITTEN.
+fn e_uncataloged(name: String) -> ProgramIdentity =
+  uncataloged_program(invocation: name as NonEmptyStr)
+
+fn e_mkdir_scratch() -> Bool {
+  match run_shell_command_capture(
+    command: argv_command(
+      program: e_uncataloged(name: "mkdir"),
+      arguments: ["-p", "/tmp/gunbc-a2-cli"],
+    ),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
+test fn witness_emitted_units_stage_for_systemd_analyze() -> Bool {
+  e_mkdir_scratch()
+    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service", file: live_deploy_serve_unit_file_over(spec: e_pair_spec(), revision: e_rev(), oidc_env: []))
+    && e_stage_unit(path: "/tmp/gunbc-a2-cli/unit-current-mode.service", file: live_deploy_serve_unit_file_over(spec: e_srv1_spec(), revision: e_rev(), oidc_env: []))
+    && Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-pair-delivered.service").success
+    && Filesystem.Read(path: "/tmp/gunbc-a2-cli/unit-current-mode.service").success
+}
+
+// The tailnet door on the SAME PairDelivered spec keeps the standing start: the flip covers the serve unit
+// only (node boundary), and the door's unit proves nothing else moved.
+test fn witness_pair_delivered_door_keeps_the_standing_start() -> Bool {
+  let file = live_deploy_tailnet_door_serve_unit_file(
+    spec: e_pair_spec(), revision: e_rev(), oidc_env: [], socket: "/run/gunbc-door.sock",
+  )
+  !string_contains(s: execstart_of(file: file), pattern: "sh -c")
+    && !string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

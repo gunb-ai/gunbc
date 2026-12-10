@@ -8,6 +8,9 @@ import std.disposition { ConstructionMechanism, SingleAuthority }
 import std.algebra { trim }
 import std.checked_arithmetic { CheckedNat, CheckedNatReady, CheckedNatOverflow, checked_int_magnitude }
 import extdeps.linux.procfs { ProcfsPath, ProcNetUnix, procfs_path_literal }
+import extdeps.linux.proc_pid {
+  ProcPidExe, ProcPidStat, ProcPidCgroup, proc_pid_dir_path, proc_pid_leaf_path,
+}
 import extdeps.linux.proc_pid_stat {
   proc_pid_stat_start_time,
   StartTimeObserved,
@@ -196,16 +199,17 @@ fn endpoint_path_kind_command(path: NonEmptyStr) -> ArgvCommand {
   find_path_is_socket_command(path: path as String)
 }
 
-fn proc_pid_path(pid: Nat, leaf: String) -> String {
-  join(["/proc/", to_string(pid), "/", leaf], "")
-}
-
+// THE /proc LEAF PATHS ARE THE HOME'S, NOT OURS (extdeps.linux.proc_pid): this module once carried a private
+// proc_pid_path(pid, leaf: String) that spelled the literal "/proc/", the decimal pid and a FREE leaf string, so
+// the next reader of a process fact had no admitted place to ask and a typo'd leaf ("exc") would have produced a
+// silent "unreadable process" verdict instead of a located defect. The leaf is typed now, and the roster in that
+// module is the whole set this repository reads.
 fn owner_cgroup_command(pid: Nat) -> ArgvCommand {
-  cat_command(path: proc_pid_path(pid: pid, leaf: "cgroup"))
+  cat_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidCgroup))
 }
 
 fn owner_proc_stat_command(pid: Nat) -> ArgvCommand {
-  cat_command(path: proc_pid_path(pid: pid, leaf: "stat"))
+  cat_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidStat))
 }
 
 // THE OWNER IS READ FROM `ls -ld`, NOT `stat -c %U`: `%` cannot cross the fleet SSH edge
@@ -214,7 +218,7 @@ fn owner_proc_stat_command(pid: Nat) -> ArgvCommand {
 // name in the third field of the one line it prints for the path itself (extdeps.tools.gnu_coreutils
 // ls_long_directory_command); owner_principal_of_ls_read takes that field and nothing else.
 fn owner_principal_command(pid: Nat) -> ArgvCommand {
-  ls_long_directory_command(path: proc_pid_path(pid: pid, leaf: ""))
+  ls_long_directory_command(path: proc_pid_dir_path(pid: pid))
 }
 
 fn owner_principal_of_ls_read(read: HostRead) -> String {
@@ -228,7 +232,7 @@ fn owner_principal_of_ls_read(read: HostRead) -> String {
 }
 
 fn owner_executable_command(pid: Nat) -> ArgvCommand {
-  readlink_command(path: proc_pid_path(pid: pid, leaf: "exe"))
+  readlink_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe))
 }
 
 // --- decoders ---------------------------------------------------------------

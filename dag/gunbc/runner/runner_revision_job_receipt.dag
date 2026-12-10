@@ -13,7 +13,7 @@ import extdeps.crypto.hash { sha256sum_file_command, sha256sum_line_digest }
 import extdeps.bazel.label { render_label }
 import extdeps.git.object_store { git_object_id_wire_hex }
 import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, json_object, json_array, json_kv, json_string, json_int, serialize_json }
-import product.fabric.execution { Receipt, ExecutionReceipt }
+import product.fabric.execution { Receipt, ExecutionReceipt, lease_resource, lease_generation_count }
 import gunbc.command_runner { run_shell_command_capture }
 import gunbc.runner.runner_claim_set_results { ClaimSetResult }
 import gunbc.target_invocation { claim_route_verdict_exit }
@@ -104,8 +104,8 @@ fn revision_job_execution_receipt_json(d: RevisionJobReceiptDocument, outputs: J
     json_kv(key: "fabric_receipt", value: json_object(members: [
       json_kv(key: "key", value: json_string(s: d.receipt.id.key as String)),
       json_kv(key: "attempt", value: json_string(s: d.receipt.attempt.key as String)),
-      json_kv(key: "cell", value: json_string(s: d.receipt.lease.lease_key as String)),
-      json_kv(key: "generation", value: json_int(n: d.receipt.lease.generation)),
+      json_kv(key: "cell", value: json_string(s: (lease_resource(lease: d.receipt.lease) as String))),
+      json_kv(key: "generation", value: json_int(n: lease_generation_count(lease: d.receipt.lease))),
       json_kv(key: "outputs", value: outputs),
       json_kv(key: "billable_seconds", value: billable),
       json_kv(key: "completed_at", value: completed_at),

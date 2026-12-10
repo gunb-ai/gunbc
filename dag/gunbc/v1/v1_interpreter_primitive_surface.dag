@@ -1036,15 +1036,6 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       enumeration: AuthoredInRoster,
     },
     InterpreterPrimitiveDispatchArm {
-      arm: InterpreterPrimitiveArmId { identity: "free_call.compile_dag_rust_emit_check" },
-      form: FreeCall,
-      authored_spelling: "compile_dag_rust_emit_check",
-      realization_module: "v1_interpreter",
-      dispatch_symbol: "eval_builtin_inner",
-      dispatch_emit_site: EvalBuiltinInnerSite,
-      enumeration: AuthoredInRoster,
-    },
-    InterpreterPrimitiveDispatchArm {
       arm: InterpreterPrimitiveArmId { identity: "free_call.compile_dag_diagnostic_census" },
       form: FreeCall,
       authored_spelling: "compile_dag_diagnostic_census",
@@ -1521,6 +1512,21 @@ fn v1_interpreter_authored_roster_arms() -> List<InterpreterPrimitiveDispatchArm
       arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_concat_separated" },
       form: FreeCall,
       authored_spelling: "concat_separated",
+      realization_module: "v1_interpreter",
+      dispatch_symbol: "try_resolved_declaration_realization",
+      dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },
+      enumeration: AuthoredInRoster,
+    },
+    // Host realization of the binary host-text join (std.host_text text_concat). Its emitted form
+    // reaches the runtime through extdeps.languages.rust.emit's registry row (name text_concat,
+    // bridge_name concat); this arm is the seed side of the SAME authority, so an evaluated call
+    // answers from v1_rt::concat rather than re-entering the declaration's dead fold body -- and
+    // without it the projected declaration has no realization at all on the claim route
+    // ("no host realization for std.host_text.text_concat"), which is what its control measures.
+    InterpreterPrimitiveDispatchArm {
+      arm: InterpreterPrimitiveArmId { identity: "v4_bridge.host_text_text_concat" },
+      form: FreeCall,
+      authored_spelling: "text_concat",
       realization_module: "v1_interpreter",
       dispatch_symbol: "try_resolved_declaration_realization",
       dispatch_emit_site: EvalCallBridgeFamilySite { module: qualified_name_from_dotted_string(dotted: "std.host_text") },

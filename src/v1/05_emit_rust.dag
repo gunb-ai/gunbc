@@ -19826,7 +19826,46 @@ fn rust_rest_result_path() -> String {
 // it derefs any other coproduct, so the method returns the same holding. This spelling is checked
 // by rustc against the emitted declaration and the emitted callers, so a change in how either is
 // held refuses the emitted crate rather than drifting.
-fn rust_rest_refused(refusal_arm: String) -> String {
+// A CLOSED, TYPED refusal construction for an emitted RestResult refusal.
+//
+// WHY THIS EXISTS (gunbc.design_argument::single_authority / root_generalization at the producer).
+// A RestBodyUndecodable's `cause` is a CREDENTIAL PATH: gunbc.heal_publication publishes it verbatim
+// into a PR comment while a credential is in hand, so a string a hostile response wrote must never
+// ride out on it. The emitted REST lowering mints that cause. The interface that spelled it was
+// `rust_rest_refused(refusal_arm: String)`, which took an ARBITRARY Rust arm -- any cause expression
+// a caller concatenated -- so "the cause is a declared-side constant" was a property of the two
+// undecodable-body callers' discipline, not of the interface that admits them. That is the boundary
+// repaired here: a caller now SELECTS which refusal arm the emitted result carries and supplies only
+// the compiler-known facts that arm's wording needs; the renderer below is the ONE place that spells
+// a RestRefusal arm into emitted Rust, so a third, unforeseen cause expression cannot be built through
+// the normal production interface. This retires the unrestricted String interface outright -- there is
+// no safe helper sitting beside an unrestricted one.
+//
+// WHAT THE CLOSED ARM DOES AND DOES NOT GUARANTEE. It credits a construction wall AT THIS EMITTER
+// INTERFACE: a caller cannot hand an arbitrary runtime cause expression to the undecodable-body cases.
+// It does NOT retype the public RestResult carrier -- RestBodyUndecodable.cause stays a NonEmptyStr on
+// dag/extdeps/transports/rest, shared with the interpreted realization -- so the carrier still admits
+// arbitrary text and the guarantee is at the emitter, not across the whole error class. The wording of
+// both undecodable-body arms comes solely from v1.compiler.rest_cause_text (the cause authority shared
+// with the interpreted route) and is rendered through escape_string_literal_body (the emitted
+// string-literal authority). The body-read arm carries NO runtime error expression; the decode arm
+// carries only the compiler-known declared output type name. The transport-refused and status-refused
+// siblings keep their DISTINCT contracts through this one renderer: a transport refusal still carries
+// the send error, and a status refusal still carries the body the remote sent (RestStatusRefused.body
+// is not dropped).
+type RestRefusalArm
+  = RestTransportRefusedArm
+  | RestBodyReadRefusedArm
+  | RestStatusRefusedArm
+  | RestBodyDecodeUninhabitedArm { declared_output: String }
+
+fn rust_rest_refused(arm: RestRefusalArm) -> String {
+  let refusal_arm = match arm {
+    RestTransportRefusedArm => "RestTransportRefused { cause: error.to_string() }"
+    RestBodyReadRefusedArm => concat("RestBodyUndecodable { status: status as i64, cause: \"", escape_string_literal_body(s: rest_body_read_refused_cause_text()), "\".to_string() }")
+    RestStatusRefusedArm => "RestStatusRefused { status: status as i64, body: __rest_text }"
+    RestBodyDecodeUninhabitedArm { declared_output: declared_output } => concat("RestBodyUndecodable { status: status as i64, cause: \"", escape_string_literal_body(s: rest_declared_cause_text(declared: rest_body_uninhabited_declared_phrase(), located: rest_body_uninhabited_located_withheld(), coproduct: declared_output)), "\".to_string() }")
+  }
   concat("std::rc::Rc::new(", rust_rest_result_path(), "::RestRefused { refusal: std::rc::Rc::new(crate::", module_to_filename(name: "extdeps.transports.rest"), "::RestRefusal::", refusal_arm, ") })")
 }
 
@@ -19862,22 +19901,22 @@ fn emit_rust_rest_result_lowering(op_node: Node, transport: Node, output_type: S
   concat(
     "let response = match request.send().await {\n",
     "    Ok(response) => response,\n",
-    "    Err(error) => return Ok(", rust_rest_refused(refusal_arm: "RestTransportRefused { cause: error.to_string() }"), "),\n",
+    "    Err(error) => return Ok(", rust_rest_refused(arm: RestTransportRefusedArm), "),\n",
     "};\n",
     "let status = response.status().as_u16();\n",
     "let __rest_text = match response.text().await {\n",
     "    Ok(text) => text,\n",
-    "    Err(_error) => return Ok(", rust_rest_refused(refusal_arm: concat("RestBodyUndecodable { status: status as i64, cause: \"", rest_body_read_refused_cause_text(), "\".to_string() }")), "),\n",
+    "    Err(_error) => return Ok(", rust_rest_refused(arm: RestBodyReadRefusedArm), "),\n",
     "};\n",
     "if !(200..300).contains(&status) {\n",
-    "    return Ok(", rust_rest_refused(refusal_arm: "RestStatusRefused { status: status as i64, body: __rest_text }"), ");\n",
+    "    return Ok(", rust_rest_refused(arm: RestStatusRefusedArm), ");\n",
     "}\n",
     "let __rest_decoded = (|| -> std::result::Result<", output_type, ", std::boxed::Box<dyn std::error::Error>> {\n",
     decode, "\n",
     "})();\n",
     "match __rest_decoded {\n",
     "    Ok(answer) => Ok(", rust_rest_answered(answer_expr: "answer"), "),\n",
-    "    Err(_error) => Ok(", rust_rest_refused(refusal_arm: concat("RestBodyUndecodable { status: status as i64, cause: \"", rest_declared_cause_text(declared: rest_body_uninhabited_declared_phrase(), located: rest_body_uninhabited_located_withheld(), coproduct: output_type), "\".to_string() }")), "),\n",
+    "    Err(_error) => Ok(", rust_rest_refused(arm: RestBodyDecodeUninhabitedArm { declared_output: output_type }), "),\n",
     "}")
 }
 

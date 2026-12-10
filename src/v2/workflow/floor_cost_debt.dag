@@ -128,7 +128,7 @@ import std.algebra { Cons, Empty, list_flat_map, length }
 //
 // The marginal basis above corrects attribution for ONE shared artifact and not for shared
 // builds in general. `v1_compiler.cli_run` `record_shared_artifact_fill_cpu` has exactly one
-// call site -- inside `compile_dag_rust_emit_check` -- so a claim whose cost is dominated by a
+// call site -- inside the deleted Bool emit check -- so a claim whose cost is dominated by a
 // DIFFERENT unbracketed shared build is still charged for work it does not own, and the
 // subtraction reports zero for it. The known instance: gunbc#9428 memoized the sibling
 // `compile_dag_diagnostic_census` without a bracket, so a census miss accumulates nothing.
@@ -179,7 +179,7 @@ import std.algebra { Cons, Empty, list_flat_map, length }
 // THE WELL-POSED SUCCESSOR IS NOT A ROSTER QUESTION, it is a construction one, and it is
 // sleek-cat-45's framing: an artifact is either PREPARATION-FORCEABLE, in which case it is
 // warmed and billed to preparation as the edge index is, or CLAIM-FORCED-ONLY, in which case its
-// fill is netted out and the split reported as `compile_dag_rust_emit_check` does. The census
+// fill is netted out and the split reported as the deleted Bool emit check did. The census
 // memo was in NEITHER arm. That "neither" is a WRITABLE STATE is the actual defect -- gunbc#9560
 // closes one instance of it and the next memoization reintroduces it.
 //
@@ -444,7 +444,7 @@ import std.algebra { Cons, Empty, list_flat_map, length }
 //   let census = compile_dag_diagnostic_census_uncached(source);   // no deadline poll inside
 //   record_shared_artifact_fill_cpu(thread_cpu_nanos() - fill_started);
 //
-// `compile_dag_rust_emit_check` is the same shape. A host builtin is ATOMIC with respect to a
+// the deleted Bool emit check was the same shape. A host builtin is ATOMIC with respect to a
 // cooperative deadline, so a claim that enters a fill always finishes it and always records it.
 // "Interrupted mid-fill with the counter unadvanced" is not a reachable state.
 //

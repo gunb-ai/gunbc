@@ -138,6 +138,11 @@ data primitive_starts_with: PrimitiveIdentity = primitive_identity_slug(name: "s
 // separator join, so the seam is keyed by THIS declaration's identity, not by the ambient `join`
 // spelling (whose builtin surfaces -- contract row, algebra template, interpreter arm -- stay as they are).
 data primitive_concat_separated: PrimitiveIdentity = primitive_identity_slug(name: "concat_separated")
+
+// Binary concatenation of two host texts (std.host_text text_concat). Its realization is the runtime's
+// own concat over impl V2Concat for String -- the bridge the bare spelling already reaches, kept under the
+// symbol it has -- so the declaration's identity, not a name, is what selects it.
+data primitive_text_concat: PrimitiveIdentity = primitive_identity_slug(name: "text_concat")
 data primitive_char_at: PrimitiveIdentity = primitive_identity_slug(name: "char_at")
 // std.host_text.char_at returns Optional<HostText>: a DIFFERENT contract from the ambient
 // builtin char_at (spelling char_at, primitive_char_at, whose bridge v1_rt::char_at answers the
@@ -174,7 +179,6 @@ data primitive_toolchain_home_interference_probe: PrimitiveIdentity = primitive_
 data primitive_emit_host_native_cache_evict: PrimitiveIdentity = primitive_identity_slug(name: "emit_host_native_cache_evict")
 data primitive_compile_dag_multi_module_fixture: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_multi_module_fixture")
 data primitive_claim_scope_dag_multi_module_fixture: PrimitiveIdentity = primitive_identity_slug(name: "claim_scope_dag_multi_module_fixture")
-data primitive_compile_dag_rust_emit_check: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_rust_emit_check")
 data primitive_shell_transport_operation_rows: PrimitiveIdentity = primitive_identity_slug(name: "shell_transport_operation_rows")
 
 data symbol_lexeme_seam_disposition_note: String = "THE TWO SYMBOL BRIDGES WERE HOST SEAMS THAT NOTHING SAID WERE HOST SEAMS, and the cost of that silence is why they are rostered here rather than left alone. v2.std.compilers.lexing symbol_lexeme and symbol_intern_lexeme have self-call bodies -- the HostRealizedSeam shape exactly, correct by construction because reaching one recurses to the evaluation-budget refusal -- and the interpreter has carried real arms for both since they were written (gunbc.v1.v1_interpreter_primitive_surface v4_bridge.symbol_lexeme, v4_bridge.symbol_intern_lexeme). But with no roster row the RESOLVER saw an ordinary declaration, so Rust emission emitted the declaration, and `pub fn symbol_lexeme(sym: String) -> String { symbol_lexeme(sym) }` COMPILES. The emitted v2 compiler closure therefore carried two functions that type-check, pass every gate we own, and diverge from the interpreter by not terminating -- the gunbc.design_argument::fail_closed fabricated-plausible-output failure in its quietest form, since unlike the sibling seams (decl_facts and friends, which at least refuse loudly as unresolved v1_rt symbols) nothing anywhere reports this one.
@@ -267,12 +271,12 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_emit_host_native_cache_evict, module_path: "extdeps.realization.emit_on_demand_host", decl_name: "emit_host_native_cache_evict", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_compile_dag_multi_module_fixture, module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "compile_dag_multi_module_fixture", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_claim_scope_dag_multi_module_fixture, module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "claim_scope_dag_multi_module_fixture", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_compile_dag_rust_emit_check, module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_rust_emit_check", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_shell_transport_operation_rows, module_path: "gunbc.compile_diagnostic_census", decl_name: "shell_transport_operation_rows", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_length, module_path: "std.algebra", decl_name: "length", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_string_length, module_path: "std.host_text", decl_name: "string_length", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_starts_with, module_path: "std.host_text", decl_name: "starts_with", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_concat_separated, module_path: "std.host_text", decl_name: "concat_separated", fidelity: HostRealizedSeam),
+    primitive_projection_row(primitive: primitive_text_concat, module_path: "std.host_text", decl_name: "text_concat", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_map_insert, module_path: "std.algebra", decl_name: "map_insert", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_lookup, module_path: "std.algebra", decl_name: "map_lookup", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_get, module_path: "std.algebra", decl_name: "list_at_optional", fidelity: ModeledProjection),

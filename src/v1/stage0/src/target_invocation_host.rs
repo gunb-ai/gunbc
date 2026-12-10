@@ -2154,6 +2154,11 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
             }
         }
         O::Fail | O::NotBool { .. } => ClaimRouteVerdict::ClaimDidNotHold,
+        // THE RUNNER'S REFUSAL, NOT THE SUBJECT'S FAILURE. A fixture the runner could not compile
+        // produced no observation of any compile, and reporting it as a claim that did not hold
+        // would put a broken harness in the same column as a witness that is wrong -- which is the
+        // reading an expected-red enrollment agrees with. It is the absence of an observation.
+        O::FixtureCheckRefused { .. } => ClaimRouteVerdict::ClaimUnobserved,
         O::RuntimeError { .. }
         | O::BudgetInterrupted { .. }
         | O::CompletedOverBudget { .. }
@@ -2261,12 +2266,13 @@ fn claim_route_unmatched_operands<'a>(
 fn claim_route_fold(
     patterns: &[TargetPattern],
     members: &[cli_run::ClaimRouteMember],
+    standings: &[Option<ClaimEvalStepStanding>],
 ) -> ClaimRouteFold {
     let mut lines = Vec::with_capacity(members.len());
     let mut verdicts = Vec::with_capacity(members.len());
     let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut duplicate = None;
-    for m in members {
+    for (index, m) in members.iter().enumerate() {
         let label = render_label(&claim_route_member_label(m));
         if !seen.insert((m.module_path.clone(), m.function.clone())) {
             // This identity already carries an outcome. Keep the first printed line; refuse to
@@ -2297,6 +2303,9 @@ fn claim_route_fold(
                 M::Evaluated(o) => {
                     let cause = match o {
                         O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
+                        // The runner's own refusal of a fixture row: its token is the closed arm
+                        // name, so `cause=` is a key and `detail=` carries the located text.
+                        O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
                         // The cause token is the TYPED payload kind decided at the catch site, so a
                         // non-string panic renders `non_string_payload`, never `string_payload`.
                         O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
@@ -2314,6 +2323,7 @@ fn claim_route_fold(
                         O::NotAttempted { halted_by } => Some(halted_by.clone()),
                         O::HostToolUnresolved { name, .. } => Some(name.clone()),
                         O::HostEffectRefused { operation, .. } => Some(operation.clone()),
+                        O::FixtureCheckRefused { cause } => Some(cause.to_string()),
                         _ => None,
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)
@@ -2331,6 +2341,9 @@ fn claim_route_fold(
             line.push_str(&format!(" detail={}", quote_detail(detail)));
         }
         line.push_str(&format!(" eval_steps={} cpu_ms={}", m.eval_steps, m.cpu_ms));
+        if let Some(Some(standing)) = standings.get(index) {
+            line.push_str(&claim_eval_step_standing_fields(standing));
+        }
         lines.push(line);
         verdicts.push(verdict);
     }
@@ -2405,11 +2418,282 @@ fn claim_selection_scopes(patterns: &[TargetPattern]) -> Vec<cli_run::ClaimSelec
         .collect()
 }
 
+/// ONE HELD CLAIM'S EVAL-STEP STANDING, AS THE REQUIRED FLOOR JUDGES IT. `gunbc.target_invocation`
+/// `ClaimRouteEvalStepStanding`, mirrored: the floor's answer reduced to whether it blocks, beside the budget
+/// it was judged against, or no answer at all. The route decides none of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ClaimEvalStepStanding {
+    Admits { budget_steps: i64 },
+    Blocks { budget_steps: i64 },
+    Unjudged,
+}
+
+/// The fields that close a judged claim's line, after `cpu_ms=` (`gunbc.target_invocation`
+/// `claim_route_eval_step_standing_of_line` reads them from the end): the keys are
+/// `claim_route_eval_step_budget_key` and `claim_route_eval_step_standing_key`, the words
+/// `claim_route_eval_step_standing_word_admits`, `_blocks` and `_unjudged`.
+fn claim_eval_step_standing_fields(standing: &ClaimEvalStepStanding) -> String {
+    match standing {
+        ClaimEvalStepStanding::Admits { budget_steps } => {
+            format!(" eval_step_budget={budget_steps} eval_step_standing=admits")
+        }
+        ClaimEvalStepStanding::Blocks { budget_steps } => {
+            format!(" eval_step_budget={budget_steps} eval_step_standing=blocks")
+        }
+        ClaimEvalStepStanding::Unjudged => " eval_step_standing=unjudged".to_string(),
+    }
+}
+
+/// The floor authority the standing is evaluated from, in the corpus this run reads -- the workspace's own
+/// tree, as the floor's discovery authority is (`FLOOR_DISCOVERY_PRODUCER_ENTRY`).
+const REQUIRED_FLOOR_STANDING_ENTRY: &str = "src/v2/workflow/required_floor.dag";
+const REQUIRED_FLOOR_STANDING_FUNCTIONS: [&str; 5] = [
+    "claim_eval_step_budget_for_identity",
+    "claim_eval_step_standing_for_identity",
+    "claim_eval_step_standing_blocks",
+    "corpus_census_member_for",
+    "corpus_census_eval_step_allowance",
+];
+
+/// `--eval-step-standing`: THE STANDING OF EVERY HELD CLAIM, aligned with `members`, judged by the required
+/// floor's own chain, evaluated from the corpus this run reads, so the tiers, the rate, the census line and
+/// the declared drop are the floor's and none of them is restated here. The budget is the floor's for the
+/// identity: an identity `corpus_census_roster` names is judged ONLY by its corpus-census allowance
+/// (`corpus_census_eval_step_allowance` over the bytes of the subject its row names), never by a tier;
+/// every other identity by `claim_eval_step_budget_for_identity`. The standing is then
+/// `claim_eval_step_standing_for_identity` over the claim's measured eval steps and that budget, and
+/// `claim_eval_step_standing_blocks` decides it. A claim that did not hold or was not observed is not
+/// judged: it is never stored, so its standing decides nothing. The floor's questions about a change's diff
+/// (the edit tier, the enrolment margin) are not asked: a run has no base.
+///
+/// No answer is `Unjudged`, never a guess and never a fallback to another budget: the authority not
+/// resolving makes every held claim unjudged; a census subject that cannot be read, or an allowance the
+/// floor refuses, makes that claim unjudged; one evaluation failing makes that claim unjudged; each with
+/// its cause on stderr.
+fn claim_eval_step_standings(
+    acquisition: &cli_run::DemandAcquisition,
+    members: &[cli_run::ClaimRouteMember],
+) -> Vec<Option<ClaimEvalStepStanding>> {
+    let held: Vec<bool> = members
+        .iter()
+        .map(|m| claim_route_verdict(&m.outcome) == ClaimRouteVerdict::ClaimHeld)
+        .collect();
+    if !held.iter().any(|h| *h) {
+        return vec![None; members.len()];
+    }
+    let entry = cli_run::process_workspace_root().join(REQUIRED_FLOOR_STANDING_ENTRY);
+    let resolved = match acquisition
+        .resolve_path(&entry.to_string_lossy(), &REQUIRED_FLOOR_STANDING_FUNCTIONS)
+    {
+        Ok(resolved) => resolved,
+        Err(refusal) => {
+            eprintln!(
+                "claim route: eval-step standing unjudged: {} did not resolve: {}: {}",
+                REQUIRED_FLOOR_STANDING_ENTRY,
+                refusal.kind(),
+                refusal.message()
+            );
+            return held
+                .iter()
+                .map(|h| h.then_some(ClaimEvalStepStanding::Unjudged))
+                .collect();
+        }
+    };
+    let ctx = cli_run::make_eval_context(
+        &resolved.graph,
+        resolved.source_indices,
+        crate::v1_interpreter::ExecutionMode::Hermetic,
+    );
+    members
+        .iter()
+        .zip(held)
+        .map(|(m, held)| {
+            if !held {
+                return None;
+            }
+            let identity = format!("{}.{}", m.module_path, m.function);
+            Some(
+                claim_eval_step_standing_of(&ctx, &identity, m.eval_steps).unwrap_or_else(
+                    |cause| {
+                        eprintln!(
+                            "claim route: eval-step standing unjudged for {identity}: {cause}"
+                        );
+                        ClaimEvalStepStanding::Unjudged
+                    },
+                ),
+            )
+        })
+        .collect()
+}
+
+/// THE FLOOR'S BUDGET FOR ONE IDENTITY. Membership in `corpus_census_roster` is asked of the floor
+/// (`corpus_census_member_for`), never mirrored: a member's budget is its census allowance, derived by the
+/// floor from the subject's bytes, which the host only reads (reading a file is transport); a refused
+/// allowance refuses the judgement rather than falling back to the tier the identity would otherwise have.
+fn claim_eval_step_budget_of(
+    ctx: &crate::v1_interpreter::InterpContext,
+    identity: &str,
+    call: &dyn Fn(
+        &str,
+        &[(Option<String>, crate::v1_interpreter::Value)],
+    ) -> Result<crate::v1_interpreter::Value, String>,
+) -> Result<crate::v1_interpreter::Value, String> {
+    use crate::v1_interpreter::{eval_data_item_value, str_value, Value};
+    let named = |name: &str, value: Value| (Some(name.to_string()), value);
+    let roster = eval_data_item_value(ctx, "v2.workflow.required_floor.corpus_census_roster")
+        .map_err(|e| format!("corpus_census_roster: {e}"))?
+        .ok_or_else(|| "corpus_census_roster is not in the floor's closure".to_string())?;
+    let members = call(
+        REQUIRED_FLOOR_STANDING_FUNCTIONS[3],
+        &[
+            named("identity", str_value(identity)),
+            named("roster", roster),
+        ],
+    )?;
+    let subject_path = match &members {
+        Value::List(rows) if rows.is_empty() => None,
+        Value::List(rows) => match rows.iter().next() {
+            Some(Value::Record { fields, .. }) => match ctx.field(fields, "subject_path") {
+                Some(Value::Str(path)) => Some(path.to_string()),
+                _ => return Err("a corpus_census_roster row carries no subject_path".to_string()),
+            },
+            _ => return Err("a corpus_census_roster row is not a record".to_string()),
+        },
+        other => {
+            return Err(format!(
+                "corpus_census_member_for returned {}",
+                ctx.format_value(other)
+            ))
+        }
+    };
+    let Some(subject_path) = subject_path else {
+        return call(
+            REQUIRED_FLOOR_STANDING_FUNCTIONS[0],
+            &[named("identity", str_value(identity))],
+        );
+    };
+    let subject = cli_run::process_workspace_root().join(&subject_path);
+    let content = std::fs::read_to_string(&subject)
+        .map_err(|e| format!("the corpus-census subject {subject_path} could not be read: {e}"))?;
+    let allowance = call(
+        REQUIRED_FLOOR_STANDING_FUNCTIONS[4],
+        &[
+            named("identity", str_value(identity)),
+            named("subject_content", str_value(content)),
+        ],
+    )?;
+    match &allowance {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.sym_eq(*variant_name, "CensusAllowanceDerived") => ctx
+            .field(fields, "budget_steps")
+            .cloned()
+            .ok_or_else(|| "a derived census allowance carries no budget_steps".to_string()),
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } if ctx.sym_eq(*variant_name, "CensusAllowanceRefused") => Err(format!(
+            "the floor refused the corpus-census allowance: {}",
+            match ctx.field(fields, "reason") {
+                Some(reason) => ctx.format_value(reason),
+                None => String::new(),
+            }
+        )),
+        other => Err(format!(
+            "corpus_census_eval_step_allowance returned {}",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+/// One identity through the floor's chain. The observed count is carried in the budget's own carrier
+/// (`std.measure` `EvalStepCount`, the value the budget function returned) so the standing compares two
+/// values of one type, as the floor does.
+fn claim_eval_step_standing_of(
+    ctx: &crate::v1_interpreter::InterpContext,
+    identity: &str,
+    eval_steps: u64,
+) -> Result<ClaimEvalStepStanding, String> {
+    use crate::v1_interpreter::{run_in_context_with_args, str_value, Value};
+    let call = |function: &str, args: &[(Option<String>, Value)]| {
+        run_in_context_with_args(
+            ctx,
+            &format!("v2.workflow.required_floor.{function}"),
+            args,
+            false,
+        )
+        .map_err(|e| format!("{function}: {e}"))
+    };
+    let named = |name: &str, value: Value| (Some(name.to_string()), value);
+    let budget = claim_eval_step_budget_of(ctx, identity, &call)?;
+    let (budget_steps, observed) = match &budget {
+        Value::Record { type_name, fields } => {
+            let budget_steps = match ctx.field(fields, "count") {
+                Some(Value::Int(n)) => *n,
+                _ => {
+                    return Err(format!(
+                        "the budget is not a count: {}",
+                        ctx.format_value(&budget)
+                    ))
+                }
+            };
+            let observed = i64::try_from(eval_steps)
+                .map_err(|_| format!("{eval_steps} eval steps do not fit the count"))?;
+            let observed_fields = fields
+                .iter()
+                .map(|(name, value)| {
+                    if ctx.sym_eq(*name, "count") {
+                        (*name, Value::Int(observed))
+                    } else {
+                        (*name, value.clone())
+                    }
+                })
+                .collect();
+            (
+                budget_steps,
+                Value::Record {
+                    type_name: *type_name,
+                    fields: std::rc::Rc::new(observed_fields),
+                },
+            )
+        }
+        other => {
+            return Err(format!(
+                "the budget is not a count: {}",
+                ctx.format_value(other)
+            ))
+        }
+    };
+    let standing = call(
+        REQUIRED_FLOOR_STANDING_FUNCTIONS[1],
+        &[
+            named("identity", str_value(identity)),
+            named("observed_eval_steps", observed),
+            named("budget_steps", budget),
+        ],
+    )?;
+    match call(
+        REQUIRED_FLOOR_STANDING_FUNCTIONS[2],
+        &[named("standing", standing)],
+    )? {
+        Value::Bool(true) => Ok(ClaimEvalStepStanding::Blocks { budget_steps }),
+        Value::Bool(false) => Ok(ClaimEvalStepStanding::Admits { budget_steps }),
+        other => Err(format!(
+            "claim_eval_step_standing_blocks returned {}",
+            ctx.format_value(&other)
+        )),
+    }
+}
+
 fn run_claim_selection(
     patterns: &[TargetPattern],
     acquisition: Result<cli_run::DemandAcquisition, String>,
     execution_mode: crate::v1_interpreter::ExecutionMode,
     fixture_store: Option<std::rc::Rc<crate::recorded_fixture::RecordedFixtureStore>>,
+    eval_step_standing: bool,
 ) -> InvocationOutcome {
     let rendered = patterns
         .iter()
@@ -2435,17 +2719,23 @@ fn run_claim_selection(
         })
     };
     let scopes = claim_selection_scopes(patterns);
-    let members = match acquisition.and_then(|acquisition| {
-        cli_run::run_claims(
-            acquisition,
+    let (members, standings) = match acquisition.and_then(|acquisition| {
+        let members = cli_run::run_claims(
+            &acquisition,
             &scopes,
             &module_selected,
             &claim_selected,
             execution_mode,
             fixture_store,
-        )
+        )?;
+        let standings = if eval_step_standing {
+            claim_eval_step_standings(&acquisition, &members)
+        } else {
+            Vec::new()
+        };
+        Ok((members, standings))
     }) {
-        Ok(members) => members,
+        Ok(judged) => judged,
         Err(cause) => {
             return InvocationOutcome {
                 termination: Termination::SubjectUnreached,
@@ -2454,7 +2744,7 @@ fn run_claim_selection(
         }
     };
     // Both the printed lines and the exit status come from the ONE fold over this collection.
-    let fold = claim_route_fold(patterns, &members);
+    let fold = claim_route_fold(patterns, &members, &standings);
     for line in &fold.lines {
         println!("{line}");
     }
@@ -2508,6 +2798,14 @@ fn run_claim_selection(
 /// through `cli_run::build_slice_identity`. It is in the binary's bytes, so it travels with every
 /// copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is read.
 pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
+
+/// THE OTHER CAUSAL INPUT THIS BINARY CARRIES: the toolchain that compiled it, observed by build.rs
+/// under the same pin this checkout declares. Read together with `CARRIED_BUILD_SLICE_IDENTITY` by
+/// `closure_identity::transform_content_digest`, which folds the two into the native compiler's
+/// identity; neither is the identity on its own. Carried rather than observed at run time because
+/// the image's causes are fixed when it is built, and because the guest or store unit that runs a
+/// copied binary may have no toolchain to observe.
+pub const CARRIED_BUILD_TOOLCHAIN_IDENTITY: &str = env!("GUNBC_BUILD_TOOLCHAIN_IDENTITY");
 
 /// `gunbc.target_invocation` `BinaryProvenanceObservation`, mirrored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2643,6 +2941,9 @@ pub struct TestInvocationOptions {
     pub fixture_store: Option<String>,
     /// Corpus the batch's labels are looked up in, replacing the default witness-layer roots.
     pub source_roots: Vec<String>,
+    /// `--eval-step-standing`: judge each held claim's eval steps by the required floor's step standing
+    /// for its identity and print it on the claim's line (`claim_eval_step_standings`).
+    pub eval_step_standing: bool,
 }
 
 impl TestInvocationOptions {
@@ -2655,6 +2956,7 @@ impl TestInvocationOptions {
             record: false,
             fixture_store: None,
             source_roots: Vec::new(),
+            eval_step_standing: false,
         }
     }
 
@@ -2760,6 +3062,7 @@ impl TestInvocationOptions {
             Some(flag) => Some(flag),
             None if self.fixture_store.is_some() => Some("--fixture-store"),
             None if !self.source_roots.is_empty() => Some("--source-root"),
+            None if self.eval_step_standing => Some("--eval-step-standing"),
             None => None,
         }
     }
@@ -3654,6 +3957,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             prepared.map_or_else(|| cli_run::DemandAcquisition::for_claims(&roots), Ok),
             execution_mode,
             cli_run::claim_fixture_store_rc(&options.fixture_store_path()),
+            options.eval_step_standing,
         );
     }
     if !native.is_empty() {
@@ -4023,9 +4327,53 @@ mod claim_route_result_contract_tests {
     /// (printed lines, exit status, fold) for one collection -- the only place the route turns
     /// outcomes into a result.
     fn route_fold(members: &[ClaimRouteMember]) -> (Vec<String>, i32, ClaimRouteFold) {
-        let fold = claim_route_fold(&[], members);
+        let fold = claim_route_fold(&[], members, &[]);
         let status = invocation_exit_status(fold.termination());
         (fold.lines.clone(), status, fold)
+    }
+
+    /// A JUDGED LINE CLOSES WITH ITS STANDING, after `cpu_ms=`, so `gunbc.target_invocation`
+    /// `claim_route_eval_step_standing_of_line` reads it from the end, where the quoted detail cannot reach; a
+    /// member with no standing prints no field. The route's own exit does not read the standing: a held claim
+    /// that blocks still exits 0 here, and storing it is the reader's decision.
+    #[test]
+    fn a_judged_line_closes_with_its_standing_and_the_route_exit_does_not_read_it() {
+        let members = [
+            member("test.claim.zz", "a", O::Pass),
+            member("test.claim.zz", "b", O::Pass),
+            member("test.claim.zz", "c", O::Pass),
+            member("test.claim.zz", "d", O::Pass),
+        ];
+        let standings = [
+            Some(ClaimEvalStepStanding::Admits { budget_steps: 7 }),
+            Some(ClaimEvalStepStanding::Blocks { budget_steps: 7 }),
+            Some(ClaimEvalStepStanding::Unjudged),
+            None,
+        ];
+        let fold = claim_route_fold(&[], &members, &standings);
+        assert!(
+            fold.lines[0]
+                .ends_with(" eval_steps=0 cpu_ms=0 eval_step_budget=7 eval_step_standing=admits"),
+            "{}",
+            fold.lines[0]
+        );
+        assert!(
+            fold.lines[1]
+                .ends_with(" eval_steps=0 cpu_ms=0 eval_step_budget=7 eval_step_standing=blocks"),
+            "{}",
+            fold.lines[1]
+        );
+        assert!(
+            fold.lines[2].ends_with(" eval_steps=0 cpu_ms=0 eval_step_standing=unjudged"),
+            "{}",
+            fold.lines[2]
+        );
+        assert!(
+            fold.lines[3].ends_with(" eval_steps=0 cpu_ms=0"),
+            "{}",
+            fold.lines[3]
+        );
+        assert_eq!(invocation_exit_status(fold.termination()), 0);
     }
 
     // ---- the line schema (gunbc ruling, manager msg_1c4665df) -----------------------------
@@ -4393,7 +4741,7 @@ mod claim_route_result_contract_tests {
             target: "b".into(),
         });
         let members = [member("test.claim.zz", "a", O::Pass)];
-        let fold = claim_route_fold(&[held.clone(), missing.clone()], &members);
+        let fold = claim_route_fold(&[held.clone(), missing.clone()], &members, &[]);
         assert_eq!(
             invocation_exit_status(fold.termination()),
             2,
@@ -4417,10 +4765,11 @@ mod claim_route_result_contract_tests {
         let failed = claim_route_fold(
             &[held.clone(), missing],
             &[member("test.claim.zz", "a", O::Fail)],
+            &[],
         );
         assert_eq!(invocation_exit_status(failed.termination()), 1);
         // The discriminating control: the same member under the operand that selects it alone holds.
-        let alone = claim_route_fold(&[held], &members);
+        let alone = claim_route_fold(&[held], &members, &[]);
         assert_eq!(invocation_exit_status(alone.termination()), 0);
         assert!(alone.unmatched.is_empty());
     }
@@ -5561,6 +5910,7 @@ mod test_batch_admission_controls {
     /// One request, as the CLI would hand it: nothing spelled but the operands.
     fn request(operands: &[&str]) -> TestInvocationOptions {
         TestInvocationOptions {
+            eval_step_standing: false,
             operands: operands.iter().map(|o| o.to_string()).collect(),
             hermetic: false,
             wet: false,
@@ -6157,7 +6507,7 @@ mod test_batch_admission_controls {
             Ok(members) => members,
             Err(cause) => panic!("the scratch corpus must resolve, not refuse: {cause}"),
         };
-        let fold = claim_route_fold(&patterns, &members);
+        let fold = claim_route_fold(&patterns, &members, &[]);
         assert!(
             fold.duplicate.is_none(),
             "one identity carried more than one outcome"

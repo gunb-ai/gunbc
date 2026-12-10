@@ -1,5 +1,11 @@
 module test.claim.emitter_variant_tag_reference_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // PERMANENT REGRESSION CONTROL for the variant-tag-reference lowering in v1.compiler.emit_rust
 // (emit_discriminant_call_lowering / discriminant_zero_field_variant_tag).
 //
@@ -58,23 +64,11 @@ module test.claim.emitter_variant_tag_reference_witness
 // The must-contain half is deliberately NOT discriminating on its own -- the pre-repair
 // match arm also produced `"Fielded".to_string()`, as the arm's answer rather than as the
 // whole lowering. It is asserted so the row cannot pass by emitting nothing at all.
-test fn fielded_variant_tag_reference_folds_to_its_name() -> Bool {
-  compile_dag_rust_emit_check(
-    "module vtag\n\nimport std.types { String }\nimport v2.std.compilers.target_model { PrefixToken }\n\nfn tag_of_fielded() -> String {\n  discriminant(v: PrefixToken {})\n}\n",
-    "src/vtag.rs",
-    ["\"PrefixToken\".to_string()"],
-    ["TargetOperatorShape::PrefixToken {}"]
-  )
-}
+test data fielded_variant_tag_reference_folds_to_its_name: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vtag\n\nimport std.types { String }\nimport v2.std.compilers.target_model { PrefixToken }\n\nfn tag_of_fielded() -> String {\n  discriminant(v: PrefixToken {})\n}\n")), "src/vtag.rs", ["\"PrefixToken\".to_string()"], ["TargetOperatorShape::PrefixToken {}"])
 
 // THE NEGATIVE CONTROL. A discriminant over a runtime value has no static tag, so the
 // match over the scrutinee must survive. A fold that fired here would be answering a
 // question the source does not decide.
-test fn discriminant_of_a_value_still_lowers_to_a_match() -> Bool {
-  compile_dag_rust_emit_check(
-    "module vval\n\nimport std.types { String }\n\ntype Shape\n  = Bare\n  | Other\n\nfn tag_of(s: Shape) -> String {\n  discriminant(v: s)\n}\n",
-    "src/vval.rs",
-    ["match", "Shape::Bare =>"],
-    []
-  )
-}
+test data discriminant_of_a_value_still_lowers_to_a_match: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vval\n\nimport std.types { String }\n\ntype Shape\n  = Bare\n  | Other\n\nfn tag_of(s: Shape) -> String {\n  discriminant(v: s)\n}\n")), "src/vval.rs", ["match", "Shape::Bare =>"], [])

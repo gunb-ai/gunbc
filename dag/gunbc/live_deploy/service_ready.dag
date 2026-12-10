@@ -143,6 +143,72 @@ THIS IS NOT THE ABSORBING FALLBACK. The test gunbc.design_argument::fail_closed 
 
 DISSOLUTION TRIGGER. This bound is sized around a cost-shape defect, not a fact of the service: gunbc serve pays a corpus-scale load to serve an entry-scale closure (26x the sources it needs). When load_sources_for_entry / build_module_index are demand-scoped to the entry's closure, startup returns to roughly compile time alone and expected_startup drops back to single digits with the margin factor unchanged. Until then this is a loud, measured, receipt-carrying interim -- not a resting place."
 
+// THE TWO MEASURED PHASES OF ONE COLD DEPLOY, AS ROWS, EACH WITH ITS REPRODUCIBLE PRODUCER.
+//
+// WHY THEY LIVE HERE. This module owns the readiness wait, and both figures are facts about the cost
+// that wait exists to observe: the fold work that must finish BEFORE any probe can begin, and the cold
+// compile the restarted unit pays before it binds the port. They are declared where the wait is
+// bounded so the relation between them and the bound is checkable rather than remembered, and each is
+// READ BY A CLAIM in gunbc.live_deploy's witness (the poll bound is at least the cold-compile window,
+// and the pre-wait legs are not funded by the wait's own budget) -- a measured row nothing reads is a
+// number parked in a comment, which is the thing this node exists to stop.
+//
+// WHAT THEY ARE NOT, STATED SO NO ONE HAS TO GUESS. Neither figure is a start bound for
+// gunbc.live_deploy.emit::live_deploy_belt_pair_delivery_unit_file, and no bound is composed here.
+// That unit's ExecStart is gunbc.live_deploy.release_pair_deliver_cli::release_pair_deliver_once_cli,
+// whose route performs discovery, fetch, source placement, verification, planning, placement and a
+// restart whose return is the restart command's exit; it runs NEITHER the dashboard apply fold that
+// produced these two figures NOR any readiness poll, and the unit it restarts is Type=simple, which
+// systemd considers started once its process forks. Summing these terms into that unit's
+// TimeoutStartSec would price an operation that does not execute them. Composing a start bound for a
+// host-side delivery is deferred to the change that connects a delivered pair to what the serve unit
+// actually launches -- see the note in this node's roadmap row -- and that change will price the
+// phases ITS route executes, reading these rows only where it genuinely pays them.
+//
+// THE FIGURE AND ITS PRODUCER, reproducible. fleet-converge run 45322329169, job 138208015742 --
+//   gh api repos/gunb-ai/gunbc/actions/jobs/138208015742                    (step 15 began 05:24:57Z)
+//   gh api --allow-escape-sequences repos/gunb-ai/gunbc/actions/jobs/138208015742/logs
+//     (grep the fold's own probe stream for "healthz": first probe 06:02:43.3262518Z; and the
+//      reconcile line "compile.reconcile done in 18 minutes" at 05:46:37.7801993Z)
+// 2266 s is the step-start-to-first-probe window, read in this session from those two records.
+//
+// WHAT IT IS MADE OF, so it is not mistaken for overhead: the fold's own compile reconcile logged
+// "compile.reconcile done in 18 minutes" with phase=resolve_entry_graph_inclusive ms=1305440, and the
+// source trees were then installed one RunArgv per file. Those two are named open root-cause follow-ups
+// (the 18-minute compile reconcile and the per-file source installs, recorded at
+// gunbc.design_ruling::srv1_dashboard_deploy_step_timeout_raised); this row prices them, it does not
+// justify them, and when either is fixed this figure falls with them.
+data live_deploy_dashboard_apply_legs_before_readiness: std.measure.Second = std.measure.second(count: 2266)
+
+// THE COLD-COMPILE WINDOW THE WAIT HAS TO BE ABLE TO OBSERVE, AS A ROW.
+// WHY THIS EXISTS BESIDE live_deploy_roadmap_unit_expected_startup: that row is the calibration the
+// poll bound is DERIVED from, and its figures are the unit's whole Started-to-listening span read at
+// the revisions they were taken. This row is a different subject -- the cold compile the cancelled fold
+// of roadmap frontier deploy-apply-deadline-covers-cold-start was measuring against, at the revision
+// that plan carried (44808cbe) -- and the poll bound has to cover IT, not merely the later journals, or
+// the fold can be cut off by its own budget while a deploy that would succeed is still compiling.
+//
+// WHAT THE 900 s IS, PRECISELY, because the difference matters. fleet-converge run 45322329169, job
+// 138208015742:
+//   gh api repos/gunb-ai/gunbc/actions/jobs/138208015742
+//     -- the deploy step began 05:24:57Z and was cancelled at 06:10:27Z;
+//   gh api --allow-escape-sequences repos/gunb-ai/gunbc/actions/jobs/138208015742/logs
+//     -- the fold's own probe stream: 136 probes to http://127.0.0.1:8080/healthz, every one exit=7
+//        (connection refused), from 06:02:43.3262518Z to 06:10:24.1247083Z -- so the unit had been
+//        restarted at ~06:02:43Z and had not bound the port when the step died.
+// Both halves read in this session. The record also shows healthz ANSWERING at 06:17:40Z reporting
+// revision 44808cbe, which is read from the roadmap row rather than re-derived here.
+//
+// THAT ANSWER IS NOT A READY-TIME. 06:17:40Z is the first answer this record contains, not an
+// established first moment of readiness: anything between the last refused probe and that answer could
+// have bound the port. What the pair of observations gives is a restart-to-observed-answer WINDOW of
+// about 897 s, and a window bounds the cost from above without measuring it. So this row is a measured
+// ceiling on the cold compile at that revision, and the compile-duration AUTHORITY stays
+// live_deploy_roadmap_unit_expected_startup, whose figure is read off the unit's own journal (the
+// Started-to-"http-ingress listening" span, 1007 s to 1107 s on the two days after this run) -- the
+// same cost shape at a later revision, measured directly rather than bracketed.
+data live_deploy_dashboard_cold_compile_before_healthz: std.measure.Second = std.measure.second(count: 900)
+
 data live_deploy_service_ready_poll_bound: Second = second(
   count: second_count(s: live_deploy_roadmap_unit_expected_startup) * live_deploy_service_ready_poll_bound_margin_factor
 )

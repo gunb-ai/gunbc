@@ -22,6 +22,14 @@ import std.disposition { Disposition, RealizationDispatch, Scaffold }
 import gunbc.host.sccache_verified_install { sccache_verified_install_script_dissolution_trigger }
 import std.roster_frontier { FrontierRow, frontier_row_decl, fold_frontier_expiry, frontier_expiry_clean }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 fn planted_bound_ref() -> DeclarationRef {
   decl_ref(module_path: "test.claim.dissolution_census_mechanism_witness", decl_name: "planted_bound_target")
 }
@@ -219,28 +227,16 @@ fn live_discriminator_rows() -> List<FrontierRow> {
   ]
 }
 
-fn w_unbound_dissolution_empty_literal_red() -> Bool {
-  compile_dag_rust_emit_check(
-    "module dissolution_empty_literal_red\nimport std.dissolution { DissolutionCondition, unbound_dissolution }\ndata bad: DissolutionCondition = unbound_dissolution(description: \"\")\n",
-    "src/dissolution_empty_literal_red.rs",
-    [],
-    []
-  )
+fn w_unbound_dissolution_empty_literal_red() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module dissolution_empty_literal_red\nimport std.dissolution { DissolutionCondition, unbound_dissolution }\ndata bad: DissolutionCondition = unbound_dissolution(description: \"\")\n"))
 }
 
-fn w_unbound_dissolution_nonempty_literal_green() -> Bool {
-  compile_dag_rust_emit_check(
-    "module dissolution_nonempty_literal_green\nimport std.dissolution { DissolutionCondition, unbound_dissolution }\ndata ok: DissolutionCondition = unbound_dissolution(description: \"a real condition\")\n",
-    "src/dissolution_nonempty_literal_green.rs",
-    [],
-    []
-  )
+fn w_unbound_dissolution_nonempty_literal_green() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module dissolution_nonempty_literal_green\nimport std.dissolution { DissolutionCondition, unbound_dissolution }\ndata ok: DissolutionCondition = unbound_dissolution(description: \"a real condition\")\n"))
 }
 
-test fn unbound_dissolution_empty_literal_refuses() -> Bool {
-  !w_unbound_dissolution_empty_literal_red()
-}
+test data unbound_dissolution_empty_literal_refuses: CompileFixtureRow =
+  row_refused(w_unbound_dissolution_empty_literal_red(), "src/dissolution_empty_literal_red.rs")
 
-test fn unbound_dissolution_nonempty_literal_accepts() -> Bool {
-  w_unbound_dissolution_nonempty_literal_green()
-}
+test data unbound_dissolution_nonempty_literal_accepts: CompileFixtureRow =
+  row_with_emitted_text(w_unbound_dissolution_nonempty_literal_green(), "src/dissolution_nonempty_literal_green.rs", [], [])

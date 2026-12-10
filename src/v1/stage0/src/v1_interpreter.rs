@@ -2199,13 +2199,6 @@ pub enum InterpError {
         marginal_cpu_nanos: u128,
         limit_ms: u64,
     },
-    /// A fixture compile instrument (`compile_dag_rust_emit_check`) refused to answer: the
-    /// typed cause says which arm fired (`cli_run::FixtureRenderRefusal`). Refusing is the
-    /// fail-closed alternative to rendering every module or reading an absent file as `false`.
-    FixtureRenderRefused {
-        instrument: &'static str,
-        refusal: crate::cli_run::FixtureRenderRefusal,
-    },
     /// The fast-lane per-witness eval budget, enforced on THREAD CPU by the cooperative
     /// stride-poll in `eval_expr`. The measured field is named for its clock: this and the
     /// wall-clock budget below are different quantities of one occurrence, and a shared
@@ -2413,10 +2406,6 @@ impl fmt::Display for InterpError {
                  fill_cpu_ns={} marginal_cpu_ns={} limit_ms={}",
                 entry, producer, fill_cpu_nanos, marginal_cpu_nanos, limit_ms
             ),
-            InterpError::FixtureRenderRefused {
-                instrument,
-                refusal,
-            } => write!(f, "{instrument}: {refusal}"),
             InterpError::EvalBudgetExceeded {
                 cpu_ms: elapsed_ms,
                 budget_ms,
@@ -13118,6 +13107,8 @@ macro_rules! v1_bridge_family_arms {
                 // (which answers the same values, but copies its accumulator once per field).
                 arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
                     eval_host_text_concat_separated(&$args, $node, $ctx, $env),
+                arm "v4_bridge.host_text_text_concat" { "text_concat" } =>
+                    eval_host_text_text_concat(&$args, $node, $ctx, $env),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -13231,6 +13222,42 @@ fn eval_host_text_concat_separated(
         &Rc::new(parts.into()),
         separator,
     )))
+}
+
+/// `std.host_text.text_concat(left, right)`: host realization of the projected binary join, in the
+/// same std.host_text family block as chars / text_of_chars / char_at / concat_separated. Its
+/// arguments arrive bound to the declaration's formals through `bind_call_arguments` and are read
+/// by formal name through `formal_binding`, never by position. Both are decoded with the STRICT host-text
+/// reader `expect_str`, and the answer is `v1_rt::concat` -- the same authority the emitted form reaches,
+/// the declaration's `std.primitive_projection` row (HostRealizedSeam) selecting the
+/// `extdeps.languages.rust.emit` `rust_host_bridge_shapes` shape keyed by that `PrimitiveIdentity`
+/// (bridge_name `concat`) -- so the seed and the emitted Rust cannot disagree on a join.
+///
+/// WHY `expect_str` AND NOT THE FAMILY'S `expect_str_free_monoid`: the latter tries
+/// `free_monoid_to_string` first, which reads a structural `Empty`/`Cons` chain of integer scalars as a
+/// host string. A `Cons { head: 65, tail: Cons { head: 66, tail: Empty } }` reaching this arm would then
+/// answer "AB" with nothing in the value carrying `Char` and no declared crossing behind it -- an implicit
+/// text crossing, the class filed on `gunbc.recurring_failure_mode
+/// .a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. A structural sequence crosses at
+/// the declaration `text_of_chars`, whose arm reads it, and reaches this join as a host text; supplied
+/// directly, an operand is refused here with a `TypeError` naming `text_concat`, as is a missing one. Two
+/// empty texts are the empty join, not a refusal, and the declaration's dead fold body is never entered.
+fn eval_host_text_text_concat(
+    args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let left = expect_str(
+        formal_binding(&facts, &bindings, args, "left").as_ref(),
+        "text_concat left",
+    )?;
+    let right = expect_str(
+        formal_binding(&facts, &bindings, args, "right").as_ref(),
+        "text_concat right",
+    )?;
+    Ok(str_value(v1_rt::concat::<String>(left, right)))
 }
 
 /// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
@@ -20007,6 +20034,7 @@ fn multi_module_compile_fixture_value(
         crate::cli_run::MultiModuleCompileFixtureOutcome::CompileCompleted {
             module_count,
             emitted_files,
+            emitted_file_contents: _,
             resolved_rust_functions,
             diagnostics,
             source_digest,
@@ -28527,21 +28555,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.compile_dag_rust_emit_check" { "compile_dag_rust_emit_check" } => {
-                let source = expect_str($positional.first().copied(), $name)?;
-                let file_path = expect_str($positional.get(1).copied(), $name)?;
-                let includes = expect_str_list($positional.get(2).copied(), $name)?;
-                let excludes = expect_str_list($positional.get(3).copied(), $name)?;
-                crate::cli_run::compile_dag_rust_emit_check(
-                    &source, &file_path, &includes, &excludes,
-                )
-                .map(|verdict| Some(Value::Bool(verdict)))
-                .map_err(|refusal| InterpError::FixtureRenderRefused {
-                    instrument: "compile_dag_rust_emit_check",
-                    refusal,
-                })
-            },
-
             arm "free_call.compile_dag_diagnostic_census" { "compile_dag_diagnostic_census" } => {
                 let source = expect_str($positional.first().copied(), $name)?;
                 Ok(Some(compile_diagnostic_census_value(
@@ -28690,15 +28703,17 @@ fn note_opaque_host_call_reach(name: &str) {
         // COMPARED AN ARM IDENTITY AGAINST IT. `gunbc.v1.v1_interpreter_opaque_host_call`
         // `opaque_host_call_surface` projects `roster_arms_for_identity(..) |> map(a =>
         // a.authored_spelling)`, and `gunbc.v1.v1_interpreter_primitive_surface` carries
-        // `authored_spelling: "compile_dag_rust_emit_check"` beside
-        // `identity: "free_call.compile_dag_rust_emit_check"`. This built the identity form and
-        // compared it to a list of spellings, so the two vocabularies never intersected and no
-        // claim could ever be recorded as reaching an opaque arm.
+        // an `authored_spelling` beside the `free_call.` identity for one free-call arm, since
+        // deleted with its fixtures moved onto the test runner under
+        // `gunbc.plans.interpreter_back_doors` layer 1. This built the identity form and compared it
+        // to a list of spellings, so the two vocabularies never intersected and no claim could ever
+        // be recorded as reaching an opaque arm. The account stays because it is what the fix was
+        // MEASURED on, and deleting the evidence of a measured defect is how it comes back.
         //
         // MEASURED, NOT INFERRED: on run 33832137832 the published column read
         // `cooperatively_pollable` for 3602 of 3602 claims including a witness authored to enter
         // a listed arm, and gunbc#10336's probe then printed `dispatches=2
-        // last_builtin=compile_dag_rust_emit_check reach=cooperatively_pollable` -- the hook ran,
+        // last_builtin=<that arm> reach=cooperatively_pollable` -- the hook ran,
         // saw the exact arm, and the identity test rejected it.
         //
         // THE BARE SPELLING IS THE CORRECT SIDE TO MOVE, AND NOT ONLY BECAUSE IT IS THE SMALLER
@@ -33380,20 +33395,24 @@ mod opaque_host_call_reach_tests {
     // previous fixtures armed the surface with `free_call.` identities, which is the join's INPUT
     // vocabulary and never its output -- so they passed while the real surface could never match,
     // and the column read `cooperatively_pollable` for 3602 of 3602 claims in production.
+    //
+    // THE SAMPLE ARM NAMES must be live members of `gunbc.v1.v1_interpreter_primitive_surface`:
+    // what these fixtures guard is the RECORDER's rule -- a name on the armed surface moves a claim,
+    // a name off it does not -- which is no arm's own fact.
     #[test]
     fn a_listed_arm_is_recorded_and_an_unlisted_one_is_not() {
-        set_opaque_host_call_surface(Some(vec!["compile_dag_rust_emit_check".to_string()]));
+        set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
         note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::CooperativelyPollable,
             "an arm that is NOT on the surface must leave the claim in the pollable population"
         );
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec!["compile_dag_rust_emit_check".to_string()],
+                operations: vec!["compile_dag_multi_module_fixture".to_string()],
             },
             "a listed arm must move the claim into the unbounded population, carrying the \
              operation rather than only the fact"
@@ -33402,18 +33421,18 @@ mod opaque_host_call_reach_tests {
 
     // THE REGRESSION CONTROL FOR THE DEFECT ITSELF, AND IT IS THE ONE THAT WOULD HAVE CAUGHT IT.
     // A surface spelled the way the AUTHORITY spells it must move a claim out of the benign
-    // population. Under the previous comparison this went red: the hook built
-    // `free_call.compile_dag_rust_emit_check` and no bare-spelled surface could ever contain it,
+    // population. Under the previous comparison this went red: the hook built the `free_call.`
+    // identity form of the arm the sample named, and no bare-spelled surface could ever contain it,
     // which is exactly the production reading. The old suite had the mirror of this test asserting
     // that a bare surface must NOT match -- it enshrined the defect as the intended behaviour, so
     // it is deleted rather than kept beside this one.
     #[test]
     fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
         set_opaque_host_call_surface(Some(vec![
-            "compile_dag_rust_emit_check".to_string(),
+            "compile_dag_multi_module_fixture".to_string(),
             "compile_dag_diagnostic_census".to_string(),
         ]));
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_ne!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::CooperativelyPollable,
@@ -33426,7 +33445,7 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn an_unarmed_surface_is_unknown_and_never_the_benign_population() {
         set_opaque_host_call_surface(None);
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::SurfaceUnarmed,
@@ -33439,21 +33458,20 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn reset_clears_the_reach_but_leaves_the_surface_armed() {
         // THE PRE-RESET ASSERTION IS THE HALF THIS TEST IS NAMED FOR, AND IT WAS DEAD. The
-        // fixture armed the surface with `free_call.compile_dag_rust_emit_check` -- the arm
-        // IDENTITY -- while the recorder compares the bare `authored_spelling` the authority
-        // publishes, so no reach was ever recorded and "reset CLEARS the reach" asserted nothing:
+        // fixture armed the surface with an arm's `free_call.` IDENTITY while the recorder compares
+        // the bare `authored_spelling` the authority publishes, so no reach was ever recorded and "reset CLEARS the reach" asserted nothing:
         // the post-reset value would have been `CooperativelyPollable` whether reset ran or not.
         // Only the surviving half, that the surface stays armed rather than going
         // `SurfaceUnarmed`, was carrying any weight. A vocabulary change under a test leaves the
         // test green and its name false, which is why the spelling is now taken from the
         // authority and the cleared state is asserted against a reach that DEMONSTRABLY existed
         // first.
-        set_opaque_host_call_surface(Some(vec!["compile_dag_rust_emit_check".to_string()]));
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec!["compile_dag_rust_emit_check".to_string()],
+                operations: vec!["compile_dag_multi_module_fixture".to_string()],
             },
             "the reach must exist BEFORE the reset, or clearing it proves nothing"
         );
@@ -33471,17 +33489,17 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn multiple_reached_operations_are_all_carried_and_deduplicated() {
         set_opaque_host_call_surface(Some(vec![
-            "compile_dag_rust_emit_check".to_string(),
+            "compile_dag_multi_module_fixture".to_string(),
             "compile_dag_diagnostic_census".to_string(),
         ]));
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         note_opaque_host_call_reach("compile_dag_diagnostic_census");
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
                 operations: vec![
-                    "compile_dag_rust_emit_check".to_string(),
+                    "compile_dag_multi_module_fixture".to_string(),
                     "compile_dag_diagnostic_census".to_string(),
                 ],
             },

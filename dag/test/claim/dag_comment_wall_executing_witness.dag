@@ -1,0 +1,98 @@
+module test.claim.dag_comment_wall_executing_witness
+
+import std.types { String }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
+
+// WHAT THIS MODULE WITNESSES: the EXECUTING half of the comment wall. The classification half
+// (v2.test.claim.round_trip.dag_comment_wall) asserts what the comment CLASS says -- fail-closed
+// fidelity, and that no comment lexeme reaches a body through the emitted channel. This module
+// asserts what the COMPILER DOES with the text: a clean source compiles, a trailing `//` and an
+// annotation inside a body compile with their text absent from the emitted file, a bare `/* */` is
+// refused, `//` inside a string literal compiles, and a leading annotation above a module item
+// compiles through the same production path that refuses the block comment.
+//
+// EACH IS ONE FIXTURE-ROW ROW -- a fixture source plus what its compile must do -- executed by
+// `gunbc test` on the route that owns a row: the fixture-row route
+// (src/v1/stage0/src/cli_run/fixture_row_route.rs) compiles each fixture with the compiler under
+// test and compares. A row declared where that route does not run is a declaration with no
+// consumer, which is what places these under test.claim.
+
+fn dag_comment_wall_probe_compiles(source: String, path: String) -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), path, [], [])
+}
+
+// THE REFUSAL SIBLING of `dag_comment_wall_probe_compiles`: the same fixture, expected to be REFUSED. A builder
+// whose only check requires no emitted text asserts "the compile was accepted"; its
+// negated use is the mirror fact, which the builder itself cannot express.
+//
+// THE PATH IS CARRIED, NOT DROPPED. A refused compile emits no file to read, but the path is still
+// an input to WHICH COMPILE RAN: the deleted builtin passed its `file_path` into the compile itself
+// (`compile_fixture_rendering_only_what_is_read` renders only what is read), and dropping it here
+// asserts about a different compile than the claim did -- measured on the three refusal arms of
+// test.claim.claim_cost_observation_type_wall_witness, which went held -> did-not-hold when the path
+// was dropped (see `CompileExpectation` in gunbc.instruments.multi_module_compile_fixture).
+fn dag_comment_wall_probe_compiles_refused(source: String, path: String) -> CompileFixtureRow {
+  row_refused(single_module_fixture(inline_fixture_module(source)), path)
+}
+
+test data dag_comment_wall_clean_source_compiles: CompileFixtureRow =
+  dag_comment_wall_probe_compiles(
+    source: "module comment_wall_clean\n\nfn probe() -> Bool { true }\n",
+    path: "src/comment_wall_clean.rs"
+  )
+
+// THE TRAILING-COMMENT POLE, AND IT IS AN ACCEPTED POLE. #13754 deleted the in-body/trailing `//`
+// refusal: gunbc.design_argument::source_annotations says a comment anywhere in a .dag file has a
+// place it attaches to, so this shape has no writable invalid state left. What is still worth
+// asserting -- and what the census comparison in test.claim.annotation_inside_body_witness does NOT
+// assert -- is the EMISSION INTERFACE: the fixture compiles, its item reaches the emitted file, and
+// the comment's own text does not. A comment that leaked into the emitted Rust would be a second
+// source of truth for the same file.
+test data dag_comment_wall_line_comment_compiles_and_is_not_emitted: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module("module comment_wall_line\n\nfn probe() -> Bool { true } // comment\n")),
+    "src/comment_wall_line.rs",
+    ["fn probe"],
+    ["// comment"]
+  )
+
+test data dag_comment_wall_block_comment_refused: CompileFixtureRow =
+  dag_comment_wall_probe_compiles_refused(
+    source: "module comment_wall_block\n\n/* comment */\nfn probe() -> Bool { true }\n",
+    path: "src/comment_wall_block.rs"
+  )
+
+test data dag_comment_wall_slash_slash_inside_string_compiles: CompileFixtureRow =
+  dag_comment_wall_probe_compiles(
+    source: "module comment_wall_string\n\nfn url() -> String { \"https://example.com\" }\n",
+    path: "src/comment_wall_string.rs"
+  )
+
+
+test data dag_leading_annotation_above_a_module_item_compiles: CompileFixtureRow =
+  dag_comment_wall_probe_compiles(
+    source: "module comment_wall_leading\n\n// prose about the probe\nfn probe() -> Bool { true }\n",
+    path: "src/comment_wall_leading.rs"
+  )
+
+// THE IN-BODY POLE, ALSO ACCEPTED, AND THE DISCRIMINATING PARTNER OF THE LEADING-ANNOTATION ROW
+// ABOVE IT: the two sources differ ONLY in whether the prose sits above the declaration or inside
+// its body. #13754 deleted the in-body refusal for the same reason
+// (gunbc.design_argument::source_annotations -- a comment attaches to its gap anywhere in a file),
+// so what this row carries that the census comparison in
+// test.claim.annotation_inside_body_witness does not is the EMISSION INTERFACE: the body prose
+// compiles, the item is emitted, and the prose itself never reaches the emitted file.
+test data dag_annotation_inside_a_body_compiles_and_is_not_emitted: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module("module comment_wall_body\n\nfn probe() -> Bool {\n  // prose inside the body\n  true\n}\n")),
+    "src/comment_wall_body.rs",
+    ["fn probe"],
+    ["// prose inside the body"]
+  )

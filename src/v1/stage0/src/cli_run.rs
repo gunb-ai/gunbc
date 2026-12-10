@@ -100,6 +100,7 @@ pub mod reach_base_standings;
 pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
+pub mod fixture_row_route;
 pub mod http_ingress_host;
 mod required_floor_runner;
 pub mod rostered_row_join;
@@ -144,7 +145,7 @@ pub use emit_host::compile_dag_multi_module_fixture;
 pub(crate) use emit_host::*;
 pub use emit_host::{
     compile_dag_diagnostic_census, compile_dag_diagnostic_census_cost_counts,
-    compile_dag_rust_emit_check_memo_counts, reset_compile_dag_diagnostic_census_cost_counts,
+    reset_compile_dag_diagnostic_census_cost_counts,
 };
 pub use emit_host::{
     emit_resolved_for_target_counting, every_module_render_calls, non_empty_selected_render_calls,
@@ -3909,6 +3910,13 @@ pub enum MultiModuleCompileFixtureOutcome {
     CompileCompleted {
         module_count: i64,
         emitted_files: Vec<String>,
+        /// The SAME emitted files as `emitted_files`, but paired with their rendered bytes
+        /// `(path, content)`, in emit order. The fold already holds these (`result.files`), so a
+        /// hermetic text/projection check reads them from THIS outcome with no second compile. Only
+        /// the route (`fixture_row_route`) consumes the contents; the `.dag` outcome type is unchanged
+        /// (its `.dag`-side consumers are the seed witnesses being deleted), so the interpreter
+        /// projection ignores this field.
+        emitted_file_contents: Vec<(String, String)>,
         resolved_rust_functions: Vec<ResolvedRustFnSignature>,
         diagnostics: Vec<CompileDiagnosticCensusRow>,
         source_digest: String,
@@ -4178,12 +4186,6 @@ const CLASS_B_ACCIDENTAL_COVERAGE_EXCEPTIONS: &[(&str, &str)] = &[
     ("src/v2/std/grounding.dag", "v2.std.verdict.VerdictTally"),
 ];
 
-thread_local! {
-    static COMPILE_DAG_RUST_EMIT_CHECK_MEMO: std::cell::RefCell<
-        std::collections::HashMap<String, Result<EmitCheckRead, FixtureRenderRefusal>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
 // The memo's hit and miss counts. PROCESS-global, not thread-local: the memo is per-thread, so a
 // per-thread counter read from the ledger thread would report that thread's near-zero traffic
 // as the whole run's — a denominator depending on where it was read.
@@ -4259,11 +4261,6 @@ pub fn shared_artifact_fill_cpu_nanos() -> u128 {
 pub fn shared_artifact_fill_wall_nanos() -> u128 {
     SHARED_ARTIFACT_FILL_WALL_NANOS.with(|c| c.get())
 }
-
-static COMPILE_DAG_RUST_EMIT_CHECK_MEMO_HITS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-static COMPILE_DAG_RUST_EMIT_CHECK_MEMO_MISSES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
 
 const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
 /// The function-grain exact witness admission authority (`gunbc.explicit_witness_admission`).
@@ -8615,9 +8612,6 @@ pub enum WitnessRuntimeCause {
     CallContractMismatch,
     /// A host filesystem effect (create, write) failed. Not a type error: the world refused.
     HostIoFailed,
-    /// A fixture compile instrument refused to answer (`FixtureRenderRefusal`): the read path
-    /// was not emitted by a clean compile, or the closure held no fixture module.
-    FixtureRenderRefused,
     /// An admitted cross-claim producer was the active subject when the unchanged CPU safety
     /// ceiling fired. The token makes the prospective-fill population countable without
     /// treating first-touch order as intrinsic claim cost.
@@ -8661,7 +8655,6 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::CallContractMismatch => "call-contract-mismatch",
             WitnessRuntimeCause::HostIoFailed => "host-io-failed",
             WitnessRuntimeCause::FillBudgetExceeded => "fill-budget-exceeded",
-            WitnessRuntimeCause::FixtureRenderRefused => "fixture-render-refused",
             WitnessRuntimeCause::MappedOutcomeEscaped => "mapped-outcome-escaped",
         }
     }
@@ -8705,7 +8698,6 @@ impl WitnessRuntimeCause {
             E::CallContractMismatch { .. } => WitnessRuntimeCause::CallContractMismatch,
             E::HostIoFailed { .. } => WitnessRuntimeCause::HostIoFailed,
             E::FillBudgetExceeded { .. } => WitnessRuntimeCause::FillBudgetExceeded,
-            E::FixtureRenderRefused { .. } => WitnessRuntimeCause::FixtureRenderRefused,
             // The five that should never arrive. See the type comment.
             E::HostToolUnresolved { .. }
             | E::HostEffectRefused { .. }
@@ -8828,6 +8820,23 @@ pub enum ClaimOutcome {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
     },
+    /// THE RUNNER COULD NOT COMPILE THE FIXTURE. The identity is a fixture row
+    /// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the runner -- which
+    /// is the only thing that compiles it, under
+    /// gunbc.plans.interpreter_back_doors layer 1 -- never got a compile's decision to compare.
+    ///
+    /// IT IS NOT A VERDICT, AND THE DISTINCTION IS THE ITEM'S RED CONTROL. `Pass` and `Fail` are
+    /// observations of what the compile decided; this arm says there is no such observation. A
+    /// fixture the runner cannot compile is reported as a typed refusal and never held: the row
+    /// vocabulary has no arm meaning "could not compile", so an author cannot make an uncompiled
+    /// fixture green, and the route must not do it for them by answering `Fail` -- which an
+    /// expected-red enrollment would AGREES with, turning a broken harness into held evidence.
+    ///
+    /// `cause` is the closed reason the route refused (its `token()` is the line's `cause=`); the
+    /// located text travels in `detail` at the renderer, exactly as the arms above do.
+    FixtureCheckRefused {
+        cause: FixtureCheckRefusal,
+    },
     /// THE HOST UNWOUND. Not a `RuntimeError`: that arm carries an `InterpError` the evaluator
     /// RAISED and this runner CAUGHT, a value held in hand. A panic is the evaluator failing to
     /// produce any value at all, and until this arm existed the runner had nowhere to put it.
@@ -8883,6 +8892,206 @@ pub enum ClaimOutcome {
         code: i32,
         reason: Option<String>,
     },
+}
+
+/// WHY THE RUNNER COULD NOT COMPILE A FIXTURE ROW. A CLOSED set, for the reason every other closed
+/// outcome cause at this seam is closed (see `ClaimOutcome::RuntimeError`'s note on the `WitnessRuntimeCause`
+/// it gained): the route knows which of these happened at the site it happened, and prose built at
+/// the site and re-guessed downstream is one fact in two representations, the second a guess.
+///
+/// Every arm is the RUNNER's failure. None of them is a claim that failed: the claims in this
+/// population fail by their expectation not being met, which is `ClaimOutcome::Fail`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FixtureCheckRefusal {
+    /// THE ROW IS NOT A ROW. A `CompileFixtureRow` whose shape the route cannot read -- a field
+    /// absent, a field of the wrong shape, an arm the route does not realize, or a row with no
+    /// check at all (a claim with no subject). `detail` names the declaration and what is wrong.
+    RowMalformed { decl: String, detail: String },
+    /// THE MANIFEST HAS MORE THAN ONE MODULE. Layer 1 of
+    /// gunbc.plans.interpreter_back_doors compiles single-module fixtures; the row family already
+    /// carries a list because layer 2
+    /// (`diagnostic-census-fixtures-are-compiled-by-the-test-runner`) moves the multi-module
+    /// instruments onto these same rows. Refusing the wider shape by name is what keeps a partial
+    /// compile of a multi-module subject from being reported as a decision about it.
+    ManifestNotSingleModule { module_count: usize },
+    /// THE FIXTURE'S BYTES DO NOT ENTER THE COMPILE AT THE SURFACE'S PATH. The fixture module is
+    /// identified to the render selection by that path (`emit_host::fixture_render_selection`), so
+    /// a row naming another one compiles a module the selection cannot find -- the harness refusing
+    /// where the route can say which path was wrong.
+    EntryPathNotTheFixturePath {
+        entry: String,
+        module_path: String,
+        fixture_path: String,
+    },
+    /// A TREE-FILE FIXTURE'S FILE COULD NOT BE READ. The row kept the path and the runner reads the
+    /// file, so a missing or unreadable file is the runner's failure to obtain the subject, not a
+    /// compile that refused.
+    FixtureFileUnreadable { read_from: String, cause: String },
+    /// THE COMPILE WAS CLEAN AND DID NOT EMIT THE FILE THE EXPECTATION READS. The named path names
+    /// no module of the compiled closure and no crate-level file, so there was nothing to compare;
+    /// answering `false` would let a misspelled path pass as a discriminating red (the reasoning the
+    /// deleted builtin's `FixtureRenderRefusal::ReadPathNotEmitted` arm recorded).
+    ReadPathNotEmitted {
+        read_path: String,
+        emitted: Vec<String>,
+    },
+    /// THE FIXTURE COMPILE'S OWN HARNESS REFUSAL, carried through from
+    /// `cli_run/emit_host.rs`'s `FixtureRenderRefusal` (an unresolvable closure, no fixture module
+    /// in it). Its text is the harness's own, quoted rather than re-derived.
+    CompileRefused { cause: String },
+    /// THE CENSUS COULD NOT BE TAKEN. `cli_run::compile_dag_diagnostic_census` answers
+    /// `CompileDiagnosticCensus::NotRunnable` when the nested compile could not run (its own harness
+    /// refusal, or a panic caught at the fold's boundary). A census row read as a clean histogram in
+    /// that state would be could-not-measure wearing the subject's verdict -- the fail-closed absorbing
+    /// fallback this whole route exists to refuse -- so the arm is the runner's, named apart from
+    /// `CompileRefused` (which is the measure-off render path's refusal) because it is a DIFFERENT
+    /// compile's failure and its text is the census fold's own.
+    CensusNotRunnable { cause: String },
+    /// ONE SIDE OF A CENSUS PAIR COULD NOT BE TAKEN. `run_census_pair_check` compiles both `source_a`
+    /// and `source_b` with the census fold; if either returns `NotRunnable`, the relation cannot be
+    /// decided -- there is no operand to compare the other against. `side` names which (`"a"` is the
+    /// row's own module, `"b"` the expectation's second source) so the reader knows which compile to
+    /// fix. A relation read as equal, or as differing by the named key, when one side never answered
+    /// would be could-not-measure wearing the subject's verdict -- the pair arm's red control.
+    CensusPairNotRunnable { side: String, cause: String },
+    /// A MULTI-MODULE CENSUS MANIFEST whose a module's bytes come from a tree file. The multi-module
+    /// census arm reads inline module bodies through the host realization; a tree-file-sourced module
+    /// in a multi-module manifest is not yet read, so the harness refuses by name rather than compile
+    /// a manifest with a missing member. Single-module tree-file fixtures are unaffected.
+    MultiModuleTreeFileUnsupported { read_from: String },
+    /// A HERMETIC MANIFEST ASKED FOR AN ARM THE HOST REALIZATION DOES NOT REALIZE. The host fold
+    /// carries the census, the emission facts, the emitted `(path, content)` list and the resolved
+    /// registry projection, so the census, positive-control, module-count, hermetic-text and
+    /// projection arms are all realized over it from the ONE compile. The arms the host realization
+    /// cannot answer — a rendered-path `Refusal`/`UnnamedRefusal` (which need the single-module render
+    /// selection) and a `CensusPair` (a second source compiled by the measure-armed fold) — are refused
+    /// by name, so a partial host compile is never reported as a decision about the wider subject.
+    /// `arm` names the expectation that cannot be realized over a manifest.
+    ManifestArmUnsupported { module_count: usize, arm: String },
+    /// A POSITIVE EMISSION CONTROL OVER THE MEASURE-ARMED SINGLE FOLD. That fold is armed for
+    /// measurement and renders NOTHING, so it has no emitted-file list and no module count to check:
+    /// a completed/emitted/module-count control over it could only be answered by rendering, which is
+    /// the hermetic fold's job. Refused by name rather than answered with the census's empty render,
+    /// which would make "emitted nothing" read as "emitted the expected nothing".
+    PositiveControlNotHermetic,
+    /// THE PROJECTED DECLARATION THE CHECK NAMES DOES NOT EXIST in the compile's resolved registry.
+    /// The named `(owner_module, declaration_name)` matched nothing, so there was no signature to
+    /// compare parameter names against; answering `did-not-hold` would let a misspelled owner or
+    /// declaration pass as a discriminating red — the same rule that makes an unemitted read path a
+    /// refusal (`ReadPathNotEmitted`) rather than a false. This is the harness's fault (it named a
+    /// subject the closure does not contain), not the compiler's (the projection never produced it).
+    ProjectionDeclarationAbsent {
+        owner_module: String,
+        declaration_name: String,
+    },
+}
+
+impl FixtureCheckRefusal {
+    /// THE CLOSED TOKEN for this refusal, the `cause=` on the route's line. A stable name per arm,
+    /// never a slice of prose: a classifier keyed on prose reclassifies when the text is reworded.
+    pub fn token(&self) -> &'static str {
+        match self {
+            FixtureCheckRefusal::RowMalformed { .. } => "row_malformed",
+            FixtureCheckRefusal::ManifestNotSingleModule { .. } => "manifest_not_single_module",
+            FixtureCheckRefusal::EntryPathNotTheFixturePath { .. } => {
+                "entry_path_not_the_fixture_path"
+            }
+            FixtureCheckRefusal::FixtureFileUnreadable { .. } => "fixture_file_unreadable",
+            FixtureCheckRefusal::ReadPathNotEmitted { .. } => "read_path_not_emitted",
+            FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
+            FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
+            FixtureCheckRefusal::CensusPairNotRunnable { .. } => "census_pair_not_runnable",
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
+                "multi_module_tree_file_unsupported"
+            }
+            FixtureCheckRefusal::ManifestArmUnsupported { .. } => "manifest_arm_unsupported",
+            FixtureCheckRefusal::PositiveControlNotHermetic => "positive_control_not_hermetic",
+            FixtureCheckRefusal::ProjectionDeclarationAbsent { .. } => {
+                "projection_declaration_absent"
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for FixtureCheckRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FixtureCheckRefusal::RowMalformed { decl, detail } => {
+                write!(f, "fixture row `{decl}` is not a row the route can read: {detail}")
+            }
+            FixtureCheckRefusal::ManifestNotSingleModule { module_count } => write!(
+                f,
+                "the manifest names {module_count} modules and layer 1 of the fixture-row route \
+                 compiles single-module fixtures; the multi-module instruments are layer 2's \
+                 (diagnostic-census-fixtures-are-compiled-by-the-test-runner)"
+            ),
+            FixtureCheckRefusal::EntryPathNotTheFixturePath {
+                entry,
+                module_path,
+                fixture_path,
+            } => write!(
+                f,
+                "the fixture module enters the compile at '{module_path}' and the manifest's entry \
+                 is '{entry}'; the emit-check surface compiles the fixture at '{fixture_path}', \
+                 which is the path the render selection identifies it by"
+            ),
+            FixtureCheckRefusal::FixtureFileUnreadable { read_from, cause } => write!(
+                f,
+                "the tree-file fixture '{read_from}' could not be read: {cause}"
+            ),
+            FixtureCheckRefusal::ReadPathNotEmitted { read_path, emitted } => write!(
+                f,
+                "the compile was clean and emitted {} file(s) ({}); the expected file '{read_path}' \
+                 is not among them",
+                emitted.len(),
+                emitted.join(", ")
+            ),
+            FixtureCheckRefusal::CompileRefused { cause } => {
+                write!(f, "the fixture compile refused: {cause}")
+            }
+            FixtureCheckRefusal::CensusNotRunnable { cause } => write!(
+                f,
+                "the census could not be taken; the compile did not answer, so no histogram was \
+                 observed and none may be read as clean: {cause}"
+            ),
+            FixtureCheckRefusal::CensusPairNotRunnable { side, cause } => write!(
+                f,
+                "the census pair could not be decided: the '{side}' side's census could not be \
+                 taken, so there is no operand to relate the other to, and no equal-or-differing \
+                 verdict may be read from it: {cause}"
+            ),
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
+                f,
+                "a module of a multi-module census manifest reads its bytes from the tree file \
+                 '{read_from}'; the multi-module census arm reads inline module bodies, so the \
+                 harness refuses rather than compile a manifest with an unread member"
+            ),
+            FixtureCheckRefusal::ManifestArmUnsupported {
+                module_count,
+                arm,
+            } => write!(
+                f,
+                "a hermetic manifest of {module_count} module(s) asked for the '{arm}' arm, which \
+                 the host realization does not render (it lists emitted-file paths, not their \
+                 contents, and owns no render selection or second-source pair); the realized \
+                 hermetic arms are the census and the completed-emission control"
+            ),
+            FixtureCheckRefusal::PositiveControlNotHermetic => write!(
+                f,
+                "a completed/emitted/module-count positive control was asked of the measure-armed \
+                 single-source fold, which renders nothing and so reports no emitted files and no \
+                 module count; positive emission controls belong on a hermetic manifest"
+            ),
+            FixtureCheckRefusal::ProjectionDeclarationAbsent {
+                owner_module,
+                declaration_name,
+            } => write!(
+                f,
+                "the resolved registry has no declaration `{owner_module}::{declaration_name}`; a \
+                 projection check over an absent subject is the harness's error, not a did-not-hold"
+            ),
+        }
+    }
 }
 
 /// Test-only: drop the process-shared index slots so the NEXT compile in this process is COLD.
@@ -12274,6 +12483,11 @@ impl CiWitnessVerdict {
             // enrolled on is the ROUTE-GAP roster, not the expected-red one, and the row above
             // only short-circuits on `ExpectedRedArm::Held`.
             ClaimOutcome::HostEffectRefused { .. } => CiWitnessVerdict::RouteGap,
+            // A ROUTE GAP, NOT A FAILED CLAIM, for the reason `HostEffectRefused` above is one:
+            // the runner never obtained a compile to compare, so there is no verdict about the
+            // subject to report. `Failed` here would let an expected-red enrollment agree with a
+            // broken harness -- which is the red control this item exists to make unreachable.
+            ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
             ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
@@ -13217,6 +13431,24 @@ pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOu
     match evaluated {
         Ok(v1_interpreter::Value::Bool(true)) => ClaimOutcome::Pass,
         Ok(v1_interpreter::Value::Bool(false)) => ClaimOutcome::Fail,
+        // A FIXTURE ROW IS COMPILED HERE, BY THE RUNNER. The claim is data
+        // (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`); the branch is on
+        // the value the claim already evaluated to, so the row is read once and the compile it
+        // describes runs inside this claim's measured evaluation. Before this route the same
+        // compile happened INSIDE one opaque host call the budget poll could not enter, which is
+        // one of the reasons the row form is cheaper to reason about as well as more honest about
+        // its subject (cli_run/fixture_row_route.rs, cli_run/emit_host.rs's header).
+        //
+        // THE UNWIND BOUNDARY STILL COVERS IT. This arm runs after `run_claim_evaluation`'s catch
+        // has returned, so the boundary cannot reach the fixture compile from here; the route's
+        // entry point catches around the whole row execution and hands the payload to
+        // `classify_claim_panic`, returning the same `ClaimOutcome::Panicked` this function returns
+        // above. One classifier, one outcome kind; the boundary stops the panicking row's remaining
+        // checks and gives the identity its receipt -- `run_claims` itself continues with the
+        // remaining claims (fixture_row_route.rs).
+        Ok(other) if fixture_row_route::is_compile_fixture_row(ctx, &other) => {
+            fixture_row_route::run_fixture_row_claim(ctx, function, &other)
+        }
         Ok(other) => match classify_exit(&other, ctx) {
             ExitClass::Success => ClaimOutcome::Pass,
             // THE REASON SURVIVES THE SEAM. This arm used to read
@@ -13394,6 +13626,11 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         ClaimOutcome::NotBool { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::HostToolUnresolved { .. } => ExpectedRedArm::HostToolUnresolved,
         ClaimOutcome::HostEffectRefused { .. } => ExpectedRedArm::HostEffectRefused,
+        // NOT `Held`, and not a new arm either: an enrollment predicts a failing VERDICT, and this
+        // is the absence of one -- the same class as `ObservationUnreadable`, which is what an
+        // enrolled claim with no readable answer is. A runner that could not compile the fixture
+        // has not agreed with the roster, and must not be able to.
+        ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
         }
@@ -16493,6 +16730,7 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::CompletedOverBudget { .. } => "CompletedOverBudget",
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
+        ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
         ClaimOutcome::Panicked { .. } => "Panicked",
         ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
@@ -16648,7 +16886,7 @@ pub fn run_claim_route(
     fixture_store: Option<Rc<crate::recorded_fixture::RecordedFixtureStore>>,
 ) -> Result<Vec<ClaimRouteMember>, String> {
     run_claims(
-        DemandAcquisition::for_claims(source_roots)?,
+        &DemandAcquisition::for_claims(source_roots)?,
         scopes,
         module_selected,
         claim_selected,
@@ -16658,7 +16896,7 @@ pub fn run_claim_route(
 }
 
 fn run_claims(
-    acquisition: DemandAcquisition,
+    acquisition: &DemandAcquisition,
     scopes: &[ClaimSelectionScope],
     module_selected: &dyn Fn(&str) -> bool,
     claim_selected: &dyn Fn(&str, &str) -> bool,
@@ -16674,7 +16912,7 @@ fn run_claims(
         .map(|(module, source)| (source.path.replace('\\', "/"), (module, source)))
         .collect();
     let rows = {
-        let discovery = resolve_workspace_entry(&acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
+        let discovery = resolve_workspace_entry(acquisition, FLOOR_DISCOVERY_PRODUCER_ENTRY)
             .map_err(|e| {
                 format!(
                     "floor discovery authority resolve: {}: {}",
@@ -16687,7 +16925,7 @@ fn run_claims(
             discovery.source_indices,
             v1_interpreter::ExecutionMode::Wet,
         );
-        floor_discovery_rows_over_sources(&frame, &acquisition, selected.iter().map(|(_, sf)| sf))
+        floor_discovery_rows_over_sources(&frame, acquisition, selected.iter().map(|(_, sf)| sf))
             .map_err(|refusal| refusal.rendered())?
     };
     let mut groups: Vec<(&String, &Rc<v1_compiler_compile::SourceFile>, Vec<String>)> = Vec::new();
@@ -24014,7 +24252,6 @@ pub fn release_process_caches_at_exit() {
     MODULE_PATH_INDEX_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     MODULE_GRAPH_FACTS_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     REFERENCE_EDGE_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
-    COMPILE_DAG_RUST_EMIT_CHECK_MEMO.with(|m| forget(take(&mut *m.borrow_mut())));
     eprintln!(
         "[floor-teardown] released process caches without freeing them in {} ms (the residue after \
          this line is whatever main's return still drops)",
@@ -25822,7 +26059,15 @@ fn witness_eval_verdict_from_claim_outcome(
                     .unwrap_or_else(|| "no reason given".to_string()),
             }
         }
-        ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => return None,
+        // NO HONEST ARM TO BORROW, for the reason the two below have none. The runner could not
+        // compile the fixture, so there is no compile verdict for the roster join to classify; the
+        // generated `WitnessEvalVerdict` vocabulary has no arm for "the runner declined to compile
+        // this", and borrowing `RuntimeError` would publish a specific claim that is false. Leaving
+        // `None` keeps the join's own `NotEvaluated { reason: "not_observed" }`, whose disposition
+        // is right: an uncompiled fixture is not an expected red that held.
+        ClaimOutcome::Panicked { .. }
+        | ClaimOutcome::NotAttempted { .. }
+        | ClaimOutcome::FixtureCheckRefused { .. } => return None,
     })
 }
 

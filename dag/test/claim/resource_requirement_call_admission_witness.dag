@@ -3,8 +3,13 @@ module test.claim.resource_requirement_call_admission_witness
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
 
 // A RESOURCE ARGUMENT AT A CALL SITE IS THE CALLER'S BINDING, OR A LOCATED REFUSAL -- NEVER THE
 // CALLEE'S SPELLING. The subject is v1.compiler.emit_rust emit_typed_call, which asks
@@ -38,45 +43,21 @@ data green_renamed_binding_caller_source: String = "module probe_resource_rename
 // about the requirement and not about calls in general.
 data green_no_requirement_source: String = "module probe_resource_no_requirement\nimport std.types { String }\nfn plain_reads(path: String) -> String {\n  path\n}\nfn plain(path: String) -> String {\n  plain_reads(path: path)\n}\n"
 
-test fn a_plain_callers_emitted_call_is_a_located_refusal_not_the_callees_spelling() -> Bool {
-  compile_dag_rust_emit_check(
-    red_plain_caller_source,
-    "src/probe_resource_plain_caller.rs",
-    ["compile_error!(", "requires resource fs that the calling declaration does not establish"],
-    ["&fs)"]
-  )
-}
+test data a_plain_callers_emitted_call_is_a_located_refusal_not_the_callees_spelling: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(red_plain_caller_source)), "src/probe_resource_plain_caller.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
 
-test fn a_wrong_resource_callers_emitted_call_is_a_located_refusal_by_declaration_identity() -> Bool {
-  compile_dag_rust_emit_check(
-    red_wrong_resource_caller_source,
-    "src/probe_resource_wrong_caller.rs",
-    ["compile_error!(", "requires resource fs that the calling declaration does not establish"],
-    ["&fs)"]
-  )
-}
+test data a_wrong_resource_callers_emitted_call_is_a_located_refusal_by_declaration_identity: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(red_wrong_resource_caller_source)), "src/probe_resource_wrong_caller.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])
 
 // POSITIVE CONTROL: the caller establishes the same resource under a DIFFERENT binding name, and
 // the emitted call carries the CALLER's binding.
-test fn the_emitted_call_passes_the_callers_binding_not_the_callees_spelling() -> Bool {
-  compile_dag_rust_emit_check(
-    green_renamed_binding_caller_source,
-    "src/probe_resource_renamed_caller.rs",
-    ["reads(path.clone(), &filesystem).await?", "filesystem: &Filesystem"],
-    ["&fs)", "compile_error!("]
-  )
-}
+test data the_emitted_call_passes_the_callers_binding_not_the_callees_spelling: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(green_renamed_binding_caller_source)), "src/probe_resource_renamed_caller.rs", ["reads(path.clone(), &filesystem).await?", "filesystem: &Filesystem"], ["&fs)", "compile_error!("])
 
 // BOUNDARY CONTROL: a callee with no requirement emits an ordinary call, so the arm is about the
 // requirement and not about calls in general.
-test fn a_callee_without_a_requirement_emits_an_ordinary_call() -> Bool {
-  compile_dag_rust_emit_check(
-    green_no_requirement_source,
-    "src/probe_resource_no_requirement.rs",
-    ["plain_reads("],
-    ["compile_error!("]
-  )
-}
+test data a_callee_without_a_requirement_emits_an_ordinary_call: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(green_no_requirement_source)), "src/probe_resource_no_requirement.rs", ["plain_reads("], ["compile_error!("])
 
 // THE SPELLING-FORK PAIR (review 70670; the repair ported from neat-lynx-128's parked #12174). The
 // callee spells its requirement QUALIFIED and the caller spells it BARE, under the same binding name.
@@ -89,29 +70,11 @@ data green_qualified_callee_bare_caller_source: String = "module probe_resource_
 data green_bare_callee_bare_caller_source: String = "module probe_resource_bare_bare\nimport std.types { String }\nimport std.resources { Filesystem }\nfn reads(path: String) -> String uses fs: Filesystem {\n  filesystem_read(path)\n}\nfn forwards(path: String) -> String uses fs: Filesystem {\n  reads(path: path)\n}\n"
 data red_qualified_callee_other_bare_resource_source: String = "module probe_resource_spelling_fork_wrong\nimport std.types { String }\nimport std.resources { Network }\nfn reads(path: String) -> String uses fs: std.resources.Filesystem {\n  filesystem_read(path)\n}\nfn networked(path: String) -> String uses net: Network {\n  reads(path: path)\n}\n"
 
-test fn a_bare_caller_passes_its_binding_to_a_qualified_callee() -> Bool {
-  compile_dag_rust_emit_check(
-    green_qualified_callee_bare_caller_source,
-    "src/probe_resource_spelling_fork.rs",
-    ["reads(path.clone(), &fs).await?"],
-    ["compile_error!("]
-  )
-}
+test data a_bare_caller_passes_its_binding_to_a_qualified_callee: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(green_qualified_callee_bare_caller_source)), "src/probe_resource_spelling_fork.rs", ["reads(path.clone(), &fs).await?"], ["compile_error!("])
 
-test fn a_bare_caller_passes_its_binding_to_a_bare_callee() -> Bool {
-  compile_dag_rust_emit_check(
-    green_bare_callee_bare_caller_source,
-    "src/probe_resource_bare_bare.rs",
-    ["reads(path.clone(), &fs).await?"],
-    ["compile_error!("]
-  )
-}
+test data a_bare_caller_passes_its_binding_to_a_bare_callee: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(green_bare_callee_bare_caller_source)), "src/probe_resource_bare_bare.rs", ["reads(path.clone(), &fs).await?"], ["compile_error!("])
 
-test fn a_caller_of_a_different_resource_still_refuses_a_qualified_callee() -> Bool {
-  compile_dag_rust_emit_check(
-    red_qualified_callee_other_bare_resource_source,
-    "src/probe_resource_spelling_fork_wrong.rs",
-    ["compile_error!(", "requires resource fs that the calling declaration does not establish"],
-    ["&fs)"]
-  )
-}
+test data a_caller_of_a_different_resource_still_refuses_a_qualified_callee: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(red_qualified_callee_other_bare_resource_source)), "src/probe_resource_spelling_fork_wrong.rs", ["compile_error!(", "requires resource fs that the calling declaration does not establish"], ["&fs)"])

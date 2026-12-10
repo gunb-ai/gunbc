@@ -43,6 +43,8 @@ import gunbc.target_binding {
 }
 import gunbc.target_invocation {
   ClaimRouteLocatedLine, claim_route_located_line, claim_route_verdict_word, claim_route_verdict_of_word,
+  ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged,
+  claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
   BinaryProvenanceObservation, ProvenanceObserved, CheckoutSliceUnreadable,
   BinaryFreshness, BinaryFresh, BinaryStale, BinaryFreshnessUndecided,
   assess_binary_freshness, binary_freshness_rendered,
@@ -1081,6 +1083,51 @@ test fn a_line_outside_the_contract_is_not_a_located_line() -> Bool {
     && w_located(line: "//test/claim/a_witness:f HELD eval_steps=3 cpu_ms=1") == "absent"
     && w_located(line: "✓ compile.frontend done in 10 seconds") == "absent"
     && w_located(line: "//test/claim/a_witness:f DID-NOT-HOLD outcome=Fail detail=\"HELD outcome=Pass\" eval_steps=3 cpu_ms=1") == "//test/claim/a_witness:f did-not-hold Fail"
+}
+
+// ── THE EVAL-STEP STANDING, READ FROM THE LINE'S END (gunbc.target_invocation claim_route_eval_step_standing_of_line) ──
+// The lines are spelled as the route prints a judged claim (target_invocation_host.rs claim_eval_step_standing_fields).
+fn w_standing(line: String) -> String {
+  match claim_route_eval_step_standing_of_line(line: line) {
+    Absent => "absent"
+    Present { value: s } => match s {
+      ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+      ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+      ClaimEvalStepsUnjudged => "unjudged"
+    }
+  }
+}
+
+// GREEN: each of the three words in its one shape, with the counts it was judged by, and a detail before them.
+test fn a_judged_line_reads_its_standing_and_counts_from_its_end() -> Bool {
+  w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") == "admits 3 100"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") == "blocks 300 100"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_standing=unjudged") == "unjudged"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass detail=\"a b\" eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") == "admits 3 100"
+}
+
+// RED: a line with no standing, a standing spelled inside the quoted detail, the fields out of their order, a count that
+// is not a number, and a word outside the three are each Absent -- never a standing.
+test fn a_standing_in_any_other_shape_is_not_read() -> Bool {
+  w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1") == "absent"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass detail=\"eval_step_budget=100 eval_step_standing=admits\" eval_steps=3 cpu_ms=1") == "absent"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 eval_step_budget=100 cpu_ms=1 eval_step_standing=admits") == "absent"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=many eval_step_standing=blocks") == "absent"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=fine") == "absent"
+    && w_standing(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 eval_step_standing=unjudged") == "absent"
+}
+
+// A HELD CLAIM STANDS ONLY WHEN ITS STANDING ADMITS IT: blocked or unjudged reads as not observed, a claim with no
+// standing keeps its verdict, and a claim that did not hold is unchanged by any standing.
+test fn a_held_claim_stands_only_when_its_standing_admits_it() -> Bool {
+  let blocked: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsBlocked { eval_steps: 300, budget_steps: 100 } }
+  let admitted: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsAdmitted { eval_steps: 3, budget_steps: 100 } }
+  let unjudged: ClaimRouteEvalStepStanding? = Present { value: ClaimEvalStepsUnjudged }
+  claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: admitted)) == "HELD"
+    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: blocked)) == "UNOBSERVED"
+    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: unjudged)) == "UNOBSERVED"
+    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimHeld, standing: none)) == "HELD"
+    && claim_route_verdict_word(verdict: claim_route_verdict_under_eval_step_standing(verdict: ClaimDidNotHold, standing: blocked)) == "DID-NOT-HOLD"
 }
 
 // THE VERDICT WORDS READ BACK: each verdict's word reads as that verdict, so the serving side that writes a word

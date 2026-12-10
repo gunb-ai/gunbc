@@ -4,6 +4,13 @@ import gunbc.compile_census_probe { blocking_subject_census, census_verdict, cen
 import std.process { ProcessExit }
 import std.types { Bool, String }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // THE CLASS THIS FILE HOLDS OPEN (gunbc.recurring_failure_mode an_anonymous_record_literal_skips_its_expected_roster).
 // v1.compiler.infer infer_record_lit_structural keyed every roster read on the literal's own name, so a literal
 // written without one -- `data xs: List<Spec> = [{ a: 1 }]`, the corpus's ordinary spelling of a typed list --
@@ -12,7 +19,7 @@ import std.types { Bool, String }
 // anonymous literal at an expected required record is judged by that record's roster, resolved by identity.
 //
 // One RED per roster judgment (missing, unknown, mistyped field), at a list element and at a data initializer,
-// each paired with the same module minus the defect, because compile_dag_rust_emit_check returns false for more
+// each paired with the same module minus the defect, because a fixture row refuses for more
 // than one reason. The named-literal control pins that the anonymous arm joined the named rule rather than
 // replacing it.
 
@@ -20,33 +27,26 @@ fn arl_source(module_leaf: String, body: String) -> String {
   concat(concat(concat("module arls.", module_leaf), "\n\n"), concat("type Spec {\n  a: Int\n  b: Int\n}\n\n", body))
 }
 
-test fn an_anonymous_list_element_refuses_a_missing_field_test() -> Bool {
-  !compile_dag_rust_emit_check(arl_source(module_leaf: "missing", body: "data xs: List<Spec> = [{ a: 1 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"), "src/arls_missing.rs", [], [])
-}
+test data an_anonymous_list_element_refuses_a_missing_field_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "missing", body: "data xs: List<Spec> = [{ a: 1 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"))), "src/arls_missing.rs")
 
-test fn an_anonymous_list_element_refuses_an_unknown_field_test() -> Bool {
-  !compile_dag_rust_emit_check(arl_source(module_leaf: "unknown", body: "data xs: List<Spec> = [{ a: 1, b: 2, c: 3 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"), "src/arls_unknown.rs", [], [])
-}
+test data an_anonymous_list_element_refuses_an_unknown_field_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "unknown", body: "data xs: List<Spec> = [{ a: 1, b: 2, c: 3 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"))), "src/arls_unknown.rs")
 
-test fn an_anonymous_list_element_refuses_a_mistyped_field_test() -> Bool {
-  !compile_dag_rust_emit_check(arl_source(module_leaf: "wrongty", body: "data xs: List<Spec> = [{ a: 1, b: \"x\" }]\n\nfn f() -> Int {\n  xs |> count\n}\n"), "src/arls_wrongty.rs", [], [])
-}
+test data an_anonymous_list_element_refuses_a_mistyped_field_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "wrongty", body: "data xs: List<Spec> = [{ a: 1, b: \"x\" }]\n\nfn f() -> Int {\n  xs |> count\n}\n"))), "src/arls_wrongty.rs")
 
-test fn an_anonymous_list_element_with_the_full_roster_compiles_test() -> Bool {
-  compile_dag_rust_emit_check(arl_source(module_leaf: "ctl_anon", body: "data xs: List<Spec> = [{ a: 1, b: 2 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"), "src/arls_ctl_anon.rs", ["fn f"], ["compile_error"])
-}
+test data an_anonymous_list_element_with_the_full_roster_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "ctl_anon", body: "data xs: List<Spec> = [{ a: 1, b: 2 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"))), "src/arls_ctl_anon.rs", ["fn f"], ["compile_error"])
 
-test fn a_named_list_element_with_the_full_roster_compiles_test() -> Bool {
-  compile_dag_rust_emit_check(arl_source(module_leaf: "ctl_named", body: "data xs: List<Spec> = [Spec { a: 1, b: 2 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"), "src/arls_ctl_named.rs", ["fn f"], ["compile_error"])
-}
+test data a_named_list_element_with_the_full_roster_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "ctl_named", body: "data xs: List<Spec> = [Spec { a: 1, b: 2 }]\n\nfn f() -> Int {\n  xs |> count\n}\n"))), "src/arls_ctl_named.rs", ["fn f"], ["compile_error"])
 
-test fn an_anonymous_data_initializer_refuses_a_missing_field_test() -> Bool {
-  !compile_dag_rust_emit_check(arl_source(module_leaf: "direct", body: "data s: Spec = { a: 1 }\n\nfn f() -> Int {\n  s.a\n}\n"), "src/arls_direct.rs", [], [])
-}
+test data an_anonymous_data_initializer_refuses_a_missing_field_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "direct", body: "data s: Spec = { a: 1 }\n\nfn f() -> Int {\n  s.a\n}\n"))), "src/arls_direct.rs")
 
-test fn an_anonymous_data_initializer_with_the_full_roster_compiles_test() -> Bool {
-  compile_dag_rust_emit_check(arl_source(module_leaf: "direct", body: "data s: Spec = { a: 1, b: 2 }\n\nfn f() -> Int {\n  s.a\n}\n"), "src/arls_direct.rs", ["fn f"], ["compile_error"])
-}
+test data an_anonymous_data_initializer_with_the_full_roster_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(arl_source(module_leaf: "direct", body: "data s: Spec = { a: 1, b: 2 }\n\nfn f() -> Int {\n  s.a\n}\n"))), "src/arls_direct.rs", ["fn f"], ["compile_error"])
 
 // THE DECLARED-DEFAULTS HALF OF THE BOUNDARY (floor-record-construction-wall: "defaults apply only where
 // declared"). THIS CLASS HAD NO CONSTRUCTION WITNESS AT MAIN: the only default-adjacent claim witnesses
@@ -56,7 +56,7 @@ test fn an_anonymous_data_initializer_with_the_full_roster_compiles_test() -> Bo
 // acceptance alone cannot pass: an omitted field that carries a declared default is accepted, an omitted
 // field that carries none refuses with one MissingField whose SUBJECT IS THE FIELD NAME ('a'), keyed on
 // class AND subject so a refusal of some other field cannot satisfy it -- the same census authority the
-// union witness uses (gunbc.compile_census_probe), because compile_dag_rust_emit_check can observe a
+// union witness uses (gunbc.compile_census_probe), because a row that only says "refused" observes a
 // refusal but cannot name which field it refused. v1.compiler.infer declared_field_is_required (sf.body
 // == none) is the ONE predicate deciding both halves, so this pair flips red with the wall: a red probe
 // observed it (probe_ref red-control/floor-record-construction-wall). Fixture type names carry a Zz

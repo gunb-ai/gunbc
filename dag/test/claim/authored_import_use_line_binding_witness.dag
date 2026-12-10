@@ -2,6 +2,13 @@ module test.claim.authored_import_use_line_binding_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // AN AUTHORED IMPORT'S USE-LINE MUST FOLLOW THE MODULE THE AUTHOR NAMED. Until 2026-09-22 it did
@@ -54,7 +61,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // THE DISCRIMINATION IS THE WHOLE CONJUNCTION, AND THAT IS SAID HERE RATHER THAN RE-EXECUTED.
 // An earlier cut carried a `test fn` conjoining all six arms. It asserted nothing the six
 // individually do not -- each already answers its own pole -- while paying every
-// compile_dag_rust_emit_check a second time, twelve production compiles for six facts, at the
+// fixture compile a second time, twelve production compiles for six facts, at the
 // single most expensive primitive in the corpus (review 70115; gunbc.design_argument::single_authority, "two claims
 // making the same call on the same input where one assertion implies the other, each paying the
 // call in full"). The purpose it served was a READER'S, not a discriminator's: stopping someone
@@ -69,18 +76,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // the closure, the same phantom alias, the same signature: the use-line is emitted and binds the
 // named provider. If this arm ever goes red, the defect has widened from a conjunction to the
 // unconditional case and every phantom-aliased import in the corpus is affected.
-fn w_single_declarer_keeps_the_authored_use_line() -> Bool {
-  compile_dag_rust_emit_check(
-    "module aiulb_single\n\nimport std.types { Int, List }\nimport std.integer { UInt8 }\n\nfn count_octets(xs: List<UInt8>) -> Int {\n  count(xs)\n}\n",
-    "src/aiulb_single.rs",
-    ["pub use crate::std_integer::", "UInt8"],
-    []
-  )
+fn w_single_declarer_keeps_the_authored_use_line() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module aiulb_single\n\nimport std.types { Int, List }\nimport std.integer { UInt8 }\n\nfn count_octets(xs: List<UInt8>) -> Int {\n  count(xs)\n}\n"))
 }
 
-test fn a_singly_declared_phantom_import_emits_its_use_line() -> Bool {
-  w_single_declarer_keeps_the_authored_use_line()
-}
+test data a_singly_declared_phantom_import_emits_its_use_line: CompileFixtureRow =
+  row_with_emitted_text(w_single_declarer_keeps_the_authored_use_line(), "src/aiulb_single.rs", ["pub use crate::std_integer::", "UInt8"], [])
 
 // THE FORMER EXPECTING-RED ARM, NOW THE REGRESSION CONTROL, AND THE THIRD CONDITION IT ENCODES.
 // The second declarer must reach the closure through a module the consumer DOES NOT IMPORT.
@@ -98,35 +99,23 @@ test fn a_singly_declared_phantom_import_emits_its_use_line() -> Bool {
 // enrolled: the symptom that exposed the defect (extdeps.numeric.base16 refusing the self-host
 // build) was removed at the source by the sealed-carrier repair, so this arm and
 // test.claim.authored_import_variant_spelling_witness are what fail if the defect returns.
-fn w_second_declarer_keeps_the_authored_use_line() -> Bool {
-  compile_dag_rust_emit_check(
-    "module aiulb_indirect\n\nimport std.types { Int, List, String }\nimport std.integer { UInt8 }\nimport extdeps.posix.identity { posix_id_value_from_text }\n\nfn count_octets(xs: List<UInt8>) -> Int {\n  count(xs)\n}\n\nfn read_id(text: String) -> Int {\n  0\n}\n",
-    "src/aiulb_indirect.rs",
-    ["UInt8", "pub use crate::std_integer::"],
-    []
-  )
+fn w_second_declarer_keeps_the_authored_use_line() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module aiulb_indirect\n\nimport std.types { Int, List, String }\nimport std.integer { UInt8 }\nimport extdeps.posix.identity { posix_id_value_from_text }\n\nfn count_octets(xs: List<UInt8>) -> Int {\n  count(xs)\n}\n\nfn read_id(text: String) -> Int {\n  0\n}\n"))
 }
 
-test fn a_second_declarer_in_the_closure_keeps_the_use_line() -> Bool {
-  w_second_declarer_keeps_the_authored_use_line()
-}
+test data a_second_declarer_in_the_closure_keeps_the_use_line: CompileFixtureRow =
+  row_with_emitted_text(w_second_declarer_keeps_the_authored_use_line(), "src/aiulb_indirect.rs", ["UInt8", "pub use crate::std_integer::"], [])
 
 // THE THIRD CONDITION, ISOLATED. Same two declarers in the closure, but the consumer NAMES both
 // providers in its own import list: the use-line returns. Without this arm the row would read as
 // "two declarers anywhere in the closure", which is measurably false and would make the
 // expecting-red arm above look like the general case rather than the specific one.
-fn w_consumer_naming_both_providers_keeps_its_use_line() -> Bool {
-  compile_dag_rust_emit_check(
-    "module aiulb_both_named\n\nimport std.types { Int, List }\nimport std.integer { UInt8 }\nimport v2.std.integer { OverflowDisposition }\n\nfn count_octets(xs: List<UInt8>) -> Int {\n  count(xs)\n}\n\nfn disposition_is_ignored(d: OverflowDisposition) -> Int {\n  0\n}\n",
-    "src/aiulb_both_named.rs",
-    ["pub use crate::std_integer::", "pub use crate::v2_std_integer::"],
-    []
-  )
+fn w_consumer_naming_both_providers_keeps_its_use_line() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module aiulb_both_named\n\nimport std.types { Int, List }\nimport std.integer { UInt8 }\nimport v2.std.integer { OverflowDisposition }\n\nfn count_octets(xs: List<UInt8>) -> Int {\n  count(xs)\n}\n\nfn disposition_is_ignored(d: OverflowDisposition) -> Int {\n  0\n}\n"))
 }
 
-test fn a_consumer_that_names_both_providers_keeps_its_use_line() -> Bool {
-  w_consumer_naming_both_providers_keeps_its_use_line()
-}
+test data a_consumer_that_names_both_providers_keeps_its_use_line: CompileFixtureRow =
+  row_with_emitted_text(w_consumer_naming_both_providers_keeps_its_use_line(), "src/aiulb_both_named.rs", ["pub use crate::std_integer::", "pub use crate::v2_std_integer::"], [])
 
 // THE NON-PHANTOM BOUND, AND THE FIRST CUT OF IT WAS CONFOUNDED. A forked NOMINAL record must keep
 // its use-line under the SAME conditions that drop a phantom's, or nominality is not what the
@@ -152,22 +141,16 @@ test fn a_consumer_that_names_both_providers_keeps_its_use_line() -> Bool {
 // DROPS its line, so the instrument can detect a drop here and is not one that only ever says yes.
 //
 // THE BYSTANDER'S CLOSURE MUST COMPILE CLEAN, and that is a precondition of every arm in this
-// file rather than a property of this one. compile_dag_rust_emit_check counts hard diagnostics
+// file rather than a property of this one. A row's check (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) counts hard diagnostics
 // over the WHOLE compile, imported closure included, so a bystander dragging in a module with a
 // hard diagnostic reds the arm for a reason that has nothing to do with its subject. The first
 // bystander tried here, gunbc.product.fan_tach_health, did exactly that.
-fn w_forked_nominal_record_keeps_its_use_line() -> Bool {
-  compile_dag_rust_emit_check(
-    "module aiulb_nominal_indirect\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\nimport v2.extdeps.languages.ptx { StateSpace }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n\nfn state_space_is_ignored(s: StateSpace) -> Int {\n  0\n}\n",
-    "src/aiulb_nominal_indirect.rs",
-    ["pub use crate::std_termination::"],
-    []
-  )
+fn w_forked_nominal_record_keeps_its_use_line() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module aiulb_nominal_indirect\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\nimport v2.extdeps.languages.ptx { StateSpace }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n\nfn state_space_is_ignored(s: StateSpace) -> Int {\n  0\n}\n"))
 }
 
-test fn a_forked_nominal_record_keeps_its_authored_use_line() -> Bool {
-  w_forked_nominal_record_keeps_its_use_line()
-}
+test data a_forked_nominal_record_keeps_its_authored_use_line: CompileFixtureRow =
+  row_with_emitted_text(w_forked_nominal_record_keeps_its_use_line(), "src/aiulb_nominal_indirect.rs", ["pub use crate::std_termination::"], [])
 
 // TERM 1 IS PRESENT IN THE NOMINAL ARM, ASSERTED RATHER THAN DESCRIBED. Without this the arm
 // above is "a module that keeps its use-line", which the baseline also is; the pair only varies
@@ -177,7 +160,7 @@ test fn a_forked_nominal_record_keeps_its_authored_use_line() -> Bool {
 // compile paid twice and is a real cost defect (review 70115; gunbc.design_argument::minimize_redundancy, minimize the
 // demand graph before materializing its answers). It is kept because the primitive takes ONE
 // output path per call, so two readings of one emission cannot be expressed today; the modeled
-// fix is compile_dag_rust_emit_check admitting a path SET, which is a seed change -- builtin
+// fix is the expectation admitting a path SET (#gunbc.instruments.multi_module_compile_fixture::CompileExpectation), a route change -- the
 // registry, interpreter dispatch, host function, mirror -- and a different subject from this
 // change. NAMED HERE so the duplication is a known debt with a stated remedy rather than
 // unnoticed work.
@@ -195,40 +178,22 @@ test fn a_forked_nominal_record_keeps_its_authored_use_line() -> Bool {
 // CONSUMER file costs no extra compile, but if ptx ever stopped importing v2.std.cardinality that
 // check would stay GREEN while the arm silently degraded into the baseline -- green for a reason
 // other than the one claimed, which is the confound this file has already carried once.
-fn w_nominal_arm_really_carries_the_second_declaration() -> Bool {
-  compile_dag_rust_emit_check(
-    "module aiulb_nominal_indirect\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\nimport v2.extdeps.languages.ptx { StateSpace }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n\nfn state_space_is_ignored(s: StateSpace) -> Int {\n  0\n}\n",
-    "src/v2_std_cardinality.rs",
-    ["TerminationProof"],
-    []
-  )
+fn w_nominal_arm_really_carries_the_second_declaration() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module aiulb_nominal_indirect\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\nimport v2.extdeps.languages.ptx { StateSpace }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n\nfn state_space_is_ignored(s: StateSpace) -> Int {\n  0\n}\n"))
 }
 
-test fn the_nominal_arm_really_carries_the_second_declaration() -> Bool {
-  w_nominal_arm_really_carries_the_second_declaration()
-}
+test data the_nominal_arm_really_carries_the_second_declaration: CompileFixtureRow =
+  row_with_emitted_text(w_nominal_arm_really_carries_the_second_declaration(), "src/v2_std_cardinality.rs", ["TerminationProof"], [])
 
 // THE SAME NOMINAL CONSUMER WITH NO SECOND DECLARER AT ALL, so the arm above is read against a
 // baseline rather than on its own. If this one ever diverges from it, the nominal case has become
 // sensitive to the second declarer and the bound has moved.
-fn w_nominal_record_alone_keeps_its_use_line() -> Bool {
-  compile_dag_rust_emit_check(
-    "module aiulb_nominal_alone\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n",
-    "src/aiulb_nominal_alone.rs",
-    ["pub use crate::std_termination::"],
-    []
-  )
+fn w_nominal_record_alone_keeps_its_use_line() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module aiulb_nominal_alone\n\nimport std.types { Int, List }\nimport std.termination { TerminationProof }\n\nfn proof_dimension_count(p: TerminationProof) -> Int {\n  count(p.dimensions)\n}\n"))
 }
 
-test fn a_singly_declared_nominal_record_keeps_its_use_line() -> Bool {
-  w_nominal_record_alone_keeps_its_use_line()
-}
+test data a_singly_declared_nominal_record_keeps_its_use_line: CompileFixtureRow =
+  row_with_emitted_text(w_nominal_record_alone_keeps_its_use_line(), "src/aiulb_nominal_alone.rs", ["pub use crate::std_termination::"], [])
 
-test fn a_resource_keeps_its_import_when_an_unrelated_variant_shares_its_name() -> Bool {
-  compile_dag_rust_emit_check(
-    "module imported_resource_receiver\n\nimport std.resources { Network }\nimport std.cache_interface { VisibilityScope }\n\nfn observe(scope: VisibilityScope) -> Bool uses net: Network { true }\n",
-    "src/imported_resource_receiver.rs",
-    ["pub use crate::std_resources::", "net: &Network"],
-    []
-  )
-}
+test data a_resource_keeps_its_import_when_an_unrelated_variant_shares_its_name: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module imported_resource_receiver\n\nimport std.resources { Network }\nimport std.cache_interface { VisibilityScope }\n\nfn observe(scope: VisibilityScope) -> Bool uses net: Network { true }\n")), "src/imported_resource_receiver.rs", ["pub use crate::std_resources::", "net: &Network"], [])

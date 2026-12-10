@@ -27,8 +27,8 @@ import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
 import extdeps.shell
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.spool_queue { SpoolAttemptExit, RolePending, RoleRefused, spool_open, spool_role_path }
-import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_entry_parts, attempt_exit_stop_variable_spelling, AttemptWorkerRole, attempt_exit_record_put_mkdir_name, attempt_exit_record_observe, attempt_exit_spool_prepare, AttemptExitRecordNone, AttemptExitRecordPutFailed, AttemptExitRecordWriterUnsubstituted }
-import extdeps.systemd.service_exec { ExecLiteral, ExecVariable }
+import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_entry_parts, attempt_exit_stop_variable_spelling, AttemptExitRecordPutOk, AttemptWorkerRole, AttemptWorkerResumedRole, AttemptUnitRole, attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, attempt_exit_record_put_mkdir_name, attempt_exit_record_observe, attempt_exit_spool_prepare, AttemptExitRecordNone, AttemptExitRecordPutFailed, AttemptExitRecordWriterUnsubstituted }
+import extdeps.systemd.service_exec { ExecLiteral, ExecVariable, InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, srv1_lab_dashboard_instance, srv1_dashboard_lab_id, host_capacity_carrier_of }
 import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, session_attempt_slots_directory, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
@@ -39,7 +39,8 @@ import gunbc.systemd_unit_invocation_liveness {
 }
 import std.optional { Optional, Present, Absent }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_first, cas_generation_count }
-import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity }
+import product.capacity.lease { LeaseGrant, capacity_fence_scope }
+import std.durable_fence { Fence, FenceResource }
 import product.capacity.event_chain { PartitionId }
 import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
 import gunbc.compute.host_capacity { compute_capacity_directories, ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready }
@@ -57,14 +58,24 @@ import gunbc.compute.attempt_lifecycle {
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
     attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
     attempt_slot_keys, AttemptSlotKeysListed, attempt_terminate, AttemptRecovered,
-  UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
+  UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedFailure, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_deploy_dashboard_instance }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, AttemptUnitAbsent, AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted, AttemptUnitStartUnread }
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitUnreadable, worker_process_from_attempt_unit, AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted, AttemptUnitStartUnread }
+import gunbc.roadmap.attempt_system_unit_launch {
+  AttemptSystemUnitStartRequest, attempt_system_unit_start_facts_for_request,
+  AttemptSystemUnitStartDerived, AttemptSystemUnitStartUnderivable,
+}
+import gunbc.roadmap.roadmap_provider_events { parse_codex_jsonl, provider_execution_state }
+import gunbc.roadmap.roadmap_workflow_progress { provider_execution_reconcile_process }
+import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegment, SubmissionWorkflowSegment, WorkflowSegmentPending }
+import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding, belt_attempt_obligation_kind_key }
+import extdeps.systemd { systemd_unit_name_wire }
 import gunbc.owned_directory { owned_directory_path }
 import gunbc.roadmap.operator_session_lease_release { operator_release_succeeded }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
 import gunbc.roadmap.roadmap_session_placement {
+  session_current_worker_ordinal_in_store, attempt_worker_unit_observe_with_manager,
   SessionPlacementGrant, SessionPlacementStores, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_attempt_identity, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, SessionAbandonment, session_placement_abandon_at, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, session_placement_settle_pass, session_worker_unit_lifecycle_with_standing, session_operator_settle_one, session_operator_settle_decide, session_settle_execute, SessionHolderEvidence, SessionHolderEvidenceReading, SessionHolderEvidenceRead, SessionHolderEvidenceRefused, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SettleRetireUncharged, SessionSettlementRetiredUncharged, session_settle_release, session_worker_ordinals_in_store, SessionWorkerOrdinalReading, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable, session_worker_start_standing, SessionPlacementWrite, SessionPlacementWritten, SessionPlacementWriteFailed }
 import extdeps.filesystem.filesystem_io {
   Filesystem, FilesystemFileObservation, filesystem_listing_observation, filesystem_read_outcome, filesystem_file_observation,
@@ -261,7 +272,7 @@ fn grant_for(node_id: String, attempt_key: String, slot: AttemptRecord) -> Sessi
         Present { value: u } => u
         Absent => "unnameable" as NonEmptyStr
       },
-      fence: LeaseFence { grant: "evt-7" as NonEmptyStr as GrantIdentity, generation: witness_cas_generation(n: 7) },
+      fence: Fence { counter_scope: capacity_fence_scope(), resource: "evt-7" as FenceResource, generation: witness_cas_generation(n: 7) },
       granted_at: 1000,
       maximum_duration_seconds: 14400,
       expires_at: 15400,
@@ -2203,6 +2214,208 @@ test fn the_census_enumerates_the_base_and_the_resumed_ordinal_of_one_attempt() 
         _ => false
       }
   }
+}
+
+// ---------------------------------------------------------------------------
+// A RESUMED WORKER'S EXIT, FROM THE REQUEST THAT STARTS IT TO THE OBLIGATION IT OWES. Each run's entry name
+// is read out of the stop hook the launcher derives for a real start request, with the manager's four stop
+// variables substituted the way the manager does, and is written into the fixture's real spool. The
+// attempt's real slots say which run is current. The production observer, provider reconciliation and
+// obligation derivation answer. Only the manager's answer about a unit is supplied, for the reason the
+// settlement controls above give. No claim supplies an exit.
+// ---------------------------------------------------------------------------
+data resumed_stream_open: String = "{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n{\"type\":\"turn.started\"}\n"
+data resumed_stream_completed: String = join([resumed_stream_open, "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":3}}\n"], "")
+
+// The role a run's record is written under, spelled here rather than read from the launcher.
+fn written_worker_role(ordinal: Int) -> AttemptUnitRole {
+  if ordinal == 0 { AttemptWorkerRole } else { AttemptWorkerResumedRole { ordinal: ordinal } }
+}
+
+// The path a run's hook creates once its stop variables hold these values: the spool's own parts for the role.
+fn substituted_entry_path(inbox: String, role: AttemptUnitRole, invocation: String, result: String, status: String) -> String {
+  join(attempt_exit_entry_parts(inbox: inbox, node_id: node_a, attempt_key: key_a, role: role) |> map(p => match p {
+    ExecLiteral { text } => text
+    ExecVariable { variable } =>
+      match variable {
+        InvocationIdVariable => invocation
+        ServiceResultVariable => result
+        ExitCodeVariable => "exited"
+        ExitStatusVariable => status
+      }
+  }), "")
+}
+
+// What the launcher derives for run `ordinal`, and the entry its hook names once the manager runs it: absent
+// unless the launcher starts the run's own unit with the spool's hook for the run's own role.
+fn launched_run_entry(dir: String, ordinal: Int, invocation: String, result: String, status: String) -> String? {
+  let instance = instance_at(dir: dir)
+  let role = written_worker_role(ordinal: ordinal)
+  match attempt_system_unit_start_facts_for_request(
+    instance: instance,
+    request: AttemptSystemUnitStartRequest { node_id: node_a, attempt_key: key_a, ordinal: ordinal, granted: kibibyte(count: 1), inner_argv: [instance.serve_binary as String, "run"], nonce: "n" },
+  ) {
+    AttemptSystemUnitStartUnderivable { reason: _ } => none
+    AttemptSystemUnitStartDerived { facts } =>
+      if (systemd_unit_name_wire(name: facts.unit) as String) != unit_a_resumed(ordinal: ordinal) {
+        none
+      } else {
+        match attempt_exit_hook(instance_root: dir, node_id: node_a, attempt_key: key_a, role: role, record_owner: instance.directory_owner) {
+          AttemptExitHookRefused { reason: _ } => none
+          AttemptExitHookRendered { exec_line } =>
+            if (exec_line as String) != (facts.exit_hook as String) {
+              none
+            } else {
+              match attempt_exit_inbox_dir(instance_root: dir) {
+                Absent => none
+                Present { value: inbox } =>
+                  split(s: substituted_entry_path(inbox: inbox, role: role, invocation: invocation, result: result, status: status), delimiter: join([inbox, "/"], "")).get(1)
+              }
+            }
+        }
+      }
+  }
+}
+
+fn launched_run_exits(dir: String, ordinal: Int, invocation: String, result: String, status: String) -> Bool {
+  match launched_run_entry(dir: dir, ordinal: ordinal, invocation: invocation, result: result, status: status) {
+    Absent => false
+    Present { value: entry } =>
+      match attempt_exit_record_put_mkdir_name(instance_root: dir, entry_name: entry) {
+        AttemptExitRecordPutOk => true
+        AttemptExitRecordPutFailed { reason: _ } => false
+      }
+  }
+}
+
+// The slots of the first run and of resume 1, opened in the attempt's own store, beside a prepared exit spool.
+fn first_run_and_resume_slots(dir: String) -> Bool {
+  attempt_exit_spool_prepare(instance_root: dir) && match stores_at(dir: dir) {
+    Absent => false
+    Present { value: s } =>
+      all([0, 1], ordinal => match attempt_open(
+        store: s.slots.slots,
+        record: session_attempt_record(node_id: node_a, attempt_key: key_a, unit: unit_a_resumed(ordinal: ordinal) as NonEmptyStr, granted: kibibyte(count: 8388608), now: 99999999999),
+      ) {
+        AttemptAdvanced { state: _, generation: _ } => true
+        _ => false
+      })
+  }
+}
+
+fn observed_run(dir: String, ordinal: Int, loaded: AttemptUnitObservation) -> AttemptUnitObservation {
+  attempt_worker_unit_observe_with_manager(instance: instance_at(dir: dir), node_id: node_a, attempt_key: key_a, ordinal: ordinal, loaded_of: u => loaded)
+}
+
+// What the belt owes for the attempt's current run; "no current run" when the slots do not say.
+fn owed_by_current_run(dir: String, loaded: AttemptUnitObservation, stream: String) -> String {
+  let current = match stores_at(dir: dir) {
+    Absent => none
+    Present { value: stores } => session_current_worker_ordinal_in_store(stores: stores, host: host, node_id: node_a, attempt_key: key_a)
+  }
+  match current {
+    Absent => "no current run"
+    Present { value: ordinal } => {
+      let process = worker_process_from_attempt_unit(
+        observation: observed_run(dir: dir, ordinal: ordinal, loaded: loaded),
+        unit: unit_a_resumed(ordinal: ordinal) as NonEmptyStr,
+      )
+      let provider = provider_execution_reconcile_process(
+        provider: provider_execution_state(parsed: parse_codex_jsonl(text: stream)),
+        process: process,
+      )
+      join(
+        belt_attempt_outstanding(provider: provider, run_gone_session_ended: false, segments: [WorkflowSegment { kind: SubmissionWorkflowSegment, state: WorkflowSegmentPending, detail: "" }])
+          |> map(k => belt_attempt_obligation_kind_key(kind: k)),
+        ",",
+      )
+    }
+  }
+}
+
+fn run_is_unreadable(o: AttemptUnitObservation) -> Bool {
+  match o {
+    AttemptUnitUnreadable { reason: _ } => true
+    _ => false
+  }
+}
+
+// THE FIRST RUN EXITED 1 AND RESUME 1 EXITED 0: the completed session owes its capture. RED when the
+// launcher records the resume under the first run's role (two records for one subject, so the exit is
+// unreadable and nothing is owed).
+test fn a_resume_that_exits_zero_after_a_failed_first_run_owes_its_capture() -> Bool {
+  let dir = fresh_dir(tag: "resume-owes")
+  first_run_and_resume_slots(dir: dir)
+    && launched_run_exits(dir: dir, ordinal: 0, invocation: "inv0", result: "exit-code", status: "1")
+    && launched_run_exits(dir: dir, ordinal: 1, invocation: "inv1", result: "success", status: "0")
+    && owed_by_current_run(dir: dir, loaded: AttemptUnitAbsent, stream: resumed_stream_completed) == "capture"
+}
+
+// RESUME 1 HAS NOT ENDED, so the first run's exit 1 owes nothing: not while its unit is loaded, and not
+// between its slot and its unit, when the manager knows no such unit. RED in that second reading when the
+// observer takes the attempt's latest record: exit 1 on an unfinished stream reads as a failed provider,
+// and capture is owed for a run that is about to start. The last row is the positive control: the same
+// stream and the same absent unit owe capture once resume 1 has its own exit 1.
+test fn a_resume_that_has_not_ended_owes_nothing_on_the_first_runs_exit() -> Bool {
+  let dir = fresh_dir(tag: "resume-running")
+  first_run_and_resume_slots(dir: dir)
+    && launched_run_exits(dir: dir, ordinal: 0, invocation: "inv0", result: "exit-code", status: "1")
+    && owed_by_current_run(dir: dir, loaded: AttemptUnitActive, stream: resumed_stream_open) == ""
+    && owed_by_current_run(dir: dir, loaded: AttemptUnitActive, stream: resumed_stream_completed) == ""
+    && owed_by_current_run(dir: dir, loaded: AttemptUnitAbsent, stream: resumed_stream_open) == ""
+    && run_is_unreadable(o: observed_run(dir: dir, ordinal: 1, loaded: AttemptUnitAbsent))
+    && launched_run_exits(dir: dir, ordinal: 1, invocation: "inv1", result: "exit-code", status: "1")
+    && owed_by_current_run(dir: dir, loaded: AttemptUnitAbsent, stream: resumed_stream_open) == "capture"
+}
+
+// TWO RECORDS FOR ONE RUN STILL REFUSE, for the resume and for the first run. The readable control is the
+// resume's single record, read before its second one is written.
+test fn two_records_for_one_worker_run_still_refuse() -> Bool {
+  let dir = fresh_dir(tag: "resume-duplicate")
+  first_run_and_resume_slots(dir: dir)
+    && launched_run_exits(dir: dir, ordinal: 1, invocation: "inv1", result: "success", status: "0")
+    && !run_is_unreadable(o: observed_run(dir: dir, ordinal: 1, loaded: AttemptUnitAbsent))
+    && launched_run_exits(dir: dir, ordinal: 1, invocation: "inv2", result: "success", status: "0")
+    && run_is_unreadable(o: observed_run(dir: dir, ordinal: 1, loaded: AttemptUnitAbsent))
+    && owed_by_current_run(dir: dir, loaded: AttemptUnitAbsent, stream: resumed_stream_completed) == ""
+    && launched_run_exits(dir: dir, ordinal: 0, invocation: "inv3", result: "exit-code", status: "1")
+    && launched_run_exits(dir: dir, ordinal: 0, invocation: "inv4", result: "exit-code", status: "1")
+    && run_is_unreadable(o: observed_run(dir: dir, ordinal: 0, loaded: AttemptUnitAbsent))
+}
+
+// SETTLEMENT READS THE RECORD OF THE UNIT IT IS ASKED ABOUT: the first run's exit settles the first run's
+// unit and not resume 1's, and resume 1's exit then settles its own without changing the first run's.
+fn settled_run(dir: String, ordinal: Int) -> UnitLifecycle {
+  session_worker_unit_lifecycle_with_standing(
+    instance: instance_at(dir: dir),
+    unit: unit_a_resumed(ordinal: ordinal) as NonEmptyStr,
+    loaded: AttemptUnitAbsent,
+    evidence: SessionHolderEvidenceRefused { detail: "no holder evidence in this control" },
+  )
+}
+
+fn run_settles_failed(dir: String, ordinal: Int) -> Bool {
+  match settled_run(dir: dir, ordinal: ordinal) {
+    UnitTerminatedFailure { detail: _ } => true
+    _ => false
+  }
+}
+
+test fn each_worker_unit_settles_on_its_own_record() -> Bool {
+  let dir = fresh_dir(tag: "resume-settle")
+  first_run_and_resume_slots(dir: dir)
+    && launched_run_exits(dir: dir, ordinal: 0, invocation: "inv0", result: "exit-code", status: "1")
+    && run_settles_failed(dir: dir, ordinal: 0)
+    && (match settled_run(dir: dir, ordinal: 1) {
+      UnitLifecycleUnknown { detail: _ } => true
+      _ => false
+    })
+    && launched_run_exits(dir: dir, ordinal: 1, invocation: "inv1", result: "success", status: "0")
+    && run_settles_failed(dir: dir, ordinal: 0)
+    && (match settled_run(dir: dir, ordinal: 1) {
+      UnitTerminatedSuccess { detail: _ } => true
+      _ => false
+    })
 }
 
 // ── THE REAL WRITER AND THE REAL READER OF THE START RECEIPT ─────────────────────────────────────────────

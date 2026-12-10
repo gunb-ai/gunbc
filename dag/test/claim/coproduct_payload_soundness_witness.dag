@@ -1,5 +1,15 @@
 module test.claim.coproduct_payload_soundness_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  compile_fixture_row_for,
+  expected_blocking_diagnostic,
+  inline_fixture_module,
+  refusal_expected,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A COPRODUCT PAYLOAD CAN INHABIT ITS PARENT COPRODUCT FIELD, AND NOTHING REFUSES IT.
 //
 // This is the general form of the defect repaired in #8853 at one site. There,
@@ -33,7 +43,8 @@ module test.claim.coproduct_payload_soundness_witness
 // ladder rather than on a rung of it: this is not a class sitting at `mitigatable`, it is the
 // baseline guarantee not holding.
 //
-// WHAT IS ASSERTED. compile_dag_rust_emit_check must REFUSE the fixture below: placing a variant's
+// WHAT IS ASSERTED. The row below must REFUSE the fixture
+// (#gunbc.instruments.multi_module_compile_fixture::row_refused): placing a variant's
 // payload where the variant's own type is declared must be a located, blocking type diagnostic, not
 // a program that compiles and dies at its first match.
 //
@@ -85,25 +96,13 @@ fn cpp_soundness_positive_fixture_source() -> String {
 // THE DISCRIMINATING RED, now the regression control. `CppInner` is the payload inside `CppWrapped`,
 // not a member of `CppOuter`, so this assignment must refuse at typing. Before the wall it did not:
 // the program compiled and the failure was deferred to whatever later match read the field.
-test fn cpp_payload_where_coproduct_required_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    cpp_soundness_negative_fixture_source(),
-    "src/cpp_probe.rs",
-    [],
-    []
-  )
-}
+test data cpp_payload_where_coproduct_required_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(cpp_soundness_negative_fixture_source())), "src/cpp_probe.rs")
 
 // THE POSITIVE CONTROL. The correct spelling must still compile, or the red above is satisfied by a
 // compiler that refuses everything and measures nothing.
-test fn cpp_payload_inside_its_own_arm_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    cpp_soundness_positive_fixture_source(),
-    "src/cpp_control.rs",
-    [],
-    []
-  )
-}
+test data cpp_payload_inside_its_own_arm_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(cpp_soundness_positive_fixture_source())), "src/cpp_control.rs", [], [])
 
 fn cpp_alias_mediated_negative_fixture_source() -> String {
   "module cpp.alias\n\nimport std.types { Int }\n\ntype CppInner { value: Int }\n\ntype CppInnerAlias = CppInner\n\ntype CppOuter\n  = CppWrapped(CppInner)\n\ntype CppHolder {\n  subject: CppOuter\n}\n\nfn cpp_inner_via_alias() -> CppInnerAlias {\n  CppInner { value: 7 }\n}\n\nfn cpp_alias_payload_where_coproduct_required() -> CppHolder {\n  CppHolder { subject: cpp_inner_via_alias() }\n}\n"
@@ -126,14 +125,8 @@ fn cpp_alias_mediated_negative_fixture_source() -> String {
 // (`expected 'Coproduct(COuter)', got 'Primitive(CAlias)'` on the equivalent probe). Deleting the
 // alias arm from the wall leaves both witnesses above green and only this one red, which is exactly why
 // it is enrolled separately.
-test fn cpp_alias_mediated_payload_must_also_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    cpp_alias_mediated_negative_fixture_source(),
-    "src/cpp_alias.rs",
-    [],
-    []
-  )
-}
+test data cpp_alias_mediated_payload_must_also_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(cpp_alias_mediated_negative_fixture_source())), "src/cpp_alias.rs")
 
 // ============================================================================
 // THE SECOND ARM OF THE SAME WALL: A DIFFERENT COPRODUCT, NOT A PAYLOAD OF THIS ONE.
@@ -227,50 +220,56 @@ fn dcp_unresolved_name_fixture_source() -> String {
 
 // THE NEW DISCRIMINATING RED. `DcpBeta` is not `DcpAlpha`, is not one of its arms, and is not one of
 // its arms' payloads, so nothing above this arm judged it. It compiled clean before.
-test fn dcp_foreign_coproduct_where_parent_required_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    dcp_wrong_coproduct_fixture_source(),
-    "src/dcp_probe.rs",
-    [],
-    []
-  )
-}
+test data dcp_foreign_coproduct_where_parent_required_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(dcp_wrong_coproduct_fixture_source())), "src/dcp_probe.rs")
 
 // THE POSITIVE CONTROL for that red. The correct coproduct in the same field must still compile, or
 // the red above is satisfied by a compiler that refuses every record literal.
-test fn dcp_right_coproduct_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    dcp_right_coproduct_fixture_source(),
-    "src/dcp_control.rs",
-    [],
-    []
-  )
-}
+test data dcp_right_coproduct_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(dcp_right_coproduct_fixture_source())), "src/dcp_control.rs", [], [])
 
 // ALREADY-REFUSING ARM 1, carried forward as the disjointness control. A kernel scalar in a
 // coproduct field is `kernel_value_declared_type_mismatch`'s judgment at this seam, and the new arm
 // excludes kernel names on both sides precisely so that stays one authority rather than two. If the
 // new arm ever starts answering here, this row is what says so.
-test fn dcp_primitive_in_coproduct_field_still_refuses() -> Bool {
-  !compile_dag_rust_emit_check(
-    dcp_primitive_fixture_source(),
-    "src/dcp_primitive.rs",
-    [],
-    []
+// This row NAMES its blocking diagnostics. The claim it replaces asked only
+// only "the compile was not clean", which a refusal for ANY reason held --
+// including a typo in the fixture. The class and subject are the runner's own readout of this
+// fixture (the `arm=refusal ... observed=[...]` field of its did-not-hold line), pinned, so the
+// row fails when the compile refuses for the WRONG reason. Together with
+// `dcp_primitive_in_coproduct_field_still_refuses` this is the corpus's only consumer of the
+// located `RefusalExpected` arm; the other refusal rows stay `UnnamedRefusalExpected`, because
+// the claim they replace could not name anything and inventing a class would be an assertion
+// nobody measured.
+test data dcp_primitive_in_coproduct_field_still_refuses: CompileFixtureRow =
+  compile_fixture_row_for(
+    fixture: single_module_fixture(inline_fixture_module(dcp_primitive_fixture_source())),
+    expectation: refusal_expected(
+      rendered_path: "src/dcp_primitive.rs",
+      rows: [expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+    )
   )
-}
 
 // ALREADY-REFUSING ARM 2, carried forward as the harness control. A name that resolves to nothing
 // must still refuse; without this the passing red above is indistinguishable from a harness that
 // cannot produce a refusal at all.
-test fn dcp_unresolved_name_in_coproduct_field_still_refuses() -> Bool {
-  !compile_dag_rust_emit_check(
-    dcp_unresolved_name_fixture_source(),
-    "src/dcp_unresolved.rs",
-    [],
-    []
+// This row NAMES its blocking diagnostics. The claim it replaces asked only
+// only "the compile was not clean", which a refusal for ANY reason held --
+// including a typo in the fixture. The class and subject are the runner's own readout of this
+// fixture (the `arm=refusal ... observed=[...]` field of its did-not-hold line), pinned, so the
+// row fails when the compile refuses for the WRONG reason. Together with
+// `dcp_primitive_in_coproduct_field_still_refuses` this is the corpus's only consumer of the
+// located `RefusalExpected` arm; the other refusal rows stay `UnnamedRefusalExpected`, because
+// the claim they replace could not name anything and inventing a class would be an assertion
+// nobody measured.
+test data dcp_unresolved_name_in_coproduct_field_still_refuses: CompileFixtureRow =
+  compile_fixture_row_for(
+    fixture: single_module_fixture(inline_fixture_module(dcp_unresolved_name_fixture_source())),
+    expectation: refusal_expected(
+      rendered_path: "src/dcp_unresolved.rs",
+      rows: [expected_blocking_diagnostic(class: "UnresolvedType", subject: "NoSuchConstructorAnywhere")]
+    )
   )
-}
 
 // ============================================================================
 // THE FORMAL-SIDE KERNEL EXCLUSION: MEASURED, THEN NARROWED.
@@ -306,11 +305,12 @@ test fn dcp_unresolved_name_in_coproduct_field_still_refuses() -> Bool {
 // `dcp_primitive_in_coproduct_field_still_refuses` above is the row that says so if it ever moves.
 //
 // WHAT THESE THREE ROWS CANNOT TELL YOU, AND IT IS NOT A PROPERTY OF THIS CHANGE. Every assertion
-// in this file reads `compile_dag_rust_emit_check`, which collapses the whole compile to a Bool --
-// `v1.compiler.infer_method`'s own registry note says so in line: a probe refusing for ANY hard
-// reason, a typo in the fixture source included, reads as the wall firing. So a NEGATIVE row here is
-// satisfied by causes unrelated to what it asserts, which is exactly the shape gunbc#9260 instance 15
-// names: a control that cannot flip for the right reason.
+// in this file used to read a Bool that collapsed the whole compile: a probe refusing for ANY hard
+// reason, a typo in the fixture source included, read as the wall firing. So a NEGATIVE row is
+// satisfied by causes unrelated to what it asserts unless it names its diagnostics, which is exactly
+// the shape gunbc#9260 instance 15 names -- a control that cannot flip for the right reason. That is
+// why the two refusal rows above name the class and subject they expect
+// (#gunbc.instruments.multi_module_compile_fixture::expected_blocking_diagnostic).
 //
 // FOR THE DISCRIMINATING RED ABOVE THAT IS ANSWERED, and not by the row -- by the PAIR. It FAILED
 // before the narrowing and PASSED after, with the two compiler files reverted to main for the BEFORE
@@ -330,11 +330,12 @@ test fn dcp_unresolved_name_in_coproduct_field_still_refuses() -> Bool {
 //
 // AND THE POPULATION IS NOT TEN, WHICH IS WHY THIS PARAGRAPH DOES NOT ALSO REPAIR IT. Counted by
 // gunbc#9260's owner rather than by this lane -- their measurement, restated here with its source
-// named and not adopted as mine: 82 files consume `compile_dag_rust_emit_check`, and 6 already use
-// the typed replacement. So the ten rows in this file are one file of eighty-two, the destination
-// ships and has adopters, and a migration of that size is a lane rather than a paragraph in a wall
-// repair. What this file owes is the disclosure, which is above; what it must not do is fix its own
-// ten and leave a reader counting one green file as evidence about the other eighty-one.
+// named and not adopted as mine: 82 files consumed the untyped compile check and 6 already used the
+// typed replacement, so the ten rows in this file were one file of eighty-two and one green file here
+// said nothing about the other eighty-one. The emit-check migration closed that population: nothing
+// consumes an untyped compile check now, and every fixture is a row the test runner compiles
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row). The disclosure stays because
+// the reason it was written is a property of how walls are read, not of the count.
 //
 // dissolve-on: none. gunbc.design_argument::guarantee_ladder (dissolution on climb) -- the evidence stays enrolled when the wall lands.
 
@@ -353,34 +354,16 @@ fn bcp_primitive_into_bool_fixture_source() -> String {
 // THE DISCRIMINATING RED FOR THE NARROWING. `BcpBeta` is not `Bool`, is not one of its arms, and is
 // not one of its arms' payloads. Before the narrowing this compiled clean, because the formal-side
 // kernel exclusion returned false ahead of every judgment.
-test fn bcp_foreign_coproduct_where_bool_required_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    bcp_foreign_into_bool_fixture_source(),
-    "src/bcp_probe.rs",
-    [],
-    []
-  )
-}
+test data bcp_foreign_coproduct_where_bool_required_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(bcp_foreign_into_bool_fixture_source())), "src/bcp_probe.rs")
 
 // THE POSITIVE CONTROL. A `Bool` field holding a `Bool` must still compile, or the red above is
 // satisfied by an arm that refuses every kernel-declared field.
-test fn bcp_bool_where_bool_required_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    bcp_bool_into_bool_fixture_source(),
-    "src/bcp_control.rs",
-    [],
-    []
-  )
-}
+test data bcp_bool_where_bool_required_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(bcp_bool_into_bool_fixture_source())), "src/bcp_control.rs", [], [])
 
 // THE DISJOINTNESS CONTROL FOR THE HALF THAT IS KEPT. A kernel scalar into a kernel-declared field is
 // `kernel_value_declared_type_mismatch`'s judgment and must stay so: the ACTUAL-side exclusion is
 // untouched by this change, and this row is what says so if it ever moves.
-test fn bcp_primitive_where_bool_required_still_refuses() -> Bool {
-  !compile_dag_rust_emit_check(
-    bcp_primitive_into_bool_fixture_source(),
-    "src/bcp_primitive.rs",
-    [],
-    []
-  )
-}
+test data bcp_primitive_where_bool_required_still_refuses: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(bcp_primitive_into_bool_fixture_source())), "src/bcp_primitive.rs")

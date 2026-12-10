@@ -83,6 +83,11 @@ import extdeps.languages.rust.emit {
   rust_host_string_op_override_applies_with_rows,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, RunnerFixtureManifest, inline_fixture_module, row_with_emitted_text,
+  single_module_fixture,
+}
+
 fn seam_decl(module_path: String, decl_name: String) -> DeclarationRef {
   decl_ref(module_path: module_path, decl_name: decl_name)
 }
@@ -361,10 +366,10 @@ test fn a_projected_call_pair_refuses_whichever_row_is_first() -> Bool {
   }
 }
 
-// THE ROUTE ITSELF, EXECUTED THROUGH THE REAL EMITTER. `compile_dag_rust_emit_check`
-// (`gunbc.compile_diagnostic_census`, the sanctioned emitted-contents witness surface -- the same instrument
-// `test.claim.checkpoint_identity_keying_witness` uses) compiles the fixture below with the real corpus and
-// the real projection roster, and answers whether the emitted file contains the strings asked for. The
+// THE ROUTE ITSELF, EXECUTED THROUGH THE REAL EMITTER. The fixture row below is a
+// `gunbc.instruments.multi_module_compile_fixture::CompileFixtureRow`: `gunbc test` compiles the
+// fixture with the compiler under test and compares the emitted file against the strings asked
+// for, with the real corpus and the real projection roster. The
 // fixture calls `std.host_text::string_length`, a `HostRealizedSeam` declaration the resolver therefore
 // delivers as `RuntimePrimitiveCall { primitive_name: "string_length", projected_from: Present }`, and the
 // assertion is on the CALL SITE's rendering: the identity row's bridge, and neither the declaration's own
@@ -381,9 +386,9 @@ fn projected_seam_call_fixture() -> String {
   "module test.claim.host_seam_projected_call\nimport std.host_text { string_length }\nimport std.nat { Nat }\n\nfn probe(text: String) -> Nat {\n  string_length(text: text)\n}\n"
 }
 
-test fn the_projected_seam_call_emits_its_identity_bridge() -> Bool {
-  compile_dag_rust_emit_check(
-    projected_seam_call_fixture(),
+test fn the_projected_seam_call_emits_its_identity_bridge() -> CompileFixtureRow {
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(projected_seam_call_fixture())),
     "src/test_claim_host_seam_projected_call.rs",
     ["v1_rt::string_length("],
     ["crate::std_host_text::string_length(", "compile_error!("]
@@ -406,9 +411,9 @@ fn carried_sibling_seam_fixture() -> String {
   "module test.claim.host_seam_carried_sibling\nimport std.host_text { concat_separated }\nimport std.algebra { FreeMonoid }\n\nfn join_probe(fields: FreeMonoid<String>, separator: String) -> String {\n  concat_separated(fields: fields, separator: separator)\n}\n"
 }
 
-test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> Bool {
-  compile_dag_rust_emit_check(
-    carried_sibling_seam_fixture(),
+test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> CompileFixtureRow {
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(carried_sibling_seam_fixture())),
     "src/test_claim_host_seam_carried_sibling.rs",
     ["v1_rt::concat_separated("],
     ["v1_rt::unrealized_host_seam::<", "crate::std_host_text::concat_separated(", "compile_error!("]
@@ -432,9 +437,9 @@ fn unbridged_seam_call_fixture() -> String {
   "module test.claim.host_seam_unbridged_call\nimport std.content_hash { sha256_hex_of_text }\n\nfn hash_probe(s: String) -> String {\n  sha256_hex_of_text(text: s)\n}\n"
 }
 
-test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> Bool {
-  compile_dag_rust_emit_check(
-    unbridged_seam_call_fixture(),
+test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> CompileFixtureRow {
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(unbridged_seam_call_fixture())),
     "src/test_claim_host_seam_unbridged_call.rs",
     ["v1_rt::unrealized_host_seam::<", "sha256_hex_of_text"],
     ["v1_rt::sha256_hex_of_text(", "compile_error!("]

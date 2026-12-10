@@ -652,6 +652,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
         record: bool,
         fixture_store: Option<String>,
         source_roots: Vec<String>,
+        eval_step_standing: bool,
     ) -> ! {
         // The producer hand-off carries what clap parsed and invents nothing: no corpus root is
         // added to a request that named none (the route applies the default pair), and no mode
@@ -664,6 +665,7 @@ impl v1_compiler::gunbc_cli_dispatch_generated::CliDispatchHost for RetainedCliH
                 record,
                 fixture_store,
                 source_roots,
+                eval_step_standing,
             },
         );
         Verdict {

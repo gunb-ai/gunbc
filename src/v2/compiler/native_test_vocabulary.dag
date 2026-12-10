@@ -12,8 +12,10 @@ import v2.std.diagnostic {
   diagnostics_singleton
 }
 import v2.std.lens_verdict { lens_verdict_diagnostics_located_chain_text }
-import v2.std.node { Symbol, symbol_lexeme }
+import v2.std.node { NodeKind, NodeOccurrenceIdentity, Symbol, symbol_lexeme }
+import std.occurrence_identity { OccurrenceId }
 import v2.std.qualified_name { QualifiedName }
+import v2.compiler.inferred_tree { NotDerivedSite, ConstructTypeAbsentCause }
 import v2.std.text { String }
 import std.optional { Optional }
 import v2.std.integer { Int }
@@ -191,9 +193,148 @@ fn native_route_identities_unique(xs: List<NativeRouteTestIdentity>) -> Bool {
   })
 }
 
+// ACCEPTED-PATH FRONTIERS THE NATIVE VERDICT MUST NOT DROP (gunbc.design_argument::fail_closed). infer's Accepted
+// outcome carries advisories; GroundingNotDerived lives on InferredTree.facts. native_lane
+// and census-infer used to match diagnostics: _ and proceed as if infer had said nothing.
+// grounding_not_derived is counted from facts. advisories are the Accepted diagnostics
+// grouped by reason (inhabitance_undecidable_* and every other mint); infer_grounding_not_derived
+// also appears there as the advisory spelling of the facts count, not a second fact carrier.
+// These three types moved here from v2.compiler.source_root_eval so the member row below can carry the
+// frontier as DATA (the driver PERSISTS the row with serde_json::to_string, src/v1/05_emit_rust.dag's
+// row_serialization span -- NOT the v2 term serializer), with no std->compiler inversion and no
+// hand-written symbol table: the census is keyed on the NotDerivedSite VALUE and the advisory REASON,
+// both already-minted terms. The COMPUTE functions over them stay in v2.compiler.source_root_eval.
+type NativeInferAdvisoryCount {
+  reason: Symbol
+  count: Int
+}
+
+// THE CENSUS OF WHICH SITE LEFT EACH NODE UNDERIVED (v2.compiler.inferred_tree NotDerivedSite). The advisory
+// is one reason, so its count says how many and never why; the site on each GroundingNotDerived fact is the
+// cause. One row per site present, in first-met order, keyed on the NotDerivedSite value itself. The frontier's
+// grounding_not_derived total is the sum of these rows: one walk, not two.
+type NativeInferSiteCount {
+  site: NotDerivedSite
+  count: Int
+}
+
+// ONE NOT-DERIVED SITE, SEEN AS AN OCCURRENCE RATHER THAN AS A CLASS. The census above answers HOW MANY of each
+// site left a module's inference underived and cannot answer WHERE: at the N7 measurement three MatchFrontier
+// rows carried no subject, so a reader could not tell three sites in one declaration from one site in three, and
+// an eval-stage refusal -- whose verdict carries only eval's own diagnostics -- added nothing. This is the detail
+// stratum BESIDE the census, produced by the SAME traversal over the same facts
+// (v2.compiler.source_root_eval::native_infer_not_derived_site_details); the census is a projection of it, never
+// a second walk that might disagree (gunbc.design_argument::single_authority). They stay TWO strata rather than one
+// row because the census is a sealed comparison surface keyed on the NotDerivedSite value and must remain the
+// uncapped truth, while this stratum is the observation a reader follows up. NOTHING HERE IS A SECOND INFERENCE
+// ROUTE: the same `infer_and_discharge` result is read once, at the frontier boundary.
+//
+// COMPACT BY CONSTRUCTION, AND DELIBERATELY NOT A Locus THAT CARRIES A NODE. The row is persisted per identity
+// with serde_json (src/v1/05_emit_rust.dag, the row_serialization span) and the module frontier is IDENTICAL
+// across every identity of that module, so a recursive payload would be replicated once per member -- N7 alone
+// carries 148 not-derived facts. Hence: `node_kind` is the NodeKind coproduct (Atom{identity} / Conj / Disj /
+// Arrow / Instantiation, or one of the six Behaviors) and never the Node; `identity` is the node's OWN
+// NodeOccurrenceIdentity, which keeps minted, projected (its own id beside its authored cause), synthetic and
+// pending distinct -- a projected occurrence is NOT its cause and the two are never collapsed; `census_key` is the
+// position authority's key for that node (v2.compiler.source_root_eval::native_census_owner_key), held SEPARATE
+// from `identity` because its rule differs from std.occurrence_identity's authored key on purpose -- a projected
+// member keys on its authored cause, while synthetic and pending key on nothing at all; and `authored` is the
+// authored span through the SAME position table (v2.compiler.source_root_eval::native_node_authored_locus, whose
+// only reachable arm is the Textual one), so no NodeLocus -- and with it no whole-Node subtree -- can reach the
+// wire. An Absent `authored` is AN ANSWER, not a gap: a synthetic or pending occurrence has no authored text to
+// name, and neither has a node whose owning file the census never recorded
+// (gunbc.design_ruling::dag_absence_is_one_meaning).
+//
+// `declaration` is the QUALIFIED IDENTITY of the declaration the walk was inside when it met this node, and it is
+// NOT the node's location: identity answers "which declaration does this subject belong to", `authored` says
+// where the text lives, and the two are asked separately because they come apart -- a projected node's authored
+// span sits in its CAUSE's file while its declaration is wherever the walk found it. Two same-class sites in two
+// declarations stay two rows here; that distinction is precisely what the class census destroys, and it is the
+// property the controls hold (a repair that collapses two same-class subjects into one must go red even with the
+// aggregate census still right).
+// WHO OWNS THE SITE, AS THREE ANSWERS RATHER THAN ONE STRING. `ModuleOnly` and `Contested` are different facts
+// from `Declared`, and a single QualifiedName with a module-path fallback made them the same value: a site whose
+// declaration the table never named and a site whose occurrence is claimed by two declarations both read as
+// "some path", and a reader could not tell an owner it may use from one it must not. A missing owner is not a
+// wrong owner, and a contested one is not a chosen one -- an unavailable or contested owner must never drop the
+// site, and never picks a winner (see `native_infer_owner_table` in v2.compiler.source_root_eval).
+type NativeInferSiteOwner
+  = NativeInferOwnerDeclared { declaration: QualifiedName }
+  | NativeInferOwnerModuleOnly { module_path: QualifiedName }
+  | NativeInferOwnerContested { claimants: List<QualifiedName> }
+
+type NativeInferSiteDetail {
+  site: NotDerivedSite
+  owner: NativeInferSiteOwner
+  node_kind: NodeKind
+  identity: NodeOccurrenceIdentity
+  census_key: Optional<OccurrenceId>
+  authored: Optional<Locus>
+  // A REFINEMENT OF `ConstructTypeAbsent`, NOT A NEW COUNTED CLASS. The counted class stays `site`: the census key
+  // is the NotDerivedSite VALUE and this field never joins it, so adding it moves no count (v2.compiler.infer::
+  // infer_record_construct_type has exactly two Absent exits -- undecided payload obligations, or a declared
+  // parameter with no recorded instance -- and one `ConstructTypeAbsent` site collapsed both, which is why a
+  // construct type could vanish with no way to say which happened). Present says WHICH exit closed this
+  // construction, as the data the settlement already decided; it is never recomputed here.
+  //
+  // THREE ANSWERS, KEPT DISTINCT. `Absent` on a ConstructTypeAbsent site means the record did not say, which is a
+  // different fact from either named exit; and on every OTHER class the field is Absent by construction -- the
+  // builder gates it on the site (`native_infer_construct_cause_for` in v2.compiler.source_root_eval), so a cause
+  // can never decorate a class it does not explain.
+  construct_cause: Optional<ConstructTypeAbsentCause>
+}
+
+type NativeInferAcceptedFrontier {
+  grounding_not_derived: Int
+  not_derived_sites: List<NativeInferSiteCount>
+  advisories: List<NativeInferAdvisoryCount>
+  // Complete, not sampled: one entry per not-derived fact the walk met, in first-met order. There is NO cap by
+  // design -- a bound would make the census and the detail disagree, and the agreement (per site, entries ==
+  // count) is the property the whole stratum is worth. If a bound is ever forced by size, it must be a per-site
+  // budget that records the omitted count explicitly, so retained + omitted still equals the class count.
+  site_details: List<NativeInferSiteDetail>
+}
+
+// THE FRONTIER AN ACCEPTED INFER THAT FOUND NOTHING CARRIES. This is the value inside a PRESENT module_frontier
+// when the module's inference was ACCEPTED and derived no not-derived site and raised no advisory -- a real
+// clean result. It is NOT the value for a row that has no accepted module-inference frontier to report: that
+// row carries Optional Absent (see NativeRouteMemberRow.module_frontier). The criterion is "is an ACCEPTED
+// module-inference frontier available", not "did infer run" -- a row whose infer RAN but was REJECTED has no
+// accepted frontier and is Absent, exactly like a row refused before infer. An empty frontier read as a clean
+// infer when the truth is "no accepted frontier" is the fabricated-clean-infer this Optional rules out
+// (gunbc.design_ruling::dag_absence_is_one_meaning: absence is not emptiness).
+fn native_infer_accepted_frontier_empty() -> NativeInferAcceptedFrontier {
+  NativeInferAcceptedFrontier {
+    grounding_not_derived: 0,
+    not_derived_sites: [],
+    advisories: [],
+    site_details: []
+  }
+}
+
 type NativeRouteMemberRow {
   identity: NativeRouteTestIdentity
   verdict: NativeTestVerdict
+  // THE DECLARING MODULE'S infer accepted-path frontier (whole test-module tree), NOT a per-identity
+  // observation: for identities sharing one module this value is IDENTICAL across their rows. It rides the
+  // row as structured DATA (sites keyed on the NotDerivedSite value, advisories by reason) so an eval-stage
+  // refusal -- whose verdict carries only eval's own diagnostics -- is not fused with infer's separate
+  // observation (gunbc.design_argument::fail_closed: the frontier must not be dropped, and must not be
+  // smuggled into the verdict's "why did this identity refuse" chain).
+  // OPTIONAL BY DESIGN (absence is not emptiness, gunbc.design_ruling::dag_absence_is_one_meaning). The
+  // criterion is whether an ACCEPTED module-inference frontier is AVAILABLE -- not whether infer ran:
+  //   Present { value } -- an accepted module-inference frontier is available and rides the row. Producers that
+  //                       reach this all sit on the accepted-infer path: the Eval row, and an Entry-stage
+  //                       refusal raised AFTER infer was accepted -- native_test_eval_one's entry checks
+  //                       (native_test_entry_declaration_not_arrow / _declaration_not_found /
+  //                       _module_scope_unresolved), which run on an already-prepared module, so the frontier
+  //                       was computed and is known. An empty frontier inside a Present means "accepted infer
+  //                       found none," a real clean result, not a missing read.
+  //   Absent            -- NO accepted module-inference frontier is available: a Context or Prepare(resolve)
+  //                       refusal BEFORE infer, an infer that RAN but was REJECTED (a rejected infer yields no
+  //                       accepted frontier), or a hand-built row with no computed frontier. A reader of the
+  //                       rows/census must NOT read an Absent row as a clean infer.
+  module_frontier: Optional<NativeInferAcceptedFrontier>
 }
 
 fn native_route_member_row_text(row: NativeRouteMemberRow) -> String {

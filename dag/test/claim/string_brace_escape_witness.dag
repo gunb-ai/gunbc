@@ -1,5 +1,15 @@
 module test.claim.string_brace_escape_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  expected_blocking_diagnostic,
+  inline_fixture_module,
+  row_refused,
+  row_refused_named,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Locks the literal-brace escape semantics (operator-directed fix 2026-07-24, the ${...}-in-strings
 // gotcha): a '{' escape inside a string literal produces ONE literal brace character and never
 // starts interpolation, so shell-form strings are written "$\{VAR:-default}" — the principled form,
@@ -15,8 +25,8 @@ data escaped_pair: String = "\{x}"
 
 // CI enforcement for the v1 tokenizer's closed escape vocabulary. Each probe constructs its source
 // at runtime so the witness module itself remains tokenizable, then sends that virtual module
-// through compile_dag_rust_emit_check — the production v1 compile path. A malformed or unsupported
-// escape must yield a hard, located tokenizer diagnostic, so compilation returns false; literal
+// through the row route (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) — the production v1 compile path. A malformed or unsupported
+// escape must yield a hard, located tokenizer diagnostic, so the row refuses; literal
 // passthrough would make the virtual module compile and red the witness. The Rust
 // tokenize_escape_receipt tests retain the finer exactly-one-ShUnknown, source identity, spelling,
 // and full-span assertions; these discovery-enrolled .dag witnesses are their executing refusal
@@ -29,13 +39,8 @@ fn string_escape_probe_source(body_after_backslash: String) -> String {
   )
 }
 
-fn string_escape_probe_compiles(body_after_backslash: String) -> Bool {
-  compile_dag_rust_emit_check(
-    string_escape_probe_source(body_after_backslash: body_after_backslash),
-    "src/string_escape_probe.rs",
-    [],
-    []
-  )
+fn string_escape_probe_compiles(body_after_backslash: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(string_escape_probe_source(body_after_backslash: body_after_backslash)))
 }
 
 test fn brace_escape_shell_form_length_test() -> Bool {
@@ -54,30 +59,23 @@ test fn brace_escape_pair_stays_literal_test() -> Bool {
   string_length(s: escaped_pair) == 3
 }
 
-test fn unicode_escape_control_compiles_test() -> Bool {
-  string_escape_probe_compiles(body_after_backslash: "u\{000d\}")
-}
+test data unicode_escape_control_compiles_test: CompileFixtureRow =
+  row_with_emitted_text(string_escape_probe_compiles(body_after_backslash: "u\{000d\}"), "src/string_escape_probe.rs", [], [])
 
-test fn unicode_escape_empty_body_refuses_test() -> Bool {
-  !string_escape_probe_compiles(body_after_backslash: "u\{\}")
-}
+test data unicode_escape_empty_body_refuses_test: CompileFixtureRow =
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test fn unicode_escape_non_hex_refuses_test() -> Bool {
-  !string_escape_probe_compiles(body_after_backslash: "u\{xyz\}")
-}
+test data unicode_escape_non_hex_refuses_test: CompileFixtureRow =
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{xyz\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test fn unicode_escape_above_scalar_range_refuses_test() -> Bool {
-  !string_escape_probe_compiles(body_after_backslash: "u\{110000\}")
-}
+test data unicode_escape_above_scalar_range_refuses_test: CompileFixtureRow =
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{110000\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test fn unicode_escape_surrogate_refuses_test() -> Bool {
-  !string_escape_probe_compiles(body_after_backslash: "u\{d800\}")
-}
+test data unicode_escape_surrogate_refuses_test: CompileFixtureRow =
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{d800\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test fn unicode_escape_unterminated_refuses_test() -> Bool {
-  !string_escape_probe_compiles(body_after_backslash: "u\{000d")
-}
+test data unicode_escape_unterminated_refuses_test: CompileFixtureRow =
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{000d"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
-test fn unknown_string_escape_refuses_test() -> Bool {
-  !string_escape_probe_compiles(body_after_backslash: "q")
-}
+test data unknown_string_escape_refuses_test: CompileFixtureRow =
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "q"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])

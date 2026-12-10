@@ -44,6 +44,7 @@ fn main() -> ExitCode {
         module_path.clone(),
         containment(&[], 1),
         DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+        None, // not in a Bind position: this witness has no binders
     );
     match &*empty {
         DeclarationExposure::RootExposure => println!("PASS empty_ancestors_root_exposure"),
@@ -60,6 +61,7 @@ fn main() -> ExitCode {
         module_path.clone(),
         containment(&[10], 11),
         DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+        None, // not in a Bind position: this witness has no binders
     );
     match &*one {
         DeclarationExposure::ModuleExposure { module } if *module == module_path => {
@@ -80,6 +82,7 @@ fn main() -> ExitCode {
         module_path.clone(),
         containment(&[20, 21], 22),
         DeclarationExposureGrounding::NamespaceStructuralRootExposure,
+        None, // not in a Bind position: this witness has no binders
     );
     match &*two {
         DeclarationExposure::LexicalExposure { exposing_scope } => {
