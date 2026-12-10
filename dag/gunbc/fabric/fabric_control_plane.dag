@@ -49,7 +49,7 @@ import gunbc.floor.floor_demand { floor_execution_requirements }
 import product.fabric.budget {
   MoneyAccount, MoneyReservationRequest, MoneySettlementRequest, MoneyRefusal, MoneyOutcome,
   CurrencyMismatch, LedgerRefused, StaleLeaseGeneration,
-  AccountAdvanced, MoneyRefused, reserve_money, release_money, settle_money,
+  AccountAdvanced, MoneyRefused, reserve_money, release_money, settle_money, money_fence_of,
 }
 import std.durable_fence { Fence }
 import product.fabric.execution {
@@ -57,7 +57,7 @@ import product.fabric.execution {
   ReceiptPayload, SettlementReceipt, ExecutionReceipt, MaterializationReceipt,
   ReceiptAdmission, ReceiptAdmissible, ReceiptFromDifferentLease,
   ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale,
-  admit_receipt_for_grant,
+  admit_receipt_for_grant, lease_generation_count,
 }
 import gunbc.fabric.fabric_executor_class {
   ExecutorSanction, CapacityClassAdmission, CapacityClassAdmitted,
@@ -1012,7 +1012,7 @@ fn settle_reserved_cell_at<P>(
             a: account,
             request: MoneySettlementRequest {
               reference: r,
-              fence: money_fence,
+              fence: money_fence_of(account: account.account, reference: r, generation: lease_generation_count(lease: receipt.lease)),
               actual_spend: spend,
               currency: account.currency,
               settled_at: t,
