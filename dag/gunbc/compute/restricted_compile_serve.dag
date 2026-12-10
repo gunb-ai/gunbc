@@ -1724,6 +1724,18 @@ fn restricted_compile_store_commit(store: ComputeStore, request: ArtifactRequest
   }
 }
 
+// THE PAYLOADS A ROUTE RECORD IS STORED WITH: the outcome document, the log, and an empty outputs manifest -- a
+// route's binaries travel as byte parts, never as listed outputs. One spelling for the commit below and for the
+// real-store witness that commits a record the way this route does
+// (test.claim.compute.restricted_compile_build_reuse_wet_witness).
+fn restricted_compile_store_payloads(document: String, log: String) -> List<ArtifactPayload> {
+  [
+    ArtifactPayload { id: output_compute_work_outcome, content: document },
+    ArtifactPayload { id: output_compute_work_log, content: log },
+    ArtifactPayload { id: output_compute_work_outputs, content: compute_outputs_manifest(outputs: []) },
+  ]
+}
+
 fn restricted_compile_store_commit_staged(store: ComputeStore, request: ArtifactRequest, document: String, log: String, parts: List<LocalStoreStagedPart>) -> RestrictedCompileStoreCommit {
   match compute_store_open(store: store) {
     ComputeStoreOpenRefused { detail } => RestrictedCompileNotStored { detail: detail }
@@ -1731,11 +1743,7 @@ fn restricted_compile_store_commit_staged(store: ComputeStore, request: Artifact
       match opening {
         LocalStoreUnavailable { root_path, cause } => RestrictedCompileNotStored { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
         LocalStoreOpened { capability, durability: _ } =>
-          match local_store_commit(capability: capability, req: request, payloads: [
-            ArtifactPayload { id: output_compute_work_outcome, content: document },
-            ArtifactPayload { id: output_compute_work_log, content: log },
-            ArtifactPayload { id: output_compute_work_outputs, content: compute_outputs_manifest(outputs: []) },
-          ], parts: parts).commit {
+          match local_store_commit(capability: capability, req: request, payloads: restricted_compile_store_payloads(document: document, log: log), parts: parts).commit {
             StoreCommitSettled { receipt: _ } => RestrictedCompileStored
             StoreCommitRefused { key: _, refusal } => RestrictedCompileNotStored { detail: compute_store_commit_refusal_detail(r: refusal) }
           }
