@@ -158,6 +158,14 @@ fn in_manifest(path: String) -> Bool {
 // route reaches by import closure). Located with the subject; never folded as an importer itself.
 data census_support_path: String = "dag/std/types.dag"
 
+// The perturbation leg's population: the pinned eleven plus the multiplicity fixture (see
+// dedup_perturbation_control). Not the pinned population; that stays manifest_corpus verbatim.
+data perturbation_corpus: List<String> =
+  std.algebra.list_append(
+    left: manifest_corpus,
+    right: ["dag/test/fixture/reference_derived_graph/consumer_repeated_mention.dag"]
+  )
+
 data instrument_prefix: String = "[rdpr]"
 
 // Both of these are the shared read in gunbc.instruments.reference_derived_projection_support, under
@@ -651,8 +659,14 @@ fn perturbation_edges_for_fact(
       }
 }
 
+// THE POPULATION IS THE ELEVEN PLUS THE REPEATED-MENTION FIXTURE: dedup has nothing to do over the
+// eleven (every projected row is already distinct - the leg MEASURED that: mutant digest == real
+// digest, and the leg refused as vacuous rather than passing vacuously). consumer_repeated_mention
+// contributes TWO qualified references to the SAME provider declaration from two fns (its own header:
+// the multiplicity subject), so the real fold collapses them to one raw row and the mutant, with both
+// dedup halves dropped, keeps two. The pinned eleven-file digest population is untouched elsewhere.
 fn dedup_perturbation_control() -> std.process.ProcessExit {
-  match corpus_inputs_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: manifest_corpus) {
+  match corpus_inputs_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: perturbation_corpus) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
       std.process.exit_failure(reason: "rdpr: the manifest corpus refused before any pool existed")
     v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
