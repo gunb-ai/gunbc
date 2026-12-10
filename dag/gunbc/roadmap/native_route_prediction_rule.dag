@@ -408,7 +408,32 @@ data ledger_entries: List<LedgerEntry> = [
     authority: labelled_compiler_authority,
     scored: true,
   },
+  // Appended by the reading-44 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. Pair 888f3803e61..e40ec15acd8 (PR #17643), class
+  // 000|101 (four R-hits + one OTHER, either-endpoint, pinned rosters), measured
+  // DIFFERS across the arms under the labelled compiler authority -- the r44 score
+  // receipt confirms the cross-arm MEASUREMENT (arms DIFFER; the sealed-summary
+  // authoring error adjudicated in reading 44's row does not touch the direction).
+  // ledger_identity moves from
+  // 6e77f04499f7d54523cb0f08fd1c50b7e3147d254b39a75767181e2d3cd1980e (the value
+  // r44's seal derived against) to the value pinned by expected_ledger_identity below.
+  LedgerEntry {
+    comparison_seq: 44,
+    base_head_full: "888f3803e61321c6a6514b2d0b983bace756096f..e40ec15acd8cdf13d0df0f3310f8beafc672964f" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
 ]
+
+// Ledger identity pin (side chat on #17748 review, 2026-12-10): the rule witness
+// claim witness_ledger_identity_equals_the_pinned_literal asserts ledger_identity()
+// == this literal; every carrier PR updates it alongside its own append, so a silent
+// edit of any historical entry goes RED in-repo.
+data expected_ledger_identity: NonEmptyStr = "1ab00d65bd159e7384b3eec57819345111622d22100b1aef53891db62a9e87df" as NonEmptyStr
 
 // ---------------------------------------------------------------------------
 // DERIVATION (pure, total; the witness controls exercise exactly these functions)
