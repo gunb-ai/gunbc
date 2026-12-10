@@ -10826,7 +10826,8 @@ fn qualified_value_projection(texpr: Node, scope: InferScope, span: SourceSpan, 
                 n: raw_value_type,
                 owner_module_path: qualified_all_but_last(name: spine.dotted),
                 env: scope.type_env,
-                excluded: empty_map()
+                excluded: empty_map(),
+                keep_existing_occurrence: false
               )
               let value_type = qualified_function_value_type(decl: decl, declared: declared_type, expected: expected)
               Present { value: ok_infer(texpr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
@@ -20262,7 +20263,7 @@ fn census_qualify_sig_return_binding(binding: TypeBinding, module_path: String, 
   // pattern subject's identity gate) consume a recorded identity instead of re-deriving it through
   // any caller-side visibility. A node that already carries an identity is never re-marked; a
   // reading that declines leaves the node exactly as before -- no verdict is invented.
-  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map())
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map(), keep_existing_occurrence: false)
   let branded = match qualified {
     Present { value: Resolved { node: qn } } =>
       if qn.declaration != none {
@@ -20358,7 +20359,7 @@ fn census_upgrade_type_decl_binding(binding: TypeBinding, module_path: String, c
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
   TypeBinding {
     name: binding.name,
-    resolved: qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded),
+    resolved: qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -20376,7 +20377,7 @@ fn census_qualify_leaf_binding(binding: TypeBinding, module_path: String, census
   // owner-position reading selects is recorded here, at its source, so downstream readers consume
   // a recorded identity instead of re-deriving one through a caller-side visibility. Carried nodes
   // are never re-marked; a reading that declines leaves the node exactly as before.
-  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded)
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false)
   let branded = match qualified {
     Present { value: Resolved { node: qn } } =>
       if qn.declaration != none {
@@ -21520,7 +21521,7 @@ fn service_census_registry(env: TypeEnv) -> Map<String, List<OpEntry>> {
           OpEntry {
             name: authored_name_at(source_indices: env.source_indices, node: c),
             outputs: inferred_to_outputs(
-              inferred: qualify_borrowed_inferred(inferred: c.inferred, owner_module_path: sentry.module_path, env: env, excluded: empty_map()),
+              inferred: qualify_borrowed_inferred(inferred: c.inferred, owner_module_path: sentry.module_path, env: env, excluded: empty_map(), keep_existing_occurrence: false),
               span: c.span,
               source_indices: env.source_indices
             ),

@@ -34,3 +34,18 @@ prints both sides); the accepted twin shows the same facts bind when they agree.
 first-slice snapshot only: the item's handback (every declared position uses the one checker,
 name recovery / value-type reconstruction / per-position rules deleted, no undecided required
 check accepted) is not met by this PR and no acceptance is requested for it.
+
+## Qualified non-callable controls (side-chat P2, #17701)
+
+`qualified_owner_callable_candidates` admits a qualified declaration by "has params or an
+inferred type". These two controls call a qualified NON-callable declaration with otherwise
+compatible actuals, beside the accepted callable twin `fx_redctl_rightkind.dag`. Both are
+refused by EXISTING downstream authorities, so no new wall is added:
+
+| fixture | expect | result | diagnostic (verbatim, located) |
+| --- | --- | --- | --- |
+| fx_redctl_noncallable_type.dag (calls the qualified record type `fixtures.sk11_regression.fx_gen_mod.Sk11Box` as if callable) | REFUSE | rc=1 REFUSE | `effect summary incomplete: call to 'fixtures.sk11_regression.fx_gen_mod.Sk11Box' in fixtures.sk11_regression.fx_redctl_noncallable_type.call_the_type has no established callee identity, so its effects cannot be joined (…:6:64)` |
+| fx_redctl_noncallable_row.dag (calls the qualified variant row `std.optional.Present` with a named argument its declared parameter list does not carry) | REFUSE | rc=1 REFUSE | `call shape mismatch calling 'std.optional.Present': no parameter named 'value' (declared: [T]) (…:6:30)` |
+
+Executed on the candidate binary for this head (sha256 in the PR comment); the accepted
+callable twin above shows the same call shape accepted when the target is callable.

@@ -17146,6 +17146,7 @@ pub fn qualified_value_projection(
                         crate::v1_compiler_infer_env::qualified_all_but_last(spine.dotted.clone()),
                         scope.type_env.clone(),
                         v1_rt::rc_empty_map::<String, bool>(),
+                        false,
                     );
                     let value_type =
                         qualified_function_value_type(decl.clone(), declared_type, expected);
@@ -35540,6 +35541,7 @@ pub fn census_qualify_sig_return_binding(
             module_path.clone(),
             env.clone(),
             v1_rt::rc_empty_map::<String, bool>(),
+            false,
         );
         let branded = match qualified.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: qn, .. }) => {
@@ -35789,6 +35791,7 @@ pub fn census_upgrade_type_decl_binding(
                 module_path.clone(),
                 env,
                 excluded,
+                false,
             );
             let __rb_2_0 = binding.provenance.clone();
             let __rb_3_0 = binding.alias_rhs.clone();
@@ -35855,6 +35858,7 @@ pub fn census_qualify_leaf_binding(
             module_path.clone(),
             env.clone(),
             excluded,
+            false,
         );
         let branded = match qualified.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved { node: qn, .. }) => {
@@ -38745,6 +38749,7 @@ pub fn service_census_registry(env: Rc<TypeEnv>) -> Rc<HashMap<String, Rc<Vec<Rc
                                             sentry.module_path.clone(),
                                             env.clone(),
                                             v1_rt::rc_empty_map::<String, bool>(),
+                                            false,
                                         ),
                                         c.span.clone(),
                                         env.source_indices.clone(),

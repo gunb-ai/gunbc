@@ -1417,11 +1417,12 @@ pub fn qualified_projection_decl_node(
             param_names.clone(),
             source_indices.clone(),
         );
-        let walked = projection_qualify_decl_reference_positions(
+        let walked = qualify_decl_reference_positions(
             n.clone(),
             module_path.clone(),
             env.clone(),
             excluded,
+            true,
         );
         match walked.declaration.clone() {
             Some(_) => walked.clone(),
@@ -1464,7 +1465,7 @@ pub fn projection_node_with_declaration(n: Rc<Node>, declaration: Rc<Declaration
     })
 }
 
-pub fn projection_node_with_children(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
+pub fn node_with_children_carried(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
     Rc::new(Node {
         occurrence_identity: n.occurrence_identity.clone(),
         name: n.name.clone(),
@@ -1491,7 +1492,7 @@ pub fn projection_node_with_children(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -
     })
 }
 
-pub fn projection_node_with_inferred(n: Rc<Node>, inferred: Option<Rc<InferredNode>>) -> Rc<Node> {
+pub fn node_with_inferred_carried(n: Rc<Node>, inferred: Option<Rc<InferredNode>>) -> Rc<Node> {
     Rc::new(Node {
         occurrence_identity: n.occurrence_identity.clone(),
         name: n.name.clone(),
@@ -1515,150 +1516,6 @@ pub fn projection_node_with_inferred(n: Rc<Node>, inferred: Option<Rc<InferredNo
         declaration_marker: n.declaration_marker.clone(),
         declaration: n.declaration.clone(),
         expr_data: n.expr_data.clone(),
-    })
-}
-
-pub fn projection_qualify_decl_reference_positions(
-    n: Rc<Node>,
-    owner_module_path: String,
-    env: Rc<TypeEnv>,
-    excluded: Rc<HashMap<String, bool>>,
-) -> Rc<Node> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let inf2 = projection_qualify_borrowed_inferred(
-            n.inferred.clone(),
-            owner_module_path.clone(),
-            env.clone(),
-            excluded.clone(),
-        );
-        let ch2 = Rc::new({
-            let mut __result = Vec::new();
-            for c in n.children.clone().iter().cloned() {
-                __result.push(projection_qualify_decl_reference_positions(
-                    c.clone(),
-                    owner_module_path.clone(),
-                    env.clone(),
-                    excluded.clone(),
-                ));
-            }
-            __result
-        });
-        projection_node_with_children(projection_node_with_inferred(n.clone(), inf2), ch2)
-    })
-}
-
-pub fn projection_qualify_borrowed_inferred(
-    inferred: Option<Rc<InferredNode>>,
-    owner_module_path: String,
-    env: Rc<TypeEnv>,
-    excluded: Rc<HashMap<String, bool>>,
-) -> Option<Rc<InferredNode>> {
-    match inferred.clone().as_deref().cloned() {
-        Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
-            Some(Rc::new(InferredNode::Resolved {
-                node: projection_qualify_borrowed_type_names(
-                    t.clone(),
-                    owner_module_path,
-                    env,
-                    excluded,
-                ),
-            }))
-        }
-        _ => inferred.clone(),
-    }
-}
-
-pub fn projection_qualify_borrowed_type_names(
-    n: Rc<Node>,
-    owner_module_path: String,
-    env: Rc<TypeEnv>,
-    excluded: Rc<HashMap<String, bool>>,
-) -> Rc<Node> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let qualified_children = if (n.connective.clone() == Connective::NoConnective) {
-            Rc::new({
-                let mut __result = Vec::new();
-                for c in n.children.clone().iter().cloned() {
-                    __result.push(projection_qualify_borrowed_type_names(
-                        c.clone(),
-                        owner_module_path.clone(),
-                        env.clone(),
-                        excluded.clone(),
-                    ));
-                }
-                __result
-            })
-        } else {
-            Rc::new({
-                let mut __result = Vec::new();
-                for c in n.children.clone().iter().cloned() {
-                    __result.push(projection_qualify_decl_reference_positions(
-                        c.clone(),
-                        owner_module_path.clone(),
-                        env.clone(),
-                        excluded.clone(),
-                    ));
-                }
-                __result
-            })
-        };
-        let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
-        let is_type_var = match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::TypeVariable { id: _, .. }) => true,
-            _ => false,
-        };
-        let rewrite = ((((((n.connective.clone() == Connective::NoConnective)
-            && (name.clone() != "".to_string()))
-            && !crate::std_types::is_kernel_type(name.clone()))
-            && !crate::std_types::is_container_type(name.clone()))
-            && !v1_rt::map_has(&excluded, name.clone()))
-            && !is_type_var.clone());
-        let owner_hit = if rewrite.clone() {
-            global_bare_owner_module(env.clone(), owner_module_path.clone(), name.clone())
-        } else {
-            std::option::Option::None
-        };
-        match owner_hit.clone() {
-            Some(mp) => {
-                if (mp.clone() == "".to_string()) {
-                    projection_node_with_children(n.clone(), qualified_children.clone())
-                } else {
-                    {
-                        let qname =
-                            v1_rt::concat(v1_rt::concat(mp.clone(), ".".to_string()), name.clone());
-                        Rc::new(Node {
-                            ident: std::option::Option::None,
-                            occurrence_identity: Rc::new(
-                                NodeOccurrenceIdentity::OccurrenceSynthetic,
-                            ),
-                            name: qname.clone(),
-                            span: n.span.clone(),
-                            ident_span: Some(crate::v1_std_core::kernel_span(qname.clone())),
-                            children: qualified_children.clone(),
-                            connective: n.connective.clone(),
-                            params: n.params.clone(),
-                            inferred: n.inferred.clone(),
-                            return_cardinality: n.return_cardinality.clone(),
-                            uses: n.uses.clone(),
-                            body: n.body.clone(),
-                            transport: n.transport.clone(),
-                            properties: n.properties.clone(),
-                            type_annotation: n.type_annotation.clone(),
-                            is_self_recursive: n.is_self_recursive.clone(),
-                            has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                            match_pattern: n.match_pattern.clone(),
-                            module_item_kind: n.module_item_kind.clone(),
-                            declaration_marker: n.declaration_marker.clone(),
-                            declaration: n.declaration.clone(),
-                            expr_data: n.expr_data.clone(),
-                        })
-                    }
-                }
-            }
-            std::option::Option::None => {
-                projection_node_with_children(n.clone(), qualified_children.clone())
-            }
-        }
     })
 }
 
@@ -1983,6 +1840,7 @@ pub fn qualify_decl_reference_positions(
     owner_module_path: String,
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
 ) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let inf2 = qualify_borrowed_inferred(
@@ -1990,6 +1848,7 @@ pub fn qualify_decl_reference_positions(
             owner_module_path.clone(),
             env.clone(),
             excluded.clone(),
+            keep_existing_occurrence.clone(),
         );
         let ch2 = Rc::new({
             let mut __result = Vec::new();
@@ -1999,11 +1858,21 @@ pub fn qualify_decl_reference_positions(
                     owner_module_path.clone(),
                     env.clone(),
                     excluded.clone(),
+                    keep_existing_occurrence.clone(),
                 ));
             }
             __result
         });
-        node_with_children(node_with_inferred(n.clone(), inf2), ch2)
+        let step1 = if keep_existing_occurrence.clone() {
+            node_with_inferred_carried(n.clone(), inf2.clone())
+        } else {
+            node_with_inferred(n.clone(), inf2.clone())
+        };
+        if keep_existing_occurrence.clone() {
+            node_with_children_carried(step1.clone(), ch2.clone())
+        } else {
+            node_with_children(step1.clone(), ch2.clone())
+        }
     })
 }
 
@@ -2012,6 +1881,7 @@ pub fn qualify_borrowed_type_names(
     owner_module_path: String,
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
 ) -> Rc<Node> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let qualified_children = if (n.connective.clone() == Connective::NoConnective) {
@@ -2023,6 +1893,7 @@ pub fn qualify_borrowed_type_names(
                         owner_module_path.clone(),
                         env.clone(),
                         excluded.clone(),
+                        keep_existing_occurrence.clone(),
                     ));
                 }
                 __result
@@ -2036,10 +1907,16 @@ pub fn qualify_borrowed_type_names(
                         owner_module_path.clone(),
                         env.clone(),
                         excluded.clone(),
+                        keep_existing_occurrence.clone(),
                     ));
                 }
                 __result
             })
+        };
+        let rebuild = if keep_existing_occurrence.clone() {
+            node_with_children_carried(n.clone(), qualified_children.clone())
+        } else {
+            node_with_children(n.clone(), qualified_children.clone())
         };
         let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
         let is_type_var = match n.inferred.clone().as_deref().cloned() {
@@ -2060,7 +1937,7 @@ pub fn qualify_borrowed_type_names(
         match owner_hit.clone() {
             Some(mp) => {
                 if (mp.clone() == "".to_string()) {
-                    node_with_children(n.clone(), qualified_children.clone())
+                    rebuild
                 } else {
                     {
                         let qname =
@@ -2094,7 +1971,7 @@ pub fn qualify_borrowed_type_names(
                     }
                 }
             }
-            std::option::Option::None => node_with_children(n.clone(), qualified_children.clone()),
+            std::option::Option::None => rebuild,
         }
     })
 }
@@ -2158,11 +2035,18 @@ pub fn qualify_borrowed_inferred(
     owner_module_path: String,
     env: Rc<TypeEnv>,
     excluded: Rc<HashMap<String, bool>>,
+    keep_existing_occurrence: bool,
 ) -> Option<Rc<InferredNode>> {
     match inferred.clone().as_deref().cloned() {
         Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
             Some(Rc::new(InferredNode::Resolved {
-                node: qualify_borrowed_type_names(t.clone(), owner_module_path, env, excluded),
+                node: qualify_borrowed_type_names(
+                    t.clone(),
+                    owner_module_path,
+                    env,
+                    excluded,
+                    keep_existing_occurrence,
+                ),
             }))
         }
         _ => inferred.clone(),

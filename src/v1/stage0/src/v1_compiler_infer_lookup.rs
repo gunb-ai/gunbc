@@ -1003,7 +1003,7 @@ if (bd.owner_module_path.clone() == type_env.module_path.clone()) {
 })
                     } else {
                         {
-                            let qualified_return = crate::v1_compiler_infer_env::qualify_borrowed_type_names(raw_return.clone(), bd.owner_module_path.clone(), type_env.clone(), excluded);
+                            let qualified_return = crate::v1_compiler_infer_env::qualify_borrowed_type_names(raw_return.clone(), bd.owner_module_path.clone(), type_env.clone(), excluded, false);
 Rc::new(FuncSigLookup::FuncSigResolved {
     sig: Rc::new(ResolvedFuncSig {
     name: name.clone(),
