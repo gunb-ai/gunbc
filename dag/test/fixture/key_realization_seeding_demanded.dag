@@ -29,9 +29,21 @@ fn kr_seed_occurrence() -> NodeOccurrence {
   } }
 }
 
+// THE TRANSITIVE-EFFECT CHAIN (side-chat correction 1, #17642). `kr_seed_purity_authority` is the
+// stand-in AUTHORITY of the placement control: it starts with an EMPTY completed summary and its
+// OWN BODY calls the helper, so only the effect closure -- not a pre-loop read of one hop -- can
+// move `KrTransitiveHelperEffect` into its row. The registry row of the helper carries that
+// service (the summary the loop folds from); the body itself needs no effect syntax: the loop
+// consumes the registry, exactly as production does. The entry calls the chain so the pass
+// carries the typed body `collect_callee_edges` walks.
+fn kr_seed_effectful_helper(k: Int) -> Int { k }
+
+fn kr_seed_purity_authority(k: Int) -> Int { kr_seed_effectful_helper(k: k) }
+
 fn kr_seed_entry() -> Bool {
   let key = kr_seed_occurrence()
-  kr_seed_reader(m: map_insert(m: empty_map(), key: key, value: true), key: key)
+  let pure_carrier = kr_seed_purity_authority(k: 0)
+  kr_seed_reader(m: map_insert(m: empty_map(), key: key, value: true), key: key) && pure_carrier == 0
 }
 
 // THE HOMONYMS (side-chat correction 2, #17642). Two fixture-local functions carry the SAME BARE
