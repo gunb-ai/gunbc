@@ -1,6 +1,6 @@
 module test.claim.nullary_row_realization_witness
 
-import std.types { Bool, Int, List, String }
+import std.types { Bool, Int, List, Map, String }
 import std.optional { Absent, Present }
 import gunbc.compile_diagnostic_census {
   CensusKey,
@@ -329,6 +329,32 @@ fn route_differential_offset(k: CensusKey, target: CensusKey, forward: Bool) -> 
   }
 }
 
+// DECLARED OFFSETS ARE MANDATORY. The two walks in `refuses_at_exactly` quantify over the keys each
+// OBSERVED histogram supports: an advisory whose declared offset is nonzero evades both walks by
+// vanishing from BOTH populations -- an unvisited key checks nothing, and 0 - 0 is never compared
+// against the declared -1/-16. This walk quantifies over the DECLARED key table itself -- the refusal
+// target plus every sanctioned advisory -- and requires the measured red-minus-green differential to
+// equal the declared offset at every declared key, whether or not the key appears anywhere. A declared
+// advisory that disappears from both sides therefore FAILS the claim: that is the discriminating case
+// the observed-key walks cannot see, and the reason the table is a declaration, not an observation.
+fn declared_offsets_all_present(
+  hr: Map<CensusKey, Int>,
+  hg: Map<CensusKey, Int>,
+  target: CensusKey
+) -> Bool {
+  let declared = cons(
+    target,
+    sanctioned_route_advisories()
+      |> map(a => CensusKey { diagnostic_class: a.diagnostic_class, subject_name: a.subject_name, blocking: false })
+  )
+  all(
+    declared,
+    k =>
+      census_histogram_count(h: hr, key: k) - census_histogram_count(h: hg, key: k)
+        == route_differential_offset(k: k, target: target, forward: true)
+  )
+}
+
 fn refuses_at_exactly(
   red_source: String,
   target_class: String,
@@ -359,6 +385,7 @@ fn refuses_at_exactly(
               right: hr,
               offset: k => route_differential_offset(k: k, target: target, forward: false)
             )
+            && declared_offsets_all_present(hr: hr, hg: hg, target: target)
             && arm_spellings_all_present(rows: green.rows)
       }
   }

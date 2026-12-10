@@ -22806,7 +22806,7 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
   }
   match nullary_discriminant_param_type(call: call, env: env, module_name: module_name) {
     Absent => NullarySiteUnreadable { subject: nullary_callee_name() }
-    Present { value: te } => match nullary_param_type_ref(te: te, env: env, module_name: module_name) {
+    Present { value: te } => match nullary_param_type_ref(te: te, env: env) {
       NullaryRefUnreadable => NullarySiteUnreadable { subject: nullary_callee_name() }
       NullaryRefTypeParameter { name: tp } => NullarySiteTypeParameter { subject: tp }
       NullaryRefResolved { value: t_ref } =>
@@ -22817,7 +22817,7 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
             cause: concat("requested type ^", requested, " does not match the typed discriminator's type ", t_name)
           }
         } else {
-          match nullary_inhabitant_arms(t_ref: t_ref, env: env, module_name: module_name) {
+          match nullary_inhabitant_arms(t_ref: t_ref, env: env) {
             NullaryNotCoproduct => NullarySiteMismatch {
               subject: t_name,
               cause: concat(t_name, " is not a visible closed coproduct")
@@ -22825,10 +22825,6 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
             NullaryPayloadArm { arm: bad } => NullarySiteMismatch {
               subject: t_name,
               cause: concat("arm ", bad, " of ", t_name, " carries a payload, so ", t_name, " has no nullary inhabitant list")
-            }
-            NullaryIdentityNotConserved { reading: reading } => NullarySiteMismatch {
-              subject: t_name,
-              cause: concat("the declaration read at '", reading, "' is not the declaration the discriminator's parameter names")
             }
             NullaryArmsOf { arms: arms, t_node: _ } => NullarySiteOk { t_name: t_name, t_ref: t_ref, arms: arms }
           }
@@ -22844,46 +22840,28 @@ type NullaryArms
   = NullaryArmsOf { arms: List<String>, t_node: Node }
   | NullaryNotCoproduct
   | NullaryPayloadArm { arm: String }
-  | NullaryIdentityNotConserved { reading: String }
 
-// THE DECLARATION READ: QUALIFIED-FIRST AND IDENTITY-CHECKED, WITH NO UNQUALIFIED FALLBACK. The
-// qualified key contains T's resolved home module, so a hit AT THAT KEY IS THE DECLARATION. A leaf hit
-// is admitted only when the node's own identity -- read through the SAME authority that reads any
-// declaration node's reference -- equals t_ref, or when T belongs to the calling module itself, whose
-// type environment binds its own declarations by leaf. A leaf hit whose identity is not established
-// for t_ref is a LOCATED REFUSAL at the call (`NullaryIdentityNotConserved`): an identically-named
-// type bound in the caller's import scope can neither answer for T nor be silently read as T.
+// THE DECLARATION READ, KEYED BY IDENTITY ALONE. The node is taken from the ONE identity-keyed
+// authority `declaration_node_of_ref`: the global index is consulted by t_ref's MODULE AND NAME, so the
+// node it returns IS t_ref's declaration. There is no name-based recovery to fall back to and no
+// caller-scope or global-bare reconstruction of an identity the carrier failed to conserve -- a hit by
+// leaf spelling is structurally impossible here. A miss is `NullaryDeclMissing`, which the arm read
+// reports as the located `is not a visible closed coproduct` refusal at the call: an identity that
+// cannot be conserved is refused, never repaired by spelling.
 type NullaryTypeRead
   = NullaryDeclRead { node: Node }
   | NullaryDeclMissing
-  | NullaryDeclIdentityNotConserved { reading: String }
 
-fn nullary_type_declaration_node(t_ref: DeclarationRef, env: TypeEnv, module_name: String) -> NullaryTypeRead {
-  let qualified = concat(t_ref.module_path, concat(".", t_ref.decl_name))
-  match lookup_type_by_name(env: env, name: qualified) {
-    Present { value: n } =>
-      match declaration_ref_of_declaration_node(decl: n, source_indices: env.source_indices, env: env) {
-        Present { value: d } => if declaration_ref_eq(a: d, b: t_ref) { NullaryDeclRead { node: n } } else { NullaryDeclIdentityNotConserved { reading: qualified } }
-        Absent => NullaryDeclRead { node: n }
-      }
-    Absent =>
-      match lookup_type_by_name(env: env, name: t_ref.decl_name) {
-        Absent => NullaryDeclMissing
-        Present { value: n } =>
-          match declaration_ref_of_declaration_node(decl: n, source_indices: env.source_indices, env: env) {
-            Present { value: d } =>
-              if declaration_ref_eq(a: d, b: t_ref) { NullaryDeclRead { node: n } } else { NullaryDeclIdentityNotConserved { reading: t_ref.decl_name } }
-            Absent =>
-              if t_ref.module_path == module_name { NullaryDeclRead { node: n } } else { NullaryDeclIdentityNotConserved { reading: t_ref.decl_name } }
-          }
-      }
+fn nullary_type_declaration_node(t_ref: DeclarationRef, env: TypeEnv) -> NullaryTypeRead {
+  match declaration_node_of_ref(d: t_ref, env: env) {
+    Present { value: n } => NullaryDeclRead { node: n }
+    Absent => NullaryDeclMissing
   }
 }
 
-fn nullary_inhabitant_arms(t_ref: DeclarationRef, env: TypeEnv, module_name: String) -> NullaryArms {
-  match nullary_type_declaration_node(t_ref: t_ref, env: env, module_name: module_name) {
+fn nullary_inhabitant_arms(t_ref: DeclarationRef, env: TypeEnv) -> NullaryArms {
+  match nullary_type_declaration_node(t_ref: t_ref, env: env) {
     NullaryDeclMissing => NullaryNotCoproduct
-    NullaryDeclIdentityNotConserved { reading: reading } => NullaryIdentityNotConserved { reading: reading }
     NullaryDeclRead { node: t_node } =>
       if t_node.connective != Disj { NullaryNotCoproduct } else {
         match t_node.children |> filter(v => (v.children |> count) > 0) |> first {
@@ -22971,50 +22949,51 @@ fn nullary_call_admits(scope: InferScope, n: Node) -> Bool {
 // Every call node under `n` that ADMISSION admits -- bare or qualified spellings alike, decided by
 // identity (see `nullary_call_admits`), never by the authored name.
 fn nullary_call_sites(n: Node, scope: InferScope) -> List<Node> {
-  let here = if nullary_call_admits(scope: scope, n: n) { [n] } else { [] }
-  // THE SHADOW-FAITHFUL WALK. The module pre-passes (key enumeration, refusal) have no lexical scope to
-  // borrow, so the walk CARRIES one: every `let` binder and every parameter list entered extends
-  // `body_locals`, and `nullary_callee_identity`'s resolution consults it first -- exactly as the
-  // per-call redirect does when inference hands it the real lexical scope. A call whose callee spelling
-  // is locally bound is therefore invisible to all three consumers of the SAME criterion
-  // (`nullary_call_admits`): not enumerated, not redirected, not refused, and it reaches the ordinary
-  // call path as an ordinary function-value call.
-  let descent = match n.expr_data {
-    ExprLet => shadow_scope(scope: scope, name: let_binding_name_at(texpr: n, source_indices: scope.type_env.source_indices))
-    _ => if (n.params |> count) > 0 { shadow_scope_all(scope: scope, names: n.params |> map(p => p.name)) } else { scope }
-  }
-  // THE SHADOW APPLIES TO THE BODY, NOT TO THE LET'S OWN VALUE: a non-recursive `let` resolves its
-  // value expression in the OUTER scope -- `let coproduct_nullary_inhabitants = fn(...) { ... }` whose
-  // value mentions the name is a call to the OUTER binding, which IS the route. Reading the value under
-  // its own binder would hide exactly the site the pass exists to see. The body is read under the binder.
-  // ONE VISIT PER CHILD, UNDER ITS APPLICABLE SCOPE. A `let` reads its VALUE in the incoming scope
-  // (a non-recursive `let` resolves its value in the outer scope -- `let coproduct_nullary_inhabitants
-  // = fn(...) { ... }` whose value mentions the name is a call to the OUTER binding, which IS the
-  // route) and its remaining children -- the body -- under the binder. Every other node descends its
-  // children ONCE under `descent`: an fn-like node's children are its body, read under the parameter
-  // list; a node with no parameters descends under the incoming scope, `descent` being `scope`. The
-  // previous shape walked every child TWICE -- once under the incoming scope, once under the extended
-  // one -- which duplicated the walk and, through the unextended visit, admitted a site the parameter
-  // list shadows. Deduplicating realization keys is not the fix; the traversal decides.
-  let value_children = match n.expr_data {
-    ExprLet => match n.children |> first { Absent => []  Present { value: v } => [v] }
-    _ => []
-  }
-  let rest_children = match n.expr_data {
-    ExprLet => n.children |> skip(1)
-    _ => n.children
-  }
-  let under_value = value_children |> flat_map(c => nullary_call_sites(n: c, scope: scope))
-  let under_rest = rest_children |> flat_map(c => nullary_call_sites(n: c, scope: descent))
-  let under_body = match n.body { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: descent) }
-  // BLOCK STATEMENTS ARE A SEQUENCE, not a bag. `infer_block_stmts` threads each `let`'s binder into
-  // the scope of the FOLLOWING sibling statements (`scope_after_stmt_node`); a block descended with one
-  // shared scope would EXPOSE calls that a preceding let shadows -- the binder never reaches the sibling
-  // that uses it, and the shared identity criterion would read the shadowed spelling as the import.
+  // THE BLOCK DISPATCH COMES FIRST, and the two traversals are exclusive IN EXECUTION -- not merely in
+  // their returned results. `nullary_block_sites` IS the traversal for a block: it reads statements in
+  // order and threads each `let`'s binder into the siblings that follow (`infer_block_stmts` /
+  // `scope_after_stmt_node`). The generic child walk below is for EVERY OTHER node. Deciding AFTER the
+  // recursive child computations -- as this function previously did -- EXECUTED both walks for a block
+  // and discarded one: duplicated work that compounds through nested blocks, and through the unextended
+  // visit, a channel for sites a preceding binder shadows. Nothing below this `if` runs for a block;
+  // `nullary_block_sites` calls back here once per statement, so every child is visited exactly once
+  // under its applicable scope.
   if n.expr_data == ExprBlock {
     nullary_block_sites(children: n.children, scope: scope, si: scope.type_env.source_indices)
   } else {
-    concat(concat(concat(here, under_value), under_rest), under_body)
+    let here = if nullary_call_admits(scope: scope, n: n) { [n] } else { [] }
+    // THE SHADOW-FAITHFUL WALK. The module pre-passes (key enumeration, refusal) have no lexical scope to
+    // borrow, so the walk CARRIES one: every `let` binder and every parameter list entered extends
+    // `body_locals`, and `nullary_callee_identity`'s resolution consults it first -- exactly as the
+    // per-call redirect does when inference hands it the real lexical scope. A call whose callee spelling
+    // is locally bound is therefore invisible to all three consumers of the SAME criterion
+    // (`nullary_call_admits`): not enumerated, not redirected, not refused, and it reaches the ordinary
+    // call path as an ordinary function-value call.
+    let descent = match n.expr_data {
+      ExprLet => shadow_scope(scope: scope, name: let_binding_name_at(texpr: n, source_indices: scope.type_env.source_indices))
+      _ => if (n.params |> count) > 0 { shadow_scope_all(scope: scope, names: n.params |> map(p => p.name)) } else { scope }
+    }
+    // ONE VISIT PER CHILD, UNDER ITS APPLICABLE SCOPE. A `let` reads its VALUE in the incoming scope
+    // (a non-recursive `let` resolves its value in the outer scope -- `let coproduct_nullary_inhabitants
+    // = fn(...) { ... }` whose value mentions the name is a call to the OUTER binding, which IS the
+    // route) and its remaining children -- the body -- under the binder. Every other node descends its
+    // children ONCE under `descent`: an fn-like node's children are its body, read under the parameter
+    // list; a node with no parameters descends under the incoming scope, `descent` being `scope`.
+    let value_children = match n.expr_data {
+      ExprLet => match n.children |> first { Absent => []  Present { value: v } => [v] }
+      _ => []
+    }
+    let rest_children = match n.expr_data {
+      ExprLet => n.children |> skip(1)
+      _ => n.children
+    }
+    concat(
+      concat(
+        concat(here, value_children |> flat_map(c => nullary_call_sites(n: c, scope: scope))),
+        rest_children |> flat_map(c => nullary_call_sites(n: c, scope: descent))
+      ),
+      match n.body { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: descent) }
+    )
   }
 }
 
@@ -23111,9 +23090,13 @@ type NullaryParamRead
 // THE CARRIER READ. The parameter type's own stamped declaration comes first (a resolved signature's
 // parameter carries the DeclarationRef inference stamped -- that identity TRAVELS); a name-only
 // position is read through the ONE authority `type_reference_declaration_ref`, which reads the carrier
-// and its resolution and never a spelling comparison. A name with no carrier answer is UNREADABLE, not
-// a type parameter: an absent declaration lookup does not prove a name is a type parameter.
-fn nullary_param_type_ref(te: Node, env: TypeEnv, module_name: String) -> NullaryParamRead {
+// and its resolution and never a spelling comparison. NO NAME FALLBACK EXISTS: an authored spelling is
+// never resolved through the scoped environment or the globally-unique bare-name index -- that would be
+// RECONSTRUCTION of the identity the discriminant's parameter failed to conserve, which conservation
+// forbids. A name with no carrier answer is UNREADABLE -- a located refusal at the call
+// (`NullarySiteUnreadable`) -- and an absent declaration lookup does not prove a name is a type
+// parameter either: `NullaryRefTypeParameter` is only ever the carrier itself marking a TYPE PARAMETER.
+fn nullary_param_type_ref(te: Node, env: TypeEnv) -> NullaryParamRead {
   let from_carrier = match te.declaration {
     Present { value: d } => Present { value: d }
     Absent => type_reference_declaration_ref(n: te, source_indices: env.source_indices, env: env)
@@ -23122,13 +23105,7 @@ fn nullary_param_type_ref(te: Node, env: TypeEnv, module_name: String) -> Nullar
     Present { value: d } =>
       if declaration_ref_is_type_parameter(ref: d) { NullaryRefTypeParameter { name: d.decl_name } }
       else { NullaryRefResolved { value: d } }
-    Absent =>
-      match declaration_named_by_type_name(name: authored_name_at(source_indices: env.source_indices, node: te), env: env) {
-        Present { value: d } =>
-          if declaration_ref_is_type_parameter(ref: d) { NullaryRefTypeParameter { name: d.decl_name } }
-          else { NullaryRefResolved { value: d } }
-        Absent => NullaryRefUnreadable
-      }
+    Absent => NullaryRefUnreadable
   }
 }
 
@@ -23206,10 +23183,9 @@ fn nullary_synthesize_item(t_ref: DeclarationRef, scope: RealizeScope) -> Node? 
   let env = scope.env
   let m = scope.module_name
   let t_name = t_ref.decl_name
-  match nullary_inhabitant_arms(t_ref: t_ref, env: env, module_name: scope.module_name) {
+  match nullary_inhabitant_arms(t_ref: t_ref, env: env) {
     NullaryNotCoproduct => none
     NullaryPayloadArm { arm: _ } => none
-    NullaryIdentityNotConserved { reading: _ } => none
     NullaryArmsOf { arms: arms, t_node: t_node } =>
       match nullary_host_declaration(env: env) {
         Absent => none
