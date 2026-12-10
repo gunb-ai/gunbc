@@ -1,5 +1,6 @@
 module test.claim.runner.runner_attempt_launch_witness
 
+import std.durable_compare_and_set { CasGeneration }
 import gunbc.compute.vm { drive_text_utf8_size }
 import gunbc.runner.runner_jit_perform { JitMintDispatchAuthorized, JitMintDispatchRefused, dispatch_jit_mint, receive_jit_mint }
 import gunbc.runner.jit_registration_subject { microvm_registration_subject }
@@ -27,7 +28,7 @@ import test.claim.fabric.fabric_grant_issuance_witness {
 }
 import product.fabric.grant_issue { GrantCommitted, GrantRefused }
 import product.fabric.execution { ExecutionGrant }
-import product.fabric.budget { MoneyAccount }
+import product.fabric.budget { MoneyAccount, money_fence_of }
 import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
 import gunbc.fleet.fleet_host_identity { operator_host_srv2 }
 import gunbc.runner.runner_microvm_attempt {
@@ -85,7 +86,7 @@ import std.algebra { Cons, Empty }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data issued_money_generation: Int = money_request.generation
+data issued_money_generation: CasGeneration = money_request.generation
 
 type IssuedPair {
   grant: ExecutionGrant<NonEmptyStr>
@@ -189,7 +190,11 @@ fn plan_for(
   plan_attempt_launch(
     grant: pair.grant,
     account: account,
-    money_generation: issued_money_generation,
+    money_fence: money_fence_of(
+      account: account.account,
+      reference: pair.grant.money_reservation,
+      generation: issued_money_generation,
+    ),
     work: pair.grant.context.work,
     demand: pair.grant.context.demand,
     offer: pair.grant.object.offer,

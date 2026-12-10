@@ -8,7 +8,7 @@ import std.content_hash { content_hash_of_value, serialize_content_hash }
 import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, UnprovenFact }
 import std.durable_compare_and_set {
   CasGeneration, CasStoreFailure, CasSlotObservationRefused,
-  CasSuccessorGeneration, CasSuccessorExhausted, cas_generation_count,
+  CasSuccessorGeneration, CasSuccessorExhausted, cas_generation_count, cas_generation_first,
 }
 import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef,
@@ -264,7 +264,7 @@ fn broker_grant_for_demand(
         account: account,
         money_request: MoneyReservationRequest {
           reference: fabric_money_reservation_ref(demand: demand.id, offer: offer.id),
-          generation: 0,
+          generation: cas_generation_first(),
           maximum_liability: selection_liability(c: cost),
           currency: offer_quote_currency(q: offer.quote),
         },
