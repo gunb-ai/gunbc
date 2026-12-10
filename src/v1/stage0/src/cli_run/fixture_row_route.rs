@@ -727,15 +727,22 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
     // memo that re-derives a fold from a key. See `CheckPlan` for the doctrine: a census is a function
     // of the source AND the live corpus files it imports, so gunbc.census_memo_seed_growth deleted the
     // lifetime memo precisely because its key omitted the corpus content digest its guard no longer held.
-    let mut operands: Vec<String> = Vec::new();
+    let mut operands: Vec<FixtureOperand> = Vec::new();
     let plans: Vec<CheckPlan> = checks
         .iter()
         .map(|check| plan_check(check, &mut operands))
         .collect();
-    let observations: Vec<super::CompileDiagnosticCensus> = operands
-        .iter()
-        .map(|operand| super::emit_host::compile_dag_diagnostic_census(operand))
-        .collect();
+    // THE FOLD BRANCHES ON THE OPERAND KIND, but both branches drive the SAME compile the deleted
+    // seed calls drove. A single source runs the measure-armed census fold
+    // (`emit_host::compile_dag_diagnostic_census`); a caller-authored multi-module manifest runs the
+    // tested host realization (`emit_host::compile_dag_multi_module_fixture`) and projects its
+    // diagnostic set into the SAME `CompileDiagnosticCensus` a single-source fold yields -- both arms
+    // of that outcome already carry `Vec<CompileDiagnosticCensusRow>`, so the census comparison reads
+    // one representation, and an instrument refusal (ragged/empty/dup-path manifest) becomes the typed
+    // `NotRunnable`, never a histogram read as clean. Reusing the host realization is required: a
+    // second multi-module compile would be the fork (the layer-1 refusal named this item as its owner).
+    let observations: Vec<super::CompileDiagnosticCensus> =
+        operands.iter().map(fold_operand).collect();
     let mut verdicts: Vec<CheckVerdict> = Vec::with_capacity(checks.len());
     for (index, check) in checks.iter().enumerate() {
         let verdict = run_check(check, &plans[index], &observations);
@@ -862,29 +869,154 @@ enum CheckPlan {
 
 /// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
 /// differing bytes get different slots (independent folds). Grouping is by content, so a pair whose two
-/// sides are the same source reads ONE observation for both.
-fn intern_operand(operands: &mut Vec<String>, bytes: &str) -> usize {
-    if let Some(index) = operands.iter().position(|existing| existing == bytes) {
+/// sides are the same source reads ONE observation for both. A single source keys on its bytes; a
+/// multi-module manifest keys on a canonical serialization of (entry, [(path, content)]) so two
+/// byte-identical manifests share ONE acquired fold (acquisition-once holds across the module list,
+/// not just a lone source).
+enum FixtureOperand {
+    Single {
+        source: String,
+    },
+    Manifest {
+        paths: Vec<String>,
+        contents: Vec<String>,
+        entry: String,
+    },
+}
+
+fn intern_single(operands: &mut Vec<FixtureOperand>, bytes: &str) -> usize {
+    if let Some(index) = operands.iter().position(|existing| match existing {
+        FixtureOperand::Single { source } => source == bytes,
+        FixtureOperand::Manifest { .. } => false,
+    }) {
         return index;
     }
-    operands.push(bytes.to_string());
+    operands.push(FixtureOperand::Single {
+        source: bytes.to_string(),
+    });
     operands.len() - 1
 }
 
-/// Decide one check's plan: validate it (single module, the fixture entry path), read its fixture bytes,
-/// and register its census operand(s) so each distinct operand is folded exactly once by the caller. A
-/// harness refusal is recorded in the plan (never a compile); a readout carries its own source.
-fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
-    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's later subject; the row family
-    // already carries the list, and here the runner says plainly what it cannot do rather than
-    // compiling a prefix of it.
-    if check.modules.len() != 1 {
+/// Intern a manifest operand by STRUCTURAL EQUALITY over its `entry` and its ORDERED
+/// `[(path, content)]` pairs. There is deliberately no serialization, no hash and no new identity
+/// scheme: fixture contents may legitimately carry ANY bytes (malformed programs are exactly what a
+/// fixture is for), so any delimiter-based key is non-injective and would let two distinct manifests
+/// share one acquired fold. Vec equality is content-exact and ORDER-SENSITIVE, so two manifests that
+/// differ in entry, in any path, in any content, or in the ORDER of their modules get separate operands
+/// (separate folds) — which is what acquisition-once requires: identical inputs only. Order is not
+/// claimed immaterial to the host compile, so it is part of the subject.
+fn intern_manifest(
+    operands: &mut Vec<FixtureOperand>,
+    paths: &[String],
+    contents: &[String],
+    entry: &str,
+) -> usize {
+    if let Some(index) = operands.iter().position(|existing| match existing {
+        FixtureOperand::Manifest {
+            paths: p,
+            contents: c,
+            entry: e,
+        } => p == paths && c == contents && e == entry,
+        FixtureOperand::Single { .. } => false,
+    }) {
+        return index;
+    }
+    operands.push(FixtureOperand::Manifest {
+        paths: paths.to_vec(),
+        contents: contents.to_vec(),
+        entry: entry.to_string(),
+    });
+    operands.len() - 1
+}
+
+/// THE FOLD, one function so the runner and its unit controls share the exact projection. A single
+/// source runs the measure-armed census fold (`emit_host::compile_dag_diagnostic_census`); a
+/// caller-authored multi-module manifest runs the tested host realization
+/// (`emit_host::compile_dag_multi_module_fixture`) and projects its diagnostic set into the SAME
+/// `CompileDiagnosticCensus` a single-source fold yields -- both arms of that outcome already carry
+/// `Vec<CompileDiagnosticCensusRow>`, so the census comparison reads one representation, and an
+/// instrument refusal (ragged/empty/duplicate-path/missing-entry manifest) becomes the typed
+/// `NotRunnable`, never a histogram read as clean. Reusing the host realization is required: a second
+/// multi-module compile would be the fork (the layer-1 refusal named this item as its owner). Note the
+/// two folds SHARE A REPRESENTATION, NOT SEMANTICS: the host fold is hermetic and renders every module,
+/// while the single-source census is measure-armed and renders nothing — a verdict must never be assumed
+/// to transfer between them.
+fn fold_operand(operand: &FixtureOperand) -> super::CompileDiagnosticCensus {
+    match operand {
+        FixtureOperand::Single { source } => {
+            super::emit_host::compile_dag_diagnostic_census(source)
+        }
+        FixtureOperand::Manifest {
+            paths,
+            contents,
+            entry,
+        } => match super::emit_host::compile_dag_multi_module_fixture(paths, contents, entry) {
+            super::MultiModuleCompileFixtureOutcome::CompileCompleted { diagnostics, .. }
+            | super::MultiModuleCompileFixtureOutcome::CompileRefused { diagnostics, .. } => {
+                super::CompileDiagnosticCensus::Observed(diagnostics)
+            }
+            super::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => {
+                super::CompileDiagnosticCensus::NotRunnable(format!(
+                    "compile_dag_multi_module_fixture: {cause}"
+                ))
+            }
+        },
+    }
+}
+
+/// Decide one check's plan: validate it, read its fixture bytes, and register its census operand(s)
+/// so each distinct operand is folded exactly once by the caller. A harness refusal is recorded in the
+/// plan (never a compile); a readout carries its own source.
+fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckPlan {
+    // AN EMPTY MANIFEST NAMES NO SUBJECT. Refuse it before any `modules[0]` access (which would panic)
+    // and before the multi-module branch (whose guard is `len > 1`, so an empty list fell through it).
+    // This is the same typed refusal the wider-than-single case carries, with `module_count: 0` — no
+    // new variant; the runner says plainly it got no subject rather than compiling nothing and reporting
+    // a verdict.
+    if check.modules.is_empty() {
         return CheckPlan::Refused {
-            refusal: FixtureCheckRefusal::ManifestNotSingleModule {
-                module_count: check.modules.len(),
+            refusal: FixtureCheckRefusal::ManifestNotSingleModule { module_count: 0 },
+        };
+    }
+    // THE MANIFEST KIND. A single module keeps the layer-1 path exactly as before; a multi-module
+    // manifest is this item (layer 2), and its CENSUS arm compiles through the host realization. The
+    // readout arms (Text / Refusal / UnnamedRefusal) and the census-PAIR arm remain single-module for
+    // this slice: the host outcome lists emitted-file PATHS but not their CONTENTS (Text), and a
+    // rendered-path compile or a second-source pair over a manifest needs a render selection the
+    // single-module path owns. Those arms refuse by name, so a partial compile is never reported as a
+    // decision about the wider subject.
+    if check.modules.len() > 1 {
+        return match &check.expectation {
+            ParsedExpectation::Census { .. } => {
+                let mut paths = Vec::with_capacity(check.modules.len());
+                let mut contents = Vec::with_capacity(check.modules.len());
+                for module in &check.modules {
+                    match &module.body {
+                        ParsedBody::Inline(content) => {
+                            paths.push(module.path.clone());
+                            contents.push(content.clone());
+                        }
+                        ParsedBody::TreeFile(read_from) => {
+                            return CheckPlan::Refused {
+                                refusal: FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
+                                    read_from: read_from.clone(),
+                                },
+                            }
+                        }
+                    }
+                }
+                CheckPlan::Census {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                }
+            }
+            _ => CheckPlan::Refused {
+                refusal: FixtureCheckRefusal::ManifestNotSingleModule {
+                    module_count: check.modules.len(),
+                },
             },
         };
     }
+    // LAYER 1 SINGLE-MODULE PATH (unchanged).
     let module = &check.modules[0];
     if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
         return CheckPlan::Refused {
@@ -914,11 +1046,11 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
     };
     match &check.expectation {
         ParsedExpectation::Census { .. } => CheckPlan::Census {
-            slot: intern_operand(operands, &source),
+            slot: intern_single(operands, &source),
         },
         ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
-            slot_a: intern_operand(operands, &source),
-            slot_b: intern_operand(operands, source_b),
+            slot_a: intern_single(operands, &source),
+            slot_b: intern_single(operands, source_b),
         },
         _ => CheckPlan::Readout { source },
     }
@@ -1724,6 +1856,11 @@ mod tests {
                 cause: "compile_dag_diagnostic_census: the second source's compile panicked"
                     .to_string(),
             },
+            // A MULTI-MODULE MANIFEST WITH AN UNREAD MEMBER is a refusal, not a verdict: compiling the
+            // members it could read and reporting their census would decide a subject it never saw.
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
+                read_from: "fixtures/absent.dag".to_string(),
+            },
         ] {
             let outcome = ClaimOutcome::FixtureCheckRefused { cause };
             assert!(
@@ -2182,7 +2319,7 @@ mod tests {
     /// corpus files it imports (gunbc.census_memo_seed_growth), so a lifetime text key could not fix
     /// WHICH files a compile read. The route now acquires one observation per DISTINCT operand, once per
     /// claim, and predicates read their operand by slot. This guard pins the structure that guarantees
-    /// it (dedup by content in `plan_check`/`intern_operand`), without compiling.
+    /// it (dedup by content in `plan_check`/`intern_single`), without compiling.
     #[test]
     fn a_census_operand_is_acquired_once_per_distinct_source() {
         let census_check = |src: &str| ParsedCheck {
@@ -2197,7 +2334,7 @@ mod tests {
         };
         // CONTROL (1): two predicates over BYTE-IDENTICAL operands plan to the SAME slot, so the caller
         // folds that operand exactly once and both read the same acquired observation.
-        let mut operands: Vec<String> = Vec::new();
+        let mut operands: Vec<FixtureOperand> = Vec::new();
         let first = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         let second = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         assert_eq!(
@@ -2211,7 +2348,7 @@ mod tests {
         }
         // CONTROL (2): two operands that DIFFER IN BYTES under the SAME module path get independent
         // slots (independent folds) -- grouping is by content, not by the module name.
-        let mut operands: Vec<String> = Vec::new();
+        let mut operands: Vec<FixtureOperand> = Vec::new();
         let a = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
         let b = plan_check(&census_check("module std.x; let a = 2;"), &mut operands);
         assert_eq!(
@@ -2225,7 +2362,7 @@ mod tests {
         }
         // A readout check carries its own source and registers NO census operand (it drives the readout,
         // not the fold), so it is never mistaken for a duplicate census compile.
-        let mut operands: Vec<String> = Vec::new();
+        let mut operands: Vec<FixtureOperand> = Vec::new();
         let readout = ParsedCheck {
             modules: vec![ParsedModule {
                 path: FIXTURE_SOURCE_PATH.to_string(),
@@ -2241,6 +2378,307 @@ mod tests {
             CheckPlan::Readout { .. }
         ));
         assert!(operands.is_empty(), "a readout registers no census operand");
+
+        // MULTI-MODULE (layer 2): acquisition-once holds ACROSS THE MODULE LIST, keyed on the canonical
+        // (entry, [(path, content)]) form. Two byte-identical manifests intern to ONE operand (one host
+        // fold); two that differ in ANY module's bytes get independent operands -- the manifest is its
+        // bytes, not its module names, exactly as for a single source.
+        let paths = vec!["m/peer.dag".to_string(), "m/entry.dag".to_string()];
+        let mut manifest_operands: Vec<FixtureOperand> = Vec::new();
+        let c1 = intern_manifest(
+            &mut manifest_operands,
+            &paths,
+            &["peer".to_string(), "entry".to_string()],
+            "m/entry.dag",
+        );
+        let c2 = intern_manifest(
+            &mut manifest_operands,
+            &paths,
+            &["peer".to_string(), "entry".to_string()],
+            "m/entry.dag",
+        );
+        assert_eq!(c1, c2, "byte-identical manifests share one acquired fold");
+        assert_eq!(manifest_operands.len(), 1, "one manifest, one operand");
+        let c3 = intern_manifest(
+            &mut manifest_operands,
+            &paths,
+            &["peer".to_string(), "entry CHANGED".to_string()],
+            "m/entry.dag",
+        );
+        assert_ne!(
+            c1, c3,
+            "a differing module byte is a different subject, so an independent fold"
+        );
+        assert_eq!(
+            manifest_operands.len(),
+            2,
+            "the differing manifest is a second operand"
+        );
+    }
+
+    /// THE INTERNING IS STRUCTURALLY INJECTIVE AND ORDER-SENSITIVE (P1 fix, executing the real
+    /// interner). There is no serialization and no delimiter, so the counterexample that a delimiter key
+    /// admits — a path/content split landing on the same bytes as a different split — gets SEPARATE
+    /// operands, and reordering the modules gets its own operand because order is not claimed immaterial
+    /// to the host compile. Acquisition-once means identical inputs only.
+    #[test]
+    fn the_manifest_operand_interning_is_structurally_injective() {
+        let m = |paths: &[&str],
+                 contents: &[&str],
+                 entry: &str|
+         -> (Vec<String>, Vec<String>, String) {
+            (
+                paths.iter().map(|s| s.to_string()).collect(),
+                contents.iter().map(|s| s.to_string()).collect(),
+                entry.to_string(),
+            )
+        };
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let base = m(&["p0", "p1"], &["c0", "c1"], "p1");
+        let base_slot = intern_manifest(&mut ops, &base.0, &base.1, &base.2);
+        assert_eq!(
+            intern_manifest(&mut ops, &base.0, &base.1, &base.2),
+            base_slot,
+            "identical"
+        );
+        assert_eq!(ops.len(), 1, "one manifest, one operand");
+
+        // Differing ENTRY.
+        let d_entry = m(&["p0", "p1"], &["c0", "c1"], "p0");
+        assert_ne!(
+            intern_manifest(&mut ops, &d_entry.0, &d_entry.1, &d_entry.2),
+            base_slot,
+            "entry"
+        );
+        // Differing PATH.
+        let d_path = m(&["p0", "pXX"], &["c0", "c1"], "p1");
+        assert_ne!(
+            intern_manifest(&mut ops, &d_path.0, &d_path.1, &d_path.2),
+            base_slot,
+            "path"
+        );
+        // Differing CONTENT.
+        let d_content = m(&["p0", "p1"], &["c0", "cXX"], "p1");
+        assert_ne!(
+            intern_manifest(&mut ops, &d_content.0, &d_content.1, &d_content.2),
+            base_slot,
+            "content"
+        );
+        // Differing ORDER: same (path, content) pairs, swapped -> a separate operand.
+        let reordered = m(&["p1", "p0"], &["c1", "c0"], "p1");
+        assert_ne!(
+            intern_manifest(&mut ops, &reordered.0, &reordered.1, &reordered.2),
+            base_slot,
+            "order is part of the subject"
+        );
+        // THE DELIMITER COUNTEREXAMPLE (would collide under a control-character-joined key): a split
+        // of 'a' + 'b\u{2}c' versus 'a\u{2}b' + 'c' is two distinct subjects, not one.
+        let delim_a = m(&["a"], &["b\u{2}c"], "e");
+        let delim_b = m(&["a\u{2}b"], &["c"], "e");
+        let slot_a = intern_manifest(&mut ops, &delim_a.0, &delim_a.1, &delim_a.2);
+        let slot_b = intern_manifest(&mut ops, &delim_b.0, &delim_b.1, &delim_b.2);
+        assert_ne!(
+            slot_a, slot_b,
+            "the delimiter counterexample must not share an operand"
+        );
+
+        // Every distinct subject above got its own operand: base + entry + path + content + order + two
+        // delimiter halves = 7.
+        assert_eq!(ops.len(), 7, "one operand per distinct structured subject");
+    }
+
+    /// AN EMPTY MANIFEST IS A TYPED REFUSAL, NOT A PANIC (P1 fix, executing the real planner). The
+    /// multi-module branch only guards `len > 1`, and the single-module branch reads `modules[0]`, so an
+    /// empty list would have unwrapped. plan_check now refuses it before either.
+    #[test]
+    fn an_empty_manifest_gets_a_typed_refusal_not_a_panic() {
+        let empty = ParsedCheck {
+            modules: Vec::new(),
+            entry: "m/entry.dag".to_string(),
+            expectation: ParsedExpectation::Census {
+                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            },
+        };
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let plan = plan_check(&empty, &mut ops);
+        assert!(
+            matches!(
+                plan,
+                CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::ManifestNotSingleModule { module_count: 0 }
+                }
+            ),
+            "an empty manifest must be the typed module_count: 0 refusal, got {plan:?}"
+        );
+        assert!(ops.is_empty(), "a refused manifest registers no operand");
+    }
+
+    /// THE UNSUPPORTED MULTI-MODULE ARMS REFUSE THROUGH THE PLANNER WITHOUT REGISTERING A PARTIAL
+    /// OPERAND (executing the real planner). A readout, a census-pair, or a tree-file member over a
+    /// multi-module manifest is refused by name, and the operand list stays empty so a half-built subject
+    /// is never folded.
+    #[test]
+    fn unsupported_multi_module_arms_refuse_without_registering_a_partial_operand() {
+        let two_inline = || -> Vec<ParsedModule> {
+            vec![
+                ParsedModule {
+                    path: "m/peer.dag".to_string(),
+                    body: ParsedBody::Inline("module m.peer\n".to_string()),
+                },
+                ParsedModule {
+                    path: "m/entry.dag".to_string(),
+                    body: ParsedBody::Inline("module m.entry\n".to_string()),
+                },
+            ]
+        };
+        // Readout (Text) arm over a manifest.
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let text = ParsedCheck {
+            modules: two_inline(),
+            entry: "m/entry.dag".to_string(),
+            expectation: ParsedExpectation::Text {
+                emitted_file: "src/m_entry.rs".to_string(),
+                includes: Vec::new(),
+                excludes: Vec::new(),
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&text, &mut ops),
+                CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::ManifestNotSingleModule { module_count: 2 }
+                }
+            ),
+            "a multi-module readout must be refused by name"
+        );
+        assert!(
+            ops.is_empty(),
+            "a refused readout registers no partial operand"
+        );
+
+        // Census-pair arm over a manifest.
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let pair = ParsedCheck {
+            modules: two_inline(),
+            entry: "m/entry.dag".to_string(),
+            expectation: ParsedExpectation::CensusPair {
+                source_b: "module other\n".to_string(),
+                relation: CensusPairRelation::BlockingHistogramsEqual,
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&pair, &mut ops),
+                CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::ManifestNotSingleModule { .. }
+                }
+            ),
+            "a multi-module census-pair must be refused by name"
+        );
+        assert!(
+            ops.is_empty(),
+            "a refused pair registers no partial operand"
+        );
+
+        // Tree-file member of a census manifest.
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let tree = ParsedCheck {
+            modules: vec![
+                ParsedModule {
+                    path: "m/peer.dag".to_string(),
+                    body: ParsedBody::TreeFile("fixtures/peer.dag".to_string()),
+                },
+                ParsedModule {
+                    path: "m/entry.dag".to_string(),
+                    body: ParsedBody::Inline("module m.entry\n".to_string()),
+                },
+            ],
+            entry: "m/entry.dag".to_string(),
+            expectation: ParsedExpectation::Census {
+                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            },
+        };
+        assert!(
+            matches!(
+                plan_check(&tree, &mut ops),
+                CheckPlan::Refused {
+                    refusal: FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. }
+                }
+            ),
+            "a tree-file member must be refused by name"
+        );
+        assert!(
+            ops.is_empty(),
+            "a refused tree-file manifest registers no partial operand"
+        );
+    }
+
+    /// A MANIFEST THE HOST REFUSES projects to the typed `NotRunnable` (executing the real planner AND
+    /// the shared fold, not a variant-classification stub). A duplicate-path manifest plans to a Census
+    /// operand, and folding it through the SAME `fold_operand` the runner uses yields `NotRunnable` — the
+    /// same observation the existing "never read as an empty census" control then refuses, so an
+    /// `AllRows Eq 0` over it is never held. Missing-entry is the same projection.
+    #[test]
+    fn a_manifest_the_host_refuses_projects_to_not_runnable() {
+        let dup = ParsedCheck {
+            modules: vec![
+                ParsedModule {
+                    path: "m/dup.dag".to_string(),
+                    body: ParsedBody::Inline("module m.a\n".to_string()),
+                },
+                ParsedModule {
+                    path: "m/dup.dag".to_string(),
+                    body: ParsedBody::Inline("module m.b\n".to_string()),
+                },
+            ],
+            entry: "m/dup.dag".to_string(),
+            expectation: ParsedExpectation::Census {
+                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            },
+        };
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let plan = plan_check(&dup, &mut ops);
+        let slot = match plan {
+            CheckPlan::Census { slot } => slot,
+            other => panic!("a duplicate-path census plans to a Census operand, got {other:?}"),
+        };
+        assert!(
+            matches!(
+                fold_operand(&ops[slot]),
+                super::CompileDiagnosticCensus::NotRunnable(_)
+            ),
+            "a duplicate-path manifest must fold to the typed NotRunnable, not an observed histogram"
+        );
+
+        // Missing entry: the entry names no supplied source.
+        let missing = ParsedCheck {
+            modules: vec![
+                ParsedModule {
+                    path: "m/a.dag".to_string(),
+                    body: ParsedBody::Inline("module m.a\n".to_string()),
+                },
+                ParsedModule {
+                    path: "m/b.dag".to_string(),
+                    body: ParsedBody::Inline("module m.b\n".to_string()),
+                },
+            ],
+            entry: "m/absent.dag".to_string(),
+            expectation: ParsedExpectation::Census {
+                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            },
+        };
+        let mut ops: Vec<FixtureOperand> = Vec::new();
+        let slot = match plan_check(&missing, &mut ops) {
+            CheckPlan::Census { slot } => slot,
+            other => panic!("a missing-entry census plans to a Census operand, got {other:?}"),
+        };
+        assert!(
+            matches!(
+                fold_operand(&ops[slot]),
+                super::CompileDiagnosticCensus::NotRunnable(_)
+            ),
+            "a missing-entry manifest must fold to the typed NotRunnable"
+        );
     }
 
     /// A CENSUS THAT COULD NOT BE TAKEN IS NEVER READ AS AN EMPTY CENSUS, not even by a predicate that
