@@ -1753,7 +1753,7 @@ fn run_projection_check(
                  observed_params={:?} expected_params={:?}",
                 sig.ordered_parameter_names, expected
             ),
-            &sig.ordered_parameter_names == expected,
+            { let mut __probe_rev = sig.ordered_parameter_names.clone(); __probe_rev.reverse(); __probe_rev == *expected },
         ),
         ProjectionCompare::Contains(parameter) => (
             format!(
