@@ -1385,17 +1385,264 @@ pub fn lookup_binding_after_global_bare(env: Rc<TypeEnv>, name: String) -> Optio
     }
 }
 
+pub fn qualified_projection_decl_node(
+    n: Rc<Node>,
+    module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    {
+        let param_names = Rc::new({
+            let mut __result = Vec::new();
+            for p in n.params.clone().iter().cloned() {
+                __result.push(crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    p.clone(),
+                ));
+            }
+            __result
+        });
+        let excluded = param_names.iter().cloned().fold(
+            v1_rt::rc_map_insert(v1_rt::rc_empty_map::<String, bool>(), n.name.clone(), true),
+            |acc: Rc<HashMap<String, bool>>, nm: String| {
+                v1_rt::rc_map_insert(acc, nm.clone(), true)
+            },
+        );
+        let env = census_declaration_type_env(
+            census,
+            module_path.clone(),
+            param_names.clone(),
+            source_indices.clone(),
+        );
+        projection_qualify_decl_reference_positions(n.clone(), module_path.clone(), env, excluded)
+    }
+}
+
+pub fn projection_node_with_children(n: Rc<Node>, children: Rc<Vec<Rc<Node>>>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: n.inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: n.body.clone(),
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: n.declaration.clone(),
+        expr_data: n.expr_data.clone(),
+    })
+}
+
+pub fn projection_node_with_inferred(n: Rc<Node>, inferred: Option<Rc<InferredNode>>) -> Rc<Node> {
+    Rc::new(Node {
+        occurrence_identity: n.occurrence_identity.clone(),
+        name: n.name.clone(),
+        ident: n.ident.clone(),
+        span: n.span.clone(),
+        ident_span: n.ident_span.clone(),
+        children: n.children.clone(),
+        connective: n.connective.clone(),
+        params: n.params.clone(),
+        inferred: inferred.clone(),
+        return_cardinality: n.return_cardinality.clone(),
+        uses: n.uses.clone(),
+        body: n.body.clone(),
+        transport: n.transport.clone(),
+        properties: n.properties.clone(),
+        type_annotation: n.type_annotation.clone(),
+        is_self_recursive: n.is_self_recursive.clone(),
+        has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+        match_pattern: n.match_pattern.clone(),
+        module_item_kind: n.module_item_kind.clone(),
+        declaration_marker: n.declaration_marker.clone(),
+        declaration: n.declaration.clone(),
+        expr_data: n.expr_data.clone(),
+    })
+}
+
+pub fn projection_qualify_decl_reference_positions(
+    n: Rc<Node>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+) -> Rc<Node> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let inf2 = projection_qualify_borrowed_inferred(
+            n.inferred.clone(),
+            owner_module_path.clone(),
+            env.clone(),
+            excluded.clone(),
+        );
+        let ch2 = Rc::new({
+            let mut __result = Vec::new();
+            for c in n.children.clone().iter().cloned() {
+                __result.push(projection_qualify_decl_reference_positions(
+                    c.clone(),
+                    owner_module_path.clone(),
+                    env.clone(),
+                    excluded.clone(),
+                ));
+            }
+            __result
+        });
+        projection_node_with_children(projection_node_with_inferred(n.clone(), inf2), ch2)
+    })
+}
+
+pub fn projection_qualify_borrowed_inferred(
+    inferred: Option<Rc<InferredNode>>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+) -> Option<Rc<InferredNode>> {
+    match inferred.clone().as_deref().cloned() {
+        Some(InferredNode::Resolved { node: t, .. }) => Some(Rc::new(InferredNode::Resolved {
+            node: projection_qualify_borrowed_type_names(
+                t.clone(),
+                owner_module_path,
+                env,
+                excluded,
+            ),
+        })),
+        _ => inferred.clone(),
+    }
+}
+
+pub fn projection_qualify_borrowed_type_names(
+    n: Rc<Node>,
+    owner_module_path: String,
+    env: Rc<TypeEnv>,
+    excluded: Rc<HashMap<String, bool>>,
+) -> Rc<Node> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let qualified_children = if (n.connective.clone() == Connective::NoConnective) {
+            Rc::new({
+                let mut __result = Vec::new();
+                for c in n.children.clone().iter().cloned() {
+                    __result.push(projection_qualify_borrowed_type_names(
+                        c.clone(),
+                        owner_module_path.clone(),
+                        env.clone(),
+                        excluded.clone(),
+                    ));
+                }
+                __result
+            })
+        } else {
+            Rc::new({
+                let mut __result = Vec::new();
+                for c in n.children.clone().iter().cloned() {
+                    __result.push(projection_qualify_decl_reference_positions(
+                        c.clone(),
+                        owner_module_path.clone(),
+                        env.clone(),
+                        excluded.clone(),
+                    ));
+                }
+                __result
+            })
+        };
+        let name = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
+        let is_type_var = match n.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::TypeVariable { id: _, .. }) => true,
+            _ => false,
+        };
+        let rewrite = ((((((n.connective.clone() == Connective::NoConnective)
+            && (name.clone() != "".to_string()))
+            && !crate::std_types::is_kernel_type(name.clone()))
+            && !crate::std_types::is_container_type(name.clone()))
+            && !v1_rt::map_has(&excluded, name.clone()))
+            && !is_type_var.clone());
+        let owner_hit = if rewrite.clone() {
+            global_bare_owner_module(env.clone(), owner_module_path.clone(), name.clone())
+        } else {
+            std::option::Option::None
+        };
+        match owner_hit.clone() {
+            Some(mp) => {
+                if (mp.clone() == "".to_string()) {
+                    projection_node_with_children(n.clone(), qualified_children.clone())
+                } else {
+                    {
+                        let qname =
+                            v1_rt::concat(v1_rt::concat(mp.clone(), ".".to_string()), name.clone());
+                        Rc::new(Node {
+                            ident: std::option::Option::None,
+                            occurrence_identity: Rc::new(
+                                NodeOccurrenceIdentity::OccurrenceSynthetic,
+                            ),
+                            name: qname.clone(),
+                            span: n.span.clone(),
+                            ident_span: Some(crate::v1_std_core::kernel_span(qname.clone())),
+                            children: qualified_children.clone(),
+                            connective: n.connective.clone(),
+                            params: n.params.clone(),
+                            inferred: n.inferred.clone(),
+                            return_cardinality: n.return_cardinality.clone(),
+                            uses: n.uses.clone(),
+                            body: n.body.clone(),
+                            transport: n.transport.clone(),
+                            properties: n.properties.clone(),
+                            type_annotation: n.type_annotation.clone(),
+                            is_self_recursive: n.is_self_recursive.clone(),
+                            has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                            match_pattern: n.match_pattern.clone(),
+                            module_item_kind: n.module_item_kind.clone(),
+                            declaration_marker: n.declaration_marker.clone(),
+                            declaration: n.declaration.clone(),
+                            expr_data: n.expr_data.clone(),
+                        })
+                    }
+                }
+            }
+            std::option::Option::None => {
+                projection_node_with_children(n.clone(), qualified_children.clone())
+            }
+        }
+    })
+}
+
 pub fn lookup_qualified_module_projection(
     env: Rc<TypeEnv>,
     name: String,
 ) -> Option<Rc<TypeBinding>> {
     match symbol_index_lookup(env.symbol_index.clone(), name.clone()) {
-        Some(resolved) => Some(Rc::new(TypeBinding {
-            name: name.clone(),
-            resolved: resolved.clone(),
-            provenance: Rc::new(SubValueRelation::SubValueUnknown),
-            alias_rhs: std::option::Option::None,
-        })),
+        Some(resolved) => {
+            if ((resolved.connective.clone() == Connective::Disj)
+                || (resolved.connective.clone() == Connective::Conj))
+            {
+                Some(Rc::new(TypeBinding {
+                    name: name.clone(),
+                    resolved: qualified_projection_decl_node(
+                        resolved.clone(),
+                        qualified_all_but_last(name.clone()),
+                        env.symbol_index.clone(),
+                        env.source_indices.clone(),
+                    ),
+                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                    alias_rhs: std::option::Option::None,
+                }))
+            } else {
+                Some(Rc::new(TypeBinding {
+                    name: name.clone(),
+                    resolved: resolved.clone(),
+                    provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                    alias_rhs: std::option::Option::None,
+                }))
+            }
+        }
         std::option::Option::None => std::option::Option::None,
     }
 }

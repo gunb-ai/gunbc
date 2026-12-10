@@ -803,14 +803,152 @@ fn lookup_binding_after_global_bare(env: TypeEnv, name: String) -> TypeBinding? 
   }
 }
 
+// THE QUALIFIED PROJECTION ANSWERS THE RESOLVED DECLARATION, READ BY PATH. The index entry a
+// full path selects is RAW parse material -- the same fact that made the qualified candidate
+// builder resolve returns at the owner position (census_qualified_return_type). Handing that raw
+// node to consumers let the same declaration answer two ways: the bare spelling's binding carries
+// the upgraded (owner-position-resolved) node, the full path's binding carried the raw one, and
+// consumers keyed on the resolved shape -- the match-subject expansion expand_scrut_from_type_name
+// is the measured site -- silently lost their arm for the dotted spelling alone. The discharge is
+// the census's own type-declaration reading (v1.compiler.infer
+// census_upgrade_type_decl_binding), run here with the declaring module taken FROM THE PATH the
+// author wrote: one reading authority, path-keyed, never a leaf table and never a caller-side
+// import. The module cannot import that function directly (v1.compiler.infer's closure reaches
+// this module through emit; heal reports the cycle), so this is the SAME BODY over the same
+// primitives this module already owns -- census_declaration_type_env, qualify_decl_reference_-
+// Positions, declaration_ref_of_declaration_node, authored_name_at (generic_param_name_at is its
+// wrapper in v1.core). An upgrade that declines leaves the index node, the census's own
+// declining-reading rule. The discharge is scoped to STRUCTURED declarations (Disj/Conj): an
+// arrow node's typed reading lives in the signature/return census route (census_qualified
+// _return_type), and running this walk over arrow declarations detaches the emitter's recorded
+// match-arm parent (measured: qualified arms over a full-path generic call's coproduct result
+// emitted bare and the emitted compiler refused E0433); a leaf node has no reference positions
+// to discharge.
+fn qualified_projection_decl_node(n: Node, module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> Node {
+  let param_names = n.params |> map(p => authored_name_at(source_indices: source_indices, node: p))
+  let excluded = fold(
+    param_names,
+    init: map_insert(empty_map(), n.name, true),
+    f: (acc, nm) => map_insert(acc, nm, true)
+  )
+  let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
+  projection_qualify_decl_reference_positions(n: n, owner_module_path: module_path, env: env, excluded: excluded)
+}
+
+// THE PROJECTION'S ANSWER RIDES TO CALL SITES, SO IT KEEPS ITS IDENTITIES. The census walk
+// rebuilds nodes through helpers that stamp OccurrenceSynthetic -- correct for the census, whose
+// reading is consumed by census readers, and WRONG here: the binding this projection returns is
+// consumed at call sites, where the reference-derived closure harvests uses keyed on the
+// occurrence identities the node carries. Measured on the v2-bootstrap lane: the rebuilt
+// ApplicationBindingPlan owner lost the arm reference the use-line producer harvests, analyze's
+// emitted file lost `pub use crate::v2_std_arrow_signature::{ApplicationBindingPlan};` beside the
+// call, and the emitted compiler refused E0433 (bare arms over a name no longer in scope). These
+// copies are the same walk with one difference: a node rebuilt from an existing node keeps that
+// node's occurrence_identity. A RENAMED reference (the qualify rewrite minting a dotted name) is
+// new material and stays OccurrenceSynthetic, exactly as the authority mints it.
+
+fn projection_node_with_children(n: Node, children: List<Node>) -> Node {
+  Node {
+    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
+    children: children, connective: n.connective, params: n.params,
+    inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
+    body: n.body, transport: n.transport, properties: n.properties,
+    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
+    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
+    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+  }
+}
+
+fn projection_node_with_inferred(n: Node, inferred: InferredNode?) -> Node {
+  Node {
+    occurrence_identity: n.occurrence_identity, name: n.name, ident: n.ident, span: n.span, ident_span: n.ident_span,
+    children: n.children, connective: n.connective, params: n.params,
+    inferred: inferred, return_cardinality: n.return_cardinality, uses: n.uses,
+    body: n.body, transport: n.transport, properties: n.properties,
+    type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
+    has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
+    module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+  }
+}
+
+fn projection_qualify_decl_reference_positions(n: Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>) -> Node {
+  let inf2 = projection_qualify_borrowed_inferred(inferred: n.inferred, owner_module_path: owner_module_path, env: env, excluded: excluded)
+  let ch2 = n.children |> map(c => projection_qualify_decl_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded))
+  projection_node_with_children(n: projection_node_with_inferred(n: n, inferred: inf2), children: ch2)
+}
+
+fn projection_qualify_borrowed_inferred(inferred: InferredNode?, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>) -> InferredNode? {
+  match inferred {
+    Present { value: Resolved { node: t } } =>
+      Present { value: Resolved { node: projection_qualify_borrowed_type_names(n: t, owner_module_path: owner_module_path, env: env, excluded: excluded) } }
+    _ => inferred
+  }
+}
+
+fn projection_qualify_borrowed_type_names(n: Node, owner_module_path: String, env: TypeEnv, excluded: Map<String, Bool>) -> Node {
+  let qualified_children = if (n.connective == NoConnective) {
+    n.children |> map(c => projection_qualify_borrowed_type_names(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded))
+  } else {
+    n.children |> map(c => projection_qualify_decl_reference_positions(n: c, owner_module_path: owner_module_path, env: env, excluded: excluded))
+  }
+  let name = authored_name_at(source_indices: env.source_indices, node: n)
+  let is_type_var = match n.inferred {
+    Present { value: TypeVariable { id: _ } } => true
+    _ => false
+  }
+  let rewrite = n.connective == NoConnective
+    && name != ""
+    && !is_kernel_type(name: name)
+    && !is_container_type(name: name)
+    && !map_has(excluded, name)
+    && !is_type_var
+  let owner_hit = if rewrite {
+    global_bare_owner_module(env: env, owner_module_path: owner_module_path, name: name)
+  } else { none }
+  match owner_hit {
+    Present { value: mp } =>
+      if mp == "" {
+        projection_node_with_children(n: n, children: qualified_children)
+      } else {
+        let qname = concat(mp, ".", name)
+        Node {
+          ident: Absent,
+          occurrence_identity: OccurrenceSynthetic, name: qname, span: n.span, ident_span: Present { value: kernel_span(name: qname) },
+          children: qualified_children, connective: n.connective, params: n.params,
+          inferred: n.inferred, return_cardinality: n.return_cardinality, uses: n.uses,
+          body: n.body, transport: n.transport, properties: n.properties,
+          type_annotation: n.type_annotation, is_self_recursive: n.is_self_recursive,
+          has_non_tail_self_call: n.has_non_tail_self_call, match_pattern: n.match_pattern,
+          module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+        }
+      }
+    Absent => projection_node_with_children(n: n, children: qualified_children)
+  }
+}
+
 fn lookup_qualified_module_projection(env: TypeEnv, name: String) -> TypeBinding? {
   match symbol_index_lookup(index: env.symbol_index, qualified_name: name) {
     Present { value: resolved } =>
-      Present {
-        value: TypeBinding {
-          name: name,
-          resolved: resolved,
-          provenance: SubValueUnknown, alias_rhs: none
+      if resolved.connective == Disj || resolved.connective == Conj {
+        Present {
+          value: TypeBinding {
+            name: name,
+            resolved: qualified_projection_decl_node(
+              n: resolved,
+              module_path: qualified_all_but_last(name: name),
+              census: env.symbol_index,
+              source_indices: env.source_indices
+            ),
+            provenance: SubValueUnknown, alias_rhs: none
+          }
+        }
+      } else {
+        Present {
+          value: TypeBinding {
+            name: name,
+            resolved: resolved,
+            provenance: SubValueUnknown, alias_rhs: none
+          }
         }
       }
     Absent => Absent

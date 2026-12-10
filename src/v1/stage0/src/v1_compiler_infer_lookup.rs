@@ -778,7 +778,7 @@ pub fn census_qualified_return_type(
                     type_env.source_indices.clone(),
                     env.clone(),
                 );
-                match preserved.declaration.clone() {
+                let typed = match preserved.declaration.clone() {
                     Some(_) => preserved.clone(),
                     std::option::Option::None => {
                         match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
@@ -793,7 +793,16 @@ pub fn census_qualified_return_type(
                             std::option::Option::None => preserved.clone(),
                         }
                     }
-                }
+                };
+                crate::v1_compiler_infer_env::qualify_borrowed_type_names(
+                    typed,
+                    owner_module_path.clone(),
+                    type_env.clone(),
+                    crate::v1_compiler_infer_env::borrowed_generic_param_names(
+                        node.params.clone(),
+                        type_env.source_indices.clone(),
+                    ),
+                )
             }
         } else {
             crate::v1_compiler_infer_env::qualify_borrowed_type_names(
