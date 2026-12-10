@@ -133,34 +133,9 @@ test fn bc_full() -> std.process.ProcessExit {
 }
 
 fn bc_diag() -> std.process.ProcessExit {
-  let census = v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag/test/tmp_bc_case"]
-  let n = fold_list(xs: census, empty: 0, cons: fn(a, _f) { a + 1 }
-  let paths = fold_list(
-    xs: census,
-    empty: "",
-    cons: fn(a, f) { concat(a, concat("|", concat(f.path, ","))) }
-  );
-  let _c = std.io.print_line(text: concat("BCDIAG|census=", concat(int_to_decimal_string(value: n), paths)));
-  match source_refs_from_declared_stub(declared: census) {
-    v2.std.diagnostic.Rejected { diagnostics: ds } => fail(concat("BCDIAG|refsrejected|", diags_text(ds: ds)))
-    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
-      let m = fold_list(xs: refs, empty: 0, cons: fn(a, _r) { a + 1 }
-      let rl = fold_list(
-        xs: refs,
-        empty: "",
-        cons: fn(a, r) {
-          let ok = match v2.compiler.source_authority_read.source_ref_read_result_to_outcome(
-            result: v2.compiler.source_authority_read.dag_source_read_result_from_ref(ref: r)
-          ) {
-            Accepted { value: _, diagnostics: _ } => "OK"
-            Rejected { diagnostics: _ } => "REFUSED"
-          };
-          concat(a, concat("|", concat(ok, ",")))
-        }
-      );
-      fail(concat("BCDIAG|refs=", concat(int_to_decimal_string(value: m), rl)))
-    }
-  }
+  let census = v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag/test/tmp_bc_case"])
+  let n = fold_list(xs: census, empty: 0, cons: fn(a, f) { concat(a, concat("|", concat(f.path, ","))) })
+  fail(concat("BCDIAG|census|" + int_to_decimal_string(value: n), n))
 }
 
 fn source_refs_from_declared_stub(declared: List<v2.lens.module_graph.ModuleDeclarationFact>) -> v2.std.diagnostic.Outcome<List<v2.compiler.source_authority.SourceRef>> {
