@@ -1,0 +1,37 @@
+module tmp.probe_entry2
+
+// PROBE entry (still-cat-267, probe branch only; NEVER merge). Loads the production context exactly
+// as the ordinary compile route does (fixture census importers + reference-derived pool over the
+// governed root dag), then asks the resolver's OWN equivalence probe (v2.compiler.resolve.
+// callees_equivalence_probe, added on this branch) whether the walk's occurrence BINDINGS reproduce
+// today's marks-read callee sequences per declaration (manager msg_3b007256 item 4, msg_71e2efd0).
+
+import v2.std.text { String }
+
+fn fail(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: reason }
+}
+
+fn probe_ctx() -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.declared_facts_closing_import_modules(
+      importers: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag/test/claim/tmp_bc_case"]),
+      pool_roots: ["dag"]
+    ),
+    f: fn(declared) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.lens.module_graph.load_reference_derived_pool(declared: declared, pool_roots: ["dag"]),
+        f: fn(pool) { pool.context }
+      )
+    }
+  )
+}
+
+fn probe_run() -> std.process.ProcessExit {
+  match probe_ctx() {
+    v2.std.diagnostic.Rejected { diagnostics: ds } =>
+      fail(concat("PROBE|ctxrejected|", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: ds)))
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } =>
+      fail(concat("PROBE|", v2.compiler.resolve.callees_equivalence_probe(shared: ctx)))
+  }
+}

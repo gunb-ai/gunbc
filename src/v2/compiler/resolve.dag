@@ -6204,7 +6204,7 @@ data non_fold_residue_frontier: List<FrontierRow> = [
 
 // PROBE (branch session/still-cat-267-probe ONLY; never merged): measures whether the walk's own
 // occurrence observations (ResolveWalkAccepted.bindings) reproduce today's marks-read callee
-// sequences (closure_collect_declaration_callees) exactly, per declaration, over a given population
+// sequences (the deleted closure_collect_declaration_callees, now a probe-local walker) exactly, per declaration, over a given population
 // context. Prints rows/mismatch census; a mismatch line names module.decl with both sequences.
 fn probe_entry_decl_path(e: OccurrenceResolutionEntry) -> Optional<QualifiedName> {
   match e.record.binding {
@@ -6223,6 +6223,17 @@ fn probe_entry_decl_path(e: OccurrenceResolutionEntry) -> Optional<QualifiedName
     BoundByGeneratedReference { identity: ResolvedToDeclaration { path: p } } => optional_present(value: p)
     BoundByGeneratedReference { identity: ResolvedToKernelSymbol { symbol: _ } } => optional_absent()
   }
+}
+
+// PROBE-LOCAL marks walker (branch scratch): the exact walker production DELETED with the phase1
+// bindings correction (manager msg_682ad8a7) -- kept only so the equivalence probe can still print
+// what the fold READ, beside what the bindings LOGGED. Production no longer contains this route.
+fn probe_marks_collect_callees(n: Node, acc: List<QualifiedName>) -> List<QualifiedName> {
+  let here = match declaration_reference_path_optional(node: n) {
+    Present { value: qn } => list_snoc_item(xs: acc, item: qn)
+    Absent => acc
+  }
+  fold(n.children, init: here, f: fn(a, e) { probe_marks_collect_callees(n: e.target, acc: a) })
 }
 
 fn probe_dots(qs: List<QualifiedName>) -> String {
@@ -6297,7 +6308,7 @@ fn probe_walk_module(rep: ProbeReport, shared: v2.compiler.name_resolve.Resoluti
               )
               match walk {
                 ResolveWalkAccepted { value: resolved, diagnostics: _, bindings: bs } => {
-                  let fold_c = v2.compiler.name_resolve.closure_collect_declaration_callees(n: resolved, acc: [])
+                  let fold_c = probe_marks_collect_callees(n: resolved, acc: [])
                   let derived = probe_derived_callees(bs: bs)
                   if probe_dots(qs: fold_c) == probe_dots(qs: derived) {
                     ProbeReport { rows: r.rows + 1, refused_rows: r.refused_rows, refused_nonempty: r.refused_nonempty, mismatches: r.mismatches }
@@ -6314,7 +6325,7 @@ fn probe_walk_module(rep: ProbeReport, shared: v2.compiler.name_resolve.Resoluti
                   }
                 }
                 ResolveWalkRefused { first: _, rest: _, observation: _, partial: _ } => {
-                  let fold_r = v2.compiler.name_resolve.closure_collect_declaration_callees(n: binding.declaration, acc: [])
+                  let fold_r = probe_marks_collect_callees(n: binding.declaration, acc: [])
                   ProbeReport {
                     rows: r.rows,
                     refused_rows: r.refused_rows + 1,
