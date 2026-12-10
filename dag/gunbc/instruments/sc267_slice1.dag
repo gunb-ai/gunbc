@@ -10,7 +10,8 @@ module gunbc.instrument.sc267_slice1
 
 import v2.std.text { String, string_eq }
 import std.integer { int_to_decimal_string }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item }
+import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item, list_at_optional }
+import std.optional { Present, Absent }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
@@ -193,20 +194,30 @@ fn locf_over(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>, 
     xs: ds,
     empty: Bacc { last_read: "start", reads: 0, root_count: 0, marks: "L|start" },
     cons: fn(a, fact) {
-      match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [ig[a.reads]]) {
-        Accepted { value: roots, diagnostics: _ } =>
-          Bacc {
-            last_read: fact.path,
-            reads: a.reads + 1,
-            root_count: a.root_count + std.algebra.length(xs: roots),
-            marks: concat(a.marks, concat("|", concat(fact.path, concat(" ok ", int_to_decimal_string(value: std.algebra.length(xs: roots))))))
+      match list_at_optional(xs: ig, index: a.reads) {
+        Present { value: w } =>
+          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [w]) {
+            Accepted { value: roots, diagnostics: _ } =>
+              Bacc {
+                last_read: fact.path,
+                reads: a.reads + 1,
+                root_count: a.root_count + std.algebra.length(xs: roots),
+                marks: concat(a.marks, concat("|", concat(fact.path, concat(" ok ", int_to_decimal_string(value: std.algebra.length(xs: roots))))))
+              }
+            Rejected { diagnostics: _ } =>
+              Bacc {
+                last_read: fact.path,
+                reads: a.reads + 1,
+                root_count: a.root_count,
+                marks: concat(a.marks, concat("|", concat(fact.path, " locfail")))
+              }
           }
-        Rejected { diagnostics: _ } =>
+        Absent =>
           Bacc {
             last_read: fact.path,
             reads: a.reads + 1,
             root_count: a.root_count,
-            marks: concat(a.marks, concat("|", concat(fact.path, " locfail")))
+            marks: concat(a.marks, concat("|", concat(fact.path, " noindex")))
           }
       }
     }
