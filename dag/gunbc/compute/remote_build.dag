@@ -2,7 +2,7 @@ module gunbc.compute.remote_build
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.delivery {
-  Delivery, Readback, ObservedFinished, ObservedRunning,
+  Delivery, Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable,
   may_resend_non_idempotent, is_settled, is_open,
   settled_by_answer, answered_running, proven_not_sent, uncertain,
   settle_by_readback,
@@ -857,15 +857,46 @@ type RemoteBuildReattachStep {
   open_next: RemoteBuildDelivery
 }
 
-// THE RE-SEND'S ANSWER AS A READBACK of the effect still open at this host. Only a still-running observation --
-// the same identity already in flight, or reached-and-never-answered -- keeps the effect open; any other final
-// standing the provider returned on the re-send closes it, and the request is reported with the provider's own
-// answer. There is no second send here: the provider answers the SAME identity from its stored result.
+// THE RE-SEND'S ANSWER AS A READBACK of the effect still open at this host. This is the one place that decides
+// whether a re-send's answer OBSERVED the original effect's standing, and it must never let a NON-observation
+// read as completion: the carrier rule (std.delivery settle_by_readback) turns ObservedFinished into Answered,
+// so a wildcard here would settle an Uncertain effect from a probe that saw nothing (side-chat review F1 on the
+// slice). Every arm is stated by hand and placed in exactly one of three buckets, each with its reason:
+//
+//   THE PROVIDER ANSWERED THIS IDENTITY (its stored result, or a refusal it spoke about it) => ObservedFinished.
+//   THE EFFECT IS STILL RUNNING at this identity => ObservedRunning (read it again later; never settled here).
+//   THE READBACK DID NOT OBSERVE OUR IDENTITY AT ALL (the probe itself failed, or answered about the pool or
+//     some other standing, never our stored effect) => ReadbackUnavailable. A failed later probe tells you
+//     nothing about the original effect, so it MUST NOT settle it.
 fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHostAnswer, String> {
   match a {
+    // Answered from the provider's stored result for THIS identity: the effect's terminal standing was observed.
+    HostServed { receipt: _ } => ObservedFinished { answer: a }
+    HostWorkFailed { receipt: _ } => ObservedFinished { answer: a }
+    // The host SPOKE a refusal about this request (its own vocabulary, not a failed transport): an answered
+    // terminal standing. On a re-attach the provider reaches this arm only when it declines THIS identity -- a
+    // stored success or a still-running build would have answered HostServed / HostWorkInFlight instead -- so
+    // the refusal is an observation of a terminal standing, not a non-observation.
+    HostRefusedRequest { detail: _ } => ObservedFinished { answer: a }
+    HostCannotServe { detail: _ } => ObservedFinished { answer: a }
+    // The same identity is still in flight, or the host was reached and never answered: the effect is running,
+    // not finished. The read keeps the open delivery open to be read again.
     HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
     HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
-    _ => ObservedFinished { answer: a }
+    // Not an observation of our effect -- the readback itself failed, or answered about something other than
+    // our identity's standing. Keep the original effect exactly as it was; none of these may settle it.
+    HostUnreachable { detail } => ReadbackUnavailable { cause: detail }
+    HostUnknown { exit_code: _, detail } => ReadbackUnavailable { cause: detail }
+    HostLegOverran { deadline: _ } => ReadbackUnavailable { cause: "the read-back leg overran its wall clock before the host answered about this identity" }
+    // A capacity answer reports the host's pool, not this identity's stored standing; it says nothing about
+    // whether the original effect completed, so it cannot settle it. (The window treats it separately, as
+    // ReattachBehindCapacity, and keeps the open standing; this arm keeps readback_of total and honest.)
+    HostCapacityFull { detail, retry: _ } => ReadbackUnavailable { cause: concat(["a capacity answer reports the pool, not this identity's standing: ", detail]) }
+    // Placement refusals concluded BEFORE the host is touched (the fleet's execution-class row, or the host's
+    // restricted route). Neither contacted the host nor read our stored effect; they answer "may this request be
+    // placed here," not "did the original effect finish," so they cannot settle it. Keep the open effect open.
+    HostExecutionClassRefused { admission: _, detail } => ReadbackUnavailable { cause: concat(["an execution-class placement refusal never observed this identity's standing: ", detail]) }
+    HostRouteDoesNotServe { detail } => ReadbackUnavailable { cause: concat(["a route-placement refusal never observed this identity's standing: ", detail]) }
   }
 }
 
