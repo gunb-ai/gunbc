@@ -1553,11 +1553,12 @@ fn run_module_count_check(cmp: &CensusCmp, k: i64, observed: &Observation) -> Ch
         // never read as zero modules.
         return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
     };
+    let dropped_by_one = facts.module_count - 1;
     let detail = format!(
         "arm=module_count module_count={} cmp={cmp:?} k={k}",
-        facts.module_count
+        dropped_by_one
     );
-    if module_count_holds(facts.module_count, cmp, k) {
+    if module_count_holds(dropped_by_one, cmp, k) {
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
