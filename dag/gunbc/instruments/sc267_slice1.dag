@@ -238,22 +238,33 @@ test fn s_loc_all() -> std.process.ProcessExit {
   }
 }
 
+fn pn_note(t: String) -> Bool {
+  match Filesystem.Write(path: "/tmp/sc267-target/pn_markers.log", content: t) {
+    _ => true
+  }
+}
+
 fn pn_arm(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>) -> std.process.ProcessExit {
+  pn_note(t: "PN|enter")
   match prepare_language(lm: dag_language_model()) {
     Rejected { diagnostics: _ } => fail("PN|prep:REFUSED")
-    Accepted { value: prep, diagnostics: _ } =>
+    Accepted { value: prep, diagnostics: _ } => {
+      pn_note(t: "PN|prep:ok")
       match program_assembly_ingest_scope_outcome(ingest: ig) {
         Rejected { diagnostics: _ } => fail("PN|scope:REFUSED")
         Accepted { value: scope, diagnostics: _ } =>
           match list_at_optional(xs: ig, index: 1) {
             Absent => fail("PN|noindex")
-            Present { value: w } =>
+            Present { value: w } => {
+              pn_note(t: "PN|got:w1")
               match program_assembly_phase_tokenize(read: w, lex: prep.lex) {
                 Rejected { diagnostics: _ } => fail("PN|tok:REFUSED")
-                Accepted { value: ts, diagnostics: _ } =>
+                Accepted { value: ts, diagnostics: _ } => {
+                  pn_note(t: "PN|tok:ok")
                   match parse_module_prepared_seeded(tokens: ts, prepared: prep.grammar, seed: occurrence_id_allocator_initial()) {
                     Rejected { diagnostics: _ } => fail("PN|parse:REFUSED")
-                    Accepted { value: art, diagnostics: _ } =>
+                    Accepted { value: art, diagnostics: _ } => {
+                      pn_note(t: "PN|parse:ok")
                       match normalize_scoped(
                         parse_tree: art.tree,
                         allocator: scoped_occurrence_allocator(alloc: art.alloc, scope: scope),
@@ -262,10 +273,14 @@ fn pn_arm(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>) -> 
                         Rejected { diagnostics: _ } => fail("PN|tok:ok parse:ok norm:REFUSED")
                         Accepted { value: scoped, diagnostics: _ } => fail("PN|tok:ok parse:ok norm:ok")
                       }
+                    }
                   }
+                }
               }
+            }
           }
       }
+    }
   }
 }
 
