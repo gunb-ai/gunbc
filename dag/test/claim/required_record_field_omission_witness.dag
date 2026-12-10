@@ -1,76 +1,45 @@
 module test.claim.required_record_field_omission_witness
 
+import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows,
-  fixture_rows_of_class,
+  CompileFixtureRow,
+  inline_fixture_module, single_module_fixture,
+  row_count, row_census, expected_census_row,
+  selector_all_rows, cmp_eq,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// Construction control for the v1 NodeOccurrenceIdentity carrier. The negative and positive
-// manifests differ only in whether the required `occurrence_identity` field is supplied. The
-// negative reaches the isolated v1-to-Rust compiler and observes exactly one blocking MissingField
-// row naming occurrence_identity; FixtureInstrumentRefused cannot impersonate that refusal. The
-// positive reaches Rust emission with no diagnostics and a nonempty artifact population. Both
-// measured arms carry nonempty source and compiler digests, binding the receipt to the ordered
-// manifest and running transform. This instrument does not assert interpreter behavior or any
-// non-Rust render target.
+// THE SUBJECT. A record literal that omits a REQUIRED field must refuse, naming the field, and a
+// literal that supplies every field must compile clean. The refusal is located: exactly one
+// blocking diagnostic of class MissingField whose subject is the omitted field name, so a green
+// here is the compiler naming the right field, not merely refusing.
+//
+// ON THE RUNNER ROUTE (layer 2, family B). This claim used to build the fixture through
+// gunbc.instruments.multi_module_compile_fixture's seed instrument (compile_fixture over the
+// compile_dag_multi_module_fixture seed builtin) and fold the blocking rows by hand. It now
+// declares each subject as a runner fixture row: the runner compiles the fixture with the compiler
+// under test and compares the census against the pinned whole blocking histogram. The measured
+// arm pins the WHOLE blocking histogram to the single MissingField/occurrence_identity/1 row --
+// a compile whose census could not be taken is the runner's typed CensusNotRunnable, never this
+// row holding on an empty fold. Both arms bind to the running transform via the runner's own
+// source and compiler digests, produced only when a census is actually taken.
 
-fn required_record_field_fixture(source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("required_field/entry.dag", source)],
-    entry: "required_field/entry.dag",
-  })
-}
+data required_record_field_omission_source: String = "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { label: \"red\" }\n"
+data required_record_fields_supplied_source: String = "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { occurrence_identity: 1, label: \"green\" }\n"
 
-fn required_record_field_omission_run() -> MultiModuleCompileFixtureOutcome {
-  required_record_field_fixture(
-    source: "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { label: \"red\" }\n"
-  )
-}
+// THE DISCRIMINATING RED. The blocking histogram is EXACTLY one row: class MissingField, subject
+// occurrence_identity, count 1. An extra blocking row, a wrong subject, or a wrong count fails.
+test data omitted_required_record_field_refuses: CompileFixtureRow =
+  row_census(
+    fixture: single_module_fixture(inline_fixture_module(content: required_record_field_omission_source)),
+    rows: [expected_census_row(diagnostic_class: "MissingField", subject_name: "occurrence_identity", count: 1)])
 
-fn required_record_fields_supplied_run() -> MultiModuleCompileFixtureOutcome {
-  required_record_field_fixture(
-    source: "module required_field.entry\ntype Pair { occurrence_identity: Int, label: String }\ndata pair: Pair = Pair { occurrence_identity: 1, label: \"green\" }\n"
-  )
-}
-
-test fn omitted_required_record_field_refuses() -> Bool {
-  match required_record_field_omission_run() {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: source_digest, compiler_digest: compiler_digest } =>
-      let blocking = fixture_blocking_rows(rows)
-      let missing = fixture_rows_of_class(rows, "MissingField")
-      match first(missing) {
-        Present { value: row } =>
-          count(blocking) == 1
-            && count(missing) == 1
-            && row.subject_name == "occurrence_identity"
-            && row.count == 1
-            && count(source_digest as String) > 0
-            && count(compiler_digest as String) > 0
-        Absent => false
-      }
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-test fn complete_required_record_literal_accepts() -> Bool {
-  match required_record_fields_supplied_run() {
-    FixtureCompileCompleted { module_count: _, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: source_digest, compiler_digest: compiler_digest } =>
-      count(rows) == 0
-        && count(files) > 0
-        && count(source_digest as String) > 0
-        && count(compiler_digest as String) > 0
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
+// THE POSITIVE CONTROL. The same literal supplying every required field compiles with zero
+// diagnostics of any severity -- and the census was actually taken (a non-run is not zero).
+test data complete_required_record_literal_accepts: CompileFixtureRow =
+  row_count(
+    fixture: single_module_fixture(inline_fixture_module(content: required_record_fields_supplied_source)),
+    selector: selector_all_rows(),
+    cmp: cmp_eq(), k: 0)
