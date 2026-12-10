@@ -879,7 +879,8 @@ fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHos
     // observed the stored effect, so neither may settle it. The provider's terminal answer for THIS identity arrives
     // only as HostServed / HostWorkFailed below, and its still-running answer as HostWorkInFlight / HostOutcomeUnknown.
     HostRefusedRequest { detail } => ReadbackUnavailable { cause: detail }
-    HostCannotServe { detail } => ReadbackUnavailable { cause: detail }
+    // PROBE (red, round-2 F1): cannot-serve is a NON-observation (client :416 probe not advertising the envelope) yet settles -- the pre-fix defect.
+    HostCannotServe { detail: _ } => ObservedFinished { answer: a }
     // The same identity is still in flight, or the host was reached and never answered: the effect is running,
     // not finished. The read keeps the open delivery open to be read again.
     HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
