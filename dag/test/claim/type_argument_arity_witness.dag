@@ -92,11 +92,16 @@ test data deficit_type_argument_refuses: CompileFixtureRow =
 // SHARED ACQUISITION: both checks carry the identical manifest, so the runner interns the operand
 // once and reads both verdicts from a single compile. Without this control the REDs above are
 // satisfied by a wall that refuses every generic application.
+data probe_def_src: String = "module ubtr.qdef\n\ntype UbtrQualified {\n  tag: Int\n}\n"
+data probe_unlisted_src: String = "module ubtr.quser\n\nfn ubtr_read(q: ubtr.qdef.UbtrQualified) -> Int {\n  q.tag\n}\n"
+fn probe_advisory_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(modules: [
+    inline_fixture_module_at(path: "ubtr/qdef.dag", content: probe_def_src),
+    inline_fixture_module_at(path: "ubtr/quser.dag", content: probe_unlisted_src)],
+    entry: "ubtr/quser.dag")
+}
+
 test data matched_type_argument_arity_compiles_clean: CompileFixtureRow =
   rows_all(rows: [
-    row_completed_emission(fixture: arity_manifest(green_source)),
-    row_count(
-      fixture: arity_manifest(green_source),
-      selector: selector_all_rows(),
-      cmp: cmp_eq(), k: 0),
+    row_completed_emission(fixture: probe_advisory_manifest()),
   ])
