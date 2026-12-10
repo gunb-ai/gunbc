@@ -188,15 +188,72 @@ Whether the board starts without the EEPROM declarations or the four threshold s
 tested. The voltage and current readings of HSC 0 and StandbyHSC 0 are to follow when the tray's
 long job has ended.
 
+## Message 5, 2026-12-09: the 0x60 bytes, the PCIe reset, failure handling, GPIO flags, HSC
+
+Sent with the owner's agreement. All of points 1 are in `bmc_ready.sh`, same firmware
+(GraceBMC-23.06-2-rc1).
+
+**The four write pairs to 0x60 on i2c-2.** Each write is six bytes: the register, a count of 4,
+then four data bytes. In each pair the data register is written first.
+
+- Data register 0x5d: `04 69 00 00 00` (0x69 is 105 C), the same in all four pairs.
+- Command register 0x5c: `04 ba e0 01 80` in the first pair, then `04 ba e1 01 80`,
+  `04 ba e2 01 80` and `04 ba e3 01 80`.
+- By the script's comments, 0xba is the SMBPBI opcode SET_THERMAL_PARAMETER, e0 to e3 and 01 are its
+  two arguments, and 0x80 goes in with it as the completion code.
+
+**The PCIe reset.** One register write each way.
+
+- Asserted before standby power by writing 0x40000 to SCU register 0x1e6e2040 (bit 18), and only
+  when FPGA_READY reads 0 at that moment, as on a cold start.
+- Released after FPGA_READY has read 1, with a 0.1 s pause before it, by writing the same value to
+  0x1e6e2044, which clears that bit. The release is unconditional.
+- By the script's comments this is the root complex reset and it also drives PERST to the FPGA's
+  endpoint. The next line gives PCI ID 1172:0000 to vfio-pci, and the five EEPROM declarations
+  follow.
+- BMC_EP_PERST_EN is set to 0 in the first block and this script never raises it.
+
+**Failures.**
+
+- Neither the EEPROM declarations nor the 0x60 writes are checked: no test of the result, no retry,
+  no stop. The script carries on, sets BMC_READY to 1 and exits 0.
+- On the board's side it stops in two places only: STBY_POWER_PG not high within 20 s (it then drops
+  STBY_POWER_EN again) and FPGA_READY not high within 60 s.
+- BB_PRSNT_L is read once at the start; if it reads high the script waits forever without reading
+  it again.
+
+**Device-tree flags for the 26 lines.** The tree carries none.
+
+- The `gpio@1e780000` node holds the controller's standard properties and the 208 line names, and
+  nothing per line. No child nodes, and no GPIO hog anywhere in the tree.
+- On the running controller `gpioinfo` shows all 26 as active-high, with no open-drain, open-source
+  or bias flag, and with the directions of the pin table. So the scripts drive the "_L" lines by
+  their electrical level.
+- Most outputs are set with `gpioset` in its exit mode (set, then let go). LOCAL_RUN_PWR_EN,
+  RUN_POWER_EN and IOM_PWR_EN are exported through sysfs and kept. BMC_EROT_FPGA_SPI_MUX_SEL and
+  FPGA_EROT_RECOVERY_L are exported, driven high and unexported.
+- A node named `power-gpios` lists lines 106 and 107 (SYS_RST_OUT_L and SYS_RST_IN_L) with flag
+  0x10, the pull-up bit, but it has no compatible string and the kernel shows no pull-up on either
+  line. The pads' own pull settings in the SCU were not read.
+
+**HSC 0 and StandbyHSC 0.** The controller reports one quantity for each: power in watts
+(`Baseboard_0_HSC_0_Power_0` and `Baseboard_0_StandbyHSC_0_Power_0`). It has no voltage or current
+reading for either. A second tray of the same kind reads the same at standby: about 8 W and 27 to
+32 W.
+
+The owner also asked two questions of their own, about a module locked to an earlier owner and
+about a 12 V module variant; they are correspondence, not facts of this tray, and are not
+transcribed here.
+
 ## What was not supplied
 
 - A part number for the management module.
 - Which contact of BB-J13, BB-J14, BB-J7 or BB-J8 carries which line.
 - The signalling voltage of any line.
 - The whole tray's input current.
-- Voltage and current for HSC 0 and StandbyHSC 0 (promised once the tray is free).
-- The register numbers and bytes of the I2C writes before BMC_READY (message 4 gives the bus, the
-  devices, the target and the stated purpose).
+- Voltage and current for HSC 0 and StandbyHSC 0: the controller has no such reading (message 5);
+  power in watts is all it reports.
+- The pads' own pull settings in the SCU for the 26 lines (not read; message 5).
 - Whether the board starts without the EEPROM declarations or the threshold writes (not tested).
 - Which files hold the power-off and reset flows.
 - Photographs.
