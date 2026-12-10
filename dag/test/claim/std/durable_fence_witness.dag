@@ -1,0 +1,174 @@
+module test.claim.std.durable_fence_witness
+
+// Acceptance for std.durable_fence, the ONE fence representation over
+// std.durable_compare_and_set. These claims establish BEHAVIOUR of the comparison, not
+// that a type parses. Two discriminating controls:
+//   - the counter wall: two core fences that share the CasGeneration TYPE and even the
+//     same generation NUMBER but name different counter families must NEVER read as
+//     current ("two counters of different scope never compare equal by sharing a type");
+//   - the claim step: a ClaimedFence whose claim differs from the authority's, at the same
+//     whole identity and generation, must be refused -- and the claim must be compared
+//     AFTER the identity, so a foreign-scope presentation is refused on scope rather than
+//     leaking a claim-difference.
+// If fence_verdict compared only cas_generation_count, the cross-scope fences would be
+// admitted as current and the counter-wall claim would go red while the positives stayed
+// green. If claimed_fence_verdict skipped the claim, the different-claim fence would read
+// as current and the claim claim would go red.
+//
+// The core Fence carries the least general generalization -- counter scope, resource,
+// generation -- all three reachable for every form. A form with real claim content
+// COMPOSES it as ClaimedFence {fence, claim}; there is no core-vs-claimed arm, because a
+// mixed comparison is a type error. Each refusal claim varies exactly one facet and leaves
+// the others equal to the reference, so the comparison -- not fixture construction --
+// decides the outcome.
+
+import std.types { NonEmptyStr, String, Bool, Int }
+import std.content_hash { ContentHash, content_hash_of_value }
+import std.durable_compare_and_set { CasGeneration }
+import std.durable_fence {
+  Fence, ClaimedFence, FenceVerdict, fence_verdict, claimed_fence_verdict,
+  fence_generation_count,
+  FenceCurrent, FenceForeignScope, FenceForeignResource, FenceClaimDifferent,
+  FenceClaimIncomparable, FenceGenerationStale,
+  FenceScope, FenceResource,
+}
+
+// One core fence built from plain inputs, so each claim varies exactly one facet. The
+// generation is an Int here and lands in the fence as a CasGeneration through the shared
+// representation; the witnesses never re-derive it from a separate counter.
+fn mk_fence(
+  scope: NonEmptyStr,
+  resource: NonEmptyStr,
+  generation: Int,
+) -> Fence {
+  Fence {
+    counter_scope: (scope as String) as FenceScope,
+    resource: (resource as String) as FenceResource,
+    generation: generation,
+  }
+}
+
+// One claimed fence: the core fence plus an independent claim.
+fn mk_claimed(
+  scope: NonEmptyStr,
+  resource: NonEmptyStr,
+  generation: Int,
+  claim: NonEmptyStr,
+) -> ClaimedFence {
+  ClaimedFence {
+    fence: mk_fence(scope: scope, resource: resource, generation: generation),
+    claim: content_hash_of_value(value: claim),
+  }
+}
+
+// The reference core fence every core comparison is made against.
+fn current_fence() -> Fence {
+  mk_fence(scope: "product.fabric.execution", resource: "lease-attempt-1", generation: 9)
+}
+
+// The reference claimed fence every claimed comparison is made against.
+fn current_claimed() -> ClaimedFence {
+  mk_claimed(
+    scope: "product.fabric.execution",
+    resource: "lease-attempt-1",
+    generation: 9,
+    claim: "srv3-slot-2",
+  )
+}
+
+fn verdict_label(v: FenceVerdict) -> String {
+  match v {
+    FenceCurrent => "current"
+    FenceForeignScope { presented: _, current: _ } => "foreign-scope"
+    FenceForeignResource { presented: _, current: _ } => "foreign-resource"
+    FenceClaimDifferent => "claim-different"
+    FenceClaimIncomparable => "claim-incomparable"
+    FenceGenerationStale { presented: _, current: _ } => "generation-stale"
+  }
+}
+
+// POSITIVE CONTROL: the real route admits its own current core fence.
+test fn a_matching_fence_is_current() -> Bool {
+    verdict_label(v: fence_verdict(current: current_fence(), presented: current_fence())) == "current"
+  }
+
+// DISCRIMINATING RED (counter wall): a counter of a DIFFERENT scope, at the SAME
+// generation number and resource, is NOT the same fence. A fence that shared only the
+// CasGeneration type would read this as current (generation 9 == generation 9), which is
+// the money-epoch/seat-generation/lease-counter merge the shared representation must make
+// impossible.
+test fn a_foreign_scope_is_refused_even_at_the_same_generation() -> Bool {
+    let other_family = mk_fence(
+      scope: "product.capacity.lease",
+      resource: "lease-attempt-1",
+      generation: 9,
+    )
+    verdict_label(v: fence_verdict(current: current_fence(), presented: other_family)) == "foreign-scope"
+  }
+
+// A superseded generation (fewer) is refused, with both counts carried. Same scope and
+// resource; only the counter has moved on.
+test fn a_superseded_generation_is_stale() -> Bool {
+    let stale = mk_fence(scope: "product.fabric.execution", resource: "lease-attempt-1", generation: 8)
+    verdict_label(v: fence_verdict(current: current_fence(), presented: stale)) == "generation-stale"
+  }
+
+// A fence naming another resource is refused on its own, so a consumer cannot present a
+// fence that quietly differs in the thing it fences. Same scope and generation.
+test fn a_foreign_resource_is_refused() -> Bool {
+    let f = mk_fence(scope: "product.fabric.execution", resource: "lease-attempt-9", generation: 9)
+    verdict_label(v: fence_verdict(current: current_fence(), presented: f)) == "foreign-resource"
+  }
+
+// The generation a fence carries is the SAME counter read through one route; a consumer
+// reads the count and never reinterprets the CasGeneration itself.
+test fn the_generation_count_is_the_shared_counter() -> Bool {
+    fence_generation_count(fence: current_fence()) == 9
+  }
+
+// POSITIVE CONTROL (claimed route): the real route admits its own current claimed fence.
+test fn a_matching_claimed_fence_is_current() -> Bool {
+    verdict_label(
+      v: claimed_fence_verdict(current: current_claimed(), presented: current_claimed()),
+    ) == "current"
+  }
+
+// DISCRIMINATING RED (claim step): a claimed fence at the SAME identity and generation but
+// a DIFFERENT exact claim (another reserved slice) is refused. If the comparison skipped
+// the claim this would read as current -- the two-admitted-slices-of-one-host confusion the
+// claim exists to prevent.
+test fn a_different_claim_is_refused() -> Bool {
+    let other_slice = mk_claimed(
+      scope: "product.fabric.execution",
+      resource: "lease-attempt-1",
+      generation: 9,
+      claim: "srv3-slot-7",
+    )
+    verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other_slice)) == "claim-different"
+  }
+
+// The ORDER law: the identity is matched BEFORE the claim. A presentation of a foreign
+// scope that ALSO carries a different claim is refused on the SCOPE, not the claim --
+// comparing a claim across two fences that are not the same fence is the defect the order
+// prevents. If the identity step were skipped this would leak "claim-different".
+test fn a_claimed_fence_of_a_foreign_scope_is_refused_before_its_claim() -> Bool {
+    let other = mk_claimed(
+      scope: "gunbc.serving.caller_backlog",
+      resource: "lease-attempt-1",
+      generation: 9,
+      claim: "srv3-slot-7",
+    )
+    verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: other)) == "foreign-scope"
+  }
+
+// The claim, once matched, does not mask a moved counter: same identity and same claim but
+// a superseded generation is stale. Proves the generation step still runs after the claim.
+test fn a_claimed_fence_is_stale_only_after_identity_and_claim_match() -> Bool {
+    let stale = mk_claimed(
+      scope: "product.fabric.execution",
+      resource: "lease-attempt-1",
+      generation: 8,
+      claim: "srv3-slot-2",
+    )
+    verdict_label(v: claimed_fence_verdict(current: current_claimed(), presented: stale)) == "generation-stale"
+  }
