@@ -117,21 +117,37 @@ enum ParsedExpectation {
     /// for this is refused by name: rendering nothing cannot evidence an emission.
     CompletedEmission,
     /// THE STRUCTURED REGISTRY PROJECTION over the hermetic host fold: the resolved-registry
-    /// signature for `(owner_module, declaration_name)` must have EXACTLY `ordered_parameter_names`
-    /// as its ordered parameter names. This is the one check that is inexpressible as emitted text:
-    /// the emitted Rust folds params into a rendering (emit_ident/resource transforms), so a text
-    /// `includes` on the emitted file cannot pin the ORDER and MEMBERSHIP of the authored parameter
-    /// names at registry grain — only the registry projection can. It reads `resolved_rust_functions`
-    /// from the SAME hermetic host outcome `CompletedEmission` reads (no second compile). A `Single`
-    /// (measure-armed) operand builds no such projection and is refused by name. When the named
-    /// `(owner, declaration)` is absent that is the harness's, not the subject's: a typed refusal
-    /// (`ProjectionDeclarationAbsent`), never a did-not-hold that would let a mistyped name pass as
-    /// discriminating. Present-but-wrong parameter names is `DidNotHold` (the subject differs).
+    /// signature for `(owner_module, declaration_name)`, compared by `compare`. The exact form pins
+    /// `ordered_parameter_names` for ORDERED EQUALITY; the containment forms pin only whether one
+    /// named parameter is a MEMBER (present / absent) of that list — the faithful port of a witness
+    /// that asserted `resolved_rust_fn_has_parameter` / its negation, which tests membership of one
+    /// parameter and must NOT flip on an incidental parameter added or reordered by an unrelated
+    /// emitter change. This is the one check inexpressible as emitted text: the emitted Rust folds
+    /// params into a rendering (emit_ident/resource transforms), so a text `includes` on the emitted
+    /// file cannot pin the ORDER and MEMBERSHIP of the authored parameter names at registry grain —
+    /// only the registry projection can. It reads `resolved_rust_functions` from the SAME hermetic
+    /// host outcome `CompletedEmission` reads (no second compile). A `Single` (measure-armed) operand
+    /// builds no such projection and is refused by name. When the named `(owner, declaration)` is
+    /// absent that is the harness's, not the subject's: a typed refusal (`ProjectionDeclarationAbsent`),
+    /// never a did-not-hold that would let a mistyped name pass as discriminating — including for the
+    /// `Lacks` form, where an absent row must not green a "lacks parameter" red. A present signature
+    /// whose comparison fails is `DidNotHold` (the subject differs).
     Projection {
         owner_module: String,
         declaration_name: String,
-        ordered_parameter_names: Vec<String>,
+        compare: ProjectionCompare,
     },
+}
+
+/// HOW the resolved-registry signature's ordered parameter names are compared, as a CLOSED set: the
+/// exact whole list, or containment of one named parameter (present / absent). Exact is the whole-list
+/// obligation; Contains/Lacks are the faithful `has_parameter` / `!has_parameter` oracles, which pin
+/// only membership of the named parameter so an incidental parameter change cannot flip them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectionCompare {
+    Exact(Vec<String>),
+    Contains(String),
+    Lacks(String),
 }
 
 /// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
@@ -683,11 +699,29 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                 "ResolvedRustFnsExpected" => ParsedExpectation::Projection {
                     owner_module: str_field(ctx, expectation_fields, "owner_module")?,
                     declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
-                    ordered_parameter_names: str_list_field(
+                    compare: ProjectionCompare::Exact(str_list_field(
                         ctx,
                         expectation_fields,
                         "ordered_parameter_names",
-                    )?,
+                    )?),
+                },
+                "ResolvedRustFnContainsExpected" => ParsedExpectation::Projection {
+                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
+                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
+                    compare: ProjectionCompare::Contains(str_field(
+                        ctx,
+                        expectation_fields,
+                        "parameter_name",
+                    )?),
+                },
+                "ResolvedRustFnLacksExpected" => ParsedExpectation::Projection {
+                    owner_module: str_field(ctx, expectation_fields, "owner_module")?,
+                    declaration_name: str_field(ctx, expectation_fields, "declaration_name")?,
+                    compare: ProjectionCompare::Lacks(str_field(
+                        ctx,
+                        expectation_fields,
+                        "parameter_name",
+                    )?),
                 },
                 other => {
                     return Err(format!(
@@ -1312,11 +1346,11 @@ fn run_check(check: &ParsedCheck, plan: &CheckPlan, observations: &[Observation]
             ParsedExpectation::Projection {
                 owner_module,
                 declaration_name,
-                ordered_parameter_names,
+                compare,
             } => run_projection_check(
                 owner_module,
                 declaration_name,
-                ordered_parameter_names,
+                compare,
                 &observations[*slot],
             ),
             _ => unreachable!("a projection plan pairs with a projection expectation"),
@@ -1640,7 +1674,7 @@ fn run_readout_hermetic_check(
 fn run_projection_check(
     owner_module: &str,
     declaration_name: &str,
-    ordered_parameter_names: &[String],
+    compare: &ProjectionCompare,
     observed: &Observation,
 ) -> CheckVerdict {
     match &observed.census {
@@ -1664,12 +1698,39 @@ fn run_projection_check(
             declaration_name: declaration_name.to_string(),
         });
     };
-    let detail = format!(
-        "arm=projection owner={owner_module} declaration={declaration_name} \
-         observed_params={:?} expected_params={:?}",
-        sig.ordered_parameter_names, ordered_parameter_names
-    );
-    if sig.ordered_parameter_names == ordered_parameter_names {
+    // Fail-closed for ALL three forms is already discharged above: an absent (owner, declaration) is
+    // the typed ProjectionDeclarationAbsent, so `Lacks` never greens on a missing row. Only a PRESENT
+    // signature proceeds to the comparison, where the exact form demands the whole ordered list and
+    // the containment forms demand only membership of the one named parameter.
+    let (detail, holds) = match compare {
+        ProjectionCompare::Exact(expected) => (
+            format!(
+                "arm=projection exact owner={owner_module} declaration={declaration_name} \
+                 observed_params={:?} expected_params={:?}",
+                sig.ordered_parameter_names, expected
+            ),
+            &sig.ordered_parameter_names == expected,
+        ),
+        ProjectionCompare::Contains(parameter) => (
+            format!(
+                "arm=projection contains owner={owner_module} declaration={declaration_name} \
+                 parameter={parameter:?} observed_params={:?} observed_contains={}",
+                sig.ordered_parameter_names,
+                sig.ordered_parameter_names.contains(parameter)
+            ),
+            sig.ordered_parameter_names.contains(parameter),
+        ),
+        ProjectionCompare::Lacks(parameter) => (
+            format!(
+                "arm=projection lacks owner={owner_module} declaration={declaration_name} \
+                 parameter={parameter:?} observed_params={:?} observed_contains={}",
+                sig.ordered_parameter_names,
+                sig.ordered_parameter_names.contains(parameter)
+            ),
+            !sig.ordered_parameter_names.contains(parameter),
+        ),
+    };
+    if holds {
         CheckVerdict::Held { detail }
     } else {
         CheckVerdict::DidNotHold { detail }
@@ -2971,7 +3032,7 @@ mod tests {
             expectation: ParsedExpectation::Projection {
                 owner_module: "m.peer".to_string(),
                 declaration_name: "f".to_string(),
-                ordered_parameter_names: Vec::new(),
+                compare: ProjectionCompare::Exact(Vec::new()),
             },
         };
         assert!(
@@ -3301,10 +3362,20 @@ mod tests {
             }),
         };
         assert!(matches!(
-            run_projection_check("m", "f", &["x".to_string(), "y".to_string()], &obs),
+            run_projection_check(
+                "m",
+                "f",
+                &ProjectionCompare::Exact(vec!["x".to_string(), "y".to_string()]),
+                &obs
+            ),
             CheckVerdict::Held { .. }
         ));
-        match run_projection_check("m", "f", &["y".to_string(), "x".to_string()], &obs) {
+        match run_projection_check(
+            "m",
+            "f",
+            &ProjectionCompare::Exact(vec!["y".to_string(), "x".to_string()]),
+            &obs,
+        ) {
             CheckVerdict::DidNotHold { detail } => {
                 assert!(
                     detail.contains("observed_params"),
@@ -3313,11 +3384,67 @@ mod tests {
             }
             other => panic!("a wrong parameter ORDER must be did-not-hold, got {other:?}"),
         }
-        match run_projection_check("m", "absent", &[], &obs) {
+        match run_projection_check("m", "absent", &ProjectionCompare::Exact(Vec::new()), &obs) {
             CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
             other => {
                 panic!("an absent (owner, declaration) must be the typed refusal, got {other:?}")
             }
+        }
+        // CONTAINMENT is membership of the ONE named parameter, independent of the rest of the list:
+        // `Contains("x")` HELD (x is present) while `Contains("z")` is DID-NOT-HOLD (z is absent), and
+        // an incidental extra parameter would not flip `Contains("x")`. The `Lacks` form is its dual.
+        assert!(matches!(
+            run_projection_check(
+                "m",
+                "f",
+                &ProjectionCompare::Contains("x".to_string()),
+                &obs
+            ),
+            CheckVerdict::Held { .. }
+        ));
+        match run_projection_check(
+            "m",
+            "f",
+            &ProjectionCompare::Contains("z".to_string()),
+            &obs,
+        ) {
+            CheckVerdict::DidNotHold { detail } => {
+                assert!(
+                    detail.contains("observed_contains=false"),
+                    "the did-not-hold must record that the named parameter is absent: {detail}"
+                );
+            }
+            other => panic!("a contained-absent parameter must be did-not-hold, got {other:?}"),
+        }
+        assert!(matches!(
+            run_projection_check("m", "f", &ProjectionCompare::Lacks("z".to_string()), &obs),
+            CheckVerdict::Held { .. }
+        ));
+        match run_projection_check("m", "f", &ProjectionCompare::Lacks("x".to_string()), &obs) {
+            CheckVerdict::DidNotHold { .. } => {}
+            other => {
+                panic!("a parameter that is present must make lacks did-not-hold, got {other:?}")
+            }
+        }
+        // FAIL-CLOSED: the `Lacks` form on an ABSENT row is the typed refusal, never a did-not-hold and
+        // never held — a missing row must not green a "lacks parameter" red (the collision fail-open).
+        match run_projection_check(
+            "m",
+            "absent",
+            &ProjectionCompare::Lacks("anything".to_string()),
+            &obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => panic!("lacks on an absent row must be the typed refusal, got {other:?}"),
+        }
+        match run_projection_check(
+            "m",
+            "absent",
+            &ProjectionCompare::Contains("anything".to_string()),
+            &obs,
+        ) {
+            CheckVerdict::Refused(FixtureCheckRefusal::ProjectionDeclarationAbsent { .. }) => {}
+            other => panic!("contains on an absent row must be the typed refusal, got {other:?}"),
         }
     }
 

@@ -581,6 +581,28 @@ type CompileExpectation
       ordered_parameter_names: List<String>
     }
 
+// THE CONTAINMENT FORMS OF THE SAME PROJECTION ARM. The exact arm above pins the WHOLE ordered list;
+// these pin only whether ONE named parameter is a MEMBER of that list — `Contains` holds when the
+// registry row for (owner, declaration) is PRESENT and its ordered_parameter_names CONTAIN the named
+// parameter; `Lacks` holds when the row is PRESENT and they do NOT. This is the faithful port of the
+// witnesses that asserted `resolved_rust_fn_has_parameter` / `!resolved_rust_fn_has_parameter`: those
+// oracles test membership of one parameter, and pinning the whole list would turn them into change
+// detectors that go red when an unrelated emitter change adds or reorders an INCIDENTAL parameter,
+// while the property they test still holds. So a claim that named has/!has uses these; a claim whose
+// whole list is the obligation uses the exact arm above. Both are fail-closed the same way: an absent
+// (owner, declaration) is the typed `ProjectionDeclarationAbsent` refusal, never a did-not-hold — for
+// `Lacks` in particular, `ResolvedRustFnAbsent` must NOT green a "lacks parameter" red.
+  | ResolvedRustFnContainsExpected {
+      owner_module: NonEmptyStr
+      declaration_name: NonEmptyStr
+      parameter_name: NonEmptyStr
+    }
+  | ResolvedRustFnLacksExpected {
+      owner_module: NonEmptyStr
+      declaration_name: NonEmptyStr
+      parameter_name: NonEmptyStr
+    }
+
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
 type CompileFixtureCheck {
@@ -765,6 +787,47 @@ fn row_resolved_rust_fn(
       owner_module: owner_module as NonEmptyStr,
       declaration_name: declaration_name as NonEmptyStr,
       ordered_parameter_names: ordered_parameter_names
+    }
+  )
+}
+
+// THE CONTAINMENT PROJECTION ROW (faithful `has_parameter`): the registry row for
+// (owner_module, declaration_name) must be PRESENT and its ordered parameter names must CONTAIN
+// parameter_name. Only membership of the named parameter is pinned, so an incidental parameter added
+// or reordered by an unrelated emitter change does not flip this verdict. An absent (owner,
+// declaration) is the typed `ProjectionDeclarationAbsent` refusal, never a did-not-hold.
+fn row_resolved_rust_fn_containing(
+  fixture: RunnerFixtureManifest,
+  owner_module: String,
+  declaration_name: String,
+  parameter_name: String
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: ResolvedRustFnContainsExpected {
+      owner_module: owner_module as NonEmptyStr,
+      declaration_name: declaration_name as NonEmptyStr,
+      parameter_name: parameter_name as NonEmptyStr
+    }
+  )
+}
+
+// THE CONTAINMENT PROJECTION ROW (faithful `!has_parameter`): the registry row for (owner_module,
+// declaration_name) must be PRESENT and its ordered parameter names must NOT contain parameter_name.
+// Fail-closed: an absent (owner, declaration) is the typed `ProjectionDeclarationAbsent` refusal, so a
+// missing row never greens a "lacks parameter" red — the fail-open the collision finding named.
+fn row_resolved_rust_fn_lacking(
+  fixture: RunnerFixtureManifest,
+  owner_module: String,
+  declaration_name: String,
+  parameter_name: String
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: ResolvedRustFnLacksExpected {
+      owner_module: owner_module as NonEmptyStr,
+      declaration_name: declaration_name as NonEmptyStr,
+      parameter_name: parameter_name as NonEmptyStr
     }
   )
 }
