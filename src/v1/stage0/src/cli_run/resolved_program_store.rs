@@ -31,8 +31,9 @@
 //! hand-off, a service's start line -- so naming the binary names the store, and no flag and no
 //! environment variable carries it (gunbc.design_ruling
 //! resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). The
-//! directory is created by the instance's own provisioning (the setup plan's directory rows and the
-//! instance directory demands), never by this module: a binary with no such directory beside it has no
+//! directory is created by the instance's own provisioning (today the restricted-compile setup plan's
+//! directory rows; the lab and srv1 instances are provisioned under roadmap node
+//! instances-deploy-only-through-the-release-pair-route), never by this module: a binary with no such directory beside it has no
 //! store, and runs exactly as before this module existed.
 //!
 //! THE KEY. Three axes in declared order, as a seed-local SHA-256 fold under a fixed tag (the

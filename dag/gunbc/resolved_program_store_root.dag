@@ -10,14 +10,14 @@ import std.types { String, NonEmptyStr, FilePath }
 // (HostDashboardInstance.serve_binary) -- so naming the binary names the store. The seed reads the same leaf
 // beside its own executable (v1_compiler.cli_run.resolved_program_store STORE_LEAF, a stated copy held to this
 // row by test.claim.resolved_program_materialization_witness), and it uses a store only where the directory
-// already exists: it never creates one. So the directory is a provisioning demand, and the two creators of an
-// instance's directories read it from here: the restricted-compile setup (gunbc.compute.restricted_compile_setup
-// rcs_account_directories) and the instance directory list
-// (gunbc.roadmap.dashboard_instance_directories dashboard_instance_directory_demands, through
-// gunbc.roadmap.resolved_program_store_directory).
+// already exists: it never creates one. So the directory is a provisioning demand, read from here by the
+// restricted-compile setup (gunbc.compute.restricted_compile_setup rcs_account_directories), whose instance's
+// binary is executed by one account. The dashboard instances (the srv1 lab and live) are NOT provisioned here:
+// their binary is also executed by accounts other than the directory owner, so whose store it is belongs to
+// roadmap node instances-deploy-only-through-the-release-pair-route (R3), and until then they have no store.
 //
-// A leaf module with no imports beyond the base types, so the setup, the instance directory list and the
-// witness that pins the seed's copy all read the row without reaching the instance model through it.
+// A leaf module with no imports beyond the base types, so the setup and the witness that pins the seed's copy
+// read the row without reaching the instance model through it.
 data resolved_program_store_leaf: NonEmptyStr = "resolved-programs"
 
 // The store beside a binary: the binary's directory joined with the leaf.

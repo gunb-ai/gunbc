@@ -85,8 +85,13 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
   restricted_compile_host_admitted, serving_forced_command_line,
   restricted_compile_resolved_program_runs, restricted_compile_run_stored_a_program,
+  SetupDirectory, SetupFile, SetupServeBinary, SetupApprovedFile, SetupResolvedPrograms,
 }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
+import gunbc.owned_directory { OwnedDirectoryDeclared, ForeignOwnershipRefuses }
+import gunbc.managed_directory { DirectoryOwnerOnly, DirectoryOwnerAllEveryoneTraverse }
+import extdeps.posix.identity { PosixOwnerNames }
+import gunbc.resolved_program_store_root { resolved_program_store_root }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_home, fleet_posix_restricted_compile_supplementary_groups }
 import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling }
@@ -1227,6 +1232,156 @@ test fn the_setup_creates_what_the_route_needs() -> Bool {
       RestrictedCompileSetupUnplannable { reason: _ } => true
       RestrictedCompileSetupPlanned { steps: _ } => false
     }
+}
+
+// ── THE REMOTE-BUILD STORE HAS ONE WRITER ──────────────────────────────────────────────────────────
+//
+// A resolved-program store has exactly one writing account, and an account may read it only if its writer
+// is at least as trusted (operator ruling, 2026-12-10, relayed by the lab deploy session). On a restricted
+// host the store beside the serve binary (gunbc.resolved_program_store_root) is written by the account the
+// forced command runs as -- the front door, the child it hands off to, and the setup pre-flight -- and by no
+// other principal. Three facts carry that, and this predicate reads each off the plan and the units as
+// supplied values:
+//   - the account: the forced command runs as the account whose authorized_keys carries it, so the store's
+//     one directory row is owned by that file's owner, the pre-flight runs as that same account, and the
+//     key line names the serve binary the store sits beside;
+//   - the mode: that row is owner-only, so the account's uid is the only non-root writer;
+//   - root never writes inside it: no file, binary or approved copy setup installs as root, and no other
+//     directory row, lies at or under the store path; and no restricted unit -- the DynamicUser units that run
+//     submitted compiles and claims -- carries a writable bind or names the store at all. Those units start in
+//     an empty RootDirectory= with read-only binds only, so the store is not in their view, and their
+//     transient uid is not the owner's.
+fn w_store_has_one_writer(steps: List<RestrictedCompileSetupStep>, units: List<RestrictedCompileUnitText>, store: String, serve_binary: String) -> Bool {
+  let keys = flat_map(steps, st => match st {
+    SetupFile { path, owner, mode: _, content } => if string_contains(s: path, pattern: "/.ssh/authorized_keys") { [WStoreKeys { owner: owner.user as String, content: content }] } else { [] }
+    _ => []
+  })
+  let store_rows = flat_map(steps, st => match st {
+    SetupDirectory { target } => match target {
+      OwnedDirectoryDeclared { member: _, path, owner, mode, group_adoption: _ } =>
+        if w_inside_store(path: path as String, store: store) { [WStoreRow { at: path as String, owner: owner.user as String, group: owner.group as String, owner_only: match mode { DirectoryOwnerOnly => true  _ => false } }] } else { [] }
+      _ => []
+    }
+    _ => []
+  })
+  let preflight = flat_map(steps, st => match st {
+    SetupResolvedPrograms { account, home: _, workdir: _, store: at, runs: _ } => [WStorePreflight { account: account.name as String, store: at }]
+    _ => []
+  })
+  let root_writes_inside = any(steps, st => match st {
+    SetupFile { path, owner: _, mode: _, content: _ } => w_inside_store(path: path, store: store)
+    SetupServeBinary { install_path, owner: _, mode: _, repo_root: _ } => w_inside_store(path: install_path, store: store) || w_inside_store(path: concat(install_path, ".identity"), store: store)
+    SetupApprovedFile { path, copy: _, mode: _ } => w_inside_store(path: path, store: store)
+    _ => false
+  })
+  match first(keys) {
+    Absent => false
+    Present { value: k } => match first(store_rows) {
+      Absent => false
+      Present { value: row } =>
+        count(keys) == 1
+          && count(store_rows) == 1
+          && row.at == store
+          && row.owner == k.owner
+          && row.group == k.owner
+          && row.owner_only
+          && string_contains(s: k.content, pattern: serve_binary)
+          && count(preflight) == 1
+          && all(preflight, f => f.account == k.owner && f.store == store)
+          && !root_writes_inside
+          && count(units) > 0
+          && all(units, u => !string_contains(s: u.text, pattern: store) && !any(split(s: u.text, delimiter: "\n"), l => w_writable_directive(line: l)))
+    }
+  }
+}
+
+fn w_inside_store(path: String, store: String) -> Bool {
+  path == store || starts_with(s: path, prefix: concat(store, "/"))
+}
+
+// Every unit directive that makes a host path, or a directory systemd creates for the unit, writable.
+fn w_writable_directive(line: String) -> Bool {
+  ["BindPaths=", "ReadWritePaths=", "StateDirectory=", "CacheDirectory=", "LogsDirectory=", "RuntimeDirectory=", "ConfigurationDirectory="]
+    |> any(prefix => starts_with(s: line, prefix: prefix))
+}
+
+type WStoreKeys {
+  owner: String
+  content: String
+}
+
+type WStoreRow {
+  at: String
+  owner: String
+  group: String
+  owner_only: Bool
+}
+
+type WStorePreflight {
+  account: String
+  store: String
+}
+
+fn w_restricted_plan_steps(host: HostIdentity, units: List<RestrictedCompileUnitText>) -> List<RestrictedCompileSetupStep> {
+  match restricted_compile_setup_plan(host: host, bundle: w_bundle, units: units, times: w_times) {
+    RestrictedCompileSetupPlanned { steps } => steps
+    RestrictedCompileSetupUnplannable { reason: _ } => []
+  }
+}
+
+// The store row with its owner, or its mode, replaced; and a file installed inside the store: each one red.
+fn w_store_row_rewritten(steps: List<RestrictedCompileSetupStep>, store: String, owner: String, owner_only: Bool) -> List<RestrictedCompileSetupStep> {
+  map(steps, st => match st {
+    SetupDirectory { target } => match target {
+      OwnedDirectoryDeclared { member, path, owner: o, mode: m, group_adoption } =>
+        if (path as String) == store {
+          SetupDirectory { target: OwnedDirectoryDeclared {
+            member: member,
+            path: path,
+            owner: PosixOwnerNames { user: owner as NonEmptyStr, group: owner as NonEmptyStr },
+            mode: if owner_only { m } else { DirectoryOwnerAllEveryoneTraverse },
+            group_adoption: group_adoption,
+          } }
+        } else { st }
+      _ => st
+    }
+    _ => st
+  })
+}
+
+// Every file setup installs, plus one more root install of the same mode inside the store.
+fn w_file_planted_in_store(steps: List<RestrictedCompileSetupStep>, store: String) -> List<RestrictedCompileSetupStep> {
+  flat_map(steps, st => match st {
+    SetupFile { path, owner: _, mode, content: _ } =>
+      if string_contains(s: path, pattern: "/.ssh/authorized_keys") {
+        [st, SetupFile { path: concat(store, "/v2/programs/planted.rp"), owner: PosixOwnerNames { user: "root", group: "root" }, mode: mode, content: "" }]
+      } else { [st] }
+    _ => [st]
+  })
+}
+
+// GREEN on every host the restricted row names, from its real plan and the real units. RED, each alone: the
+// store row owned by another account, the store row not owner-only, a root-installed file inside the store,
+// and a restricted unit given a writable bind of the store.
+test fn the_remote_build_store_is_written_only_by_the_forced_command_account() -> Bool {
+  let units = w_units(limits: restricted_compile_limit_maximums())
+  let hosts = remote_build_restricted_compile_hosts()
+  let instance = remote_build_serving_instance(host: operator_host_srv3)
+  let store = resolved_program_store_root(serve_binary: instance.serve_binary) as String
+  let steps = w_restricted_plan_steps(host: operator_host_srv3, units: units)
+  let owner = fleet_posix_restricted_compile_user.name as String
+  let with_bind = map(units, u => if u.name == restricted_compile_service_template_name { RestrictedCompileUnitText { name: u.name, text: concat(u.text, concat("\nBindPaths=", store)) } } else { u })
+  count(hosts) > 0
+    && all(hosts, h => w_store_has_one_writer(
+      steps: w_restricted_plan_steps(host: h, units: units),
+      units: units,
+      store: resolved_program_store_root(serve_binary: remote_build_serving_instance(host: h).serve_binary) as String,
+      serve_binary: remote_build_serving_instance(host: h).serve_binary as String,
+    ))
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: "root", owner_only: true), units: units, store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_store_row_rewritten(steps: steps, store: store, owner: owner, owner_only: false), units: units, store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: w_file_planted_in_store(steps: steps, store: store), units: units, store: store, serve_binary: instance.serve_binary as String)
+    && !w_store_has_one_writer(steps: steps, units: with_bind, store: store, serve_binary: instance.serve_binary as String)
 }
 
 // THE PRE-FLIGHT STORES THE PROGRAMS THE ROUTE WILL REUSE (roadmap node demand-serve-program-image). Its
