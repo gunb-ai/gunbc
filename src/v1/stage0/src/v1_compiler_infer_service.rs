@@ -417,6 +417,49 @@ if crate::v1_compiler_infer_types::emit_map_has(a.seen.clone(), key.clone()) {
             } else {
                 {
                     let found = match v1_rt::map_get(&registry, key.clone()) {
+    Some(_) => a.result.clone(),
+    std::option::Option::None => v1_rt::rc_list_push(a.result.clone(), Rc::new(EffectIncompleteness::AdmittedKeyAuthorityUngrounded {
+    authority: authority.clone(),
+    call_site: call_site.clone(),
+})),
+};
+Rc::new(AuthorityFindingAccum {
+    seen: v1_rt::rc_map_insert(a.seen.clone(), key.clone(), true),
+    result: found.clone(),
+})
+}
+            }
+},
+    CalleeEdge::PrimitiveCallee => a.clone(),
+    CalleeEdge::FunctionValueCallee { call_site: _, .. } => a.clone(),
+    CalleeEdge::LocalBindingCallee { .. } => a.clone(),
+    CalleeEdge::UnresolvedCallee { .. } => a.clone(),
+}),
+});
+        walked.result.clone()
+    }
+}
+
+pub fn admitted_key_authority_purity_findings(
+    derived: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> Rc<Vec<Rc<EffectIncompleteness>>> {
+    {
+        let callers = Rc::new(v1_rt::map_keys(&derived));
+        let seeded = Rc::new(AuthorityFindingAccum {
+            seen: v1_rt::rc_empty_map::<String, bool>(),
+            result: Rc::new(vec![]),
+        });
+        let walked = callers.iter().cloned().fold(seeded.clone(), |acc: Rc<AuthorityFindingAccum>, caller: String| match v1_rt::map_get(&derived, caller.clone()) {
+    std::option::Option::None => acc.clone(),
+    Some(edges) => edges.iter().cloned().fold(acc.clone(), |a: Rc<AuthorityFindingAccum>, edge: Rc<CalleeEdge>| match (*edge.clone()).clone() {
+    CalleeEdge::ResolvedCallee { identity: authority, call_site, .. } => {
+            let key = crate::v1_std_core::callable_identity(authority.clone());
+if crate::v1_compiler_infer_types::emit_map_has(a.seen.clone(), key.clone()) {
+                a.clone()
+            } else {
+                {
+                    let found = match v1_rt::map_get(&registry, key.clone()) {
     Some(info) => match info.service_names.clone().first().cloned() {
     Some(service) => v1_rt::rc_list_push(a.result.clone(), Rc::new(EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree {
     authority: authority.clone(),
@@ -425,10 +468,7 @@ if crate::v1_compiler_infer_types::emit_map_has(a.seen.clone(), key.clone()) {
 })),
     std::option::Option::None => a.result.clone(),
 },
-    std::option::Option::None => v1_rt::rc_list_push(a.result.clone(), Rc::new(EffectIncompleteness::AdmittedKeyAuthorityUngrounded {
-    authority: authority.clone(),
-    call_site: call_site.clone(),
-})),
+    std::option::Option::None => a.result.clone(),
 };
 Rc::new(AuthorityFindingAccum {
     seen: v1_rt::rc_map_insert(a.seen.clone(), key.clone(), true),
@@ -927,14 +967,21 @@ pub fn expand_transitive_services(
                 registry: closed_registry,
                 ..
             } => {
-                if ((unresolved.clone().len() as i64) == 0) {
+                let complete = v1_rt::concat(
+                    unresolved.clone(),
+                    admitted_key_authority_purity_findings(
+                        derived.clone(),
+                        closed_registry.clone(),
+                    ),
+                );
+                if ((complete.clone().len() as i64) == 0) {
                     Rc::new(ServiceEffectAnalysis::EffectsComplete {
                         registry: closed_registry.clone(),
                     })
                 } else {
                     Rc::new(ServiceEffectAnalysis::EffectsIncomplete {
                         partial: closed_registry.clone(),
-                        causes: unresolved.clone(),
+                        causes: complete.clone(),
                     })
                 }
             }
