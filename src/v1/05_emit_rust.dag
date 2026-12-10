@@ -259,7 +259,9 @@ import v1.compiler.infer {
   expand_type_for_field_access,
   is_where_refinement_type,
   call_args_by_name,
-  caller_resource_requirements, established_resource_binding
+  caller_resource_requirements, established_resource_binding,
+  key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent,
+  map_key_realization_evidence, MapKeyRealizationEvidence, MapKeyEvidenceAdmitted, MapKeyEvidenceNoOpinion, MapKeyEvidenceStructural, MapKeyEvidenceGenericBinder, MapKeyEvidenceRefused
 }
 import v1.compiler.infer_emit_info {
   EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
@@ -9111,15 +9113,99 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
   concat("\nimpl", type_params, " ", name, type_application_params, " {\n", fns_str, "\n}")
 }
 
+// The delegating PartialEq/Eq/Hash for a map-key carrier whose key realization is admitted. Renders
+// NOTHING unless this type is (a) a map key, (b) non-generic, and (c) the ONE key-realization judgment
+// says Admitted -- then the Eq delegates to the route's current comparison and the Hash to the admitted
+// realization's String projection. NotAdmitted (no admission row, or generic, or not a key) renders "",
+// which the caller reads as "ordinary derive eligibility stands". Ambiguous or Inconsistent renders a
+// located `compile_error!`: an explicit-but-broken admission REFUSES, it never falls back to the derived
+// field PartialEq (the caller also suppresses the ordinary derives because this string is non-empty).
+// The Eq NEVER compares fields, so it never re-implements the recursion as a second authority.
+fn key_realization_delegating_impls(name: String, map_key_required: Bool, generic_param_names: List<String>, owner_module: String) -> String {
+  if !map_key_required || (generic_param_names |> count) != 0 { "" }
+  else {
+    match key_realization_judgment(owner_module: owner_module, declared_name: name) {
+      KeyRealizationAdmitted { comparison: r, hash: a } =>
+        let eq_target = concat("crate::", module_to_filename(name: r.module_path), "::", r.decl_name)
+        let hash_target = concat("crate::", module_to_filename(name: a.module_path), "::", a.decl_name)
+        concat(
+          "\nimpl PartialEq for ", name, " { fn eq(&self, other: &Self) -> bool { ", eq_target, "(Rc::new(self.clone()), Rc::new(other.clone())) } }",
+          "\nimpl Eq for ", name, " { }",
+          "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(", hash_target, "(Rc::new(self.clone())).digest), state) } }"
+        )
+      KeyRealizationNotAdmitted => ""
+      KeyRealizationAmbiguous { carrier: carrier } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is ambiguous (more than one admission or route row names it); the key demand refuses rather than silently choosing one")), ";")
+      KeyRealizationInconsistent { carrier: carrier, reason: reason } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is inconsistent: ", reason)), ";")
+    }
+  }
+}
+
+// THE CALL-SITE JOIN FOR ADMITTED MAP WRITE OPS (node routed-carrier-key-equality-realization).
+// A map's key realization is decided ONCE by the checker (key_realization_judgment, consumed through
+// map_key_realization_evidence in 04_infer); this CONSUMES that decision at the position the write op
+// is lowered, on the map argument's instantiated type: an admitted carrier's insert rides the
+// representative-preserving authority in v1_rt (rc_map_insert_admitted), so an equivalent-key overwrite
+// keeps the ORIGINAL key on the emitted route exactly as the interpreted route does. (An admitted MERGE
+// authority was deleted before this head per manager ruling msg_00c45061, consumption rule: every
+// v1-dialect map_merge merges Map<String, _>, whose kernel-spelled keys take the Structural arm, so no
+// call site reaches an admitted merge; a future one consumes the insert authority, fold-shaped.)
+// The override redirects only the plain map-write bridge that was already selected
+// for this call -- every read op (which rides the carrier's realized Eq/Hash), every other bridge, and
+// every unadmitted map keeps the bridge the rows chose (adding a map-key demand changes no other
+// call's meaning). A key type the checker has not grounded -- a generic binder (the generic frontier's
+// call-site handoff supplies that evidence, not this site) or an argument carrying no resolved type --
+// is UNJUDGED here, never assumed admitted: the plain bridge stands, the standing the draft ruling
+// allows, and the generic/free-standing controls keep exposing it. A Refused judgment renders its
+// located compile_error at the type's delegating impl (the one authority, above); the write site does
+// not second-guess it with a second refusal.
+fn admitted_map_write_bridge_override(selected_bridge: String, map_arg: Node?, source_indices: Map<String, NewlineIndex>) -> String {
+  if selected_bridge != "rc_map_insert" { return "" }
+  match map_arg {
+    Present { value: arg } => match arg.inferred {
+      Present { value: Resolved { node: ty } } =>
+        match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
+          MapKeyEvidenceAdmitted { comparison: _, hash: _, carrier_identity: _ } =>
+            "rc_map_insert_admitted"
+          MapKeyEvidenceNoOpinion => ""
+          MapKeyEvidenceStructural { basis: _ } => ""
+          MapKeyEvidenceGenericBinder => ""
+          MapKeyEvidenceRefused { at: _, carrier: _, reason: _ } => ""
+        }
+      // TypeVariable / CompilerError / Divergent and an absent inference carry no resolved key type:
+      // unjudged, not admitted.
+      _ => ""
+    }
+    // No map argument to judge: unjudged, not admitted.
+    Absent => ""
+  }
+}
+
 fn emit_struct_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: Set<String>, sealed: Bool, deserialize_forbidden: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let has_fn_fields = type_has_fn_fields(name: name, emit_info: emit_info)
+  let map_key_required = set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: name))
+  // KEY REALIZATION JOIN: the Eq/Hash of a map-key carrier come from the ONE key_realization_judgment
+  // (04_infer), consumed here -- not from the field list. Admitted delegates to the route's comparison and
+  // the admitted hash; Ambiguous/Inconsistent render a located compile_error! (so key_realization_delegated
+  // is set below and the ordinary derives are suppressed -- a broken admission never falls back to derived
+  // field equality); NotAdmitted renders "" and the ordinary derive eligibility stands. The consumer-
+  // migration gate that refuses a bare Node/Edge KEY outright is a separate obligation, not made here.
+  let key_realization_impls = key_realization_delegating_impls(
+    name: name,
+    map_key_required: map_key_required,
+    generic_param_names: generic_param_names,
+    owner_module: env.module_path
+  )
+  let is_key_carrier = key_realization_impls != ""
   let surface = v1_emit_struct_from_capability_table(
     module_path: env.module_path,
     name: name,
     children: children,
     declared_shared: shared_type_declaration_is_marked_shared(module_path: env.module_path, name: name, emit_info: emit_info),
     has_fn_fields: has_fn_fields,
-    map_key_required: set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: name)),
+    map_key_required: map_key_required,
+    key_realization_delegated: is_key_carrier,
     generic_param_names: generic_param_names,
     bounds: emit_info.clone_bounded_type_params,
     source_indices: env.source_indices,
@@ -9128,7 +9214,7 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
     type_decl_items: emit_info.type_decl_items
   )
   if children |> count == 0 {
-    concat(surface.derive_attr, "\n", rust_visibility_prefix(), rust_items().struct_keyword, " ", name, type_params, ";")
+    concat(surface.derive_attr, "\n", rust_visibility_prefix(), rust_items().struct_keyword, " ", name, type_params, ";", key_realization_impls)
   } else {
     let field_lines = children |> map(child => emit_struct_field_from_child(struct_name: name, child: child, generic_param_names: generic_param_names, recursive_types: recursive_types, shared_types: shared_types, sealed: sealed, env: env, emit_info: emit_info))
 
@@ -9142,7 +9228,7 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
       emit_sealed_struct_accessors(name: name, type_params: type_params, generic_param_names: generic_param_names, children: children, shared_types: shared_types, env: env, emit_info: emit_info)
     } else { "" }
     let with_accessors = concat(struct_def, sealed_accessors)
-    if surface.impl_bodies == "" { with_accessors } else { concat(with_accessors, surface.impl_bodies) }
+    concat(with_accessors, if surface.impl_bodies == "" { "" } else { surface.impl_bodies }, key_realization_impls)
   }
 }
 
@@ -14766,6 +14852,20 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     Absent => rust_runtime_bridge_name(function_name: runtime_primitive_name)
   }
   let si = scope.type_env.source_indices
+  // ADMITTED MAP WRITE OPS: the one key judgment decides, at this position, whether the selected
+  // plain map-write bridge becomes the representative-preserving one (see
+  // admitted_map_write_bridge_override). The map is the first positional argument; when the call is
+  // not a runtime bridge, or carries no arguments, there is nothing to judge and the override is inert.
+  let map_write_arg = if is_rt {
+    match filled_args |> first {
+      Present { value: a } => Present { value: arg_value(n: a) }
+      Absent => none
+    }
+  } else { none }
+  let runtime_name = match admitted_map_write_bridge_override(selected_bridge: runtime_name, map_arg: map_write_arg, source_indices: si) {
+    "" => runtime_name
+    override_name => override_name
+  }
 
   let callee_self_capture = if is_rt { false } else {
     filled_args |> any(a => expr_references_var(node: arg_value(n: a), var_name: func, source_indices: si))
@@ -15661,7 +15761,13 @@ fn emit_rust_generic_method_call(method_name: String, receiver: Node, args: List
   let bridge_function_name = if rust_append_call_is_concat_form(func: function_name, appended: rust_append_method_call_appended_arg(args: args), target_is_runtime: runtime_bridge, source_indices: scope.type_env.source_indices) {
     "list_concat"
   } else { function_name }
-  let bridge_name = rust_runtime_bridge_name(function_name: bridge_function_name)
+  let bridge_name_base = rust_runtime_bridge_name(function_name: bridge_function_name)
+  // ADMITTED MAP WRITE OPS, method spelling: same one judgment, same override, judged on the
+  // receiver's instantiated type (see admitted_map_write_bridge_override).
+  let bridge_name = match admitted_map_write_bridge_override(selected_bridge: bridge_name_base, map_arg: Present { value: receiver }, source_indices: scope.type_env.source_indices) {
+    "" => bridge_name_base
+    override_name => override_name
+  }
   let lowered = concat("v1_rt::", emit_ident(name: bridge_name, target: Rust), "(", all_strs |> join(separator: ", "), ")")
   if rust_runtime_bridge_result_wraps_in_rc(function_name: bridge_function_name) {
     rust_shared_wrap_ctor(inner_expr: lowered)

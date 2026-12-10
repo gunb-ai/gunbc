@@ -1,0 +1,54 @@
+module gunbc.instruments.key_realization_lookup_native
+
+import std.types { Int, List, String, Bool }
+import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimHeld, NativeClaimNotHeld }
+import test.fixture.key_realization_lookup {
+  krk_same_occurrence_present, krk_distinct_occurrence_absent, krk_declaration_ignored_present,
+  krk_synthetic_same_structure_present, krk_synthetic_different_structure_absent, krk_two_distinct_keys_coexist
+}
+
+// THE EMITTED ARM of the key-realization lookup fixture (test.fixture.key_realization_lookup): it inserts
+// and looks up Map<NodeOccurrence, Int>, so its emitted Rust keys a HashMap<NodeOccurrence, _> requiring the
+// carrier's Eq + Hash. For this admitted carrier those are the DELEGATING impls (Eq -> node_occurrence_eq ->
+// node_same_occurrence; Hash -> node_occurrence_hash), NOT a field-by-field derive -- so this instrument both
+// RUNS the delegating impls and, on the discriminating collision case, would be RED if a field equality keyed
+// the map instead. Each fixture returns the correct answer (true); the arm is held when all agree. The
+// interpreted arm is test.claim.key_realization_lookup (the CLAIM route, the v2 evaluator) with the same
+// expectations; their agreement is the executed two-route comparison that the generated Rust trait impls
+// realize the interpreter's key semantics. (The former //v2 native-lane arm was deleted: the native lane runs
+// corpus-wide `infer` over the loaded fixture and refuses the synthetic occurrences via the pre-existing
+// infer_facts_lookup_miss_diagnostic -- the wrong home for a structural key control.)
+
+data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+
+type FixtureCase {
+  name: String
+  observed: Bool
+  expected: Bool
+}
+
+fn fixture_cases() -> List<FixtureCase> {
+  [
+    FixtureCase { name: "same_occurrence_present", observed: krk_same_occurrence_present(), expected: true },
+    FixtureCase { name: "distinct_occurrence_absent", observed: krk_distinct_occurrence_absent(), expected: true },
+    FixtureCase { name: "declaration_ignored_present", observed: krk_declaration_ignored_present(), expected: true },
+    FixtureCase { name: "synthetic_same_structure_present", observed: krk_synthetic_same_structure_present(), expected: true },
+    FixtureCase { name: "synthetic_different_structure_absent", observed: krk_synthetic_different_structure_absent(), expected: true },
+    FixtureCase { name: "two_distinct_keys_coexist", observed: krk_two_distinct_keys_coexist(), expected: true },
+  ]
+}
+
+fn verdict_word(held: Bool) -> String { if held { "held" } else { "not_held" } }
+
+fn bool_word(b: Bool) -> String { if b { "true" } else { "false" } }
+
+fn case_line(c: FixtureCase) -> String {
+  concat("case ", c.name, " ", verdict_word(held: c.observed == c.expected), " observed=", bool_word(b: c.observed), " expected=", bool_word(b: c.expected), "\n")
+}
+
+fn native_claim_report() -> NativeClaimReport {
+  let cases = fixture_cases()
+  let failed = count(filter(cases, c => c.observed != c.expected))
+  let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
+  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+}

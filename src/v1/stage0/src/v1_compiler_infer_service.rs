@@ -355,6 +355,98 @@ pub fn collect_callee_edges(
     }
 }
 
+pub fn push_callee_edge_unique(acc: Rc<CalleeAccum>, edge: Rc<CalleeEdge>) -> Rc<CalleeAccum> {
+    match (*callee_edge_dedup_key(edge.clone())).clone() {
+        CalleeEdgeDedup::NotTracked => acc.clone(),
+        CalleeEdgeDedup::Tracked { key: key, .. } => {
+            if crate::v1_compiler_infer_types::emit_map_has(acc.seen.clone(), key.clone()) {
+                acc.clone()
+            } else {
+                Rc::new(CalleeAccum {
+                    seen: v1_rt::rc_map_insert(acc.seen.clone(), key.clone(), true),
+                    result: v1_rt::rc_list_push(acc.result.clone(), edge.clone()),
+                })
+            }
+        }
+    }
+}
+
+pub fn merge_derived_callee_edges(
+    called: Rc<Vec<Rc<CalleeEdge>>>,
+    derived: Rc<Vec<Rc<CalleeEdge>>>,
+) -> Rc<Vec<Rc<CalleeEdge>>> {
+    {
+        let walked = called.iter().cloned().fold(
+            Rc::new(CalleeAccum {
+                seen: v1_rt::rc_empty_map::<String, bool>(),
+                result: Rc::new(vec![]),
+            }),
+            |acc: Rc<CalleeAccum>, edge: Rc<CalleeEdge>| push_callee_edge_unique(acc, edge.clone()),
+        );
+        let merged = derived.iter().cloned().fold(
+            walked.clone(),
+            |acc: Rc<CalleeAccum>, edge: Rc<CalleeEdge>| push_callee_edge_unique(acc, edge.clone()),
+        );
+        merged.result.clone()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AuthorityFindingAccum {
+    pub seen: Rc<HashMap<String, bool>>,
+    pub result: Rc<Vec<Rc<EffectIncompleteness>>>,
+}
+
+pub fn admitted_key_authority_findings(
+    derived: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> Rc<Vec<Rc<EffectIncompleteness>>> {
+    {
+        let callers = Rc::new(v1_rt::map_keys(&derived));
+        let seeded = Rc::new(AuthorityFindingAccum {
+            seen: v1_rt::rc_empty_map::<String, bool>(),
+            result: Rc::new(vec![]),
+        });
+        let walked = callers.iter().cloned().fold(seeded.clone(), |acc: Rc<AuthorityFindingAccum>, caller: String| match v1_rt::map_get(&derived, caller.clone()) {
+    std::option::Option::None => acc.clone(),
+    Some(edges) => edges.iter().cloned().fold(acc.clone(), |a: Rc<AuthorityFindingAccum>, edge: Rc<CalleeEdge>| match (*edge.clone()).clone() {
+    CalleeEdge::ResolvedCallee { identity: authority, call_site, .. } => {
+            let key = crate::v1_std_core::callable_identity(authority.clone());
+if crate::v1_compiler_infer_types::emit_map_has(a.seen.clone(), key.clone()) {
+                a.clone()
+            } else {
+                {
+                    let found = match v1_rt::map_get(&registry, key.clone()) {
+    Some(info) => match info.service_names.clone().first().cloned() {
+    Some(service) => v1_rt::rc_list_push(a.result.clone(), Rc::new(EffectIncompleteness::AdmittedKeyAuthorityNotEffectFree {
+    authority: authority.clone(),
+    service: service.clone(),
+    call_site: call_site.clone(),
+})),
+    std::option::Option::None => a.result.clone(),
+},
+    std::option::Option::None => v1_rt::rc_list_push(a.result.clone(), Rc::new(EffectIncompleteness::AdmittedKeyAuthorityUngrounded {
+    authority: authority.clone(),
+    call_site: call_site.clone(),
+})),
+};
+Rc::new(AuthorityFindingAccum {
+    seen: v1_rt::rc_map_insert(a.seen.clone(), key.clone(), true),
+    result: found.clone(),
+})
+}
+            }
+},
+    CalleeEdge::PrimitiveCallee => a.clone(),
+    CalleeEdge::FunctionValueCallee { call_site: _, .. } => a.clone(),
+    CalleeEdge::LocalBindingCallee { .. } => a.clone(),
+    CalleeEdge::UnresolvedCallee { .. } => a.clone(),
+}),
+});
+        walked.result.clone()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ItemCallees {
     pub item_identity: Rc<DeclaredCallableIdentity>,
@@ -371,6 +463,7 @@ pub fn item_callees_for(
     m: Rc<TypedModule>,
     module_name: String,
     item: Rc<Node>,
+    derived: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>,
 ) -> Rc<ItemCallees> {
     {
         let item_identity = Rc::new(DeclaredCallableIdentity {
@@ -388,19 +481,32 @@ pub fn item_callees_for(
                 called: Rc::new(vec![]),
             })
         } else {
-            Rc::new(ItemCallees {
-                item_identity: item_identity.clone(),
-                has_body: true,
-                called: collect_callee_edges(
+            {
+                let own = collect_callee_edges(
                     item.body.clone().clone().unwrap(),
                     m.type_env.source_indices.clone(),
-                ),
-            })
+                );
+                let derived_for_item = match v1_rt::map_get(
+                    &derived,
+                    crate::v1_std_core::callable_identity(item_identity.clone()),
+                ) {
+                    std::option::Option::None => Rc::new(vec![]),
+                    Some(edges) => edges.clone(),
+                };
+                Rc::new(ItemCallees {
+                    item_identity: item_identity.clone(),
+                    has_body: true,
+                    called: merge_derived_callee_edges(own, derived_for_item),
+                })
+            }
         }
     }
 }
 
-pub fn build_module_callees(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<ModuleCallees>>> {
+pub fn build_module_callees(
+    modules: Rc<Vec<Rc<TypedModule>>>,
+    derived: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>,
+) -> Rc<Vec<Rc<ModuleCallees>>> {
     Rc::new({
         let mut __result = Vec::new();
         for m in modules.iter().cloned() {
@@ -417,6 +523,7 @@ pub fn build_module_callees(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<Vec<Rc<Modu
                                 m.clone(),
                                 module_name.clone(),
                                 item.clone(),
+                                derived.clone(),
                             ));
                         }
                         __result
@@ -609,6 +716,15 @@ pub enum EffectIncompleteness {
         name: String,
         call_site: Rc<SourceSpan>,
     },
+    AdmittedKeyAuthorityUngrounded {
+        authority: Rc<DeclaredCallableIdentity>,
+        call_site: Rc<SourceSpan>,
+    },
+    AdmittedKeyAuthorityNotEffectFree {
+        authority: Rc<DeclaredCallableIdentity>,
+        service: String,
+        call_site: Rc<SourceSpan>,
+    },
 }
 
 pub fn unresolved_callee_edges(
@@ -789,12 +905,16 @@ pub fn expansion_pass_bound(registry: Rc<HashMap<String, Rc<ItemInfo>>>) -> i64 
 pub fn expand_transitive_services(
     modules: Rc<Vec<Rc<TypedModule>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    derived: Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>>,
 ) -> Rc<ServiceEffectAnalysis> {
     {
-        let module_callees = build_module_callees(modules);
+        let module_callees = build_module_callees(modules, derived.clone());
         let unresolved = v1_rt::concat(
-            unresolved_callee_edges(module_callees.clone()),
-            unjoinable_callee_edges(module_callees.clone(), registry.clone()),
+            v1_rt::concat(
+                unresolved_callee_edges(module_callees.clone()),
+                unjoinable_callee_edges(module_callees.clone(), registry.clone()),
+            ),
+            admitted_key_authority_findings(derived.clone(), registry.clone()),
         );
         let closed = expand_transitive_services_loop(
             module_callees.clone(),

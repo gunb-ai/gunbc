@@ -1244,6 +1244,37 @@ pub fn rc_map_merge<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
     result
 }
 
+// THE ONE REPRESENTATIVE-PRESERVING INSERT AUTHORITY FOR ADMITTED KEY CARRIERS (roadmap node
+// routed-carrier-key-equality-realization; side-chat ruling 2026-12-10: ONE representative-preserving
+// insert authority -- retention is implemented ONCE, here. An ADMITTED map
+// compares its keys by the DECLARED relation (realized on the emitted carrier by the delegating
+// Eq/Hash the key judgment emits for its admitted instantiation), and im's insert REPLACES the
+// stored (K, V) pair: an insert at an equivalent key would RE-KEY the entry, so enumeration and
+// serialization would answer with the replacing key instead of the original representative -- the
+// divergence the interpreted route does not have (its std HashMap keeps the existing key).
+// get_key_value resolves through the realized relation; re-inserting the STORED key keeps the
+// entry's original representative while the value updates. Unadmitted maps never reach these two
+// functions: rc_map_insert and rc_map_merge keep their existing behaviour unchanged, and the
+// emitter selects this bridge only where the checker's one key_realization_judgment admits the
+// map argument's key carrier at the position the write op is lowered. The admitted MERGE helper
+// this row once shipped was DELETED per manager ruling msg_00c45061 (consumption rule): no call
+// site reaches an admitted merge -- every v1-dialect map_merge merges Map<String, _>, whose
+// kernel-spelled keys take the Structural arm -- so code must not ship without a consumer.
+// A future admitted merge, when a consumer exists, CONSUMES this insert authority (the fold shape
+// the retention control pins), never a second retention implementation.
+pub fn rc_map_insert_admitted<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
+    map: Rc<HashMap<K, V>>,
+    key: K,
+    value: V,
+) -> Rc<HashMap<K, V>> {
+    let mut m = map;
+    let existing = Rc::make_mut(&mut m)
+        .get_key_value(&key)
+        .map(|(k, _)| k.clone());
+    Rc::make_mut(&mut m).insert(existing.unwrap_or(key), value);
+    m
+}
+
 pub fn rc_index_by<V: Clone, F: Fn(&V) -> String>(
     list: Rc<Vec<V>>,
     key_fn: F,
