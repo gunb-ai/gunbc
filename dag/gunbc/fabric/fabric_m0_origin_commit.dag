@@ -30,6 +30,8 @@ import gunbc.cloudflare.r2_staged_transfer {
 import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain }
 import gunbc.cloudflare.r2_origin_object {
   OriginPut,
+  OriginPutStep,
+  OriginPutPreconditionRefused,
   OriginPutAnswer,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
@@ -153,7 +155,10 @@ fn commit_manifest_to_origin(
   let fetch = fetch_origin_object(key: slot, token_source: token_source)
   OriginCommitObservation {
     slot: slot,
-    transport: transport_of_origin_put(slot: slot, manifest_digest: manifest_digest, put: put.verdict, fetch: fetch.outcome),
+    transport: match put.verdict {
+      OriginPutStep { delivery: delivery } => transport_of_origin_put(slot: slot, manifest_digest: manifest_digest, put: delivery, fetch: fetch.outcome)
+      OriginPutPreconditionRefused { key: _, cause: cause } => StoreDidNotAnswer { slot: slot, cause: cause }
+    },
     observed: manifest_read_of_origin_fetch(fetch: fetch.outcome),
     credential: put.credential,
     staging: fetch.staging,
@@ -289,7 +294,10 @@ fn commit_object_to_origin(permit: DataEffectPermit<BuildOutput, FilePath>, key:
       let put = put_origin_object(local_path: permit.value, key: key, token_source: token_source)
       let fetch = fetch_origin_object(key: key, token_source: token_source)
       OriginObjectWritten { commit: OriginObjectCommit {
-        readback: object_readback_of_origin_put(put: put.verdict, fetch: fetch.outcome),
+        readback: match put.verdict {
+          OriginPutStep { delivery: delivery } => object_readback_of_origin_put(put: delivery, fetch: fetch.outcome)
+          OriginPutPreconditionRefused { key: _, cause: _ } => ReadbackAbsent
+        },
         credential: put.credential,
         staging: fetch.staging,
       } }

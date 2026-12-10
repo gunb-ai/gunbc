@@ -231,9 +231,29 @@ fn resolve_origin_target_under(
 // THE WRITE'S WHOLE ANSWER: what the store said about this key, and whether the credential it was
 // said with is gone. A consumer that wants durability reads verdict; one that decides whether the
 // process may exit clean reads both.
+//
+// THE VERDICT IS A COPRODUCT, NOT A BARE DELIVERY. An unallocated target (no account id, no bucket,
+// an unminted write credential) is a LOCAL precondition decided by resolve_origin_target BEFORE any
+// transport runs -- nothing was sent, so there is no delivery to describe. It is OriginPutPreconditionRefused,
+// a process step BESIDE the carrier (the fabric_object_r2_unput / R2HeadAdvanceVerdict pattern). Only
+// once the target is ready is the PUT actually issued, and THAT is the carrier step. Mapping a local
+// refusal to ProvenNotSent (as line 255 did) wrongly issued a re-send licence and claimed a send that
+// was never attempted.
+type OriginPutVerdict
+  = OriginPutStep { delivery: Delivery<OriginPutAnswer, OriginPutUnanswered> }
+  | OriginPutPreconditionRefused { key: NonEmptyStr, cause: NonEmptyStr }
+
 type OriginPut {
-  verdict: Delivery<OriginPutAnswer, OriginPutUnanswered>
+  verdict: OriginPutVerdict
   credential: WriteCredentialCustody
+}
+
+// THE CARRIER, WHEN THERE IS ONE. A precondition refusal has no delivery to ask.
+fn origin_put_delivered(verdict: OriginPutVerdict) -> Delivery<OriginPutAnswer, OriginPutUnanswered>? {
+  match verdict {
+    OriginPutStep { delivery: delivery } => Present { value: delivery }
+    OriginPutPreconditionRefused { key: _, cause: _ } => none
+  }
 }
 
 fn origin_target_transfer(target: OriginTarget) -> R2TransferTarget? {
@@ -253,14 +273,14 @@ fn put_origin_object(
 ) -> OriginPut {
   match resolve_origin_target(direction: OriginWrite, key: key) {
     OriginTargetRefused { cause: cause } =>
-      OriginPut { verdict: proven_not_sent(cause: OriginPutUnanswered { key: key, cause: cause }), credential: WriteCredentialShredded }
+      OriginPut { verdict: OriginPutPreconditionRefused { key: key, cause: cause }, credential: WriteCredentialShredded }
     OriginTargetReady { locator: locator, access_key_id: access_key_id, token_value: token_value, precondition: precondition } => {
       let put = r2_put_staged_file(
         target: R2TransferTarget { locator: locator, access_key_id: access_key_id, token_value: token_value, precondition: precondition, report: ReportStatus },
         local_path: local_path,
         token_source: token_source,
       )
-      OriginPut { verdict: origin_put_of(key: key, verdict: put.verdict), credential: put.credential }
+      OriginPut { verdict: OriginPutStep { delivery: origin_put_of(key: key, verdict: put.verdict) }, credential: put.credential }
     }
   }
 }

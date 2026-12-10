@@ -2,7 +2,7 @@ module test.claim.cloudflare_r2_origin_object
 
 import std.types { Bool, String, NonEmptyStr, List, FilePath, Int }
 import std.optional { Present, Absent }
-import std.delivery { Answered, Uncertain, Delivery, settled_by_answer }
+import std.delivery { Answered, Uncertain, Delivery, settled_by_answer, is_settled, is_open, may_resend_non_idempotent }
 import std.decl_ref { decl_ref, DeclarationRef, declaration_ref_eq }
 import std.roster_frontier { FrontierRow, DeclSubject, PathSubject, frontier_rows_well_formed }
 import extdeps.shell.exec { process_observation }
@@ -88,6 +88,9 @@ import gunbc.cloudflare.r2_origin_object {
   resolve_origin_target,
   resolve_origin_target_under,
   OriginPut,
+  OriginPutStep,
+  OriginPutPreconditionRefused,
+  origin_put_delivered,
   put_is_clean,
   origin_fetch_of_staged,
 }
@@ -347,11 +350,25 @@ test fn origin_put_classifies_stored_present_refused_and_unknown() -> Bool {
 // cause string; a consumer that then confirmed the object by fetch published success over a leaked
 // token (gunbc#11157 review 64512). Custody is its own field, and a stored verdict stays stored.
 test fn origin_put_with_credential_residue_is_never_clean_and_keeps_its_verdict() -> Bool {
-  let leaked = OriginPut { verdict: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }), credential: WriteCredentialResidueRemains { cause: "left on disk" } }
-  let clean = OriginPut { verdict: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }), credential: WriteCredentialShredded }
+  let leaked = OriginPut { verdict: OriginPutStep { delivery: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }) }, credential: WriteCredentialResidueRemains { cause: "left on disk" } }
+  let clean = OriginPut { verdict: OriginPutStep { delivery: settled_by_answer(answer: OriginObjectStored { key: "k" as NonEmptyStr }) }, credential: WriteCredentialShredded }
   (put_is_clean(put: leaked) == false)
     && put_is_clean(put: clean)
-    && (match leaked.verdict { Answered { answer: OriginObjectStored { key: _ }, running: _ } => true  other => false })
+    && (match leaked.verdict {
+         OriginPutStep { delivery: Answered { answer: OriginObjectStored { key: _ }, running: _ } } => true
+         other => false
+       })
+}
+
+// RED (P1-a): an unallocated origin target is a LOCAL precondition refusal decided by the target
+// resolution -- NOT a ProvenNotSent delivery. There is no delivery to ask, so it is neither settled
+// nor open nor a re-send licence; origin_put_delivered finds nothing.
+test fn an_unallocated_origin_target_is_a_precondition_not_a_delivery() -> Bool {
+  let refused = OriginPut { verdict: OriginPutPreconditionRefused { key: "k" as NonEmptyStr, cause: "NO BUCKET ALLOCATED" as NonEmptyStr }, credential: WriteCredentialShredded }
+  match origin_put_delivered(verdict: refused.verdict) {
+    none => true
+    Present { value: d } => is_settled(d: d) || is_open(d: d) || may_resend_non_idempotent(d: d)
+  }
 }
 
 fn fetch_of(answer: S3TransferAnswer) -> OriginFetchVerdict {
