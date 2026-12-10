@@ -8,7 +8,7 @@ import std.measure { measure_count, second, ByteSize, byte_size }
 import std.content_hash { content_hash_of_value, serialize_content_hash }
 import extdeps.bazel.label { Label, render_label }
 import product.fabric.identity { FabricIdentity, ExecutionAttemptKey }
-import product.fabric.execution { LeaseIdentity, ExecutionReceipt, MaterializationReceipt, SettlementReceipt }
+import product.fabric.execution { execution_lease_identity, LeaseIdentity, ExecutionReceipt, MaterializationReceipt, SettlementReceipt }
 import gunbc.instrument_targets { self_host_label }
 import gunbc.fabric.fabric_witness_run { VerifiedGitCommitTree }
 import gunbc.target_invocation { ClaimHeld }
@@ -36,7 +36,7 @@ fn attempt() -> FabricIdentity<NonEmptyStr, ExecutionAttemptKey> {
 }
 
 fn lease() -> LeaseIdentity {
-  LeaseIdentity { lease_key: "srv3", resource_fingerprint: content_hash_of_value(value: "srv3"), generation: 1 }
+  execution_lease_identity( resource: "srv3", resource_fingerprint: content_hash_of_value(value: "srv3"), generation: 1)
 }
 
 fn build(text: String, runtime: UnitRuntimeReading) -> String {

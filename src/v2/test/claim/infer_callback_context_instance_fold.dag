@@ -1,0 +1,268 @@
+module v2.test.claim.infer_callback_context_instance_fold
+
+// THE RETURN CONTEXT REACHES THE CALLBACK'S INSTANCE ENVIRONMENT (Link B, 2026-12-10).
+//
+// WHAT WAS MEASURED BEFORE THIS CUT. At the N7 shape -- `bind_outcome<T, U>(o: Outcome<T>, f: fn(T) -> Outcome<U>) ->
+// Outcome<U>` called in the tail of a function declared `-> Outcome<Node>` -- the callback's formal reached the body
+// as `fn(Int) -> Outcome<U>`: the settled `o:` actual contributes T through `infer_settled_actual_instances`, while U
+// -- whose only evidence is the position's declared result -- never arrives, because that fold starts from an EMPTY
+// instance list. The consequence, measured on the real label: the body's construction is `ConstructTypeAbsent` naming
+// the coproduct's parameter, the callback value is `FunctionValueSignatureUndetermined`, and the application itself is
+// not derived. Meanwhile the same authority that seeds an application's argument judgment --
+// `infer_expected_return_seed`, RULE A -- was measured firing at a return-bearing application (a callee whose only type
+// variable sits in the codomain, with NO actuals at all, settles with that variable fixed from the declared return
+// alone). So the instance was established at the site and simply was not one of the callback fold's sources: a
+// scheduling and evidence-delivery problem, not a missing unification rule.
+//
+// WHAT THIS CUT DOES. The callback-expectation fold starts FROM the application's `infer_expected_return_seed` result
+// -- the same call, the same site, the same authority the argument judgment already uses, never a second copy of it --
+// and the settled actuals fold in over it, into ONE instance environment that the callback's formal is then
+// instantiated by. Link A delivers that codomain to the body. Nothing is inferred from the callback's own underived
+// result, no new unconstrained variable is minted, and no instance is fabricated for a binder no independent source
+// fixes.
+//
+// WHO OWNS A DISAGREEMENT. The matcher only LEARNS: `infer_match_generic_formal`'s binder arm keeps an existing
+// binding with no comparison. That is sound for learning precisely because the matcher does not decide refusals -- the
+// row's declared-position judgment does, located at the application. Measured on 2026-12-10 for BOTH conflict sources
+// (a callback body that settles a contradicting coproduct, and a settled non-callback actual that does), the call
+// refuses `application_argument_does_not_inhabit` with its locus on the application's own node. Controls `cbci_c_*`
+// below pin both, so a future "first wins" that silently drops the contradicting evidence fails.
+
+import std.types { Bool, Int, List }
+import std.optional { Absent, Optional, Present }
+import std.algebra { Cons, Empty, length }
+import v2.std.node { Node, TypeNode, node_subtree_nodes, positional_child_target_nodes, symbol_lexeme }
+import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, NodeLocus, Outcome, Rejected, diagnostics_fatal, diagnostics_fatal_reason }
+import v2.compiler.inferred_tree { ObligatedInferredTree }
+import v2.test.claim.infer_construct_cause_regimes {
+  CrgConstructionReading, CrgResolved, crg_construct_site_causes, crg_derived_instance_reprs, crg_inferred,
+  crg_missing_instance_of, crg_no_readings, crg_prelude, crg_prelude_carrier_swapped, crg_reading,
+  crg_readings_with_tag, crg_resolved_parts,
+  crg_settled_as, crg_site_missing, crg_stray_cause_count
+}
+import v2.test.claim.infer_callback_codomain_delivery {
+  cbcd_arrow_codomain_parts, cbcd_callable_arrow_nodes, cbcd_call_nodes,
+  cbcd_refusal_located_at_call
+}
+
+// THE N7 SHAPE, reduced. Same class profile as the real 1152..1560 neighbourhood: an unannotated callback whose body
+// matches on a call returning the coproduct, with a Rejected arm that mentions no parameter -- so the ONLY evidence
+// for the coproduct's parameter is the enclosing declared result.
+data cbci_bind_o: String = crg_prelude
+  + "fn bind_o<T, U>(o: Outcome<T>, f: fn(T) -> Outcome<U>) -> Outcome<U> {\n  match o {\n    Accepted { value: v } => f(v)\n    Rejected { diagnostics: r } => Rejected { diagnostics: r }\n  }\n}\n\n"
+  + "fn tok(text: Int) -> Outcome<Int> {\n  Accepted { value: text }\n}\n\n"
+  + "fn parse_mod(tokens: Int) -> Outcome<Int> {\n  Accepted { value: tokens }\n}\n\n"
+
+data cbci_n7: String = cbci_bind_o
+  + "fn g_parse(text: Int) -> Outcome<Int> {\n  bind_o(o: tok(text: text), f: fn(ts) {\n    match parse_mod(tokens: ts) {\n      Rejected { diagnostics: r } => Rejected { diagnostics: r }\n      Accepted { value: a } => Accepted { value: a }\n    }\n  })\n}\n"
+
+data cbci_n7_arms_rejected_first: String = cbci_bind_o
+  + "fn g_parse(text: Int) -> Outcome<Int> {\n  bind_o(o: tok(text: text), f: fn(ts) {\n    match parse_mod(tokens: ts) {\n      Accepted { value: a } => Accepted { value: a }\n      Rejected { diagnostics: r } => Rejected { diagnostics: r }\n    }\n  })\n}\n"
+
+// A settled NON-callback actual whose formal mentions the callee's parameter, plus a callback that DEMANDS the
+// instantiated parameter: the parameter's Int-ness is only usable if the settled actual reached the fold.
+data cbci_settled_actual: String = crg_prelude
+  + "fn bind_o<T, U>(o: Outcome<T>, f: fn(T) -> Outcome<U>) -> Outcome<U> {\n  match o {\n    Accepted { value: v } => f(v)\n    Rejected { diagnostics: r } => Rejected { diagnostics: r }\n  }\n}\n\n"
+  + "fn tok(text: Int) -> Outcome<Int> {\n  Accepted { value: text }\n}\n\n"
+  + "fn needs_int(n: Int) -> Outcome<Int> {\n  Accepted { value: n }\n}\n\n"
+  + "fn g_parse(text: Int) -> Outcome<Int> {\n  bind_o(o: tok(text: text), f: fn(ts) {\n    needs_int(n: ts)\n  })\n}\n"
+
+// CONFLICT, source (i): the position's declared result fixes U = Int while the callback's own body settles
+// Outcome<Bool>. CONFLICT, source (ii): a settled non-callback actual fixes U = Bool while the position fixes Int,
+// with the callback body U-neutral (only the Rejected arm, which names no parameter).
+data cbci_conflict_callback_body: String = cbci_bind_o
+  + "fn bools(n: Int) -> Outcome<Bool> {\n  Accepted { value: true }\n}\n\n"
+  + "fn g_parse(text: Int) -> Outcome<Int> {\n  bind_o(o: tok(text: text), f: fn(ts) {\n    bools(n: ts)\n  })\n}\n"
+
+data cbci_conflict_witness: String = crg_prelude
+  + "fn bind_u<T, U>(o: Outcome<T>, witness: U, f: fn(T) -> Outcome<U>) -> Outcome<U> {\n  match o {\n    Accepted { value: v } => f(v)\n    Rejected { diagnostics: r } => Rejected { diagnostics: r }\n  }\n}\n\n"
+  + "fn tok(text: Int) -> Outcome<Int> {\n  Accepted { value: text }\n}\n\n"
+  + "fn g_parse(text: Int) -> Outcome<Int> {\n  bind_u(o: tok(text: text), witness: true, f: fn(ts) {\n    Rejected { diagnostics: Diagnostic { code: 0 } }\n  })\n}\n"
+
+// NEITHER SOURCE: no coproduct anywhere near the position, and a payload that names no parameter. The fold may seed
+// nothing and the settled actuals fix nothing, so the binder stays the counted frontier.
+data cbci_no_context: String = crg_prelude
+  + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\n"
+  + "fn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+// NO EXPECTED RESULT, CALLBACK DERIVES ITS OWN: the coproduct's parameter is fixed by the body's own payload and no
+// position is involved. This is the regime Link B must leave EXACTLY as it was.
+data cbci_payload_only: String = crg_prelude
+  + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\n"
+  + "fn g(x: Int) -> Int {\n  keep_open(f: t => Accepted { value: t })\n}\n"
+
+fn cbci_head_and_args(t: ObligatedInferredTree, callee_repr: String) -> String {
+  match cbcd_call_nodes(t: t, callee_repr: callee_repr) {
+    Cons { head: call, tail: _ } =>
+      let parts = crg_resolved_parts(t: t, n: call)
+      parts.head + "|" + parts.args
+    _ => "no-such-call"
+  }
+}
+
+fn cbci_callback_codomain(t: ObligatedInferredTree) -> String {
+  match cbcd_callable_arrow_nodes(t: t) {
+    Cons { head: callback, tail: _ } =>
+      let parts = cbcd_arrow_codomain_parts(t: t, n: callback)
+      parts.head + "|" + parts.args
+    _ => "no-callable-type"
+  }
+}
+
+// THE CALLBACK BODY'S OWN CONSTRUCTIONS, scoped. The program ALSO contains the callee's generic body, and a generic
+// declaration's own constructions legitimately keep the callee's binder unbound -- that is the declaration typed in its
+// own context, not the callback's application. So the N7 controls name the CALLBACK's subtree and assert there, while
+// the whole-program hygiene (no construction anywhere lost its type, no stray cause) stays program-wide.
+fn cbci_callback_subtree(t: ObligatedInferredTree) -> List<Node> {
+  match cbcd_callable_arrow_nodes(t: t) {
+    Cons { head: callback, tail: _ } => node_subtree_nodes(root: callback)
+    Empty => []
+  }
+}
+
+fn cbci_callback_constructions(t: ObligatedInferredTree, tag: String) -> List<CrgConstructionReading> {
+  fold(cbci_callback_subtree(t: t), init: crg_no_readings, f: fn(acc, n) {
+    match crg_reading(t: t, n: n) {
+      Absent => acc
+      Present { value: r } => if r.tag == tag { Cons { head: r, tail: acc } } else { acc }
+    }
+  })
+}
+
+// EVERY judged construction of `tag` under the callback is Derived with exactly `head` and the single `instance`, at
+// least one is judged, and none failed any other way (`no-facts` is an unjudged pattern node, not a construction).
+fn cbci_callback_constructions_settled(t: ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
+  let readings = cbci_callback_constructions(t: t, tag: tag)
+  fold(readings, init: true, f: fn(ok, r) {
+    ok && (r.grounding == "no-facts" || (r.grounding == "D" && r.head == head && r.args == instance))
+  })
+    && fold(readings, init: false, f: fn(any, r) { any || (r.grounding == "D" && r.head == head && r.args == instance) })
+}
+
+// THE PROGRAM-WIDE HYGIENE: no construction lost its type and no cause sits beside another class.
+fn cbci_program_is_clean(t: ObligatedInferredTree) -> Bool {
+  crg_stray_cause_count(t: t) == 0 && length(xs: crg_construct_site_causes(t: t)) == 0
+}
+
+fn cbci_n7_settled(src: String, tag: String, head: String, instance: String) -> Bool {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      cbci_program_is_clean(t: t)
+        && cbci_callback_constructions_settled(t: t, tag: tag, head: head, instance: instance)
+  }
+}
+
+// (1) THE EXPECTED RESULT ESTABLISHES THE INSTANCE BEFORE THE CALLBACK, at the N7 shape: the callback body's own
+// constructions settle with the instance the enclosing declared result names, and nothing in the program lost a type.
+test fn cbci_a_the_expected_result_establishes_the_instance_before_the_callback() -> Bool {
+  cbci_n7_settled(src: cbci_n7, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && cbci_n7_settled(src: cbci_n7, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// (2) A SETTLED NON-CALLBACK ACTUAL KEEPS ITS COMPATIBLE INSTANCE. The callback's parameter arrives as the actual's
+// type: a call that DEMANDS Int judges, and the whole application settles.
+test fn cbci_b_a_settled_non_callback_actual_keeps_its_compatible_instance() -> Bool {
+  match crg_inferred(src: cbci_settled_actual) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      cbci_head_and_args(t: t, callee_repr: "p.needs_int") == "p.Outcome|#dag_binding_type_int"
+        && cbci_head_and_args(t: t, callee_repr: "p.bind_o") == "p.Outcome|#dag_binding_type_int"
+  }
+}
+
+// (3a) CONTEXT AND BODY DISAGREE => A LOCATED REFUSAL, NO OVERRIDING INSTANCE.
+test fn cbci_c_context_and_callback_body_disagree_refuses_located() -> Bool {
+  match crg_inferred(src: cbci_conflict_callback_body) {
+    Rejected { diagnostics: d } => cbcd_refusal_located_at_call(d: d, callee_repr: "p.bind_o")
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// (3b) CONTEXT AND A SETTLED ACTUAL DISAGREE => A LOCATED REFUSAL, NO OVERRIDING INSTANCE.
+test fn cbci_d_context_and_settled_actual_disagree_refuse_located() -> Bool {
+  match crg_inferred(src: cbci_conflict_witness) {
+    Rejected { diagnostics: d } => cbcd_refusal_located_at_call(d: d, callee_repr: "p.bind_u")
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+// (4) NO EXPECTED RESULT, THE CALLBACK DERIVES ITS OWN RESULT: the judgment this cut must not touch. The instance
+// comes from the payload exactly as it did before, and nothing about the fold's new source changes it.
+test fn cbci_e_no_expected_result_the_callbacks_own_payload_still_types_it() -> Bool {
+  crg_settled_as(src: cbci_payload_only, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// (5) NEITHER SOURCE => NO FABRICATED INSTANCE. With no position to seed from and no payload evidence, the binder
+// stays the counted frontier naming the coproduct's parameter.
+test fn cbci_f_neither_source_fabricates_no_instance() -> Bool {
+  crg_missing_instance_of(src: cbci_no_context, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+// (6) MATCH-ARM ORDER IS INVARIANT (D4/D5 do not cover arm order at a callback under a seeded context).
+test fn cbci_g_match_arm_order_gives_the_same_judgment() -> Bool {
+  cbci_n7_settled(src: cbci_n7, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && cbci_n7_settled(src: cbci_n7_arms_rejected_first, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && cbci_n7_settled(src: cbci_n7, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && cbci_n7_settled(src: cbci_n7_arms_rejected_first, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// (7) THE N7-SHAPED APPLICATION DERIVES COHERENTLY: constructor, match, callback and application all settle, with the
+// same head and instance, and no construction is left in the counted frontier.
+test fn cbci_h_the_n7_shaped_application_derives_coherently() -> Bool {
+  match crg_inferred(src: cbci_n7) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      cbci_head_and_args(t: t, callee_repr: "p.bind_o") == "p.Outcome|#dag_binding_type_int"
+        && cbci_callback_codomain(t: t) == "p.Outcome|#dag_binding_type_int"
+        && cbci_callback_constructions_settled(t: t, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+        && cbci_callback_constructions_settled(t: t, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+        && cbci_program_is_clean(t: t)
+  }
+}
+
+// (8) A PAYLOAD THAT CONFLICTS WITH THE POSITION IS A REFUSAL, NOT A SILENT ADOPTION. `Tagged<T> = | Ok { payload:
+// Diagnostic } | Bad { value: T }`: only `Bad` mentions the parameter, so `Bad { value: true }` under a position that
+// fixes T := Int is a REAL contradiction -- the payload names the binder and disagrees with the independent source. The
+// application must refuse, located on itself, with the existing reason; adopting either side silently would be a
+// fabricated instance. (The complementary case -- an arm that names no parameter, where the position supplies what the
+// payload lacks -- is pinned in the regimes file as
+// `crg_a_the_position_supplies_what_an_arm_that_names_no_parameter_lacks`.)
+data cbci_conflicting_payload: String = crg_prelude_carrier_swapped
+  + "fn pass<C>(f: fn(Int) -> C) -> C {\n  f(1)\n}\n\nfn g(x: Int) -> Tagged<Int> {\n  pass(f: t => Bad { value: true })\n}\n"
+
+// The position (the pass application) fixes C = p.Tagged<Int>, so the callback's
+// p.Tagged.Bad payload has field value: Int. Its body writes Bad{value: true}, which
+// contradicts the position rather than merely supplying what an arm leaves open. The
+// refusal must be fatal, must carry the reason that names the offending field value,
+// and must sit on a NodeLocus: a silent adoption of the position instance would leave
+// the conflicting payload accepted.
+test fn cbci_i_a_payload_conflicting_with_the_position_refuses_located() -> Bool {
+  match crg_inferred(src: cbci_conflicting_payload) {
+    Rejected { diagnostics: d } => cbci_refusal_is_on_the_conflicting_field_value(d: d)
+    Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
+fn cbci_refusal_is_on_the_conflicting_field_value(d: NonEmptyDiagnostics) -> Bool {
+  symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) == ^record_field_value_does_not_inhabit
+    && match diagnostics_fatal(d: d).at {
+         NodeLocus { anchor: _ } => true
+         _ => false
+       }
+}
+
+// (8b) AND IT REFUSES FOR THE RIGHT REASON AT THE RIGHT NODE, not because the program failed to elaborate: the same
+// fixture with a COHERENT payload (the parameter's own type) accepts and settles from the position. The two together
+// rule out "the fixture is simply broken" as an explanation of (8).
+data cbci_coherent_payload: String = crg_prelude_carrier_swapped
+  + "fn pass<C>(f: fn(Int) -> C) -> C {\n  f(1)\n}\n\nfn g(x: Int) -> Tagged<Int> {\n  pass(f: t => Bad { value: t })\n}\n"
+
+test fn cbci_j_the_same_fixture_with_a_coherent_payload_accepts() -> Bool {
+  match crg_inferred(src: cbci_coherent_payload) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      length(xs: crg_construct_site_causes(t: t)) == 0
+        && cbci_callback_constructions_settled(t: t, tag: "p.Tagged.Bad", head: "p.Tagged", instance: "#dag_binding_type_int")
+  }
+}

@@ -6,7 +6,7 @@ import extdeps.currency.currency { Usd, Eur }
 import std.nat { Nat }
 import extdeps.accounting.budget { Appropriation }
 import extdeps.accounting.encumbrance { EncumbranceLedger, ExceedsAppropriation, UnknownEncumbrance, ExpenditureExceedsEncumbrance, AlreadyTerminal, DuplicateReference }
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest, MoneySettlementRequest, MoneyOutcome, AccountAdvanced, MoneyRefused, CurrencyMismatch, LedgerRefused, StaleLeaseGeneration, reserve_money, settle_money, release_money, account_committed }
+import product.fabric.budget { MoneyAccount, MoneyReservationRequest, MoneySettlementRequest, MoneyOutcome, AccountAdvanced, MoneyRefused, CurrencyMismatch, LedgerRefused, StaleLeaseGeneration, reserve_money, settle_money, release_money, account_committed, money_fence_of }
 import std.algebra { Cons, Empty }
 import std.live_tree { LiveTreeDisposition }
 
@@ -87,12 +87,45 @@ fn settle_on(a: MoneyAccount, reference: NonEmptyStr, generation: Int, micros: N
     a: a,
     request: MoneySettlementRequest {
       reference: reference,
-      generation: generation,
+      fence: money_fence_of(account: a.account, reference: reference, generation: generation),
       actual_spend: money_amount_micro(count: micros),
       currency: Usd,
       settled_at: "2026-08-18T02:00:00Z",
     },
   )
+}
+
+// The settlement boundary compares the PRESENTED fence, not one rebuilt from the reference. A fence
+// for a DIFFERENT reservation of the SAME account, at the held generation, is refused: only the
+// resource separates it from a legitimate settlement, so this proves the resource guard is live at
+// settle_money (before this change the presented side was rebuilt from the reference and the guard
+// could never fire). The matching fence on the same reservation is admitted, so the refusal is
+// discriminated by the resource, not by blanket refusal.
+test fn settling_with_a_fence_for_another_reservation_is_refused() -> Bool {
+  match advanced_account(o: reserve_on(a: usd_account, reference: "grant-1", generation: 1, micros: 400000)) {
+    Empty {} => false
+    Cons { head: held, tail: _ } =>
+      (match settle_money(a: held, request: MoneySettlementRequest {
+        reference: "grant-1",
+        fence: money_fence_of(account: held.account, reference: "grant-2", generation: 1),
+        actual_spend: money_amount_micro(count: 400000),
+        currency: Usd,
+        settled_at: "2026-08-18T02:00:00Z",
+      }) {
+        MoneyRefused { refusal: StaleLeaseGeneration { reference: _, presented: _ } } => true
+        _ => false
+      })
+        && (match settle_money(a: held, request: MoneySettlementRequest {
+          reference: "grant-1",
+          fence: money_fence_of(account: held.account, reference: "grant-1", generation: 1),
+          actual_spend: money_amount_micro(count: 400000),
+          currency: Usd,
+          settled_at: "2026-08-18T02:00:00Z",
+        }) {
+          AccountAdvanced { account: _ } => true
+          _ => false
+        })
+  }
 }
 
 // Reserving the maximum liability encumbers the full amount up front. This is
@@ -198,7 +231,7 @@ test fn releasing_a_hold_frees_its_headroom() -> Bool {
         o: release_money(
           a: held,
           reference: "grant-1",
-          generation: 1,
+          fence: money_fence_of(account: held.account, reference: "grant-1", generation: 1),
           reason: "attempt abandoned before execution",
           released_at: "2026-08-18T02:00:00Z",
         )
@@ -316,7 +349,7 @@ test fn a_released_reference_is_not_reusable() -> Bool {
         o: release_money(
           a: held,
           reference: "grant-1",
-          generation: 1,
+          fence: money_fence_of(account: held.account, reference: "grant-1", generation: 1),
           reason: "attempt abandoned before execution",
           released_at: "2026-08-18T02:00:00Z",
         )

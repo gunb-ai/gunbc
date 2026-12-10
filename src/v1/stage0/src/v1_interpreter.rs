@@ -20015,6 +20015,7 @@ fn multi_module_compile_fixture_value(
         crate::cli_run::MultiModuleCompileFixtureOutcome::CompileCompleted {
             module_count,
             emitted_files,
+            emitted_file_contents: _,
             resolved_rust_functions,
             diagnostics,
             source_digest,

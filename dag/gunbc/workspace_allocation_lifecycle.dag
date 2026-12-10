@@ -25,6 +25,7 @@ import extdeps.languages.json.emit { serialize_json }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_hold }
 import std.durable_exclusive_hold { HoldSlotFree }
 import gunbc.fabric.fabric_control_plane { fabric_hold_release_ref, CellHoldEnd, CellHoldEnded, release_reserved_cell_money_generation, fabric_cell_allocation_key, fabric_money_reservation_ref }
+import product.fabric.budget { money_fence_of }
 
 // Sanitation is the existing lifecycle's verdict, and it must have become durable. A successful
 // stop, elapsed lease, clean-looking console, or cleanup command exit cannot mint this carrier.
@@ -56,12 +57,21 @@ fn workspace_release_sanitized(cells: FabricAllocationStore, sanitized: Workspac
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_complete_teardown")]
  {
   let reservation = sanitized.reservation
+  let money_reservation = fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
   release_reserved_cell_money_generation(
     store: cells,
     slot_key: fabric_cell_allocation_key(slot: reservation.slot),
     acquired_generation: reservation.generation,
-    reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer),
-    money_generation: reservation.money_generation,
+    reservation: money_reservation,
+    // The money fence is built from RECORDED money material: the reservation's
+    // own account, its stored money epoch (WorkspaceReservation.money_generation)
+    // and the reference derived from its stored demand/offer -- never from the
+    // execution lease counter, never the expected identity at the check.
+    money_fence: money_fence_of(
+      account: reservation.money_account.account,
+      reference: money_reservation,
+      generation: reservation.money_generation,
+    ),
     reason: workspace_release_reason,
     released_at: released_at,
     account: reservation.money_account,

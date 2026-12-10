@@ -2799,6 +2799,14 @@ fn run_claim_selection(
 /// copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is read.
 pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
 
+/// THE OTHER CAUSAL INPUT THIS BINARY CARRIES: the toolchain that compiled it, observed by build.rs
+/// under the same pin this checkout declares. Read together with `CARRIED_BUILD_SLICE_IDENTITY` by
+/// `closure_identity::transform_content_digest`, which folds the two into the native compiler's
+/// identity; neither is the identity on its own. Carried rather than observed at run time because
+/// the image's causes are fixed when it is built, and because the guest or store unit that runs a
+/// copied binary may have no toolchain to observe.
+pub const CARRIED_BUILD_TOOLCHAIN_IDENTITY: &str = env!("GUNBC_BUILD_TOOLCHAIN_IDENTITY");
+
 /// `gunbc.target_invocation` `BinaryProvenanceObservation`, mirrored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryProvenanceObservation {

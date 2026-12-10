@@ -51,9 +51,13 @@ import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 // measured and the compiler that measured it. source_digest is a structural fnv1a64 over the entry
 // spelling and every (path, content) pair in the order supplied - a reordering is a different
 // subject and a whitespace edit is a different subject. compiler_digest is closure_identity
-// transform_content_digest, the content hash of the running compiler binary, which is already the
-// single authority every identity key in the seed consumes for compiler identity rather than a
-// second executable read. Both are absent from the FixtureInstrumentRefused arm on purpose: that
+// transform_content_digest, the native compiler's identity DERIVED FROM ITS CAUSAL SOURCES — the
+// read set the seed was built from (gunbc.seed_build_inputs, narrowed to the linked crates) and the
+// toolchain that compiled it — which is the single authority every identity key in the seed consumes
+// for compiler identity rather than a second derivation per consumer. It is deliberately NOT the
+// content hash of the running binary: the image embeds the checkout's commit, so an image hash keyed
+// this instrument again on a corpus-only commit, naming no change in what the compiler is. Both are
+// absent from the FixtureInstrumentRefused arm on purpose: that
 // arm reports that no subject was formed, and stamping a digest on it would name a measurement that
 // did not happen.
 
@@ -413,9 +417,24 @@ type RunnerFixtureModule {
   body: RunnerFixtureBody
 }
 
+// HOW THE FIXTURE'S BYTES REACH A COMPILER — the DECLARED ACQUISITION CONTRACT. It is DECLARED by
+// which constructor builds the manifest, never inferred from `modules.len()`. A hermetic manifest
+// is compiled by the tested host realization, which renders EVERY module through the ordinary
+// compiler and can therefore evidence emission (emitted files, module count, digests); a
+// measure-armed single source is compiled by the census fold, which is armed for measurement and
+// renders NOTHING, so it can evidence the blocking histogram but never emission. The two folds SHARE
+// A REPRESENTATION (the diagnostic vector), NOT SEMANTICS: deciding the fold by module COUNT would
+// send a one-module hermetic fixture down the render-nothing fold and silently drop its positive
+// emission controls, which is the fork #17713's own review named. A constructor says which subject
+// the claim is measuring and the route obeys it.
+type FixtureAcquisition
+  = MeasureArmedSingleSource
+  | HermeticRenderedManifest
+
 type RunnerFixtureManifest {
   modules: List<RunnerFixtureModule>
   entry: NonEmptyStr
+  acquisition: FixtureAcquisition
 }
 
 // ONE LOCATED REFUSAL: the class half of the host's `compile_clean_diagnostic_histogram_key` and
@@ -494,6 +513,7 @@ type CensusSelector
   | AllRows
   | Classes { classes: List<String>, severity: Severity }
   | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+  | NotLocated { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
 
 // THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
 // bodies are `Eq { 0 }`; there is no `AtMost` because none is used.
@@ -534,6 +554,64 @@ type CompileExpectation
   | UnnamedRefusalExpected { rendered_path: NonEmptyStr }
   | CensusExpected { predicate: CensusPredicate }
   | CensusPairExpected { source_b: String, relation: CensusPairRelation }
+  // THE POSITIVE EMISSION CONTROL. The hermetic host fold reported the compile COMPLETED with ZERO
+  // blocking diagnostics, at least one EMITTED file, and a POSITIVE module count. This is what the
+  // arity/omission/collision witnesses' original positive controls required and what the diagnostic
+  // census alone cannot say: the multi-module fold projected `CompileCompleted` down to its diagnostic
+  // set and DISCARDED the emitted-file list and module count, so a port that kept only "zero
+  // diagnostics" would green on a compile that emitted nothing. The host outcome already carries these
+  // facts, so no second compile and no re-derived digest: the source/compiler digests are `NonEmptyStr`
+  // in the outcome type, so their nonemptiness is discharged by the type. Authorable only on a
+  // `HermeticRenderedManifest`; the measure-armed fold renders nothing and the runner refuses that
+  // pairing by name.
+  | CompletedEmissionExpected { }
+  // THE MODULE COUNT, PINNED. The arity/collision/undeclared/... witnesses' original oracle asserted
+  // `compiled && module_count == N` (and sometimes `> 0`): that EVERY module of the manifest was
+  // compiled. A bare `> 0` would green on a compiler that dropped a module, so where the expected
+  // count is the manifest's own module count the claim pins `== N` — an obligation, not a decoy. It
+  // reuses the census's `CensusCmp` algebra (`cmp_eq` / `cmp_at_least`) the way `row_count` does; the
+  // count is the host fold's `module_count`, read from the SAME hermetic host outcome `CompletedEmissionExpected`
+  // reads, so no second compile. Authorable only on a `HermeticRenderedManifest`; the measure-armed
+  // fold reports no module count and the runner refuses the pairing by name.
+  | ModuleCountExpected { cmp: CensusCmp, k: Int }
+
+// THE STRUCTURED REGISTRY PROJECTION. The resolved-registry signature for
+// `(owner_module, declaration_name)` must have EXACTLY `ordered_parameter_names` (ordered, exact).
+// This is the one fact inexpressible as emitted text: the Rust emit folds parameters through
+// `emit_ident`/resource-use transforms, so an `includes` on the emitted file cannot pin the ORDER and
+// MEMBERSHIP of the authored parameter names at registry grain — only the resolved-registry projection
+// can. The names are read off one run of the claim (`[fixture-row] ... arm=projection
+// observed_params=[...]`), not invented. Authorable only on a `HermeticRenderedManifest`; the
+// measure-armed fold builds no projection and the runner refuses that pairing by name. A named
+// `(owner, declaration)` the closure does not contain is the harness's error — a typed refusal, never a
+// did-not-hold that would let a mistyped name pass as a discriminating red.
+  | ResolvedRustFnsExpected {
+      owner_module: NonEmptyStr
+      declaration_name: NonEmptyStr
+      ordered_parameter_names: List<String>
+    }
+
+// THE CONTAINMENT FORMS OF THE SAME PROJECTION ARM. The exact arm above pins the WHOLE ordered list;
+// these pin only whether ONE named parameter is a MEMBER of that list — `Contains` holds when the
+// registry row for (owner, declaration) is PRESENT and its ordered_parameter_names CONTAIN the named
+// parameter; `Lacks` holds when the row is PRESENT and they do NOT. This is the faithful port of the
+// witnesses that asserted `resolved_rust_fn_has_parameter` / `!resolved_rust_fn_has_parameter`: those
+// oracles test membership of one parameter, and pinning the whole list would turn them into change
+// detectors that go red when an unrelated emitter change adds or reorders an INCIDENTAL parameter,
+// while the property they test still holds. So a claim that named has/!has uses these; a claim whose
+// whole list is the obligation uses the exact arm above. Both are fail-closed the same way: an absent
+// (owner, declaration) is the typed `ProjectionDeclarationAbsent` refusal, never a did-not-hold — for
+// `Lacks` in particular, `ResolvedRustFnAbsent` must NOT green a "lacks parameter" red.
+  | ResolvedRustFnContainsExpected {
+      owner_module: NonEmptyStr
+      declaration_name: NonEmptyStr
+      parameter_name: NonEmptyStr
+    }
+  | ResolvedRustFnLacksExpected {
+      owner_module: NonEmptyStr
+      declaration_name: NonEmptyStr
+      parameter_name: NonEmptyStr
+    }
 
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
@@ -575,9 +653,41 @@ fn tree_file_fixture_module(read_from: String) -> RunnerFixtureModule {
 }
 
 // A LAYER-1 MANIFEST: one module, which is the entry. Layer 2 adds the multi-module constructor to
-// this same family rather than starting a second one.
+// this same family rather than starting a second one. THIS constructor DECLARES the measure-armed
+// single source: the census fold the deleted `compile_dag_diagnostic_census` drove, armed for
+// measurement and rendering nothing. Its 810 census claims read the blocking histogram, so the
+// measure-armed bracket is the one that raises the diagnostics they pinned — verdicts equal before
+// and after by construction.
 fn single_module_fixture(source: RunnerFixtureModule) -> RunnerFixtureManifest {
-  RunnerFixtureManifest { modules: [source], entry: source.path }
+  RunnerFixtureManifest {
+    modules: [source],
+    entry: source.path,
+    acquisition: MeasureArmedSingleSource
+  }
+}
+
+// A FIXTURE MODULE AT AN EXPLICIT COMPILE PATH (layer 2, family B). A multi-module subject needs
+// each module to enter at its own path; inline_fixture_module pins the single emit-check path, so
+// multi-module claims author the sibling modules here. The module IDENTITY is the `module X`
+// declaration inside `content`; `path` is where the bytes enter the compile.
+fn inline_fixture_module_at(path: String, content: String) -> RunnerFixtureModule {
+  RunnerFixtureModule { path: path as NonEmptyStr, body: InlineFixtureContent { content: content } }
+}
+
+// A HERMETIC MANIFEST (family B): one OR MORE modules and the entry that names one of them, compiled
+// by the tested host realization which renders EVERY module. THIS constructor DECLARES the hermetic
+// acquisition — the fold the deleted `compile_dag_multi_module_fixture` drove, whose positive controls
+// require compile-completed + zero diagnostics + nonempty emitted files + positive module count + the
+// source/compiler digests. A single-module hermetic fixture uses this constructor too (it takes ONE
+// module); it must NOT be routed by module count, because the render-nothing live fold would drop
+// those emission facts. Same `RunnerFixtureManifest` family as `single_module_fixture`, not a second
+// one (#17579 route).
+fn manifest_fixture(modules: List<RunnerFixtureModule>, entry: String) -> RunnerFixtureManifest {
+  RunnerFixtureManifest {
+    modules: modules,
+    entry: entry as NonEmptyStr,
+    acquisition: HermeticRenderedManifest
+  }
 }
 
 fn emitted_text_expected(
@@ -659,6 +769,92 @@ fn row_refused(
     fixture: fixture,
     expectation: unnamed_refusal_expected(rendered_path: rendered_path)
   )
+}
+
+// THE POSITIVE EMISSION CONTROL as a row: the hermetic host fold completed, reported zero blocking
+// diagnostics, emitted at least one file, and a positive module count. Companion to a class-count
+// `row_count` over the SAME fixture: the census says which diagnostics fire, this says the subject
+// actually compiled and emitted something, so the pair does not green on an empty compile.
+fn row_completed_emission(fixture: RunnerFixtureManifest) -> CompileFixtureRow {
+  compile_fixture_row_for(fixture: fixture, expectation: CompletedEmissionExpected { })
+}
+
+// THE STRUCTURED PROJECTION ROW: the resolved-registry signature for (owner_module, declaration_name)
+// must have EXACTLY ordered_parameter_names (ordered, exact). Ordered parameter names are inexpressible
+// as emitted text (the Rust emit folds params through emit_ident/resource-use transforms), which is why
+// this reads the registry projection rather than the emitted bytes. The names are copied from one run of
+// the claim (`arm=projection observed_params=[...]`), not retyped. Authorable only on a
+// HermeticRenderedManifest; an absent (owner, declaration) is a typed refusal, not a did-not-hold.
+fn row_resolved_rust_fn(
+  fixture: RunnerFixtureManifest,
+  owner_module: String,
+  declaration_name: String,
+  ordered_parameter_names: List<String>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: ResolvedRustFnsExpected {
+      owner_module: owner_module as NonEmptyStr,
+      declaration_name: declaration_name as NonEmptyStr,
+      ordered_parameter_names: ordered_parameter_names
+    }
+  )
+}
+
+// THE CONTAINMENT PROJECTION ROW (faithful `has_parameter`): the registry row for
+// (owner_module, declaration_name) must be PRESENT and its ordered parameter names must CONTAIN
+// parameter_name. Only membership of the named parameter is pinned, so an incidental parameter added
+// or reordered by an unrelated emitter change does not flip this verdict. An absent (owner,
+// declaration) is the typed `ProjectionDeclarationAbsent` refusal, never a did-not-hold.
+fn row_resolved_rust_fn_containing(
+  fixture: RunnerFixtureManifest,
+  owner_module: String,
+  declaration_name: String,
+  parameter_name: String
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: ResolvedRustFnContainsExpected {
+      owner_module: owner_module as NonEmptyStr,
+      declaration_name: declaration_name as NonEmptyStr,
+      parameter_name: parameter_name as NonEmptyStr
+    }
+  )
+}
+
+// THE CONTAINMENT PROJECTION ROW (faithful `!has_parameter`): the registry row for (owner_module,
+// declaration_name) must be PRESENT and its ordered parameter names must NOT contain parameter_name.
+// Fail-closed: an absent (owner, declaration) is the typed `ProjectionDeclarationAbsent` refusal, so a
+// missing row never greens a "lacks parameter" red — the fail-open the collision finding named.
+fn row_resolved_rust_fn_lacking(
+  fixture: RunnerFixtureManifest,
+  owner_module: String,
+  declaration_name: String,
+  parameter_name: String
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: ResolvedRustFnLacksExpected {
+      owner_module: owner_module as NonEmptyStr,
+      declaration_name: declaration_name as NonEmptyStr,
+      parameter_name: parameter_name as NonEmptyStr
+    }
+  )
+}
+
+// THE MODULE COUNT, PINNED, over the hermetic host fold. `cmp`/`k` reuse the census comparison algebra
+// (`cmp_eq`, `cmp_at_least`) exactly as `row_count` does; the value compared is the host fold's
+// `module_count` — how many modules the compile actually processed. A claim whose fixture has N modules
+// pins `cmp_eq()` with `k == N` to require that EVERY module was compiled; a bare `> 0` would green on
+// a compiler that dropped a module. When the expected count is just the manifest's own module count,
+// say so in the claim. Read from the same host outcome as `row_completed_emission`, never a second
+// compile; authorable only on a `HermeticRenderedManifest` (the measure-armed fold reports no count).
+fn row_module_count(
+  fixture: RunnerFixtureManifest,
+  cmp: CensusCmp,
+  k: Int
+) -> CompileFixtureRow {
+  compile_fixture_row_for(fixture: fixture, expectation: ModuleCountExpected { cmp: cmp, k: k })
 }
 
 // THE SAME REFUSAL, LOCATED: the claim names WHICH diagnostics refuse the fixture, and the row is
@@ -754,6 +950,21 @@ fn selector_located(
   severity: Severity
 ) -> CensusSelector {
   Located {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    severity: severity
+  }
+}
+
+// COMPLEMENT selector mirroring `selector_located`. `selector_not_located` counts rows at
+// `severity` whose `(class, subject)` is not the given key. `selector_not_located(c, s, Blocking)`
+// combined with `selector_located(c, s, Blocking)` asserts exactly the blocking rows are at `(c, s)`.
+fn selector_not_located(
+  diagnostic_class: String,
+  subject_name: String,
+  severity: Severity
+) -> CensusSelector {
+  NotLocated {
     diagnostic_class: diagnostic_class as NonEmptyStr,
     subject_name: subject_name,
     severity: severity

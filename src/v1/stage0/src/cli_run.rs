@@ -3938,6 +3938,13 @@ pub enum MultiModuleCompileFixtureOutcome {
     CompileCompleted {
         module_count: i64,
         emitted_files: Vec<String>,
+        /// The SAME emitted files as `emitted_files`, but paired with their rendered bytes
+        /// `(path, content)`, in emit order. The fold already holds these (`result.files`), so a
+        /// hermetic text/projection check reads them from THIS outcome with no second compile. Only
+        /// the route (`fixture_row_route`) consumes the contents; the `.dag` outcome type is unchanged
+        /// (its `.dag`-side consumers are the seed witnesses being deleted), so the interpreter
+        /// projection ignores this field.
+        emitted_file_contents: Vec<(String, String)>,
         resolved_rust_functions: Vec<ResolvedRustFnSignature>,
         diagnostics: Vec<CompileDiagnosticCensusRow>,
         source_digest: String,
@@ -8990,6 +8997,36 @@ pub enum FixtureCheckRefusal {
     /// fix. A relation read as equal, or as differing by the named key, when one side never answered
     /// would be could-not-measure wearing the subject's verdict -- the pair arm's red control.
     CensusPairNotRunnable { side: String, cause: String },
+    /// A MULTI-MODULE CENSUS MANIFEST whose a module's bytes come from a tree file. The multi-module
+    /// census arm reads inline module bodies through the host realization; a tree-file-sourced module
+    /// in a multi-module manifest is not yet read, so the harness refuses by name rather than compile
+    /// a manifest with a missing member. Single-module tree-file fixtures are unaffected.
+    MultiModuleTreeFileUnsupported { read_from: String },
+    /// A HERMETIC MANIFEST ASKED FOR AN ARM THE HOST REALIZATION DOES NOT REALIZE. The host fold
+    /// carries the census, the emission facts, the emitted `(path, content)` list and the resolved
+    /// registry projection, so the census, positive-control, module-count, hermetic-text and
+    /// projection arms are all realized over it from the ONE compile. The arms the host realization
+    /// cannot answer — a rendered-path `Refusal`/`UnnamedRefusal` (which need the single-module render
+    /// selection) and a `CensusPair` (a second source compiled by the measure-armed fold) — are refused
+    /// by name, so a partial host compile is never reported as a decision about the wider subject.
+    /// `arm` names the expectation that cannot be realized over a manifest.
+    ManifestArmUnsupported { module_count: usize, arm: String },
+    /// A POSITIVE EMISSION CONTROL OVER THE MEASURE-ARMED SINGLE FOLD. That fold is armed for
+    /// measurement and renders NOTHING, so it has no emitted-file list and no module count to check:
+    /// a completed/emitted/module-count control over it could only be answered by rendering, which is
+    /// the hermetic fold's job. Refused by name rather than answered with the census's empty render,
+    /// which would make "emitted nothing" read as "emitted the expected nothing".
+    PositiveControlNotHermetic,
+    /// THE PROJECTED DECLARATION THE CHECK NAMES DOES NOT EXIST in the compile's resolved registry.
+    /// The named `(owner_module, declaration_name)` matched nothing, so there was no signature to
+    /// compare parameter names against; answering `did-not-hold` would let a misspelled owner or
+    /// declaration pass as a discriminating red — the same rule that makes an unemitted read path a
+    /// refusal (`ReadPathNotEmitted`) rather than a false. This is the harness's fault (it named a
+    /// subject the closure does not contain), not the compiler's (the projection never produced it).
+    ProjectionDeclarationAbsent {
+        owner_module: String,
+        declaration_name: String,
+    },
 }
 
 impl FixtureCheckRefusal {
@@ -9007,6 +9044,14 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
             FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
             FixtureCheckRefusal::CensusPairNotRunnable { .. } => "census_pair_not_runnable",
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
+                "multi_module_tree_file_unsupported"
+            }
+            FixtureCheckRefusal::ManifestArmUnsupported { .. } => "manifest_arm_unsupported",
+            FixtureCheckRefusal::PositiveControlNotHermetic => "positive_control_not_hermetic",
+            FixtureCheckRefusal::ProjectionDeclarationAbsent { .. } => {
+                "projection_declaration_absent"
+            }
         }
     }
 }
@@ -9057,6 +9102,36 @@ impl std::fmt::Display for FixtureCheckRefusal {
                 "the census pair could not be decided: the '{side}' side's census could not be \
                  taken, so there is no operand to relate the other to, and no equal-or-differing \
                  verdict may be read from it: {cause}"
+            ),
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
+                f,
+                "a module of a multi-module census manifest reads its bytes from the tree file \
+                 '{read_from}'; the multi-module census arm reads inline module bodies, so the \
+                 harness refuses rather than compile a manifest with an unread member"
+            ),
+            FixtureCheckRefusal::ManifestArmUnsupported {
+                module_count,
+                arm,
+            } => write!(
+                f,
+                "a hermetic manifest of {module_count} module(s) asked for the '{arm}' arm, which \
+                 the host realization does not render (it lists emitted-file paths, not their \
+                 contents, and owns no render selection or second-source pair); the realized \
+                 hermetic arms are the census and the completed-emission control"
+            ),
+            FixtureCheckRefusal::PositiveControlNotHermetic => write!(
+                f,
+                "a completed/emitted/module-count positive control was asked of the measure-armed \
+                 single-source fold, which renders nothing and so reports no emitted files and no \
+                 module count; positive emission controls belong on a hermetic manifest"
+            ),
+            FixtureCheckRefusal::ProjectionDeclarationAbsent {
+                owner_module,
+                declaration_name,
+            } => write!(
+                f,
+                "the resolved registry has no declaration `{owner_module}::{declaration_name}`; a \
+                 projection check over an absent subject is the harness's error, not a did-not-hold"
             ),
         }
     }

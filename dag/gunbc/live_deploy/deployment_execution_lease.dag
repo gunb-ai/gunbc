@@ -1,0 +1,430 @@
+module gunbc.live_deploy.deployment_execution_lease
+
+// THE ONE EXCLUSION FOR ONE DEPLOYMENT'S MUTABLE STATE (A2 slice 2, side-chat ruling (a)).
+//
+// The live deployment is mutated from several routes — pair delivery (stage, publish, restart), the apply
+// legs, retraction — and a second writer that addresses the same selector, staging sibling and per-revision
+// locus while a first is mid-continuation produces the interrupted states the recovery table must then
+// untangle. Exclusion belongs to the DEPLOYMENT, not to whichever lane got there first: this module is the
+// single home that names the lease path and spells the fenced command, homed in gunbc.live_deploy (NOT in
+// pair delivery, NOT in an apply leg), so every writer addresses the SAME lock inode on the target host by
+// derivation, not by agreement.
+//
+// THE REALIZATION IS flock(1) (extdeps.tools.util_linux_flock) — the existing shared exclusion authority;
+// there is no new durable-hold protocol and no second counter. The lock is taken for the LIFETIME OF THE
+// WRAPPED COMMAND (man7.org flock(1): the kernel drops it when the process dies), so the wrap encloses the
+// ENTIRE executing continuation — observation, staging, publication, restart — never a short-lived command
+// that exits while later legs run. A caller that wants the exclusion must run its continuation AS the
+// wrapped command; nothing here grants a lease that survives its own return.
+//
+// THE PATH IS DERIVED, NEVER ASSIGNED: the admitted deployment identity (DeploymentId name + realizing
+// instance id + host identity, all from the admitted HostDashboardInstance record) joined with the stable
+// base root. Two writers of the same deployment derive the same path; a writer of a DIFFERENT deployment
+// cannot collide into this lease by reusing a base root, because the identity members differ. The identity
+// must be ADMITTED upstream (roadmap_dashboard_instance's own admission) — this module consumes the record's
+// identity members as given, it does not mint them.
+//
+// SPLIT OBLIGATION (side-chat ruling (b), recorded here so the seam stays honest): the lease excludes
+// writers that address it. Apply/retraction adoption is a separate named PR landing BEFORE any srv1 flip or
+// acceptance of the activation wall; until every writer of this deployment's mutable state goes through
+// under_lease, the exclusion is partial. The durable trigger for that adoption is
+// gunbc.live_deploy.deployed_tree_observation's lease trigger (kept open), and the activation wall must not
+// be credited as exclusive until then.
+
+import std.types { NonEmptyStr, String, Int, List, Char }
+import std.measure { Second }
+import std.algebra { trim, string_contains, Cons, Empty }
+import std.host_text { chars }
+import std.integer { int_to_decimal_string }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
+import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
+import std.optional { Optional, Present, Absent }
+
+// THE LOCK FILE LIVES UNDER THE DEPLOYMENT'S OWN STABLE BASE ROOT, named for the admitted identity that
+// realizes it. One dotfile per deployment, no directory to keep, no second namespace: the base root is
+// already the deployment-scoped ground the selector and loci stand on, so a writer that knows the base root
+// and the admitted identity addresses the lock by the same derivation it uses for everything else.
+fn deployment_execution_lease_path(
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  base_root: String
+) -> NonEmptyStr {
+  join(
+    [
+      base_root,
+      "/.gunbc-deployment-execution.",
+      host_identity,
+      ".",
+      deployment_name,
+      ".",
+      instance_id,
+      ".lock",
+    ],
+    "",
+  ) as NonEmptyStr
+}
+
+// THE CONFLICT STATUS IS NAMED, not improvised at a call site: flock reports "someone else could not be
+// given the lock" with THIS exit code (--conflict-exit-code). WHY 75 MEANS "NEVER LAUNCHED" WITH CERTAINTY:
+// flock uses the conflict code ONLY when lock acquisition fails, and the wrapped continuation CANNOT mint
+// 75 — the continuation is always the deployment's own unit entry, whose exit vocabulary is the two named
+// entry codes (success and the located failure); nothing inside it returns a subprocess's raw code as the
+// entry's own exit. A 75 from the fenced run is therefore flock's acquisition refusal, and the continuation
+// provably never started. Any OTHER non-zero exit stays honestly uncertain: flock itself can die before
+// launching (its own errors are exit 1/2), and a launched continuation's failure passes through unchanged —
+// the caller may classify that state as "did not complete", never as "did not start".
+data deployment_execution_held_exit: Int = 75
+
+// THE WRAP, spelled through the shared flock authority. The continuation is the argv of the WHOLE executing
+// leg, run under the exclusive lock with a bounded wait: the bound is the caller's budget as a std.measure
+// Second (never a bare integer), and a wait that expires reports the named conflict status without ever
+// starting the continuation — the writer does not proceed unlocked.
+fn deployment_execution_under_lease_command(
+  lock_path: NonEmptyStr,
+  wait: Second,
+  continuation: List<String>
+) -> List<String> {
+  flock_exclusive_wait_words(
+    lock_path: lock_path,
+    wait: wait,
+    conflict_exit_code: deployment_execution_held_exit,
+    command: continuation,
+  )
+}
+
+// THE FENCED RUN AS ONE SEALED ARGV: the wrap words spelled by the shared flock authority, split at
+// the program position the ArgvCommand model expects. The Empty arm is unreachable — the words always
+// begin with the flock row — and is written down rather than silently dropped.
+fn lease_flock_wrap_program() -> ProgramIdentity = uncataloged_program(invocation: flock_absolute_path)
+
+// THE WRAP AS AN ArgvCommand, WITHOUT A MINT FROM ARBITRARY WORDS (admission rule: the mint takes fixed
+// program rows, never a re-derived invocation). The shared flock authority spells the words; the argv form
+// is admitted ONLY when the words begin with exactly the shared flock row -- the head becomes the rostered
+// flock identity and the tail becomes the arguments. Words that deviate from the shared spelling are not a
+// world state to execute: they buy a refusal at the caller (Absent), never a command.
+fn deployment_execution_under_lease_argv(
+  lock_path: NonEmptyStr,
+  wait: Second,
+  continuation: List<String>
+) -> Optional<ArgvCommand> {
+  match deployment_execution_under_lease_command(lock_path: lock_path, wait: wait, continuation: continuation) {
+    Cons { head: first, tail: arguments } =>
+      if first == (flock_absolute_path as String) {
+        Present { value: argv_command(program: lease_flock_wrap_program(), arguments: arguments) }
+      } else {
+        Absent
+      }
+    Empty => Absent
+  }
+}
+
+// THE OUTCOMES OF ONE FENCED RUN. Three states, never conflated: the continuation ran under the lock; the
+// lease was held by another writer and the continuation NEVER RAN; the continuation ran and failed on its
+// own facts. A held lease is not a failure of the continuation, and a failed continuation is not contention
+// — the caller must be able to tell them apart to decide retry-vs-report.
+type DeploymentExecutionLeaseOutcome
+  = LeaseAcquiredRan { exit_code: Int }
+  | LeaseHeldByOther {}
+  | LeaseCommandFailed { exit_code: Int, stderr: String }
+
+fn deployment_execution_lease_outcome(exit_code: Int, stderr: String) -> DeploymentExecutionLeaseOutcome {
+  if exit_code == deployment_execution_held_exit {
+    LeaseHeldByOther {}
+  } else if exit_code == 0 {
+    LeaseAcquiredRan { exit_code: exit_code }
+  } else {
+    LeaseCommandFailed { exit_code: exit_code, stderr: stderr }
+  }
+}
+
+// ---------------------------------------------------------------- the child-side admission: the inherited fd IS the evidence
+
+// WHY AN ENV MARKER WAS DELETED. A variable readable in the environment is not evidence that THIS process
+// holds a lock — an operator (or a stray drop-in) could set it and skip the wrap entirely. The honest
+// boundary is the descriptor the wrap itself created: util-linux flock(1) opens the lock file, takes the
+// exclusive lock on that descriptor, and exec's the wrapped command with it inherited (same open file
+// description, same lock).
+//
+// THE INHERITED DESCRIPTOR IS DISCOVERED, NEVER ASSUMED (side-chat round, P1-1). An earlier shape assumed
+// "flock opens at fd 3" — a number that depends on which descriptors the parent happened to hold open.
+// The contract is now established from the kernel's own view: the child lists /proc/self/fd, asks the
+// kernel (stat -L, which DEREFERENCES the symlink to the open file, not the link itself) for each entry's
+// dev:inode, and admits exactly the descriptor whose identity AGREES with the derived lock path's identity.
+// A descriptor that is not this deployment's lock file never reaches flock; a process with no inherited
+// descriptor resolving to the lock inode has no hold and refuses terminally. The discovery operand is the
+// identity string, passed as a POSITIONAL to the probe script — data, never a re-parsed word.
+
+fn lease_stat_program() -> ProgramIdentity = uncataloged_program(invocation: "stat")
+
+fn lease_sh_program() -> ProgramIdentity = uncataloged_program(invocation: "sh")
+
+// THE DERIVED PATH'S IDENTITY: dev:inode of the lock path the lease module derived from the admitted
+// deployment identity — the reference every descriptor is measured against.
+fn deployment_execution_lease_path_identity_command(path: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: lease_stat_program(),
+    arguments: ["-c", "%d:%i", path as String],
+  )
+}
+
+// THE DISCOVERY: for each entry under /proc/self/fd, `stat -L` DEREFERENCES the symlink to the OPEN FILE
+// (without -L stat reads the procfs symlink itself — 30:4273-style — which is a fact about /proc, never
+// about the lock) and prints the descriptor NUMBER of every entry whose dev:inode equals the operand.
+// `set -f` disables glob expansion so no token of the listing can be expanded; the identity arrives as
+// positional $1 — data, never re-parsed.
+fn deployment_execution_lease_fd_discovery_command(lock_inode_identity: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: lease_sh_program(),
+    arguments: [
+      "-c",
+      concat(
+        "for f in /proc/self/fd/*; do if [ \"$(stat -L -c %d:%i \"$f\" 2>/dev/null)\" = \"$1\" ]; then basename \"$f\"; fi; done",
+      ),
+      "sh",
+      lock_inode_identity as String,
+    ],
+  )
+}
+
+// THE HOLD: flock --nonblock against the DISCOVERED descriptor (util-linux accepts a bare descriptor
+// number; success = the lock is ours on that description — already-held admits, free acquires, and either
+// way the child now holds it; refusal = it is not ours, and is never ours to assume). The fd word is the
+// fold-validated digit token, never ambient text.
+fn deployment_execution_lease_fd_hold_command(fd: NonEmptyStr) -> ArgvCommand {
+  argv_command(
+    program: flock_program(),
+    arguments: ["--nonblock", fd as String],
+  )
+}
+
+type LeasePathIdentity
+  = PathIdentityEstablished { identity: NonEmptyStr }
+  | LeaseAdmissionRefused { cause: NonEmptyStr }
+
+// READING 1 — the derived path's identity. An unreadable or empty stat REFUSES: unreadability is never
+// admitted as holding, and never admitted as "probably held".
+fn deployment_execution_lease_path_identity(read: ProcessOutcome) -> LeasePathIdentity {
+  match read {
+    ProcessOutputPresent { text: text } =>
+      let id = trim(s: text)
+      if id == "" {
+        LeaseAdmissionRefused { cause: "the derived lock path returned no identity (stat of the lock path was empty — unreadable is never admitted as holding)" as NonEmptyStr }
+      } else if !deployment_execution_lease_identity_shape(s: id) {
+        LeaseAdmissionRefused { cause: concat("the derived lock path returned an identity outside the dev:inode shape: ", id) as NonEmptyStr }
+      } else {
+        PathIdentityEstablished { identity: id as NonEmptyStr }
+      }
+    ProcessOutputAbsent =>
+      LeaseAdmissionRefused { cause: "the derived lock path identity could not be read (stat of the lock path produced no output)" as NonEmptyStr }
+    ProcessRefused { exit_code: code, stderr: err } =>
+      LeaseAdmissionRefused {
+        cause: concat(
+          "the derived lock path identity was refused (stat exit ",
+          concat(int_to_decimal_string(value: code), concat("): ", err.trim()))
+        ) as NonEmptyStr
+      }
+  }
+}
+
+// dev:inode shape: non-empty, contains ':', and no whitespace/control surprises — the characters `stat -c
+// %d:%i` can print. Colon membership plus the digit-only halves (checked here by character walk) pin the
+// shape without a regex.
+// THE EXACT dev:inode SHAPE, walked over the code points (the same honest walk the member folds use —
+// absence of a shape is admission refusal, never a defaulted pass): one colon, digits both sides,
+// nothing else. `stat -c %d:%i` prints exactly this; anything else was not produced by it.
+fn deployment_execution_lease_identity_shape(s: String) -> Bool {
+  match chars(text: s) {
+    Empty => false
+    Cons { head: first, tail: rest } =>
+      if deployment_execution_lease_digit(cp: first) {
+        deployment_execution_lease_shape_tail(cs: rest)
+      } else {
+        false
+      }
+  }
+}
+
+fn deployment_execution_lease_digit(cp: Int) -> Bool {
+  cp >= 48 && cp <= 57
+}
+
+fn deployment_execution_lease_shape_tail(cs: List<Char>) -> Bool {
+  match cs {
+    Empty => false
+    Cons { head: h, tail: t } =>
+      if deployment_execution_lease_digit(cp: h) {
+        deployment_execution_lease_shape_tail(cs: t)
+      } else if h == 58 {
+        deployment_execution_lease_after_colon(cs: t)
+      } else {
+        false
+      }
+  }
+}
+
+// AT LEAST ONE digit must follow the colon (the Empty arm refuses "5:"), and every character to
+// the end must be a digit (`after_colon_tail` exhausts successfully).
+fn deployment_execution_lease_after_colon(cs: List<Char>) -> Bool {
+  match cs {
+    Empty => false
+    Cons { head: h, tail: t } =>
+      deployment_execution_lease_digit(cp: h) && deployment_execution_lease_after_colon_tail(cs: t)
+  }
+}
+
+fn deployment_execution_lease_after_colon_tail(cs: List<Char>) -> Bool {
+  match cs {
+    Empty => true
+    Cons { head: h, tail: t } =>
+      deployment_execution_lease_digit(cp: h) && deployment_execution_lease_after_colon_tail(cs: t)
+  }
+}
+
+type LeaseFdDiscovery
+  = InheritedFdDiscovered { fd: NonEmptyStr, inode_identity: NonEmptyStr }
+  | LeaseAdmissionRefused2 { cause: NonEmptyStr }
+
+// READING 2 — the discovery. EXACTLY ONE line, all kernel digits, matching the established path identity:
+// zero or several descriptors resolving to the lock inode is NOT a hold, and a non-digit token never
+// reaches flock. Every refusal NAMES what was missing.
+fn deployment_execution_lease_fd_discovery(path: LeasePathIdentity, read: ProcessOutcome) -> LeaseFdDiscovery {
+  match path {
+    PathIdentityEstablished { identity: identity } =>
+      match read {
+        ProcessOutputPresent { text: text } =>
+          let fd = trim(s: text)
+          if fd == "" {
+            LeaseAdmissionRefused2 { cause: "no inherited descriptor resolves to this deployment's lock inode (the discovery found nothing to hold — an unwrapped entry, never a hold)" as NonEmptyStr }
+          } else if string_contains(s: fd, pattern: "\n") {
+            LeaseAdmissionRefused2 { cause: concat("several inherited descriptors resolve to this deployment's lock inode: ", fd) as NonEmptyStr }
+          } else if !deployment_execution_lease_fd_digits(s: fd) {
+            LeaseAdmissionRefused2 { cause: concat("the discovered descriptor token is outside the kernel-digit shape a descriptor number can have: ", fd) as NonEmptyStr }
+          } else {
+            InheritedFdDiscovered { fd: fd as NonEmptyStr, inode_identity: identity }
+          }
+        ProcessOutputAbsent =>
+          LeaseAdmissionRefused2 { cause: "the descriptor discovery produced no output (the inherited descriptor is not established)" as NonEmptyStr }
+        ProcessRefused { exit_code: code, stderr: err } =>
+          LeaseAdmissionRefused2 {
+            cause: concat(
+              "the descriptor discovery was refused (probe exit ",
+              concat(int_to_decimal_string(value: code), concat("): ", err.trim()))
+            ) as NonEmptyStr
+          }
+      }
+    LeaseAdmissionRefused { cause: cause } =>
+      LeaseAdmissionRefused2 { cause: cause }
+  }
+}
+
+fn deployment_execution_lease_fd_digits(s: String) -> Bool {
+  match chars(text: s) {
+    Empty => false
+    Cons { head: h, tail: t } => deployment_execution_lease_digit(cp: h) && deployment_execution_lease_digits_all(cs: t)
+  }
+}
+
+fn deployment_execution_lease_digits_all(cs: List<Char>) -> Bool {
+  match cs {
+    Empty => true
+    Cons { head: h, tail: t } => deployment_execution_lease_digit(cp: h) && deployment_execution_lease_digits_all(cs: t)
+  }
+}
+
+type DeploymentExecutionLeaseHolding
+  = LeaseHoldingAdmitted { inode_identity: NonEmptyStr }
+  | LeaseHoldingRefused { cause: NonEmptyStr }
+
+// READING 3 — the hold. SUCCESS IS THE SHARED AUTHORITY gunbc.command_runner::process_outcome_admitted:
+// `flock --nonblock <fd>` on a HELD descriptor exits 0 with EMPTY stdout, which classify renders as
+// ProcessOutputAbsent — a fold that demands stdout text refuses the legitimate holder (round-6 P1,
+// reviewer-executed). So Admitted = the command RAN (Present OR Absent); only ProcessRefused is the
+// negative, and it keeps its located cause (exit + stderr). The inner match names each refusal — it adds
+// no success semantics of its own; the authority alone decides, and any disagreement refuses.
+// Only then is the hold admitted, carrying the dev:inode identity that BOTH readings agreed on.
+fn deployment_execution_lease_holding_final(discovery: LeaseFdDiscovery, fd_hold: ProcessOutcome) -> DeploymentExecutionLeaseHolding {
+  match discovery {
+    InheritedFdDiscovered { fd: _, inode_identity: inode } =>
+      if !process_outcome_admitted(outcome: fd_hold) {
+        match fd_hold {
+          ProcessOutputPresent { text: _ } =>
+            LeaseHoldingRefused { cause: "the hold check and the shared success authority disagree (fail-closed: no admitted outcome, no lease)" as NonEmptyStr }
+          ProcessOutputAbsent =>
+            LeaseHoldingRefused { cause: "the hold check and the shared success authority disagree (fail-closed: no admitted outcome, no lease)" as NonEmptyStr }
+          ProcessRefused { exit_code: code, stderr: err } =>
+            LeaseHoldingRefused {
+              cause: concat(
+                "the inherited descriptor could not be held: flock --nonblock on the discovered descriptor was refused (exit ",
+                concat(int_to_decimal_string(value: code), concat("): ", err.trim(), " — this process is not the fenced child"))
+              ) as NonEmptyStr
+            }
+        }
+      } else {
+        LeaseHoldingAdmitted { inode_identity: inode }
+      }
+    LeaseAdmissionRefused2 { cause: cause } => LeaseHoldingRefused { cause: cause }
+  }
+}
+
+// THE CHILD'S ONE CALL — three sequenced readings at the ACTUAL derived path. A refusal short-circuits:
+// later readings never run once an earlier one has refused, so a child that has already lost the hold
+// boundary cannot even probe further. The caller may proceed with deployment effects ONLY on
+// LeaseHoldingAdmitted.
+fn deployment_execution_lease_admit_child(lock_path: NonEmptyStr) -> DeploymentExecutionLeaseHolding {
+  let path_read = run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: lock_path), transport: LocalExec)
+  let path_identity = deployment_execution_lease_path_identity(read: path_read)
+  match path_identity {
+    LeaseAdmissionRefused { cause: cause } => LeaseHoldingRefused { cause: cause }
+    PathIdentityEstablished { identity: identity } => {
+      let discovery_read = run_shell_command_capture(command: deployment_execution_lease_fd_discovery_command(lock_inode_identity: identity), transport: LocalExec)
+      let discovery = deployment_execution_lease_fd_discovery(path: path_identity, read: discovery_read)
+      match discovery {
+        LeaseAdmissionRefused2 { cause: cause } => LeaseHoldingRefused { cause: cause }
+        InheritedFdDiscovered { fd: fd, inode_identity: _ } => {
+          let fd_hold = run_shell_command_capture(command: deployment_execution_lease_fd_hold_command(fd: fd), transport: LocalExec)
+          deployment_execution_lease_holding_final(discovery: discovery, fd_hold: fd_hold)
+        }
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------- outer entry vs fenced child: one marker selects the ROUTE, only the fd proves the HOLD
+
+// The wrap (outer entry) re-runs the unit's own invocation words as the fenced command and marks the
+// continuation with this binding. A child that carries the marker takes the CHILD route — but the marker
+// establishes nothing on its own: the child route still passes through deployment_execution_lease_admit_child,
+// and a child whose admission refuses terminates LOUD and does NOT re-wrap. Recursion is therefore
+// impossible by construction: the only command that ever builds a flock wrap is the outer entry, and the
+// outer entry is only reached when the marker is absent.
+data deployment_execution_lease_child_role_env: NonEmptyStr = "GUNBC_DEPLOYMENT_EXECUTION_LEASE_ROLE"
+
+data deployment_execution_lease_child_role_value: NonEmptyStr = "continuation"
+
+type DeploymentExecutionLeaseRoute
+  = RouteWrapAsOuter {}
+  | RouteChildAdmitted { inode_identity: NonEmptyStr }
+  | RouteChildRefusedTerminal { cause: NonEmptyStr }
+
+// THE PURE ROUTE FOLD. Marker absent => outer (wrap); marker present => child, and the child's fate is
+// EXACTLY the admission outcome — refusal is terminal, never a second wrap, never a silent proceed.
+fn deployment_execution_lease_route(marker: String?, holding: DeploymentExecutionLeaseHolding) -> DeploymentExecutionLeaseRoute {
+  match marker {
+    Absent => RouteWrapAsOuter {}
+    Present { value: value } =>
+      if value != (deployment_execution_lease_child_role_value as String) {
+        RouteChildRefusedTerminal {
+          cause: concat("the execution-lease role marker carries a value outside the named continuation role: ", value) as NonEmptyStr
+        }
+      } else {
+        match holding {
+          LeaseHoldingAdmitted { inode_identity: inode } => RouteChildAdmitted { inode_identity: inode }
+          LeaseHoldingRefused { cause: cause } => RouteChildRefusedTerminal { cause: cause }
+        }
+      }
+  }
+}
