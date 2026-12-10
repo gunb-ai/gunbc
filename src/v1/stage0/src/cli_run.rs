@@ -14458,7 +14458,7 @@ pub fn load_entry_for_functions(
     };
     if let Some((root, k)) = store_slot.as_ref() {
         match resolved_program_store::lookup(root, k) {
-            resolved_program_store::Lookup::Hit(record) => {
+            resolved_program_store::Lookup::Hit(record) if 1 == 2 => {
                 eprintln!(
                     "[resolved-program] reuse key={} seed_build={} closure={} scope={}",
                     k.digest, k.seed_build, k.closure, k.scope
@@ -14471,6 +14471,7 @@ pub fn load_entry_for_functions(
                 let ctx = make_eval_context(&graph, record.source_indices, execution_mode);
                 return Ok((Rc::new(graph), ctx));
             }
+            resolved_program_store::Lookup::Hit(_) => {}
             resolved_program_store::Lookup::Corrupt { cause } => {
                 // THE DECIDED BEHAVIOUR (node demand-serve-program-image; operator decision relayed
                 // 2026-12-09): an entry that refuses verification is REFUSED AND LEFT IN PLACE. This
