@@ -1127,7 +1127,8 @@ fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, sn
 // calls it and the witness calls the same, so the standing is threaded in exactly one place and cannot be silently
 // dropped at :1129 while the witness builds its own (side-chat review F2 round 3, point 1).
 fn remote_build_request_result_of_driven(operation: RemoteBuildOperation, driven: RemoteBuildDriven) -> RemoteBuildRequestResult {
-  RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: driven.standing }
+  // PROBE (red, round-3 F2 point 1): drop the standing at the ONE shared construction -- the defect R1 must catch, now at the production boundary the witness also calls.
+  RemoteBuildRequestResult { operation: operation, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach, standing: none }
 }
 
 fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
