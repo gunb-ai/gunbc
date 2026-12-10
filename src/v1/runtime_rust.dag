@@ -114,7 +114,28 @@ fn rt_concat_trait() -> String {
     "impl<T: Clone> V2Concat for Vec<T> {\n",
     "    fn v1_concat(mut self, other: Vec<T>) -> Vec<T> { self.append(other); self }\n",
     "}\n\n",
-    "pub fn concat<T: V2Concat>(a: T, b: T) -> T { a.v1_concat(b) }\n\n")
+    "pub fn concat<T: V2Concat>(a: T, b: T) -> T { a.v1_concat(b) }\n\n",
+    // THE CONSTRUCTOR-TAG CAPABILITY, DECLARED ONCE (gunbc#17565, manager msg 33af6d05). A
+    // discriminant over a generic type parameter has no static tag at the lowering site, and no
+    // spelling of the parameter's name is an identity; the tag must come from the DECLARATION.
+    // The emitter therefore lowers `std.reflection.discriminant(v: T)` inside a fn whose parameter
+    // earned the tag bound to `v1_rt::DagConstructorTag::dag_constructor_tag(&v)`, and generates
+    // ONE impl per coproduct that instantiates such a generic in the emitted closure, its body the
+    // structural match over the DECLARED variants with `{ .. }` / `(_)` payload bindings -- built
+    // by the same arm builder the inline lowering uses, so the tag arms keep one authority.
+    // A coproduct earns an impl; nothing else ever does, so a non-coproduct cannot satisfy the
+    // bound: rustc refuses the instantiation at the consumer. There is no blanket impl and no
+    // spelling fallback on this trait.
+    "pub trait DagConstructorTag {\n",
+    "    fn dag_constructor_tag(&self) -> String;\n",
+    "}\n\n",
+    "/// Coproduct carriers reach generic seams behind an `Rc`; the delegation is the ONE\n",
+    "/// Rc answer -- the impl a coproduct earns stays the structural authority.\n",
+    "impl<T: DagConstructorTag + ?Sized> DagConstructorTag for std::rc::Rc<T> {\n",
+    "    fn dag_constructor_tag(&self) -> String {\n",
+    "        (**self).dag_constructor_tag()\n",
+    "    }\n",
+    "}\n\n")
 }
 
 fn rt_string_ops() -> String {

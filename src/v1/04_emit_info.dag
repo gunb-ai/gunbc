@@ -631,6 +631,19 @@ type EmitGraphInfo {
   map_key_required_type_names: Set<String>
   clone_impl_required_type_params: Map<String, Set<String>>
   map_key_bounded_type_params: Map<String, Set<String>>
+  // gunbc#17565: the constructor-tag bound family (see v1_rt::DagConstructorTag).
+  // fn_constructor_tag_bounds: per fn identity, the generic params whose bodies pass them to
+  // std.reflection.discriminant (seed) or forward them to a bounded callee (fixpoint).
+  // constructor_tag_impl_types: coproduct type names that instantiate a bound-carrying
+  // generic in this closure -- exactly the population that earns a generated impl.
+  // fn_constructor_tag_params: the constructor-tag-bounded generic params of the fn currently
+  // being emitted (inherited by its closures, where the seam call usually lives -- the tag_of
+  // closure is the specimen). Computed once per fn where fn_emit_info is assembled; the fn
+  // signature and the discriminant lowering both read THIS field, so the bound and the trait
+  // call can never disagree.
+  fn_constructor_tag_bounds: Map<String, List<String>>
+  constructor_tag_impl_types: Set<String>
+  fn_constructor_tag_params: List<String>
 
   fn_generic_param_names: List<String>
   fn_type_env: TypeEnv
@@ -696,6 +709,9 @@ fn empty_emit_graph_info() -> EmitGraphInfo {
     map_key_required_type_names: empty_set(),
     clone_impl_required_type_params: empty_map(),
     map_key_bounded_type_params: empty_map(),
+    fn_constructor_tag_bounds: empty_map(),
+    constructor_tag_impl_types: empty_set(),
+    fn_constructor_tag_params: [],
 
     fn_generic_param_names: [],
     fn_type_env: empty_type_env(),
@@ -735,6 +751,9 @@ fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names:
     map_key_required_type_names: emit_info.map_key_required_type_names,
     clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
     map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
     fn_generic_param_names: generic_param_names,
     fn_type_env: env,
     fn_return_type: emit_info.fn_return_type,
@@ -773,6 +792,9 @@ fn emit_info_with_fn_return(emit_info: EmitGraphInfo, fn_return_type: Node?) -> 
     map_key_required_type_names: emit_info.map_key_required_type_names,
     clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
     map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
     fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: emit_info.fn_type_env,
     fn_return_type: fn_return_type,
@@ -816,6 +838,9 @@ fn emit_info_with_expected_type(emit_info: EmitGraphInfo, expected_type: Node?) 
     map_key_required_type_names: emit_info.map_key_required_type_names,
     clone_impl_required_type_params: emit_info.clone_impl_required_type_params,
     map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
+    fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
+    constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+    fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
     fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: emit_info.fn_type_env,
     fn_return_type: emit_info.fn_return_type,
