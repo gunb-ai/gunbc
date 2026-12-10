@@ -895,19 +895,26 @@ type DeploymentExecutionLeaseBindingVerdict
 // located refusal; the found text is echoed for diagnosis exactly as the descriptor readings echo theirs.
 fn deployment_execution_lease_binding_verdict(read: ProcessOutcome, expected: NonEmptyStr) -> DeploymentExecutionLeaseBindingVerdict {
   match read {
-    ProcessOutputPresent { text: text } =>
-      if text == concat(expected as String, "\n") {
+    ProcessOutputPresent { text: text } => {
+      // THE COMPARISON IS TRAILING-NEWLINE-INDEPENDENT: the row is ONE line and must equal the expected
+      // row after surrounding-newline trim, and the file must carry no SECOND line (an internal newline
+      // survives the trim and refuses). The earlier exact `expected + "\n"` equality depended on the
+      // capture preserving the terminating byte — a host answer the observation authority does not
+      // promise — so a real, correctly published lock read back as foreign on the host lane.
+      let row = text.trim()
+      if (row == (expected as String)) && string_contains(s: row, pattern: "\n") == false {
         BindingVerified {}
-      } else if string_contains(s: text, pattern: "\n") {
-        BindingRefused { cause: "the lock file carries more than the one binding row line — the mint writes exactly one terminated row (fail-closed)" as NonEmptyStr }
+      } else if string_contains(s: row, pattern: "\n") {
+        BindingRefused { cause: "the lock file carries more than the one binding row line — the publisher writes exactly one terminated row (fail-closed)" as NonEmptyStr }
       } else {
         BindingRefused {
           cause: concat(
             "the lock file's binding row does not name this deployment: found '",
-            concat(text.trim(), "' — a foreign file at the derived path is never this deployment's lease (fail-closed)"),
+            concat(row, "' — a foreign file at the derived path is never this deployment's lease (fail-closed)"),
           ) as NonEmptyStr
         }
       }
+    }
     ProcessOutputAbsent =>
       BindingRefused { cause: "the lock file produced no binding row (absent, empty, or unreadable — nothing is admitted on an unreadable lock)" as NonEmptyStr }
     ProcessRefused { exit_code: code, stderr: err } =>
