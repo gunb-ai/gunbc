@@ -264,17 +264,33 @@ pub fn census_declaration_identity(
         std::option::Option::None
     } else {
         match (*borrowed_census_decl(type_env.clone(), func_name.clone())).clone() {
-    crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound { declaration: bd, .. } => match crate::v1_compiler_infer_items::item_kind(bd.node.clone()) {
-    crate::v1_compiler_infer_items::ItemKind::TypeItem => std::option::Option::None,
-    crate::v1_compiler_infer_items::ItemKind::ServiceItem => std::option::Option::None,
-    crate::v1_compiler_infer_items::ItemKind::ResourceItem => std::option::Option::None,
-    crate::v1_compiler_infer_items::ItemKind::DataItem => std::option::Option::None,
-    crate::v1_compiler_infer_items::ItemKind::FnItem => Some(bd.clone()),
-    crate::v1_compiler_infer_items::ItemKind::OtherItem => Some(bd.clone()),
-},
+    crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound { declaration: bd, .. } => if callable_kind_admits(bd.node.clone(), false) {
+            Some(bd.clone())
+        } else {
+            std::option::Option::None
+        },
     crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclAmbiguous { candidates: _, .. } => std::option::Option::None,
     crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclNotFound => std::option::Option::None,
 }
+    }
+}
+
+pub fn callable_kind_admits(node: Rc<Node>, admit_data_values: bool) -> bool {
+    if (node.connective.clone() == Connective::Disj) {
+        false
+    } else {
+        if (node.match_pattern.clone() != std::option::Option::None) {
+            false
+        } else {
+            match crate::v1_compiler_infer_items::item_kind(node.clone()) {
+                crate::v1_compiler_infer_items::ItemKind::TypeItem => false,
+                crate::v1_compiler_infer_items::ItemKind::ServiceItem => false,
+                crate::v1_compiler_infer_items::ItemKind::ResourceItem => false,
+                crate::v1_compiler_infer_items::ItemKind::DataItem => admit_data_values,
+                crate::v1_compiler_infer_items::ItemKind::FnItem => true,
+                crate::v1_compiler_infer_items::ItemKind::OtherItem => true,
+            }
+        }
     }
 }
 
@@ -460,8 +476,9 @@ pub fn qualified_owner_callable_candidates(
             v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
         ) {
             Some(node) => {
-                if (((node.params.clone().len() as i64) > 0)
-                    || (node.inferred.clone() != std::option::Option::None))
+                if (callable_kind_admits(node.clone(), true)
+                    && (((node.params.clone().len() as i64) > 0)
+                        || (node.inferred.clone() != std::option::Option::None)))
                 {
                     Rc::new(vec![callable_candidate_from_declaration(
                         type_env.clone(),
@@ -973,7 +990,7 @@ pub fn func_sig_from_global_bare(type_env: Rc<TypeEnv>, name: String) -> Rc<Func
                 match (*borrowed.clone()).clone() {
     crate::v1_compiler_infer_lookup::BorrowedCensusDeclLookup::BorrowedCensusDeclFound { declaration: bd, .. } => {
                 let node = bd.node.clone();
-match ((((node.params.clone().len() as i64) > 0) || (node.inferred.clone() != std::option::Option::None)) || (node.type_annotation.clone() != std::option::Option::None)) {
+match (callable_kind_admits(node.clone(), false) && ((((node.params.clone().len() as i64) > 0) || (node.inferred.clone() != std::option::Option::None)) || (node.type_annotation.clone() != std::option::Option::None))) {
     false => Rc::new(FuncSigLookup::FuncSigUnresolved),
     true => {
                     let excluded = crate::v1_compiler_infer_env::borrowed_generic_param_names(node.params.clone(), type_env.source_indices.clone());

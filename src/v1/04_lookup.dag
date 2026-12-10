@@ -323,13 +323,9 @@ fn resolved_declaration_call_target(declared: DeclaredCallableIdentity) -> CallT
 // reads "declared" -- the authority-substitution geometry the outcome type exists to remove.
 //
 // THE KIND GATE EXCLUDES WHAT IS NOT CALLABLE; IT DOES NOT DEMAND PROOF OF WHAT IS.
-// `item_kind` reads FnItem off the presence of a BODY, and a census node is a
-// borrowed declaration surface that carries a signature without one -- so a nullary fn reached
-// this way reads as OtherItem, and an admit-list of the callable kind refuses every member
-// of the population this arm exists to serve. The call position is what establishes that the name
-// is being called; what the kind can still tell us is that the declaration is a TYPE, a SERVICE, a
-// RESOURCE or a DATA row, none of which a call may target. The match names every arm, so a kind
-// added later must be answered here rather than fall into the callable side.
+// Both call populations -- the BARE census here and the QUALIFIED index candidate in
+// qualified_owner_callable_candidates -- answer through ONE admit-list, callable_kind_admits
+// below, so the two can never disagree on what a call may target.
 // THE CENSUS NEVER SERVES AN ALGEBRA METHOD-TEMPLATE NAME. `func_sig_from_global_bare` already
 // answers Unresolved for those names so the ExprCall known-method bridge types them. Returning a
 // census identity here made CallTargetOutcome look like a declaration, so constructor admission
@@ -349,20 +345,61 @@ fn census_declaration_identity(type_env: TypeEnv, func_name: String) -> Borrowed
   } else {
   match borrowed_census_decl(type_env: type_env, name: func_name) {
     BorrowedCensusDeclFound { declaration: bd } =>
-      match item_kind(item: bd.node) {
-        TypeItem => Absent
-        ServiceItem => Absent
-        ResourceItem => Absent
-        DataItem => Absent
-        FnItem => Present { value: bd }
-        OtherItem => Present { value: bd }
-      }
+      if callable_kind_admits(node: bd.node, admit_data_values: false) { Present { value: bd } } else { Absent }
     BorrowedCensusDeclAmbiguous { candidates: _ } => Absent
     BorrowedCensusDeclNotFound => Absent
   }
   }
 }
 
+
+// THE ONE ADMIT-LIST BOTH CALL POPULATIONS ANSWER THROUGH.
+// The call position is what establishes that the name is being called; what the kind can tell us
+// is what no call may target: a TYPE, a SERVICE, a RESOURCE, or a COPRODUCT. The match names
+// every arm of `item_kind`, so a kind added later must be answered here rather than fall into the
+// callable side. WHY THE QUALIFIED GATE MAY NOT ADMIT BY SHAPE SIGNS: `qualified_owner_callable_candidates`
+// admitted by "has params or an inferred type" and the qualified variant row std.optional.Present
+// entered the callable population -- the alias entry answers the Disj UNION node, whose
+// TYPE-parameter list [T] was presented as the parameter list, and the call with compatible
+// actuals (T: 1) reached the effect join with an ESTABLISHED callee identity (binary
+// 11a1632f1eeccf22). A non-callable admitted is a non-callable called.
+// THE UNION IDENTITY IS THE CONNECTIVE, NOT THE STAMP: the census alias insertion itself
+// dispatches on `item.connective == Disj` (v1.compiler.infer symbol_index_insert_unique_disj_variant_aliases),
+// and the connective survives the reconstructions the entries go through, while the parse stamp
+// does not always -- measured: the index node behind std.optional.Present read OtherItem in
+// `item_kind` even though the coproduct's parse constructor stamps ModuleItemTypeDeclaration, so
+// the named refusals alone left the qualified row call admitted. Services carry their Disj under a
+// transport and are refused as ServiceItem; every fn item parses NoConnective. A node carrying a
+// MATCH-ARM row (match_pattern) is refused too -- an arm is never a callee.
+// item_kind is not edited to re-file the union as DataItem: export_entry_from_item maps DataItem
+// to ExportData and OtherItem to Absent, so the flip would move every coproduct's export entry --
+// a behaviour change far outside what a call gate may decide unilaterally.
+// THE SHAPE BOUNDARY IS NOT THIS PREDICATE'S, AND DATA VALUES ARE A POLICY, NOT A SECOND PATH.
+// A body-less nullary fn reads OtherItem, and that is the population the census arm exists to
+// serve -- measured: moving "params or an inferred type" inside this predicate refused a body-less
+// nullary the first time heal ran. Consumers keep the boundaries they always had: the QUALIFIED
+// index gate adds its historical "params or an inferred type" test on top, the BARE census adds
+// none. What genuinely differs is `data`: `data X: T = expr` is a declared nullary callable by its
+// form (body + annotation) and the qualified population calls it -- measured: refusing DataItem
+// outright killed the corpus call generated_partition_crate_rows() in v1.compiler.compile over the
+// dag/gunbc/stage0 data value -- while the census arm has always refused DataItem and does not
+// serve it. That is ONE policy parameter; classification stays this one authority.
+fn callable_kind_admits(node: Node, admit_data_values: Bool) -> Bool {
+  if node.connective == Disj {
+    false
+  } else if node.match_pattern != none {
+    false
+  } else {
+    match item_kind(item: node) {
+      TypeItem => false
+      ServiceItem => false
+      ResourceItem => false
+      DataItem => admit_data_values
+      FnItem => true
+      OtherItem => true
+    }
+  }
+}
 
 // THE SAME MAPPING resolved_plain_call_target MAKES, READ OFF THE PARTITIONED OUTCOME.
 //
@@ -571,7 +608,7 @@ fn qualified_owner_callable_candidates(
   } else {
     match symbol_index_lookup(index: type_env.symbol_index, qualified_name: concat(concat(owner, "."), leaf)) {
       Present { value: node } =>
-        if (node.params |> count) > 0 || node.inferred != none {
+        if callable_kind_admits(node: node, admit_data_values: true) && ((node.params |> count) > 0 || node.inferred != none) {
           [callable_candidate_from_declaration(
             type_env: type_env,
             name: concat(concat(owner, "."), leaf),
@@ -912,7 +949,15 @@ fn func_sig_from_global_bare(type_env: TypeEnv, name: String) -> FuncSigLookup {
   match borrowed {
     BorrowedCensusDeclFound { declaration: bd } =>
       let node = bd.node
-      match (node.params |> count) > 0 || node.inferred != none || node.type_annotation != none {
+      // THE SAME ONE ADMIT-LIST, THIRD CONSUMER, CENSUS POLICY. This arm answers a BARE
+      // (possibly dotted-shortcut) name from the census, and it carried no kind test at all --
+      // measured: the qualified variant row std.optional.Present is admitted HERE too (the
+      // Disj alias enters global_bare under its full spelling; the union's TYPE-parameter list
+      // [T] satisfies the shape test below), which is how the row call reached the effect join
+      // with an established identity even after the qualified gate refused it. The DATA-value
+      // shape stays admissible through the shape test below, not through the predicate: the
+      // census policy (admit_data_values: false) is what this population has always answered.
+      match callable_kind_admits(node: node, admit_data_values: false) && ((node.params |> count) > 0 || node.inferred != none || node.type_annotation != none) {
         false => FuncSigUnresolved
         true =>
         let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
