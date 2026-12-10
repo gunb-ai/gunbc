@@ -1,0 +1,28 @@
+◐ started compile.frontend
+✓ compile.frontend done in 0ms
+✓ compile.normalize done in 0ms
+✓ compile.reconcile done in 12ms
+✓ compile.analyses done in 0ms
+[pre-entry] phase=demand_layout_acquire ms=4 scale=closure attribution=inclusive parent=none depth=0
+[pre-entry] phase=compile_transaction ms=40 scale=closure attribution=inclusive subject=fixtures/sk11_regression/fx_redctl_missing.dag
+[pre-entry] phase=compile_transaction_unattributed ms=36 scale=closure attribution=floor raw_ms=0
+resolved 2 sources (reference-derived closure entry=fixtures/sk11_regression/fx_redctl_missing.dag)
+gunbc compile: refused at emit: compile of fixtures/sk11_regression/fx_redctl_missing.dag [rust] produced 2 hard diagnostic(s):
+unresolved qualified reference 'std.nonexistent.list_head': nothing in scope binds its root and no loaded module declares the path (fixtures/sk11_regression/fx_redctl_missing.dag:7:24)
+a 'std.optional.Present' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it) (fixtures/sk11_regression/fx_redctl_missing.dag:7:3)
+error[fixtures/sk11_regression/fx_redctl_missing.dag:7:24]: unresolved qualified reference 'std.nonexistent.list_head': nothing in scope binds its root and no loaded module declares the path
+   |
+ 7 |   match std.nonexistent.list_head(xs: hits) {
+   |                        ^
+error[fixtures/sk11_regression/fx_redctl_missing.dag:7:3]: a 'std.optional.Present' arm decides from the scrutinee's type whether it reads an optional's present value, and the checker could not resolve that type: the scrutinee's type is unresolved, typically because a generic variant upstream was constructed with no expected type, so its type arguments were never instantiated. Without that type the arm's meaning is undecided, so it refuses rather than guessing. Give the value that produces the scrutinee a declared type (annotate the let, or construct it inside a function whose return type declares it)
+   |
+ 7 |   match std.nonexistent.list_head(xs: hits) {
+   |   ^^^^^
+advisory[dag/std/optional.dag:34:33]: effect summary incomplete: std.optional.optional_eq calls through a function value, whose callee is chosen at runtime, so its effects are unknown rather than empty — the caller's summary is a lower bound, not the answer
+    |
+ 34 |         Present { value: y } => eq(x, y)
+    |                                 ^^
+
+2 blocking error(s), 1 advisory diagnostic(s) (policy: gunbc.compile_clean_diagnostic_policy)
+[pre-entry] phase=process_invocation_total ms=42 scale=closure attribution=inclusive transactions=1 boundary=main_entry_to_pre_exit_sampling
+[pre-entry] phase=process_unattributed ms=2 scale=closure attribution=floor boundary=main_entry_to_pre_exit_sampling
