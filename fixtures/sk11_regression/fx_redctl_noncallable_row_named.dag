@@ -1,14 +1,14 @@
 module fixtures.sk11_regression.fx_redctl_noncallable_row_named
 
-// CONTROL (callable-kind boundary, manager ask msg_2f63eac8): CALL a qualified DATA ROW with
-// actuals that MATCH what the candidate declared -- the named form of the row's presented
-// declared list ([T], the union's TYPE-parameter list). On binary 11a1632f1eeccf22 this was
-// the RED: the candidate ADMITTED the row and the call reached the effect join with an
-// ESTABLISHED callee identity. The kind gate refuses it.
+import fixtures.sk11_regression.fx_gen_mod { Sk11Box }
 
-fn call_the_row() -> Int {
-  match std.optional.Present(T: 1) {
-    std.optional.Present { value: v } => v
-    std.optional.Absent => 0
-  }
+// CONTROL (callable-kind boundary, manager P2 row): CALL a qualified DATA ROW with
+// actuals matching what the candidate declared - std.optional.Present declares the
+// type-parameter list [T], so the actuals name it directly. Pre-gate RED (executed,
+// binary 11a1632f1eeccf22): ACCEPTED - the row was admitted as a callable and [T]
+// used as its parameter list. At the head: refused by kind at the candidate gate.
+fn sk11_shadow(value: Int) -> Int { value }
+
+fn call_the_row_named() -> Int {
+  std.optional.Present(T: 1)
 }

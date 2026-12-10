@@ -1,10 +1,15 @@
 module fixtures.sk11_regression.fx_redctl_noncallable_row
 
-// CONTROL (callable-kind boundary): CALL a qualified DATA ROW (variant) with compatible actuals.
+import fixtures.sk11_regression.fx_gen_mod { Sk11Box }
+
+// CONTROL (callable-kind boundary): CALL a qualified DATA ROW (variant ctor) with
+// otherwise compatible actuals. std.optional.Present is a @data value's variant
+// row - not a callable. The candidate gate must refuse it by declaration KIND;
+// pre-gate it was admitted and its type-parameter list [T] used as its parameter
+// list (the RED, executed on binary 11a1632f1eeccf22: accepted). The accepted
+// callable twin is fx_redctl_rightkind (std.optional.optional_eq).
+fn sk11_shadow(value: Int) -> Int { value }
 
 fn call_the_row() -> Int {
-  match std.optional.Present(value: 7) {
-    std.optional.Present { value: v } => v
-    std.optional.Absent => 0
-  }
+  std.optional.Present(value: 1)
 }

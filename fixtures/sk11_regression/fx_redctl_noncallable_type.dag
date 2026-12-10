@@ -1,6 +1,13 @@
 module fixtures.sk11_regression.fx_redctl_noncallable_type
 
-// CONTROL (callable-kind boundary): CALL a qualified TYPE (record) with otherwise compatible
-// actuals. Expect refusal by whatever existing downstream authority judges it — recorded either way.
+import fixtures.sk11_regression.fx_gen_mod { Sk11Box }
 
-fn call_the_type() -> Int { fixtures.sk11_regression.fx_gen_mod.Sk11Box(v: 1).v }
+// CONTROL (callable-kind boundary): CALL a qualified TYPE (record) with otherwise
+// compatible actuals. fx_gen_mod.Sk11Box is a TypeItem, not a callable; its field
+// list must not be mistaken for a parameter list. Accepted callable twin:
+// fx_redctl_rightkind (std.optional.optional_eq).
+fn sk11_shadow(value: Int) -> Int { value }
+
+fn call_the_type() -> Int {
+  fixtures.sk11_regression.fx_gen_mod.Sk11Box(value: 1)
+}

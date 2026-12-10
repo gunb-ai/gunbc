@@ -49,3 +49,32 @@ refused by EXISTING downstream authorities, so no new wall is added:
 
 Executed on the candidate binary for this head (sha256 in the PR comment); the accepted
 callable twin above shows the same call shape accepted when the target is callable.
+
+## P2 callable-kind rows (manager msg_2f63eac8), measured 2026-01-20
+
+Pre-gate RED, executed on a release build of pre-gate head 909053beea7
+(/tmp/sk11-pregate-bin, sha256 603f735e991fdcd5...): the qualified DATA ROW is
+ADMITTED as a callable by the candidate gate. Proof, from the refusal causes the
+checker then raises downstream of admission:
+  fx_redctl_noncallable_row  (std.optional.Present(value: 1))  rc=1
+    "call shape mismatch calling 'std.optional.Present': no parameter named 'value'
+     (declared: [T])" - the row's TYPE-parameter list was used as its PARAMETER list.
+  fx_redctl_noncallable_row_named (std.optional.Present(T: 1)) rc=1
+    "effect summary incomplete: ... calls std.optional.Present, whose identity is
+     established but names no registry row" - admitted; dies at the effects join.
+  fx_redctl_noncallable_row_pos (std.optional.Present(1))      rc=1
+    "call shape mismatch: too many positional arguments: 1 supplied, 0 positional
+     parameter(s) declared" - admitted, shape-checked against an empty param list.
+  fx_redctl_noncallable_type (fx_gen_mod.Sk11Box(value: 1))    rc=1
+    "no established callee identity" - the TYPE was never admitted pre-gate either;
+    this control pins the behaviour, it shows no pre/post flip.
+An earlier observation "Present(T: 1) ACCEPT rc=0" on the 11a1632f1eeccf22 binary
+was lost with that /tmp binary and is NOT reproducible on the current fixture form;
+it is retracted. The admission defect shows as the shape/registry causes above.
+
+At the gate head (own-tree binary 99175e1bbaa756d8..., earlier equal-behaviour build
+8276158a770ea41b): all four refuse with "effect summary incomplete: call to '...' has
+no established callee identity" - refused AT ADMISSION by declaration kind, the
+shape-cause population is gone. Accepted twins unchanged: fx_redctl_rightkind rc=0,
+fx_data_home rc=0, fx_data_caller rc=0 (data VALUE calls, census arm of the one
+predicate).
