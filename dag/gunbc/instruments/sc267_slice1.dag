@@ -406,21 +406,21 @@ test fn slice1_imports() -> std.process.ProcessExit {
   ))
 }
 
-// MINIMIZE legs (manager msg_ad0df800): one committed fragment under tmp_fixtures/sc267_min/,
-// selected by the relative pointer file tmp_fixtures/sc267_min/CASE; single witness; same
+// MINIMIZE legs (manager msg_ad0df800): one committed fragment under dag/test/tmp_sc267_min/,
+// selected by the relative pointer file dag/test/tmp_sc267_min/CASE; single witness; same
 // seeded-parse chain as pn2_s_parse_types (index 0, single-element ingest) with stage markers.
 fn pm_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
   v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
 }
 
 test fn s_parse_min() -> std.process.ProcessExit {
-  let rd = Filesystem.Read(path: "tmp_fixtures/sc267_min/CASE")
+  let rd = Filesystem.Read(path: "dag/test/tmp_sc267_min/CASE")
   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: rd.content, success: rd.success, error: rd.error) {
     extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => fail(concat("PM|ptr:REFUSED ", e))
     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: case_rel } =>
       match v2.lens.module_graph.source_refs_from_declared(
-        declared: [ pm_fact(path: concat("tmp_fixtures/sc267_min/", case_rel)) ],
-        pool_roots: ["tmp_fixtures"]) {
+        declared: [ pm_fact(path: concat("dag/test/tmp_sc267_min/", case_rel)) ],
+        pool_roots: ["dag"]) {
         Rejected { diagnostics: _ } => fail("PM|refs:REFUSED")
         Accepted { value: refs, diagnostics: _ } =>
           match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
