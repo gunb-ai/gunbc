@@ -6385,20 +6385,16 @@ fn fm_carriers(node: Node, depth: Int, parent_children: Int) -> String {
 }
 
 fn fm_child_carriers(children: List<Edge>, depth: Int, parent_children: Int) -> String {
-  match children {
-    Cons { head: e, tail: rest } => {
-      let t = fm_carriers(node: e.target, depth: depth, parent_children: parent_children)
-      let r = fm_child_carriers(children: rest, depth: depth, parent_children: parent_children)
-      if t == "" {
-        r
-      } else if r == "" {
-        t
-      } else {
-        concat(t, concat(";", r))
-      }
+  fold(children, init: "", f: fn(acc, e) {
+    let t = fm_carriers(node: e.target, depth: depth, parent_children: parent_children)
+    if t == "" {
+      acc
+    } else if acc == "" {
+      t
+    } else {
+      concat(acc, concat(";", t))
     }
-    Empty => ""
-  }
+  })
 }
 
 fn occurrence_identity_text(identity: NodeOccurrenceIdentity) -> String {
