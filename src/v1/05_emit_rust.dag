@@ -11897,10 +11897,21 @@ fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_iden
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
+  let identity_parent_path = match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
   let qualified = if optional_variant {
     rust_name
   } else {
-    rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    match identity_parent_path {
+      Present { value: pp } => concat(pp, "::", rust_name)
+      Absent => rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    }
   }
   if optional_variant && is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
     match field_bindings |> first {
@@ -12177,10 +12188,21 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
+  let identity_parent_path = match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
   let qualified = if optional_variant {
     rust_name
   } else {
-    rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    match identity_parent_path {
+      Present { value: pp } => concat(pp, "::", rust_name)
+      Absent => rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    }
   }
   if optional_variant && is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
     match field_bindings |> first {

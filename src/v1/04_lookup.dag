@@ -781,31 +781,21 @@ fn census_qualified_return_type(type_env: TypeEnv, owner_module_path: String, no
             }
         }
     }
-    // EMITTED READERS RENDER WHAT THE NODE RECORDS. The rust emitter takes a qualified match
-    // arm's parent path from the recorded SUBJECT type, so a result node that leaves the owner
-    // position under the owner's BARE spelling makes the caller's emitted file name a type that
-    // is not in the caller's scope (measured: v2.lens.complexity_accumulator_copy.analyze's
-    // qualified match over v2.std.arrow_signature.application_binding_plan emitted bare
-    // `ApplicationBindingPlan` arms and the emitted compiler refused E0433). The names are
-    // therefore qualified to each type's DECLARING module -- the same owner-derived walk the
-    // declining branch and the bare whole-pool candidate already use (qualify_borrowed_type
-    // _names: kernel names, container spellings and the callee's own type params are never
-    // rewritten). The authority stays the declaration: the qualification is computed from where
-    // the type is declared, never from the caller's import list, and the declaration identity
-    // stamped above rides through the rewrite unchanged.
-    qualify_borrowed_type_names(
-      n: typed,
-      owner_module_path: owner_module_path,
-      env: type_env,
-      excluded: borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
-    )
+    // THE EMITTER RENDERS IDENTITY, NOT SPELLING. A match arm's parent path is emitted FROM THE
+    // RECORDED DECLARATION (v1.compiler.emit_rust emit_resolved_variant_pattern reads the
+    // VariantParentIdentified carrier and lowers `crate::<declaring file>::<decl_name>::<variant>`),
+    // so a result node that leaves the owner position under the owner's BARE spelling no longer
+    // forces the caller's file to name a type that is not in the caller's scope (measured:
+    // v2.lens.complexity_accumulator_copy.analyze's qualified match over
+    // v2.std.arrow_signature.application_binding_plan -- with the carrier stamped here the arms
+    // emit by the declaring path and the emitted compiler needs no ambient import; the E0433
+    // class closed by the carrier and the identity-driven arm path, NOT by rewriting the returned
+    // names -- the earlier qualify rewrite was measured to change nothing for this class and is
+    // gone). The returned node keeps its authored spelling; the authority is the recorded
+    // declaration.
+    typed
   } else {
-    qualify_borrowed_type_names(
-      n: raw_return,
-      owner_module_path: owner_module_path,
-      env: type_env,
-      excluded: borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
-    )
+    raw_return
   }
 }
 

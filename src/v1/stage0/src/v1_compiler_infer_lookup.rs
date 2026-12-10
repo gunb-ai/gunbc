@@ -752,7 +752,7 @@ pub fn census_qualified_return_type(
 ) -> Rc<Node> {
     {
         let tp_names = crate::v1_compiler_infer_resolve::fn_type_param_names(
-            node.clone(),
+            node,
             type_env.source_indices.clone(),
         );
         let env = crate::v1_compiler_infer_env::census_declaration_type_env(
@@ -788,26 +788,10 @@ pub fn census_qualified_return_type(
 },
 },
 };
-                crate::v1_compiler_infer_env::qualify_borrowed_type_names(
-                    typed,
-                    owner_module_path.clone(),
-                    type_env.clone(),
-                    crate::v1_compiler_infer_env::borrowed_generic_param_names(
-                        node.params.clone(),
-                        type_env.source_indices.clone(),
-                    ),
-                )
+                typed
             }
         } else {
-            crate::v1_compiler_infer_env::qualify_borrowed_type_names(
-                raw_return.clone(),
-                owner_module_path.clone(),
-                type_env.clone(),
-                crate::v1_compiler_infer_env::borrowed_generic_param_names(
-                    node.params.clone(),
-                    type_env.source_indices.clone(),
-                ),
-            )
+            raw_return.clone()
         }
     }
 }
