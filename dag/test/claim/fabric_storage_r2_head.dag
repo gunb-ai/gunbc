@@ -25,7 +25,7 @@ import gunbc.fabric.fabric_storage_r2_head {
   R2HeadObserved, R2HeadObservedAbsent, R2HeadObservedAt, R2HeadObservedRefused, r2_head_observed_of,
   R2HeadAdvanceSettledUnwritten, R2HeadAdvancePut, r2_head_advance_plan,
   R2HeadAdvancedTo, R2HeadMovedFrom, R2HeadStoreRefused,
-  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, r2_head_result_of,
+  R2HeadAdvance, R2HeadAdvanceStep, R2HeadPreconditionRefused, R2HeadAdvanceVerdict, r2_head_advance_precondition, r2_head_advance_delivered, r2_head_result_of,
   R2HeadStagingCustody, r2_head_staging_of, r2_head_staging_join,
   R2HeadCredential, r2_head_binding, r2_head_read_target, r2_head_write_target,
   r2_head_cas_ground, r2_head_cas_ground_headers, r2_head_cas_ground_linearizability,
@@ -223,4 +223,16 @@ test fn the_r2_cas_is_admitted_on_the_race_probe_receipt() -> Bool {
   }
   let admitted = match r2_head_cas_admission(ground: g) { R2HeadCasAdmittedArm { admitted: _ } => true  R2HeadCasNotGrounded { read_obligation: _ } => false }
   headers_cited && upstream_still_a_bet && observed_by_the_receipt && admitted
+}
+
+// CONTROL (manager P1-a, head site): a head-store local refusal (mktemp / staging write failed) is a
+// PRECONDITION step beside the carrier -- there is no delivery to ask (r2_head_advance_delivered finds none),
+// so it is never settled, never a re-send licence, and never an answer claiming the store replied. It was
+// previously settled_by_answer(R2HeadStoreRefused), which claimed a store answer for a PUT never attempted.
+test fn a_local_head_store_refusal_is_a_precondition_not_a_delivery() -> Bool {
+  let r = r2_head_advance_precondition(cause: "the staging write failed: the private directory could not be written", credential: WriteCredentialShredded, staging: none_left())
+  match r2_head_advance_delivered(verdict: r.verdict) {
+    none => true
+    Present { value: _ } => false
+  }
 }

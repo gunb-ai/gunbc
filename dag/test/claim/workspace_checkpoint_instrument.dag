@@ -7,7 +7,7 @@ import std.algebra { Cons, Empty, empty_map, map_insert }
 import std.measure { byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
 
-import std.fabric_blob { FabricBlobAddress }
+import std.fabric_blob { FabricBlobAddress, FabricBlobPutVerdict, FabricBlobOverBound, FabricBlobPutPreconditionRefused, fabric_blob_put_delivered, fabric_blob_put_verdict_landed }
 import std.fabric_storage { FabricObject, FabricStoredObject, FabricObjectFetched, FabricObjectGetRefused, FabricObjectMissing, fabric_object_ref_of, fabric_object_ref_eq }
 import std.durable_compare_and_set { cas_generation_first }
 import std.process { ExitSuccess, ExitFailure }
@@ -662,6 +662,19 @@ test fn a_precondition_refusal_is_neither_open_nor_a_delivery_state() -> Bool {
     FabricObjectR2PreconditionRefused { object: _, cause: c } => (c as String) == "no private directory could be minted to stage the object; nothing was put"
     other => false
   }
+}
+
+// CONTROL (manager P1-a, blob site): an over-bound blob is a LOCAL plan precondition, not a ProvenNotSent
+// delivery. There is no carrier step to ask (fabric_blob_put_delivered finds nothing), it never landed, and
+// it is not a re-send licence. Discriminating: were the over-bound arm modelled ProvenNotSent, a delivery
+// would be present and a re-send would be licensed for a send that never left.
+test fn an_over_bound_blob_is_a_precondition_not_a_delivery() -> Bool {
+  let v: FabricBlobPutVerdict = FabricBlobPutPreconditionRefused { precondition: FabricBlobOverBound { address: FabricBlobAddress { key: digest("addr") }, size: byte_size(count: 200), bound: byte_size(count: 100) } }
+  let no_delivery = match fabric_blob_put_delivered(verdict: v) {
+    none => true
+    Present { value: _ } => false
+  }
+  no_delivery && (! fabric_blob_put_verdict_landed(verdict: v))
 }
 
 // RED: a head that ADVANCED while its write credential and a staging directory were left behind is
