@@ -1107,7 +1107,13 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckP
     // manifest reaches its fold through its CONSTRUCTOR, which is the whole point: routing by count would
     // send a one-module hermetic fixture to the render-nothing fold and silently drop its emission
     // controls (#17713 review), and would arm the measure bracket for a hermetic subject that never had it.
-    match check.acquisition {
+    // PROBE (red control): emulate the PRE-FIX count-based dispatch to show the acquisition
+    // declaration is load-bearing. A hermetic one-module manifest is wrongly sent to the live fold.
+    match if check.modules.len() > 1 {
+        Acquisition::Manifest
+    } else {
+        Acquisition::Single
+    } {
         Acquisition::Manifest => {
             let mut paths = Vec::with_capacity(check.modules.len());
             let mut contents = Vec::with_capacity(check.modules.len());
