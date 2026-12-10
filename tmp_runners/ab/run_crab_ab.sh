@@ -21,6 +21,11 @@ GATE_A=$(extract "$T_A/$ENTRY" | sha256sum | cut -d' ' -f1)
 GATE_B=$(extract "$T_B/$ENTRY" | sha256sum | cut -d' ' -f1)
 if [ "$GATE_A" != "$GATE_B" ]; then echo "MEAS_GATE_FAIL A=$GATE_A B=$GATE_B" >&2; exit 96; fi
 GATE=$GATE_A
+# AFTER arm binary admission: crab's 7723637c binary was built at 22:21Z from ceed33b08ee's Rust
+# slice. The head may advance (c593082d97) only over non-Rust changes; verify the build slice is
+# byte-identical between ceed33b08ee and the current AFTER head, else refuse (stale-binary class).
+RS_DIFF=$(git -C "$T_B" diff ceed33b08ee30f8a01319181ed65424bfee3e890..HEAD -- '*.rs' | wc -l)
+if [ "$RS_DIFF" != "0" ]; then echo "BIN_SLICE_FAIL rust-diff-lines=$RS_DIFF" >&2; exit 94; fi
 run_arm() {
   local ARM=$1 TREE=$2 BIN=$3
   local AVAIL
