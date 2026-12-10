@@ -12,6 +12,7 @@ import v2.std.text { String, string_eq }
 import std.integer { int_to_decimal_string }
 import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item }
 import v2.std.node { symbol_lexeme }
+import v2.std.diagnostic { Accepted, None, Rejected }
 
 fn fail(reason: String) -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: reason }
@@ -281,14 +282,14 @@ fn cdup_module(ctx: v2.compiler.name_resolve.ResolutionContext, nt: v2.compiler.
         validate_diag: None,
         admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: module_qn }, imports: [] }
       ) {
-        v2.compiler.name_resolve.NamespaceDemand { admitted: v2.std.diagnostic.Rejected { diagnostics: _ }, context: _ } => ""
-        v2.compiler.name_resolve.NamespaceDemand { admitted: v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ }, context: _ } =>
+        v2.compiler.name_resolve.NamespaceDemand { admitted: Rejected { diagnostics: _ }, context: _ } => ""
+        v2.compiler.name_resolve.NamespaceDemand { admitted: Accepted { value: admitted, diagnostics: _ }, context: _ } =>
           cdup_module_walk(ctx: v2.compiler.resolve.resolve_ctx_init(namespace: admitted.namespace, lm: ctx.lm, policy: ctx.policy), module_qn: module_qn, root: admitted.subject_root.root)
       }
   }
 }
 
-fn cdup_module_walk(ctx: v2.compiler.resolve.ResolveContext, module_qn: v2.std.qualified_name.QualifiedName, root: v2.lang.kernel.Node) -> String {
+fn cdup_module_walk(ctx: v2.compiler.resolve.ResolveContext, module_qn: v2.std.qualified_name.QualifiedName, root: v2.std.node.Node) -> String {
   concat(dotted(qn: module_qn), concat(":", concat(
     int_to_decimal_string(value: fold_list(
       xs: v2.compiler.lexical_scope.module_root_bindings(root: root),
