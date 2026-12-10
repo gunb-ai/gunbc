@@ -94,6 +94,11 @@ fn filesystem_write_outcome(
 // TEXT. The host distinguished NotFound from PermissionDenied when the syscall failed; the channel
 // carries that distinction instead of discarding it at the transport.
 //
+// INVALID DATA is std::io::ErrorKind::InvalidData, the kind the host answers when a file's bytes are
+// not the text a read decodes them as: a Read of a file that is not UTF-8. It is its own name because a
+// reader that hands content on as text must say which member was not text, and the catch-all would
+// leave only the host's free text to say it.
+//
 // THE ADMISSION REFUSES AN UNRECOGNIZED NAME rather than mapping it to Other. A realization that
 // answers a name outside this roster has a different vocabulary from this interface, and folding
 // that into the catch-all would hide the divergence (the absorbing fallback, gunbc.design_argument::fail_closed).
@@ -103,6 +108,7 @@ type FilesystemFailureKind
   | FilesystemPermissionDenied
   | FilesystemNotDirectory
   | FilesystemCrossDevice
+  | FilesystemInvalidData
   | FilesystemOtherFailure
 
 type FilesystemFailureKindAdmission
@@ -120,6 +126,8 @@ fn admit_filesystem_failure_kind(observed: String) -> FilesystemFailureKindAdmis
     FilesystemFailureKindAdmitted { kind: FilesystemNotDirectory }
   } else if observed == "cross_device" {
     FilesystemFailureKindAdmitted { kind: FilesystemCrossDevice }
+  } else if observed == "invalid_data" {
+    FilesystemFailureKindAdmitted { kind: FilesystemInvalidData }
   } else if observed == "other" {
     FilesystemFailureKindAdmitted { kind: FilesystemOtherFailure }
   } else {
@@ -134,6 +142,7 @@ fn filesystem_failure_kind_name(kind: FilesystemFailureKind) -> String {
     FilesystemPermissionDenied => "permission_denied"
     FilesystemNotDirectory => "not_a_directory"
     FilesystemCrossDevice => "cross_device"
+    FilesystemInvalidData => "invalid_data"
     FilesystemOtherFailure => "other"
   }
 }
@@ -172,6 +181,7 @@ fn filesystem_exact_read(
           FilesystemPermissionDenied => FilesystemExactPathUnreadable { path: path, kind: k, error: error }
           FilesystemNotDirectory => FilesystemExactPathUnreadable { path: path, kind: k, error: error }
           FilesystemCrossDevice => FilesystemExactPathUnreadable { path: path, kind: k, error: error }
+          FilesystemInvalidData => FilesystemExactPathUnreadable { path: path, kind: k, error: error }
           FilesystemOtherFailure => FilesystemExactPathUnreadable { path: path, kind: k, error: error }
         }
     }
@@ -218,6 +228,7 @@ fn filesystem_delete(
           FilesystemNotDirectory => FilesystemDeleteRefused { path: path, kind: k, error: error }
           FilesystemOtherFailure => FilesystemDeleteRefused { path: path, kind: k, error: error }
           FilesystemCrossDevice => FilesystemDeleteRefused { path: path, kind: k, error: error }
+          FilesystemInvalidData => FilesystemDeleteRefused { path: path, kind: k, error: error }
         }
     }
   }
@@ -242,6 +253,7 @@ fn filesystem_create_new(
           FilesystemPermissionDenied => FilesystemCreateRefused { path: path, kind: k, error: error }
           FilesystemNotDirectory => FilesystemCreateRefused { path: path, kind: k, error: error }
           FilesystemCrossDevice => FilesystemCreateRefused { path: path, kind: k, error: error }
+          FilesystemInvalidData => FilesystemCreateRefused { path: path, kind: k, error: error }
           FilesystemOtherFailure => FilesystemCreateRefused { path: path, kind: k, error: error }
         }
     }
@@ -282,6 +294,7 @@ fn filesystem_link_create_new(
           FilesystemNotFound => FilesystemLinkRefused { path: path, kind: k, error: error }
           FilesystemPermissionDenied => FilesystemLinkRefused { path: path, kind: k, error: error }
           FilesystemNotDirectory => FilesystemLinkRefused { path: path, kind: k, error: error }
+          FilesystemInvalidData => FilesystemLinkRefused { path: path, kind: k, error: error }
           FilesystemOtherFailure => FilesystemLinkRefused { path: path, kind: k, error: error }
         }
     }

@@ -1,11 +1,11 @@
 module gunbc.compute.restricted_compile_serve
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io { Filesystem, filesystem_exact_read, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, FilesystemInvalidData, filesystem_failure_kind_name }
 import extdeps.shell
 import std.optional { Present, Absent }
 import std.algebra { trim, skip, take_prefix, zip_map, list_last }
-import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
+import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value, sha256_digest_wire_form, compiler_identity_of_build_slice, BuildSliceCompilerIdentity, BuildSliceCompilerIdentityRefused }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
 import std.measure { ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte_from_byte_size_floor }
 import std.nat { Nat }
@@ -23,7 +23,7 @@ import extdeps.tools.tar { tar_create_from_list_fixed_metadata_command, tar_list
 import extdeps.systemd.systemctl { systemctl_version_command }
 import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
 import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable, LocalStoreStagedPart }
-import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, canonical_preimage_sha256 }
+import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, CompilerBuildRequest, canonical_preimage_sha256 }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
 import product.host_identity { HostIdentity }
 import product.fabric.work { isolation_material }
@@ -1034,19 +1034,77 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
 
 // ── THE BUILD A REQUEST DEPENDS ON ──────────────────────────────────────────────────────────────────
 //
-// THE BUILD IS ITS OWN REQUEST, KEYED AS THE LOCAL PROVIDER KEYS IT (gunbc.compute.work_provider_local
-// compute_provide_dependent): the default build of the request's build slice, under the admitted toolchain, at the
-// provider's fixed build isolation (compute_dependency_build_isolation) -- never the operation's own isolation, so
-// a compile and a claim run of one slice depend on one build. Its subject's manifest is the slice's, so two trees
-// that differ only outside the slice name one build (test.claim.compute.build_slice_key_witness); the subject's
-// provenance is the request's and is not read by the key.
-fn restricted_compile_build_request(subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain) -> ArtifactRequest {
-  ComputeWorkRequest {
-    subject: WorkSubject { manifest: build_manifest, provenance: subject.provenance },
-    operation: work_default_build(),
-    toolchain: toolchain,
-    isolation: compute_dependency_build_isolation,
+// THE BUILD IS ITS OWN REQUEST, KEYED ON THE COMPILER IT MAKES (std.materialization_provider CompilerBuildRequest): the
+// native compiler identity of the request's build slice under the admitted toolchain -- the very value the built
+// binary stamps and prints as its version -- at the provider's fixed build isolation (compute_dependency_build_isolation),
+// never the operation's own isolation, so a compile and a claim run of one slice depend on one build. Two trees that
+// differ only outside the slice name one build, because the identity reads only the slice's members
+// (test.claim.compute.restricted_compile_build_reuse_wet_witness).
+fn restricted_compile_build_request(compiler: Sha256Digest) -> ArtifactRequest {
+  CompilerBuildRequest { compiler: compiler, isolation: compute_dependency_build_isolation }
+}
+
+// THE COMPILER IDENTITY OF THE SUBMITTED SLICE, READ (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09). The members are the build unit's own archive members
+// (restricted_compile_build_archive_members), read from the checked-out tree, so the identity is over exactly the bytes
+// the build unit is handed; the toolchain answer is the approved bundle's, the toolchain the build unit runs. The fold
+// is std.content_hash compiler_identity_of_build_slice, the build's own. A member that is not UTF-8 text refuses the
+// request at that member: the fold is over text, and a member it cannot take is never skipped, because a slice
+// missing a member is a different compiler under the same key.
+type RestrictedCompileBuildIdentity
+  = RestrictedBuildIdentityDerived { compiler: Sha256Digest }
+  | RestrictedBuildSliceMemberNotText { path: String }
+  | RestrictedBuildSliceMemberUnreadable { path: String, detail: String }
+  | RestrictedBuildIdentityRefused { cause: String }
+
+// PURE: why one member's exact read stops the identity, or nothing when it was read.
+fn restricted_compile_slice_member_stop(path: String, read: FilesystemExactRead) -> List<RestrictedCompileBuildIdentity> {
+  match read {
+    FilesystemExactPathRead { path: _, content: _ } => []
+    FilesystemExactPathAbsent { path: _ } => [RestrictedBuildSliceMemberUnreadable { path: path, detail: "the tree lists it, but it is absent from the checkout" }]
+    FilesystemExactPathUnreadable { path: _, kind, error } =>
+      match kind {
+        FilesystemInvalidData => [RestrictedBuildSliceMemberNotText { path: path }]
+        _ => [RestrictedBuildSliceMemberUnreadable { path: path, detail: join([filesystem_failure_kind_name(kind: kind), ": ", error], "") }]
+      }
+    FilesystemExactPathKindUnrecognized { path: _, observed, error } => [RestrictedBuildSliceMemberUnreadable { path: path, detail: join(["unrecognized failure kind ", observed, ": ", error], "") }]
   }
+}
+
+fn restricted_compile_slice_member_content(read: FilesystemExactRead) -> List<String> {
+  match read {
+    FilesystemExactPathRead { path: _, content } => [content]
+    _ => []
+  }
+}
+
+// PURE: the members and their exact reads, index by index, and the toolchain answer, folded. The first member that
+// was not read stops it; otherwise every member was read and the fold takes them all.
+fn restricted_compile_build_identity_of(members: List<String>, reads: List<FilesystemExactRead>, rustc_verbose: String) -> RestrictedCompileBuildIdentity {
+  match zip_map(a: members, b: reads, f: (p, r) => restricted_compile_slice_member_stop(path: p, read: r)) |> flat_map(x => x) |> first {
+    Present { value: stopped } => stopped
+    Absent =>
+      match compiler_identity_of_build_slice(paths: members, contents: reads |> flat_map(r => restricted_compile_slice_member_content(read: r)), rustc_verbose: rustc_verbose) {
+        BuildSliceCompilerIdentityRefused { cause } => RestrictedBuildIdentityRefused { cause: cause }
+        BuildSliceCompilerIdentity { hex } =>
+          match sha256_hex_digest(hex: hex) {
+            Present { value: digest } => RestrictedBuildIdentityDerived { compiler: digest }
+            Absent => RestrictedBuildIdentityRefused { cause: concat("the fold answered a digest that is not 64 lowercase hex digits: ", hex) }
+          }
+      }
+  }
+}
+
+// One member, read exactly from the checked-out tree: its content, or the host's typed reason it has none.
+fn restricted_compile_slice_member_read(src: String, path: String) -> FilesystemExactRead {
+  let full = join([src, "/", path], "")
+  let r = Filesystem.Read(path: full)
+  filesystem_exact_read(path: full, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind)
+}
+
+fn restricted_compile_build_identity(src: String, paths: List<String>, rustc_verbose: String) -> RestrictedCompileBuildIdentity {
+  let members = restricted_compile_build_archive_members(paths: paths)
+  restricted_compile_build_identity_of(members: members, reads: members |> map(p => restricted_compile_slice_member_read(src: src, path: p)), rustc_verbose: rustc_verbose)
 }
 
 // WHAT THE STORE SAYS ABOUT THAT BUILD, DECIDED (pure; gunbc.design_ruling
@@ -1120,9 +1178,19 @@ fn restricted_compile_with_consumption(built: RestrictedCompileBuilt, prefix: St
 //     both (gunbc.compute.restricted_compile_units restricted_compile_miss_seconds).
 // Either way the operation unit takes its binary only from a verified store reading (guard two).
 fn restricted_compile_with_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
-  let build = restricted_compile_build_request(subject: subject, build_manifest: build_manifest, toolchain: toolchain)
+  match restricted_compile_build_identity(src: src, paths: paths, rustc_verbose: toolchain.observed.rustc_verbose as String) {
+    RestrictedBuildSliceMemberNotText { path } => restricted_compile_refused(text: join(["the build slice member ", path, " is not UTF-8 text, and the compiler identity is a fold over text members"], ""))
+    RestrictedBuildSliceMemberUnreadable { path, detail } => restricted_compile_cannot_serve(text: join(["the build slice member ", path, " could not be read: ", detail], ""))
+    RestrictedBuildIdentityRefused { cause } => restricted_compile_cannot_serve(text: concat("the compiler identity of the build slice was refused: ", cause))
+    RestrictedBuildIdentityDerived { compiler } =>
+      restricted_compile_with_keyed_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, compiler: compiler, before: before, store: store)
+  }
+}
+
+fn restricted_compile_with_keyed_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, compiler: Sha256Digest, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
+  let build = restricted_compile_build_request(compiler: compiler)
   let build_subject = WorkSubject { manifest: build_manifest, provenance: subject.provenance }
-  let identity = compute_work_identity(subject: build_subject, op: work_default_build(), toolchain: toolchain, isolation: compute_dependency_build_isolation)
+  let identity = sha256_digest_wire_form(digest: compiler) as String
   let run_identity = restricted_compile_run_identity(run: run)
   match restricted_compile_build_dependency_of(identity: identity, record: compute_store_read(store: store, req: build), read: fn() { compute_dependency_read(store: store, build: build) }) {
     RestrictedBuildRefused { cause } =>
