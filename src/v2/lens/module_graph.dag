@@ -53,6 +53,7 @@ import v2.extdeps.languages.dag {
   qualified_name_from_module_node,
   dag_surface_edge_label,
 }
+import v2.std.symbol_index { AuthoredFactsMode }
 
 type ModuleDeclarationFact {
   module: String
@@ -692,12 +693,20 @@ fn reference_derived_resolution_context(
   // makes every importer's resolve O(1) in the closure rather than re-walking the population per
   // importer (the N x (N+1) walk name_resolve documents). This is a call into the resolver, not a copy
   // of its closure-building code.
-  match v2.compiler.name_resolve.resolution_context(
+  // THE ONE RESOLVER, AUTHORED-FACTS MODE (symbol-index slice, gunbc#17716; ruling
+  // stern-ant-257 msg_a2ddc649): the reference route asks the same resolution_context the compile
+  // route calls, and only the ENTRY CARRIER differs - the fill behind this context mints
+  // AuthoredFacts (shape by type_decl_member_shape at fill time) instead of retaining declaration
+  // Nodes. No second resolver, no reimplemented lookup: symbol_index_lookup stays the single
+  // full-path read this route's walk uses.
+  match v2.compiler.name_resolve.resolution_context_with_blocked_members(
     lm: dag_language_model(),
     roots: roots,
     index: v2.std.cross_tree.resolution.source_root_index_empty(),
     active_roots: Empty,
-    policy: v2.std.resolution_policy.default_name_resolution_policy()
+    policy: v2.std.resolution_policy.default_name_resolution_policy(),
+    blocked_members: Empty,
+    entry_mode: AuthoredFactsMode
   ) {
     Accepted { value: ctx, diagnostics: _ } =>
       outcome_accepted(value: v2.compiler.name_resolve.closure_declarations_demand(shared: ctx).context)

@@ -99,7 +99,7 @@ test fn one_declaration_reached_by_own_and_ancestor_import_resolves_to_its_home(
   let population = identity_population(index: identity_index_with_imports(ancestor_home_target: identity_home_target()))
   (length(xs: population) == 1)
     && match symbol_index_lexical_selection(candidates: population) {
-      LexicalHit { node: _, path: path } => path == identity_home_target()
+      LexicalHit { entry: _, path: path } => path == identity_home_target()
       LexicalAmbiguous { candidates: _ } => false
       LexicalUnbound => false
     }
@@ -121,7 +121,7 @@ test fn an_import_of_the_declaring_ancestor_resolves_to_the_ancestor_declaration
     resolved: identity_decl_node(name: ^ancestor_target)
   )
   match symbol_index_lexical_selection(candidates: identity_population(index: index)) {
-    LexicalHit { node: _, path: path } => path == ancestor_target
+    LexicalHit { entry: _, path: path } => path == ancestor_target
     LexicalAmbiguous { candidates: _ } => false
     LexicalUnbound => false
   }
@@ -137,7 +137,7 @@ test fn two_distinct_declarations_under_one_name_still_refuse_naming_both() -> B
       (length(xs: candidates) == 2)
         && any(xs: candidates, predicate: fn(c) { c.path == identity_home_target() })
         && any(xs: candidates, predicate: fn(c) { c.path == identity_other_home_target() })
-    LexicalHit { node: _, path: _ } => false
+    LexicalHit { entry: _, path: _ } => false
     LexicalUnbound => false
   }
 }

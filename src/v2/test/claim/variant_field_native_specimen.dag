@@ -139,9 +139,12 @@ test fn vfb_specimen_binder_present_value_node_binds() -> Bool {
     cons: fn(acc, candidate) {
       acc
         || ((qualified_name_to_dotted_string(qn: candidate.path) == "v2.test.variant_field_binding_specimen.Mood")
-          && (match candidate.node.kind {
-            TypeNode { connective: Disj } => true
-            _ => false
+          && (match candidate.entry {
+            FullNode { node: nd } => match nd.kind {
+              TypeNode { connective: Disj } => true
+              _ => false
+            }
+            AuthoredFacts { shape: _, occurrence_id: _, arms: _ } => false
           }))
     }
   )
@@ -162,9 +165,12 @@ test fn vfb_specimen_variant_binder_binds() -> Bool {
     cons: fn(acc, candidate) {
       acc
         || ((qualified_name_to_dotted_string(qn: candidate.path) == "v2.test.variant_field_binding_specimen.Mood.Yes")
-          && (match candidate.node.kind {
-            TypeNode { connective: Atom { identity: sym } } => sym == ^Yes
-            _ => false
+          && (match candidate.entry {
+            FullNode { node: nd } => match nd.kind {
+              TypeNode { connective: Atom { identity: sym } } => sym == ^Yes
+              _ => false
+            }
+            AuthoredFacts { shape: _, occurrence_id: _, arms: _ } => false
           }))
     }
   )
