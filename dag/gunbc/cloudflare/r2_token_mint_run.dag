@@ -1380,15 +1380,15 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
         ProvenNotSent { cause: cause } =>
           exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
         Uncertain { cause: cause } =>
-          // UNCERTAINTY IS SETTLED ONLY BY THE LISTING, never by a re-create. The readback either observes the
-          // intended token landed (reconciled to Answered, value unrecoverable -> revoke by id) or keeps it
+          // UNCERTAINTY IS SETTLED ONLY BY THE LISTING, never by a re-create. This is reconcile_r2_token_mint
+          // -- the ONE production home of the settlement, which the witness drives too, so the runner's
+          // decision and the tested decision are the same call and cannot drift. The readback either observes
+          // the intended token landed (reconciled to Answered, value unrecoverable -> revoke by id) or keeps it
           // Uncertain; there is no branch here that creates again.
-          match settle_by_readback(
-            d: uncertain(cause: cause),
-            rb: r2_token_mint_readback(
-              listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
-              intended_name: request.name,
-            ),
+          match reconcile_r2_token_mint(
+            outcome: uncertain(cause: cause),
+            listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
+            intended_name: request.name,
           ) {
             Answered { answer: R2TokenMintLandedObserved { token_id: tid, name: nm } } =>
               exit_failure(reason: concat("MINT RECONCILED BY THE LISTING: THE CREATE LANDED AS TOKEN ", concat(tid as String, concat(" (name ", concat(nm, ") WHOSE VALUE WAS NEVER READ; REVOKE IT BY ID, THIS RUN WILL NOT CREATE AGAIN")))))
