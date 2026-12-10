@@ -1,9 +1,10 @@
 module gunbc.cli_dispatch_surface
 
 import std.measure { Millisecond, millisecond_count }
-import std.types { Bool, CommitSha, Int, List, Port, String }
+import std.types { Bool, Int, List, Port, String }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
+import std.content_hash { Sha256Digest, sha256_digest_wire_form }
 
 // One-consumer realization helper: only the generated dispatch emitter consumes this spelling,
 // and the spelling never enters CLI identity, build identity, receipts, cache keys, or product
@@ -149,13 +150,19 @@ type CliSurfaceEmission
 // WHICH IDENTITY `gunbc --version` REPORTS.
 //
 // A package release number cannot identify a compiler binary built between releases, which is
-// the distinction this surface exists to preserve. The interface therefore promises the exact
-// source commit. How a target binds that commit at build time is realization; in Rust the
-// retained-host main reads the build-script-provided `GUNBC_BUILD_IDENTITY` value and sets it as
-// the clap version at run time, so the library never compiles against the commit.
+// the distinction this surface exists to preserve. The interface therefore promises the identity
+// of the binary's causes: the compiler identity, a SHA-256 fold of the identity of its build slice
+// (gunbc.seed_build_inputs seed_build_input_members) and the toolchain that compiled it, in the
+// std.content_hash sha256_digest_wire_form spelling. A commit is not that identity -- a .dag-only
+// commit changes the commit and not the binary -- so a commit stamp made every such commit
+// recompile the compiler and report a new version for the same program. Nor is the slice alone:
+// one slice under two toolchains is two compilers. Which revision a deployment runs is the release
+// record's readback, not this string. In Rust the build script folds the identity once
+// (src/v1/stage0/src/cli_run/build_slice_identity.rs compiler_identity_from_sources) and binds
+// GUNBC_BUILD_IDENTITY; the retained-host main sets it as the clap version, and every reuse key
+// consumes the same stamp.
 type CliVersionIdentity
-  = CliCleanSourceCommit { commit: CommitSha }
-  | CliDirtySourceCommit { commit: CommitSha }
+  = CliCompilerIdentity { compiler: Sha256Digest }
 
 // WHAT THE ARM DOES, which is a THIRD fact beside the option list and the emission state.
 //
@@ -329,26 +336,11 @@ fn gunbc_cli_about() -> String {
   "A causal compiler: write .dag, get Rust/Python/Go."
 }
 
-fn gunbc_cli_version_identity(source_commit: CommitSha, source_dirty: Bool) -> CliVersionIdentity {
-  if source_dirty {
-    CliDirtySourceCommit { commit: source_commit }
-  } else {
-    CliCleanSourceCommit { commit: source_commit }
-  }
-}
-
 fn gunbc_cli_version_text(identity: CliVersionIdentity) -> String {
   match identity {
-    CliCleanSourceCommit { commit: commit } => commit,
-    CliDirtySourceCommit { commit: commit } => concat(commit, "-dirty")
+    CliCompilerIdentity { compiler } => sha256_digest_wire_form(digest: compiler) as String
   }
 }
-
-// gunbc.design_argument::self_hosting PURE-BOOTSTRAP RECEIPT FOR THE ONE SEED-RETAINED UNIT THIS SURFACE STILL NEEDS.
-// The policy and formatting are modeled above; `build.rs` remains the host observation that asks
-// Git for HEAD and observes whether the Rust inputs are dirty, then binds GUNBC_BUILD_IDENTITY for
-// the Rust realization. This is counted interim HAND-Rust growth, not a census shrink.
-data gunbc_cli_build_identity_seed_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: the GUNBC_BUILD_IDENTITY observation block in src/v1/stage0/build.rs — exactly one removable seed unit. DISSOLVES WHEN the v1-zero-hand-maintained-rust ROADMAP lane (gunbc.roadmap.roadmap_authority roadmap_nodes) emits the build-time Git observation from gunbc.cli_dispatch_surface, at which point git_output and the identity block delete together rather than leaving a second producer. Checkable until deletion: GUNBC_BUILD_IDENTITY has exactly one cargo:rustc-env producer in src/v1/stage0/build.rs, gunbc_cli_version_text is its sole formatting authority, and the rerun watch set that keeps the identity fresh is read from the one projection src/v1/stage0/linked_partition_crates.generated.txt (Stage0LinkedPartitionCratesArtifact, rendered by gunbc.stage0.stage0_executable_assembly_emit from the partition authority) -- build.rs names no crate itself and refuses the build when that projection is unreadable, names a crate without a manifest, or is empty.")
 
 // WHAT IS DELIBERATELY NOT HERE: `--dry-run`.
 //

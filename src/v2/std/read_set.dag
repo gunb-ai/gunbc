@@ -109,6 +109,15 @@ fn read_set_normal_member(path: String, member: ReadSetMember) -> Optional<ReadS
   if read_set_path_is_normal(path: path) { Present { value: member } } else { Absent }
 }
 
+// One member as its recorded line, the inverse of read_set_member_of_line on a normal path.
+fn read_set_member_line(member: ReadSetMember) -> String {
+  match member {
+    ReadSetFile { path: p } => concat(read_set_kind_head(kind: read_set_kind_file), p)
+    ReadSetProbe { path: p } => concat(read_set_kind_head(kind: read_set_kind_probe), p)
+    ReadSetDir { path: p } => concat(read_set_kind_head(kind: read_set_kind_dir), p)
+  }
+}
+
 // One recorded line as a member; Absent when the line has no recorded kind or its path is not normal.
 fn read_set_member_of_line(line: String) -> Optional<ReadSetMember> {
   if starts_with(s: line, prefix: read_set_kind_head(kind: read_set_kind_file)) {

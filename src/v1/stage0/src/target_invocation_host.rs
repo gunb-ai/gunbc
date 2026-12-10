@@ -2794,15 +2794,19 @@ fn run_claim_selection(
     }
 }
 
-/// THE IDENTITY THIS BINARY CARRIES: the build slice it was compiled from, stamped by build.rs
-/// through `cli_run::build_slice_identity`. It is in the binary's bytes, so it travels with every
-/// copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is read.
+/// THE BUILD SLICE THIS BINARY CARRIES: the identity of the sources it was compiled from, stamped
+/// by build.rs through `cli_run::build_slice_identity` as `GUNBC_BUILD_SLICE_IDENTITY`. It is the
+/// read-set axis of the compiler identity (`closure_identity::CARRIED_COMPILER_IDENTITY`, what
+/// `--version` prints), and it is what freshness compares with the checkout, because a checkout
+/// determines its slice and never the toolchain a past build ran. It is in the binary's bytes, so it
+/// travels with every copy (a store blob, a scratch path, a guest's staged seed) and no file beside
+/// the binary is read.
 pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
 
 /// THE OTHER CAUSAL INPUT THIS BINARY CARRIES: the toolchain that compiled it, observed by build.rs
-/// under the same pin this checkout declares. Read together with `CARRIED_BUILD_SLICE_IDENTITY` by
-/// `closure_identity::transform_content_digest`, which folds the two into the native compiler's
-/// identity; neither is the identity on its own. Carried rather than observed at run time because
+/// under the same pin this checkout declares. build.rs folded it with `CARRIED_BUILD_SLICE_IDENTITY`
+/// into the native compiler's identity (`closure_identity::CARRIED_COMPILER_IDENTITY`); neither is
+/// the identity on its own. Carried rather than observed at run time because
 /// the image's causes are fixed when it is built, and because the guest or store unit that runs a
 /// copied binary may have no toolchain to observe.
 pub const CARRIED_BUILD_TOOLCHAIN_IDENTITY: &str = env!("GUNBC_BUILD_TOOLCHAIN_IDENTITY");
@@ -5406,9 +5410,21 @@ mod binary_freshness_tests {
         std::fs::write(path, body).unwrap();
     }
 
-    /// A workspace shaped like this one: the seed build inputs (`rust-toolchain` absent, as here),
-    /// the executable's package with its projection, one linked partition crate, and non-members
-    /// beside them.
+    /// The projection of a workspace shaped like this one: the seed build inputs (`rust-toolchain`
+    /// declared and absent, as here), the executable's package with its projection, one linked
+    /// partition crate. Non-members sit beside them in `fixture`.
+    const FIXTURE_PROJECTION: &str = "# header\n\
+        file Cargo.toml\n\
+        file Cargo.lock\n\
+        file rust-toolchain\n\
+        file rust-toolchain.toml\n\
+        dir .cargo\n\
+        file src/v1/stage0/Cargo.toml\n\
+        file src/v1/stage0/build.rs\n\
+        file src/v1/stage0/build_slice_members.generated.txt\n\
+        dir src/v1/stage0/src\n\
+        dir src/v1/part\n";
+
     fn fixture(root: &Path) {
         let _ = std::fs::remove_dir_all(root);
         for f in [
@@ -5423,14 +5439,16 @@ mod binary_freshness_tests {
         write(root, "src/v1/stage0/build.rs", "fn main() {}");
         write(
             root,
-            "src/v1/stage0/linked_partition_crates.generated.txt",
-            "# header\nsrc/v1/part\n",
+            "src/v1/stage0/build_slice_members.generated.txt",
+            FIXTURE_PROJECTION,
         );
         write(root, "src/v1/stage0/src/main.rs", "fn main() {}");
         write(root, "src/v1/stage0/src/cli_run/deep.rs", "// deep");
         write(root, "src/v1/part/Cargo.toml", "part");
         write(root, "src/v1/part/src/lib.rs", "");
         write(root, "src/v1/stage0/tests/integration.rs", "");
+        write(root, "src/v1/unlinked/src/lib.rs", "");
+        write(root, "src/v1/03_resolve.dag", "module v1.compiler.resolve");
         write(root, "dag/std/types.dag", "module std.types");
     }
 
@@ -5459,6 +5477,12 @@ mod binary_freshness_tests {
         );
         write(&b, "dag/std/types.dag", "module std.types // edited");
         write(&b, "src/v1/stage0/tests/integration.rs", "// edited");
+        write(&b, "src/v1/unlinked/src/lib.rs", "// edited");
+        write(
+            &b,
+            "src/v1/03_resolve.dag",
+            "module v1.compiler.resolve // edited",
+        );
         assert_eq!(
             build_slice_identity(&b).unwrap(),
             base,
@@ -5503,8 +5527,8 @@ mod binary_freshness_tests {
         fixture(&b);
         std::fs::remove_file(b.join("rust-toolchain.toml")).unwrap();
         assert_ne!(build_slice_identity(&b).unwrap(), base);
-        // A REQUIRED MEMBER ABSENT, A NON-FILE AT A FILE INPUT, OR A PROJECTED CRATE WITH NO src
-        // REFUSES, never a smaller slice.
+        // A DIRECTORY MEMBER ABSENT, A NON-FILE AT A FILE MEMBER, OR A PROJECTION THAT CANNOT BE
+        // READ AS DECLARED REFUSES, never a smaller slice.
         fixture(&b);
         std::fs::remove_dir_all(b.join(".cargo")).unwrap();
         assert!(build_slice_identity(&b).is_err());
@@ -5512,8 +5536,47 @@ mod binary_freshness_tests {
         std::fs::create_dir_all(b.join("rust-toolchain")).unwrap();
         assert!(build_slice_identity(&b).is_err());
         fixture(&b);
-        std::fs::remove_dir_all(b.join("src/v1/part/src")).unwrap();
+        std::fs::remove_dir_all(b.join("src/v1/part")).unwrap();
         assert!(build_slice_identity(&b).is_err());
+        for (why, projection) in [
+            ("absent", None),
+            ("empty", Some("# header only\n".to_string())),
+            (
+                "a line of no member kind",
+                Some(format!("{FIXTURE_PROJECTION}probe src/v1/part\n")),
+            ),
+            (
+                "a path that is not normal",
+                Some(format!("{FIXTURE_PROJECTION}dir src/v1/../v1/part\n")),
+            ),
+            (
+                "a projection that does not name itself",
+                Some(
+                    FIXTURE_PROJECTION
+                        .replace("file src/v1/stage0/build_slice_members.generated.txt\n", ""),
+                ),
+            ),
+        ] {
+            fixture(&b);
+            let path = b.join("src/v1/stage0/build_slice_members.generated.txt");
+            match projection {
+                None => std::fs::remove_file(&path).unwrap(),
+                Some(text) => std::fs::write(&path, text).unwrap(),
+            }
+            assert!(build_slice_identity(&b).is_err(), "{why} refuses");
+        }
+        // THE PROJECTION DECIDES MEMBERSHIP: a crate it names moves the identity on an edit, and the
+        // same crate unnamed does not.
+        fixture(&b);
+        std::fs::write(
+            b.join("src/v1/stage0/build_slice_members.generated.txt"),
+            format!("{FIXTURE_PROJECTION}dir src/v1/unlinked\n"),
+        )
+        .unwrap();
+        let widened = build_slice_identity(&b).unwrap();
+        assert_ne!(widened, base);
+        write(&b, "src/v1/unlinked/src/lib.rs", "// edited");
+        assert_ne!(build_slice_identity(&b).unwrap(), widened);
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
     }

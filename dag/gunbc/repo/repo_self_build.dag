@@ -249,7 +249,8 @@ fn repo_self_build_partition_crate_packages() -> List<String> {
 // bytes on runners whose absolute checkout path, CARGO_TARGET_DIR, CARGO_HOME or rustc sysroot
 // differed, because each of those absolute paths is baked into the binary's .rodata (panic Location
 // strings and file literals) with nothing normalizing them, and because a runner-local untracked
-// file flipped build.rs's `-dirty` identity suffix. The measured experiment, the classification,
+// file flipped build.rs's former `-dirty` identity suffix (the identity is now the build slice's
+// digest, which no such file reaches). The measured experiment, the classification,
 // and the interim citation rule live in gunbc.recurring_failure_mode.seed_sha256_is_runner_relative;
 // THE RUNG, STATED HONESTLY (gunbc.design_argument::guarantee_ladder). The control is src/v1/stage0/src/compiler_tests.rs
 // ::seed_build_reproducibility_falsifier, and it is #[ignore]d because it performs cold release
@@ -265,8 +266,8 @@ fn repo_self_build_partition_crate_packages() -> List<String> {
 // preamble-related thing a pull does get is the release-bins key carrying the preamble digest as an
 // axis, which stops a preamble change restoring stale cached binaries; it does not check the pairs. THE CAPABILITY THAT WOULD RAISE THE RUNG: the native compiler/gate executing this
 // label as a gunbc test row, or a cheaper witness -- e.g. each seed-build step reading
-// GUNBC_MATERIALIZED_TREE_IDENTITY plus its preamble digest back into its own floor receipt, which
-// would make a fallback visible in CI without three cold builds.
+// the seed's --version (its compiler identity, which folds its build slice) plus its preamble digest back into its own floor
+// receipt, which would make a fallback visible in CI without three cold builds.
 //
 // What the test does, when run: green arm builds one commit twice from two independent clones
 // through the preamble and requires equal sha256; red arm builds the same commit WITHOUT the
@@ -295,20 +296,10 @@ fn repo_self_build_partition_crate_packages() -> List<String> {
 // applied, still -D warnings -- the meaningful comparison: if dropping the denial were the difference,
 // the reproducibility claim would be resting on a silent floor inversion.
 //
-// THE IDENTITY PIN IS THE CONTENT IDENTITY. GUNBC_MATERIALIZED_TREE_IDENTITY is pinned to
-// tree:<object-format>:<HEAD^{tree}> -- the value shape the fleet release-bins key already computes
-// as its SOURCE_CLOSURE axis, so both name the same commit content -- but only when the TRACKED tree
-// is clean, checked with --untracked-files=no. Untracked files are excluded from that test because
-// they reach neither rustc nor the identity: a tracked module graph reaching an untracked file would
-// mean HEAD itself does not build, so an untracked runner scratch file changing the seed's bytes was
-// the bug being repaired, not a fact to preserve (that is the same rule src/v1/stage0/build.rs
-// applies to its `-dirty` suffix, and the two must agree or the suffix reappears as variance).
-// A TRACKED-DIRTY TREE IS NOT REFUSED, IT IS LEFT UNPINNED: build.rs then bakes `<head>-dirty`,
-// which names the build honestly as "this commit plus an edit that is in no commit". Refusing
-// instead would be a new CI behavior for a case the suffix already describes, and a seed-build step
-// is not where an uncommitted edit gets adjudicated. Producers that consume this preamble get the
-// content identity automatically; a producer that does not falls back to git HEAD plus the
-// tracked-dirty suffix, which is why every seed-build site consumes this and none re-spells it.
+// THE PREAMBLE PINS NO IDENTITY. The seed's build identity is its build slice's digest
+// (gunbc.seed_build_inputs; src/v1/stage0/build.rs), a function of tracked file bytes only, so neither
+// the commit, nor a tracked-dirty or untracked runner file outside the slice, nor the checkout's
+// location reaches it, and there is nothing for a step to pin.
 //
 // WHY THE REMAP IS NOT A KEY INPUT the fleet release-bins key must name. Each prefix names a
 // LOCATION -- checkout, target directory, registry home, sysroot -- and the key already excludes the
@@ -419,8 +410,6 @@ fn repo_self_build_env_stmts() -> List<Node> {
       command(argv: ["export", "GUNBC_SEED_TARGET"]),
       command(argv: ["export", "GUNBC_SEED_CARGO_HOME"]),
       command(argv: ["export", "GUNBC_SEED_SYSROOT"]),
-      tracked_tree_dirty_assign_stmt(),
-      tracked_tree_identity_stmt(),
     ],
     []
   )
@@ -490,75 +479,6 @@ fn default_from(name: String, source: String, fallback: List<Node>) -> Node {
       name: name,
       value: bash_build_word_concat_from_nodes(parts: fallback)
     )]
-  )
-}
-
-// THE PINNED TREE IDENTITY, AND WHY IT IS THE IDENTITY AND NOT `git describe`. build.rs bakes a
-// build identity into the seed; its fallback is HEAD plus `-dirty` whenever `git status --porcelain`
-// is non-empty, and an UNTRACKED runner file (a receipt, a probe checkout, a floor scratch dir)
-// flips that suffix -- so one commit hashed differently on three runners, which falsifies every
-// seed-sha receipt that cites it (measured 2026-10-26: `-dirty` alone moved the digest, eedf8e3c vs
-// b8c24b3d). So the CONTENT identity is what gets pinned, from the TRACKED tree only
-// (`--porcelain=1 --untracked-files=no`): an untracked file can no longer change the bytes.
-//
-// A TRACKED-DIRTY TREE IS NOT REFUSED, IT IS LEFT UNPINNED: build.rs then bakes `<head>-dirty`,
-// which names the build honestly as "this commit plus an edit that is in no commit". Refusing
-// instead would invent a new CI behavior for a case the suffix already describes, and a seed-build
-// step is not where an uncommitted edit gets adjudicated.
-// THE GUARD'S FIRST HALF: read the worktree's TRACKED state into a variable. It is its own
-// statement because the fold admits a statement list only as the spine it builds -- a nested list
-// node sitting in a statement slot has no production, and the whole emission is refused with
-// grammar_relation_production_not_found -- and because the value has to exist before the test that
-// reads it.
-fn tracked_tree_dirty_assign_stmt() -> Node {
-  assign_cmd(
-    name: "GUNBC_SEED_WORKTREE_DIRTY",
-    argv: ["git", "status", "--porcelain=1", "--untracked-files=no"]
-  )
-}
-
-// THE GUARD ITSELF, and the pinning it guards. THE TRACKED STATE IS READ ONCE, INTO A VARIABLE, AND
-// THE GUARD TESTS THE QUOTED VARIABLE. Substituting inside the bracket is the shape that breaks: an
-// unquoted command substitution undergoes word splitting AND pathname expansion, so a worktree with
-// two or more tracked edits makes the test error with "[: too many arguments" instead of evaluating
-// false. The guard still ends up taking the intended branch -- the error exits 2, the `&&` chain is
-// false, the identity is left unpinned -- but through a diagnostic that misdescribes what happened,
-// and a changed path containing `*`, `?` or a space would glob or split before the test ever saw it.
-// The grammar quotes a WORD VARIABLE (`"$NAME"`), so testing a variable is the shape that renders
-// correctly today; the substitution word kind's emitted spelling is bare `$(...)`.
-fn tracked_tree_identity_stmt() -> Node {
-  bash_build_if(
-    cond: bash_build_and_then(
-      left: bash_build_test_bracket(words: [
-        bash_build_word_lit(text: "-z"),
-        bash_build_word_var(name: "GUNBC_MATERIALIZED_TREE_IDENTITY"),
-      ], spelling: BracketQuoted),
-      right: bash_build_test_bracket(words: [
-        bash_build_word_lit(text: "-z"),
-        bash_build_word_var(name: "GUNBC_SEED_WORKTREE_DIRTY"),
-      ], spelling: BracketQuoted)
-    ),
-    body: bash_build_stmt_list_from_nodes(stmts: [
-      assign_cmd(name: "GUNBC_SEED_OBJECT_FORMAT", argv: ["git", "rev-parse", "--show-object-format"]),
-      refuse_when_empty(
-        name: "GUNBC_SEED_OBJECT_FORMAT",
-        title: "seedBuildIdentity",
-        code: "ObjectFormatUnread",
-        why: "the git object format read back empty, so the pinned identity would be malformed; refusing to build"
-      ),
-      bash_build_assign(
-        name: "GUNBC_MATERIALIZED_TREE_IDENTITY",
-        value: bash_build_word_concat_from_nodes(parts: [
-          bash_build_word_lit(text: "tree:"),
-          bash_build_word_var(name: "GUNBC_SEED_OBJECT_FORMAT"),
-          bash_build_word_lit(text: ":"),
-          // `HEAD^{tree}` is git revision syntax, not a shell brace expansion; the braces are
-          // escaped because the .dag string lexer reads an unescaped brace as interpolation.
-          bash_build_word_cmdsubst(body: command(argv: ["git", "rev-parse", "HEAD^\{tree\}"])),
-        ])
-      ),
-      command(argv: ["export", "GUNBC_MATERIALIZED_TREE_IDENTITY"]),
-    ])
   )
 }
 

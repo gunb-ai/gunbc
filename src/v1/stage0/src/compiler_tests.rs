@@ -4031,7 +4031,8 @@ mod compiler_tests {
         // WHAT THIS KEEPS HONEST, AND WHAT IT DOES NOT PROVE. The seed-build reproducibility repair
         // claims one commit gives one sha256, because gunbc.repo.repo_self_build
         // repo_self_build_env_preamble normalizes the absolute paths rustc fuses into .rodata
-        // (checkout, target dir, registry home, sysroot) and pins the build identity to the tree.
+        // (checkout, target dir, registry home, sysroot); the build identity is the build slice's
+        // digest (build.rs), which no path or runner file reaches.
         // The claim is worth nothing unless it can go red, so this runs four arms.
         //
         //   (1) STRUCTURAL, FREE, PER PAIR. The pairs are read out of
@@ -4192,19 +4193,12 @@ mod compiler_tests {
                      sha256 is runner-relative again (this is the removal the falsifier exists to \
                      catch, not a test to relax)",
                 );
-                // Re-read from that offset and take the block through the identity guard's `fi`.
-                // The terminator is a line ENDING in `fi`, not a line EQUAL to it: the modeled
-                // route serializes a guard as one line (`if …; then …; fi`), so the block ends on
-                // the guard's own line rather than on a standalone bash keyword.
+                // Re-read from that offset and take the block up to the blank line that ends it.
+                // A line ending in `fi` is not the end: the preamble's own parameter defaults are
+                // one-line guards (`if …; then …; fi`) in the middle of the block.
                 yaml.lines()
                     .skip(start)
-                    .scan(false, |done, l| {
-                        if *done {
-                            return None;
-                        }
-                        *done = l.trim().ends_with("fi");
-                        Some(l)
-                    })
+                    .take_while(|l| !l.trim().is_empty())
                     .collect::<Vec<&str>>()
                     .join("\n")
             };
@@ -4225,7 +4219,6 @@ mod compiler_tests {
                 .env("CARGO_TARGET_DIR", target.as_path())
                 .env_remove("RUSTC_WRAPPER")
                 .env_remove("RUSTFLAGS")
-                .env_remove("GUNBC_MATERIALIZED_TREE_IDENTITY")
                 .env("CARGO_NET_OFFLINE", "false")
                 .status()
                 .expect("seed build");

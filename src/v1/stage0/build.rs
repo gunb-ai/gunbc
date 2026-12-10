@@ -1,67 +1,34 @@
 use std::path::Path;
-use std::process::Command;
 
-const MATERIALIZED_TREE_IDENTITY_ENV: &str = "GUNBC_MATERIALIZED_TREE_IDENTITY";
-
-fn validate_materialized_tree_identity(identity: &str) -> bool {
-    let hex = identity
-        .strip_prefix("tree:sha1:")
-        .filter(|hex| hex.len() == 40)
-        .or_else(|| {
-            identity
-                .strip_prefix("tree:sha256:")
-                .filter(|hex| hex.len() == 64)
-        });
-    hex.is_some_and(|hex| {
-        hex.bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    })
-}
-
-fn git_output(args: &[&str]) -> Option<String> {
-    // NO OPTIONAL LOCKS: `git status` refreshes `.git/index` as a side effect, and this script
-    // watches that path (`rerun-if-changed` below). Refreshing it DURING the script's own run
-    // made the NEXT build see a changed input, rerun the script and recompile the whole crate
-    // with nothing changed -- measured 2026-08-30 on srv1 (tree fce29f50, quiescent worktree):
-    // cold 444 s, then a no-change build 382 s, then 0 s only once the index had settled; and
-    // inside every `--regen-round-cost` round, seed_build and rebuild-from-installed each
-    // recompiled the crate at changed_paths=0. `--no-optional-locks` makes the read a read.
-    let out = Command::new("git")
-        .arg("--no-optional-locks")
-        .args(args)
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    } else {
-        None
-    }
-}
-
-fn watch_git_path(path: &str) {
-    if Path::new(path).exists() {
-        println!("cargo:rerun-if-changed={path}");
-    }
-}
-
-// THE BUILD SLICE, ONE SPELLING SHARED WITH THE CRATE. The member set, its watch list and its
-// identity come from `src/cli_run/build_slice_identity.rs`, included here and into the crate, so
-// the build script and `gunbc test` cannot disagree about what the executable was built from.
+// THE BUILD SLICE, ONE SPELLING SHARED WITH THE CRATE. The member set (read from the projection of
+// `gunbc.seed_build_inputs` `seed_build_input_members`), its watch list and its identity come from
+// `src/cli_run/build_slice_identity.rs`, included here and into the crate, so the build script and
+// `gunbc test` cannot disagree about what the executable was built from.
 #[allow(dead_code)]
 #[path = "src/cli_run/build_slice_identity.rs"]
 mod build_slice_identity;
 
-/// Watch every build-slice member and stamp the slice identity. Cargo reruns a build script only
-/// for the paths it names. The executable's identity must go stale when ANY source it links
+/// Watch every build-slice member, observe the toolchain building this image, and stamp THE
+/// executable's identity, `GUNBC_BUILD_IDENTITY`: `compiler_identity_from_sources` over the slice
+/// identity and the toolchain observation, folded here and only here. It is what `--version`
+/// prints, what a bootstrap receipt names as its seed, and the compiler term every reuse key
+/// consumes (`closure_identity::transform_content_digest` projects this stamp; it never refolds).
+/// The slice identity is stamped beside it as `GUNBC_BUILD_SLICE_IDENTITY`, which `gunbc test`
+/// compares with the checkout. Both are derived from the causes of the binary and from nothing
+/// else -- no git HEAD, ref, index or caller-supplied tree identity -- so a commit that changes no
+/// member compiles nothing and leaves the identity where it was, two checkouts whose members hold
+/// the same bytes under one toolchain stamp the same identity, and two toolchains never do. Cargo reruns a build script
+/// only for the paths it names. The executable's identity must go stale when ANY source it links
 /// changes, not only this package's `src`. Measured 2026-09-19 (BuildBuddy, gunbc#11693): with
 /// only this package's inputs watched, an unstaged edit to `../stage0_v1_infer/src/lib.rs` was
 /// relinked into `gunbc` while `--version` kept reporting the clean commit. The watched roots ARE
 /// the hashed roots (`build_slice_roots`), so cargo cannot recompile a member without rerunning
 /// this script and restamping. Each linked partition crate is enrolled as its whole directory, so
 /// a file added beside its manifest, such as a `build.rs` Cargo discovers, reruns the script too.
+/// No other path is watched, so nothing outside the slice reruns it.
 ///
-/// EVERY DISCOVERY FAILURE REFUSES THE BUILD. An unreadable projection, a line naming a directory
-/// with no manifest, or an absent member is not "no dependencies". It is a population nobody could
+/// EVERY DISCOVERY FAILURE REFUSES THE BUILD. An unreadable projection, a line of no member kind,
+/// or an absent directory member is not "no dependencies". It is a population nobody could
 /// complete. The panic is the refusal: Cargo reports a failed build script and nothing links.
 fn watch_and_stamp_build_slice(manifest_dir: &Path) {
     let workspace = manifest_dir
@@ -88,8 +55,8 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
     // slice cannot carry, because the slice is a CHECKOUT's declaration and its toolchain member is
     // the pin. A rustc change is a different compiler, so the identity must move with it; cargo
     // fingerprints the build script on the rustc version, which restamps here. Stamped apart from
-    // the slice: `closure_identity::transform_content_digest` folds the two under its own tag, so
-    // the compiler identity stays its own quantity and neither is read as the other.
+    // the slice, and folded with it under a tag of its own, so the compiler identity stays its own
+    // quantity and neither axis is read as the other.
     println!("cargo:rerun-if-env-changed=RUSTC");
     let toolchain =
         build_slice_identity::observed_build_toolchain_identity().unwrap_or_else(|cause| {
@@ -98,6 +65,12 @@ fn watch_and_stamp_build_slice(manifest_dir: &Path) {
     println!(
         "cargo:rustc-env={}={toolchain}",
         build_slice_identity::BUILD_TOOLCHAIN_IDENTITY_ENV
+    );
+    // THE ONE FOLD, ONCE. Every reader of the compiler identity reads this stamp.
+    let compiler = build_slice_identity::compiler_identity_from_sources(&identity, &toolchain);
+    println!(
+        "cargo:rustc-env={}={compiler}",
+        build_slice_identity::COMPILER_IDENTITY_ENV
     );
 }
 
@@ -305,11 +278,6 @@ impl<'ast> syn::visit::Visit<'ast> for SelfCalls {
 }
 
 fn main() {
-    // Re-run when the binary's Rust inputs change so a clean build cannot keep its
-    // identity after those inputs become dirty. Watching the repository root would
-    // include `target/` and make build output invalidate its own build script. This
-    // package's build.rs, Cargo.toml and src are build-slice members, watched below.
-    println!("cargo:rerun-if-env-changed={MATERIALIZED_TREE_IDENTITY_ENV}");
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")
         .expect("gunbc build: Cargo did not supply CARGO_MANIFEST_DIR to the build script");
     watch_and_stamp_build_slice(Path::new(&manifest_dir));
@@ -320,60 +288,4 @@ fn main() {
          the process on a deep value (gunbc.recurring_failure_mode \
          recursion_over_value_depth_uncounted_by_the_call_limit): {unguarded:?}"
     );
-
-    // Ask Git for its real paths: a linked worktree's `.git` is a pointer file, and a branch's
-    // HEAD file contains only a stable symbolic-ref name. Watch both the worktree HEAD and its
-    // resolved loose ref so every commit invalidates the identity. When the ref is packed, watch
-    // its parent directory as well: the next commit creates the loose ref there. `packed-refs`
-    // covers repacks, and the index covers staged/unstaged transitions whose source bytes do not
-    // change. Existing paths only are enrolled because Cargo treats a missing watched path as
-    // perpetually stale.
-    if let Some(head_path) = git_output(&["rev-parse", "--git-path", "HEAD"]) {
-        watch_git_path(&head_path);
-    }
-    if let Some(head_ref) = git_output(&["symbolic-ref", "-q", "HEAD"]) {
-        if let Some(ref_path) = git_output(&["rev-parse", "--git-path", &head_ref]) {
-            if Path::new(&ref_path).exists() {
-                watch_git_path(&ref_path);
-            } else if let Some(parent) = Path::new(&ref_path).parent().and_then(Path::to_str) {
-                watch_git_path(parent);
-            }
-        }
-    }
-    for git_name in ["packed-refs", "index"] {
-        if let Some(path) = git_output(&["rev-parse", "--git-path", git_name]) {
-            watch_git_path(&path);
-        }
-    }
-
-    let identity = match std::env::var(MATERIALIZED_TREE_IDENTITY_ENV) {
-        Ok(materialized) => {
-            assert!(
-                validate_materialized_tree_identity(&materialized),
-                "gunbc build received an invalid materialized-tree identity; expected tree:sha1:<40 lowercase hex> or tree:sha256:<64 lowercase hex>"
-            );
-            materialized
-        }
-        Err(std::env::VarError::NotUnicode(_)) => {
-            panic!("gunbc build received a non-Unicode materialized-tree identity")
-        }
-        Err(std::env::VarError::NotPresent) => {
-            let commit = git_output(&["rev-parse", "HEAD"]).expect(
-                "gunbc build cannot observe its source commit: `git rev-parse HEAD` failed or Git is unavailable",
-            );
-            assert!(
-                commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
-                "gunbc build received a non-40-hex source commit from `git rev-parse HEAD`"
-            );
-            let dirty = git_output(&["status", "--porcelain"])
-                .map(|s| !s.is_empty())
-                .unwrap_or(true);
-            if dirty {
-                format!("{commit}-dirty")
-            } else {
-                commit
-            }
-        }
-    };
-    println!("cargo:rustc-env=GUNBC_BUILD_IDENTITY={identity}");
 }

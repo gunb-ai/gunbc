@@ -93,3 +93,31 @@ test fn a_dag_only_change_reuses_the_build_and_a_seed_source_change_rebuilds_it(
     && build_key(m: seed_source) != build_key(m: base) && tree_key(m: seed_source) != tree_key(m: base)
     && build_key(m: cargo_config) != build_key(m: base) && tree_key(m: cargo_config) != tree_key(m: base)
 }
+
+// THE SLICE IS THE LINKED CRATES, NOT ALL OF src/v1. The v1 compiler's .dag sources, the executable's tests and a
+// crate the executable does not link are under src/v1 and outside the build slice (gunbc.seed_build_inputs), so an
+// edit to any of them moves the tree's key and leaves the build's key where it was. The unlinked crate's manifest and
+// library root are in the slice as cargo's workspace load set (gunbc.seed_build_inputs
+// seed_build_workspace_load_members), so the unlinked edit here is to another of its sources. RED control: an edit
+// to a linked crate's source moves the build's key.
+data narrowed_paths: List<String> = [
+  ".cargo/config.toml", "Cargo.lock", "Cargo.toml", "rust-toolchain.toml",
+  "src/v1/03_resolve.dag", "src/v1/stage0/tests/integration.rs", "src/v1/stage0_emit_core/src/emit.rs", "src/v1/stage0_runtime/src/lib.rs",
+]
+
+fn narrowed(v1_dag: String, v1_test: String, unlinked: String, linked: String) -> SubjectManifests {
+  compute_subject_manifests(paths: narrowed_paths, digests: [hex(c: "1"), hex(c: "2"), hex(c: "3"), hex(c: "5"), hex(c: v1_dag), hex(c: v1_test), hex(c: unlinked), hex(c: linked)])
+}
+
+test fn an_edit_under_src_v1_outside_the_linked_crates_reuses_the_build() -> Bool {
+  let base = narrowed(v1_dag: "6", v1_test: "7", unlinked: "8", linked: "9")
+  let v1_dag = narrowed(v1_dag: "a", v1_test: "7", unlinked: "8", linked: "9")
+  let v1_test = narrowed(v1_dag: "6", v1_test: "b", unlinked: "8", linked: "9")
+  let unlinked = narrowed(v1_dag: "6", v1_test: "7", unlinked: "c", linked: "9")
+  let linked = narrowed(v1_dag: "6", v1_test: "7", unlinked: "8", linked: "d")
+  build_key(m: v1_dag) == build_key(m: base) && tree_key(m: v1_dag) != tree_key(m: base)
+    && build_key(m: v1_test) == build_key(m: base) && tree_key(m: v1_test) != tree_key(m: base)
+    && build_key(m: unlinked) == build_key(m: base) && tree_key(m: unlinked) != tree_key(m: base)
+    && build_key(m: linked) != build_key(m: base)
+    && !starts_with(s: build_key(m: base), prefix: "refused")
+}

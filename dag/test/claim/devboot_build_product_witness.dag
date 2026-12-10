@@ -47,8 +47,6 @@ import extdeps.gnu.libc {
   LibcUnobserved,
   platform_c_library_identity_tag,
 }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.build_identity { materialized_tree_build_identity_text }
 
 // WHAT THE PRODUCT PROMISES, PINNED. The operation's promise is that a caller receives an exact executable or a reason, and the decisions that keep that promise are ordinary functions over ordinary values -- so they are witnessed here rather than being demonstrated once by a live run against one producer on one afternoon. The live run proves the vertical exists; these prove the arms that keep it honest still discriminate.
 
@@ -154,18 +152,6 @@ test fn answer_materialization_writer_and_reader_share_one_scratch_repository_co
   coordinate.repo_relative_dir == "answers/fnv1a64-deadbeef"
     && coordinate.caller_visible_dir == ".gunbc/devboot-work/exchange.git/answers/fnv1a64-deadbeef"
     && coordinate.repo_relative_index == "answers/fnv1a64-deadbeef.index"
-}
-
-// PRODUCT-BUILT ARTIFACTS HAVE CONTENT PROVENANCE, NOT AMBIENT CHECKOUT HISTORY. The tree tag and
-// Git object-format family are load-bearing: without either, a SHA-1 tree is indistinguishable
-// from the 40-hex commit spelling used by the ordinary checkout-build arm.
-test fn materialized_tree_build_identity_is_tree_and_object_format_tagged() -> Bool {
-  match git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567") {
-    Absent => false
-    Present { value: tree } =>
-      materialized_tree_build_identity_text(tree: tree)
-        == "tree:sha1:0123456789abcdef0123456789abcdef01234567"
-  }
 }
 
 // AN OFFERED PROGRAM IS SELECTED, and it names the bin it selected rather than assuming the caller's string reaches cargo unchanged.

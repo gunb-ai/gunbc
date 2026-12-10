@@ -530,9 +530,9 @@ jobs:
           'tr' '-cd' '\n' < "$RUNNER_TEMP"'/gunbc-fast-lane-changed.z' > "$RUNNER_TEMP"'/gunbc-fast-lane-newlines.txt'
           if '[' '-s' "$RUNNER_TEMP"'/gunbc-fast-lane-newlines.txt' ']'; then 'echo' 'fast lane: full run -- a changed path contains a newline, so no line-wise rule can decide it'; 'echo' 'fast lane: classify -- full_integrity'; 'echo' 'skip=''false' | 'tee' '-a' "$GITHUB_OUTPUT" > '/dev/null'; exit 0; fi
           'sed' '-En' 's/^(file|probe) //p' 'gunbc-read-set.txt' > "$RUNNER_TEMP"'/gunbc-fast-lane-exact.txt'
-          'printf' '%s\n' 'Cargo.toml' 'Cargo.lock' 'rust-toolchain' 'rust-toolchain.toml' 'src/v2/std/read_set.dag' 'dag/gunbc/seed_build_inputs.dag' 'dag/gunbc/read_set_schema.dag' 'dag/gunbc/read_set_publish.dag' 'dag/gunbc/read_set_restore.dag' 'dag/gunbc/parse_verdict_schema.dag' 'dag/gunbc/parse_verdict_publish.dag' 'dag/gunbc/parse_verdict_restore.dag' 'dag/gunbc/witness/compiler_gate_workflow.dag' 'dag/gunbc/source_layout.dag' 'dag/gunbc/source_layout_namespaces.dag' 'dag/gunbc/layout_namespace_row.dag' 'dag/gunbc/layout_namespace_row/gunbc_tree.dag' | 'tee' '-a' "$RUNNER_TEMP"'/gunbc-fast-lane-exact.txt' > '/dev/null'
+          'printf' '%s\n' 'Cargo.toml' 'Cargo.lock' 'rust-toolchain' 'rust-toolchain.toml' 'src/v1/stage0/Cargo.toml' 'src/v1/stage0/build.rs' 'src/v1/stage0/build_slice_members.generated.txt' 'src/v2/std/read_set.dag' 'dag/gunbc/seed_build_inputs.dag' 'dag/gunbc/read_set_schema.dag' 'dag/gunbc/read_set_publish.dag' 'dag/gunbc/read_set_restore.dag' 'dag/gunbc/parse_verdict_schema.dag' 'dag/gunbc/parse_verdict_publish.dag' 'dag/gunbc/parse_verdict_restore.dag' 'dag/gunbc/witness/compiler_gate_workflow.dag' 'dag/gunbc/source_layout.dag' 'dag/gunbc/source_layout_namespaces.dag' 'dag/gunbc/layout_namespace_row.dag' 'dag/gunbc/layout_namespace_row/gunbc_tree.dag' | 'tee' '-a' "$RUNNER_TEMP"'/gunbc-fast-lane-exact.txt' > '/dev/null'
           'sed' '-En' 's/^dir (.*)$/\1\//p' 'gunbc-read-set.txt' > "$RUNNER_TEMP"'/gunbc-fast-lane-prefixes.txt'
-          'printf' '%s\n' 'src/v1/' '.cargo/' 'fixtures/' '.github/' | 'tee' '-a' "$RUNNER_TEMP"'/gunbc-fast-lane-prefixes.txt' > '/dev/null'
+          'printf' '%s\n' '.cargo/' 'src/v1/stage0/src/' 'src/v1/stage0_runtime/' 'src/v1/stage0_std_core/' 'src/v1/stage0_std_surface/' 'src/v1/stage0_extdeps_languages/' 'src/v1/stage0_v1_artifact/' 'src/v1/stage0_v1_infer/' 'src/v1/' 'fixtures/' '.github/' | 'tee' '-a' "$RUNNER_TEMP"'/gunbc-fast-lane-prefixes.txt' > '/dev/null'
           'sed' '-e' 's/[.[\*^$]/\\&/g' '-e' 's/^/^/' "$RUNNER_TEMP"'/gunbc-fast-lane-prefixes.txt' > "$RUNNER_TEMP"'/gunbc-fast-lane-prefix-patterns.txt'
           'rm' '-f' "$RUNNER_TEMP"'/gunbc-fast-lane-pr-own.ok'
           FAST_LANE_FORK=$('git' 'merge-base' 'HEAD' 'origin/main') && 'test' '-n' "$FAST_LANE_FORK" && 'git' 'diff' '--name-only' '--no-renames' "$FAST_LANE_FORK" 'HEAD' > "$RUNNER_TEMP"'/gunbc-fast-lane-pr-own.txt' && 'echo' 'ok' > "$RUNNER_TEMP"'/gunbc-fast-lane-pr-own.ok' || ':'
@@ -594,8 +594,6 @@ jobs:
           'export' 'GUNBC_SEED_TARGET'
           'export' 'GUNBC_SEED_CARGO_HOME'
           'export' 'GUNBC_SEED_SYSROOT'
-          GUNBC_SEED_WORKTREE_DIRTY=$('git' 'status' '--porcelain=1' '--untracked-files=no')
-          if '[' '-z' "$GUNBC_MATERIALIZED_TREE_IDENTITY" ']' && '[' '-z' "$GUNBC_SEED_WORKTREE_DIRTY" ']'; then GUNBC_SEED_OBJECT_FORMAT=$('git' 'rev-parse' '--show-object-format'); '[' '-n' "$GUNBC_SEED_OBJECT_FORMAT" ']' || ('echo' '::error title=seedBuildIdentity ObjectFormatUnread::the git object format read back empty, so the pinned identity would be malformed; refusing to build'; exit 1); GUNBC_MATERIALIZED_TREE_IDENTITY='tree:'"$GUNBC_SEED_OBJECT_FORMAT"':'$('git' 'rev-parse' 'HEAD^{tree}'); 'export' 'GUNBC_MATERIALIZED_TREE_IDENTITY'; fi
 
           GUNBC_FLOOR_LOG='gunbc-floor-cmd.log'
           'set' '+e'
@@ -638,8 +636,6 @@ jobs:
           'export' 'GUNBC_SEED_TARGET'
           'export' 'GUNBC_SEED_CARGO_HOME'
           'export' 'GUNBC_SEED_SYSROOT'
-          GUNBC_SEED_WORKTREE_DIRTY=$('git' 'status' '--porcelain=1' '--untracked-files=no')
-          if '[' '-z' "$GUNBC_MATERIALIZED_TREE_IDENTITY" ']' && '[' '-z' "$GUNBC_SEED_WORKTREE_DIRTY" ']'; then GUNBC_SEED_OBJECT_FORMAT=$('git' 'rev-parse' '--show-object-format'); '[' '-n' "$GUNBC_SEED_OBJECT_FORMAT" ']' || ('echo' '::error title=seedBuildIdentity ObjectFormatUnread::the git object format read back empty, so the pinned identity would be malformed; refusing to build'; exit 1); GUNBC_MATERIALIZED_TREE_IDENTITY='tree:'"$GUNBC_SEED_OBJECT_FORMAT"':'$('git' 'rev-parse' 'HEAD^{tree}'); 'export' 'GUNBC_MATERIALIZED_TREE_IDENTITY'; fi
 
           GUNBC_FLOOR_LOG='gunbc-floor-cmd.log'
           'set' '+e'
@@ -1200,8 +1196,6 @@ jobs:
           'export' 'GUNBC_SEED_TARGET'
           'export' 'GUNBC_SEED_CARGO_HOME'
           'export' 'GUNBC_SEED_SYSROOT'
-          GUNBC_SEED_WORKTREE_DIRTY=$('git' 'status' '--porcelain=1' '--untracked-files=no')
-          if '[' '-z' "$GUNBC_MATERIALIZED_TREE_IDENTITY" ']' && '[' '-z' "$GUNBC_SEED_WORKTREE_DIRTY" ']'; then GUNBC_SEED_OBJECT_FORMAT=$('git' 'rev-parse' '--show-object-format'); '[' '-n' "$GUNBC_SEED_OBJECT_FORMAT" ']' || ('echo' '::error title=seedBuildIdentity ObjectFormatUnread::the git object format read back empty, so the pinned identity would be malformed; refusing to build'; exit 1); GUNBC_MATERIALIZED_TREE_IDENTITY='tree:'"$GUNBC_SEED_OBJECT_FORMAT"':'$('git' 'rev-parse' 'HEAD^{tree}'); 'export' 'GUNBC_MATERIALIZED_TREE_IDENTITY'; fi
 
           GUNBC_FLOOR_LOG='gunbc-floor-cmd.log'
           'set' '+e'

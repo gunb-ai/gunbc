@@ -21110,11 +21110,9 @@ fn emit_generated_dispatch_match_arm(sub: CliSubcommandRow, crate_name: String, 
   }
 }
 
-// THE GENERATED DISPATCH CARRIES NO BUILD IDENTITY. It is compiled into the library, and a
-// compile-time read of `GUNBC_BUILD_IDENTITY` there put the commit into the library's dep-info, so
-// every commit recompiled it (#gunbc.recurring_failure_mode.build_cache_key_includes_the_absolute_checkout_path::build_cache_key_includes_the_absolute_checkout_path).
-// The `--version` string is the commit (#gunbc.cli_dispatch_surface::CliVersionIdentity) and is
-// set at run time by the retained-host main, the only main that may name the stamp
+// THE GENERATED DISPATCH CARRIES NO BUILD IDENTITY. The `--version` string is the executable's
+// build-slice identity (#gunbc.cli_dispatch_surface::CliVersionIdentity) and is set by the
+// retained-host main, the only main that may name the stamp
 // (#test.claim.entry_authority_witness::ea_seed_build_identity_marker).
 fn emit_gunbc_cli_dispatch_generated_with_executor_name(crate_name: String, rows: List<CliSubcommandRow>, executor_name: String) -> TextFile {
   let variants = rows |> map(sub => emit_modeled_subcommand_variant(sub: sub, depth: 0)) |> join(separator: "\n")

@@ -14396,27 +14396,6 @@ fn bootstrap_invocation_receipt_path(receipt_root: &str) -> Result<std::path::Pa
         .join(format!("receipt-{}-{sequence}", std::process::id())))
 }
 
-/// THE SEED'S BUILD IDENTITY IS BOUND BY THE BINARY, NOT READ BY THIS LIBRARY. A compile-time read
-/// of `GUNBC_BUILD_IDENTITY` here made the library's compilation depend on the commit, so every
-/// commit recompiled it. The retained-host main binds the value once, before dispatch; a bootstrap
-/// operation reached with nothing bound refuses rather than writing a receipt that names no seed.
-/// It crosses here rather than as a dispatch argument because the generated dispatch's call
-/// signature is emitted surface: changing it beside this hand-written callee is a change heal's
-/// round 1 cannot build (#gunbc.recurring_failure_mode.heal_round_one_bootstraps_from_the_mirror_the_change_must_repair::heal_round_one_bootstraps_from_the_mirror_the_change_must_repair).
-static SEED_BUILD_IDENTITY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-
-/// Bind the running binary's build identity. A second bind with a different value refuses: one
-/// process has one seed.
-pub fn bind_seed_build_identity(identity: &'static str) {
-    let bound = *SEED_BUILD_IDENTITY.get_or_init(|| identity);
-    if bound != identity {
-        eprintln!(
-            "REFUSED: seed build identity bound twice with different values ({bound} then {identity})"
-        );
-        std::process::exit(2);
-    }
-}
-
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
 /// demand-acquired closure SCOPED to the requested functions, report where the pre-entry time
 /// went, and build the evaluation context. `gunbc run` (`main.rs` `run_verb`) and every
@@ -14599,12 +14578,12 @@ pub fn run_bootstrap_dag_operation(
     receipt_parameter: &str,
     receipt_root: &str,
 ) -> ! {
-    let Some(seed_identity) = SEED_BUILD_IDENTITY.get().copied() else {
-        eprintln!(
-            "REFUSED: no seed build identity was bound before dispatch, so a bootstrap receipt could not name the seed that ran it"
-        );
-        std::process::exit(2);
-    };
+    // THE RECEIPT NAMES THE SEED BY ITS COMPILER IDENTITY: the fold of the build slice it was
+    // compiled from and the toolchain that compiled it, carried in its bytes
+    // (`closure_identity::CARRIED_COMPILER_IDENTITY`, what `--version` prints). It moves only when a
+    // source the executable links or its toolchain moves, so a library that reads it recompiles only
+    // when it would have anyway.
+    let seed_identity = crate::closure_identity::CARRIED_COMPILER_IDENTITY;
     if source_roots.is_empty() || entry_path.is_empty() || declaration_module.is_empty() {
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);

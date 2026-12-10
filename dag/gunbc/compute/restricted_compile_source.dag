@@ -14,7 +14,7 @@ import extdeps.git.object_store {
 }
 import extdeps.tools.tar { TarVerboseMember, tar_verbose_member_of_line }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
-import gunbc.compute.restricted_compile_units { restricted_compile_request_dir_member, restricted_compile_identity_member, restricted_compile_path_member, restricted_compile_claims_member, restricted_compile_tree_identity_variable, restricted_compile_tree_receipt_member }
+import gunbc.compute.restricted_compile_units { restricted_compile_request_dir_member, restricted_compile_path_member, restricted_compile_claims_member, restricted_compile_tree_receipt_member }
 
 // THE RESTRICTED COMPILE ROUTE'S SOURCE ADMISSION: WHICH TREES MAY BE BUILT, READ FROM GIT'S OWN LISTING.
 //
@@ -162,8 +162,8 @@ fn restricted_compile_source_paths(files: List<RestrictedCompileSourceFile>) -> 
 
 // ── THE ARCHIVE ─────────────────────────────────────────────────────────────────────────────────────
 //
-// THE MEMBERS ARE THE ADMITTED FILES IN LISTING ORDER, THEN THE THREE REQUEST FILES AND THE TREE RECEIPT. Every
-// request carries all three request files, whatever its operation: the one the operation does not use is empty. The member list is
+// THE MEMBERS ARE THE ADMITTED FILES IN LISTING ORDER, THEN THE TWO REQUEST FILES AND THE TREE RECEIPT. Every
+// request carries both request files, whatever its operation: the one the operation does not use is empty. The member list is
 // one path per line (the path set admits no newline), the archive is created from it with fixed mode,
 // owner and time and hard links stored as content (extdeps.tools.tar
 // tar_create_from_list_fixed_metadata_command), and before anything is sent the archive's own listing is
@@ -173,18 +173,11 @@ data restricted_compile_archive_permissions: String = "rw-r--r--"
 data restricted_compile_archive_owner_ids: String = "0/0"
 
 fn restricted_compile_archive_members(paths: List<String>) -> List<String> {
-  concat(paths, [restricted_compile_identity_member(), restricted_compile_path_member(), restricted_compile_claims_member(), restricted_compile_tree_receipt_member()])
+  concat(paths, [restricted_compile_path_member(), restricted_compile_claims_member(), restricted_compile_tree_receipt_member()])
 }
 
 fn restricted_compile_member_list_text(members: List<String>) -> String {
   concat(join(members, "\n"), "\n")
-}
-
-// The identity file: one NUL-terminated `NAME=value` assignment, which xargs -0 -I hands to env as one
-// word (gunbc.compute.restricted_compile_units restricted_compile_main_commands). The value is the build
-// slice manifest's SHA-256, which the seed's build script accepts as tree:sha256:<64 lowercase hex>.
-fn restricted_compile_identity_file_text(build_manifest_hex: NonEmptyStr) -> String {
-  join([restricted_compile_tree_identity_variable as String, "=tree:sha256:", build_manifest_hex as String, "\u{0}"], "")
 }
 
 // The path file: the one entry path, NUL-terminated, handed to the compile command as its last word.

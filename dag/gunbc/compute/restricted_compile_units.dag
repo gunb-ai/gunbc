@@ -11,7 +11,7 @@ import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.exec.command { argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
-import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
+import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
 import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling, gunbc_test_eval_step_standing_words }
 import gunbc.cli_invoke { invocation_words_bare }
 import extdeps.tools.grep { grep_whole_line_quiet_arguments }
@@ -58,7 +58,7 @@ import gunbc.compute.restricted_compile_capacity {
 // the host's capacity and one request's footprint, and root's slice holds that many builds' limits. Every
 // fact the rule fixes -- the command, the account, the permissions and the limits -- is in these three
 // files, which root installs and the service account cannot write. The service supplies only the
-// archive on the connection: the source, its identity file and its path file.
+// archive on the connection: the source and its request files.
 //
 // NOTHING HERE TURNS ITSELF ON. These are pure renderers. Root installs the rendered files at the
 // approved cutover (gunbc.compute.restricted_compile_setup), the socket carries no [Install] section so
@@ -110,10 +110,8 @@ fn restricted_compile_bundle_manifest(bundle: RestrictedCompileBundle) -> String
 data restricted_compile_unpack_dir: NonEmptyStr = "/tmp"
 data restricted_compile_scratch_dir: NonEmptyStr = "/var/tmp"
 data restricted_compile_request_dir_member: NonEmptyStr = ".remote-compile"
-fn restricted_compile_identity_member() -> String { concat(restricted_compile_request_dir_member as String, "/identity") }
 fn restricted_compile_path_member() -> String { concat(restricted_compile_request_dir_member as String, "/path") }
 fn restricted_compile_claims_member() -> String { concat(restricted_compile_request_dir_member as String, "/claims") }
-fn restricted_compile_identity_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_identity_member()], "") }
 fn restricted_compile_path_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_path_member()], "") }
 fn restricted_compile_claims_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_claims_member()], "") }
 
@@ -137,9 +135,6 @@ fn restricted_compile_target_dir() -> String { concat(restricted_compile_scratch
 fn restricted_compile_cargo_home() -> String { concat(restricted_compile_scratch_dir as String, "/cargo-home") }
 fn restricted_compile_output_dir() -> String { concat(restricted_compile_scratch_dir as String, "/out") }
 fn restricted_compile_built_gunbc() -> String { concat(restricted_compile_target_dir(), "/release/gunbc") }
-
-// THE IDENTITY VARIABLE THE SEED'S build.rs READS INSTEAD OF ASKING GIT (the unpacked tree has no .git).
-data restricted_compile_tree_identity_variable: NonEmptyStr = "GUNBC_MATERIALIZED_TREE_IDENTITY"
 
 // THE START AND END MARKERS: what the unit prints around the build so the service can tell a result
 // from a connection that ended early. The start marker is the invocation id; the end marker is the
@@ -197,7 +192,6 @@ fn restricted_compile_unit_of_attribution(line: String) -> NonEmptyStr? {
 data restricted_compile_tar_program: NonEmptyStr = "/usr/bin/tar"
 data restricted_compile_printenv_program: NonEmptyStr = "/usr/bin/printenv"
 data restricted_compile_xargs_program: NonEmptyStr = "/usr/bin/xargs"
-data restricted_compile_env_program: NonEmptyStr = "/usr/bin/env"
 data restricted_compile_cmp_program: NonEmptyStr = "/usr/bin/cmp"
 data restricted_compile_test_program: NonEmptyStr = "/usr/bin/test"
 data restricted_compile_grep_program: NonEmptyStr = "/usr/bin/grep"
@@ -467,13 +461,13 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
   )
   [
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
-    concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
-      items_file: restricted_compile_identity_file(),
-      command: concat(
-        [restricted_compile_env_program as String, xargs_replace_token, restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
-        cargo_build,
-      ),
-    )),
+    // THE BUILD NEEDS NO IDENTITY FROM THE REQUEST: the seed's build script derives the executable's identity
+    // from the build slice's own bytes in the unpacked tree (gunbc.seed_build_inputs), so the unpacked tree having
+    // no .git asks nothing of the request.
+    concat(
+      [restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
+      cargo_build,
+    ),
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
       items_per_run: 1,

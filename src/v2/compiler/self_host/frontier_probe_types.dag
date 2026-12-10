@@ -297,10 +297,12 @@ fn frontier_survey_subject_eq(
 // executable digest, source-root set, and probe-policy revision from a clean detached worktree.
 // #8344 deleted frontier_probe_survey, verify_build_provenance, its TSV producer and its receipts;
 // the three FRONTIER_PROBE_SURVEY_BUILD_* producers survived orphaned until the gunbc CLI version
-// surface replaced them. The live binary now carries one GUNBC_BUILD_IDENTITY: the exact source
-// commit when clean, or commit-dirty when modified, so gunbc --version cannot present a dirty
-// realization as that commit. This identifies the compiler source checkout; it does not revive the
-// deleted survey receipt or claim the broader source-tree and policy binding that receipt required.
+// surface replaced them. The live binary now carries one GUNBC_BUILD_IDENTITY: the compiler identity,
+// a digest folding the build slice it was compiled from (gunbc.seed_build_inputs) and the toolchain
+// that compiled it, so gunbc --version names the causes of the binary and cannot present a modified
+// realization as an unmodified one. It names no
+// commit; it does not revive the deleted survey receipt or claim the broader source-tree and policy
+// binding that receipt required.
 
 fn frontier_blocker_is_name_resolution_reason(reason: Symbol) -> Bool {
   reason == ^resolve_reason_unbound_symbol

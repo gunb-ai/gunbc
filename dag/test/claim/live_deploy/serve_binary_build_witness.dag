@@ -2,7 +2,7 @@ module test.claim.live_deploy.serve_binary_build_witness
 
 import std.types { List, String }
 import gunbc.live_deploy.serve_binary_build {
-  ServeBinaryBuild, BuildFromGitCheckout, BuildFromMaterializedTree, ServeBinaryBuildVerdict,
+  ServeBinaryBuild, ServeBinaryBuildVerdict,
   ServeBinaryReadyToInstall, ServeBinaryBuilt, ServeBinaryRefusedHeadDriftBefore, ServeBinaryRefusedBuildFailed,
   ServeBinaryRefusedHeadDriftAfter, ServeBinaryRefusedInstalledDigestDiffers, ServeBinaryRefusedDigestUnread,
   ServeBinaryRefusedVersionDoesNotNameRevision,
@@ -10,7 +10,7 @@ import gunbc.live_deploy.serve_binary_build {
 }
 
 fn fixture_build() -> ServeBinaryBuild {
-  ServeBinaryBuild { repo_root: "/r", revision: "abc123", target_dir: "/i/target", install_path: "/i/bin/gunbc", source_identity: BuildFromGitCheckout, cargo_path: "/h/.cargo/bin/cargo" }
+  ServeBinaryBuild { repo_root: "/r", revision: "abc123", target_dir: "/i/target", install_path: "/i/bin/gunbc", cargo_path: "/h/.cargo/bin/cargo" }
 }
 
 test fn the_clean_build_is_ready_then_built() -> Bool {
@@ -46,10 +46,10 @@ test fn the_build_is_scoped_swapless_with_the_target_outside_the_repo() -> Bool 
   contains(argv, "-pMemorySwapMax=0") && contains(argv, "CARGO_TARGET_DIR=/i/target") && contains(argv, "-pMemoryMax=17179869184") && contains(argv, "/r/Cargo.toml")
 }
 
-test fn a_sourceless_tree_must_name_its_identity_and_a_checkout_must_not() -> Bool {
-  let tree = ServeBinaryBuild { repo_root: "/r", revision: "abc123", target_dir: "/t", install_path: "/b", source_identity: BuildFromMaterializedTree { tree_sha1: "ff" }, cargo_path: "/h/.cargo/bin/cargo" }
-  contains(serve_binary_build_argv(build: tree), "GUNBC_MATERIALIZED_TREE_IDENTITY=tree:sha1:ff")
-    && !any(serve_binary_build_argv(build: fixture_build()), w => string_contains(s: w, pattern: "GUNBC_MATERIALIZED_TREE_IDENTITY"))
+// THE BUILD ASKS THE SOURCE FOR NO IDENTITY: the seed derives its own from the build slice's bytes, so no
+// argv word names one (a tree identity in the environment is not a build input any more).
+test fn the_build_names_no_source_identity() -> Bool {
+  !any(serve_binary_build_argv(build: fixture_build()), w => string_contains(s: w, pattern: "IDENTITY"))
 }
 
 test fn the_install_is_one_rename_onto_the_destination() -> Bool {

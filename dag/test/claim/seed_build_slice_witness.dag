@@ -1,0 +1,216 @@
+module test.claim.seed_build_slice_witness
+
+import std.types { List, NonEmptyStr }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Optional, Present, Absent }
+import v2.std.text { String }
+import std.algebra { length }
+import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetProbe, ReadSetDir, read_set_member_line, read_set_member_of_line }
+import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow, GeneratedLayeredCoreCrate }
+import gunbc.seed_build_inputs {
+  seed_build_linked_crate_dirs,
+  seed_build_unrostered_linked_packages,
+  seed_build_slice_members,
+  seed_build_slice_projection_path,
+}
+import gunbc.stage0.stage0_executable_assembly_emit {
+  BuildSliceMembersRendered,
+  BuildSliceMembersRefused,
+  render_build_slice_members,
+  expected_stage0_build_slice_members_txt,
+}
+import gunbc.fabric.fabric_source_snapshot { DeclaredRootsComposition, PublicOnlyComposition, PublicAndPrivateComposition }
+import gunbc.compute.work_request { work_build_slice_source }
+import gunbc.cli_dispatch_surface { CliCompilerIdentity, gunbc_cli_version_text }
+import std.content_hash { sha256_hex_digest }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// ── THE BUILD SLICE IS DERIVED FROM THE PARTITION MODEL, AND EVERY CONSUMER READS ONE DERIVATION ─────
+//
+// gunbc.seed_build_inputs seed_build_input_members is the set of inputs the seed executable is a function
+// of: the workspace files, the executable's own package, and the partition crates it links -- the host
+// shell's declared partition dependencies closed over the modeled reexport edges. The first claims supply a
+// roster and a dependency list at that fold's interface; the last three run the live authorities: the
+// rendered projection the build script reads, and the remote route's build composition, which must name
+// the same members.
+
+fn row(package: String, dir: String, deps: List<String>) -> GeneratedPartitionCrateRow {
+  GeneratedPartitionCrateRow {
+    package_name: package,
+    crate_dir: dir,
+    kind: GeneratedLayeredCoreCrate,
+    modules: [],
+    reexport_packages: deps,
+    carries_non_empty_wrappers: false,
+  }
+}
+
+fn chain_rows() -> List<GeneratedPartitionCrateRow> {
+  [
+    row(package: "a", dir: "src/a", deps: []),
+    row(package: "b", dir: "src/b", deps: ["a"]),
+    row(package: "c", dir: "src/c", deps: ["b"]),
+    row(package: "unlinked", dir: "src/unlinked", deps: ["a"]),
+  ]
+}
+
+fn has(xs: List<String>, wanted: String) -> Bool {
+  any(xs: xs, predicate: fn(x) { x == wanted })
+}
+
+// THE TRANSITIVE-CHILD CASE: declaring only `c` reaches `b` and, through it, `a`. A crate reached only
+// through two edges is exactly the one a per-manifest scan of the host shell never sees.
+test fn a_transitive_child_is_in_the_slice() -> Bool {
+  let dirs = seed_build_linked_crate_dirs(deps: ["c"], rows: chain_rows())
+  has(xs: dirs, wanted: "src/c") && has(xs: dirs, wanted: "src/b") && has(xs: dirs, wanted: "src/a")
+}
+
+// THE CONTROL: a rostered crate nothing links is NOT a member, so the slice is the closure and not the
+// roster -- a slice equal to the roster would pass the claim above for the wrong reason, and would move the
+// executable's identity on an edit to a crate it does not link.
+test fn an_unlinked_rostered_crate_is_not_in_the_slice() -> Bool {
+  let dirs = seed_build_linked_crate_dirs(deps: ["c"], rows: chain_rows())
+  !has(xs: dirs, wanted: "src/unlinked") && length(xs: dirs) == 3
+}
+
+// AN UNLINKED MEMBER IS IN THE SLICE AT ITS MANIFEST AND LIBRARY ROOT ONLY: cargo cannot load the workspace
+// without them (a slice-only tree refuses at workspace load), and no compile of the executable reads the rest.
+// The control is the same member's directory, which stays out -- a load set spelled as the directory would
+// pass the first conjunct and move the identity on every edit to a crate the executable does not link.
+test fn an_unlinked_member_enters_the_slice_as_its_load_set_only() -> Bool {
+  let lines = seed_build_slice_members(deps: ["c"], rows: chain_rows()) |> map(m => read_set_member_line(member: m))
+  has(xs: lines, wanted: "file src/unlinked/Cargo.toml") && has(xs: lines, wanted: "file src/unlinked/src/lib.rs")
+    && has(xs: lines, wanted: "file src/v1/tests/Cargo.toml") && !has(xs: lines, wanted: "dir src/unlinked")
+}
+
+// A DECLARED DEPENDENCY WITH NO ROW REFUSES THE RENDER, naming it. An omission here would be a build
+// identity minted over a population nobody could complete.
+test fn a_declared_dependency_with_no_row_refuses_the_render() -> Bool {
+  let rows = chain_rows()
+  match render_build_slice_members(members: seed_build_slice_members(deps: ["ghost"], rows: rows), unrostered: seed_build_unrostered_linked_packages(deps: ["ghost"], rows: rows)) {
+    BuildSliceMembersRefused { reason } => contains(reason, "ghost")
+    BuildSliceMembersRendered { content: _ } => false
+  }
+}
+
+// AND SO DOES ONE REACHED TRANSITIVELY: a row whose reexport names a package no row carries.
+test fn a_transitive_dependency_with_no_row_refuses_the_render() -> Bool {
+  let rows = [row(package: "top", dir: "src/top", deps: ["missing"])]
+  match render_build_slice_members(members: seed_build_slice_members(deps: ["top"], rows: rows), unrostered: seed_build_unrostered_linked_packages(deps: ["top"], rows: rows)) {
+    BuildSliceMembersRefused { reason } => contains(reason, "missing")
+    BuildSliceMembersRendered { content: _ } => false
+  }
+}
+
+// THE RENDER IS ONE MEMBER PER LINE IN THE READ-SET FORMAT UNDER THE PROVENANCE HEADER, the shape
+// build_slice_identity.rs reads, and it names its own file, so the build script watches the file it reads.
+test fn a_rendered_slice_is_one_member_per_line_and_names_itself() -> Bool {
+  let rows = chain_rows()
+  match render_build_slice_members(members: seed_build_slice_members(deps: ["c"], rows: rows), unrostered: seed_build_unrostered_linked_packages(deps: ["c"], rows: rows)) {
+    BuildSliceMembersRendered { content } =>
+      starts_with(s: content, prefix: "# Generated by gunbc stage0_executable_assembly_emit")
+        && contains(content, "\nfile Cargo.lock\n") && contains(content, "\ndir .cargo\n")
+        && contains(content, "\ndir src/a\n") && contains(content, "\ndir src/b\n") && contains(content, "\ndir src/c\n")
+        && contains(content, concat("\nfile ", concat(seed_build_slice_projection_path, "\n")))
+        && !contains(content, "\ndir src/unlinked")
+    BuildSliceMembersRefused { reason: _ } => false
+  }
+}
+
+// THE LIVE AUTHORITIES RENDER, the render reaches the foundation crate the host shell never names directly
+// (v1-stage0-runtime is linked only through the layered chain), and src/v1 is NOT a member wholesale: a crate
+// the workspace builds but the executable does not link (stage0_emit_core) and the v1 compiler's .dag
+// sources stay outside, so an edit there cannot move the executable's identity. That crate enters only as
+// cargo's workspace load set -- its manifest and library root, never its directory -- and so does the
+// hand-listed member src/v1/tests, without which a slice-only tree does not load.
+test fn the_live_slice_reaches_the_foundation_crate_and_not_all_of_src_v1() -> Bool {
+  match expected_stage0_build_slice_members_txt() {
+    BuildSliceMembersRendered { content } =>
+      contains(content, "\ndir src/v1/stage0_v1_infer\n") && contains(content, "\ndir src/v1/stage0_runtime\n")
+        && contains(content, "\ndir src/v1/stage0/src\n")
+        && !contains(content, "\ndir src/v1\n") && !contains(content, "\ndir src/v1/stage0_emit_core")
+        && contains(content, "\nfile src/v1/stage0_emit_core/Cargo.toml\n") && contains(content, "\nfile src/v1/stage0_emit_core/src/lib.rs\n")
+        && contains(content, "\nfile src/v1/tests/Cargo.toml\n") && !contains(content, "\ndir src/v1/tests")
+    BuildSliceMembersRefused { reason: _ } => false
+  }
+}
+
+// ONE DERIVATION, TWO CONSUMERS. The remote route keys a BuildGunbcBinaries request on the manifest of
+// gunbc.compute.work_request work_build_slice_source; the seed stamps its identity over the members
+// build_slice_identity.rs reads from the projection. Both must name the same members, so this reads the
+// projection BACK with the read-set parser -- the shape the build script parses -- and requires its
+// directory and file lines, in order, to equal the composition's directory roots and file paths. A
+// projection that dropped or reclassified a member, or a composition that re-spelled the slice, is red.
+fn projected_members(content: String) -> List<ReadSetMember> {
+  split(s: content, delimiter: "\n")
+    |> filter(l => l != "" && !starts_with(s: l, prefix: "#"))
+    |> flat_map(l => match read_set_member_of_line(line: l) { Present { value } => [value]  Absent => [ReadSetProbe { path: concat("<unparsed> ", l) }] })
+}
+
+fn projected_dirs(members: List<ReadSetMember>) -> List<String> {
+  members |> flat_map(m => match m { ReadSetDir { path } => [path]  ReadSetFile { path: _ } => []  ReadSetProbe { path: _ } => [] })
+}
+
+fn projected_files(members: List<ReadSetMember>) -> List<String> {
+  members |> flat_map(m => match m { ReadSetFile { path } => [path]  ReadSetDir { path: _ } => []  ReadSetProbe { path } => [concat("probe ", path)] })
+}
+
+fn texts(xs: List<NonEmptyStr>) -> List<String> {
+  xs |> map(x => x as String)
+}
+
+test fn the_remote_build_composition_names_the_projected_slice() -> Bool {
+  match expected_stage0_build_slice_members_txt() {
+    BuildSliceMembersRefused { reason: _ } => false
+    BuildSliceMembersRendered { content } => {
+      let members = projected_members(content: content)
+      match work_build_slice_source {
+        DeclaredRootsComposition { directory_roots, file_paths } =>
+          length(xs: members) > 0
+            && texts(xs: directory_roots) == projected_dirs(members: members)
+            && texts(xs: file_paths) == projected_files(members: members)
+        PublicOnlyComposition { public_root: _ } => false
+        PublicAndPrivateComposition { public_root: _, private_root: _ } => false
+      }
+    }
+  }
+}
+
+// THE LINE FORMAT ROUND-TRIPS: each kind renders to a line the read-set parser reads back as the same member.
+fn reads_back(m: ReadSetMember) -> Bool {
+  match read_set_member_of_line(line: read_set_member_line(member: m)) {
+    Present { value } => read_set_member_line(member: value) == read_set_member_line(member: m) && projected_dirs(members: [value]) == projected_dirs(members: [m])
+    Absent => false
+  }
+}
+
+test fn a_member_line_reads_back_as_the_same_member() -> Bool {
+  reads_back(m: ReadSetFile { path: "Cargo.toml" }) && reads_back(m: ReadSetDir { path: "src/v1/stage0/src" }) && reads_back(m: ReadSetProbe { path: "rust-toolchain" })
+}
+
+// THE VERSION IS THE COMPILER IDENTITY, IN THE std.content_hash WIRE FORM, and names no commit. `gunbc --version`
+// prints the GUNBC_BUILD_IDENTITY build.rs folds over the members above and the toolchain that built them; this
+// is the modeled spelling of that string. Discriminating control: two identities differing in one digit report
+// different versions, so the surface cannot collapse distinct binaries' causes into one string.
+test fn the_version_is_the_compiler_identity_wire_form() -> Bool {
+  match sha256_hex_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
+    Present { value: slice } =>
+      gunbc_cli_version_text(identity: CliCompilerIdentity { compiler: slice })
+        == "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    Absent => false
+  }
+}
+
+test fn distinct_compiler_identities_report_distinct_versions() -> Bool {
+  match sha256_hex_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
+    Present { value: a } =>
+      match sha256_hex_digest(hex: "1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
+        Present { value: b } =>
+          gunbc_cli_version_text(identity: CliCompilerIdentity { compiler: a })
+            != gunbc_cli_version_text(identity: CliCompilerIdentity { compiler: b })
+        Absent => false
+      }
+    Absent => false
+  }
+}

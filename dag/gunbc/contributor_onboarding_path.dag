@@ -331,7 +331,7 @@ data onboarding_steps: List<OnboardingStep> = [
     id: "build" as NonEmptyStr,
     goal: "Build the release gunbc executable used by the following steps." as NonEmptyStr,
     command: Present { value: onboarding_local_build_command() as NonEmptyStr },
-    verification: "Run target/release/gunbc --version and confirm the reported commit belongs to this checkout. The command builds into its local target directory." as NonEmptyStr,
+    verification: "Run target/release/gunbc --version: it prints sha256:<64 hex>, the compiler identity: a fold of the identity of the sources the binary was built from (its build slice) and the toolchain that built it, not a commit. Then run any gunbc test label: it refuses with cause=StaleBinary when the build slice the binary carries is not this checkout's. The command builds into its local target directory." as NonEmptyStr,
     blocker: SelfServe,
   },
   OnboardingStep {
@@ -419,7 +419,7 @@ data onboarding_obstacles: List<OnboardingObstacle> = [
     step_id: "build" as NonEmptyStr,
     symptom: "A build reports success and the binary is absent from the target path the repository names -- or, worse, PRESENT AND STALE. A cold-start walk found the override directory holding binaries from an earlier run, timestamped forty minutes before the build that had just reported success." as NonEmptyStr,
     cause: "A cargo target directory override redirects artifacts away from the in-tree target path, and the release-path authority names the default location. The two disagree silently, so a successful build and an absent binary are simultaneously true. THE STALE CASE IS THE DANGEROUS ONE: a reader told to list the binaries under the target directory in effect FINDS THEM, and concludes the build worked -- so the instruction to check the artifact rather than the exit code fails too, unless the check also asks whether THIS build wrote them. Compare the file timestamp against when the build ran." as NonEmptyStr,
-    disposition: DocumentedRemedy { remedy: "Use the local build command in the build step. Confirm target/release/gunbc --version reports this checkout." as NonEmptyStr },
+    disposition: DocumentedRemedy { remedy: "Use the local build command in the build step. Confirm the binary answers for this checkout: gunbc test refuses one whose build slice is not this checkout's (cause=StaleBinary)." as NonEmptyStr },
     discoverable_from_symptom: false,
   },
   OnboardingObstacle {

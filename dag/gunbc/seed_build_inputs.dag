@@ -1,31 +1,121 @@
 module gunbc.seed_build_inputs
 
-import std.types { List }
+import std.types { List, String }
+import std.algebra { fold_list, list_map }
 import v2.std.read_set { ReadSetMember, ReadSetFile, ReadSetDir }
+import gunbc.stage0.stage0_executable_assembly_generated { generated_host_shell_partition_dependencies }
+import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRow, generated_partition_crate_rows }
 
-// THE INPUTS THAT BUILD THE SEED, declared once (gunbc.plans.read_set_convergence, A1 and P2). The seed is
-// the generator of every stage0 mirror and the binary every required-job step runs, so a change to any of
-// these can change what the seed produces: its own source tree, the workspace manifest and lockfile, the
-// toolchain pin, and the cargo configuration. They are DECLARED members (v2.std.read_set ReadSetDeclared):
-// nothing records them as observed reads, and an uninstrumented input must not disappear from validity.
+// THE BUILD SLICE: the inputs the seed executable is a function of, declared once. The seed is the generator of
+// every stage0 mirror and the binary every required-job step runs, and its identity is the identity of exactly
+// these inputs (src/v1/stage0/build.rs stamps it as GUNBC_BUILD_SLICE_IDENTITY, and folds it with the toolchain
+// that built the image into the compiler identity GUNBC_BUILD_IDENTITY): the workspace manifest and
+// lockfile, the toolchain pin in both spellings, the cargo configuration, the executable's own package (its
+// manifest, build script, this list's projection and its src), every partition crate the executable links,
+// and the manifest and library root of every other workspace member (cargo loads those before any build). They
+// are DECLARED members (v2.std.read_set ReadSetDeclared): nothing records them as observed reads.
 //
-// Two consumers read this list and each adds only what is its own:
-// - the required job's fast lane (gunbc.read_set_restore fast_lane_fixed_input_members) adds the fixture
-//   roots its control walks read and the workflow tree that is executing;
-// - heal's scoped mirror round (gunbc.regen_affected_change regen_seed_source_edits) treats an edit here as
-//   a generator change and selects the whole mirror population, excluding heal's own committed products.
-// A third reader is a HAND MIRROR, not a consumer: the seed's build-slice identity
-// (src/v1/stage0/src/cli_run/build_slice_identity.rs SEED_BUILD_INPUT_FILES, SEED_BUILD_INPUT_DIRS),
-// which build.rs must compute before any .dag can be read. It narrows src/v1 to the crates the executable
-// links, and its parity with this list is carried by review (gunbc.target_invocation_seed_growth).
+// THE NARROWING TO LINKED CRATES IS THE POINT. src/v1 also holds the v1 compiler's .dag sources, its tests and
+// testdata and crates the executable does not link; no compile of the executable reads them, so a change there
+// cannot change the binary and must not change its identity. The linked set is DERIVED, never listed: the host
+// shell's declared partition dependencies closed over the modeled reexport edges, read from the two generated
+// row modules that project v2.compiler.self_host.stage0_executable_assembly and v2.workflow.rust_crate_partition
+// into this closure (heal keeps them equal to their authorities), each row projected to its crate directory.
 //
-// src/v1 stays a member until the current seed identity can be established independently of a restored
-// binary; only then does it move into generator semantics identity (plan A1).
-data seed_build_input_members: List<ReadSetMember> = [
-  ReadSetDir { path: "src/v1" },
-  ReadSetFile { path: "Cargo.toml" },
-  ReadSetFile { path: "Cargo.lock" },
-  ReadSetFile { path: "rust-toolchain" },
-  ReadSetFile { path: "rust-toolchain.toml" },
-  ReadSetDir { path: ".cargo" },
-]
+// Three consumers read this list, and none re-spells it:
+// - the seed's build script, through the projection src/v1/stage0/build_slice_members.generated.txt
+//   (gunbc.stage0.stage0_executable_assembly_emit, Stage0BuildSliceMembersArtifact), because a build script
+//   cannot evaluate .dag; src/v1/stage0/src/cli_run/build_slice_identity.rs reads that file and holds no list;
+// - the remote route's build key (gunbc.compute.work_request work_build_slice_source);
+// - the required job's fast lane (gunbc.read_set_restore fast_lane_fixed_input_members), which adds what is its
+//   own.
+//
+// A file member absent from a checkout is simply not a member there (rust-toolchain is absent today); its path
+// appearing later moves the identity. A directory member must exist.
+data seed_build_slice_projection_path: String = "src/v1/stage0/build_slice_members.generated.txt"
+
+fn seed_build_linked_closure_step(rows: List<GeneratedPartitionCrateRow>, acc: List<String>) -> List<String> {
+  fold_list(rows, empty: acc, cons: fn(reached, row) {
+    if any(xs: reached, predicate: fn(p) { p == row.package_name }) {
+      fold_list(row.reexport_packages, empty: reached, cons: fn(r, dep) {
+        if any(xs: r, predicate: fn(p) { p == dep }) { r } else { concat(r, [dep]) }
+      })
+    } else {
+      reached
+    }
+  })
+}
+
+// The closure is a fixed point reached in at most |rows| steps: each step that changes the set adds at least one
+// rostered package, and there are only |rows| of them. The fold takes the declared dependencies and the rows as
+// VALUES, so a claim can supply a roster with a transitive child or a dependency no row names; the data below
+// binds the generated ones.
+fn seed_build_linked_packages(deps: List<String>, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+  fold_list(rows, empty: deps, cons: fn(acc, _) {
+    seed_build_linked_closure_step(rows: rows, acc: acc)
+  })
+}
+
+fn seed_build_linked_crate_dirs(deps: List<String>, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+  let reached = seed_build_linked_packages(deps: deps, rows: rows)
+  list_map(
+    xs: filter(xs: rows, predicate: fn(row) { any(xs: reached, predicate: fn(p) { p == row.package_name }) }),
+    f: fn(row) { row.crate_dir }
+  )
+}
+
+// A package the closure reaches with no row is a population nobody could complete. The data below cannot refuse,
+// so the projection's render does (gunbc.stage0.stage0_executable_assembly_emit), and with no projection the
+// build script refuses: an identity is never minted over a slice missing a crate.
+fn seed_build_unrostered_linked_packages(deps: List<String>, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+  filter(xs: seed_build_linked_packages(deps: deps, rows: rows), predicate: fn(p) { !any(xs: rows, predicate: fn(row) { row.package_name == p }) })
+}
+
+fn seed_build_slice_members(deps: List<String>, rows: List<GeneratedPartitionCrateRow>) -> List<ReadSetMember> {
+  concat(
+    [
+      ReadSetFile { path: "Cargo.toml" },
+      ReadSetFile { path: "Cargo.lock" },
+      ReadSetFile { path: "rust-toolchain" },
+      ReadSetFile { path: "rust-toolchain.toml" },
+      ReadSetDir { path: ".cargo" },
+      ReadSetFile { path: "src/v1/stage0/Cargo.toml" },
+      ReadSetFile { path: "src/v1/stage0/build.rs" },
+      ReadSetFile { path: seed_build_slice_projection_path },
+      ReadSetDir { path: "src/v1/stage0/src" },
+    ],
+    concat(
+      list_map(xs: seed_build_linked_crate_dirs(deps: deps, rows: rows), f: fn(dir) { ReadSetDir { path: dir } }),
+      seed_build_workspace_load_members(dirs: concat(seed_build_unlinked_crate_dirs(deps: deps, rows: rows), seed_build_unrowed_workspace_members)),
+    )
+  )
+}
+
+// THE WORKSPACE LOAD SET. Cargo loads EVERY workspace member's manifest, and infers each member's targets from
+// its files, before it builds any one package: a tree holding only the members above refuses `failed to load
+// manifest for workspace member ... src/v1/stage0_emit_core`, and with that manifest but no library root it
+// refuses `no targets specified in the manifest` (measured 2026-12-09, run directory
+// rbp-design/work/w3-compile-reuse, m0c-*). So a member the executable does not link is an input of the build
+// at exactly its manifest and its library root -- never its other sources, which no compile of the executable
+// reads. Both are FILE members: the root's bytes are digested as well as its presence, a superset of what
+// cargo's target inference reads, never less.
+fn seed_build_workspace_load_members(dirs: List<String>) -> List<ReadSetMember> {
+  flat_map(dirs, dir => [ReadSetFile { path: concat(dir, "/Cargo.toml") }, ReadSetFile { path: concat(dir, "/src/lib.rs") }])
+}
+
+fn seed_build_unlinked_crate_dirs(deps: List<String>, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+  let reached = seed_build_linked_packages(deps: deps, rows: rows)
+  list_map(
+    xs: filter(xs: rows, predicate: fn(row) { !any(xs: reached, predicate: fn(p) { p == row.package_name }) }),
+    f: fn(row) { row.crate_dir }
+  )
+}
+
+// The workspace member Cargo.toml lists OUTSIDE its generated region (v1.compiler.workspace_members writes the
+// partition crates; src/v1/stage0 is the executable's own package, above). It has no partition row to derive
+// it from, so it is named here once; a member added to Cargo.toml by hand and not here fails every slice-only
+// build loudly at workspace load, never silently.
+data seed_build_unrowed_workspace_members: List<String> = ["src/v1/tests"]
+
+data seed_build_input_members: List<ReadSetMember> =
+  seed_build_slice_members(deps: generated_host_shell_partition_dependencies, rows: generated_partition_crate_rows)
