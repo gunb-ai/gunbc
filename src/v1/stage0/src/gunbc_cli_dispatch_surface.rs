@@ -102,12 +102,14 @@ pub enum CliSurfaceEmission {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CliVersionIdentity {
-    CliBuildSliceIdentity { slice: Rc<Sha256Digest> },
+    CliCompilerIdentity { compiler: Rc<Sha256Digest> },
 }
 impl CliVersionIdentity {
-    pub fn slice(&self) -> Rc<Sha256Digest> {
+    pub fn compiler(&self) -> Rc<Sha256Digest> {
         match self {
-            CliVersionIdentity::CliBuildSliceIdentity { slice: __val, .. } => __val.clone(),
+            CliVersionIdentity::CliCompilerIdentity {
+                compiler: __val, ..
+            } => __val.clone(),
         }
     }
 }
@@ -303,9 +305,9 @@ pub fn gunbc_cli_about() -> String {
 
 pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
     match (*identity.clone()).clone() {
-        CliVersionIdentity::CliBuildSliceIdentity { slice: slice, .. } => {
-            crate::std_content_hash::sha256_digest_wire_form(slice.clone())
-        }
+        CliVersionIdentity::CliCompilerIdentity {
+            compiler: compiler, ..
+        } => crate::std_content_hash::sha256_digest_wire_form(compiler.clone()),
     }
 }
 

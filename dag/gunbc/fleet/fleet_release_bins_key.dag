@@ -90,8 +90,10 @@ import gunbc.generated_artifact { ReleaseBinsConsumerCheckScriptArtifact }
 // dep-info closure is a hit-rate improvement, not a correctness one, and is left unbuilt.
 //
 // THE BINARY'S STAMP IS ALREADY A FUNCTION OF THE KEY. src/v1/stage0/build.rs embeds the seed's
-// build-slice identity (gunbc.seed_build_inputs), the digest of a subset of the tree this key covers,
-// so a reused binary reports the identity of the bytes it was built from and no step has to pass one.
+// compiler identity: a fold of its build-slice identity (gunbc.seed_build_inputs), the digest of a
+// subset of the tree this key covers, and the toolchain that built it, which this key's ToolchainAxis
+// observes. So a reused binary reports the identity of the causes it was built from and no step has
+// to pass one.
 //
 // IDENTITY UP TO BUILD LOCATION, as generation.dag's own note says of every axis set: the runner's
 // workspace path is not an axis. A release binary embeds source paths only in panic locations, so a

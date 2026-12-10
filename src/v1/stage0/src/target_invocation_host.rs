@@ -2794,17 +2794,19 @@ fn run_claim_selection(
     }
 }
 
-/// THE IDENTITY THIS BINARY CARRIES: the build slice it was compiled from, stamped by build.rs
-/// through `cli_run::build_slice_identity` as `GUNBC_BUILD_IDENTITY` -- the one identity the
-/// executable has, which `--version` also prints. It is in the binary's bytes, so it travels with
-/// every copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is
-/// read.
-pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
+/// THE BUILD SLICE THIS BINARY CARRIES: the identity of the sources it was compiled from, stamped
+/// by build.rs through `cli_run::build_slice_identity` as `GUNBC_BUILD_SLICE_IDENTITY`. It is the
+/// read-set axis of the compiler identity (`closure_identity::CARRIED_COMPILER_IDENTITY`, what
+/// `--version` prints), and it is what freshness compares with the checkout, because a checkout
+/// determines its slice and never the toolchain a past build ran. It is in the binary's bytes, so it
+/// travels with every copy (a store blob, a scratch path, a guest's staged seed) and no file beside
+/// the binary is read.
+pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
 
 /// THE OTHER CAUSAL INPUT THIS BINARY CARRIES: the toolchain that compiled it, observed by build.rs
-/// under the same pin this checkout declares. Read together with `CARRIED_BUILD_SLICE_IDENTITY` by
-/// `closure_identity::transform_content_digest`, which folds the two into the native compiler's
-/// identity; neither is the identity on its own. Carried rather than observed at run time because
+/// under the same pin this checkout declares. build.rs folded it with `CARRIED_BUILD_SLICE_IDENTITY`
+/// into the native compiler's identity (`closure_identity::CARRIED_COMPILER_IDENTITY`); neither is
+/// the identity on its own. Carried rather than observed at run time because
 /// the image's causes are fixed when it is built, and because the guest or store unit that runs a
 /// copied binary may have no toolchain to observe.
 pub const CARRIED_BUILD_TOOLCHAIN_IDENTITY: &str = env!("GUNBC_BUILD_TOOLCHAIN_IDENTITY");

@@ -10,10 +10,12 @@ module test.claim.compiler_identity_from_sources_witness
 // the image embeds this checkout's commit — so every consumer's entries re-keyed on any commit,
 // including a corpus-only commit that changed no compiler source at all.
 //
-// It is now derived: `transform_content_digest` folds the build-slice identity (the SHA-256 over
+// It is now derived: `compiler_identity_from_sources` folds the build-slice identity (the SHA-256 over
 // length-framed paths and contents of exactly the build's source members — the read set) and the
 // build-time observation of the toolchain that produced the image, under a tag of its own. The fold
-// lives in `closure_identity` and nowhere else, so no consumer re-derives it and none can drift.
+// lives in `cli_run/build_slice_identity.rs` because the BUILD is its one producer: build.rs folds
+// once and stamps GUNBC_BUILD_IDENTITY, which `--version` prints and `transform_content_digest`
+// projects. No consumer refolds it, so the version and every reuse key are one fact and none can drift.
 //
 // WHAT THESE CLAIMS PIN. The three controls themselves are behavioural and live with the compiler in
 // `src/v1/stage0/tests/compiler_identity_from_sources.rs`, where they run as the compiler over real
@@ -30,6 +32,7 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.output_policy { ExpectSuccess }
 
 data closure_identity_source_path: String = "src/v1/stage0/src/closure_identity.rs"
+data build_slice_projection_path: String = "src/v1/stage0/build_slice_members.generated.txt"
 data build_script_source_path: String = "src/v1/stage0/build.rs"
 data build_slice_identity_source_path: String = "src/v1/stage0/src/cli_run/build_slice_identity.rs"
 data controls_fixture_path: String = "src/v1/stage0/tests/compiler_identity_from_sources.rs"
@@ -39,18 +42,24 @@ fn rust_str_const_line(name: String, value: String) -> String {
   join(["const ", name, ": &str = \"", value, "\";"], "")
 }
 
-// THE FOLD IS ONE AUTHORITY OVER BOTH CAUSAL INPUTS, UNDER A TAG OF ITS OWN. A consumer that folded
-// its own inputs, or that folded only one, would not be reusing one identity.
+// THE FOLD IS ONE AUTHORITY OVER BOTH CAUSAL INPUTS, UNDER A TAG OF ITS OWN, WITH ONE PRODUCER. A consumer
+// that folded its own inputs, or that folded only one, would not be reusing one identity; a reader that refolded
+// the carried axes would be a second producer of the fact the build already stamped.
 test fn the_identity_folds_both_causal_inputs_under_its_own_tag() -> Bool {
-  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
-  string_contains(s: source, pattern: rust_str_const_line(name: "COMPILER_IDENTITY_TAG", value: "gunbc.native-compiler.identity.v1"))
-    && string_contains(s: source, pattern: "pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String")
-    && string_contains(s: source, pattern: "census_key_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes())")
-    && string_contains(s: source, pattern: "const READ_SET_AXIS: &[u8] = b\"read-set\";")
-    && string_contains(s: source, pattern: "const TOOLCHAIN_AXIS: &[u8] = b\"toolchain\";")
-    && string_contains(s: source, pattern: "CARRIED_BUILD_SLICE_IDENTITY,")
-    && string_contains(s: source, pattern: "CARRIED_BUILD_TOOLCHAIN_IDENTITY,")
-    && string_contains(s: source, pattern: "bytes_identity_hash(causal.as_bytes())")
+  let fold = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  let script = Filesystem.Read(path: build_script_source_path, expect: ExpectSuccess).content
+  let reader = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  string_contains(s: fold, pattern: rust_str_const_line(name: "COMPILER_IDENTITY_TAG", value: "gunbc.native-compiler.identity.v1"))
+    && string_contains(s: fold, pattern: "pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String")
+    && string_contains(s: fold, pattern: "length_framed_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes())")
+    && string_contains(s: fold, pattern: "const READ_SET_AXIS: &[u8] = b\"read-set\";")
+    && string_contains(s: fold, pattern: "const TOOLCHAIN_AXIS: &[u8] = b\"toolchain\";")
+    && string_contains(s: fold, pattern: rust_str_const_line(name: "COMPILER_IDENTITY_ENV", value: "GUNBC_BUILD_IDENTITY"))
+    && string_contains(s: script, pattern: "build_slice_identity::compiler_identity_from_sources(&identity, &toolchain)")
+    && string_contains(s: script, pattern: "build_slice_identity::COMPILER_IDENTITY_ENV")
+    && string_contains(s: reader, pattern: "pub const CARRIED_COMPILER_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");")
+    && string_contains(s: reader, pattern: "bytes_identity_hash(CARRIED_COMPILER_IDENTITY.as_bytes())")
+    && !string_contains(s: reader, pattern: "compiler_identity_from_sources(")
 }
 
 // DELETE-FIRST, AND OBSERVE-AT-BUILD-TIME-ONLY. The read set is the causal sources; the executable's
@@ -58,14 +67,16 @@ test fn the_identity_folds_both_causal_inputs_under_its_own_tag() -> Bool {
 // cause of anything. And the fold must not OBSERVE anything when it is asked for the identity: both
 // axes are carried in from the build that produced this image, so a guest or store unit that runs the
 // binary cannot move the identity by running it on a different host or with a different toolchain on
-// PATH. A regression that reintroduces any of these re-keys every consumer at once.
+// PATH. A regression that reintroduces any of these re-keys every consumer at once. The one env read the
+// producer makes is the build's own fold (`CARRIED_COMPILER_IDENTITY`), which names no commit: no commit or
+// tree stamp is a build input any longer.
 test fn the_identity_producer_observes_nothing_at_all_at_identity_time() -> Bool {
   let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
   !string_contains(s: source, pattern: "/proc/self/exe")
     && !string_contains(s: source, pattern: "current_exe")
     && !string_contains(s: source, pattern: "std::fs::read")
     && !string_contains(s: source, pattern: "std::process::Command")
-    && !string_contains(s: source, pattern: "env!(\"GUNBC_BUILD_IDENTITY\")")
+    && !string_contains(s: source, pattern: "GUNBC_MATERIALIZED_TREE_IDENTITY")
 }
 
 // THE BUILD OBSERVES BOTH INPUTS AND REBUILDS WHEN EITHER MOVES. An input the build never looked at
@@ -98,24 +109,27 @@ test fn the_reuse_authorities_take_the_identity_through_the_one_authority() -> B
   let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
   string_contains(s: source, pattern: "KeyInputMaterials::new(closure_content_digest(sources), transform_content_digest())")
     && string_contains(s: source, pattern: "let image = transform_content_digest();")
-    && string_contains(s: source, pattern: "census_key_field(&mut hash, image.as_bytes())")
+    && string_contains(s: source, pattern: "length_framed_field(&mut hash, image.as_bytes())")
 }
 
 // THE READ SET IS THE DECLARED SOURCE MEMBERS ONLY. A corpus root in the read set would make control
 // three — a file outside the read set does not move the identity — false by construction, because
-// every plan, claim and instrument would be a causal source.
+// every plan, claim and instrument would be a causal source. The members are the projection of
+// gunbc.seed_build_inputs seed_build_input_members, read by the build through one path constant; the
+// one entry under an outsider is the tests crate's workspace load set (manifest and library root).
 test fn the_read_set_is_the_declared_members_and_carries_no_corpus_root() -> Bool {
   let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
-  string_contains(s: observer, pattern: "const SEED_BUILD_INPUT_FILES: &[&str] = &[")
-    && string_contains(s: observer, pattern: "\"rust-toolchain.toml\",")
-    && string_contains(s: observer, pattern: "const SEED_BUILD_INPUT_DIRS: &[&str] = &[\".cargo\"];")
-    && string_contains(s: observer, pattern: "const EXECUTABLE_PACKAGE_DIR: &str = \"src/v1/stage0\";")
-    && string_contains(s: observer, pattern: "const LINKED_PARTITION_CRATES_PROJECTION: &str = \"linked_partition_crates.generated.txt\";")
-    && !string_contains(s: observer, pattern: "\"dag\"")
-    && !string_contains(s: observer, pattern: "\"docs\"")
-    && !string_contains(s: observer, pattern: "\"tools\"")
-    && !string_contains(s: observer, pattern: "\"src/v1/tests\"")
-    && !string_contains(s: observer, pattern: "\"src/v1/testdata\"")
+  let members = Filesystem.Read(path: build_slice_projection_path, expect: ExpectSuccess).content
+  string_contains(s: observer, pattern: rust_str_const_line(name: "BUILD_SLICE_PROJECTION", value: build_slice_projection_path))
+    && string_contains(s: members, pattern: "\nfile rust-toolchain.toml\n")
+    && string_contains(s: members, pattern: "\ndir .cargo\n")
+    && !string_contains(s: members, pattern: "\ndir dag")
+    && !string_contains(s: members, pattern: "\nfile dag/")
+    && !string_contains(s: members, pattern: "\ndir docs")
+    && !string_contains(s: members, pattern: "\ndir tools")
+    && !string_contains(s: members, pattern: "\ndir src/v1\n")
+    && !string_contains(s: members, pattern: "\ndir src/v1/tests")
+    && !string_contains(s: members, pattern: "src/v1/testdata")
 }
 
 // THE THREE CONTROLS ARE ADMITTED AND NAMED, so a rename that quietly drops one cannot pass the lane.
@@ -128,4 +142,5 @@ test fn the_three_controls_are_admitted_and_named() -> Bool {
     && string_contains(s: fixture, pattern: "fn changing_a_file_outside_the_read_set_leaves_the_identity_alone()")
     && string_contains(s: fixture, pattern: "fn the_read_set_is_the_declared_members_and_no_corpus_root()")
     && string_contains(s: fixture, pattern: "fn the_census_reuse_key_is_keyed_on_the_derived_compiler_identity()")
+    && string_contains(s: fixture, pattern: "fn a_tree_of_only_the_slice_members_loads_as_the_workspace()")
 }

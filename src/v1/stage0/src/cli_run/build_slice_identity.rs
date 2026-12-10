@@ -1,11 +1,13 @@
 // THE BUILD SLICE AND ITS IDENTITY: one spelling, compiled twice.
 //
 // The build script includes this file through `#[path]`, and so does the crate. The build script
-// derives the identity of the sources the executable is built from and stamps it into the binary
-// as `GUNBC_BUILD_IDENTITY`, which is also what `--version` prints. `gunbc test` derives the same
-// identity over the checkout it is about to read (`target_invocation_host`
-// `observe_binary_provenance_of`). Freshness is then equality between the identity the binary
-// carries and the identity of this checkout's slice. No git state, dep-info, fingerprint unit or
+// derives the identity of the sources the executable is built from, observes the toolchain that is
+// building it, folds the two into THE compiler identity (`compiler_identity_from_sources`, below) and
+// stamps all three into the binary: the fold as `GUNBC_BUILD_IDENTITY`, which is what `--version`
+// prints and what every reuse key consumes (`closure_identity::transform_content_digest`), and its
+// two causal axes beside it. `gunbc test` derives the slice identity over the checkout it is about
+// to read (`target_invocation_host` `observe_binary_provenance_of`). Freshness is then equality
+// between the slice identity the binary carries and the identity of this checkout's slice. No git state, dep-info, fingerprint unit or
 // mtime is read, so a binary copied out of its target directory (a store blob, a scratch copy, a
 // guest's staged seed) is judged exactly as an in-place one, and two checkouts whose slices hold
 // the same bytes stamp the same identity whatever else differs between them.
@@ -29,7 +31,8 @@
 // THE DIGEST is keyed `std.content_hash` `Sha256Family` with the `sha256_digest_wire_form`
 // spelling, over length-prefixed (path, bytes) entries in byte order of the path. The length prefix
 // follows `std.judgment_contract` `length_prefixed_encode`, counted in bytes because the content is
-// bytes. The toolchain axis is the declared requirement, the toolchain pin, which is a member.
+// bytes. The slice's own toolchain axis is the declared requirement, the toolchain pin, which is a
+// member; the toolchain that actually BUILT the image is the compiler identity's second axis, below.
 
 use std::path::{Path, PathBuf};
 
@@ -37,15 +40,74 @@ use std::path::{Path, PathBuf};
 /// workspace root. The one path this file must know before it can read anything else.
 pub const BUILD_SLICE_PROJECTION: &str = "src/v1/stage0/build_slice_members.generated.txt";
 
-/// The env name the build script stamps and the crate reads with `env!`.
-pub const BUILD_SLICE_IDENTITY_ENV: &str = "GUNBC_BUILD_IDENTITY";
+/// The env name the build script stamps for THE COMPILER IDENTITY -- `compiler_identity_from_sources`
+/// over the two axes below, folded once, here, by the build -- and the crate reads with `env!`
+/// (`closure_identity::CARRIED_COMPILER_IDENTITY`). It is what `--version` prints, what a bootstrap
+/// receipt names as its seed, and the compiler term of every reuse key. No reader refolds it.
+pub const COMPILER_IDENTITY_ENV: &str = "GUNBC_BUILD_IDENTITY";
 
-/// The env name the build script stamps for the TOOLCHAIN that produced the executable, and the
-/// crate reads with `env!`. Separate from the slice identity because it is an OBSERVATION of the
-/// compiler that built this image, not a hash of the sources it read: the two travel together into
-/// `closure_identity::transform_content_digest`, which folds them under a tag of its own. The fold
-/// lives THERE and only there, so no consumer re-derives it.
+/// The env name the build script stamps for the build SLICE's identity (the read-set axis), and the
+/// crate reads with `env!`. Carried beside the fold because `gunbc test` judges freshness on it: a
+/// checkout determines its slice, never the toolchain a past build ran.
+pub const BUILD_SLICE_IDENTITY_ENV: &str = "GUNBC_BUILD_SLICE_IDENTITY";
+
+/// The env name the build script stamps for the TOOLCHAIN that produced the executable (the
+/// toolchain axis), and the crate reads with `env!`. Separate from the slice identity because it is
+/// an OBSERVATION of the compiler that built this image, not a hash of the sources it read.
 pub const BUILD_TOOLCHAIN_IDENTITY_ENV: &str = "GUNBC_BUILD_TOOLCHAIN_IDENTITY";
+
+/// The tag that makes the native compiler's identity its OWN quantity, and the axis tags that name
+/// which input is which inside the fold. The build slice identity is a hash over the very sources
+/// this identity is keyed on; with no tag of its own the two quantities could be brought into
+/// agreement, and `native_route_reading`
+/// `witness_the_seed_binary_and_the_build_slice_are_not_one_quantity` is the precedent that carried
+/// quantities of a seed stay distinguishable. The version suffix is the preimage contract: a field
+/// added to the fold bumps it, so an identity derived under one contract is never read as one
+/// derived under another.
+pub const COMPILER_IDENTITY_TAG: &str = "gunbc.native-compiler.identity.v1";
+const READ_SET_AXIS: &[u8] = b"read-set";
+const TOOLCHAIN_AXIS: &[u8] = b"toolchain";
+
+/// One length-framed field: its `u64` little-endian byte length, then its bytes. The framing of the
+/// compiler identity's preimage and of `closure_identity::symbol_census_key`'s, spelled once.
+pub fn length_framed_field(hash: &mut sha2::Sha256, bytes: &[u8]) {
+    use sha2::Digest;
+    hash.update((bytes.len() as u64).to_le_bytes());
+    hash.update(bytes);
+}
+
+/// THE ONE FOLD of the native compiler's identity, over its two causal inputs: the identity of the
+/// compiler's READ SET (the build slice, `build_slice_identity`) and the TOOLCHAIN INPUT that
+/// compiled it (`observed_build_toolchain_identity`).
+///
+/// Preimage, length-framed (`length_framed_field`) in this order: `COMPILER_IDENTITY_TAG`, the
+/// read-set axis tag, the read-set identity, the toolchain axis tag, the toolchain identity. The
+/// output is the `sha256_digest_wire_form` spelling (`std.content_hash` `Sha256Family`).
+///
+/// IT LIVES IN THIS FILE because the BUILD is its one producer: build.rs compiles this file in,
+/// folds once and stamps the result as `COMPILER_IDENTITY_ENV`, and the crate reads that stamp
+/// (`closure_identity::CARRIED_COMPILER_IDENTITY`) rather than refolding -- so `--version` and
+/// `closure_identity::transform_content_digest` are one fact with one producer. The crate calls the
+/// fold only where it is asked about a cause set other than its own (the controls, a synthetic
+/// workspace).
+///
+/// NOTHING ELSE ENTERS. The checkout's commit, its absolute path, the working-tree dirtiness,
+/// mtimes and the image's own bytes are all excluded, deliberately: the absolute path for the reason
+/// `build_cache_key_includes_the_absolute_checkout_path` records, and the image bytes because they
+/// are an EFFECT of the causes. Two builds of one cause set therefore share one identity although
+/// their images differ; two toolchains over one slice never do.
+pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String {
+    use sha2::Digest;
+    let mut hash = sha2::Sha256::new();
+    length_framed_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes());
+    length_framed_field(&mut hash, READ_SET_AXIS);
+    length_framed_field(&mut hash, read_set_identity.as_bytes());
+    length_framed_field(&mut hash, TOOLCHAIN_AXIS);
+    length_framed_field(&mut hash, toolchain_identity.as_bytes());
+    let digest = hash.finalize();
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("sha256:{hex}")
+}
 
 /// THE TOOLCHAIN THAT BUILT THIS IMAGE, observed at build time: `$RUSTC` (which cargo always sets
 /// for a build script) answering `--version --verbose`. It is the second causal input of the

@@ -151,15 +151,18 @@ type CliSurfaceEmission
 //
 // A package release number cannot identify a compiler binary built between releases, which is
 // the distinction this surface exists to preserve. The interface therefore promises the identity
-// of the binary's causes: the SHA-256 of its build slice (gunbc.seed_build_inputs
-// seed_build_input_members), in the std.content_hash sha256_digest_wire_form spelling. A commit is
-// not that identity -- a .dag-only commit changes the commit and not the binary -- so a commit
-// stamp made every such commit recompile the compiler and report a new version for the same
-// program. Which revision a deployment runs is the release record's readback, not this string. In
-// Rust the build script derives the identity (src/v1/stage0/src/cli_run/build_slice_identity.rs)
-// and binds GUNBC_BUILD_IDENTITY, and the retained-host main sets it as the clap version.
+// of the binary's causes: the compiler identity, a SHA-256 fold of the identity of its build slice
+// (gunbc.seed_build_inputs seed_build_input_members) and the toolchain that compiled it, in the
+// std.content_hash sha256_digest_wire_form spelling. A commit is not that identity -- a .dag-only
+// commit changes the commit and not the binary -- so a commit stamp made every such commit
+// recompile the compiler and report a new version for the same program. Nor is the slice alone:
+// one slice under two toolchains is two compilers. Which revision a deployment runs is the release
+// record's readback, not this string. In Rust the build script folds the identity once
+// (src/v1/stage0/src/cli_run/build_slice_identity.rs compiler_identity_from_sources) and binds
+// GUNBC_BUILD_IDENTITY; the retained-host main sets it as the clap version, and every reuse key
+// consumes the same stamp.
 type CliVersionIdentity
-  = CliBuildSliceIdentity { slice: Sha256Digest }
+  = CliCompilerIdentity { compiler: Sha256Digest }
 
 // WHAT THE ARM DOES, which is a THIRD fact beside the option list and the emission state.
 //
@@ -335,7 +338,7 @@ fn gunbc_cli_about() -> String {
 
 fn gunbc_cli_version_text(identity: CliVersionIdentity) -> String {
   match identity {
-    CliBuildSliceIdentity { slice } => sha256_digest_wire_form(digest: slice) as String
+    CliCompilerIdentity { compiler } => sha256_digest_wire_form(digest: compiler) as String
   }
 }
 

@@ -8,10 +8,12 @@ import gunbc.stage0.stage0_crate_partition_generated { GeneratedPartitionCrateRo
 
 // THE BUILD SLICE: the inputs the seed executable is a function of, declared once. The seed is the generator of
 // every stage0 mirror and the binary every required-job step runs, and its identity is the identity of exactly
-// these inputs (src/v1/stage0/build.rs stamps it as GUNBC_BUILD_IDENTITY): the workspace manifest and
+// these inputs (src/v1/stage0/build.rs stamps it as GUNBC_BUILD_SLICE_IDENTITY, and folds it with the toolchain
+// that built the image into the compiler identity GUNBC_BUILD_IDENTITY): the workspace manifest and
 // lockfile, the toolchain pin in both spellings, the cargo configuration, the executable's own package (its
-// manifest, build script, this list's projection and its src), and every partition crate the executable
-// links. They are DECLARED members (v2.std.read_set ReadSetDeclared): nothing records them as observed reads.
+// manifest, build script, this list's projection and its src), every partition crate the executable links,
+// and the manifest and library root of every other workspace member (cargo loads those before any build). They
+// are DECLARED members (v2.std.read_set ReadSetDeclared): nothing records them as observed reads.
 //
 // THE NARROWING TO LINKED CRATES IS THE POINT. src/v1 also holds the v1 compiler's .dag sources, its tests and
 // testdata and crates the executable does not link; no compile of the executable reads them, so a change there
@@ -82,9 +84,38 @@ fn seed_build_slice_members(deps: List<String>, rows: List<GeneratedPartitionCra
       ReadSetFile { path: seed_build_slice_projection_path },
       ReadSetDir { path: "src/v1/stage0/src" },
     ],
-    list_map(xs: seed_build_linked_crate_dirs(deps: deps, rows: rows), f: fn(dir) { ReadSetDir { path: dir } })
+    concat(
+      list_map(xs: seed_build_linked_crate_dirs(deps: deps, rows: rows), f: fn(dir) { ReadSetDir { path: dir } }),
+      seed_build_workspace_load_members(dirs: concat(seed_build_unlinked_crate_dirs(deps: deps, rows: rows), seed_build_unrowed_workspace_members)),
+    )
   )
 }
+
+// THE WORKSPACE LOAD SET. Cargo loads EVERY workspace member's manifest, and infers each member's targets from
+// its files, before it builds any one package: a tree holding only the members above refuses `failed to load
+// manifest for workspace member ... src/v1/stage0_emit_core`, and with that manifest but no library root it
+// refuses `no targets specified in the manifest` (measured 2026-12-09, run directory
+// rbp-design/work/w3-compile-reuse, m0c-*). So a member the executable does not link is an input of the build
+// at exactly its manifest and its library root -- never its other sources, which no compile of the executable
+// reads. Both are FILE members: the root's bytes are digested as well as its presence, a superset of what
+// cargo's target inference reads, never less.
+fn seed_build_workspace_load_members(dirs: List<String>) -> List<ReadSetMember> {
+  flat_map(dirs, dir => [ReadSetFile { path: concat(dir, "/Cargo.toml") }, ReadSetFile { path: concat(dir, "/src/lib.rs") }])
+}
+
+fn seed_build_unlinked_crate_dirs(deps: List<String>, rows: List<GeneratedPartitionCrateRow>) -> List<String> {
+  let reached = seed_build_linked_packages(deps: deps, rows: rows)
+  list_map(
+    xs: filter(xs: rows, predicate: fn(row) { !any(xs: reached, predicate: fn(p) { p == row.package_name }) }),
+    f: fn(row) { row.crate_dir }
+  )
+}
+
+// The workspace member Cargo.toml lists OUTSIDE its generated region (v1.compiler.workspace_members writes the
+// partition crates; src/v1/stage0 is the executable's own package, above). It has no partition row to derive
+// it from, so it is named here once; a member added to Cargo.toml by hand and not here fails every slice-only
+// build loudly at workspace load, never silently.
+data seed_build_unrowed_workspace_members: List<String> = ["src/v1/tests"]
 
 data seed_build_input_members: List<ReadSetMember> =
   seed_build_slice_members(deps: generated_host_shell_partition_dependencies, rows: generated_partition_crate_rows)

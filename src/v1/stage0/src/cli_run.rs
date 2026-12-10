@@ -14578,11 +14578,12 @@ pub fn run_bootstrap_dag_operation(
     receipt_parameter: &str,
     receipt_root: &str,
 ) -> ! {
-    // THE RECEIPT NAMES THE SEED BY ITS BUILD IDENTITY: the build slice it was compiled from, carried
-    // in its bytes (`target_invocation_host` `CARRIED_BUILD_SLICE_IDENTITY`). It moves only when a
-    // source the executable links moves, so a library that reads it recompiles only when it would
-    // have anyway.
-    let seed_identity = target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY;
+    // THE RECEIPT NAMES THE SEED BY ITS COMPILER IDENTITY: the fold of the build slice it was
+    // compiled from and the toolchain that compiled it, carried in its bytes
+    // (`closure_identity::CARRIED_COMPILER_IDENTITY`, what `--version` prints). It moves only when a
+    // source the executable links or its toolchain moves, so a library that reads it recompiles only
+    // when it would have anyway.
+    let seed_identity = crate::closure_identity::CARRIED_COMPILER_IDENTITY;
     if source_roots.is_empty() || entry_path.is_empty() || declaration_module.is_empty() {
         eprintln!("REFUSED: known bootstrap operation has an incomplete modeled binding");
         std::process::exit(2);

@@ -30,14 +30,14 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use v1_compiler::cli_run::build_slice_identity::{
-    build_slice_files, build_slice_roots, observed_build_toolchain_identity, SliceRoot,
+    build_slice_files, build_slice_roots, compiler_identity_from_sources,
+    observed_build_toolchain_identity, SliceRoot, COMPILER_IDENTITY_TAG,
 };
 use v1_compiler::cli_run::target_invocation_host::{
     CARRIED_BUILD_SLICE_IDENTITY, CARRIED_BUILD_TOOLCHAIN_IDENTITY,
 };
 use v1_compiler::closure_identity::{
-    compiler_identity_from_sources, symbol_census_key, transform_content_digest,
-    COMPILER_IDENTITY_TAG,
+    symbol_census_key, transform_content_digest, CARRIED_COMPILER_IDENTITY,
 };
 
 const PREFIX: &str = "[compiler-identity] ";
@@ -124,8 +124,11 @@ fn synthetic_workspace(tag: &str) -> PathBuf {
         ),
         ("src/v1/stage0/build.rs", "fn main() {}\n"),
         (
-            "src/v1/stage0/linked_partition_crates.generated.txt",
-            "src/v1/stage0_partition\n",
+            "src/v1/stage0/build_slice_members.generated.txt",
+            "file Cargo.toml\nfile Cargo.lock\nfile rust-toolchain.toml\ndir .cargo\n\
+             file src/v1/stage0/Cargo.toml\nfile src/v1/stage0/build.rs\n\
+             file src/v1/stage0/build_slice_members.generated.txt\ndir src/v1/stage0/src\n\
+             dir src/v1/stage0_partition\n",
         ),
         (
             "src/v1/stage0_partition/Cargo.toml",
@@ -193,6 +196,12 @@ fn the_identity_is_the_fold_of_its_causal_inputs_and_not_the_running_image() {
         fnv1a64(CARRIED_BUILD_TOOLCHAIN_IDENTITY.as_bytes())
     );
     assert!(expected.starts_with("sha256:"));
+    // ONE PRODUCER. The identity the build stamped (what `--version` prints) is exactly this fold,
+    // and the reuse key is its projection: the version and the key are one fact.
+    assert_eq!(
+        CARRIED_COMPILER_IDENTITY, expected,
+        "the stamped compiler identity is not the fold of the carried axes"
+    );
     assert_ne!(expected, CARRIED_BUILD_SLICE_IDENTITY);
     assert_ne!(expected, CARRIED_BUILD_TOOLCHAIN_IDENTITY);
     report(&format!(
@@ -480,7 +489,16 @@ fn the_read_set_is_the_declared_members_and_no_corpus_root() {
         "src/v1/tests/",
         "src/v1/testdata/",
     ];
+    // THE WORKSPACE LOAD SET is the one admitted entry under an outsider: cargo loads every
+    // workspace member's manifest and infers its targets before building any package, so
+    // `src/v1/tests` enters at its manifest and library root and never as a directory
+    // (`gunbc.seed_build_inputs` `seed_build_workspace_load_members`).
+    let load_set = ["src/v1/tests/Cargo.toml", "src/v1/tests/src/lib.rs"];
     for root in &roots {
+        if load_set.contains(&root.relative()) {
+            assert!(matches!(root, SliceRoot::File(_)));
+            continue;
+        }
         for outside in outsiders {
             assert!(
                 !root.relative().starts_with(outside),
@@ -494,7 +512,10 @@ fn the_read_set_is_the_declared_members_and_no_corpus_root() {
         }
     }
     let files = build_slice_files(&ws).expect("this checkout's members are enumerable");
-    for (rel, _) in &files {
+    for (rel, _) in files
+        .iter()
+        .filter(|(rel, _)| !load_set.contains(&rel.as_str()))
+    {
         for outside in outsiders {
             assert!(
                 !rel.starts_with(outside),
@@ -521,6 +542,69 @@ fn the_read_set_is_the_declared_members_and_no_corpus_root() {
         roots.len(),
         files.len()
     ));
+}
+
+/// THE SLICE IS SUFFICIENT FOR CARGO'S WORKSPACE LOAD. A tree holding ONLY this checkout's slice
+/// members -- what the remote build route ships (`gunbc.compute.work_request`
+/// `work_build_slice_source`) -- must load as the workspace, because cargo loads every member's
+/// manifest and infers its targets before it builds any one package. The control copies exactly
+/// `build_slice_files` into a scratch tree and asks cargo to load it; the discriminating red removes
+/// one load-set member (`src/v1/tests/src/lib.rs`, a member the executable does not link) and the
+/// load refuses. Before the load set entered the slice the first half refused at
+/// `failed to load manifest for workspace member ... src/v1/stage0_emit_core`. The full build of such
+/// a tree is the acceptance measurement recorded with the change, not this control: a release build
+/// does not belong in a unit lane.
+#[test]
+fn a_tree_of_only_the_slice_members_loads_as_the_workspace() {
+    let ws = workspace();
+    let files = build_slice_files(&ws).expect("this checkout's members are enumerable");
+    let tree = std::env::temp_dir().join(format!("gunbc-slice-only-load-{}", std::process::id()));
+    if tree.exists() {
+        std::fs::remove_dir_all(&tree).expect("a stale scratch tree can be removed");
+    }
+    for (rel, path) in &files {
+        let to = tree.join(rel);
+        std::fs::create_dir_all(to.parent().expect("a member has a parent"))
+            .expect("a member directory is creatable");
+        std::fs::copy(path, &to).expect("a member is copyable");
+    }
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let load = |label: &str| {
+        Command::new(&cargo)
+            .args([
+                "metadata",
+                "--offline",
+                "--no-deps",
+                "--format-version",
+                "1",
+            ])
+            .current_dir(&tree)
+            .output()
+            .unwrap_or_else(|e| panic!("cargo metadata ({label}) could not run: {e}"))
+    };
+    let loaded = load("slice-only");
+    assert!(
+        loaded.status.success(),
+        "a tree of only the slice members does not load as the workspace: {}",
+        String::from_utf8_lossy(&loaded.stderr)
+    );
+    let removed = "src/v1/tests/src/lib.rs";
+    assert!(
+        files.iter().any(|(rel, _)| rel == removed),
+        "the load set member {removed} is not in the slice"
+    );
+    std::fs::remove_file(tree.join(removed)).expect("the load set member is removable");
+    let refused = load("load set member removed");
+    assert!(
+        !refused.status.success(),
+        "a slice-only tree missing {removed} still loaded, so the control cannot see the load set"
+    );
+    report(&format!(
+        "slice_only_tree_loads members={} red_without_load_set_member={}",
+        files.len(),
+        !refused.status.success()
+    ));
+    std::fs::remove_dir_all(&tree).expect("the scratch tree is removable");
 }
 
 // ---------------------------------------------------------------------------

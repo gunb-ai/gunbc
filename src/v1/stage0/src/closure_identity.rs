@@ -23,6 +23,8 @@ use std::sync::OnceLock;
 
 use sha2::{Digest, Sha256};
 
+use crate::cli_run::build_slice_identity::length_framed_field;
+
 use crate::v1_compiler_compile::SourceFile;
 use crate::v1_rt::{self, Hash};
 
@@ -56,55 +58,20 @@ pub fn closure_content_digest(sources: &[Rc<SourceFile>]) -> Hash {
     acc
 }
 
-/// The tag that makes the native compiler's identity its OWN quantity, and the axis tags that name
-/// which input is which inside the fold. The build slice identity is a hash over the very sources
-/// this identity is keyed on; with no tag of its own the two quantities could be brought into
-/// agreement, and `native_route_reading`
-/// `witness_the_seed_binary_and_the_build_slice_are_not_one_quantity` is the precedent that carried
-/// quantities of a seed stay distinguishable. The version suffix is the preimage contract: a field
-/// added to the fold bumps it, so an identity derived under one contract is never read as one
-/// derived under another.
-pub const COMPILER_IDENTITY_TAG: &str = "gunbc.native-compiler.identity.v1";
-const READ_SET_AXIS: &[u8] = b"read-set";
-const TOOLCHAIN_AXIS: &[u8] = b"toolchain";
-
-/// THE ONE FOLD of the native compiler's identity, over the two causal inputs named by the ticket:
-/// the identity of the compiler's READ SET and the TOOLCHAIN INPUT that compiled it.
-///
-/// Preimage, length-framed (each field is its `u64` byte length then its bytes) in this order:
-/// `COMPILER_IDENTITY_TAG`, the read-set axis tag, the read-set identity, the toolchain axis tag,
-/// the toolchain identity. The framing is the one `symbol_census_key` below uses, so one reader can
-/// rely on both. The output is the `sha256_digest_wire_form` spelling
-/// (`std.content_hash` `Sha256Family`), which is what a receipt carries and what a control compares.
-///
-/// NOTHING ELSE ENTERS. The checkout's commit, its absolute path, the working-tree dirtiness,
-/// mtimes and the image's own bytes are all excluded, deliberately:
-///   * the commit is `GUNBC_BUILD_IDENTITY`, a REPORTING quantity (`gunbc --version`, the bootstrap
-///     receipt) — the binary embeds it, so an identity that folded the image moved with every
-///     corpus-only commit, which is the defect this replaced;
-///   * the absolute path is excluded for the reason
-///     `build_cache_key_includes_the_absolute_checkout_path` records for the build cache key;
-///   * the image bytes are excluded because they are an EFFECT of the causes, and they carry both of
-///     the above. Two builds of one cause set therefore share one identity although their images
-///     differ, which is the first control.
-pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String {
-    let mut hash = sha2::Sha256::new();
-    census_key_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes());
-    census_key_field(&mut hash, READ_SET_AXIS);
-    census_key_field(&mut hash, read_set_identity.as_bytes());
-    census_key_field(&mut hash, TOOLCHAIN_AXIS);
-    census_key_field(&mut hash, toolchain_identity.as_bytes());
-    let digest = hash.finalize();
-    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("sha256:{hex}")
-}
+/// THE COMPILER IDENTITY THIS IMAGE CARRIES: `cli_run::build_slice_identity`
+/// `compiler_identity_from_sources` over this image's two causal axes, folded ONCE by build.rs and
+/// stamped as `GUNBC_BUILD_IDENTITY`. It is what `--version` prints and what a bootstrap receipt
+/// names as its seed; `transform_content_digest` projects it into the `Hash` wire form. Read, never
+/// refolded, so the version and every reuse key are one fact with one producer.
+pub const CARRIED_COMPILER_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 
 /// THE NATIVE COMPILER'S IDENTITY — the compiler-identity key term, derived from what causes the
 /// compiler rather than from the bytes it happened to be written into.
 ///
-/// This is `compiler_identity_from_sources` applied to what THIS image was caused by. Both axes are
-/// observed by the build and carried in the image, so they travel with every copy (a store blob, a
-/// scratch path, a guest's staged seed) and no file beside the binary is read:
+/// This is `cli_run::build_slice_identity` `compiler_identity_from_sources` applied to what THIS
+/// image was caused by, as the build folded and stamped it (`CARRIED_COMPILER_IDENTITY`). Both axes
+/// are observed by the build and the fold is carried in the image, so it travels with every copy (a
+/// store blob, a scratch path, a guest's staged seed) and no file beside the binary is read:
 ///
 ///   * the READ SET — the declared inputs that build the seed (`gunbc.seed_build_inputs`
 ///     `seed_build_input_members`, narrowed to the crates the executable links), as
@@ -124,13 +91,7 @@ pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identit
 pub fn transform_content_digest() -> Hash {
     static DIGEST: OnceLock<Hash> = OnceLock::new();
     DIGEST
-        .get_or_init(|| {
-            let causal = compiler_identity_from_sources(
-                crate::cli_run::target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY,
-                crate::cli_run::target_invocation_host::CARRIED_BUILD_TOOLCHAIN_IDENTITY,
-            );
-            v1_rt::bytes_identity_hash(causal.as_bytes())
-        })
+        .get_or_init(|| v1_rt::bytes_identity_hash(CARRIED_COMPILER_IDENTITY.as_bytes()))
         .clone()
 }
 
@@ -201,11 +162,6 @@ pub fn witness_work_subject_key(closure_subject_digest: &str, function: &str) ->
 const CENSUS_KEY_SCHEMA: &[u8] = b"symbol-census-key-v2";
 const CENSUS_QUESTION: &[u8] = b"v1.symbol.index::build_symbol_index_census";
 
-fn census_key_field(hash: &mut sha2::Sha256, bytes: &[u8]) {
-    hash.update((bytes.len() as u64).to_le_bytes());
-    hash.update(bytes);
-}
-
 /// THE cache key for a reusable `v1.symbol.index::build_symbol_index_census` answer.
 ///
 /// Preimage, length-framed (each field is its byte length then its bytes), in this order:
@@ -248,18 +204,18 @@ pub fn symbol_census_key(
     let mut roster: Vec<&String> = closure_roster.iter().collect();
     roster.sort();
     let mut hash = sha2::Sha256::new();
-    census_key_field(&mut hash, CENSUS_KEY_SCHEMA);
-    census_key_field(&mut hash, CENSUS_QUESTION);
-    census_key_field(&mut hash, image.as_bytes());
-    census_key_field(&mut hash, &(sorted.len() as u64).to_le_bytes());
-    census_key_field(&mut hash, &(roster.len() as u64).to_le_bytes());
+    length_framed_field(&mut hash, CENSUS_KEY_SCHEMA);
+    length_framed_field(&mut hash, CENSUS_QUESTION);
+    length_framed_field(&mut hash, image.as_bytes());
+    length_framed_field(&mut hash, &(sorted.len() as u64).to_le_bytes());
+    length_framed_field(&mut hash, &(roster.len() as u64).to_le_bytes());
     for module in roster {
-        census_key_field(&mut hash, module.as_bytes());
+        length_framed_field(&mut hash, module.as_bytes());
     }
     for (file_path, module_path, content) in sorted {
-        census_key_field(&mut hash, file_path.as_bytes());
-        census_key_field(&mut hash, module_path.as_bytes());
-        census_key_field(&mut hash, content.as_bytes());
+        length_framed_field(&mut hash, file_path.as_bytes());
+        length_framed_field(&mut hash, module_path.as_bytes());
+        length_framed_field(&mut hash, content.as_bytes());
     }
     hex::encode(hash.finalize())
 }
