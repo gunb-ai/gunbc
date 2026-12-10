@@ -58,16 +58,18 @@ fn diag_one(d: v2.std.diagnostic.Diagnostic) -> String {
   }
 }
 
+fn diag_join_acc(acc: String, d: v2.std.diagnostic.Diagnostic) -> String {
+  if acc == "" {
+    diag_one(d: d)
+  } else {
+    concat(acc, " | ", diag_one(d: d))
+  }
+}
+
 fn diag_loci(ds: v2.std.diagnostic.NonEmptyDiagnostics) -> String {
   std.algebra.fold_list(
     xs: concat([ds.head], ds.tail),
     empty: "",
-    cons: fn(acc: String, d: v2.std.diagnostic.Diagnostic) {
-      if acc == "" {
-        diag_one(d: d)
-      } else {
-        concat(acc, " | ", diag_one(d: d))
-      }
-    }
+    cons: tmp.probe_entry.diag_join_acc
   )
 }
