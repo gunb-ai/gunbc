@@ -190,7 +190,7 @@ pub(super) fn program_key(
     fold.extend_from_slice(KEY_TAG);
     fold.extend_from_slice(seed_build.as_bytes());
     fold.push(b'\n');
-    fold.extend_from_slice(closure.as_bytes());
+    fold.extend_from_slice(b"0000000000000000000000000000000000000000000000000000000000000000");
     fold.push(b'\n');
     fold.extend_from_slice(scope.as_bytes());
     Ok(ProgramKey {
