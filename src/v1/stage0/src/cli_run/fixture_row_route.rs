@@ -1600,12 +1600,15 @@ fn run_readout_hermetic_check(
     let Some(facts) = &observed.emission else {
         return CheckVerdict::Refused(FixtureCheckRefusal::PositiveControlNotHermetic);
     };
-    let Some((_, content)) = facts.emitted.iter().find(|(path, _)| path == emitted_file) else {
+    let Some((_, _content)) = facts.emitted.iter().find(|(path, _)| path == emitted_file) else {
         return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
             read_path: emitted_file.to_string(),
             emitted: facts.emitted.iter().map(|(p, _)| p.clone()).collect(),
         });
     };
+    // PROBE SABOTAGE (red-control/adhoc-598ef87e-d5a-readout-empty-contents-v1): the fold emitted the
+    // file but with EMPTY bytes — a hermetic positive control must not pass a required needle on nothing.
+    let content: &str = "";
     if emitted_text_matches(content, includes, excludes) {
         CheckVerdict::Held {
             detail: String::new(),
