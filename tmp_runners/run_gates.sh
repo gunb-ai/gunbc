@@ -18,7 +18,7 @@ fire() {
   local BSHA; BSHA=$(sha256sum "$BIN" | cut -d' ' -f1)
   ESHA=$(sha256sum "$TREE/$entry" | cut -d' ' -f1)
   INODE0=$(stat -c %i "$ROWS"); TS=$(date -u +%Y-%m-%dT%H:%M:%SZ); T0=$(date +%s); PEAK=0
-  ( cd "$TREE" && ulimit -v 23068672; GUNBC_ROOT=$TREE timeout -k 30 "$CAP" "$BIN" run --source-root dag --source-root src/v2 --entry "$entry" --function "$fn" ) > "$TREE/tmp_${TAG}_${leg}.out" 2>&1 &
+  ( cd "$TREE" && ulimit -v 23068672; GUNBC_ROOT=$TREE timeout -k 30 "$CAP" "$BIN" run --source-root dag --source-root src/v2 --entry "$entry" --function "$fn" ) > /tmp/sc267-target/${TAG}_${leg}.out 2>&1 &
   PID=$!
   while kill -0 $PID 2>/dev/null; do
     for p in $(pgrep -x gunbc); do R=$(awk '/VmRSS/{print $2}' /proc/$p/status 2>/dev/null); [ -n "$R" ] && [ "$R" -gt "$PEAK" ] && PEAK=$R; done
@@ -29,7 +29,7 @@ fire() {
   INODE1=$(stat -c %i "$ROWS")
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$TS" "$(basename $TREE)" "${TAG}_${leg}" "$RC" "$((T1-T0))" "$PEAK" "$MEM" "$LOAD" "$BSHA" "$HEADSH" "$DIRTY" "$ESHA" "$(hostname)" >> "$ROWS"
-  echo "== ${TAG}_${leg} rc=$RC wall=$((T1-T0))s"; tail -6 "$TREE/tmp_${TAG}_${leg}.out"
+  echo "== ${TAG}_${leg} rc=$RC wall=$((T1-T0))s"; tail -8 /tmp/sc267-target/${TAG}_${leg}.out
 }
 fire probe_claim tmp_probe/probe_claim3.dag probe_run
 fire probe_bc3   tmp_probe/probe_bc3.dag   probe_run
