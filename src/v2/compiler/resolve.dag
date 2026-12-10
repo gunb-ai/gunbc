@@ -6275,6 +6275,36 @@ fn probe_render(rep: ProbeReport) -> String {
   )
 }
 
+fn probe_tag_record(r: OccurrenceResolution) -> String {
+  match r {
+    BoundByLexicalBinder { binding: _ } => "LexicalBinder"
+    BoundToParameter { path: q } => concat("Parameter:", qualified_name_to_dotted_string(qn: q))
+    BoundToTypeParameter { canonical: _ } => "TypeParameter"
+    BoundToDeclaration { identity: i } => concat("ToDecl:", probe_tag_identity(i: i))
+    BoundAdmittedKernelName { identity: i } => concat("Kernel:", probe_tag_identity(i: i))
+    BoundByGrammarTokenClass { token_class: _ } => "TokenClass"
+    BoundByLanguageModelMint { identity: _ } => "LmMint"
+    BoundCollectionRosterRung { identity: i } => concat("Roster:", probe_tag_identity(i: i))
+    BoundByExpectedType { identity: i } => concat("ExpectedType:", probe_tag_identity(i: i))
+    BoundByGeneratedReference { identity: i } => concat("GenRef:", probe_tag_identity(i: i))
+  }
+}
+
+fn probe_tag_identity(i: ResolvedReferenceIdentity) -> String {
+  match i {
+    ResolvedToDeclaration { path: q } => qualified_name_to_dotted_string(qn: q)
+    ResolvedToKernelSymbol { symbol: _ } => "(kernel)"
+  }
+}
+
+fn probe_dump_bindings(bs: List<OccurrenceResolutionEntry>) -> String {
+  fold_list(
+    xs: bs,
+    empty: "",
+    cons: fn(a, e) { concat(a, concat(";", probe_tag_record(r: e.record))) }
+  )
+}
+
 fn probe_walk_module(rep: ProbeReport, shared: v2.compiler.name_resolve.ResolutionContext, nt: v2.compiler.normalized_tree.NormalizedTree) -> ProbeReport {
   match qualified_name_from_module_node(root: nt.root) {
     Rejected { diagnostics: _ } => rep
@@ -6308,7 +6338,7 @@ fn probe_walk_module(rep: ProbeReport, shared: v2.compiler.name_resolve.Resoluti
                       refused_nonempty: r.refused_nonempty,
                       mismatches: list_snoc_item(
                         xs: r.mismatches,
-                        item: concat(concat(qualified_name_to_dotted_string(qn: module_qn), "."), concat(binding.name, concat(" FOLD[", concat(probe_dots(qs: fold_c), concat("] DERIVED[", concat(probe_dots(qs: derived), "]"))))))
+                        item: concat(concat(qualified_name_to_dotted_string(qn: module_qn), "."), concat(binding.name, concat(" FOLD[", concat(probe_dots(qs: fold_c), concat("] DERIVED[", concat(probe_dots(qs: derived), concat("] BINDINGS[", concat(probe_dump_bindings(bs: bs), "]]")))))))
                       )
                     }
                   }
