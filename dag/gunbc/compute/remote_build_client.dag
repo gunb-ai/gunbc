@@ -1152,15 +1152,8 @@ fn remote_build_step_served(s: RemoteBuildStep) -> Bool {
 // Answered-without-a-terminal-answer) has NO authoritative host answer yet -- the last walk answer in `step` is
 // only evidence, never the result (side-chat review F2 on the slice). With no window, `step` governs.
 fn remote_build_result_answer(x: RemoteBuildRequestResult) -> RemoteBuildHostAnswer? {
-  match x.standing {
-    Present { value: d } => match d {
-      Answered { answer: a, running: Finished } => Present { value: a }
-      Answered { answer: _, running: Running } => none
-      ProvenNotSent { cause: _ } => none
-      Uncertain { cause: _ } => none
-    }
-    Absent => match x.step { RemoteBuildAnswered { host: _, answer: a } => Present { value: a }  _ => none }
-  }
+  // PROBE (red, round-2 F2): drop the standing and classify the EVIDENCE answer -- the pre-fix defect the review named.
+  match x.step { RemoteBuildAnswered { host: _, answer: a } => Present { value: a }  _ => none }
 }
 
 // A request is SERVED only when its authoritative answer is a host serve. With a standing present, that reads the
