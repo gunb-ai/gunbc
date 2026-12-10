@@ -14418,13 +14418,6 @@ pub fn bind_seed_build_identity(identity: &'static str) {
     }
 }
 
-/// The seed build this binary was built from, when `main` bound one. The resolved-program store
-/// key's compiler axis is exactly this identity: a run whose binary bound none has no store,
-/// because a program reused across unknown compilers is the stale hit the ruling refuses.
-pub(crate) fn bound_seed_build_identity() -> Option<&'static str> {
-    SEED_BUILD_IDENTITY.get().copied()
-}
-
 /// Why [`load_entry_for_functions`] produced no program. Two causes, kept apart because they end the
 /// process differently: a closure that does not resolve is a failed run, and a resolved-program store
 /// that cannot be read, verified or decoded is a REFUSAL -- no observation was made, so the run stops
@@ -14523,14 +14516,19 @@ pub fn load_entry_for_functions(
         .collect();
     // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
     // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
-    // below is this store's MISS PATH. A run with a store, whose binary bound a seed build, starts the
+    // below is this store's MISS PATH. A run with a store starts the
     // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
     // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
     // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
     let workspace_root = workspace_root();
-    let store_slot = match (resolved_program_store_root, bound_seed_build_identity()) {
-        (Some(root), Some(seed)) => match resolved_program_store::program_scope(
-            seed,
+    // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
+    // the fold of the build slice this image was compiled from and the toolchain that compiled it,
+    // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
+    // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
+    // load each other's programs.
+    let store_slot = match resolved_program_store_root {
+        Some(root) => match resolved_program_store::program_scope(
+            crate::closure_identity::carried_compiler_identity(),
             root,
             &workspace_root,
             source_roots,
@@ -14540,8 +14538,8 @@ pub fn load_entry_for_functions(
             Ok(scope) => Some((root, scope)),
             Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
         },
-        // No store beside the binary, or a binary that bound no seed build: every run resolves.
-        _ => None,
+        // No store beside the binary: every run resolves.
+        None => None,
     };
     if let Some((root, scope)) = store_slot.as_ref() {
         match resolved_program_store::lookup(root, &workspace_root, scope) {
@@ -14552,9 +14550,9 @@ pub fn load_entry_for_functions(
                 facts,
             } => {
                 eprintln!(
-                    "[resolved-program] reuse key={key} seed_build={} closure={closure} scope={} \
+                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
                      read_set_facts={facts} path={}",
-                    scope.seed_build,
+                    scope.compiler,
                     scope.scope,
                     resolved_program_store::program_path(root, &key).display()
                 );
@@ -14577,8 +14575,8 @@ pub fn load_entry_for_functions(
             }
             resolved_program_store::Lookup::Miss => {
                 eprintln!(
-                    "[resolved-program] miss seed_build={} scope={} store={}",
-                    scope.seed_build,
+                    "[resolved-program] miss compiler={} scope={} store={}",
+                    scope.compiler,
                     scope.scope,
                     root.display()
                 );

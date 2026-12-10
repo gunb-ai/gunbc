@@ -39,8 +39,13 @@
 //! THE KEY. Three axes in declared order, as a seed-local SHA-256 fold under a fixed tag (the
 //! `native_product_cache` construction, for the same reason: a collision serves a WRONG PROGRAM, and
 //! `std.materialization_provider` `request_key` is not in the seed corpus):
-//! - SEED BUILD: the build identity the binary carries (`GUNBC_BUILD_IDENTITY`, bound by `main`), and
-//!   nothing else. A binary that bound none has no store.
+//! - COMPILER: the causal compiler identity this image carries (`closure_identity`
+//!   `carried_compiler_identity`): the fold of the build slice it was compiled from
+//!   (`cli_run::build_slice_identity`) and the toolchain that compiled it, the same authority the
+//!   typed-module key and the census-reuse key consume, read unprojected because this key is SHA-256.
+//!   It is not `GUNBC_BUILD_IDENTITY` (the commit plus `-dirty`, a reporting quantity): under that,
+//!   two dirty builds of different seed code at one commit shared one key, and a corpus-only commit
+//!   moved it.
 //! - CLOSURE: the facts the resolve CONSULTED, read off the seed's one read-set receipt
 //!   (`demand_acquire::read_set_record`): every file it read with its content digest, every path it
 //!   probed with the state it found, every directory it enumerated with its listing digest. A file the
@@ -259,13 +264,13 @@ fn fault(store: &Path, operation: &'static str, path: &Path, e: std::io::Error) 
 
 // ── THE SCOPE AXIS ───────────────────────────────────────────────────────────────────────────────────
 
-/// What argv makes of a run, plus the seed it ran under: the part of the key known BEFORE a resolve.
+/// What argv makes of a run, plus the compiler it ran under: the part of the key known BEFORE a resolve.
 #[derive(Debug, Clone)]
 pub(super) struct ProgramScope {
-    pub seed_build: String,
+    pub compiler: String,
     pub scope: String,
-    /// Directory name under `scopes/`: the seed and the scope folded, so manifests of other seeds are
-    /// never read.
+    /// Directory name under `scopes/`: the compiler and the scope folded, so manifests of another
+    /// compiler are never read.
     pub slot: String,
 }
 
@@ -278,7 +283,7 @@ fn field(h: &mut Sha256, bytes: &[u8]) {
 /// the store would then be enumerated by a resolve that reads that root, so the run that publishes an
 /// entry would change the facts that key it, and every later lookup would miss.
 pub(super) fn program_scope(
-    seed_build: &str,
+    compiler: &str,
     store_root: &Path,
     workspace_root: &Path,
     source_roots: &[String],
@@ -317,20 +322,20 @@ pub(super) fn program_scope(
     let mut s = Sha256::new();
     field(&mut s, KEY_TAG);
     field(&mut s, b"slot");
-    field(&mut s, seed_build.as_bytes());
+    field(&mut s, compiler.as_bytes());
     field(&mut s, scope.as_bytes());
     Ok(ProgramScope {
-        seed_build: seed_build.to_string(),
+        compiler: compiler.to_string(),
         scope,
         slot: format!("{:x}", s.finalize()),
     })
 }
 
-/// THE FOLD: tag | seed build | closure | scope -> the program's address.
+/// THE FOLD: tag | compiler | closure | scope -> the program's address.
 pub(super) fn program_key(scope: &ProgramScope, closure: &str) -> String {
     let mut fold = Vec::with_capacity(KEY_TAG.len() + 3 * 72);
     fold.extend_from_slice(KEY_TAG);
-    fold.extend_from_slice(scope.seed_build.as_bytes());
+    fold.extend_from_slice(scope.compiler.as_bytes());
     fold.push(b'\n');
     fold.extend_from_slice(closure.as_bytes());
     fold.push(b'\n');
@@ -451,11 +456,11 @@ fn path_kind(at: &Path) -> Result<String, String> {
     }
 }
 
-/// The manifest's text: the header, the seed and scope it belongs to, then one line per fact in order.
+/// The manifest's text: the header, the compiler and scope it belongs to, then one line per fact in order.
 fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> String {
     let mut out = format!(
-        "{MANIFEST_HEADER}\nseed {}\nscope {}\n",
-        scope.seed_build, scope.scope
+        "{MANIFEST_HEADER}\ncompiler {}\nscope {}\n",
+        scope.compiler, scope.scope
     );
     for f in facts {
         out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
@@ -482,8 +487,8 @@ fn parse_manifest(text: &str, scope: &ProgramScope) -> Result<Vec<ObservedFact>,
     if lines.next() != Some(MANIFEST_HEADER) {
         return Err("the manifest header is not this format's".to_string());
     }
-    if lines.next() != Some(&format!("seed {}", scope.seed_build)) {
-        return Err("the manifest names another seed build".to_string());
+    if lines.next() != Some(&format!("compiler {}", scope.compiler)) {
+        return Err("the manifest names another compiler".to_string());
     }
     if lines.next() != Some(&format!("scope {}", scope.scope)) {
         return Err("the manifest names another scope".to_string());
@@ -909,8 +914,8 @@ fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
                 continue;
             };
             let mut lines = text.lines().skip(1);
-            let (Some(seed), Some(scope)) = (
-                lines.next().and_then(|l| l.strip_prefix("seed ")),
+            let (Some(compiler), Some(scope)) = (
+                lines.next().and_then(|l| l.strip_prefix("compiler ")),
                 lines.next().and_then(|l| l.strip_prefix("scope ")),
             ) else {
                 continue;
@@ -919,7 +924,7 @@ fn remove_orphan_manifests(root: &Path) -> Result<(), Fault> {
                 continue;
             };
             let owner = ProgramScope {
-                seed_build: seed.to_string(),
+                compiler: compiler.to_string(),
                 scope: scope.to_string(),
                 slot: String::new(),
             };
@@ -961,9 +966,9 @@ mod key_algebra_tests {
         }
     }
 
-    fn scope(ws: &Path, seed: &str, functions: &[&str]) -> ProgramScope {
+    fn scope(ws: &Path, compiler: &str, functions: &[&str]) -> ProgramScope {
         program_scope(
-            seed,
+            compiler,
             &ws.join("bin").join(STORE_LEAF),
             ws,
             &["dag".to_string()],
@@ -984,11 +989,45 @@ mod key_algebra_tests {
         observe_read_set(ws, recorded, &HashMap::new()).expect("observed")
     }
 
-    /// THE SEED-BUILD AXIS ALONE moves the address and the slot, and nothing else: the same closure
-    /// and scope under another build must not find the previous program.
+    /// THE COMPILER AXIS IS THE CAUSAL FOLD: a build slice differing anywhere, or the same slice under
+    /// another toolchain observation, is another compiler and reads none of the other's manifests;
+    /// the same causes are the same compiler. The axis is `compiler_identity_from_sources`, the fold
+    /// `carried_compiler_identity` applies to what the image carries, never a commit stamp.
     #[test]
-    fn a_different_seed_build_moves_only_the_seed_axis() {
-        let s = Scratch::new("seed-axis");
+    fn the_compiler_axis_moves_with_the_slice_and_the_toolchain_and_nothing_else() {
+        use crate::closure_identity::compiler_identity_from_sources;
+        let s = Scratch::new("compiler-fold");
+        let base = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: x");
+        let same = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: x");
+        let slice = compiler_identity_from_sources("sha256:slice-b", "rustc 1.93.0; host: x");
+        let toolchain = compiler_identity_from_sources("sha256:slice-a", "rustc 1.93.0; host: y");
+        let slot = |c: &str| scope(&s.0, c, &["serve"]).slot;
+        assert_eq!(slot(&base), slot(&same), "one cause set is one compiler");
+        assert_ne!(
+            slot(&base),
+            slot(&slice),
+            "another slice is another compiler"
+        );
+        assert_ne!(
+            slot(&base),
+            slot(&toolchain),
+            "another toolchain is another compiler"
+        );
+        assert_eq!(
+            crate::closure_identity::carried_compiler_identity(),
+            compiler_identity_from_sources(
+                crate::cli_run::target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY,
+                crate::cli_run::target_invocation_host::CARRIED_BUILD_TOOLCHAIN_IDENTITY,
+            ),
+            "the key reads the fold of what this image carries"
+        );
+    }
+
+    /// THE COMPILER AXIS ALONE moves the address and the slot, and nothing else: the same closure
+    /// and scope under another compiler must not find the previous program.
+    #[test]
+    fn a_different_compiler_moves_only_the_compiler_axis() {
+        let s = Scratch::new("compiler-axis");
         s.write("dag/probe/serve.dag", "module probe.serve\n");
         let recorded = read_set(&[("file", "dag/probe/serve.dag")]);
         let closure = closure_digest(&facts(&s.0, &recorded));
@@ -1062,7 +1101,7 @@ mod key_algebra_tests {
         assert_ne!(one.slot, two.slot);
     }
 
-    /// THE MANIFEST ROUND-TRIPS, and a manifest of another seed or with a flipped observation does not
+    /// THE MANIFEST ROUND-TRIPS, and a manifest of another compiler or with a flipped observation does not
     /// parse as this scope's or does not digest to its name.
     #[test]
     fn a_manifest_parses_back_to_its_facts_and_nothing_else() {
@@ -1078,7 +1117,7 @@ mod key_algebra_tests {
         let other = scope(&s.0, "sha256:bbbb", &["serve"]);
         assert!(
             parse_manifest(&text, &other).is_err(),
-            "another seed's manifest is refused"
+            "another compiler's manifest is refused"
         );
         let mut flipped = f.clone();
         flipped[0].observation.push('0');

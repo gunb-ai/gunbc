@@ -403,23 +403,38 @@ test fn a_store_nested_in_a_source_root_is_refused_by_name() -> Bool {
   kept && removed
 }
 
-// THE SEED PART OF THE KEY IS THE BUILD STAMP AND NOTHING ELSE (operator ruling relayed 2026-12-09, Q1). The
-// `seed_build=` a run keys its program by is exactly the identity the binary reports for itself
-// (`gunbc --version`, the GUNBC_BUILD_IDENTITY stamp `main` binds). RED: a key that folded any other seed
-// input -- a binary digest, a path -- would print a value that is not the stamp.
-test fn the_seed_part_of_the_key_is_the_build_stamp() -> Bool {
-  let dir = w_stage(label: "seed")
-  let bins = w_bin_dir(label: "seed")
+// THE COMPILER PART OF THE KEY IS THE CAUSAL COMPILER IDENTITY, NOT THE COMMIT STAMP (coordinator relay of the
+// #17717 exact-head review, 2026-12-10, superseding the 2026-12-09 Q1 reading that keyed the seed part on
+// GUNBC_BUILD_IDENTITY). The `compiler=` a run keys its program by is v1_compiler.closure_identity
+// carried_compiler_identity -- the fold of the build slice and the toolchain this image carries -- so it is a
+// `sha256:` digest and it is not the `gunbc --version` stamp (the commit plus `-dirty`, under which two dirty
+// builds of different seed code at one commit shared a key). The same image under two names keys the same:
+// the binary's path is not a compiler input. What this claim cannot show -- two builds whose slices or
+// toolchains differ never share a program -- needs two cargo builds, and is the PR's build-level control.
+// RED: a key on the commit stamp prints the stamp; a key that folded the binary's path differs between links.
+test fn the_compiler_part_of_the_key_is_the_causal_identity_not_the_commit_stamp() -> Bool {
+  let dir = w_stage(label: "compiler")
+  let bins = w_bin_dir(label: "compiler")
+  let other = w_bin_dir(label: "compiler-other")
   let bin = w_bin(dir: bins, store: true)
+  let twin = w_bin(dir: other, store: true)
   let version = w_run(bin: bin, args: ["--version"])
   let run = w_child(dir: dir, bin: bin, qty: 40)
-  let keyed = w_line_value(stderr: run.stderr, marker: "[resolved-program] miss ", field: "seed_build")
+  let twin_run = w_child(dir: dir, bin: twin, qty: 40)
+  let keyed = w_line_value(stderr: run.stderr, marker: "[resolved-program] miss ", field: "compiler")
+  let stamp = trim(s: version.stdout)
+  let commit = match stamp.split(sep: " ") |> last { Present { value: c } => c  Absent => "" }
   let kept =
     bin != ""
+      && twin != ""
       && version.code == 0
-      && keyed != ""
-      && trim(s: version.stdout) == concat("gunbc ", keyed)
-  let removed = w_cleanup(dirs: [dir, bins])
+      && starts_with(s: keyed, prefix: "sha256:")
+      && string_length(s: keyed) == 71
+      && !string_contains(s: stamp, pattern: keyed)
+      && commit != ""
+      && !string_contains(s: keyed, pattern: commit)
+      && w_line_value(stderr: twin_run.stderr, marker: "[resolved-program] miss ", field: "compiler") == keyed
+  let removed = w_cleanup(dirs: [dir, bins, other])
   kept && removed
 }
 
