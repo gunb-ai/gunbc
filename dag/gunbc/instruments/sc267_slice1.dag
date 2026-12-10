@@ -14,6 +14,11 @@ import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item, list_at
 import std.optional { Present, Absent }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
 import extdeps.filesystem.filesystem_io { Filesystem }
+import std.occurrence_identity { occurrence_id_allocator_initial, scoped_occurrence_allocator }
+import v2.compiler.program_assembly { prepare_language, program_assembly_ingest_scope_outcome, program_assembly_phase_tokenize }
+import v2.compiler.parse { parse_module_prepared_seeded, parse_artifact_span_index }
+import v2.compiler.normalize { normalize_scoped }
+import v2.extdeps.languages.dag { dag_language_model }
 
 fn fail(reason: String) -> std.process.ProcessExit {
   std.process.ExitFailure { code: 1, reason: reason }
@@ -232,6 +237,45 @@ test fn s_loc_all() -> std.process.ProcessExit {
       }
   }
 }
+
+fn pn_arm(ig) -> std.process.ProcessExit {
+  match prepare_language(lm: dag_language_model()) {
+    Rejected { diagnostics: _ } => fail("PN|prep:REFUSED")
+    Accepted { value: prep, diagnostics: _ } =>
+      match program_assembly_ingest_scope_outcome(ingest: ig) {
+        Rejected { diagnostics: _ } => fail("PN|scope:REFUSED")
+        Accepted { value: scope, diagnostics: _ } =>
+          match list_at_optional(xs: ig, index: 1) {
+            Absent => fail("PN|noindex")
+            Present { value: w } =>
+              match program_assembly_phase_tokenize(read: w, lex: prep.lex) {
+                Rejected { diagnostics: _ } => fail("PN|tok:REFUSED")
+                Accepted { value: ts, diagnostics: _ } =>
+                  match parse_module_prepared_seeded(tokens: ts, prepared: prep.grammar, seed: occurrence_id_allocator_initial()) {
+                    Rejected { diagnostics: _ } => fail("PN|parse:REFUSED")
+                    Accepted { value: art, diagnostics: _ } =>
+                      match normalize_scoped(
+                        parse_tree: art.tree,
+                        allocator: scoped_occurrence_allocator(alloc: art.alloc, scope: scope),
+                        spans: parse_artifact_span_index(artifact: art)
+                      ) {
+                        Rejected { diagnostics: _ } => fail("PN|tok:ok parse:ok norm:REFUSED")
+                        Accepted { value: scoped, diagnostics: _ } => fail("PN|tok:ok parse:ok norm:ok")
+                      }
+                  }
+              }
+          }
+      }
+  }
+}
+
+test fn s_parse_types() -> std.process.ProcessExit {
+  match locf_ingest() {
+    Rejected { diagnostics: _ } => fail("PN|ingest:REFUSED")
+    Accepted { value: ig, diagnostics: _ } => pn_arm(ig: ig)
+  }
+}
+
 
 test fn s_pool() -> std.process.ProcessExit {
   match v2.lens.module_graph.declared_facts_closing_import_modules(
