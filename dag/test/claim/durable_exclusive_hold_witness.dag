@@ -19,13 +19,14 @@ import std.durable_exclusive_hold {
   HoldAcquireObservationUnavailable,
   DurableHoldReleaseAssessment, HoldReleaseEligible, HoldReleaseRefused,
   DurableHoldReleaseRefusal, HoldReleaseSlotAbsent, HoldReleaseAlreadyFree,
-  HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
+  HoldReleaseHeldByAnotherOwner, HoldReleasePresentedForAnotherHold, HoldReleaseAgainstAnotherGeneration,
   HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
   durable_hold_acquire_assess, durable_hold_release_assess, durable_hold_owner_equal,
+  DurableHoldRef, hold_fence_of,
   DurableHoldHolderReport, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
   DurableHoldRecoveryAssessment, HoldRecoveryEligible, HoldRecoveryRefused,
   HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable, HoldRecoverySlotMoved,
-  HoldRecoveryReportForAnotherHolder, durable_hold_recovery_assess,
+  HoldRecoveryReportForAnotherHolder, HoldRecoveryReportAboutAnotherHold, durable_hold_recovery_assess,
 }
 import gunbc.durable_exclusive_hold_file_store {
   HoldPayloadDecode, HoldPayloadDecoded, HoldPayloadUndecodable,
@@ -233,7 +234,24 @@ test fn an_unavailable_observation_is_not_acquirable() -> Bool {
 }
 
 fn eh_release_assess(observed: DurableHoldObservation, hold: NonEmptyStr, owner: String, acquired: Int) -> DurableHoldReleaseAssessment {
-  durable_hold_release_assess(observed: observed, hold: hold, owner: eh_owner(text: owner), acquired_generation: acquired)
+  durable_hold_release_assess(
+    observed: observed,
+    hold: hold as DurableHoldRef,
+    owner: eh_owner(text: owner),
+    presented: hold_fence_of(hold: hold as DurableHoldRef, generation: acquired),
+  )
+}
+
+// The recovery helper binds the presented fence to the hold and generation the report was obtained
+// about (the realization reads the report about exactly the slot it names), so the recovery wall reads
+// current=observed head vs presented=report identity through the shared fence.
+fn eh_recovery_assess(observed: DurableHoldObservation, hold: NonEmptyStr, report: DurableHoldHolderReport) -> DurableHoldRecoveryAssessment {
+  durable_hold_recovery_assess(
+    observed: observed,
+    hold: hold as DurableHoldRef,
+    report: report,
+    presented: hold_fence_of(hold: hold as DurableHoldRef, generation: report.generation),
+  )
 }
 
 fn eh_release_eligible_at(a: DurableHoldReleaseAssessment, generation: Int) -> Bool {
@@ -251,6 +269,7 @@ fn eh_release_refusal_label(a: DurableHoldReleaseAssessment) -> String {
         HoldReleaseSlotAbsent => "absent"
         HoldReleaseAlreadyFree { generation: _, released_by: _ } => "already-free"
         HoldReleaseHeldByAnotherOwner { generation: _, holder: _ } => "another-owner"
+        HoldReleasePresentedForAnotherHold { presented: _, current: _ } => "another-hold"
         HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => "another-generation"
         HoldReleaseSlotUndecodable { generation: _, detail: _ } => "undecodable"
         HoldReleaseObservationUnavailable { cause: _ } => "unavailable"
@@ -340,15 +359,15 @@ fn eh_report(holder: String, generation: Int, dead: Int) -> DurableHoldHolderRep
 
 test fn a_live_holder_blocks_an_observed_dead_holder_is_recovered_and_an_unobservable_one_refuses() -> Bool {
   let held = eh_held_at(owner: "mtcollins1-boot:4242", generation: 3)
-  (match durable_hold_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 0)) {
+  (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 0)) {
     HoldRecoveryRefused { refusal: HoldRecoveryHolderLive { generation: _, holder: _, evidence: _ } } => true
     _ => false
   })
-    && (match durable_hold_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)) {
+    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)) {
       HoldRecoveryEligible { generation: g, dead_holder: h, evidence: _ } => cas_generation_count(g: g) == 3 && (h as String) == "mtcollins1-boot:4242"
       _ => false
     })
-    && (match durable_hold_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 2)) {
+    && (match eh_recovery_assess(observed: held, hold: "test-hold", report: eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 2)) {
       HoldRecoveryRefused { refusal: HoldRecoveryHolderUnobservable { generation: _, holder: _, cause: _ } } => true
       _ => false
     })
@@ -358,16 +377,82 @@ test fn a_live_holder_blocks_an_observed_dead_holder_is_recovered_and_an_unobser
 // on, that another owner now holds, or that is already free recovers nothing.
 test fn a_dead_verdict_recovers_only_the_hold_it_was_taken_of() -> Bool {
   let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)
-  (match durable_hold_recovery_assess(observed: eh_held_at(owner: "mtcollins1-boot:4242", generation: 5), hold: "test-hold", report: dead) {
+  (match eh_recovery_assess(observed: eh_held_at(owner: "mtcollins1-boot:4242", generation: 5), hold: "test-hold", report: dead) {
     HoldRecoveryRefused { refusal: HoldRecoverySlotMoved { reported: _, observed: _ } } => true
     _ => false
   })
-    && (match durable_hold_recovery_assess(observed: eh_held_at(owner: "operator-maintenance:reseat", generation: 3), hold: "test-hold", report: dead) {
+    && (match eh_recovery_assess(observed: eh_held_at(owner: "operator-maintenance:reseat", generation: 3), hold: "test-hold", report: dead) {
       HoldRecoveryRefused { refusal: HoldRecoveryReportForAnotherHolder { holder: _, reported: _ } } => true
       _ => false
     })
-    && (match durable_hold_recovery_assess(observed: eh_free_at(generation: 4), hold: "test-hold", report: dead) {
+    && (match eh_recovery_assess(observed: eh_free_at(generation: 4), hold: "test-hold", report: dead) {
       HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld } => true
+      _ => false
+    })
+}
+
+// THE RESOURCE GUARD IS REAL -- it is not true by construction. The presented side carries a genuine
+// recorded hold identity (root + slot_key), never rebuilt from the slot under check. A fence recorded
+// for hold A, presented against slot B at the SAME owner and generation, REFUSES through the shared
+// fence identity step (HoldReleasePresentedForAnotherHold); B's own legitimate fence at that owner+
+// generation SUCCEEDS. Because the resource is the full DurableHoldRef, the same slot_key in a
+// DIFFERENT store is a different resource and refuses too -- the exact hole a bare slot_key would leave.
+test fn a_release_presented_for_another_hold_refuses_at_the_fence() -> Bool {
+  let held_b = HoldSlotHeld { generation: 3, owner: eh_owner(text: "demand-7|offer-1") }
+  let b_ref = "root1/slot-1" as DurableHoldRef
+  let a_ref = "root1/slot-2" as DurableHoldRef
+  (match durable_hold_release_assess(
+    observed: held_b, hold: b_ref, owner: eh_owner(text: "demand-7|offer-1"),
+    presented: hold_fence_of(hold: a_ref, generation: 3),
+  ) {
+    HoldReleaseRefused { refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
+    _ => false
+  })
+    && (match durable_hold_release_assess(
+      observed: held_b, hold: b_ref, owner: eh_owner(text: "demand-7|offer-1"),
+      presented: hold_fence_of(hold: b_ref, generation: 3),
+    ) {
+      HoldReleaseEligible { generation: g } => cas_generation_count(g: g) == 3
+      _ => false
+    })
+}
+
+// SAME SLOT KEY, DIFFERENT STORE: the resource carries the store, so a fence recorded for root2/slot-1
+// presented against root1/slot-1 refuses -- not the same hold merely because the slot key matches.
+test fn a_release_presented_from_another_store_refuses_at_the_fence() -> Bool {
+  let held = HoldSlotHeld { generation: 3, owner: eh_owner(text: "demand-7|offer-1") }
+  let b_ref = "root1/slot-1" as DurableHoldRef
+  let other_store = "root2/slot-1" as DurableHoldRef
+  match durable_hold_release_assess(
+    observed: held, hold: b_ref, owner: eh_owner(text: "demand-7|offer-1"),
+    presented: hold_fence_of(hold: other_store, generation: 3),
+  ) {
+    HoldReleaseRefused { refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
+    _ => false
+  }
+}
+
+// A RECOVERY REPORT OBTAINED ABOUT ANOTHER HOLD RECOVERS NOTHING: the liveness report's recorded hold
+// is the PRESENTED side; present a report's fence for another hold against B (same holder+generation
+// otherwise) and recovery refuses through the shared fence, while the report bound to B's own hold
+// proceeds to the liveness decision. This is the recovery boundary carrying real identity.
+test fn a_recovery_report_about_another_hold_refuses_at_the_fence() -> Bool {
+  let holder = "mtcollins1-boot:4242"
+  let b_ref = "root1/slot-1" as DurableHoldRef
+  let a_ref = "root1/slot-2" as DurableHoldRef
+  let report = eh_report(holder: holder, generation: 3, dead: 1)
+  (match durable_hold_recovery_assess(
+    observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report,
+    presented: hold_fence_of(hold: a_ref, generation: 3),
+  ) {
+    HoldRecoveryRefused { refusal: HoldRecoveryReportAboutAnotherHold { presented: _, current: _ } } => true
+    _ => false
+  })
+    && (match durable_hold_recovery_assess(
+      observed: HoldSlotHeld { generation: 3, owner: eh_owner(text: holder) }, hold: b_ref, report: report,
+      presented: hold_fence_of(hold: b_ref, generation: 3),
+    ) {
+      HoldRecoveryEligible { generation: g, dead_holder: _, evidence: _ } => cas_generation_count(g: g) == 3
       _ => false
     })
 }
@@ -375,7 +460,7 @@ test fn a_dead_verdict_recovers_only_the_hold_it_was_taken_of() -> Bool {
 test fn named_window_head_moved_release_does_not_claim_an_observed_current_generation() -> Bool {
   match windowed_hold_release_from_verify(
     verify: NamedWindowHeadMoved { named_generation: 3 },
-    hold: "demand-7|offer-1",
+    hold: "demand-7|offer-1" as DurableHoldRef,
     owner: eh_owner(text: "demand-7|offer-1"),
     acquired_generation: 3,
   ) {
@@ -388,7 +473,7 @@ test fn named_window_head_moved_release_does_not_claim_an_observed_current_gener
 
 test fn named_window_head_moved_recovery_does_not_claim_an_observed_current_generation() -> Bool {
   let dead = eh_report(holder: "mtcollins1-boot:4242", generation: 3, dead: 1)
-  match windowed_hold_recovery_from_verify(verify: NamedWindowHeadMoved { named_generation: 3 }, hold: "test-hold", report: dead) {
+  match windowed_hold_recovery_from_verify(verify: NamedWindowHeadMoved { named_generation: 3 }, hold: "test-hold" as DurableHoldRef, report: dead) {
     WindowedHoldRecoveryNamedHeadMoved { named: n } =>
       cas_generation_count(g: n) == 3
     WindowedHoldRecoveryProtocol { assessment: _ } => false

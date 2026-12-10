@@ -33,7 +33,8 @@ import std.durable_compare_and_set {
   CasUnreadableSlot,
 }
 import std.durable_fence {
-  Fence, FenceScope, FenceResource, fence_admits_current,
+  Fence, FenceScope, FenceResource, fence_identity_verdict, fence_generation_verdict,
+  FenceGenerationStale,
 }
 import std.scoped_authorization {
   AuthorizationDecision, AuthorizationPermitted, AuthorizationRefused,
@@ -61,19 +62,25 @@ fn durable_hold_owner_equal(left: DurableHoldOwnerRef, right: DurableHoldOwnerRe
 // THE HOLD IS ONE FENCE AMONG THE S4b FORMS. Its counter is the hold's durable CAS
 // generation; it keeps its OWN scope so a hold generation never compares equal to a money
 // epoch, a seat generation or a capacity lease (gunbc.plans.factory_dogfood section 9: a shared
-// generation TYPE does not make distinct counters one counter); and its resource is the hold
-// reference the realization mints -- so a release or recovery for one slot cannot free another
-// that happens to stand at the same holder and generation. Holder equality is NOT a fence facet
-// (a holder is who, not which version) and stays durable_hold_owner_equal, BESIDE the fence --
-// the same split as product.fabric.execution. The release and recovery generation checks read
-// this fence through the one std fence_admits_current; the inline generation comparison they
-// used to spell themselves is deleted, not left beside it.
+// generation TYPE does not make distinct counters one counter); and its resource is the FULL hold
+// reference the realization mints (DurableHoldRef = file_hold_ref root + slot_key, NOT a bare
+// slot_key -- two stores may hold the same slot key at the same generation, so the store must be
+// in the identity). The CURRENT side is the slot actually being operated on at its OBSERVED
+// generation; the PRESENTED side is the identity the presenter RECORDED at acquisition (holder
+// release) / when recovery evidence was obtained (recovery) / the non-holder subject's own
+// recorded hold+generation -- it is NEVER rebuilt from the slot being checked. Rebuilding both
+// sides from one argument would make the resource true by construction and leave the fence
+// decorating a generation comparison. Holder equality is NOT a fence facet (a holder is who, not
+// which version) and stays durable_hold_owner_equal, BESIDE the fence -- the same split as
+// product.fabric.execution. The identity (scope+resource) and the generation are read through the
+// one shared std steps fence_identity_verdict / fence_generation_verdict, reused rather than
+// restated; the inline generation comparison the three sites used to spell is deleted.
 fn hold_fence_scope() -> FenceScope { "std.durable_exclusive_hold" as FenceScope }
 
-fn hold_fence_of(hold: NonEmptyStr, generation: CasGeneration) -> Fence {
+fn hold_fence_of(hold: DurableHoldRef, generation: CasGeneration) -> Fence {
   Fence {
     counter_scope: hold_fence_scope(),
-    resource: hold as FenceResource,
+    resource: (hold as NonEmptyStr) as FenceResource,
     generation: generation,
   }
 }
@@ -159,6 +166,7 @@ type DurableHoldReleaseRefusal
   = HoldReleaseSlotAbsent
   | HoldReleaseAlreadyFree { generation: CasGeneration, released_by: DurableHoldReleaseRef }
   | HoldReleaseHeldByAnotherOwner { generation: CasGeneration, holder: DurableHoldOwnerRef }
+  | HoldReleasePresentedForAnotherHold { presented: FenceResource, current: FenceResource }
   | HoldReleaseAgainstAnotherGeneration { acquired: CasGeneration, observed: CasGeneration }
   | HoldReleaseSlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
   | HoldReleaseObservationUnavailable { cause: CasUnreadableSlot }
@@ -172,9 +180,9 @@ type DurableHoldReleaseAssessment
 
 fn durable_hold_release_assess(
   observed: DurableHoldObservation,
-  hold: NonEmptyStr,
+  hold: DurableHoldRef,
   owner: DurableHoldOwnerRef,
-  acquired_generation: CasGeneration,
+  presented: Fence,
 ) -> DurableHoldReleaseAssessment {
   match observed {
     HoldSlotAbsent => HoldReleaseRefused { refusal: HoldReleaseSlotAbsent }
@@ -187,12 +195,22 @@ fn durable_hold_release_assess(
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: owner) {
         HoldReleaseRefused { refusal: HoldReleaseHeldByAnotherOwner { generation: g, holder: holder } }
-      } else if !fence_admits_current(
-        current: hold_fence_of(hold: hold, generation: acquired_generation),
-        presented: hold_fence_of(hold: hold, generation: g),
-      ) {
+      } else if match fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        Present { value: _ } => true
+        Absent => false
+      } {
+        // The presented acquisition names a different hold (or a non-hold scope) than the slot being
+        // released: refuse, and do NOT free B. The resource is the full DurableHoldRef, so a same
+        // slot_key in a different store is a different resource and refuses here too.
         HoldReleaseRefused {
-          refusal: HoldReleaseAgainstAnotherGeneration { acquired: acquired_generation, observed: g },
+          refusal: HoldReleasePresentedForAnotherHold { presented: presented.resource, current: (hold as NonEmptyStr) as FenceResource },
+        }
+      } else if match fence_generation_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        FenceGenerationStale { presented: _, current: _ } => true
+        _ => false
+      } {
+        HoldReleaseRefused {
+          refusal: HoldReleaseAgainstAnotherGeneration { acquired: presented.generation, observed: g },
         }
       } else {
         HoldReleaseEligible { generation: g }
@@ -234,6 +252,7 @@ type DurableHoldRecoveryRefusal
   | HoldRecoveryHolderUnobservable { generation: CasGeneration, holder: DurableHoldOwnerRef, cause: NonEmptyStr }
   | HoldRecoverySlotMoved { reported: CasGeneration, observed: CasGeneration }
   | HoldRecoveryReportForAnotherHolder { holder: DurableHoldOwnerRef, reported: DurableHoldOwnerRef }
+  | HoldRecoveryReportAboutAnotherHold { presented: FenceResource, current: FenceResource }
   | HoldRecoverySlotUndecodable { generation: CasGeneration, detail: NonEmptyStr }
   | HoldRecoveryObservationUnavailable { cause: CasUnreadableSlot }
 
@@ -246,8 +265,9 @@ type DurableHoldRecoveryAssessment
 
 fn durable_hold_recovery_assess(
   observed: DurableHoldObservation,
-  hold: NonEmptyStr,
+  hold: DurableHoldRef,
   report: DurableHoldHolderReport,
+  presented: Fence,
 ) -> DurableHoldRecoveryAssessment {
   match observed {
     HoldSlotAbsent => HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld }
@@ -259,10 +279,20 @@ fn durable_hold_recovery_assess(
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: report.holder) {
         HoldRecoveryRefused { refusal: HoldRecoveryReportForAnotherHolder { holder: holder, reported: report.holder } }
-      } else if !fence_admits_current(
-        current: hold_fence_of(hold: hold, generation: report.generation),
-        presented: hold_fence_of(hold: hold, generation: g),
-      ) {
+      } else if match fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        Present { value: _ } => true
+        Absent => false
+      } {
+        // The liveness report was obtained about a DIFFERENT hold than the slot being recovered (or a
+        // non-hold scope): the report says nothing about this hold, so recovery refuses and B is left
+        // held. The reported hold identity is carried in, so a same slot_key in another store differs.
+        HoldRecoveryRefused {
+          refusal: HoldRecoveryReportAboutAnotherHold { presented: presented.resource, current: (hold as NonEmptyStr) as FenceResource },
+        }
+      } else if match fence_generation_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+        FenceGenerationStale { presented: _, current: _ } => true
+        _ => false
+      } {
         HoldRecoveryRefused { refusal: HoldRecoverySlotMoved { reported: report.generation, observed: g } }
       } else {
         match report.liveness {
@@ -373,14 +403,27 @@ fn durable_hold_nonholder_subject_refusal<Observation>(
   holder: DurableHoldOwnerRef,
   subject: DurableHoldSubject,
 ) -> DurableHoldNonHolderReleaseRefusal<Observation>? {
-  if !durable_hold_ref_equal(left: hold, right: subject.hold) {
+  // THE SEPARATE RESOURCE COMPARISON IS GONE: which hold is decided by the shared fence identity step
+  // (scope+resource), with the CURRENT side the slot being operated on at its observed generation and
+  // the PRESENTED side the subject's OWN recorded hold+generation -- never rebuilt from the slot. Then
+  // holder (separate, it is who), then generation (the shared generation step). Typed refusals kept.
+  if match fence_identity_verdict(
+    current: hold_fence_of(hold: hold, generation: generation),
+    presented: hold_fence_of(hold: subject.hold, generation: subject.generation),
+  ) {
+    Present { value: _ } => true
+    Absent => false
+  } {
     Present { value: NonHolderReleaseForAnotherHold { hold: hold, subject: subject.hold } }
   } else if !durable_hold_owner_equal(left: holder, right: subject.holder) {
     Present { value: NonHolderReleaseForAnotherHolder { holder: holder, subject: subject.holder } }
-  } else if !fence_admits_current(
-    current: hold_fence_of(hold: hold as NonEmptyStr, generation: subject.generation),
-    presented: hold_fence_of(hold: hold as NonEmptyStr, generation: generation),
+  } else if match fence_generation_verdict(
+    current: hold_fence_of(hold: hold, generation: generation),
+    presented: hold_fence_of(hold: subject.hold, generation: subject.generation),
   ) {
+    FenceGenerationStale { presented: _, current: _ } => true
+    _ => false
+  } {
     Present { value: NonHolderReleaseSlotMoved { subject: subject.generation, observed: generation } }
   } else {
     none

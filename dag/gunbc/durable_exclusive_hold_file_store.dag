@@ -49,6 +49,7 @@ import std.durable_exclusive_hold {
   durable_hold_recovery_assess,
   DurableHoldNonHolderRelease, DurableHoldNonHolderReleaseRefusal, DurableHoldNonHolderReleaseBasis,
   NonHolderReleaseEligible, NonHolderReleaseRefused, durable_hold_nonholder_release_assess, DurableHoldRef,
+  hold_fence_of,
 }
 import gunbc.durable_cas_file_store { KeepAllGenerations, KeepGenerationWindow, CasSlotRetention,
   CasGenerationWindow, DefaultAccessCreateOnly, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
@@ -177,7 +178,7 @@ type WindowedHoldRecoveryFromVerify
 
 fn windowed_hold_release_from_verify(
   verify: CasNamedWindowVerify,
-  hold: NonEmptyStr,
+  hold: DurableHoldRef,
   owner: DurableHoldOwnerRef,
   acquired_generation: CasGeneration,
 ) -> WindowedHoldReleaseFromVerify
@@ -191,14 +192,14 @@ fn windowed_hold_release_from_verify(
       WindowedHoldReleaseNamedHeadMoved { named: n }
     NamedWindowHeadCurrent { observation: o } =>
       WindowedHoldReleaseProtocol {
-        assessment: durable_hold_release_assess(observed: hold_observation_of_cas(observed: o), hold: hold, owner: owner, acquired_generation: acquired_generation),
+        assessment: durable_hold_release_assess(observed: hold_observation_of_cas(observed: o), hold: hold, owner: owner, presented: hold_fence_of(hold: hold, generation: acquired_generation)),
       }
   }
 }
 
 fn windowed_hold_recovery_from_verify(
   verify: CasNamedWindowVerify,
-  hold: NonEmptyStr,
+  hold: DurableHoldRef,
   report: DurableHoldHolderReport,
 ) -> WindowedHoldRecoveryFromVerify
   admit_callers: [
@@ -211,7 +212,7 @@ fn windowed_hold_recovery_from_verify(
       WindowedHoldRecoveryNamedHeadMoved { named: n }
     NamedWindowHeadCurrent { observation: o } =>
       WindowedHoldRecoveryProtocol {
-        assessment: durable_hold_recovery_assess(observed: hold_observation_of_cas(observed: o), hold: hold, report: report),
+        assessment: durable_hold_recovery_assess(observed: hold_observation_of_cas(observed: o), hold: hold, report: report, presented: hold_fence_of(hold: hold, generation: report.generation)),
       }
   }
 }
@@ -433,9 +434,9 @@ fn file_hold_release_assess_retained(
 {
   match durable_hold_release_assess(
     observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention),
-    hold: slot_key,
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     owner: owner,
-    acquired_generation: acquired_generation,
+    presented: hold_fence_of(hold: file_hold_ref(root: root, slot_key: slot_key), generation: acquired_generation),
   ) {
     HoldReleaseRefused { refusal: r } => FileHoldReleaseNotEligible { slot_key: slot_key, refusal: r }
     HoldReleaseEligible { generation: g } =>
@@ -465,7 +466,7 @@ fn file_hold_release_assess_windowed_at(root: NonEmptyStr, slot_key: NonEmptyStr
 {
   match windowed_hold_release_from_verify(
     verify: cas_verify_named_window_head(root: root, key: slot_key, generation: acquired_generation),
-    hold: slot_key,
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     owner: owner,
     acquired_generation: acquired_generation,
   ) {
@@ -546,7 +547,7 @@ fn file_hold_recovery_assess_retained(
     decl_ref(module_path: "gunbc.durable_exclusive_hold_file_store", decl_name: "file_hold_recovery_assess"),
   ]
 {
-  match durable_hold_recovery_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention), hold: slot_key, report: report) {
+  match durable_hold_recovery_assess(observed: observe_file_hold_retained(root: root, key: slot_key, retention: retention), hold: file_hold_ref(root: root, slot_key: slot_key), report: report, presented: hold_fence_of(hold: file_hold_ref(root: root, slot_key: slot_key), generation: report.generation)) {
     HoldRecoveryRefused { refusal: r } => FileHoldRecoveryNotEligible { slot_key: slot_key, refusal: r }
     HoldRecoveryEligible { generation: g, dead_holder: h, evidence: e } =>
       FileHoldRecoveryPlanned {
@@ -656,7 +657,7 @@ fn file_hold_recovery_assess_windowed(root: NonEmptyStr, slot_key: NonEmptyStr, 
 {
   match windowed_hold_recovery_from_verify(
     verify: cas_verify_named_window_head(root: root, key: slot_key, generation: report.generation),
-    hold: slot_key,
+    hold: file_hold_ref(root: root, slot_key: slot_key),
     report: report,
   ) {
     WindowedHoldRecoveryNamedHeadMoved { named: n } =>
