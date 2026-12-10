@@ -144,15 +144,15 @@ test fn s_loc() -> std.process.ProcessExit {
 // markers streamed through Filesystem.Write to /tmp/sc267-target/locf_markers.log so the last marker
 // survives a timeout; k indexes the declared order (printed by s_order).
 
-fn locf_ingest() -> Outcome<FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>> {
+fn locf_ingest() {
   match v2.lens.module_graph.declared_facts_closing_import_modules(
     importers: facts_for_target(),
     pool_roots: pool_roots()
   ) {
-    Rejected { diagnostics: _ } => Rejected { diagnostics: [] }
+    Rejected { diagnostics: _ } => Rejected { diagnostics: Empty }
     Accepted { value: ds, diagnostics: _ } =>
       match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
-        Rejected { diagnostics: _ } => Rejected { diagnostics: [] }
+        Rejected { diagnostics: _ } => Rejected { diagnostics: Empty }
         Accepted { value: refs, diagnostics: _ } =>
           v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs)
       }
@@ -187,35 +187,25 @@ test fn s_order() -> std.process.ProcessExit {
   }
 }
 
-fn locf_over(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>, ds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+fn locf_over(ig, ds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
   let acc = fold_list(
     xs: ds,
     empty: Bacc { last_read: "start", reads: 0, root_count: 0, marks: "L|start" },
     cons: fn(a, fact) {
-      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: [v2.compiler.source_authority.SourceRef { root: "dag", path: fact.path }]) {
+      match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [ig[a.reads]]) {
+        Accepted { value: roots, diagnostics: _ } =>
+          Bacc {
+            last_read: fact.path,
+            reads: a.reads + 1,
+            root_count: a.root_count + std.algebra.length(xs: roots),
+            marks: concat(a.marks, concat("|", concat(fact.path, concat(" ok ", int_to_decimal_string(value: std.algebra.length(xs: roots))))))
+          }
         Rejected { diagnostics: _ } =>
           Bacc {
             last_read: fact.path,
             reads: a.reads + 1,
             root_count: a.root_count,
-            marks: concat(a.marks, concat("|", concat(fact.path, " readfail")))
-          }
-        Accepted { value: ig1, diagnostics: _ } =>
-          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ig1) {
-            Accepted { value: roots, diagnostics: _ } =>
-              Bacc {
-                last_read: fact.path,
-                reads: a.reads + 1,
-                root_count: a.root_count + roots.size,
-                marks: concat(a.marks, concat("|", concat(fact.path, concat(" ok ", int_to_decimal_string(value: std.algebra.length(xs: roots))))))
-              }
-            Rejected { diagnostics: _ } =>
-              Bacc {
-                last_read: fact.path,
-                reads: a.reads + 1,
-                root_count: a.root_count,
-                marks: concat(a.marks, concat("|", concat(fact.path, " locfail")))
-              }
+            marks: concat(a.marks, concat("|", concat(fact.path, " locfail")))
           }
       }
     }
