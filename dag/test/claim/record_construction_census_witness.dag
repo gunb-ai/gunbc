@@ -1,0 +1,273 @@
+module test.claim.record_construction_census_witness
+
+// PORTED (layer-zero-bounded-checks-are-ported-to-the-keyed-read, gunbc.plans.interpreter_back_doors,
+// repair of layer 0 / gunbc #17517 squash 3839fd3e9b7). The 7 identities deleted with this file came from
+// a MODULE-SCOPE DATA ROW over the corpus scanner -- `data census_fixture_facts: List<DeclFact> =
+// decl_facts(pool_roots: ["dag/test/fixture/record_construction_census"])` (:83 at 3839fd3e9b7^). Neither
+// the scan nor the module-scope row comes back. ONE inhabitance claim reads the three fixture homes
+// through v2.compiler.module_file_read home_module_read -- each home exactly once
+// (gunbc.design_argument::witness_one_interface; cost cited to
+// keyed-module-reads-prepare-the-front-end-once-per-run) -- and the module's other claims take SUPPLIED
+// inputs shaped exactly like the read's output. No cache, no memo, no module-scope data row.
+
+import std.algebra { list_append, list_map }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.types { Bool, List }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.integer { Int }
+import v2.std.node {
+  Atom,
+  Authored,
+  ComputationNode,
+  Conj,
+  Edge,
+  Node,
+  NodeFold,
+  NotADeclaration,
+  OccurrenceSynthetic,
+  Positional,
+  StructuralLabel,
+  Symbol,
+  TypeNode,
+  Value,
+  fold_node,
+  symbol_intern_lexeme,
+  symbol_lexeme,
+}
+import v2.std.text { String }
+
+// THE WITHHELD ROWS, NAMED AT THEIR PREREQUISITE (gunbc.plans.interpreter_back_doors frontier ledger).
+// Six of the seven deleted identities ask about the Authored { name: ^record_construction_spelling }
+// edge: the three positives (planted_construction_counts_exactly_one, qualified_construction_cannot_hide_target,
+// same_spelling_other_module_counts_toward_bare_target) cannot count anything without it, and the three
+// zeros (match_pattern_only_counts_zero, string_literal_same_lexeme_counts_zero,
+// nullary_variant_construction_invisible_at_this_edge) would green VACUOUSLY without it -- the deleted
+// fixture's own note says a zero over a fieldless declaration "is VACUOUS and must never ground a
+// deletion" (gunbc.design_argument::fail_closed: crediting them is the empty-observation narrow that
+// argument forbids). All six are WITHHELD at
+// roadmap node keyed-read-conserves-construction-spelling-provenance (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N).
+// EXECUTED basis that the keyed read does not conserve that edge (named commit, never invented): at
+// d3da0443934ce04d9a7e1819f53a737dbf7972d6 the throwaway instrument module test.claim.lzb_pr6_cause_probe
+// (never a tree claim) answered
+//   //test/claim/lzb_pr6_cause_probe:cspell_specimens_construction_edges DID-NOT-HOLD outcome=Fail eval_steps=2500366 cpu_ms=7731
+// (zero construction-spelling edges on the read's normalized nodes) with its non-vacuity control
+//   //test/claim/lzb_pr6_cause_probe:cspell_synthetic_leaf_counts_zero HELD outcome=Pass eval_steps=23 cpu_ms=1
+// (the same fold over a supplied leaf counts 0, so the zero above is a measurement, not a fold bug).
+// Corroborated at the producing authority: src/v2/std/decl_facts_skeleton.dag:149-180 states "The host
+// marks a record-literal's authored constructor name with a SECOND, NAMED edge (record_construction_spelling)"
+// -- parse plus normalize cannot carry it. Nothing is ported around the node: no lexeme-value exclusion,
+// no witness-local Cons/Empty filter. The tripwire below carries the withheld state, so THIS file goes red
+// when the prerequisite lands and the six rows must be re-credited.
+//
+// LEDGER MAPPING, stated plainly: six deleted identities, three per-home zero conjuncts in the one read
+// claim plus the executed probe pair -- not six separate claims, because a second read of the same home in
+// one module is forbidden. A withheld obligation is not a restored guarantee, and no count of claims here
+// is a count of restored guarantees.
+
+data census_home_specimens: String = "test.fixture.record_construction_census.specimens"
+data census_home_homonym: String = "test.fixture.record_construction_census.homonym"
+data census_home_qualified: String = "test.fixture.record_construction_census.qualified"
+
+// The declarations the three fixtures really author (restored with the fixtures; the roster the read must
+// surface -- the census target below is the type all three specimens construct).
+data census_planted_names: List<String> = [
+  "CensusProbeSubject",
+  "census_probe_constructs_subject",
+  "census_probe_matches_subject_only",
+  "census_probe_string_literal_same_lexeme",
+  "record_construction_census_fixture_note",
+  "CensusProbeMode",
+  "census_probe_constructs_nullary",
+  "record_construction_census_nullary_note",
+  "census_probe_constructs_homonym_subject",
+  "record_construction_census_homonym_note",
+  "census_probe_constructs_subject_qualified",
+  "record_construction_census_qualified_note",
+]
+
+// THE ONE READ CLAIM. Three keyed reads, one per home, each home exactly once. Asserts (a) the route: the
+// declaring-edge bindings the keyed read attributes to each home (v2.compiler.lexical_scope
+// module_root_declaration_bindings -- provenance over declaring edges, never a lexeme filter) cover the
+// planted roster, and (b) the TYPED WITHHELD STATE of the census mechanism: zero construction-spelling
+// occurrences over each home's root for the census target, i.e. exactly the state the prerequisite owes
+// (PR-5 axis_home_is_withheld polarity: it goes RED when the prerequisite lands).
+test fn w_census_fixture_homes_read_and_edge_provenance_is_withheld() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: census_home_specimens, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => false
+        HomeModuleParsed { home: _, file: _, root: root_s, imported: _, bindings: _ } =>
+          match home_module_read(home: census_home_homonym, prepared: prepared, lex: dag_prepared_lex()) {
+            HomeModuleUnread { home: _, file: _, cause: _ } => false
+            HomeModuleParsed { home: _, file: _, root: root_h, imported: _, bindings: _ } =>
+              match home_module_read(home: census_home_qualified, prepared: prepared, lex: dag_prepared_lex()) {
+                HomeModuleUnread { home: _, file: _, cause: _ } => false
+                HomeModuleParsed { home: _, file: _, root: root_q, imported: _, bindings: _ } =>
+                  census_roster_covers(root_s: root_s, root_h: root_h, root_q: root_q)
+                    && census_construction_count(n: root_s, target: symbol_of(text: "CensusProbeSubject")) == 0
+                    && census_construction_count(n: root_h, target: symbol_of(text: "CensusProbeSubject")) == 0
+                    && census_construction_count(n: root_q, target: symbol_of(text: "CensusProbeSubject")) == 0
+              }
+          }
+      }
+  }
+}
+
+fn census_roster_covers(root_s: Node, root_h: Node, root_q: Node) -> Bool {
+  let names = list_append(
+    left: list_append(left: census_binding_names(root_s), right: census_binding_names(root_h)),
+    right: census_binding_names(root_q),
+  )
+  census_all_member(needles: census_planted_names, hay: names)
+}
+
+fn census_binding_names(root: Node) -> List<String> {
+  list_map(xs: module_root_declaration_bindings(root: root), f: fn(b) { (b.name as String) })
+}
+
+fn b_name(binding: ModuleRootBinding) -> Symbol {
+  binding.name
+}
+
+fn census_all_member(needles: List<String>, hay: List<String>) -> Bool {
+  match needles {
+    Empty => true
+    Cons { head: h, tail: t } => census_member(needle: h, hay: hay) && census_all_member(needles: t, hay: hay)
+  }
+}
+
+fn census_member(needle: String, hay: List<String>) -> Bool {
+  match hay {
+    Empty => false
+    Cons { head: h, tail: t } => if h == needle { true } else { census_member(needle: needle, hay: t) }
+  }
+}
+
+// ---- the census fold, restored VERBATIM from 3839fd3e9b7^ (:39-:74) ----
+
+type CensusConstructionCount {
+  constructions: Int
+  self_is_target_atom: Bool
+}
+
+fn census_edge_is_construction(e: Edge) -> Bool {
+  match e.label {
+    StructuralLabel { label: _ } => false
+    Authored { name: nm } => nm == ^record_construction_spelling
+    Positional => false
+  }
+}
+
+fn census_spelling_names_target(spelling: String, target: Symbol) -> Bool {
+  spelling == symbol_lexeme(sym: target)
+    || ends_with(s: spelling, suffix: concat(".", symbol_lexeme(sym: target)))
+}
+
+fn census_construction_fold(n: Node, target: Symbol) -> CensusConstructionCount {
+  fold_node(
+    n: n,
+    algebra: NodeFold {
+      init: fn(n0) {
+        match n0.kind {
+          TypeNode { connective: Atom { identity: s } } =>
+            CensusConstructionCount {
+              constructions: 0,
+              self_is_target_atom: census_spelling_names_target(spelling: symbol_lexeme(sym: s), target: target),
+            }
+          _ => CensusConstructionCount { constructions: 0, self_is_target_atom: false }
+        }
+      },
+      step: fn(acc, e, child) {
+        CensusConstructionCount {
+          constructions: acc.constructions + child.constructions
+            + (if census_edge_is_construction(e: e) && child.self_is_target_atom { 1 } else { 0 }),
+          self_is_target_atom: acc.self_is_target_atom,
+        }
+      }
+    }
+  )
+}
+
+fn census_construction_count(n: Node, target: Symbol) -> Int {
+  census_construction_fold(n: n, target: target).constructions
+}
+
+// ---- supplied-input claims: no second read of any home; inputs shaped like the read's output ----
+
+// PORTED identity (missing_specimen_refuses_as_negative_sentinel, :107 at 3839fd3e9b7^). A name-only
+// obligation that needs no edge: every planted name is present in the roster and a name the fixtures never
+// author is absent from it. The roster here is the SUPPLIED twin of the read's binding-name output -- the
+// sentinel logic is exercised on it, and the real population is carried by the read claim above.
+test fn missing_specimen_refuses_as_negative_sentinel() -> Bool {
+  let supplied_roster = list_append(left: census_planted_names, right: ["record_construction_census_fixture_note"])
+  census_all_member(needles: census_planted_names, hay: supplied_roster)
+    && !census_member(needle: "census_probe_no_such_specimen_dp_r6_red", hay: supplied_roster)
+}
+
+// MECHANISM CONTROL over SUPPLIED nodes: the restored fold must be able to count at all. A node authored
+// with the named edge targeting the census atom counts exactly one; the bare atom alone counts zero. This
+// credits the restored mechanism only -- the fold, the suffix-aware spelling test -- and is NOT a
+// real-population credit: no verdict about the tree's construction sites is claimed while the prerequisite
+// stands. A mutant that broke the edge test or the suffix rule turns this red.
+test fn restored_fold_counts_a_supplied_construction() -> Bool {
+  census_construction_count(n: supplied_probe_construction_node(), target: symbol_of(text: "CensusProbeSubject")) == 1
+    && census_construction_count(n: supplied_probe_plain_atom_node(), target: symbol_of(text: "CensusProbeSubject")) == 0
+    && census_construction_count(n: supplied_probe_construction_node(), target: symbol_of(text: "CensusOtherProbeMode")) == 0
+}
+
+// Suffix-awareness, supplied: a qualified construction marshals its FULL dotted authored spelling, and the
+// suffix-aware target test must still name it -- the mechanism the withheld
+// qualified_construction_cannot_hide_target owes, exercised here only over a supplied node.
+test fn suffix_rule_names_a_qualified_supplied_spelling() -> Bool {
+  census_construction_count(n: supplied_qualified_construction_node(), target: symbol_of(text: "CensusProbeSubject")) == 1
+}
+
+fn symbol_of(text: String) -> Symbol {
+  symbol_intern_lexeme(lexeme: text)
+}
+
+fn supplied_atom(name: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: symbol_of(text: name) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+fn supplied_construction_edge(target_name: String) -> Edge {
+  Edge {
+    label: Authored { name: symbol_of(text: "record_construction_spelling") },
+    target: supplied_atom(name: target_name),
+    declaration: NotADeclaration,
+  }
+}
+
+fn supplied_probe_construction_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [supplied_construction_edge(target_name: "CensusProbeSubject")],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
+
+fn supplied_probe_plain_atom_node() -> Node {
+  supplied_atom(name: "CensusProbeSubject")
+}
+
+fn supplied_qualified_construction_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge {
+        label: Authored { name: symbol_of(text: "record_construction_spelling") },
+        target: supplied_atom(name: "test.fixture.record_construction_census.specimens.CensusProbeSubject"),
+        declaration: NotADeclaration,
+      }
+    ],
+    occurrence_id: OccurrenceSynthetic,
+  }
+}
