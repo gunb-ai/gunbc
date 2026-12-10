@@ -11,21 +11,23 @@ module test.claim.discriminant_projection_cardinality
 // live in the dag/test/claim lane on the claim route -- they are not seed-stage0
 // mirrors, and they grow no emitted population.
 
-// shared_primitive_key_refuses: primitive_lookup is a shared roster key (two rows:
-// the map_lookup_primitive_delegate projection and the std.map::lookup primitive
-// projection). The singular lookup must refuse -- answer Absent -- not pick a winner.
+// shared_primitive_key_refuses: primitive_trim is a shared roster key -- primitive_projection_roster
+// carries two rows for it (std.algebra::trim and std.host_text::trim, lines 236/237). The singular
+// lookup must refuse -- answer Absent -- not pick a winner. (primitive_trim is one of the shared keys
+// the side-chat named: empty_map, map_insert, lookup, get, trim.)
 test fn shared_primitive_key_refuses() -> std.types.Bool {
-  let bad : std.types.Bool = std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_lookup) ?= std.types.Bool.False{} in
-  bad
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_trim) {
+    Present { value: _ } => false,
+    Absent => true
+  }
 }
 
 // discriminant_key_answers_uniquely: primitive_discriminant has exactly one roster row
 // (std.reflection::discriminant), so the singular lookup answers Present with that
 // declaration -- proving the uniqueness requirement does not over-refuse the real key.
 test fn discriminant_key_answers_uniquely() -> std.types.Bool {
-  let row : std.primitive_projection.PrimitiveProjection? = std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) in
-  match row {
-    Some(prow) -> prow.declaration.decl_name == "discriminant" && prow.declaration.module_path == "std.reflection",
-    None -> std.types.Bool.False{}
+  match std.primitive_projection.primitive_projection_row_for_primitive(std.primitive_projection.primitive_discriminant) {
+    Present { value: prow } => prow.declaration.decl_name == "discriminant" && prow.declaration.module_path == "std.reflection",
+    Absent => false
   }
 }
