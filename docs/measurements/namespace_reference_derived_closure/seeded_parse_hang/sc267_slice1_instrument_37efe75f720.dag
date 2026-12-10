@@ -1,0 +1,407 @@
+module gunbc.instrument.sc267_slice1
+
+// FIRST SLICE (node namespace-reference-derived-closure, ticket first_slice text; module pick
+// src/v2/compiler/lexical_scope.dag accepted by manager msg_60a01001). One native-seven-closure
+// module: its dependency set DERIVED from what its references resolved to (the reference-derived
+// edge projection, v2.lens.module_graph::reference_derived_resolution_facts over the production
+// pool) versus the set its IMPORT LIST produced (import_resolution_facts_live rows for the same
+// path). Both sets printed; target_declared rides each derived row as the reason field.
+// Measure-only; drivers branch. Bisect legs s_sel/s_ready/s_pool/s_fold locate a refusing stage.
+
+import v2.std.text { String, string_eq }
+import std.integer { int_to_decimal_string }
+import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_snoc_item, list_at_optional }
+import std.optional { Present, Absent }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.occurrence_identity { occurrence_id_allocator_initial, scoped_occurrence_allocator }
+import v2.compiler.program_assembly { prepare_language, program_assembly_ingest_scope_outcome, program_assembly_phase_tokenize }
+import v2.compiler.parse { parse_module_prepared_seeded, parse_artifact_span_index }
+import v2.compiler.normalize { normalize_scoped }
+import v2.extdeps.languages.dag { dag_language_model }
+
+fn fail(reason: String) -> std.process.ProcessExit {
+  std.process.ExitFailure { code: 1, reason: reason }
+}
+
+fn target_path() -> String {
+  "src/v2/compiler/lexical_scope.dag"
+}
+
+fn pool_roots() -> List<String> {
+  ["dag", "src/v2"]
+}
+
+fn importer_roots() -> List<String> {
+  ["src/v2/compiler"]
+}
+
+fn edge_text(e: v2.lens.module_graph.ModuleDependencyEdge) -> String {
+  concat(
+    e.target_module,
+    if e.target_declared {
+      "(declared)"
+    } else {
+      "(undeclared)"
+    }
+  )
+}
+
+fn join_edges(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  fold_list(
+    xs: edges,
+    empty: "",
+    cons: fn(a, e) {
+      if string_eq(a: a, b: "") {
+        edge_text(e: e)
+      } else {
+        concat(a, concat(";", edge_text(e: e)))
+      }
+    }
+  )
+}
+
+fn facts_for_target() -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: importer_roots()),
+    predicate: fn(fact) { string_eq(a: fact.path, b: target_path()) }
+  )
+}
+
+test fn s_sel() -> std.process.ProcessExit {
+  fail(concat("S|sel:", int_to_decimal_string(value: std.algebra.length(xs: facts_for_target()))))
+}
+
+test fn s_ready() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|ready:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      fail(concat("S|ready:", int_to_decimal_string(value: std.algebra.length(xs: ds))))
+  }
+}
+
+
+// STAGE CAPTURE LEGS (manager msg_b99f4cb1 item 5): bisect WHERE load_reference_derived_pool spins on
+// the 12-file real population. Each leg names its stage; the last marker printed before a bounded
+// timeout localizes the spin. Measure-only; drivers branch.
+
+test fn s_refs() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|refs:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => fail("S|refs:REFUSED")
+        Accepted { value: refs, diagnostics: _ } =>
+          fail(concat("S|refs:", int_to_decimal_string(value: std.algebra.length(xs: refs))))
+      }
+  }
+}
+
+test fn s_ingest() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|ingest:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => fail("S|ingest:refs:REFUSED")
+        Accepted { value: refs, diagnostics: _ } =>
+          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+            Rejected { diagnostics: _ } => fail("S|ingest:REFUSED")
+            Accepted { value: ig, diagnostics: _ } =>
+              fail(concat("S|ingest:", int_to_decimal_string(value: std.algebra.length(xs: ig))))
+          }
+      }
+  }
+}
+
+test fn s_loc() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|loc:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => fail("S|loc:refs:REFUSED")
+        Accepted { value: refs, diagnostics: _ } =>
+          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+            Rejected { diagnostics: _ } => fail("S|loc:ingest:REFUSED")
+            Accepted { value: ig, diagnostics: _ } =>
+              match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ig) {
+                Rejected { diagnostics: _ } => fail("S|loc:REFUSED")
+                Accepted { value: roots, diagnostics: _ } =>
+                  fail(concat("S|loc:", int_to_decimal_string(value: std.algebra.length(xs: roots))))
+              }
+          }
+      }
+  }
+}
+
+
+// PER-FILE BISECT (manager msg_296bc9b8): run the located fold over each ingested file ALONE,
+// markers streamed through Filesystem.Write to /tmp/sc267-target/locf_markers.log so the last marker
+// survives a timeout; k indexes the declared order (printed by s_order).
+
+fn locf_ingest() -> Outcome<FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>> {
+
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => Rejected { diagnostics: Empty }
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => Rejected { diagnostics: Empty }
+        Accepted { value: refs, diagnostics: _ } =>
+          v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs)
+      }
+  }
+}
+
+type Bacc {
+  last_read: String
+  reads: Int
+  root_count: Int
+  marks: String
+}
+
+fn order_over(ds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+  let m = fold_list(
+    xs: ds,
+    empty: "",
+    cons: fn(a, fact) {
+      concat(a, concat("ORDER|", concat(fact.path, ";")))
+    }
+  )
+  fail(concat("L|order|", m))
+}
+
+test fn s_order() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("L|order:REFUSED")
+    Accepted { value: ds, diagnostics: _ } => order_over(ds)
+  }
+}
+
+fn step_mark(a: Bacc, path: String, suffix: String) -> Bacc {
+  let nm = concat(a.marks, concat("|", concat(path, suffix)))
+  Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: nm)
+  Bacc { last_read: path, reads: a.reads + 1, root_count: a.root_count, marks: nm }
+}
+
+fn step_ok(a: Bacc, path: String, n: Int) -> Bacc {
+  let nm = concat(a.marks, concat("|", concat(path, concat(" ok ", int_to_decimal_string(value: n)))))
+  Filesystem.Write(path: "/tmp/sc267-target/locf_markers.log", content: nm)
+  Bacc { last_read: path, reads: a.reads + 1, root_count: a.root_count + n, marks: nm }
+}
+
+fn locf_over(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>, ds: List<v2.lens.module_graph.ModuleDeclarationFact>) -> std.process.ProcessExit {
+  let acc = fold_list(
+    xs: ds,
+    empty: Bacc { last_read: "start", reads: 0, root_count: 0, marks: "L|start" },
+    cons: fn(a, fact) {
+      match list_at_optional(xs: ig, index: a.reads) {
+        Present { value: w } =>
+          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: [w]) {
+            Accepted { value: roots, diagnostics: _ } => step_ok(a: a, path: fact.path, n: std.algebra.length(xs: roots))
+            Rejected { diagnostics: _ } => step_mark(a: a, path: fact.path, suffix: " locfail")
+          }
+        Absent => step_mark(a: a, path: fact.path, suffix: " noindex")
+      }
+    }
+  )
+  fail(concat("L|done|reads=", concat(int_to_decimal_string(value: acc.reads), concat("|roots=", concat(int_to_decimal_string(value: acc.root_count), concat("|", acc.marks))))))
+}
+
+test fn s_loc_all() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("L|pop:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match locf_ingest() {
+        Rejected { diagnostics: _ } => fail("L|ingest:REFUSED")
+        Accepted { value: ig, diagnostics: _ } => locf_over(ig: ig, ds: ds)
+      }
+  }
+}
+
+fn pn_note(t: String) -> Bool {
+  match Filesystem.Write(path: "/tmp/sc267-target/pn_markers.log", content: t) {
+    _ => true
+  }
+}
+
+fn pn_note2(t: String) -> Bool {
+  match Filesystem.Write(path: "/tmp/sc267-target/pn_path2.log", content: t) {
+    _ => true
+  }
+}
+
+fn pn_arm(ig: FreeMonoid<v2.compiler.source_authority.DagSourceReadWitness>) -> std.process.ProcessExit {
+  pn_note(t: "PN|enter")
+  match prepare_language(lm: dag_language_model()) {
+    Rejected { diagnostics: _ } => fail("PN|prep:REFUSED")
+    Accepted { value: prep, diagnostics: _ } => {
+      pn_note(t: "PN|prep:ok")
+      match program_assembly_ingest_scope_outcome(ingest: ig) {
+        Rejected { diagnostics: _ } => fail("PN|scope:REFUSED")
+        Accepted { value: scope, diagnostics: _ } =>
+          match list_at_optional(xs: ig, index: 1) {
+            Absent => fail("PN|noindex")
+            Present { value: w } => {
+              pn_note(t: "PN|got:w1")
+              pn_note2(t: concat("PN2|w1path=", w.source.carried))
+              match program_assembly_phase_tokenize(read: w, lex: prep.lex) {
+                Rejected { diagnostics: _ } => fail("PN|tok:REFUSED")
+                Accepted { value: ts, diagnostics: _ } => {
+                  pn_note(t: "PN|tok:ok")
+                  match parse_module_prepared_seeded(tokens: ts, prepared: prep.grammar, seed: occurrence_id_allocator_initial()) {
+                    Rejected { diagnostics: _ } => fail("PN|parse:REFUSED")
+                    Accepted { value: art, diagnostics: _ } => {
+                      pn_note(t: "PN|parse:ok")
+                      match normalize_scoped(
+                        parse_tree: art.tree,
+                        allocator: scoped_occurrence_allocator(alloc: art.alloc, scope: scope),
+                        spans: parse_artifact_span_index(artifact: art)
+                      ) {
+                        Rejected { diagnostics: _ } => fail("PN|tok:ok parse:ok norm:REFUSED")
+                        Accepted { value: scoped, diagnostics: _ } => fail("PN|tok:ok parse:ok norm:ok")
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+      }
+    }
+  }
+}
+
+test fn s_parse_types() -> std.process.ProcessExit {
+  match locf_ingest() {
+    Rejected { diagnostics: _ } => fail("PN|ingest:REFUSED")
+    Accepted { value: ig, diagnostics: _ } => pn_arm(ig: ig)
+  }
+}
+
+
+test fn s_pool() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|pool:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } => match v2.lens.module_graph.load_reference_derived_pool(
+      declared: ds,
+      pool_roots: pool_roots()
+    ) {
+      Rejected { diagnostics: _ } => fail("S|pool:REFUSED")
+      Accepted { value: p, diagnostics: _ } =>
+        fail(concat("S|pool:", int_to_decimal_string(value: std.algebra.length(xs: p.roster))))
+    }
+  }
+}
+
+test fn s_fold() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|fold:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } => match v2.lens.module_graph.load_reference_derived_pool(
+      declared: ds,
+      pool_roots: pool_roots()
+    ) {
+      Rejected { diagnostics: _ } => fail("S|fold:pool:REFUSED")
+      Accepted { value: p, diagnostics: _ } => match facts_for_target() {
+        Cons { head: importer, tail: _ } => match v2.lens.module_graph.emit_reference_edges_for_importer(
+          fact: importer,
+          pool: p
+        ) {
+          Rejected { diagnostics: _ } => fail("S|fold:emit:REFUSED")
+          Accepted { value: f, diagnostics: _ } => fail(concat(
+            "S|fold:",
+            join_edges(edges: f.edges)
+          ))
+        }
+        Empty => fail("S|fold:no_importer")
+        _ => fail("S|fold:dup_importer")
+      }
+    }
+  }
+}
+
+test fn slice1() -> std.process.ProcessExit {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots(),
+    importer_roots: importer_roots(),
+    exclude_substrings: []
+  ) {
+    Rejected { diagnostics: _ } => fail("SLICE1|producer:REFUSED")
+    Accepted { value: edges, diagnostics: _ } => fail(concat(
+      "SLICE1|derived:",
+      join_edges(edges: filter(
+        xs: edges,
+        predicate: fn(e) { string_eq(a: e.path, b: target_path()) }
+      ))
+    ))
+  }
+}
+
+test fn slice1_all() -> std.process.ProcessExit {
+  match v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: pool_roots(),
+    importer_roots: importer_roots(),
+    exclude_substrings: []
+  ) {
+    Rejected { diagnostics: _ } => fail("SLICE1|producer:REFUSED")
+    Accepted { value: edges, diagnostics: _ } => fail(concat(
+      "SLICE1|derived_all_importers:",
+      int_to_decimal_string(value: std.algebra.length(xs: edges))
+    ))
+  }
+}
+
+test fn slice1_imports() -> std.process.ProcessExit {
+  fail(concat(
+    "SLICE1|imports:",
+    fold_list(
+      xs: filter(
+        xs: v2.lens.module_graph.import_resolution_facts_live(
+          pool_roots: pool_roots(),
+          importer_roots: importer_roots(),
+          exclude_substrings: []
+        ),
+        predicate: fn(r) { string_eq(a: r.path, b: target_path()) }
+      ),
+      empty: "",
+      cons: fn(a, r) {
+        concat(
+          a,
+          concat(";", concat(
+            r.import_module,
+            if r.target_declared {
+              "(declared)"
+            } else {
+              "(undeclared)"
+            }
+          ))
+        )
+      }
+    )
+  ))
+}
