@@ -192,6 +192,21 @@ fn fence_verdict(current: Fence, presented: Fence) -> FenceVerdict {
   }
 }
 
+// THE SHARED "IS CURRENT" READING. A caller that only needs a Bool answer to "is this the fence
+// the authority currently stands behind" (settle_money, release_money, grant_authorizes_reservation,
+// the caller_backlog money arm) calls THIS rather than re-spelling the match on FenceCurrent, so
+// there is one route to the bool, not one per consumer. It delegates to the core comparison; the
+// scope and resource are still checked (a caller cannot collapse a foreign-scope or foreign-resource
+// mismatch into an yes/no that skips them).
+fn fence_admits_current(current: Fence, presented: Fence) -> Bool {
+  match fence_verdict(current: current, presented: presented) {
+    FenceCurrent => true
+    FenceForeignScope { presented: _, current: _ } => false
+    FenceForeignResource { presented: _, current: _ } => false
+    FenceGenerationStale { presented: _, current: _ } => false
+  }
+}
+
 // THE CLAIMED COMPARISON: identity, then claim, then generation -- the same two core steps with
 // the claim inserted between them, not a restatement. A difference in the claim refuses before
 // the generation is ever compared, and a cross-family claim comparison REFUSES as incomparable
