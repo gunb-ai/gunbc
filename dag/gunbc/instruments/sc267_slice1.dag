@@ -76,6 +76,68 @@ test fn s_ready() -> std.process.ProcessExit {
   }
 }
 
+
+// STAGE CAPTURE LEGS (manager msg_b99f4cb1 item 5): bisect WHERE load_reference_derived_pool spins on
+// the 12-file real population. Each leg names its stage; the last marker printed before a bounded
+// timeout localizes the spin. Measure-only; drivers branch.
+
+test fn s_refs() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|refs:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => fail("S|refs:REFUSED")
+        Accepted { value: refs, diagnostics: _ } =>
+          fail(concat("S|refs:", int_to_decimal_string(value: std.algebra.length(xs: refs))))
+      }
+  }
+}
+
+test fn s_ingest() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|ingest:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => fail("S|ingest:refs:REFUSED")
+        Accepted { value: refs, diagnostics: _ } =>
+          match v2.lens.module_graph.source_root_ingest_from_source_refs(refs: refs) {
+            Rejected { diagnostics: _ } => fail("S|ingest:REFUSED")
+            Accepted { value: ig, diagnostics: _ } =>
+              fail(concat("S|ingest:", int_to_decimal_string(value: std.algebra.length(xs: ig))))
+          }
+      }
+  }
+}
+
+test fn s_loc() -> std.process.ProcessExit {
+  match v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: facts_for_target(),
+    pool_roots: pool_roots()
+  ) {
+    Rejected { diagnostics: _ } => fail("S|loc:closed:REFUSED")
+    Accepted { value: ds, diagnostics: _ } =>
+      match v2.lens.module_graph.source_refs_from_declared(declared: ds, pool_roots: pool_roots()) {
+        Rejected { diagnostics: _ } => fail("S|loc:refs:REFUSED")
+        Accepted { value: refs, diagnostics: _ } =>
+          match v2.lens.module_graph.source_root_ingest_from_source_refs(refs: refs) {
+            Rejected { diagnostics: _ } => fail("S|loc:ingest:REFUSED")
+            Accepted { value: ig, diagnostics: _ } =>
+              match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ig) {
+                Rejected { diagnostics: _ } => fail("S|loc:REFUSED")
+                Accepted { value: roots, diagnostics: _ } =>
+                  fail(concat("S|loc:", int_to_decimal_string(value: std.algebra.length(xs: roots))))
+              }
+          }
+      }
+  }
+}
+
 test fn s_pool() -> std.process.ProcessExit {
   match v2.lens.module_graph.declared_facts_closing_import_modules(
     importers: facts_for_target(),
