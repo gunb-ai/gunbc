@@ -8,18 +8,25 @@ module gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign
 // `prepare_grammar(grammar: dag_grammar())`. It was filed there as `native_facts_publish_absent_for_a_minted_call_node` --
 // a suspected gap in what `infer` PUBLISHES for a minted call node. RECLASSIFIED by this revision, per parent directive
 // msg_379248d6, once the per-node read could be taken: the read says `infer` published nothing wrong and eval minted nothing.
-// The table eval consults belongs to the PARSED PRODUCTION the claim adjudicates -- its root is a `TypeNode` Conj carrying a
-// single `^grammar_production_identity_node_projection` Authored edge, which is how `v2.extdeps.languages.dag` wraps every
-// parsed production -- and the node whose lookup misses is an authored node of ANOTHER module, from the ingested tree of
+// The table eval consults is the CLAIM MODULE'S OWN prepared tree -- measured, not inferred: at the miss the handed tree's
+// root is a `TypeNode` Conj at `OccurrenceMinted` #3930 with 1,989 nodes (346 Minted spanning [548, 4019], 1,557 Synthetic,
+// 86 Projected) whose `Authored` edges name the claim's own namespace segments (`v2`, `test`, `claim`, `parse`,
+// `expression_bodied_fn_decl_parse`) and the claim's own declarations (`g_tokenize_parse`, `expression_bodied_fn_source`,
+// the `*_holds` tests). The node whose lookup misses is an authored node of ANOTHER module, from the ingested tree of
 // `v2.compiler.program_assembly.dag`: the call `prepare_grammar(grammar: dag_grammar())` and its spine. The walk left the
 // tree it was handed and keeps demanding facts from that tree's table. THE GAP IS IN THE FACTS AUTHORITY AT THAT CROSSING,
 // not in publication and not in occurrence minting.
 //
-// WHAT IS LOCATED AND WHAT IS NOT. Measured: the miss is raised by the ORDINARY child-edge descent arm (`eval_fold_init` ->
-// `eval_fold_child_edge_step` under a match node), and no key is present in the handed tree by id or by pointer. NOT yet
-// located: which arm first carried a node from outside that tree into the walk. The one candidate the source offers is the
-// callee-dispatch arm described on `eval_callee_dispatch_node` below, which can hand the walk a node the table has no
-// authority over; naming it as the crossing needs the walk's own readout, not inference from the first miss.
+// WHAT IS LOCATED. Measured twice over. (1) THE RAISER: the miss is raised by the ORDINARY child-edge descent arm
+// (`eval_fold_init` -> `eval_fold_child_edge_step` under a match node), and no key is present in the handed tree by id or by
+// pointer. (2) THE CROSSING: the ordinary callee-admission arm of `eval_transform_node`. The caller's table HAS a fact for
+// the callee reference there (`eval_callee_declaration_optional` returns `Present`, with a `denotation` pointing at
+// program_assembly's declaration), `find_arrow_body_child` yields that foreign declaration's body, and the arm binds the
+// formals and evaluates the body UNDER THE CALLER'S TREE. No other arm can put the walk inside another module's body: the
+// host-seam arms answer from the callee reference's identity and never walk a body, and the non-walkable arms either refuse
+// (`^eval_rejected_unsupported_callee`, `^eval_rejected_runtime_binding_lookup_miss`) or dispatch to
+// `transform.call_primitive`. That is why the refusals anchor inside program_assembly rather than at the crossing, and the
+// refusal at the crossing is what `eval_transform_node`'s derived-module gate now does.
 //
 // WHY THE MINTING IS NOT THE BOUNDARY. Occurrence ids are allocated by parse and normalize under ONE allocator threaded
 // across the whole ingest (168 files this run, reaching 2,786,396), and each file's authored nodes sit inside that file's own
@@ -29,9 +36,19 @@ module gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign
 // nodes, and callee bodies are taken with `find_arrow_body_child`, never copied under fresh ids). A mint/keying mismatch
 // would need eval to mint; it does not.
 //
-// WHAT IS STILL A HYPOTHESIS, NAMED AS ONE. That the seed route never meets this question because its evaluator and its facts
-// table share ONE instance -- so nodes outside the walked tree are already in the table the walk consults -- is inferred from
-// the seed readings, not measured. Nothing read here observes the seed route's table identity.
+// THE SEED/ROUTE DIVERGENCE CLAIM IS WITHDRAWN, AND WHY. An earlier revision of this row recorded a seed/native divergence in
+// what `infer` publishes for the call. That reading compared TWO DIFFERENT TABLES: the seed-route presence read consulted
+// `v2.compiler.program_assembly`'s OWN prepared tree (where the call and its facts are trivially present), while the native
+// per-node read consulted the claim module's tree (where they are absent by construction). Two tables answering differently
+// is not one expression answering differently on two routes, so route divergence is NOT established here and is no longer
+// claimed. Whether the seed route ever reaches this crossing under the caller's own table remains open, and the one-instance
+// story for why it might not is a HYPOTHESIS, not a measurement: nothing read here observes the seed route's table identity.
+//
+// 'B DROPPED IT' IS RESOLVED AS 'B EXPOSED IT'. The per-node read ran at three heads (main, main+data, Link A) and at every
+// one the consulted table held none of the four keys, by id and by pointer, while all four lie inside program_assembly's own
+// allocator window [1887702, 1899924) and none inside the claim file's [214, 4020). A table that never contained those nodes
+// cannot have lost them: Link B did not drop a fact, it cleared the earlier stop and let the walk reach a cross-module callee
+// body that the native route had always evaluated under the wrong table.
 
 import std.algebra { FreeSemigroup }
 import std.content_hash { Sha256Digest, Sha256DigestHex }
@@ -42,20 +59,21 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: IntegrationCon
   identity: "native_eval_consults_caller_facts_for_a_foreign_callee_body",
   kind: SuspectedCapabilityGap {
     model: decl_ref(module_path: "v2.compiler.eval", decl_name: "inferred_facts_for_eval"),
-    requirement: "when eval's descent reaches a node the `InferredTree` it was handed has no authority over -- the node is absent from that tree, and its occurrences lie outside the window that tree was allocated in -- the demand is answered from THAT node's own module's inferred tree, or it refuses at the crossing with a reason naming the missing authority and located at the call. It must not surface as an unexplained `infer_facts_lookup_miss` whose anchor is a node inside another module's body. Observed otherwise on the native route: no entry for the call `prepare_grammar(grammar: dag_grammar())` authored at src/v2/compiler/program_assembly.dag:524 (inside `fn dag_prepared_grammar()` at :523), because the table asked belongs to the parsed production the claim adjudicates",
+    requirement: "when eval's descent reaches a node the `InferredTree` it was handed has no authority over -- the node is absent from that tree, and its occurrences lie outside the window that tree was allocated in -- the demand is answered from THAT node's own module's inferred tree, or it refuses at the crossing with a reason naming the missing authority and located at the call. It must not surface as an unexplained `infer_facts_lookup_miss` whose anchor is a node inside another module's body. Observed otherwise on the native route: no entry for the call `prepare_grammar(grammar: dag_grammar())` authored at src/v2/compiler/program_assembly.dag:524 (inside `fn dag_prepared_grammar()` at :523), because the table asked is the claim module's own prepared tree, which never contained another module's authored nodes",
     standing: RequirementEstablished { by: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "inferred_facts_for_eval") } },
   },
   affected: FreeSemigroup {
     head: decl_ref(module_path: "v2.compiler.eval", decl_name: "inferred_facts_for_eval"),
     tail: [
       decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_fold_child_edge_step"),
+      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_transform_node"),
       decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_dispatch_node"),
       decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_declaration_optional"),
       decl_ref(module_path: "v2.compiler.program_assembly", decl_name: "dag_prepared_grammar"),
       decl_ref(module_path: "v2.test.claim.parse.expression_bodied_fn_decl_parse", decl_name: "g_tokenize_parse"),
     ],
   },
-  question: "Which descent arm carries a node from outside the handed tree into the walk, and who owns the facts for it: does the arm switch to that node's own module's `InferredTree`, or does the crossing refuse where it happens? The seed route appears never to meet the question -- HYPOTHESIS, not measured -- because its evaluator and its facts table share one instance, so nodes outside the walked tree are already in the table the walk consults.",
+  question: "Which descent arm carries a node from outside the handed tree into the walk, and who owns the facts for it: does the arm switch to that node's own module's `InferredTree`, or does the crossing refuse where it happens? The crossing is the ordinary callee-admission arm of `eval_transform_node` (its `denotation` is `Present` for a declaration in another module and its body is then evaluated under the caller's table); the seed route's own reading of this question is open, since the seed presence read consulted the callee module's own table rather than the caller's -- HYPOTHESIS, not measured: that its evaluator and its facts table share one instance.",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: "a34f38108316e89a38b30eb08ab6bc0c6d1fd0d3" as CommitSha,
@@ -86,6 +104,21 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: IntegrationCon
           ],
         },
         account: "MEASURED, native route, at the merged Link B head. THE TABLE AND THE NODE BELONG TO DIFFERENT READINGS OF THE CORPUS. Every lookup that misses is asked against the tree eval was handed -- the production the claim adjudicates, whose 1989 nodes carry occurrences from the claim file's ingest window and whose root is the grammar's production wrapper (a TypeNode Conj with the single `^grammar_production_identity_node_projection` identity edge `v2.extdeps.languages.dag` puts on every parsed production). Every missing key is an authored occurrence of `v2.compiler.program_assembly.dag` (all four inside that file's ingest window [1887702, 1899924)), so the walk has left the tree it was handed and is demanding facts for another module's authored nodes from the handed tree's table. The four contiguous keys are the call and its spine: the call itself, the inner `dag_grammar()` call, and the two spine nodes carrying the callee path and the argument. THE MINTING IS NOT IMPLICATED: `v2.compiler.eval` constructs only OccurrenceSynthetic nodes and never allocates ids, so these are not nodes eval materialized; and the documented no-fact region at v2.compiler.eval:3646-3672 (spine nodes with no facts, anchored on a spine-head `Symbol` atom) is a DIFFERENT region -- the anchor here is a ComputationNode call in another module's body. THE CANDIDATE FOR THE CROSSING, from source and NOT yet confirmed as the arm that carried the node in: `eval_transform_node`'s callee-dispatch arm calls `eval_callee_dispatch_node(tree, callee)`, whose `eval_callee_declaration_optional` looks the callee reference up in the SAME handed table (`tree.facts.lookup(callee)`) and, finding it Absent, returns the callee UNCHANGED -- its comment says that leaves the existing refusal arms in charge of saying so -- after which `find_arrow_body_child` yields that node's body and the walk continues under the handed tree with no table switch and no refusal at the boundary. CONTROL, same build, tree the only variable (the head before #17726, whose `infer.dag` is Link A's): the interest filter fires ZERO times -- no such lookup is ever asked -- and all 8 members refuse earlier, at `eval_rejected_grounding_not_derived` on an OccurrenceSynthetic ComputationNode whose callee is `v2.compiler.program_assembly.dag_prepared_grammar`. So this cut did not lose a fact; it cleared the earlier stop and exposed a demand the route had never reached. INSTRUMENT, named as a scratch probe and disclosed: a bin added to a COPY of the lane's own emitted crate (the deterministic emission at this head: `gunbc compile --entry src/v2/compiler/source_root_eval.dag --target rust`, 325 files, closure identity 0dbd6092943b92880f36da2b0965ebd1102f421f25637b68cec99010129fb143, matching the lane log's emission line at the same head and per-file sha256-equal to the lane's snapshot), replaying that bin's own `adjudicate` call sequence over the real tree and printing facts presence per node. It reads generated code; its faithfulness claim is 'same functions, same sequence'; nothing from it lands in the repository.",
+      },
+      ConcernSighting {
+        revision: "5389ed22be8bf2cdeebe1302ff5bca2c2e4581a5" as CommitSha,
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "per-node readout of the same native run, 100 lines / 436,355 B: the distinct-key table statistic (count=1989 nodes, minted=346 spanning [548,4019], synthetic=1557, projected=86, pending=0, key_id_in_tree=false, key_ptr_in_tree=false) and the handed tree's root identity (root_kind=TypeNode { connective: Conj }, root_occ=OccurrenceMinted #3930) with its Authored edge names, which enumerate the claim module's namespace segments (v2, test, claim, parse, expression_bodied_fn_decl_parse) and its own declarations (g_tokenize_parse, g_tree_has_arrow_body, expression_bodied_fn_source, the *_holds tests). The driver rows of the same run carry sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e.",
+            sha256: Sha256Digest { hex: "00a1f42b5b75a13547929b37aea97e0ec1ddacdb13be49049d49d6f8efc7adb9" as Sha256DigestHex },
+          },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_transform_node") },
+            CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_declaration_optional") },
+            CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.program_assembly", decl_name: "dag_prepared_grammar") },
+          ],
+        },
+        account: "MEASURED, native route, scratch probe (same instrument, same replayed `adjudicate` sequence, fidelity-gated: the replayed rows are byte-identical to the lane's own driver rows at this head). TWO CORRECTIONS TO THIS ROW AND ONE RESOLUTION. (1) THE TABLE IS THE CALLER'S OWN. The consulted `InferredTree` is the claim module's prepared tree -- its root's Authored edges name the claim's namespace and its own declarations -- not a parsed-production wrapper; an earlier revision of this row described it as the production the claim adjudicates, which the readout disproves. (2) THE CROSSING IS THE ORDINARY CALLEE-ADMISSION ARM OF `eval_transform_node`. The caller's table answers `Present` for the callee reference, `eval_callee_declaration_optional` returns the FOREIGN declaration as the denotation, `find_arrow_body_child` yields its body, and that body is bound and evaluated under the caller's tree; the host-seam arms answer from the callee reference's identity without walking a body, and the remaining arms refuse or dispatch to `transform.call_primitive`, so no other arm can place the walk inside another module's body. (3) 'B DROPPED IT' IS RESOLVED AS 'B EXPOSED IT': at all three heads read (main, main+data, Link A) the consulted table held none of the four keys by id or pointer, while all four sit in program_assembly's allocator window [1887702, 1899924) and none in the claim file's [214, 4020) -- a table that never held them cannot have lost them. The seed/native divergence claimed by an earlier revision is WITHDRAWN as a comparison of two different tables: the seed presence read consulted program_assembly's own prepared tree, the native read consulted the caller's.",
       },
     ],
   },
