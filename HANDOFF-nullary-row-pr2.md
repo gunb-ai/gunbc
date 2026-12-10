@@ -234,3 +234,50 @@ Any future realization row must carry exactly the resolutions an analyzed hand-w
   heal-generated-artifacts pass. HOLD request-acceptance until the side chat approves (manager instruction).
 - Receipts persist under merry-bat-646/notes/receipts_r4/ (realization, join, competing, census, rung,
   surface, heal, clippy). /tmp files are NOT durable on this box (one /tmp sweep lost a witness run).
+
+---
+
+## ROUND 3 (merry-bat-646, 2026-12-10 evening): identity carrier ruling + reader = carrier-or-bound-node
+
+STOP filed (msg_d2d51ba7) → ruling msg_83c1b53d: option (3) REJECTED (type_reference_declaration_reading's
+first hop reconstructs from the authored QUALIFIED spelling — same name-recovery class). (B): establish the
+fact by execution first. MEASURED, real route: tree module test/claim/nullary_probe_census_witness, carrier-only
+head → probe_real_call_forces_synthesis UNOBSERVED, located refusal 'coproduct_nullary_inhabitants called with
+arguments the route cannot read statically' at 48:9 — te is UNSTAMPED on the REAL route too (not a fixture gap).
+Receipt: merry-bat-646/notes/receipts_r6/f_realroute.log. Per ruling (B)-2 the reader adds EXACTLY ONE hop.
+
+FINAL nullary_param_type_ref (04_infer.dag, committed 9eb8f116296): signature
+(te, source_indices, env); reads te.declaration Present, else te.inferred = Resolved { node: r } ->
+declaration_ref_of_declaration_node(decl: r, source_indices, env); Absent both -> NullaryRefUnreadable
+(located NullarySiteUnreadable). NO third read: no declaration_reading_of_type_node, no qualified arm, no
+type_reference_declaration_ref/carried_declaration_ref/lookup_type_for/lookup_type_by_name anywhere in the
+nullary route. nullary_concretize producer stamping (round-3 item 2) kept. Seam fn nullary_site_reading_probe
+(no added logic) in 04_infer.dag for the discriminators.
+
+COMMITTED LOCAL (origin still 8666e43822c; push only at green per manager):
+  4bece2d8d11 carrier-only reader + concretize stamp + seam (WIP)
+  9eb8f116296 one-hop reader per ruling (B)
+  832065d0233 merge origin/main @ 62e4cfb34c2 (clean; main touched roadmap_authority.dag + v1_interpreter.rs)
+  bae03a77cd0 three discriminator claims appended to dag/test/claim/nullary_row_realization_witness.dag
+                (unqualified-in-scope refusal; QUALIFIED-in-scope refusal; positive hop conservation with arms
+                IN DECLARATION ORDER from the bound declaration) via the seam; scratch module deleted.
+
+BUILD TRAP FOUND (disclose in PR): plain `cargo build` from this worktree went to the SHARED /cargo-target
+(env CARGO_TARGET_DIR) and sccache REPLAYED another worktree's compile error (E0061 with notes pointing at
+gunbc/sunny-koi-712 files, a function shape that does not exist in my tree). Recipe that works:
+  CARGO_TARGET_DIR=$HOME/.worktrees/gunbc/merry-bat-646-merge-target SCCACHE_DISABLE=1 RUSTC_WRAPPER= \
+    /opt/cargo/bin/cargo build --release --bin gunbc
+then INSTALL the binary at $M/target/release/gunbc (heal's emit children exec the worktree-local one —
+quiet-crane-536 trap) before heal.
+
+RECOVERY NEXT (if this session dies): from $M = /home/briansrls/.worktrees/gunbc/merry-bat-646-merge at
+bae03a77cd0 — (1) build1c (above recipe; log notes/receipts_r6/build1c.log, sentinel BUILD1DONE) -> install
+to $M/target/release/gunbc; (2) heal_repair to FixedPoint (regenerates stage0 mirror v1_compiler_infer.rs
+for the reader hop + seam); commit regen; (3) rebuild (same recipe), install; (4) run populations:
+realization module :all, probe_census both claims, join/competing/census/rung/trap/surface witnesses
+(populations as in receipts_r4/), serial detached with receipts under notes/receipts_r6/; (5) -r6 probe =
+ONE commit off green head, single hunk swapping the hop arm for
+`Absent => type_reference_declaration_ref(n: te, source_indices: source_indices, env: env)` in authored .dag
+AND mirror in lockstep (helper still imported at 04_infer.dag:146); expect the two discriminator claims DNH,
+positive hop + realization suite + controls HELD; push ref red-control/nullary-inhabitants-is-compiler-generated-r6;
+old refs stay put; (6) PR body round-3 sections + evidence comment; handback; request-acceptance stays ON HOLD.
