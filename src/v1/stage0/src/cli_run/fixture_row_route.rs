@@ -255,10 +255,7 @@ enum CensusSelector {
     /// A subject at the given severity, ANY diagnostic class. Mirrors the seed `blocking_any`:
     /// absence of a class is NOT the same as 'any' in `Located` (which requires one), so the
     /// class-agnostic case is named explicitly here rather than by omitting a field.
-    AtSubject {
-        subject: String,
-        severity: Severity,
-    },
+    AtSubject { subject: String, severity: Severity },
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
