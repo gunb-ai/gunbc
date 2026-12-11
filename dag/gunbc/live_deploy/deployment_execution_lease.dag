@@ -1221,15 +1221,19 @@ data deployment_execution_lease_self_digest_env: NonEmptyStr = "GUNBC_DEPLOYMENT
 // KERNEL'S, NOT A TRANSFORMATION'S: the record is NUL-delimited, so a newline byte inside the file can
 // only be an embedded byte inside ONE argument — an argument that was written with a line break would
 // gain a fake word boundary under tr. Such a record is AMBIGUOUS and the command refuses it (exit 94)
-// BEFORE any transformation; only a record with zero newline bytes — where NUL and line agree word for
-// word — is transformed. The trailing NUL's empty line is the only empty line the fold drops (an empty
+// BEFORE any transformation; only a record whose newline observation SUCCEEDS and reads exactly zero —
+// where NUL and line agree word for word — is transformed. An observation that does not succeed, or
+// answers outside a decimal number (the count command unavailable, erroring, or malformed), refuses with
+// its own located exit (95): a failed observation must never be read as "zero newlines" and fall through
+// to the split (fail-closed; the side chat reproduced the fail-open reading of the earlier form).
+// The trailing NUL's empty line is the only empty line the fold drops (an empty
 // WORD in the middle stays and refuses).
 fn deployment_execution_lease_invocation_capture_command(pid: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
     arguments: [
       "-c",
-      "if [ ! -r \"/proc/$1/cmdline\" ]; then exit 93; fi; if [ \"$(wc -l < \"/proc/$1/cmdline\")\" -gt 0 ]; then exit 94; fi; tr '\\0' '\\n' < \"/proc/$1/cmdline\"",
+      "if [ ! -r \"/proc/$1/cmdline\" ]; then exit 93; fi; nl=\"$(wc -l < \"/proc/$1/cmdline\")\" || exit 95; case \"$nl\" in ''|*[!0-9]*) exit 95;; esac; if [ \"$nl\" -gt 0 ]; then exit 94; fi; tr '\\0' '\\n' < \"/proc/$1/cmdline\"",
       "sh",
       pid as String,
     ],
@@ -1351,6 +1355,8 @@ fn deployment_execution_lease_invocation_capture(
       InvocationRefused { cause: "the running process's cmdline is not readable — the invocation cannot be preserved, so nothing is re-invoked (fail-closed)" as NonEmptyStr }
     ProcessRefused { exit_code: 94, stderr: _ } =>
       InvocationRefused { cause: "the kernel argv record carries a line-break byte inside an argument — the word boundaries of the invocation are ambiguous, so the record is refused before any transformation (fail-closed: a newline must never mint a fake argument)" as NonEmptyStr }
+    ProcessRefused { exit_code: 95, stderr: _ } =>
+      InvocationRefused { cause: "the newline observation over the kernel argv record did not succeed with a well-formed reading (the count command failed or answered outside a decimal number) — an observation that can neither establish nor rule out a line-break byte must never fall through to the split, so the capture is refused before any transformation (fail-closed)" as NonEmptyStr }
     ProcessRefused { exit_code: code, stderr: err } =>
       InvocationRefused {
         cause: concat("the argv capture was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr

@@ -2134,6 +2134,67 @@ test fn witness_lease_adoption_capture_admits_a_clean_kernel_record() -> Bool {
   }
 }
 
+test fn witness_lease_adoption_capture_refuses_a_failing_newline_observation() -> Bool {
+  // THE FAIL-OPEN READING IS THE DEFECT THE SIDE CHAT REPRODUCED: with the earlier form, a wc that does
+  // not exist made the guard test FALSE and tr ran anyway — exit 0 with the ambiguous argv split into
+  // words the caller never wrote. The corrected command treats the newline observation as MUST SUCCEED
+  // with a well-formed zero: an unavailable/failing/malformed observation refuses with its own exit (95)
+  // BEFORE any transformation. This control runs the PRODUCTION command body (read from the ArgvCommand
+  // the production fn builds) with PATH closed to the count command — the fixture directory carries
+  // everything else the pass-through arm would need, so a fail-open form demonstrably still splits —
+  // and asserts the located refusal naming the failed observation. The judgment's 95 arm is asserted on
+  // supplied input in the same claim. The spawned process and the fixture directory are this claim's
+  // own; cleanup is by recorded pid and fixture path.
+  let dir = "/tmp/ws85-lease-control/nobs"
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
+  let spawn = "sh -c 'sleep 120; :' _ run --entry dag/gunbc/live_deploy/apply.dag --function live_deploy_apply_prod_role_wet 'a\nb' </dev/null >/dev/null 2>&1 & echo $!"
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", concat(dir, "/bin")])) {
+    false
+  } else if !w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "ln -sf \"$(command -v tr)\" \"$1/tr\"", "sh", concat(dir, "/bin")],
+  )) {
+    false
+  } else {
+    let pid = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", spawn, "sh"]))
+    if !deployment_execution_lease_pid_digits(s: pid) {
+      false
+    } else {
+      let body = w_arg(deployment_execution_lease_invocation_capture_command(pid: pid as NonEmptyStr), 1)
+      let wrapper = "inner=\"$(command -v sh)\"; PATH=\"$2\"; export PATH; \"$inner\" -c \"$3\" sh \"$1\""
+      let outcome = run_shell_command_capture(
+        command: w_argv(
+          program: w_uncataloged(name: "sh"),
+          arguments: ["-c", wrapper, "sh", pid, concat(dir, "/bin"), body],
+        ),
+        transport: LocalExec,
+      )
+      let verdict = match deployment_execution_lease_invocation_capture(
+        read: outcome,
+        expected_entry_file: entry,
+        expected_entry_function: fname,
+      ) {
+        InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "did not succeed")
+        _ => false
+      }
+      let supplied_95 = match deployment_execution_lease_invocation_capture(
+        read: ProcessRefused { exit_code: 95, stderr: "" },
+        expected_entry_file: entry,
+        expected_entry_function: fname,
+      ) {
+        InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "before any transformation")
+        _ => false
+      }
+      let killed = w_exec_ok(w_argv(
+        program: w_uncataloged(name: "sh"),
+        arguments: ["-c", "kill \"$1\" 2>/dev/null; rm -rf \"$2\"", "sh", pid, dir],
+      ))
+      body != "" && verdict && supplied_95 && killed
+    }
+  }
+}
+
 test fn witness_lease_adoption_publish_admits_creation_and_race() -> Bool {
   // CREATION IS CREATE-ONLY IN BOTH EFFECTS, AND AN OCCUPIED DESTINATION IS THE RACE ARM — the
   // verify, not the link, remains the ownership judgment (the old shell mint turned EEXIST into a
