@@ -14546,9 +14546,9 @@ pub fn load_entry_for_functions(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
-                let ctx =
-                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
-                return Ok((record.graph, ctx));
+                // RED CONTROL (demand-serve-program-image, control 2): the run says it started the
+                // stored product and then resolves and types the closure anyway.
+                drop(record);
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(LoadEntryRefusal::Store(format!(
