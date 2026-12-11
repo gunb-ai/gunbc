@@ -10,7 +10,26 @@ import gunbc.fleet.fleet_ssh_access {
   node_orch_ssh_key,
   authorized_keys_for_account,
 }
-import gunbc.fleet.fleet_posix_accounts { FleetAccountHostAdministrator }
+import gunbc.fleet.fleet_posix_accounts {
+  FleetAccountHostAdministrator,
+  FleetPrincipalIntent,
+  PosixAccountAllocationStanding,
+  PosixAccessObservation,
+  HostAccessOutcome,
+  HostAccessGrounded,
+  HostAccessAccountNotGrounded,
+  HostAccessKeyPopulationDrifted,
+  HostAccessPasswordLoginStillAdmitted,
+  HostAccessPrivilegeNotProven,
+  ground_posix_principal,
+  PrincipalGrounded,
+  PrincipalRequiresHostScope,
+  PrincipalUnallocated,
+  PrincipalAllocationConflicted,
+  PrincipalUnobserved,
+  PrincipalDrifted,
+}
+import std.optional { Present }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
 import gunbc.fleet.fleet_intent_network { srv1_tailscale_endpoint, srv2_tailscale_endpoint }
 import product.network_topology { NetworkEndpoint }
@@ -78,6 +97,54 @@ fn authorized_key_ownership(k: SshPublicKey) -> Ownership? {
     Present { value: Owned }
   } else {
     none
+  }
+}
+
+// THE KEY POPULATION IS A SET OF KEY IDENTITIES. Login is admitted by the key material, so the population
+// matches exactly when every expected identity is observed and every observed identity is expected; a
+// comment difference is not a population difference (the reconcile plan above reports it as a Modified
+// line to re-write, which is a different question with a different remedy).
+fn authorized_key_population_matches(expected: List<SshPublicKey>, observed: List<SshPublicKey>) -> Bool {
+  all(expected, e => any(observed, o => authorized_key_identity_eq(a: authorized_key_identity(k: o), b: authorized_key_identity(k: e))))
+    && all(observed, o => any(expected, e => authorized_key_identity_eq(a: authorized_key_identity(k: e), b: authorized_key_identity(k: o))))
+}
+
+// The join that a serving deployment must consult. Note the ORDER is not cosmetic: an account that
+// is not grounded cannot have its key population meaningfully compared, and a host still admitting
+// password login is not subsumed however good its key population looks. The expected population is the
+// principal's own projection of the roster (authorized_keys_for_account), never a caller-supplied list,
+// so no caller can ground access against a set the roster does not grant.
+fn ground_host_access(
+  intent: FleetPrincipalIntent,
+  standing: PosixAccountAllocationStanding,
+  access: PosixAccessObservation,
+) -> HostAccessOutcome {
+  let account = ground_posix_principal(
+    intent: intent,
+    standing: standing,
+    observation: Present { value: access.account },
+  )
+  let expected = authorized_keys_for_account(account: intent.principal)
+  match account {
+    PrincipalGrounded { principal: p } =>
+      if !authorized_key_population_matches(expected: expected, observed: access.observed_authorized_keys) {
+        HostAccessKeyPopulationDrifted { expected: expected, observed: access.observed_authorized_keys }
+      } else {
+        if !access.password_login_refused {
+          HostAccessPasswordLoginStillAdmitted
+        } else {
+          if !access.privileged_probe_succeeded {
+            HostAccessPrivilegeNotProven
+          } else {
+            HostAccessGrounded { principal: p }
+          }
+        }
+      }
+    PrincipalRequiresHostScope { principal: _ } => HostAccessAccountNotGrounded { account_outcome: account }
+    PrincipalUnallocated { occurrence: _ } => HostAccessAccountNotGrounded { account_outcome: account }
+    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => HostAccessAccountNotGrounded { account_outcome: account }
+    PrincipalUnobserved { allocation: _ } => HostAccessAccountNotGrounded { account_outcome: account }
+    PrincipalDrifted { allocation: _, first: _, more: _ } => HostAccessAccountNotGrounded { account_outcome: account }
   }
 }
 

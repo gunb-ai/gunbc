@@ -4,10 +4,10 @@ import std.optional { Absent, Optional, Present }
 
 import std.types { String, Bool, List, NonEmptyStr, Int }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.algebra { trim, Cons, Empty }
+import std.algebra { trim, Cons, Empty, list_append }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.typed_argv_exec {  typed_argv_probe_over_ssh, TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
+import gunbc.typed_argv_exec {  typed_argv_probe_over_ssh, typed_argv_exec_over_fleet_ssh, TypedArgvExecOutcome, TypedArgvExecConverged, TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
 import gunbc.fleet.fleet_reach_endpoint { fleet_probe_endpoint_for }
 import gunbc.clock_read { clock_now_probed_at, probed_at_word }
 import gunbc.fleet.fleet_known_hosts_anchor {
@@ -52,7 +52,7 @@ import product.host_identity { HostIdentity }
 import gunbc.auth.access_token_source { GcloudPrintToken }
 import gunbc.spark.credential_workflow { run_with_materialized_fleet_ssh_binding, spark_administrator_credential_roster_hosts }
 import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key, fleet_automation_ssh_key_fingerprint }
-import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
+import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash, content_hash_atom }
 import gunbc.spark.managed_access_bootstrap {
   PrincipalReachObservation,
   SparkManagedAccessStanding,
@@ -78,7 +78,31 @@ import gunbc.spark.dgx_procurement { dgx_spark_procurement_intent }
 import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
 import gunbc.spark.managed_access_bootstrap { SparkGrantOutcome, GrantEnumerated, GrantAbsent, GrantProbeRefused }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_posix_accounts { fleet_bootstrap_principal_login }
+import gunbc.fleet.fleet_posix_accounts {
+  fleet_bootstrap_principal_login,
+  FleetAccountHostAdministrator,
+  fleet_principal_intent,
+  host_administrator_allocation_standing,
+  PosixAccountObservation,
+  PosixAccountOccurrence,
+  PosixAccessObservation,
+  HostAccessOutcome,
+  HostAccessGrounded,
+  HostAccessAccountNotGrounded,
+  HostAccessKeyPopulationDrifted,
+  HostAccessPasswordLoginStillAdmitted,
+  HostAccessPrivilegeNotProven,
+}
+import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
+import gunbc.fleet.fleet_lifecycle_observation { process_receipt }
+import gunbc.fleet.fleet_ssh_access { fleet_access_principals, authorized_keys_for_account }
+import gunbc.host.host_authorized_keys_reconcile { ground_host_access, host_authorized_keys_reconcile }
+import gunbc.membership_reconcile { membership_tally }
+import gunbc.runner.runner_host_file_converge { administrator_ssh_target }
+import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent, ActionsVariableAbsent, fleet_converge_subject_host_env_name }
+import extdeps.access.posix { PosixUser, LoginShellObserved, LoginShellUnobserved }
+import extdeps.ssh.keys { SshPublicKey, SshKeyAlgorithm, Ed25519, Rsa, EcdsaP256, ssh_key_algorithm_token }
+import std.list { first_where }
 
 // READ-ONLY measurement (parent msg_e767a783): before anyone grants new access, measure
 // whether the fleet key is already enrolled for SOME pre-existing account on srv3/srv4.
@@ -853,6 +877,423 @@ fn spark_managed_access_standing_with_verified_credential(
       Present { value: h } =>
         exit_failure(reason: join(["spark managed-access standing could not be observed on host=", h, ": no reachable principal, so no transport to bootstrap through"], ""))
       Absent => ExitSuccess
+    }
+  }
+}
+
+
+// ==================================================================================================
+// THE ADMINISTRATOR ACCESS READ (operator decision D2a, 2026-12-11): the fleet-repeatable read of one
+// subject's host-administrator account, so a host's key-login admission can cite a receipt the fleet
+// produced rather than a hand probe. READ-ONLY: five legs over the subject's anchored administrator
+// target (gunbc.runner.runner_host_file_converge administrator_ssh_target) with the in-run fleet key --
+// the account's passwd row, the ssh directory listing, the authorized_keys file, and the effective sshd
+// configuration read under `sudo -n` (whose exit is also the privileged probe). The legs are folded into
+// a PosixAccessObservation and grounded by gunbc.host.host_authorized_keys_reconcile ground_host_access
+// against the host's administrator allocation; the reconcile plan is reported beside the verdict.
+// ==================================================================================================
+
+data administrator_access_read_receipt_path: String = "target/administrator-access-read-receipt.txt"
+
+data administrator_access_read_attempt_raw: String = "administrator-access-read-ci"
+
+// The default AuthorizedKeysFile (sshd_config(5)). A host that names another file, or an
+// AuthorizedKeysCommand, admits keys this read does not see, so the read refuses there.
+data administrator_access_default_authorized_keys_files: String = ".ssh/authorized_keys .ssh/authorized_keys2"
+
+// The leg outputs, the interface a witness supplies: everything the fold reads, nothing it computes.
+type AdministratorAccessLegs {
+  passwd_line: String
+  ssh_directory_listing: String
+  authorized_keys_text: String
+  key_fingerprint_listing: String
+  privileged_exit: Int
+  sshd_effective_text: String
+}
+
+type AdministratorAccessRead
+  = AdministratorAccessObserved {
+      host: HostIdentity,
+      account: PosixUser,
+      observed_keys: List<ObservedAuthorizedKey>,
+      password_login_refused: Bool,
+      verdict: HostAccessOutcome,
+      read_at: NonEmptyStr,
+    }
+  | AdministratorAccessRefused { host: HostIdentity, reason: String }
+
+type AuthorizedKeysParse
+  = AuthorizedKeysParsed { keys: List<SshPublicKey> }
+  | AuthorizedKeysUnmodeledLine { position: Int }
+
+fn ssh_key_algorithm_of_token(token: String) -> SshKeyAlgorithm? {
+  first_where(xs: [Ed25519, Rsa, EcdsaP256], keep: a => ssh_key_algorithm_token(a: a) as String == token)
+}
+
+fn authorized_keys_content_lines(text: String) -> List<String> {
+  filter(map(split(s: text, delimiter: "\n"), ln => trim(ln)), ln => ln != "" && !starts_with(s: ln, prefix: "#"))
+}
+
+// A PLAIN LINE ONLY: algorithm, material, comment. A line that leads with options (from=, command=, ...)
+// or with an algorithm this read does not model is refused at its position, never skipped: a skipped
+// line is a key that admits login and is missing from the population.
+fn authorized_key_of_line(line: String) -> SshPublicKey? {
+  let words: List<String> = filter(split(s: line, delimiter: " "), w => w != "")
+  match words.first() {
+    Absent => none
+    Present { value: token } =>
+      match ssh_key_algorithm_of_token(token: token) {
+        Absent => none
+        Present { value: algorithm } =>
+          match words.skip(n: 1).first() {
+            Absent => none
+            Present { value: material } =>
+              Present { value: SshPublicKey { algorithm: algorithm, material: material as NonEmptyStr, comment: words.skip(n: 2).join(" ") } }
+          }
+      }
+  }
+}
+
+// A key as observed, with the fingerprint the subject's own `ssh-keygen -lf` printed for it. The fingerprint is
+// the host's reading, not one recomputed here: it is what an operator compares, and it lets the receipt
+// identify a key the roster does not carry without printing its material or its comment.
+type ObservedAuthorizedKey {
+  key: SshPublicKey
+  fingerprint: String
+}
+
+type AuthorizedKeyFingerprintPairing {
+  next: Int
+  paired: List<ObservedAuthorizedKey>
+  complete: Bool
+}
+
+// `ssh-keygen -lf <file>` prints one "bits SHA256:... comment (TYPE)" line per key, in file order. The read
+// pairs the i-th parsed key with the i-th printed fingerprint and refuses when the two populations differ in
+// size, so a key ssh-keygen counted and the parser did not (or the reverse) is never silently dropped.
+fn authorized_key_fingerprints_of_listing(listing: String) -> List<String> {
+  map(
+    filter(map(split(s: listing, delimiter: "\n"), ln => trim(ln)), ln => ln != ""),
+    ln => match filter(split(s: ln, delimiter: " "), w => w != "").skip(n: 1).first() { Present { value: fp } => fp  Absent => "" },
+  )
+}
+
+fn pair_authorized_key_fingerprints(keys: List<SshPublicKey>, listing: String) -> List<ObservedAuthorizedKey>? {
+  let fps = authorized_key_fingerprints_of_listing(listing: listing)
+  if length(fps) != length(keys) {
+    none
+  } else {
+    let pairing = fold(keys, init: AuthorizedKeyFingerprintPairing { next: 0, paired: [], complete: true }, f: (acc, k) =>
+      match fps[acc.next] {
+        Absent => AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: acc.paired, complete: false }
+        Present { value: fp } =>
+          if starts_with(s: fp, prefix: "SHA256:") {
+            AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: list_append(left: acc.paired, right: [ObservedAuthorizedKey { key: k, fingerprint: fp }]), complete: acc.complete }
+          } else {
+            AuthorizedKeyFingerprintPairing { next: acc.next + 1, paired: acc.paired, complete: false }
+          }
+      }
+    )
+    if pairing.complete { Present { value: pairing.paired } } else { none }
+  }
+}
+
+fn parse_authorized_keys_text(text: String) -> AuthorizedKeysParse {
+  fold(authorized_keys_content_lines(text: text), init: AuthorizedKeysParsed { keys: [] }, f: (acc, line) =>
+    match acc {
+      AuthorizedKeysUnmodeledLine { position: p } => acc
+      AuthorizedKeysParsed { keys: ks } =>
+        match authorized_key_of_line(line: line) {
+          Absent => AuthorizedKeysUnmodeledLine { position: length(ks) + 1 }
+          Present { value: k } => AuthorizedKeysParsed { keys: list_append(left: ks, right: [k]) }
+        }
+    }
+  )
+}
+
+// `getent passwd <login>`: name:password:uid:gid:gecos:home:shell. An index past the row answers
+// absence, so a short row refuses rather than reading an empty field.
+fn posix_user_of_passwd_fields(name: String, uid_raw: String, gid_raw: String, shell: String) -> PosixUser? {
+  if name == "" {
+    none
+  } else {
+    match parse_int(s: uid_raw) {
+      Absent => none
+      Present { value: uid } =>
+        match parse_int(s: gid_raw) {
+          Absent => none
+          Present { value: gid } =>
+            Present { value: PosixUser {
+              name: name as NonEmptyStr,
+              uid: uid,
+              gid: gid,
+              shell: if shell == "" { LoginShellUnobserved } else { LoginShellObserved { path: shell as NonEmptyStr } },
+            } }
+        }
+    }
+  }
+}
+
+fn posix_user_of_passwd_line(line: String) -> PosixUser? {
+  let fields = split(s: trim(line), delimiter: ":")
+  if length(fields) != 7 {
+    none
+  } else {
+    match fields[0] {
+      Absent => none
+      Present { value: name } => match fields[2] {
+        Absent => none
+        Present { value: uid_raw } => match fields[3] {
+          Absent => none
+          Present { value: gid_raw } => match fields[6] {
+            Absent => none
+            Present { value: shell } => posix_user_of_passwd_fields(name: name, uid_raw: uid_raw, gid_raw: gid_raw, shell: shell)
+          }
+        }
+      }
+    }
+  }
+}
+
+// `sshd -T` prints one lowercase "keyword value" line per effective setting.
+fn sshd_effective_value(text: String, keyword: String) -> String? {
+  match first_where(xs: map(split(s: text, delimiter: "\n"), ln => trim(ln)), keep: ln => starts_with(s: ln, prefix: concat(keyword, " "))) {
+    Absent => none
+    Present { value: ln } => Present { value: trim(substring(s: ln, start: length(keyword) + 1, end: length(ln))) }
+  }
+}
+
+fn administrator_access_refused(host: HostIdentity, why: String) -> AdministratorAccessRead {
+  AdministratorAccessRefused { host: host, reason: concat("administrator_access_read: ", why) }
+}
+
+// THE FOLD, over supplied leg outputs. Every gap refuses with its cause; nothing defaults.
+fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAccessLegs, read_at: NonEmptyStr) -> AdministratorAccessRead {
+  match posix_user_of_passwd_line(line: legs.passwd_line) {
+    Absent => administrator_access_refused(host: host, why: "the passwd row of the administrator login did not parse")
+    Present { value: user } =>
+      if any(split(s: legs.ssh_directory_listing, delimiter: "\n"), ln => trim(ln) == "authorized_keys2") {
+        administrator_access_refused(host: host, why: "the account carries .ssh/authorized_keys2, which admits keys this read does not parse")
+      } else {
+        match parse_authorized_keys_text(text: legs.authorized_keys_text) {
+          AuthorizedKeysUnmodeledLine { position: p } =>
+            administrator_access_refused(host: host, why: concat("authorized_keys key line ", concat(to_string(p), " carries options or an algorithm this read does not model")))
+          AuthorizedKeysParsed { keys: keys } =>
+            match pair_authorized_key_fingerprints(keys: keys, listing: legs.key_fingerprint_listing) {
+              Absent => administrator_access_refused(host: host, why: "ssh-keygen -lf printed a different key population than the file parses to")
+              Present { value: observed_keys } =>
+            if legs.privileged_exit != 0 {
+              administrator_access_refused(host: host, why: concat("sudo -n sshd -T exited ", concat(to_string(legs.privileged_exit), ": privilege not proven, so the effective sshd configuration is unobserved")))
+            } else {
+              let files = sshd_effective_value(text: legs.sshd_effective_text, keyword: "authorizedkeysfile")
+              let command = sshd_effective_value(text: legs.sshd_effective_text, keyword: "authorizedkeyscommand")
+              let password = sshd_effective_value(text: legs.sshd_effective_text, keyword: "passwordauthentication")
+              let keyboard = sshd_effective_value(text: legs.sshd_effective_text, keyword: "kbdinteractiveauthentication")
+              if files != Present { value: administrator_access_default_authorized_keys_files } {
+                administrator_access_refused(host: host, why: "sshd names an authorized keys file other than the default, which this read does not see")
+              } else if command != Present { value: "none" } {
+                administrator_access_refused(host: host, why: "sshd names an authorized keys command, whose keys this read does not see")
+              } else if password == none || keyboard == none {
+                administrator_access_refused(host: host, why: "sshd -T printed no password or keyboard-interactive setting")
+              } else {
+                let refused = password == Present { value: "no" } && keyboard == Present { value: "no" }
+                let observation = PosixAccessObservation {
+                  account: PosixAccountObservation {
+                    occurrence: PosixAccountOccurrence { host: host, principal: FleetAccountHostAdministrator },
+                    observed_user: user,
+                    effect_receipt: process_receipt(label: administrator_access_read_attempt_raw as NonEmptyStr, exit_status: 0),
+                    raw_output_identity: content_hash_atom(value: concat("passwd:", legs.passwd_line) as NonEmptyStr),
+                    observed_at: read_at as String,
+                  },
+                  observed_authorized_keys: keys,
+                  password_login_refused: refused,
+                  privileged_probe_succeeded: true,
+                }
+                AdministratorAccessObserved {
+                  host: host,
+                  account: user,
+                  observed_keys: observed_keys,
+                  password_login_refused: refused,
+                  verdict: ground_host_access(
+                    intent: fleet_principal_intent(key: FleetAccountHostAdministrator),
+                    standing: host_administrator_allocation_standing(host: host),
+                    access: observation,
+                  ),
+                  read_at: read_at,
+                }
+              }
+            }
+            }
+        }
+      }
+  }
+}
+
+fn host_access_outcome_wire(outcome: HostAccessOutcome) -> String {
+  match outcome {
+    HostAccessGrounded { principal: _ } => "grounded"
+    HostAccessAccountNotGrounded { account_outcome: _ } => "account-not-grounded"
+    HostAccessKeyPopulationDrifted { expected: _, observed: _ } => "key-population-drifted"
+    HostAccessPasswordLoginStillAdmitted => "password-login-still-admitted"
+    HostAccessPrivilegeNotProven => "privilege-not-proven"
+  }
+}
+
+fn host_access_outcome_is_grounded(outcome: HostAccessOutcome) -> Bool {
+  host_access_outcome_wire(outcome: outcome) == "grounded"
+}
+
+// A ROSTERED key is named by its principal (its fingerprint is already the roster's fact); a key the
+// roster does not carry is named by its fingerprint alone, and its comment is never printed.
+fn administrator_access_key_principal(k: SshPublicKey) -> String? {
+  match first_where(xs: fleet_access_principals, keep: p => p.public_key.material == k.material) {
+    Present { value: p } => Present { value: p.principal as String }
+    Absent => none
+  }
+}
+
+fn administrator_access_observed_key_line(o: ObservedAuthorizedKey) -> String {
+  match administrator_access_key_principal(k: o.key) {
+    Present { value: name } => join(["key principal=", name, "\n"], "")
+    Absent => join(["key principal=unrostered fingerprint=", o.fingerprint, "\n"], "")
+  }
+}
+
+fn administrator_access_missing_key_line(observed: List<SshPublicKey>, e: SshPublicKey) -> String {
+  if any(observed, o => o.material == e.material) {
+    ""
+  } else {
+    match administrator_access_key_principal(k: e) {
+      Present { value: name } => join(["missing principal=", name, "\n"], "")
+      Absent => ""
+    }
+  }
+}
+
+fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
+  match read {
+    AdministratorAccessRefused { host: h, reason: why } =>
+      join(["administrator-access host=", h as String, " outcome=refused reason=", why, "\n"], "")
+    AdministratorAccessObserved { host: h, account: user, observed_keys: observed, password_login_refused: refused, verdict: verdict, read_at: at } => {
+      let keys = map(observed, o => o.key)
+      let tally = membership_tally(plan: host_authorized_keys_reconcile(observed: keys))
+      join([
+        "administrator-access host=", h as String, " account=", user.name as String, " uid=", to_string(user.uid), " read_at=", at as String, "\n",
+        join(map(observed, o => administrator_access_observed_key_line(o: o)), ""),
+        join(map(authorized_keys_for_account(account: FleetAccountHostAdministrator), e => administrator_access_missing_key_line(observed: keys, e: e)), ""),
+        "plan adds=", to_string(tally.adds), " changes=", to_string(tally.changes), " removals=", to_string(tally.removals), " refusals=", to_string(tally.refusals), "\n",
+        "password_login_refused=", if refused { "true" } else { "false" }, " privileged_probe=true\n",
+        "verdict=", host_access_outcome_wire(outcome: verdict), "\n",
+      ], "")
+    }
+  }
+}
+
+// One leg: its stdout when it ran and exited 0, else the cause. The privileged leg is read separately,
+// because its non-zero exit is an observation (privilege not proven), not a failed read.
+type AdministratorAccessLegRead
+  = AdministratorAccessLegOutput { exit_code: Int, stdout: String }
+  | AdministratorAccessLegNotRun { reason: String }
+
+fn administrator_access_leg(target: SshTarget, context: FleetSshExecutionContext, argv: List<String>) -> AdministratorAccessLegRead {
+  match typed_argv_exec_over_fleet_ssh(target: target, context: context, argv: argv, kind: ProbeLeg) {
+    TypedArgvExecRefused { reason: why } => AdministratorAccessLegNotRun { reason: concat("the leg was refused: ", why) }
+    TypedArgvExecOverran { deadline: _ } => AdministratorAccessLegNotRun { reason: "the leg overran its ProbeLeg wall ceiling" }
+    TypedArgvExecConverged { result: r } => AdministratorAccessLegOutput { exit_code: r.exit_code, stdout: r.stdout }
+  }
+}
+
+type AdministratorAccessLegStdout
+  = AdministratorAccessLegSucceeded { stdout: String }
+  | AdministratorAccessLegFailed { reason: String }
+
+fn administrator_access_leg_stdout(leg: AdministratorAccessLegRead, what: String) -> AdministratorAccessLegStdout {
+  match leg {
+    AdministratorAccessLegNotRun { reason: why } => AdministratorAccessLegFailed { reason: concat(what, concat(": ", why)) }
+    AdministratorAccessLegOutput { exit_code: code, stdout: out } =>
+      if code != 0 {
+        AdministratorAccessLegFailed { reason: concat(what, concat(" exited ", to_string(code))) }
+      } else {
+        AdministratorAccessLegSucceeded { stdout: out }
+      }
+  }
+}
+
+fn administrator_access_read_over_ssh(host: HostIdentity, target: SshTarget, context: FleetSshExecutionContext) -> AdministratorAccessRead {
+  let login = executor_bootstrap_principal.login as String
+  let read_at = probed_at_word(reading: clock_now_probed_at())
+  match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/usr/bin/getent", "passwd", login]), what: "getent passwd") {
+    AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
+    AdministratorAccessLegSucceeded { stdout: passwd_line } =>
+      match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/bin/ls", "-1A", ".ssh"]), what: "ls .ssh") {
+        AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
+        AdministratorAccessLegSucceeded { stdout: listing } =>
+          match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/bin/cat", ".ssh/authorized_keys"]), what: "cat .ssh/authorized_keys") {
+            AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
+            AdministratorAccessLegSucceeded { stdout: keys_text } =>
+              match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/usr/bin/ssh-keygen", "-lf", ".ssh/authorized_keys"]), what: "ssh-keygen -lf .ssh/authorized_keys") {
+                AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
+                AdministratorAccessLegSucceeded { stdout: fingerprint_listing } =>
+              match administrator_access_leg(target: target, context: context, argv: ["/usr/bin/sudo", "-n", "/usr/sbin/sshd", "-T"]) {
+                AdministratorAccessLegNotRun { reason: why } => administrator_access_refused(host: host, why: concat("sudo -n sshd -T: ", why))
+                AdministratorAccessLegOutput { exit_code: code, stdout: sshd_text } =>
+                  administrator_access_read_from_legs(
+                    host: host,
+                    legs: AdministratorAccessLegs {
+                      passwd_line: passwd_line,
+                      ssh_directory_listing: listing,
+                      authorized_keys_text: keys_text,
+                      key_fingerprint_listing: fingerprint_listing,
+                      privileged_exit: code,
+                      sshd_effective_text: sshd_text,
+                    },
+                    read_at: read_at,
+                  )
+              }
+              }
+          }
+      }
+  }
+}
+
+// Resolve the subject's anchored administrator target, prepare the fleet ssh context, and read. A
+// subject the anchor does not name refuses before any credential is prepared or any leg runs.
+fn administrator_access_read_for_subject(host: HostIdentity) -> AdministratorAccessRead {
+  match administrator_ssh_target(host: host) {
+    SshTargetRefused { endpoint: e, refusal: _ } =>
+      administrator_access_refused(host: host, why: concat("no anchored ssh target for subject ", concat(e, "; refusing to read a host the anchor does not name")))
+    SshTargetResolved { target: target } =>
+      match prepare_fleet_ssh_agent_context(attempt_raw: administrator_access_read_attempt_raw) {
+        FleetSshContextRefused { cause: c } => administrator_access_refused(host: host, why: c)
+        FleetSshContextReady { context: context, receipt: _ } =>
+          administrator_access_read_over_ssh(host: host, target: target, context: context)
+      }
+  }
+}
+
+// THE DISPATCH ENTRY. The subject is FLEET_CONVERGE_SUBJECT_HOST and is required: this mode has no self
+// read. The receipt is written for every outcome; the exit is 0 only for a grounded verdict, 1 for a read
+// whose verdict did not hold or that refused, so a run's conclusion is the verdict and not only "it ran".
+fn administrator_access_read_ci_wet() -> ProcessExit {
+  let read = match actions_variable_read(name: fleet_converge_subject_host_env_name) {
+    ActionsVariablePresent { value: subject } =>
+      if subject == "" {
+        AdministratorAccessRefused { host: "unnamed" as HostIdentity, reason: "administrator_access_read: subject_host is required" }
+      } else {
+        administrator_access_read_for_subject(host: subject as HostIdentity)
+      }
+    ActionsVariableAbsent { variable: _, detail: _ } =>
+      AdministratorAccessRefused { host: "unnamed" as HostIdentity, reason: "administrator_access_read: subject_host is required" }
+  }
+  let text = administrator_access_receipt_text(read: read)
+  let w = Filesystem.Write(path: administrator_access_read_receipt_path, content: text)
+  if w.success == false {
+    exit_failure(reason: join(["administrator_access_read: receipt write failed: ", w.error, "\n", text], ""))
+  } else {
+    match read {
+      AdministratorAccessRefused { host: _, reason: why } => exit_failure(reason: concat(text, ""))
+      AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, verdict: v, read_at: _ } =>
+        if host_access_outcome_is_grounded(outcome: v) { ExitSuccess } else { exit_failure(reason: text) }
     }
   }
 }

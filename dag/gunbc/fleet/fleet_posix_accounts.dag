@@ -21,6 +21,9 @@ import extdeps.sudo.nopasswd_execute_probe {
 }
 import std.types { NonEmptyStr, List, String, Bool, Int }
 import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
+import gunbc.fleet.fleet_bootstrap_principal { executor_bootstrap_principal }
+import std.list { first_where }
 import std.disposition { Disposition, Terminal, Scaffold, ConstructionMechanism }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.effects { ExecuteEffect }
@@ -1051,37 +1054,10 @@ type HostAccessOutcome
   | HostAccessPasswordLoginStillAdmitted
   | HostAccessPrivilegeNotProven
 
-// The join that a serving deployment must consult. Note the ORDER is not cosmetic: an account that
-// is not grounded cannot have its key population meaningfully compared, and a host still admitting
-// password login is not subsumed however good its key population looks.
-fn ground_host_access(
-  intent: FleetPrincipalIntent,
-  standing: PosixAccountAllocationStanding,
-  access: PosixAccessObservation,
-) -> HostAccessOutcome {
-  let account = ground_posix_principal(
-    intent: intent,
-    standing: standing,
-    observation: Present { value: access.account },
-  )
-  match account {
-    PrincipalGrounded { principal: p } =>
-      if !access.password_login_refused {
-        HostAccessPasswordLoginStillAdmitted
-      } else {
-        if !access.privileged_probe_succeeded {
-          HostAccessPrivilegeNotProven
-        } else {
-          HostAccessGrounded { principal: p }
-        }
-      }
-    PrincipalRequiresHostScope { principal: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalUnallocated { occurrence: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalAllocationConflicted { occurrence: _, first: _, more: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalUnobserved { allocation: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-    PrincipalDrifted { allocation: _, first: _, more: _ } => HostAccessAccountNotGrounded { account_outcome: account }
-  }
-}
+// THE JOIN A SERVING DEPLOYMENT MUST CONSULT lives in gunbc.host.host_authorized_keys_reconcile
+// (ground_host_access), not here: its key-population leg compares the observed authorized_keys against
+// gunbc.fleet.fleet_ssh_access authorized_keys_for_account, and that roster imports this module, so the
+// fold sits downstream of both. The account-grounding half it begins with is ground_posix_principal below.
 
 // PrincipalRequiresHostScope is the state whose ABSENCE forced the fabrication. An account is
 // per-host, so a host-less question about a host-scoped principal has no answer -- and the legacy
@@ -1166,6 +1142,34 @@ fn ground_posix_principal(
 fn spark_automation_allocation_standing(host: HostIdentity) -> PosixAccountAllocationStanding {
   AccountUnallocated {
     occurrence: PosixAccountOccurrence { host: host, principal: FleetAccountAutomation },
+  }
+}
+
+// THE HOST ADMINISTRATOR'S ALLOCATIONS, one row per host whose administrator account exists. The login
+// is the executor bootstrap principal's (gunbc.fleet.fleet_bootstrap_principal executor_bootstrap_principal),
+// never a second literal; the uid is a fact the host assigned when the account was created, recorded here
+// so an observation can be compared against it rather than copied into it. A host with no row is
+// AccountUnallocated, so access grounding refuses there instead of grounding an account nobody declared.
+//
+// ken (host-e2d4b7): the account the Ubuntu installer created at first boot, read 2026-12-11.
+data host_administrator_allocations: List<PosixAccountAllocation> = [
+  PosixAccountAllocation {
+    occurrence: PosixAccountOccurrence { host: operator_host_e2d4b7, principal: FleetAccountHostAdministrator },
+    local_name: executor_bootstrap_principal.login as PosixLoginName,
+    uid: 1000,
+    gid: 1000,
+    domain: HostLocalIdentityDomain { host: operator_host_e2d4b7 },
+    name_scheme: "executor-bootstrap-principal" as NameSchemeIdentity,
+    name_attempt: 0,
+  },
+]
+
+fn host_administrator_allocation_standing(host: HostIdentity) -> PosixAccountAllocationStanding {
+  match first_where(xs: host_administrator_allocations, keep: a => a.occurrence.host == host) {
+    Present { value: a } => AccountAllocated { allocation: a }
+    Absent => AccountUnallocated {
+      occurrence: PosixAccountOccurrence { host: host, principal: FleetAccountHostAdministrator },
+    }
   }
 }
 
