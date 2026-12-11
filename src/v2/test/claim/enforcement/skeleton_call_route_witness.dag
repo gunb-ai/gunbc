@@ -1,6 +1,8 @@
 module v2.test.claim.enforcement.skeleton_call_route_witness
 
 import std.types { List }
+import std.algebra { Cons }
+import std.optional { Absent, Optional, Present }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.lens.no_dual_representation_test.scan {
   FirstArgName,
@@ -10,7 +12,7 @@ import v2.lens.no_dual_representation_test.scan {
   argument_value_read,
   first_call_arg_read
 }
-import std.algebra { list_snoc_item }
+import std.algebra { contains, fold_list, length, list_snoc_item }
 import v2.std.compilers.body_lowering {
   Application,
   ApplicationRefused,
@@ -23,7 +25,7 @@ import v2.std.compilers.body_lowering {
   NotApplication,
   application_read
 }
-import v2.std.diagnostic { diagnostics_fatal_reason }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.integer { Int }
 import v2.std.node {
@@ -38,9 +40,14 @@ import v2.std.node {
   Transform,
   TypeNode,
   fold_node,
-  NotADeclaration
+  NotADeclaration,
+  symbol_lexeme
 }
-import v2.std.text { String }
+import v2.std.text { String, string_eq }
+import v2.std.fn_index { FnArrowDecl, callees_from_decl }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 // THE ONE CALL ROUTE OVER BOTH SUBSTRATES. After the MQ-2 cutover a call is read by
 // v2.std.compilers.body_lowering application_read whether it came from a lowered body or from a
@@ -167,3 +174,156 @@ test fn one_wrapped_structured_argument_is_unreadable() -> Bool {
   }
 }
 
+
+// RESTORED (layer 0 repair of #17517 / 3839fd3e9b7): gunbc.plans.interpreter_back_doors, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read. Two identities were deleted with the host pool
+// scanner fn_arrow_decl_facts_live(pool_roots:, pool_files:) they called, which layer 0 removed; no host
+// reader or pool scan returns here. They come back UNDER THEIR OWN NAMES, and the observation now comes
+// from the KEYED READ (v2.compiler.module_file_read.home_module_read) of the fixture home, reduced to the
+// FnArrowDecl carrier both predicates already knew:
+//
+//   the_real_skeleton_call_reads_through_application_read_with_the_declared_callee   PORTED, and it is the
+//       module's inhabitance claim: the one keyed read of v2.test.claim.enforcement.skeleton_call_route_fixture,
+//       the acquired caller declaration, and the tally assertions exactly as the deleted claim spelled them
+//       (applications/refused/declared_callee_heads/unprojected_first_arguments).
+//   the_real_skeleton_call_walk_names_the_callee_without_refusal   PORTED as a separately selectable claim
+//       over a SUPPLIED declaration shaped like the read's output. Its LIVE half is a conjunct of the
+//       inhabitance claim above -- the same `walk_names_the_callee_without_refusal` function, run on the
+//       acquired declaration -- because a home may be read only once per module
+//       (keyed-module-reads-prepare-the-front-end-once-per-run) and a live obligation must never be
+//       detached from the acquired population. The supplied half pins the predicate so a green live claim
+//       cannot be an artifact of a predicate that accepts anything.
+//
+// Both predicates were carried over UNCHANGED from the deleted copy; only the acquisition was replaced.
+// `params` is supplied empty: neither predicate consults it, and the fixture's caller is authored with no
+// parameters, so it is faithful here rather than merely convenient.
+
+data skeleton_route_fixture_home: String = "v2.test.claim.enforcement.skeleton_call_route_fixture"
+
+data skeleton_route_caller_name: String = "skeleton_call_route_fixture_caller"
+
+data skeleton_route_no_terminal_callees: List<String> = []
+
+type RouteTally {
+  applications: Int
+  refused: Int
+  declared_callee_heads: Int
+  unprojected_first_arguments: Int
+}
+
+fn route_tally_of(n: Node) -> RouteTally {
+  match application_read(site: n) {
+    NotApplication => RouteTally { applications: 0, refused: 0, declared_callee_heads: 0, unprojected_first_arguments: 0 }
+    ApplicationRefused { diagnostics: _ } => RouteTally { applications: 0, refused: 1, declared_callee_heads: 0, unprojected_first_arguments: 0 }
+    Application { view: v } =>
+      RouteTally {
+        applications: 1,
+        refused: 0,
+        declared_callee_heads: match v.head_identity {
+          AtomHead { identity: id } => if id == ^count { 1 } else { 0 }
+          ArrowHead => 0
+        },
+        unprojected_first_arguments: fold_list(xs: v.operands, empty: 0, cons: fn(acc, op) {
+          if acc > 0 { acc } else {
+            match argument_value_read(n: op) {
+              FirstArgUnreadable => 1
+              FirstArgName { name: _ } => 0
+              NotSingleArgument => 0
+            }
+          }
+        })
+      }
+  }
+}
+
+fn route_tally_sum(a: RouteTally, b: RouteTally) -> RouteTally {
+  RouteTally {
+    applications: a.applications + b.applications,
+    refused: a.refused + b.refused,
+    declared_callee_heads: a.declared_callee_heads + b.declared_callee_heads,
+    unprojected_first_arguments: a.unprojected_first_arguments + b.unprojected_first_arguments
+  }
+}
+
+fn route_tally(decl: FnArrowDecl) -> RouteTally {
+  fold_node(
+    n: decl.output,
+    algebra: NodeFold {
+      init: fn(n) { route_tally_of(n: n) },
+      step: fn(acc, _edge, child) { route_tally_sum(a: acc, b: child) }
+    }
+  )
+}
+
+// THE SHARED PREDICATES, consumed by both claims. Each takes the declaration to inspect, so the live
+// obligation runs on acquired material and the supplied twin runs the very same code.
+fn call_route_tally_holds(decl: FnArrowDecl) -> Bool {
+  let t = route_tally(decl: decl)
+  t.applications == 1 && t.refused == 0 && t.declared_callee_heads == 1 && t.unprojected_first_arguments == 1
+}
+
+fn walk_names_the_callee_without_refusal(decl: FnArrowDecl) -> Bool {
+  let scan = callees_from_decl(decl: decl, terminal_callee_symbols: skeleton_route_no_terminal_callees)
+  length(xs: scan.refusals) == 0 && contains(xs: scan.texts, item: "count", eq: string_eq)
+}
+
+// THE ONE KEYED READ of this module: the fixture home, opened once, inside the inhabitance claim.
+fn acquired_caller_decl() -> Optional<FnArrowDecl> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: skeleton_route_fixture_home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: _ } => Absent
+        HomeModuleParsed { home: h, file: _, root: r, imported: _, bindings: _ } =>
+          caller_binding(bindings: module_root_declaration_bindings(root: r), home: h)
+      }
+  }
+}
+
+fn caller_binding(bindings: List<ModuleRootBinding>, home: String) -> Optional<FnArrowDecl> {
+  match bindings {
+    Empty => Absent
+    Cons { head: b, tail: t } =>
+      if symbol_lexeme(sym: b.name) == skeleton_route_caller_name {
+        Present {
+          value: FnArrowDecl {
+            qualified_name: concat(home, ".", skeleton_route_caller_name),
+            name: skeleton_route_caller_name,
+            output: b.declaration,
+            params: [],
+            test_marked: false
+          }
+        }
+      } else {
+        caller_binding(bindings: t, home: home)
+      }
+  }
+}
+
+// THE PORTED INHABITANCE CLAIM: exactly one application in the real skeleton, read by application_read
+// with no refusal, whose head is the declared callee `count`, and whose argument -- an unprojected data
+// reference -- is read as unprojected through its wrapper, never as a name. It also carries the walk half
+// of the pair, so the acquired population is asked both questions while the home is opened only once.
+test fn the_real_skeleton_call_reads_through_application_read_with_the_declared_callee() -> Bool {
+  match acquired_caller_decl() {
+    Present { value: d } => call_route_tally_holds(decl: d) && walk_names_the_callee_without_refusal(decl: d)
+    Absent => false
+  }
+}
+
+// THE SUPPLIED TWIN of the walk identity: the skeleton the marshal produces for `count(x)` over an
+// unprojected data reference -- Transform[count, Conj[Conj[]]] -- supplied in the shape the read returns.
+// Its live half runs inside the inhabitance claim above.
+fn supplied_caller_decl() -> FnArrowDecl {
+  FnArrowDecl {
+    qualified_name: "v2.test.claim.enforcement.skeleton_call_route_fixture.skeleton_call_route_fixture_caller",
+    name: skeleton_route_caller_name,
+    output: wall_call(callee: ^count, args: [wall_wrap(n: wall_conj(children: []))]),
+    params: [],
+    test_marked: false
+  }
+}
+
+test fn the_real_skeleton_call_walk_names_the_callee_without_refusal() -> Bool {
+  walk_names_the_callee_without_refusal(decl: supplied_caller_decl())
+}
