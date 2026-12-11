@@ -2,7 +2,7 @@ module gunbc.instruments.prose_row_introduction_gate
 
 import std.types { GitRef, List, String }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io
 import extdeps.git { ThreeDot }
 import extdeps.git
@@ -152,20 +152,11 @@ fn run_prose_row_introduction_gate_body() -> ProcessExit {
   }
 }
 
-// The loudness half, mirroring gunbc.instruments.extdeps_scope_placement_gate: the floor witness collapses this
-// gate's ProcessExit to Bool, so without a companion a refusal reads as `returned Bool(false)` and
-// names no offending row. This projects the SAME verdict rather than deciding
-// again, so there is never a second refusal authority to disagree with the first.
-fn prose_row_failure_reason(exit: ProcessExit) -> String {
-  match exit {
-    ExitSuccess => ""
-    ExitFailure { code: _, reason: reason } => reason
-  }
-}
-
-fn prose_row_gate_failure_receipt() -> String {
-  prose_row_failure_reason(exit: run_prose_row_introduction_gate_body())
-}
+// The loudness companion this module used to carry (`prose_row_gate_failure_receipt`, built on a
+// `prose_row_failure_reason` projection of the gate body's own exit) is deleted with the floor
+// wrapper retype of 2026-12-11 (roadmap node gate-refusal-reason-survives-wrapper): the wrapper in
+// gunbc.instruments.floor_effect_gate_witness now answers this gate's ProcessExit itself, so the
+// reason reaches the claim surface on the exit and there is no collapsed Bool left to explain.
 
 fn main() -> ProcessExit {
   run_prose_row_introduction_gate_body()

@@ -2548,7 +2548,11 @@ pub fn whole_tree_resolved_ctx(
 /// → `emit_on_demand_family_crate_pr_native_agreement_failure_receipt`.
 ///
 /// Both corpus naming conventions are normalized away — `_holds` (claim witnesses) and
-/// `_passes` (the cheap-floor gate witnesses in `gunbc.instruments.floor_effect_gate_witness`) — and so
+/// `_passes` (historically the cheap-floor gate witnesses in
+/// `gunbc.instruments.floor_effect_gate_witness`, which stopped being Bool witnesses on 2026-12-11
+/// when the roadmap node gate-refusal-reason-survives-wrapper retype made them answer their gate's
+/// `ProcessExit`; the suffix is still normalized because the derivation is total and name-keyed, not
+/// because that population still uses it) — and so
 /// is neither: a name carrying no suffix projects to its own stem. That is the 2026-08-24
 /// change. Recognizing only `_holds` once left the gate witnesses unreachable from this
 /// channel, which is why ten consecutive `extdeps_scope_placement_gate_passes` reds reported
