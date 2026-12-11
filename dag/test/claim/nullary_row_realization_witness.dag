@@ -19,6 +19,8 @@ import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
+  inline_fixture_module_at,
+  manifest_fixture,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -26,8 +28,6 @@ import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.languages.rust.capabilities { RustCapability }
-import test.claim.nullary_identity_b { NullaryIdentitySum }
-import test.claim.nullary_identity_owner { nullary_identity_disc }
 
 // THE NULLARY REALIZATION ROW, OBSERVED WHERE ITS TWO HALVES ARE OBSERVABLE.
 //
@@ -730,38 +730,42 @@ test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
 }
 
 // OWNER SCOPE, NOT CALLER SCOPE (side-chat round 4, ruling msg_3b3fbebf (d)). The discriminant
-// function is declared in nullary_identity_owner, whose OWN declared import binds NullaryIdentitySum
-// to nullary_identity_a (arms IdentityAlpha | IdentityBeta). THIS module -- the caller -- binds the
-// same spelling, via its own import, to nullary_identity_b (arms IdentityGamma | IdentityDelta). The
-// synthesized row must carry the OWNER's arms, in DECLARATION ORDER, read off each value's own
-// discriminant. The caller's scope holds no binding of IdentityAlpha/IdentityBeta, so a row spelled
-// from the caller's import cannot produce these values: the -r6 probe, which mutates the producer's
-// census stamp to resolve in the CALLING module's env, flips exactly this claim to DID-NOT-HOLD while
-// every other witness in this module still holds.
-test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bool {
-  match coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
-      count(inhabitants) == 2
-        && fold(
-          ["IdentityAlpha", "IdentityBeta"],
-          init: true,
-          f: (acc, arm) =>
-            acc
-              && discriminant_listed(
-                sym: symbol_intern_lexeme(lexeme: arm),
-                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
-              )
-        )
-        && fold(
-          ["IdentityGamma", "IdentityDelta"],
-          init: true,
-          f: (acc, arm) =>
-            acc
-              && !discriminant_listed(
-                sym: symbol_intern_lexeme(lexeme: arm),
-                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
-              )
-        )
-    Rejected { diagnostics: _ } => false
-  }
-}
+// function is declared in probe_nullary_identity_owner, whose OWN declared import binds
+// NullaryIdentitySum to probe_nullary_identity_a (arms IdentityAlpha | IdentityBeta). The CALLER
+// module binds the same spelling, via its OWN import, to probe_nullary_identity_b (arms
+// IdentityGamma | IdentityDelta). The synthesized item must carry the OWNER's arms -- each spelled
+// from the resolved declaration, never from the caller's import scope. The hermetic fixture is the
+// ONLY honest carrier: an executed witness cannot import both same-spelled sums (the import would
+// be ambiguous by design), and the caller's scope must legitimately hold neither owner's
+// constructors. So the synthesis half is read WHERE IT LIVES -- the caller's emitted Rust. A
+// producer that resolved the formal in the caller's (or any shared bare) scope emits B's arms;
+// the -r6 probe mutates exactly that and flips exactly this row to DID-NOT-HOLD.
+data nullary_identity_a_source: String = "module probe_nullary_identity_a\ntype NullaryIdentitySum = IdentityAlpha | IdentityBeta\n"
+
+data nullary_identity_b_source: String = "module probe_nullary_identity_b\ntype NullaryIdentitySum = IdentityGamma | IdentityDelta\n"
+
+data nullary_identity_owner_source: String = "module probe_nullary_identity_owner\nimport v2.std.node { Symbol }\nimport probe_nullary_identity_a { NullaryIdentitySum }\nfn nullary_identity_disc(v: NullaryIdentitySum) -> Symbol { ^IdentityAlpha }\n"
+
+data nullary_identity_caller_source: String = "module probe_nullary_identity_caller\nimport v2.std.node { Symbol }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport probe_nullary_identity_b { NullaryIdentitySum }\nimport probe_nullary_identity_owner { nullary_identity_disc }\nfn owners_arms() { coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) }\n"
+
+test data witness_nullary_row_identifies_the_owners_import_not_the_callers: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: manifest_fixture(
+      modules: [
+        inline_fixture_module_at(path: "probe_nullary_identity/a.dag", content: nullary_identity_a_source),
+        inline_fixture_module_at(path: "probe_nullary_identity/b.dag", content: nullary_identity_b_source),
+        inline_fixture_module_at(path: "probe_nullary_identity/owner.dag", content: nullary_identity_owner_source),
+        inline_fixture_module_at(path: "probe_nullary_identity/caller.dag", content: nullary_identity_caller_source)
+      ],
+      entry: "probe_nullary_identity/caller.dag"
+    ),
+    emitted_file: "src/probe_nullary_identity_caller.rs",
+    includes: [
+      "NullaryIdentitySum::IdentityAlpha",
+      "NullaryIdentitySum::IdentityBeta"
+    ],
+    excludes: [
+      "NullaryIdentitySum::IdentityGamma",
+      "NullaryIdentitySum::IdentityDelta"
+    ]
+  )
