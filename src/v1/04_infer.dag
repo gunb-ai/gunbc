@@ -21377,7 +21377,12 @@ fn bind_local_func_conformance(func_env: ResolvedFuncEnv, env: TypeEnv, module_n
         name: sig.name,
         params: sig.params,
         resolved_formals: DeclarationBoundFormals { formals: sig.params |> filter(p => !param_is_generic_decl(p: p, source_indices: env.source_indices)) |> map(p => {
-          let declared_type = param_node_type_expr(n: p)
+          // THE PRODUCER CARRIES THE IDENTITY (side-chat round 3, ruling msg_83c1b53d (B)): this is a
+          // legitimate resolution boundary -- the declaring module's own env -- so the formal's type node
+          // is stamped HERE by the one writer of Node.declaration (reference_with_declaration mints through
+          // declaration_ref_of_declaration_node in the scope the reference is resolved in). No consumer of
+          // a resolved formal ever needs a name lookup again; a consumer that finds no stamp REFUSES.
+          let declared_type = reference_with_declaration(n: param_node_type_expr(n: p), env: env)
           ResolvedFormal {
             parameter_identity: param_node_name_at(n: p, source_indices: env.source_indices),
             declared_type: declared_type,
@@ -23076,7 +23081,8 @@ fn nullary_discriminant_param_type(call: Node, env: TypeEnv, module_name: String
           Present { value: p } => Present { value: param_node_type_expr(n: p) }
         }
       } else {
-        match call_target_for_direct_call(scope: equality_synthesis_scope(env: env, module_name: module_name), func_name: authored_name_at(source_indices: env.source_indices, node: f)) {
+        let fname = authored_name_at(source_indices: env.source_indices, node: f)
+        match call_target_for_direct_call(scope: equality_synthesis_scope(env: env, module_name: module_name), func_name: fname) {
           DeclaredCallableResolved { sig: s, declared: _ } =>
             match nullary_resolved_formal_type(sig: s) {
               Present { value: te } => Present { value: te }
@@ -23086,7 +23092,27 @@ fn nullary_discriminant_param_type(call: Node, env: TypeEnv, module_name: String
                   Present { value: p } => Present { value: param_node_type_expr(n: p) }
                 }
             }
-          _ => none
+          // THE PRODUCER'S CENSUS PATH. The realization pass runs before build_module_context, so no
+          // real func_env exists at this point; the module's own declared fns are reached through the
+          // same census authority the callable-candidate machinery uses -- func_sig_from_global_bare,
+          // whose resolved_formals are minted by census_declaration_bound_formals IN THE OWNING
+          // MODULE'S declaration env, stamped there by the one writer of Node.declaration
+          // (reference_with_declaration). This is not a reader-side name lookup: the name is the
+          // callee spelling the call already carries, and the FORMAL's identity arrives stamped from
+          // the producer's boundary. No candidate, no identity: none, and the site refuses typed.
+          _ =>
+            match func_sig_from_global_bare(type_env: env, name: fname) {
+              FuncSigResolved { sig: s, declared: _ } =>
+                match nullary_resolved_formal_type(sig: s) {
+                  Present { value: te } => Present { value: te }
+                  Absent =>
+                    match s.params |> first {
+                      Absent => none
+                      Present { value: p } => Present { value: param_node_type_expr(n: p) }
+                    }
+                }
+              _ => none
+            }
         }
       }
   }

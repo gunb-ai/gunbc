@@ -57,7 +57,7 @@ import v1.compiler.infer_env {
   listed_import_required_bare_call_blocked, import_visible_name
 }
 
-import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs }
+import v1.compiler.infer_resolve { fn_type_param_names, expand_nominal_alias_rhs, reference_with_declaration }
 
 import v1.compiler.infer_emit_info {
   build_struct_field_summaries, build_enum_field_summaries
@@ -723,7 +723,12 @@ fn census_declaration_bound_formals(type_env: TypeEnv, owner_module_path: String
   node.params
     |> filter(p => !(tp_names |> any(tp => tp == param_node_name_at(n: p, source_indices: type_env.source_indices))))
     |> map(p => {
-      let declared_type = param_node_type_expr(n: p)
+      // THE PRODUCER CARRIES THE IDENTITY (side-chat round 3, ruling msg_83c1b53d (B)): census minting of
+      // declaration-bound formals happens in the declaring module's own env (census_declaration_type_env),
+      // the legitimate resolution boundary, so the stamp is written HERE by the one writer of
+      // Node.declaration. Cross-module consumers (the nullary row among them) then never re-resolve the
+      // spelling in the calling module -- they read the stamped identity or refuse.
+      let declared_type = reference_with_declaration(n: param_node_type_expr(n: p), env: declaration_env)
       ResolvedFormal {
         parameter_identity: param_node_name_at(n: p, source_indices: type_env.source_indices),
         declared_type: declared_type,
