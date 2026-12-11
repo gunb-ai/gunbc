@@ -743,10 +743,24 @@ test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bo
     Accepted { value: inhabitants, diagnostics: _ } =>
       count(inhabitants) == 2
         && fold(
-          [^IdentityAlpha, ^IdentityBeta],
+          ["IdentityAlpha", "IdentityBeta"],
           init: true,
           f: (acc, arm) =>
-            acc && discriminant_listed(sym: arm, inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) }))
+            acc
+              && discriminant_listed(
+                sym: symbol_intern_lexeme(lexeme: arm),
+                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
+              )
+        )
+        && fold(
+          ["IdentityGamma", "IdentityDelta"],
+          init: true,
+          f: (acc, arm) =>
+            acc
+              && !discriminant_listed(
+                sym: symbol_intern_lexeme(lexeme: arm),
+                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
+              )
         )
     Rejected { diagnostics: _ } => false
   }
