@@ -30040,11 +30040,12 @@ fn expect_string(val: &Value, context: &str) -> InterpResult<String> {
 }
 
 // SHA-256 of the text's UTF-8 bytes, lowercase hex: the host realization of the builtin
-// sha256_hex_of_text (declared at std.content_hash sha256_hex_of_text), the same RustCrypto sha2 the HMAC
-// seam below uses. The pure fold extdeps.crypto.sha2 sha256_hex shares its known answers.
+// sha256_hex_of_text (declared at std.content_hash sha256_hex_of_text). It answers through the one
+// runtime body emitted code also calls (v1.runtime_rust `v1_rt::sha256_hex_of_text`, reached by the
+// declaration's rust_host_bridge_shapes row), so the interpreter and the emitted route cannot disagree
+// on the digest. The pure fold extdeps.crypto.sha2 sha256_hex shares its known answers.
 fn sha256_hex_of_text_digest(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    hex::encode(Sha256::digest(text.as_bytes()))
+    v1_rt::sha256_hex_of_text(text.to_string())
 }
 
 /// The `hmac_sha256_hex` builtin's computation: the lowercase hex HMAC-SHA256 tag of `message`
