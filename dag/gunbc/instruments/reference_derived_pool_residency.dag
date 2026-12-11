@@ -846,6 +846,90 @@ fn host_route() -> std.process.ProcessExit {
   std.process.ExitSuccess
 }
 
+// THE APPROVED LEAF'S CALL SITE (operator via stern-ant-257 msg_186b6811; blocking ask
+// msg_81900f49): the host door - the SAME full population host_route answers (full_roots pool and
+// importers, residency_exclude) - routed through the ENTRY-MODE FILL the producer already has
+// (declared_facts_closing_import_modules -> located_over -> reference_derived_context_for_items ->
+// fold_outcome, the exact route entry_mode_check certifies at closing scale), instead of the
+// dependency door that died at ~81369 host edges and 7.65 GB without ever printing a digest.
+// PRODUCER GUARD: a FullNodeMode index refuses the leg (the seal entry_mode_check enforces, lifted
+// to the door), so a Node-riding projection cannot be reported as bounded. The old host_route above
+// stays byte-identical as the BEFORE twin: the pair is the accepted/RED control at production scale.
+fn host_route_entry() -> std.process.ProcessExit {
+  let _tag = mark(field: "leg", value: "host_route_entry")
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) { !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+  )
+  let _imp_line = mark(field: "host_importers", value: to_string(value: std.algebra.length(xs: importers)))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: full_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "entry_mode_discovery")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the discovery refused; the entry door is not observable")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: full_roots,
+        mint_stage: "entry_host_mint",
+        ingest_stage: "entry_host_ingest",
+        locate_stage: "entry_host_located"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          match v2.lens.module_graph.reference_derived_context_for_items(items: items) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
+              std.process.exit_failure(reason: "rdpr: the fold context refused")
+            v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+              let idx = ctx.symbol_index
+              let _mode_line = mark(
+                field: "index_entry_mode",
+                value: match idx.entry_mode {
+                  v2.std.symbol_index.AuthoredFactsMode => "AuthoredFactsMode"
+                  v2.std.symbol_index.FullNodeMode => "FullNodeMode"
+                }
+              )
+              let keys = std.algebra.map_support_keys(m: idx.entries)
+              let total = std.algebra.length(xs: keys)
+              let authored = std.algebra.length(
+                xs: filter(
+                  xs: keys,
+                  predicate: fn(k) { v2.std.symbol_index.symbol_index_entry_is_facts(index: idx, qualified_path: k) }
+                )
+              )
+              let _total_line = mark(field: "entries_total", value: to_string(value: total))
+              let _authored_line = mark(field: "entries_authored", value: to_string(value: authored))
+              let full_node_mode = match idx.entry_mode {
+                v2.std.symbol_index.FullNodeMode => true
+                v2.std.symbol_index.AuthoredFactsMode => false
+              }
+              if full_node_mode {
+                std.process.exit_failure(reason: "rdpr: producer guard - the host door rode a FullNodeMode index; not reportable as bounded")
+              } else if authored == 0 {
+                std.process.exit_failure(reason: "rdpr: the reference index is not facts-backed; the measurement is vacuous")
+              } else {
+                match fold_outcome(roots: full_roots, facts: importers, items: items) {
+                  v2.std.diagnostic.Rejected { diagnostics: d } => {
+                    let _stage_line = mark(field: "refused_stage", value: "entry_host_fold")
+                    let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                    std.process.exit_failure(reason: "rdpr: the facts-backed fold refused; the entry door cannot answer")
+                  }
+                  v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+                    let _edges_line = mark(field: "host_edges", value: to_string(value: std.algebra.length(xs: edges)))
+                    let _digest_line = mark(field: "host_edge_digest", value: edge_projection_digest(edges: edges))
+                    let _peak = mark_peak(stage: "host_route_entry")
+                    std.process.ExitSuccess
+                  }
+                }
+              }
+            }
+          }
+      }
+  }
+}
+
 // ---------------------------------------------------------------- THE CORPUS DIAGNOSTICS
 // The two digests the read authority compares bytes against, printed so the placeholder arm of
 // read_check_placeholder is readable as a number rather than a claim. Production does not mint either
