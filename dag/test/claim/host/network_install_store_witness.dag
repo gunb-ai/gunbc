@@ -21,7 +21,7 @@ import std.durable_exclusive_hold {
   HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable,
 }
 import gunbc.host.network_install {
-  HoldFree, HoldHeldBy, HoldUnreadable, NetworkInstallHoldReading,
+  HoldFree, HoldAcquired, HoldHeldBy, HoldUnreadable, NetworkInstallHoldReading,
 }
 import gunbc.fleet.site_pxe_edge_converge {
   site_pxe_edge_ci_install_requests, site_pxe_edge_no_install_requests,
@@ -219,6 +219,7 @@ test fn w_a_held_slot_names_its_holder() -> Bool {
   }) {
     HoldHeldBy { owner: owner } => (owner as String) == "arrival/srv15/fleet-converge-run-17"
     HoldFree => false
+    HoldAcquired { fence: _ } => false
     HoldUnreadable { detail: _ } => false
   }
 }
@@ -228,10 +229,12 @@ test fn w_an_absent_or_released_slot_is_free() -> Bool {
   match network_install_hold_reading(observed: HoldSlotAbsent) {
     HoldFree => match network_install_hold_reading(observed: HoldSlotFree { generation: 4, released_by: "gunbc.host.network_install_store" as DurableHoldReleaseRef }) {
       HoldFree => true
+      HoldAcquired { fence: _ } => false
       HoldHeldBy { owner: _ } => false
       HoldUnreadable { detail: _ } => false
     }
     HoldHeldBy { owner: _ } => false
+    HoldAcquired { fence: _ } => false
     HoldUnreadable { detail: _ } => false
   }
 }
@@ -245,9 +248,11 @@ test fn w_a_slot_nobody_can_read_is_never_free() -> Bool {
       match network_install_hold_reading(observed: HoldObservationUnavailable { cause: CasUnreadableMalformed { detail: "the store refused" } }) {
         HoldUnreadable { detail: _ } => (detail as String) == "payload lacked the owner tag"
         HoldFree => false
+        HoldAcquired { fence: _ } => false
         HoldHeldBy { owner: _ } => false
       }
     HoldFree => false
+    HoldAcquired { fence: _ } => false
     HoldHeldBy { owner: _ } => false
   }
 }

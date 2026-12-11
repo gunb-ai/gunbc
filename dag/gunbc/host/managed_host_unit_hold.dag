@@ -13,7 +13,7 @@ import std.durable_exclusive_hold {
   HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
   HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
   DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-  DurableHoldRecoveryRefusal,
+  DurableHoldRecoveryRefusal, Fence, hold_fence_of, DurableHoldRef,
   HoldRecoveryNothingHeld, HoldRecoveryHolderLive, HoldRecoveryHolderUnobservable, HoldRecoverySlotMoved,
   HoldRecoveryReportForAnotherHolder, HoldRecoverySlotUndecodable, HoldRecoveryObservationUnavailable,
 }
@@ -40,7 +40,7 @@ import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleaseOutcome,
   FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, observe_file_hold,
+  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
   FileHoldRecoveryPlanned, FileHoldRecoveryNotEligible, file_hold_recovery_assess,
   file_hold_recover_dead_holder, FileHoldDeadHolderRecovery, FileHoldDeadHolderRecovered,
   FileHoldDeadHolderHolderLive, FileHoldDeadHolderHolderUnobservable, FileHoldDeadHolderNotEligible,
@@ -535,6 +535,7 @@ type UnitHoldProof sole_constructor {
   owner: DurableHoldOwnerRef
   generation: CasGeneration
   store: UnitHoldStore
+  acquisition_fence: Fence
 }
 
 type UnitHoldAcquisition
@@ -640,8 +641,8 @@ fn unit_hold_minted(subject: AdmittedUnitHoldSubject, outcome: FileHoldAcquireOu
   ]
 {
   match outcome {
-    FileHoldAcquired { slot_key: _, owner: o, generation: g } =>
-      UnitHeld { proof: UnitHoldProof { subject: subject, owner: o, generation: g, store: store } }
+    FileHoldAcquired { slot_key: _, owner: o, generation: g, acquisition_fence: fence } =>
+      UnitHeld { proof: UnitHoldProof { subject: subject, owner: o, generation: g, store: store, acquisition_fence: fence } }
     FileHoldOccupied { slot_key: _, holder: _, generation: _ } => unit_hold_not_acquired(outcome: outcome)
     FileHoldAcquireLost { slot_key: _ } => unit_hold_not_acquired(outcome: outcome)
     FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => unit_hold_not_acquired(outcome: outcome)
@@ -838,6 +839,8 @@ fn probe_hold_release_refused(refusal: DurableHoldReleaseRefusal) -> ProbeHoldRe
     HoldReleaseAlreadyFree { generation: _, released_by: _ } => ProbeHoldAlreadyFree
     HoldReleaseHeldByAnotherOwner { generation: _, holder: h } => ProbeHoldNotOurs { holder: h as String }
     HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => ProbeHoldStale { detail: "the slot moved to another generation after it was observed" }
+    HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
+      ProbeHoldStale { detail: "the presented acquisition names a different hold than the slot being released" }
     HoldReleaseSlotUndecodable { generation: _, detail: d } => ProbeHoldUnreleased { cause: concat("slot undecodable: ", d as String) }
     HoldReleaseObservationUnavailable { cause: _ } => ProbeHoldUnreleased { cause: "the store could not be read" }
   }
@@ -897,7 +900,9 @@ fn kvm_observer_release_on_store_host(executor: UnitHoldStoreExecutor, run_id: N
     ProbeHoldForeignNoop { holder: h } => ProbeHoldNotOurs { holder: h }
     ProbeHoldUnobservable { cause: c } => ProbeHoldUnreleased { cause: c }
     ProbeHoldReleaseAt { owner: o, generation: g } =>
-      match file_hold_release_assess(root: executor.store.root, slot_key: key, owner: o, acquired_generation: g, released_by: concat("kvm-observer-always-release:", run_id as String) as DurableHoldReleaseRef) {
+      // OBSERVER RELEASE (named (c)): the kvm observer frees a hold it only ever OBSERVED, so it presents the
+      // head it read (owner and generation from the observation); the guards that act are owner-match and generation.
+      match file_hold_release_assess(root: executor.store.root, slot_key: key, owner: o, presented: hold_fence_of(hold: file_hold_ref(root: executor.store.root, slot_key: key), generation: g), released_by: concat("kvm-observer-always-release:", run_id as String) as DurableHoldReleaseRef) {
         FileHoldReleaseNotEligible { slot_key: _, refusal: r } => probe_hold_release_refused(refusal: r)
         FileHoldReleasePlanned { plan: p } =>
           match file_hold_release_commit(plan: p) {
@@ -925,7 +930,7 @@ type UnitHoldReleaseOutcome
   | UnitHoldLeftHeld { cause: NonEmptyStr }
 
 fn unit_hold_release_outcome(proof: UnitHoldProof) -> UnitHoldReleaseOutcome {
-  match file_hold_release_assess(root: proof.store.root, slot_key: proof.subject.key, owner: proof.owner, acquired_generation: proof.generation, released_by: proof.owner as String as DurableHoldReleaseRef) {
+  match file_hold_release_assess(root: proof.store.root, slot_key: proof.subject.key, owner: proof.owner, presented: proof.acquisition_fence, released_by: proof.owner as String as DurableHoldReleaseRef) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => UnitHoldLeftHeld { cause: "the slot no longer showed this run's hold" as NonEmptyStr }
     FileHoldReleasePlanned { plan: p } =>
       match file_hold_release_commit(plan: p) {
@@ -1120,7 +1125,9 @@ fn maintenance_hold_release_on_store_host(executor: UnitHoldStoreExecutor) -> Pr
         UnitHoldOwnerDecoded { owner: HostResetReturn { attempt: a } } =>
           exit_failure(reason: join([label, ": held by ", unit_hold_owner_label(o: HostResetReturn { attempt: a }), ", not by maintenance; that run frees its own hold"], ""))
         UnitHoldOwnerDecoded { owner: OperatorMaintenance { reason: _ } } =>
-          match file_hold_release_assess(root: executor.store.root, slot_key: executor.subject.key, owner: o, acquired_generation: g, released_by: "operator-maintenance-release" as DurableHoldReleaseRef) {
+          // OBSERVER RELEASE (named (c)): operator maintenance frees an OperatorMaintenance-owned hold it only
+          // OBSERVED; it presents the observed head, and owner-match plus generation staleness are the acting guards.
+          match file_hold_release_assess(root: executor.store.root, slot_key: executor.subject.key, owner: o, presented: hold_fence_of(hold: file_hold_ref(root: executor.store.root, slot_key: executor.subject.key), generation: g), released_by: "operator-maintenance-release" as DurableHoldReleaseRef) {
             FileHoldReleaseNotEligible { slot_key: _, refusal: _ } => exit_failure(reason: concat(label, ": slot moved before release; re-run"))
             FileHoldReleasePlanned { plan: p } =>
               match file_hold_release_commit(plan: p) {
