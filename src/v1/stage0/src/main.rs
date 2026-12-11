@@ -1034,19 +1034,36 @@ fn run_verb(
     // every bootstrap operation row. Whole-tree `resolve_entry_graph` stays the compile / floor
     // consumer, never a run fallback. The resolve refuses every interpreter-blocking diagnostic
     // itself, so no second gate over the same set follows it here.
+    // THE RESOLVED-PROGRAM STORE IS NAMED BY THE BINARY: the provisioned directory beside the
+    // executable this process runs (gunbc.design_ruling
+    // resolved_program_store_beside_the_binary_operator_ruled_2026_12_10). Every unit already names its
+    // binary, so no flag and no environment variable carries the store.
+    let store = match cli_run::resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => {
+            return Verdict {
+                status: cause.exit_status(),
+                message: Some(format!("error: {cause}")),
+            };
+        }
+    };
     let (graph, ctx) = match cli_run::load_entry_for_functions(
         source_roots,
         entry_file,
         &to_run,
         execution_mode,
+        store.as_deref(),
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
+            let what = match cause {
+                cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
+                cli_run::LoadEntryRefusal::Store(_)
+                | cli_run::LoadEntryRefusal::WrongAccount(_) => "run refused",
+            };
             return Verdict {
-                status: 1,
-                message: Some(format!(
-                    "error: resolve failed for {entry_file}\n  cause: {cause}"
-                )),
+                status: cause.exit_status(),
+                message: Some(format!("error: {what} for {entry_file}\n  cause: {cause}")),
             };
         }
     };

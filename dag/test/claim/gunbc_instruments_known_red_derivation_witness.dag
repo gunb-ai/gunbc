@@ -65,7 +65,12 @@ import gunbc.instruments.known_red_derivation {
 import gunbc.rung_drop.v1_required_lanes_withdrawn { v1_required_lanes_withdrawn }
 import std.dissolution { dissolution_is_bound }
 import std.decl_ref { declaration_ref_display_key }
-import gunbc.dissolution_observation { dissolution_census_pool_roots }
+import v2.lens.module_graph {
+  ModuleDeclarationNotThere,
+  ModuleDeclarationRead,
+  ModuleDeclarationUnreadable,
+  module_declaration_reading,
+}
 
 // THE ARMS THIS FILE GIVES THE INSTRUMENT. Each one supplies the two things a run supplies — the
 // subjects it owes and what the children printed — and asks the fold what it concluded. Nothing here
@@ -1660,26 +1665,28 @@ test fn the_decoder_deferral_carrier_names_the_capability_the_owner_and_the_trig
       == declaration_ref_display_key(ref: known_red_transport_decoder_target)
 }
 
-// THE HONEST FAILURE MODE OF A BOUND TRIGGER, ASSERTED FROM THE OBSERVER'S OWN ROOTS. A trigger nobody can
+// THE HONEST FAILURE MODE OF A BOUND TRIGGER, ASSERTED FROM THE OBSERVER'S OWN ROUTE. A trigger nobody can
 // observe is the same lie as an unbound one, only slower to notice: `dissolution_status` reports Pending both
 // when the declaration has not appeared and when the census cannot see the file it would appear in -- and this
-// trigger names a Rust file under `src/v1`, while `dissolution_census_pool_roots` covers `dag` and `src/v2`
-// and the index walks `.dag` files. So Pending today means NOTHING about whether the harness lane delivered,
-// and the row has to say so rather than look like a tracked commitment. This claim FAILS the moment that
-// changes -- the pool widened to reach the Rust lane (the row becomes genuinely observable, and someone must
-// then actually watch it), or my trigger moved somewhere the pool already walks -- because both sides of the
-// assertion are read from the data that decides the question, not written down twice.
-test fn the_bound_decoder_trigger_is_unobservable_in_the_census_pool() -> Bool {
-  let pool = dissolution_census_pool_roots
-  // The file the (retargeted) trigger names is the Rust harness file; the census pool reads .dag files
-  // under dag and src/v2, so no pool root can be a prefix of it. Both halves are read from the data.
-  (pool |> length) > 0
-    && !any(
-      xs: pool,
-      predicate: fn(root) {
-        starts_with(s: "src/v1/stage0/src/target_invocation_host.rs", prefix: root)
-      }
-    )
+// trigger names the Rust harness lane (`v1_compiler.target_invocation_host::evaluated_claim_verdict`), which is
+// not a module the keyed census can read at all. So Pending today means NOTHING about whether the harness lane
+// delivered, and the row has to say so rather than look like a tracked commitment.
+//
+// The check used to be stated against `dissolution_census_pool_roots`, the pool roots the host corpus read
+// walked. That read is deleted (gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated): the census is keyed now -- a cited ref names its module, the
+// module's path follows from its name, and that ONE file is read through the compiler's front end -- so the
+// claim asks the keyed route itself what it can see of the trigger's module, and requires the answer to be
+// NOT THERE (the name derives no module file). NOT THERE is the answer that makes the trigger unobservable;
+// READ would mean a real .dag module declares it, and UNREADABLE would mean the route could not answer --
+// neither licenses the "nobody can observe it" reading, so both fail this claim. It goes red exactly when the
+// trigger becomes observable: a module file at that derived path appears, or the trigger moves to one.
+test fn the_bound_decoder_trigger_is_unobservable_to_the_keyed_census() -> Bool {
+  match module_declaration_reading(module_name: known_red_transport_decoder_target.module_path as String) {
+    ModuleDeclarationNotThere { module_name: _, cause: _ } => true
+    ModuleDeclarationRead { fact: _ } => false
+    ModuleDeclarationUnreadable { module_name: _, cause: _ } => false
+  }
 }
 // THE FLOOR CAUSE CITES THE WITHDRAWAL ROW BY ITS IDENTITY, AND A RENAME TURNS THIS RED. The instrument does
 // not import the ledger row (a ledger row is a design record), so its printed citation is a spelling; this

@@ -4,10 +4,6 @@ import std.types { NonEmptyStr }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import extdeps.filesystem.filesystem_io { Filesystem }
-import std.witness_admission {
-  WitnessConsumerCadence,
-  witness_cadence_has_scheduled_route,
-}
 import gunbc.compiler_frontend_program_interlock {
   ProgramMilestone,
   SelfHostWholeCorpusPopulationDerived,
@@ -23,7 +19,6 @@ import gunbc.compiler_frontend_program_interlock {
   milestone_label,
   milestone_prerequisites,
 }
-import gunbc.emit_subject_clean_frontier { emit_ratchet_runner_cadence }
 import gunbc.rung_drop { RungDrop, Standing, Retired, Superseded, Dissolved }
 import gunbc.rung_drop.v2_native_route_off_the_merge_path { v2_native_route_off_the_merge_path }
 import gunbc.self_host_behavioral_equivalence_receipt {
@@ -115,6 +110,7 @@ type MissingInstrument
   | LiveTreeCompilePhaseMeasurement
   | SeedDeletionObservation
   | ScopedClosureEmitReceipt
+  | RosterCandidateSetWithoutCorpusScan
 
 fn missing_instrument_label(i: MissingInstrument) -> String {
   match i {
@@ -123,6 +119,7 @@ fn missing_instrument_label(i: MissingInstrument) -> String {
     PersistedPromotionOutcome => "a persisted PromotionOutcome over a named candidate"
     SeedDeletionObservation => "an observation of the live tree that the v1 seed families (interpreter, cli_run, seed harness, interpreter floor) are ABSENT, read from the tree rather than from an authored roster"
     ScopedClosureEmitReceipt => "a persisted receipt, keyed by tree identity, that the two retained compiler closures (v2.compiler.source_root_eval, v2.cli.compile_cli) and the declared seed-retained rows emitted Rust that cargo built with zero blocking diagnostics -- the required v2-bootstrap job establishes this on every run but persists nothing the corpus can read"
+    RosterCandidateSetWithoutCorpusScan => "a candidate set of entry modules for a restored ratchet or shard-totality roster, derived WITHOUT a whole-corpus fact scan -- the keyed module_declaration_facts census this program deleted in gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated; a census re-minted under a new name is the same refused instrument"
     LiveTreeCompilePhaseMeasurement => "a compile-phase board measured on the TREE UNDER JUDGMENT and joined to the receipt series by tree identity, which is what gunbc.self_host_compile_phase_frontier compile_phase_frontier_coverage consumes -- gated on an in-epoch receipt first and an affordable whole-closure measurement second, both named in this instrument's obstacle"
   }
 }
@@ -208,6 +205,7 @@ fn missing_instrument_obstacle(i: MissingInstrument) -> InstrumentObstacle {
     SeedDeletionObservation => NotBuilt
     ScopedClosureEmitReceipt => NotBuilt
     LiveTreeCompilePhaseMeasurement => census_retired_obstacle()
+    RosterCandidateSetWithoutCorpusScan => NotBuilt
   }
 }
 
@@ -297,23 +295,6 @@ fn emitter_retained_artifact_outstanding() -> List<String> {
     |> map(row => concat("stage0-divergent:", row.basename))
 }
 
-// DEFINITIONAL for the OBSERVATION half only. The milestone is that the ratchet runner is enrolled
-// as something that runs; `std.witness_admission` is the single authority for whether a cadence has
-// a scheduled route, and `emit_subject_clean_frontier` is the single authority for which cadence
-// the runner declares. This module consults them rather than minting a second "does anything run
-// this" vocabulary beside them.
-//
-// IT DOES NOT REACH THE GATE HALF, which is why S4b has its own arm below: one cadence row
-// cannot distinguish "taken and persisted" from "merge-blocking", so deriving both from it would
-// let enrolling an observation read as enrolling a gate -- the fused-variant defect the interlock
-// was split four times to remove, committed by its reader instead.
-fn ratchet_observation_outstanding(cadence: WitnessConsumerCadence) -> List<String> {
-  if witness_cadence_has_scheduled_route(cadence: cadence) {
-    []
-  } else {
-    ["gunbc.instruments.emit_subject_clean_ratchet: declared cadence has no scheduled route"]
-  }
-}
 
 // A standing drop's outstanding population, parameterized on the row so both arms are authorable
 // at fixture grain. A standing drop is outstanding at its own identity, and a retired drop is
@@ -343,12 +324,10 @@ fn milestone_status(m: ProgramMilestone) -> MilestoneStanding {
         cause: needs(i: PhaseCargoExecutionFact)
       }
     SelfHostRatchetObservationEnrolled =>
-      standing_from_evidence(
-        e: observe_outstanding(
-          subject: "self-host S4a: ratchet enrolled as an observation" as NonEmptyStr,
-          outstanding: ratchet_observation_outstanding(cadence: emit_ratchet_runner_cadence)
-        )
-      )
+      NotDerivable {
+        why: "the runner this milestone enrolled (gunbc.instruments.emit_subject_clean_ratchet) was deleted as a whole-corpus census in gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated (layer 1): its roster came from the keyed module_declaration_facts census over every .dag under the pool roots, its report had no executing consumer, and the host fast path mirrored that discovery. The classification carriers it stood on (gunbc.emit_subject_clean_frontier) remain and are tested over fixtures; enrolling a successor needs a candidate set derived without a whole-corpus fact scan, which is the restoring trigger on gunbc.rung_drop compile_clean_shard_and_emit_ratchet_corpus_censuses" as NonEmptyStr,
+        cause: needs(i: RosterCandidateSetWithoutCorpusScan)
+      }
     // RESTATED 2026-11-08 (gunbc.design_ruling::self_host_scope_is_the_compiler_closures). S4b is a
     // merge-blocking NATIVE gate over the two retained compiler closures, discharged by the compiler
     // refusing on the route, never by a census -- so it no longer awaits the retired live-tree

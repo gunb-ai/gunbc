@@ -1,12 +1,14 @@
 module gunbc.auth.approval_device_redemption
 
-import std.access { AccessRefusal }
+import std.access { AccessRefusal, access_refusal_reason }
 import gunbc.managed_directory { ManagedDirectory, DirectoryDependent, EntriesUnmanaged }
 import gunbc.ownership { Ensured }
 import std.effect_grant { Read, Write, Execute }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
-import std.types { NonEmptyStr, String, Timestamp, Int, List, FilePath }
+import std.types { NonEmptyStr, String, Timestamp, Int, List, FilePath, http_status_of }
 import std.logic { Bool }
+import std.delivery { Delivery, settled_by_answer, uncertain, proven_not_sent }
+import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
 import std.optional { Absent, Present }
 import std.decl_ref { decl_ref }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -109,13 +111,29 @@ type PushProvider
   = ProviderApns
   | ProviderFcm
 
-type PushProviderOutcome
+// THE ANSWER AN ANSWERED PUSH CARRIES BESIDE THE DELIVERY STANDING (std.delivery). Only the arms a
+// provider ANSWERS with belong here: a transport drop, an undecodable body and a refused credential are
+// the carrier's Uncertain / ProvenNotSent, not arms of this type. retryable is Apple's reading of its own
+// status -- a domain fact beside the carrier, never a resend licence (the notification-delivery policy is
+// the module's own, stated by its collapse id; re-sends collapse by collapse id, not by a carrier rule).
+type PushDeliveryAnswer
   = PushProviderAccepted { provider: PushProvider, receipt: NonEmptyStr }
   | PushProviderRefused { provider: PushProvider, status: Int, detail: String, retryable: Bool }
   | PushRegistrationInvalid { provider: PushProvider, detail: String }
-  | PushProviderUnreached { provider: PushProvider, cause: String }
-  | PushProviderUndecodable { provider: PushProvider, status: Int, cause: String }
-  | PushProviderNotSent { provider: PushProvider, refusal: AccessRefusal }
+
+// THE PROVIDER FACTS THAT OUTLIVE AN UNCERTAIN PUSH, CARRIED TYPED BESIDE THE CARRIER -- not flattened into
+// the cause text. The precedent is family 2's accepted FleetKeypairMintUncertain (a named record as the
+// carrier's uncertainty payload, fields read by consumers rather than parsed from a string). The server-error
+// arm fills provider_status and provider_retryable with what the provider actually returned; the fields neither
+// settle the delivery nor license a resend -- they are the provider's own reading, kept so the renderer and the
+// operator-facing receipt read them as data. A fact is only set when it genuinely exists: an undecodable body
+// carries a status but no classifiable retryable, so provider_retryable stays Absent there; a transport drop
+// or a pre-dispatch credential refusal has neither.
+type PushDeliveryUncertainty {
+  cause: NonEmptyStr,
+  provider_status: Int?,
+  provider_retryable: Bool?,
+}
 
 fn apns_refusal_retryable(c: ApnsRefusalClass) -> Bool {
   match c {
@@ -134,25 +152,57 @@ fn apns_refusal_retryable(c: ApnsRefusalClass) -> Bool {
 
 // APNs 410 is the one refusal that is a REGISTRATION fact: the token is dead and will never work,
 // so the remedy is re-registration, not retry.
-fn push_outcome_of_apns(o: ApnsSendOutcome) -> PushProviderOutcome {
+// THE SEND, CLASSIFIED ONTO THE CARRIER. The standing is what is known about TRANSMISSION; the provider's
+// answered reply (accepted / refused / registration-dead) is the domain answer carried BESIDE it. A server-error
+// status spans a push that may have reached the device before the handler failed, so it is Uncertain by the
+// shared law (extdeps.transports.rest::mutation_status_is_commit_ambiguous), NOT an answered refusal; its
+// Apple-assigned retryable stays beside the carrier as a domain fact, never a resend licence. A refused
+// provider credential provably never dispatched, so it is ProvenNotSent (the module's own collapse-id policy,
+// not a carrier rule, decides whether a still-Uncertain push may be re-sent).
+fn push_outcome_of_apns(o: ApnsSendOutcome) -> Delivery<PushDeliveryAnswer, PushDeliveryUncertainty> {
   match o {
-    ApnsAccepted { apns_id } => PushProviderAccepted { provider: ProviderApns, receipt: apns_id }
+    ApnsAccepted { apns_id } => settled_by_answer(answer: PushProviderAccepted { provider: ProviderApns, receipt: apns_id })
     ApnsRefused { status, class, reason } =>
-      match class {
-        ApnsTokenUnregistered => PushRegistrationInvalid { provider: ProviderApns, detail: reason }
-        ApnsBadRequest => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsAuthenticationRefused => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsBadPath => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsBadMethod => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsPayloadTooLarge => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsTooManyRequests => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsServerError => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsServiceUnavailable => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
-        ApnsStatusUnlisted { status: _ } => PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) }
+      if apns_status_is_commit_ambiguous(status: status) {
+        // The server-error status spans a push that may have reached the device before the handler failed, so the
+        // standing is Uncertain (extdeps.transports.rest::mutation_status_is_commit_ambiguous). The provider's numeric
+        // status and its own retryable reading ride the uncertainty as TYPED fields beside the carrier (they neither
+        // settle the delivery nor license a resend) -- the renderer reads them as data, not by parsing the cause.
+        uncertain(cause: PushDeliveryUncertainty {
+          cause: concat("the provider answered with a server-error status, which does not establish that the push did not land: ", reason) as NonEmptyStr,
+          provider_status: Present { value: status },
+          provider_retryable: Present { value: apns_refusal_retryable(c: class) },
+        })
+      } else {
+        match class {
+          ApnsTokenUnregistered => settled_by_answer(answer: PushRegistrationInvalid { provider: ProviderApns, detail: reason })
+          _ => settled_by_answer(answer: PushProviderRefused { provider: ProviderApns, status: status, detail: reason, retryable: apns_refusal_retryable(c: class) })
+        }
       }
-    ApnsUnreached { cause } => PushProviderUnreached { provider: ProviderApns, cause: cause }
-    ApnsUndecodable { status, cause } => PushProviderUndecodable { provider: ProviderApns, status: status, cause: cause }
-    ApnsNotSent { refusal: r } => PushProviderNotSent { provider: ProviderApns, refusal: r }
+    ApnsUnreached { cause } => uncertain(cause: PushDeliveryUncertainty {
+      cause: concat("no response arrived for the push, so whether it landed is unknown: ", cause) as NonEmptyStr,
+      provider_status: Absent,
+      provider_retryable: Absent,
+    })
+    ApnsUndecodable { status: s, cause: cause } => uncertain(cause: PushDeliveryUncertainty {
+      cause: concat("the provider answered with a body this client could not decode, so the outcome is unread rather than known: ", cause) as NonEmptyStr,
+      provider_status: Present { value: s },
+      provider_retryable: Absent,
+    })
+    ApnsNotSent { refusal: r } => proven_not_sent(cause: PushDeliveryUncertainty {
+      cause: concat("the provider credential was refused before dispatch; no notification was sent: ", access_refusal_reason(refusal: r)) as NonEmptyStr,
+      provider_status: Absent,
+      provider_retryable: Absent,
+    })
+  }
+}
+
+// A 5xx ON THE PUSH POST IS COMMIT-AMBIGUOUS by the SHARED law, not an APNs table: admit the Int as an
+// HttpStatus and ask extdeps.transports.rest. An out-of-range status can only be an answered refusal.
+fn apns_status_is_commit_ambiguous(status: Int) -> Bool {
+  match http_status_of(status) {
+    Present { value: s } => mutation_status_is_commit_ambiguous(status: s)
+    Absent => false
   }
 }
 

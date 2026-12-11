@@ -474,6 +474,7 @@ pub fn emitted_crate_dependencies(
                 "2".to_string(),
                 Rc::new(vec!["json".to_string()]),
             ),
+            emitted_crate_registry_dep("sha2".to_string(), "0.10".to_string(), Rc::new(vec![])),
         ]);
         let cli_deps = if demand.renders_clap_cli.clone() {
             Rc::new(vec![emitted_crate_registry_dep(
@@ -576,6 +577,14 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 version: "0.1".to_string(),
                 default_features: true,
                 features: Rc::new(vec!["emoji".to_string()]),
+            }),
+        }),
+        Rc::new(CargoDependency {
+            name: "sha2".to_string(),
+            source: Rc::new(CargoDepSource::RegistryDep {
+                version: "0.10".to_string(),
+                default_features: true,
+                features: Rc::new(vec![]),
             }),
         }),
     ])
