@@ -332,14 +332,13 @@ pub fn emit_simple_expr(
                     for child in expr.children.clone().iter().cloned() {
                         __result.push(match (*child.expr_data.clone()).clone() {
                             ExprData::ExprLiteral {
-                                value: ref __rc_value,
-                                ..
+                                value: ref value, ..
                             } if matches!(
-                                __rc_value.as_ref(),
+                                value.as_ref(),
                                 LiteralValue::LitStr { value: _, .. }
                             ) =>
                             {
-                                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
+                                let LiteralValue::LitStr { value: text, .. } = value.as_ref()
                                 else {
                                     unreachable!()
                                 };
@@ -970,10 +969,9 @@ pub fn emit_declared_optional_row_json(
 ) -> Rc<EmitterOutcome> {
     match (*value.expr_data.clone()).clone() {
         ExprData::ExprLiteral {
-            value: ref __rc_value,
-            ..
-        } if matches!(__rc_value.as_ref(), LiteralValue::LitNull) => {
-            let LiteralValue::LitNull = __rc_value.as_ref() else {
+            value: ref value, ..
+        } if matches!(value.as_ref(), LiteralValue::LitNull) => {
+            let LiteralValue::LitNull = value.as_ref() else {
                 unreachable!()
             };
             Rc::new(EmitterOutcome::Emitted {
@@ -5647,10 +5645,9 @@ pub fn child_from_key(
         .clone()
         {
             ExprData::ExprLiteral {
-                value: ref __rc_value,
-                ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
+                value: ref value, ..
+            } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: s, .. } = value.as_ref() else {
                     unreachable!()
                 };
                 Some(s.clone())
@@ -5786,10 +5783,9 @@ pub fn file_transport_declared_verb(
     match crate::v1_std_core::transport_verb(t, source_indices) {
         Some(v) => match (*v.expr_data.clone()).clone() {
             ExprData::ExprLiteral {
-                value: ref __rc_value,
-                ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
+                value: ref value, ..
+            } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: s, .. } = value.as_ref() else {
                     unreachable!()
                 };
                 Some(s.clone())
@@ -5935,10 +5931,9 @@ pub fn file_transport_path_is_renderable(
     match crate::v1_std_core::transport_base_path(t, source_indices) {
         Some(p) => match (*p.expr_data.clone()).clone() {
             ExprData::ExprLiteral {
-                value: ref __rc_value,
-                ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: _, .. } = __rc_value.as_ref() else {
+                value: ref value, ..
+            } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: _, .. } = value.as_ref() else {
                     unreachable!()
                 };
                 true
@@ -6794,10 +6789,9 @@ pub fn extract_string_interp_parts(expr: Rc<Node>) -> Rc<Vec<Rc<StringPart>>> {
         for child in expr.children.clone().iter().cloned() {
             __result.push(match (*child.expr_data.clone()).clone() {
                 ExprData::ExprLiteral {
-                    value: ref __rc_value,
-                    ..
-                } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                    let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref() else {
+                    value: ref value, ..
+                } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                    let LiteralValue::LitStr { value: text, .. } = value.as_ref() else {
                         unreachable!()
                     };
                     Rc::new(StringPart::Text {

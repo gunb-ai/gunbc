@@ -23562,10 +23562,9 @@ pub fn pattern_string_binding_name(path: Rc<Vec<String>>) -> String {
 pub fn positional_payload_string_guard(fb_pat: Rc<MatchPattern>, bind_name: String) -> String {
     match (*fb_pat.clone()).clone() {
         MatchPattern::LitPattern {
-            value: ref __rc_value,
-            ..
-        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-            let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
+            value: ref value, ..
+        } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+            let LiteralValue::LitStr { value: s, .. } = value.as_ref() else {
                 unreachable!()
             };
             v1_rt::concat(
@@ -23666,15 +23665,14 @@ pub fn collect_pattern_string_guards(
                                 if is_string_lit_pattern(fb_pat.clone()) {
                                     match (*fb_pat.clone()).clone() {
                                         MatchPattern::LitPattern {
-                                            value: ref __rc_value,
-                                            ..
+                                            value: ref value, ..
                                         } if matches!(
-                                            __rc_value.as_ref(),
+                                            value.as_ref(),
                                             LiteralValue::LitStr { value: _, .. }
                                         ) =>
                                         {
                                             let LiteralValue::LitStr { value: s, .. } =
-                                                __rc_value.as_ref()
+                                                value.as_ref()
                                             else {
                                                 unreachable!()
                                             };
@@ -24934,10 +24932,7 @@ pub fn analyze_rc_match(
 }
 
 pub fn rc_field_binder_name(field_name: String) -> String {
-    v1_rt::concat(
-        "__rc_".to_string(),
-        crate::v1_compiler_emit::emit_ident(field_name, RenderTarget::Rust),
-    )
+    crate::v1_compiler_emit::emit_ident(field_name, RenderTarget::Rust)
 }
 
 pub fn emit_pattern_rc_aware(
@@ -28233,15 +28228,9 @@ pub fn emit_rust_expr_string_interp(
                 for child in expr.children.clone().iter().cloned() {
                     __result.push(match (*child.expr_data.clone()).clone() {
                         ExprData::ExprLiteral {
-                            value: ref __rc_value,
-                            ..
-                        } if matches!(
-                            __rc_value.as_ref(),
-                            LiteralValue::LitStr { value: _, .. }
-                        ) =>
-                        {
-                            let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
-                            else {
+                            value: ref value, ..
+                        } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                            let LiteralValue::LitStr { value: text, .. } = value.as_ref() else {
                                 unreachable!()
                             };
                             Rc::new(StringPart::Text {
@@ -42398,15 +42387,13 @@ pub fn emit_service_new_method(
                             ) {
                                 Some(bu) => match (*bu.expr_data.clone()).clone() {
                                     ExprData::ExprLiteral {
-                                        value: ref __rc_value,
-                                        ..
+                                        value: ref value, ..
                                     } if matches!(
-                                        __rc_value.as_ref(),
+                                        value.as_ref(),
                                         LiteralValue::LitStr { value: _, .. }
                                     ) =>
                                     {
-                                        let LiteralValue::LitStr { value: s, .. } =
-                                            __rc_value.as_ref()
+                                        let LiteralValue::LitStr { value: s, .. } = value.as_ref()
                                         else {
                                             unreachable!()
                                         };
@@ -42517,7 +42504,7 @@ pub fn emit_auth_source_ctor(
     Some(variant) => if (variant.clone() == "EnvVar".to_string()) {
         match source_expr.children.clone().first().cloned() {
     Some(fi) => match (*crate::v1_std_core::field_init_node_value(fi.clone()).expr_data.clone()).clone() {
-    ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => { let LiteralValue::LitStr { value: env_name, .. } = __rc_value.as_ref() else { unreachable!() }; v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        auth_token: std::env::var(\"".to_string(), env_name.clone()), "\").expect(\"missing credential: ".to_string()), env_name.clone()), "\"),\n".to_string()) },
+    ExprData::ExprLiteral { value: ref value, .. } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => { let LiteralValue::LitStr { value: env_name, .. } = value.as_ref() else { unreachable!() }; v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("        auth_token: std::env::var(\"".to_string(), env_name.clone()), "\").expect(\"missing credential: ".to_string()), env_name.clone()), "\"),\n".to_string()) },
     _ => "        auth_token: compile_error!(\"EnvVar.name must be a string literal\"),\n".to_string(),
 },
     std::option::Option::None => "        auth_token: compile_error!(\"EnvVar requires a name field\"),\n".to_string(),
@@ -43208,12 +43195,11 @@ pub fn emit_rest_url_line(
         Some(path_node) => {
             match (*path_node.expr_data.clone()).clone() {
                 ExprData::ExprLiteral {
-                    value: ref __rc_value,
-                    ..
-                } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                    value: ref value, ..
+                } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
                     let LiteralValue::LitStr {
                         value: path_str, ..
-                    } = __rc_value.as_ref()
+                    } = value.as_ref()
                     else {
                         unreachable!()
                     };
@@ -43225,15 +43211,13 @@ pub fn emit_rest_url_line(
                         for child in path_node.children.clone().iter().cloned() {
                             __result.push(match (*child.expr_data.clone()).clone() {
                                 ExprData::ExprLiteral {
-                                    value: ref __rc_value,
-                                    ..
+                                    value: ref value, ..
                                 } if matches!(
-                                    __rc_value.as_ref(),
+                                    value.as_ref(),
                                     LiteralValue::LitStr { value: _, .. }
                                 ) =>
                                 {
-                                    let LiteralValue::LitStr { value: text, .. } =
-                                        __rc_value.as_ref()
+                                    let LiteralValue::LitStr { value: text, .. } = value.as_ref()
                                     else {
                                         unreachable!()
                                     };
@@ -43385,7 +43369,7 @@ pub fn emit_rest_auth_line(
     ExprData::ExprCall { .. } => {
                 let header_name = match auth.children.clone().first().cloned() {
     Some(arg_node) => match (*crate::v1_std_core::arg_value(arg_node.clone()).expr_data.clone()).clone() {
-    ExprData::ExprLiteral { value: ref __rc_value, .. } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => { let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else { unreachable!() }; s.clone() },
+    ExprData::ExprLiteral { value: ref value, .. } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => { let LiteralValue::LitStr { value: s, .. } = value.as_ref() else { unreachable!() }; s.clone() },
     _ => crate::v1_compiler_emit::emit_simple_expr(crate::v1_std_core::arg_value(arg_node.clone()), RenderTarget::Rust, source_indices.clone()),
 },
     std::option::Option::None => "x-api-key".to_string(),
@@ -44864,10 +44848,9 @@ pub fn shell_argv_element_is_string_word(
 ) -> bool {
     match (*arg.expr_data.clone()).clone() {
         ExprData::ExprLiteral {
-            value: ref __rc_value,
-            ..
-        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-            let LiteralValue::LitStr { value: _, .. } = __rc_value.as_ref() else {
+            value: ref value, ..
+        } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+            let LiteralValue::LitStr { value: _, .. } = value.as_ref() else {
                 unreachable!()
             };
             true
@@ -44909,10 +44892,9 @@ pub fn emit_shell_argv_element(
 ) -> String {
     match (*arg.expr_data.clone()).clone() {
         ExprData::ExprLiteral {
-            value: ref __rc_value,
-            ..
-        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-            let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
+            value: ref value, ..
+        } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+            let LiteralValue::LitStr { value: s, .. } = value.as_ref() else {
                 unreachable!()
             };
             v1_rt::concat(
@@ -44929,15 +44911,9 @@ pub fn emit_shell_argv_element(
                 for child in arg.children.clone().iter().cloned() {
                     __result.push(match (*child.expr_data.clone()).clone() {
                         ExprData::ExprLiteral {
-                            value: ref __rc_value,
-                            ..
-                        } if matches!(
-                            __rc_value.as_ref(),
-                            LiteralValue::LitStr { value: _, .. }
-                        ) =>
-                        {
-                            let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
-                            else {
+                            value: ref value, ..
+                        } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                            let LiteralValue::LitStr { value: text, .. } = value.as_ref() else {
                                 unreachable!()
                             };
                             Rc::new(StringPart::Text {
@@ -45322,12 +45298,11 @@ pub fn emit_file_path_line(
         let path_node = path_template.clone();
         match (*path_node.expr_data.clone()).clone() {
             ExprData::ExprLiteral {
-                value: ref __rc_value,
-                ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                value: ref value, ..
+            } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
                 let LiteralValue::LitStr {
                     value: path_str, ..
-                } = __rc_value.as_ref()
+                } = value.as_ref()
                 else {
                     unreachable!()
                 };
@@ -45347,14 +45322,13 @@ pub fn emit_file_path_line(
                     for child in path_node.children.clone().iter().cloned() {
                         __result.push(match (*child.expr_data.clone()).clone() {
                             ExprData::ExprLiteral {
-                                value: ref __rc_value,
-                                ..
+                                value: ref value, ..
                             } if matches!(
-                                __rc_value.as_ref(),
+                                value.as_ref(),
                                 LiteralValue::LitStr { value: _, .. }
                             ) =>
                             {
-                                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref()
+                                let LiteralValue::LitStr { value: text, .. } = value.as_ref()
                                 else {
                                     unreachable!()
                                 };

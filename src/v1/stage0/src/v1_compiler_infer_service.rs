@@ -1170,10 +1170,9 @@ pub fn data_string_literal_text(d: Rc<Node>) -> Option<String> {
     match d.body.clone() {
         Some(v) => match (*v.expr_data.clone()).clone() {
             ExprData::ExprLiteral {
-                value: ref __rc_value,
-                ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref() else {
+                value: ref value, ..
+            } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: text, .. } = value.as_ref() else {
                     unreachable!()
                 };
                 if (text.clone() == "".to_string()) {
@@ -1202,10 +1201,9 @@ pub fn service_endpoint_supply(
         std::option::Option::None => Rc::new(ServiceEndpointSupply::EndpointNotDeclared),
         Some(endpoint_node) => match (*endpoint_node.expr_data.clone()).clone() {
             ExprData::ExprLiteral {
-                value: ref __rc_value,
-                ..
-            } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-                let LiteralValue::LitStr { value: text, .. } = __rc_value.as_ref() else {
+                value: ref value, ..
+            } if matches!(value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
+                let LiteralValue::LitStr { value: text, .. } = value.as_ref() else {
                     unreachable!()
                 };
                 if (text.clone() == "".to_string()) {
