@@ -130,7 +130,7 @@ fn uncertain<A, N>(cause: N) -> Delivery<A, N> {
 fn settle_by_readback<A, N>(d: Delivery<A, N>, rb: Readback<A, N>) -> Delivery<A, N> {
   match d {
     Uncertain { cause } => match rb {
-      ObservedFinished { answer } => Answered { answer: answer, running: Finished }
+      ObservedFinished { answer } => Uncertain { cause: cause }  // PLANT S4A-M3: completion readback does not settle
       ObservedRunning { at: _ } => Uncertain { cause: cause }
       ReadbackUnavailable { cause: rc } => Uncertain { cause: rc }
     }
