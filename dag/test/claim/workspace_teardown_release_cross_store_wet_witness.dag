@@ -5,22 +5,22 @@ module test.claim.workspace_teardown_release_cross_store_wet_witness
 // The workspace teardown release derives the presented acquisition fence from RECORDED material:
 // the acquisition root read from the persisted WorkspaceReservationPlan for THIS reservation
 // (WorkspaceAllocation.plan), the reservation's recorded slot, and its recorded acquired generation
-// -- never from the operated cell store's own root. This claim establishes the identity law that the
+// -- never from the operated cell store's own root. These claims establish the identity law that the
 // route relies on, on the real file store: an acquisition recorded in ANOTHER store, presented against
 // the operated store over the SAME slot, owner and generation, is refused BY THE IDENTITY CHECK ITSELF
 // (FileHoldReleaseNotEligible{HoldReleasePresentedForAnotherHold}), while the operated store's OWN
-// recorded authority is accepted (FileHoldReleasePlanned) -- and the operated store's hold is left HELD,
-// because assessment only reads. This is the discriminating control for the reconstruction the leaf
-// deletes: restoring the operated-store reconstruction (the red) makes the foreign presentation name
-// the operated hold and flips cross-store to DID-NOT-HOLD.
+// recorded authority is accepted -- and the operated store's hold is left HELD. This is the discriminating
+// control for the operated-store reconstruction the leaf deletes.
 //
-// SAFETY (manager wet-safety gate): fabric_allocation_assess_release is pure (file_hold_release_assess
-// reads the slot and compares; it never writes), so no claim here commits a release and the readiness
-// tail (persist_cell_readiness_write / workspace_advance_released_readiness) is structurally unreachable.
-// Every store touched is claim-owned: the single allocation store minted under a temp dir by
-// allocation_witness_run.
+// SAFETY (manager wet-safety gate): the release is refused at assessment, so the recovery branch runs
+// (observe the operated hold -> WorkspaceStoreWriteRefused) and the readiness tail
+// (workspace_advance_released_readiness / persist_cell_readiness_write, which address the fixed
+// production readiness root recorded by cell_readiness_store_filesystem_receipt_gap) is never reached.
+// Every store touched is claim-owned under a temp dir: the operated allocation store (allocation_witness_run)
+// and the workspace store (fabric_wet_store). Assessment is write-free; only the claim's own acquire and
+// the claim-owned ledger write touch the filesystem.
 
-import std.types { Bool, NonEmptyStr }
+import std.types { Bool, NonEmptyStr, String }
 import std.process { ProcessExit }
 import std.durable_compare_and_set { CasGeneration, cas_generation }
 import std.durable_exclusive_hold {
@@ -36,9 +36,26 @@ import gunbc.fabric.fabric_control_plane {
   fabric_hold_owner, fabric_hold_release_ref, fabric_cell_allocation_key, fabric_money_reservation_ref,
 }
 import gunbc.workspace_allocation_release { workspace_release_reason }
+import gunbc.workspace_allocation { workspace_reservation_json }
 import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
-import test.claim.workspace_teardown_settlement_inhabitance_witness { settlement_fixture_reservation }
+import test.claim.workspace_teardown_settlement_inhabitance_witness { settlement_fixture_reservation, settlement_for }
+import extdeps.shell
+import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
+import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
+import test.claim.fabric.fabric_storage_fixture { FabricWetStoreReady, fabric_wet_store, fabric_fixture_instance }
+import test.claim.workspace_acquisition_storage_wet_witness { acquisition_fixture_write }
+import gunbc.workspace_allocation_store {
+  WorkspaceAllocation, WorkspaceWanted, WorkspaceReserved, workspace_owner_key, workspace_allocation_json,
+}
+import gunbc.workspace_reservation_record { workspace_reservation_plan_from_json }
+import extdeps.languages.json.emit { serialize_json, json_array, json_object, json_kv, json_string }
+import gunbc.runner.runner_microvm_lifecycle_realize { TeardownRun, ControllerRecovered }
+import gunbc.runner.runner_microvm_slot_controller { workspace_settle_teardown_result, SlotControllerOutcome, SlotControllerRan }
 
+// ASSESS-LEVEL, DISCRIMINATING: the identity law the route depends on, exercised directly on the real
+// file store. The only thing varied is the presented fence's ROOT. Foreign root -> refused by the identity
+// check; the operated store's own root -> planned (so the refusal above is specifically by resource
+// identity, not a blanket refusal). Assessment writes nothing, so the hold is still held afterwards.
 test fn an_acquisition_recorded_in_another_store_is_refused_by_the_identity_law_itself() -> ProcessExit {
   allocation_witness_run(template: "/tmp/gunbc_wscross.XXXXXX", claim: "an_acquisition_recorded_in_another_store_is_refused_by_the_identity_law_itself", body: fn(_bdir, b) {
     match settlement_fixture_reservation() {
@@ -51,29 +68,99 @@ test fn an_acquisition_recorded_in_another_store_is_refused_by_the_identity_law_
         match cas_generation(n: reservation.generation) {
           Absent => false
           Present { value: gen } => {
-            // The operated store B holds this reservation's cell under B's OWN recorded root.
-            let _acquired = fabric_allocation_acquire_hold(store: b, key: cell_key, owner: owner)
+            let _acq = fabric_allocation_acquire_hold(store: b, key: cell_key, owner: owner)
             match observe_file_hold(root: b.root, key: cell_key) {
               HoldSlotHeld { generation: _, owner: _ } => {
-                // (cross-store) authority recorded in ANOTHER store, presented over the same slot/owner/generation.
                 let foreign = hold_fence_of(hold: file_hold_ref(root: "/claim-owned-foreign-store-A" as NonEmptyStr, slot_key: cell_key), generation: gen)
                 let cross_refused = match fabric_allocation_assess_release(store: b, key: cell_key, owner: owner, presented: foreign, released_by: released_by) {
                   FileHoldReleaseNotEligible { slot_key: _, refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
                   _ => false
                 }
-                // (same-store positive control) the operated store's own recorded authority is accepted -- proving
-                // the refusal above is specifically by resource identity, not a blanket refusal.
                 let own = hold_fence_of(hold: file_hold_ref(root: b.root, slot_key: cell_key), generation: gen)
                 let same_planned = match fabric_allocation_assess_release(store: b, key: cell_key, owner: owner, presented: own, released_by: released_by) {
                   FileHoldReleasePlanned { plan: _ } => true
                   _ => false
                 }
-                // Assessment wrote nothing: the hold is still held after both assessments.
                 let still_held = match observe_file_hold(root: b.root, key: cell_key) {
                   HoldSlotHeld { generation: _, owner: _ } => true
                   _ => false
                 }
                 cross_refused && same_planned && still_held
+              }
+              _ => false
+            }
+          }
+        }
+      }
+    }
+  })
+}
+
+// ROUTE-LEVEL cross-store negative on the ADMITTED caller. The whole workspace teardown release is driven
+// through workspace_settle_teardown_result (the gate-admitted caller of workspace_complete_teardown) with
+// the acquisition root read from the persisted WorkspaceReservationPlan -- a FOREIGN store A -- against an
+// operated cell store B that holds this reservation's cell under B's OWN root, same slot, owner and
+// generation. The route must NOT free B; the refusal is the identity check itself (asserted on the same
+// assess the route uses, on the plan-derived fence), not a blanket refusal.
+test fn the_workspace_route_refuses_to_free_an_operated_store_its_recorded_root_does_not_name() -> ProcessExit {
+  allocation_witness_run(template: "/tmp/gunbc_wsroute.XXXXXX", claim: "the_workspace_route_refuses_to_free_an_operated_store_its_recorded_root_does_not_name", body: fn(_bdir, b) {
+    match settlement_fixture_reservation() {
+      Absent => false
+      Present { value: reservation } => {
+        let money_reservation = fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
+        let cell_key = fabric_cell_allocation_key(slot: reservation.slot)
+        let owner = fabric_hold_owner(reservation: money_reservation)
+        let released_by = fabric_hold_release_ref(reason: workspace_release_reason)
+        let foreign_root = "/claim-owned-foreign-store-A" as NonEmptyStr
+        match cas_generation(n: reservation.generation) {
+          Absent => false
+          Present { value: gen } => {
+            let _acq = fabric_allocation_acquire_hold(store: b, key: cell_key, owner: owner)
+            match observe_file_hold(root: b.root, key: cell_key) {
+              HoldSlotHeld { generation: _, owner: _ } => {
+                match workspace_reservation_plan_from_json(value: json_object(members: [
+                  json_kv(key: "root", value: json_string(s: foreign_root as String)),
+                  json_kv(key: "reservation", value: workspace_reservation_json(reservation: reservation)),
+                  json_kv(key: "selection_policy", value: json_string(s: "fixture")),
+                ])) {
+                  Absent => false
+                  Present { value: plan } => {
+                    let allocation = WorkspaceAllocation { recorded_at: "2026-12-11T12:00:00Z", retired_at: "", desired: WorkspaceWanted,
+                      request: reservation.request, plan: Present { value: plan }, reservation: Present { value: reservation },
+                      phase: WorkspaceReserved, connection: "", observed_at: "2026-12-11T12:00:00Z", reason: "reserved" }
+                    let wdir = shell.Mktemp.Dir()
+                    if !wdir.success { false } else {
+                      match fabric_wet_store(members: fabric_storage_slots, instance: fabric_fixture_instance(root: wdir.path as String)) {
+                        FabricWetStoreReady { store: ops } => {
+                          let ws = FabricStorageLocalFiles { operations: ops }
+                          let seeded = acquisition_fixture_write(store: ws, key: workspace_owner_key(owner: reservation.request.owner),
+                            value: serialize_json(v: json_array(elements: [workspace_allocation_json(allocation: allocation)])) as NonEmptyStr)
+                          if !seeded {
+                            let _r = shell.Remove.RecursiveForce(path: wdir.path)
+                            false
+                          } else {
+                            let teardown = settlement_for(reservation: reservation)
+                            let outcome = workspace_settle_teardown_result(reservation: reservation, store: ws, cells: b,
+                              outcome: ControllerRecovered { teardown: teardown }, teardown: teardown)
+                            let not_released = match outcome { SlotControllerRan { outcome: _ } => false _ => true }
+                            let b_held = match observe_file_hold(root: b.root, key: cell_key) { HoldSlotHeld { generation: _, owner: _ } => true _ => false }
+                            let plan_fence = hold_fence_of(hold: file_hold_ref(root: foreign_root, slot_key: cell_key), generation: gen)
+                            let identity_refused = match fabric_allocation_assess_release(store: b, key: cell_key, owner: owner, presented: plan_fence, released_by: released_by) {
+                              FileHoldReleaseNotEligible { slot_key: _, refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
+                              _ => false
+                            }
+                            let _r = shell.Remove.RecursiveForce(path: wdir.path)
+                            not_released && b_held && identity_refused
+                          }
+                        }
+                        other => {
+                          let _r = shell.Remove.RecursiveForce(path: wdir.path)
+                          false
+                        }
+                      }
+                    }
+                  }
+                }
               }
               _ => false
             }
