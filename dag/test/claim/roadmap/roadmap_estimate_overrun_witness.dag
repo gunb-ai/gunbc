@@ -11,6 +11,14 @@ module test.claim.roadmap.roadmap_estimate_overrun_witness
 //   (3) a node with no estimate is reported as unestimated, never as within;
 //   (4) changing the policy factor changes the verdict with no edit to the check.
 //
+// A FIFTH THING IT HOLDS, and the reason a count is not automatically a total: a merged-pull-request census cannot
+// vouch for its own OPENING. Admission accepts only rows inside the window, so a census that began after the node is
+// indistinguishable, from inside the reading, from one that predates it -- the roster's earliest row is the earliest
+// row it HOLDS. Where the census began is therefore its own reading (`CoverageStanding`), settled by evidence outside
+// the census; until it is settled the count is a LOWER BOUND, which proves a crossing and never a `within`. The
+// controls below hold a census with a boundary and one without against each other: same rows, same window, same
+// absence of claims, same measurement date, and only the boundary differs.
+//
 // Each is paired with a DISCRIMINATING arm, because a check that always answers the same way passes none of them:
 // the same function, on the same reading, at the same read date, answers differently as the declared factor moves
 // (so no verdict is hardcoded), and the crossing table pins the comparison to the policy's own ratio in whole
@@ -40,6 +48,7 @@ import gunbc.roadmap.roadmap_effort_estimate {
   ClaimHistory, ClaimBlindness, EvidenceStanding, PopulationShortfall, ReadingRefusal, DimensionReading,
   ClaimsObserved, NoClaimsEstablished, ClaimHistoryUnavailable, ClaimedRecordsNotOnThisBranch,
   PopulationEstablished, PopulationIncomplete,
+  CoverageEstablished, CensusBoundaryUnknown, CensusBoundaryUnestablished,
   WindowEndsBeforeTheMeasurementDate, WindowStartsAfterTheNodeBegan,
   claim_blindness_word, population_shortfall_word, standing_is_established,
   DuplicateMergedPullRequest, MergedPullRequestMergedBeforeTheWindow, MergedPullRequestLinkDoesNotMatchNumber,
@@ -134,6 +143,7 @@ data native_seven_overrun_reading: NodeOverrunReading = node_overrun_reading(
   window_through: d(y: 2026, m: 12, day: 10),
   read_on: d(y: 2026, m: 12, day: 11),
   basis: "merged PRs whose title or body names 'native-seven', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id; no Claimed record was available to this read, so the clock starts at the first merged pull request",
+  coverage: CoverageEstablished,
   claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
   merged_prs: [
   merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21)),
@@ -222,6 +232,7 @@ data replan_criterion_overrun_reading: NodeOverrunReading = node_overrun_reading
   window_through: d(y: 2026, m: 12, day: 10),
   read_on: d(y: 2026, m: 12, day: 11),
   basis: "merged PRs whose title or body names 'replan-criterion-and-decision-modeled', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  coverage: CoverageEstablished,
   claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
   merged_prs: [
   merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17267, merged_on: d(y: 2026, m: 11, day: 29)),
@@ -240,6 +251,7 @@ data diagnostic_census_fixtures_overrun_reading: NodeOverrunReading = node_overr
   window_through: d(y: 2026, m: 12, day: 10),
   read_on: d(y: 2026, m: 12, day: 11),
   basis: "merged PRs whose title or body names 'diagnostic-census-fixtures-are-compiled-by-the-test-runner', 2026-12-01..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  coverage: CoverageEstablished,
   claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
   merged_prs: [
   merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17434, merged_on: d(y: 2026, m: 12, day: 5)),
@@ -560,6 +572,7 @@ fn claimed_replan_criterion_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the declared reading's roster with a planted first claim day, to exercise the clock's first arm",
+    coverage: CoverageEstablished,
     claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
     merged_prs: replan_criterion_overrun_reading.merged_prs,
   )
@@ -594,6 +607,7 @@ fn established_absence_replan_roster() -> NodeOverrunReading {
     window_through: replan_criterion_overrun_reading.window_through,
     read_on: replan_criterion_overrun_reading.read_on,
     basis: "WITNESS FIXTURE, not a measurement: the declared roster with the absence of claims established, to exercise the clock's second arm",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
     merged_prs: replan_criterion_overrun_reading.merged_prs,
   )
@@ -611,6 +625,7 @@ fn backwards_clock_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 12),
     read_on: d(y: 2026, m: 12, day: 12),
     basis: "WITNESS FIXTURE, not a measurement: a first claim planted after the read date, to show the clock refuses to run backwards",
+    coverage: CoverageEstablished,
     claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 12) },
     merged_prs: replan_criterion_overrun_reading.merged_prs,
   )
@@ -637,6 +652,7 @@ fn never_started_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: an empty roster and no claim, to show an unstarted node is not measured at zero days",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [],
   )
@@ -662,6 +678,7 @@ test fn the_merged_pr_count_is_folded_out_of_the_rows() -> Bool {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the declared roster minus pull request 17761",
+    coverage: CoverageEstablished,
     claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
     merged_prs: filter(replan_criterion_overrun_reading.merged_prs, r => r.pr_number != 17761),
   )
@@ -694,6 +711,7 @@ fn duplicate_row_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the declared roster with pull request 17761 counted twice",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: concat(replan_criterion_overrun_reading.merged_prs, [merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10))]),
   )
@@ -706,6 +724,7 @@ fn outside_window_row_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: a row merged before the reading's window opened",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 16000, merged_on: d(y: 2026, m: 11, day: 2))],
   )
@@ -718,6 +737,7 @@ fn wrong_link_row_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: a row whose link is not the pull request it numbers",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [MergedPullRequestNamingNode {
       node: nid(s: "replan-criterion-and-decision-modeled"),
@@ -735,6 +755,7 @@ fn wrong_node_row_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: a row that names another node than the reading does",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21))],
   )
@@ -776,6 +797,7 @@ fn six_rows_within_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: six distinct merged pull requests, the most the declared factor allows this node",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
@@ -795,6 +817,7 @@ fn seven_distinct_rows_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the six rows above plus a seventh distinct pull request, the crossing the duplicate would have faked",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: concat(six_rows_within_fixture().merged_prs, [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17767, merged_on: d(y: 2026, m: 12, day: 10)),
@@ -809,6 +832,7 @@ fn duplicate_of_within_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the six within-estimate rows with pull request 17761 counted twice",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: concat(six_rows_within_fixture().merged_prs, [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10)),
@@ -894,6 +918,7 @@ fn claim_after_the_read_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: a claim dated after the day the roster was read",
+    coverage: CoverageEstablished,
     claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 12) },
     merged_prs: replan_criterion_overrun_reading.merged_prs,
   )
@@ -915,6 +940,7 @@ fn late_merging_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 20),
     read_on: d(y: 2026, m: 12, day: 20),
     basis: "WITNESS FIXTURE, not a measurement: five rows, two of them merged after the earlier measurement date, to pin the horizon",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
@@ -1032,6 +1058,7 @@ fn blind_claims_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: a complete roster whose claim history could not be read",
+    coverage: CoverageEstablished,
     claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
@@ -1048,6 +1075,7 @@ fn claims_established_absent_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the roster above, with the absence of claims established",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture carries no claim and states that as its own basis" },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
@@ -1179,6 +1207,7 @@ fn horizon_fixture(through: Iso8601CivilDate, read_on: Iso8601CivilDate) -> Node
     window_through: through,
     read_on: read_on,
     basis: "WITNESS FIXTURE, not a measurement: one roster measured as its window closes after, at, and before the measurement date",
+    coverage: CoverageEstablished,
     claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
@@ -1222,6 +1251,125 @@ test fn the_window_end_is_measured_against_the_measurement_date() -> Bool {
   ends_after_ok
 }
 
+// A CENSUS WITH NO ESTABLISHED OPENING IS A LOWER BOUND, NEVER A TOTAL. The roster's own rows cannot testify to where
+// the census began: admission accepts only rows inside the window, so a census that started after the node did is
+// indistinguishable, from inside the reading, from one that predates it. So the boundary is its OWN reading, settled
+// by evidence outside the census -- and until it is settled, a count below the floor withholds `WithinEstimate` while
+// a count above it still proves the crossing.
+fn truncated_census_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 25),
+    basis: "WITNESS FIXTURE, not a measurement: horizon_fixture's roster with the census boundary withdrawn -- the export began 2026-12-01 and nothing earlier was searched",
+    coverage: CensusBoundaryUnknown { cause: "the export began 2026-12-01; nothing earlier was searched" },
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+// THE SAME CENSUS WITH ITS BOUNDARY ESTABLISHED -- the pair the verdict turns on. Identical rows, identical window,
+// identical absence of claims, identical measurement date; the one thing that differs is the reading of where the
+// census began, settled by evidence outside the census itself.
+fn vouched_census_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 25),
+    basis: "WITNESS FIXTURE, not a measurement: truncated_census_fixture's roster with its boundary established from outside the census -- a whole-repository search for the literal node id",
+    coverage: CoverageEstablished,
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+// THE BOUNDARY THE TWO READINGS ABOVE disagree about: the same rows, the same window, the same absence of claims, the
+// same measurement date -- one export is known to predate the node, the other starts mid-life.
+fn unestablished_census_shortfall() -> PopulationShortfall {
+  CensusBoundaryUnestablished { cause: "the export began 2026-12-01; nothing earlier was searched" }
+}
+
+test fn a_census_with_no_established_boundary_is_a_lower_bound_never_a_total() -> Bool {
+  let truncated = estimate_overrun(reading: truncated_census_fixture(), as_of: read_date())
+  let bounded = estimate_overrun(reading: vouched_census_fixture(), as_of: read_date())
+  // NO CLAIMS, three rows under the floor, a window that reaches the measurement date: still not `WithinEstimate`,
+  // because nothing establishes that the census began before the node did.
+  overrun_is_evidence_insufficient(verdict: truncated)
+    && !overrun_is_within(verdict: truncated)
+    && !overrun_is_overrun(verdict: truncated)
+    && overrun_withheld_dimensions(verdict: truncated) == [MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: truncated)) == 1
+    && match overrun_population_shortfalls(verdict: truncated).first() {
+      Present { value: CensusBoundaryUnestablished { cause: cause } } =>
+        cause == "the export began 2026-12-01; nothing earlier was searched"
+      _ => false
+    }
+    // The shortfall says what it is in its own sentence: a floor, not a total.
+    && string_contains(
+      s: population_shortfall_word(shortfall: unestablished_census_shortfall()),
+      pattern: "lower bound",
+    )
+    && all(
+      overrun_population_shortfalls(verdict: truncated),
+      shortfall => population_shortfall_word(shortfall: shortfall) == population_shortfall_word(shortfall: unestablished_census_shortfall()),
+    )
+    // The count is still reported, and reported at the same number: what is missing is the licence to call it a total.
+    && measured_count_of(verdict: truncated, dimension: MergedPullRequestsNamingNode) == 3
+    && !standing_is_established_in(verdict: truncated, dimension: MergedPullRequestsNamingNode)
+    // THE DISCRIMINATING PAIR -- a COMPLETE history below the threshold: the identical reading, its census boundary
+    // established, is `WithinEstimate` with no shortfall to carry.
+    && overrun_is_within(verdict: bounded)
+    && count(overrun_withheld_dimensions(verdict: bounded)) == 0
+    && count(overrun_population_shortfalls(verdict: bounded)) == 0
+    && standing_is_established_in(verdict: bounded, dimension: MergedPullRequestsNamingNode)
+    && measured_count_of(verdict: bounded, dimension: MergedPullRequestsNamingNode) == 3
+}
+
+// A LOWER BOUND STILL PROVES A CROSSING. native-seven's 74 merged pull requests out of a 2-leaf, 2-working-day plan
+// cross any factor near the declared one, whether or not somebody established where the census began: the missing
+// part of the population can only ADD rows, never remove them. Withdrawing the boundary moves `within` out of
+// reach, and leaves the overrun exactly where it was.
+fn native_seven_uncovered_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "native-seven",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: native-seven's committed roster with its census boundary withdrawn, to show a lower bound still proves a crossing",
+    coverage: CensusBoundaryUnknown { cause: "the export began 2026-12-01; nothing earlier was searched" },
+    claims: native_seven_overrun_reading.claims,
+    merged_prs: native_seven_overrun_reading.merged_prs,
+  )
+}
+
+test fn an_unestablished_census_still_proves_a_crossing() -> Bool {
+  let uncovered = estimate_overrun(reading: native_seven_uncovered_fixture(), as_of: read_date())
+  let covered = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: uncovered)
+    && !overrun_is_within(verdict: uncovered)
+    && overrun_crossed_dimensions(verdict: uncovered) == [MergedPullRequestsNamingNode]
+    && measured_count_of(verdict: uncovered, dimension: MergedPullRequestsNamingNode) == 74
+    && !standing_is_established_in(verdict: uncovered, dimension: MergedPullRequestsNamingNode)
+    && count(overrun_population_shortfalls(verdict: uncovered)) == 1
+    // THE PAIR: the census whose boundary IS established -- a whole-repository search for the literal node id, which
+    // is what its committed basis says was done -- reaches the same verdict with nothing withheld about the population.
+    && overrun_is_overrun(verdict: covered)
+    && standing_is_established_in(verdict: covered, dimension: MergedPullRequestsNamingNode)
+    && count(overrun_population_shortfalls(verdict: covered)) == 0
+    && measured_count_of(verdict: covered, dimension: MergedPullRequestsNamingNode) == 74
+}
+
+
 // ================= THE WINDOW MUST ALSO OPEN BEFORE THE NODE BEGAN =================
 
 // `Within` asserts the POPULATION WAS COVERED, and coverage has two ends: the window must reach the measurement date,
@@ -1240,6 +1388,7 @@ fn late_start_fixture() -> NodeOverrunReading {
     // The node's beginning is PROVEN BY A CLAIM on 2026-12-08, and the roster carries only the row inside the window:
     // a row merged before `window_from` would be refused at admission rather than reaching the standing check, so a
     // late window is one that MISSED its rows, not one that contradicts them.
+    coverage: CoverageEstablished,
     claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
@@ -1257,6 +1406,7 @@ fn early_start_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 10),
     read_on: d(y: 2026, m: 12, day: 11),
     basis: "WITNESS FIXTURE, not a measurement: the reading above with a window that opens before the node was claimed",
+    coverage: CoverageEstablished,
     claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
     merged_prs: [
       merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
@@ -1273,6 +1423,7 @@ fn native_seven_window_ends_dec_07_fixture() -> NodeOverrunReading {
     window_through: d(y: 2026, m: 12, day: 7),
     read_on: d(y: 2026, m: 12, day: 20),
     basis: "WITNESS FIXTURE, not a measurement: the committed native-seven roster truncated at 2026-12-07 -- what that window observed, and nothing from the gap behind it",
+    coverage: CoverageEstablished,
     claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
     // DERIVED from the committed roster above rather than hand-copied: the same dated rows, keeping only the ones the
     // window could have seen. The window's close and the measurement date are the ONLY difference from the 74-row

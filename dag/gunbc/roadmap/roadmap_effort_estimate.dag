@@ -2087,12 +2087,15 @@ fn claim_history_word(history: ClaimHistory) -> String {
 // for an overrun and refused as evidence for `WithinEstimate`; there is no third reading available.
 type EvidenceStanding = PopulationEstablished | PopulationIncomplete { shortfall: PopulationShortfall }
 
-// WHY A POPULATION IS ONLY A LOWER BOUND, typed, with the dates that make it so. The two shortfalls are the only
+// WHY A POPULATION IS ONLY A LOWER BOUND, typed, with the dates that make it so. The three shortfalls are the only
 // ways this read's evidence falls short of its measurement date: a clock that may start earlier than anything it
-// can see, and a merged-pull-request roster that reaches only part of the way to the date being measured at.
+// can see, a merged-pull-request roster that reaches only part of the way to the date being measured at, and a
+// roster whose OPENING end is not independently established -- which is a different fact from the window's own
+// opening date, because a window can open early and still be fed by a census that began later.
 type PopulationShortfall
   = WindowEndsBeforeTheMeasurementDate { through: Iso8601CivilDate, as_of: Iso8601CivilDate }
   | WindowStartsAfterTheNodeBegan { window_from: Iso8601CivilDate, on: Iso8601CivilDate }
+  | CensusBoundaryUnestablished { cause: String }
 
 fn population_shortfall_word(shortfall: PopulationShortfall) -> String {
   match shortfall {
@@ -2113,6 +2116,10 @@ fn population_shortfall_word(shortfall: PopulationShortfall) -> String {
         ],
         "",
       )
+    CensusBoundaryUnestablished { cause: cause } =>
+      join(["the merged-pull-request census has no established boundary: ", cause,
+        ", so the count is a lower bound and not a total",
+      ], "")
   }
 }
 
@@ -2123,17 +2130,28 @@ fn standing_is_established(standing: EvidenceStanding) -> Bool {
   }
 }
 
+// WHETHER THE MERGED-PULL-REQUEST CENSUS REACHES FAR ENOUGH BACK TO BE A POPULATION AT ALL, rather than the tail of
+// one. This is a SEPARATE reading from the roster and from the clock: the roster's own rows can NEVER establish its
+// boundary, because admission only accepts rows inside the window -- a census that began after the node did looks
+// complete from inside it, and the earliest row it holds is the earliest row it HOLDS, not the earliest there was.
+// So the boundary is established by evidence OUTSIDE the census (an export known to run from on or before the node's
+// first day, a whole-repository search, a node whose birth is recorded), or it is not established, and then the count
+// is a LOWER BOUND: enough to prove an overrun, never enough to found `WithinEstimate`.
+type CoverageStanding = CoverageEstablished | CensusBoundaryUnknown { cause: String }
+
 // THE READING FED TO THE PROJECTION: which node, the window it was read over, the day it was READ, how it was read,
-// the three-way claim history, and the merged pull requests naming it. Two things this record is held to: the
-// projection admits it only through `node_overrun_reading_refusal` (a malformed roster is refused BY the projection,
-// with a typed cause, and is not merely disapproved by a predicate the witness runs on the side), and every count is
-// bounded by `as_of` -- the measurement date -- never by `read_on`, which only says when somebody looked.
+// whether the census reaches back to the node's beginning, the three-way claim history, and the merged pull requests
+// naming it. Two things this record is held to: the projection admits it only through
+// `node_overrun_reading_refusal` (a malformed roster is refused BY the projection, with a typed cause, and is not
+// merely disapproved by a predicate the witness runs on the side), and every count is bounded by `as_of` -- the
+// measurement date -- never by `read_on`, which only says when somebody looked.
 type NodeOverrunReading {
   node: RoadmapNodeId
   window_from: Iso8601CivilDate
   window_through: Iso8601CivilDate
   read_on: Iso8601CivilDate
   basis: String
+  coverage: CoverageStanding
   claims: ClaimHistory
   merged_prs: List<MergedPullRequestNamingNode>
 }
@@ -2144,6 +2162,7 @@ fn node_overrun_reading(
   window_through: Iso8601CivilDate,
   read_on: Iso8601CivilDate,
   basis: String,
+  coverage: CoverageStanding,
   claims: ClaimHistory,
   merged_prs: List<MergedPullRequestNamingNode>,
 ) -> NodeOverrunReading {
@@ -2153,6 +2172,7 @@ fn node_overrun_reading(
     window_through: window_through,
     read_on: read_on,
     basis: basis,
+    coverage: coverage,
     claims: claims,
     merged_prs: merged_prs,
   }
@@ -2349,14 +2369,18 @@ fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
 // elapsed count is then the whole population. An UNAVAILABLE claim history does not: the true start may be earlier
 // than the first merged pull request, so what is measured from the merged pull request is a LOWER BOUND on the
 // elapsed days -- enough to prove a crossing, never enough to prove the node is within.
-// WHERE THE NODE BEGAN, as far as this reading can prove it: an observed claim may sit on EITHER SIDE of the first
-// merged pull request -- the declared clock starts at the claim when there is one, so a claim can postdate the first
-// PR -- and an unreadable claim history proves nothing at all. `Absent` here means "no start is proven", which is not
-// the same answer as "the node began on this day", and the two are never collapsed.
+// WHERE THE NODE BEGAN, as far as this reading can PROVE it -- and the roster is not proof. Admission accepts only
+// rows inside the window, so the earliest row a census holds is the earliest row it HOLDS, never evidence that no
+// earlier one existed; using it here would let a census that began after the node pass its own boundary test. So the
+// clock's start is kept SEPARATE from the census's coverage: only an observed claim proves a start here, and the
+// coverage of the merged-pull-request census is carried by its own reading, `CoverageStanding`. `Absent` means "no
+// start is proven by the claims", which is not "the node began on this day", and the two are never collapsed.
 fn population_start(reading: NodeOverrunReading) -> Optional<Iso8601CivilDate> {
   match reading.claims {
     ClaimsObserved { first_claim_on: on } => optional_present(value: on)
-    NoClaimsEstablished { established_by: _ } => earliest_merged_on(prs: reading.merged_prs)
+    // No claim day exists to sit before the window, so the start-side check has nothing to fail against; what the
+    // census itself reaches back to is decided by `reading.coverage`, not by its earliest row.
+    NoClaimsEstablished { established_by: _ } => optional_absent()
     ClaimHistoryUnavailable { cause: _ } => optional_absent()
   }
 }
@@ -2374,14 +2398,19 @@ fn merged_prs_within_horizon(
 // THE ROSTER'S STANDING: the population of merged pull requests is established only when the window the roster was
 // read over reaches the measurement date. A window that stops short leaves the count a lower bound, and a lower
 // bound cannot found `WithinEstimate`.
-// THE POPULATION BOUNDARY, BOTH ENDS, before any count may be called a total rather than a floor:
+// THE POPULATION BOUNDARY, BOTH ENDS AND BOTH KINDS, before any count may be called a total rather than a floor:
 //   END -- the window must REACH the measurement date (`as_of <= window_through`), or pull requests merged between
 //        the window's end and the date being measured at were never observed;
-//   START -- the window must open no later than the node's own proven start, or pull requests merged between the
-//        node's start and the window's opening were never observed.
-// Each side names its own shortfall. An empty roster read over a window that reaches the date DID observe an empty
-// population, so `Absent` start with a covering window is established -- and a node with no start has its elapsed
-// dimension reported unmeasured, which withholds `WithinEstimate` on its own.
+//   CENSUS -- the census must be established as reaching back to the node's beginning (`CoverageEstablished`). A
+//        roster cannot vouch for its own opening: admission already confines every row to the window, so a census
+//        truncated at any earlier date is indistinguishable, from inside the reading, from a complete one. The
+//        boundary therefore comes from outside the census or the count stays a lower bound;
+//   START -- the window must open no later than the node's proven start, where a claim is the only thing that proves
+//        one; pull requests merged in between were then never observed.
+// Each side names its own shortfall. An empty roster whose census IS established and whose window reaches the date
+// DID observe an empty population, so an absent start with established coverage is `PopulationEstablished` -- and a
+// node with no proven clock start still has its elapsed dimension reported unmeasured, which withholds
+// `WithinEstimate` on its own.
 fn merged_population_standing(
   reading: NodeOverrunReading,
   as_of: Iso8601CivilDate,
@@ -2389,6 +2418,15 @@ fn merged_population_standing(
   if !date_le(a: as_of, b: reading.window_through) {
     PopulationIncomplete {
       shortfall: WindowEndsBeforeTheMeasurementDate { through: reading.window_through, as_of: as_of }
+    }
+  } else if match reading.coverage {
+    CoverageEstablished => false
+    CensusBoundaryUnknown { cause: _ } => true
+  } {
+    PopulationIncomplete {
+      shortfall: CensusBoundaryUnestablished {
+        cause: match reading.coverage { CensusBoundaryUnknown { cause: cause } => cause  CoverageEstablished => "" }
+      }
     }
   } else {
     match population_start(reading: reading) {
