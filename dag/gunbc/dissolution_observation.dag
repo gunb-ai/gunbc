@@ -15,8 +15,17 @@ import std.dissolution {
   dissolution_trigger_ref,
 }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
+import std.algebra { contains, fold_list, list_append, list_snoc_item }
 import v2.std.decl_index { DeclFact }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_live }
+import v2.lens.module_graph {
+  ModuleDeclarationFact,
+  ModuleDeclarationNotThere,
+  ModuleDeclarationRead,
+  ModuleDeclarationReading,
+  ModuleDeclarationUnreadable,
+  module_declaration_reading_for,
+  module_declaration_readings,
+}
 import v2.std.decl_ref_resolution_host {
   resolve_declaration_ref,
   DeclarationRefResolved,
@@ -35,15 +44,42 @@ import v2.std.decl_ref_resolution_host {
 // not a weak check; it is a predicate with one reachable answer, reporting green over a
 // roster nothing had read. `std.dissolution` was a correct model with no observer.
 //
-// The population is now the live tree, and the two trigger directions read it in
+// The population is the live tree, and the two trigger directions read it in
 // opposite ways: a forward trigger fires when its declaration is FOUND, a retirement
 // trigger when it is GONE. That symmetry is why a partial or wrong population is
 // dangerous rather than merely imprecise — it would mass-fire one direction while
 // mass-silencing the other — so nothing here answers a ref it could not resolve.
-data dissolution_census_pool_roots: List<String> = ["dag", "src/v2"]
+//
+// THE POPULATION IS NOW KEYED, NOT SCANNED (gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated). This module used to take its module census from
+// the host builtin `module_declaration_facts_live`, which walked every pool root and parsed
+// everything under them -- a whole-corpus read standing behind a question that only ever concerns
+// the modules the roster's OWN refs name. Each cited ref names its module; the module's path follows
+// from its name (the one-way name-to-path law, v2.compiler.source_authority); and that ONE file is
+// read through the compiler's own front end (v2.lens.module_graph module_declaration_readings). So
+// the population here is the reading of exactly those modules, and a module nobody cited is never
+// read. The three keyed outcomes are kept apart: READ answers the ref, NOT THERE is the only answer
+// that means retired, and UNREADABLE joins the UNDECIDED arms that make the census refuse -- a file
+// that could not be read or parsed never reads as a declaration having been retired.
+fn census_cited_module_names(refs: List<DeclarationRef>) -> List<String> {
+  fold_list(
+    xs: refs,
+    empty: [],
+    cons: fn(acc, ref) {
+      let name = ref.module_path as String
+      if contains(xs: acc, item: name, eq: fn(a, b) { a == b }) { acc } else { list_snoc_item(xs: acc, item: name) }
+    },
+  )
+}
 
-fn dissolution_census_modules() -> List<ModuleDeclarationFact> {
-  module_declaration_facts_live(pool_roots: dissolution_census_pool_roots)
+// The reading of every module the roster cites, taken ONCE for the whole census: one grammar
+// preparation, then one file per cited module.
+fn census_module_readings(rows: List<FrontierRow>) -> List<ModuleDeclarationReading> {
+  module_declaration_readings(
+    module_names: census_cited_module_names(
+    refs: list_append(left: census_trigger_refs(rows: rows), right: census_subject_refs(rows: rows)),
+  )
+  )
 }
 
 fn frontier_row_trigger_refs(row: FrontierRow) -> List<DeclarationRef> {
@@ -74,15 +110,16 @@ fn census_subject_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
 fn frontier_stale_subject_refs(
   rows: List<FrontierRow>,
   facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
+  readings: List<ModuleDeclarationReading>,
 ) -> List<DeclarationRef> {
   census_subject_refs(rows: rows)
-    |> map(ref => census_ref_verdict(ref: ref, facts: facts, modules: modules))
+    |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
     |> filter(v => match v {
-      CensusRefAbsent { ref: _ } => true
+      CensusRefAbsent { ref: _, } => true
       CensusRefPresent { ref: _ } => false
       CensusRefOutsideIndex { ref: _ } => false
       CensusRefAmbiguous { ref: _ } => false
+      CensusRefUnreadable { ref: _, cause: _ } => false
     })
     |> map(v => census_ref_verdict_ref(verdict: v))
 }
@@ -90,10 +127,10 @@ fn frontier_stale_subject_refs(
 fn frontier_undecided_subject_refs(
   rows: List<FrontierRow>,
   facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
+  readings: List<ModuleDeclarationReading>,
 ) -> List<DeclarationRef> {
   census_subject_refs(rows: rows)
-    |> map(ref => census_ref_verdict(ref: ref, facts: facts, modules: modules))
+    |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
     |> filter(v => census_ref_is_undecided(verdict: v))
     |> map(v => census_ref_verdict_ref(verdict: v))
 }
@@ -110,8 +147,13 @@ fn census_trigger_refs(rows: List<FrontierRow>) -> List<DeclarationRef> {
 // (`OutsideDeclIndexTestWitnessModule`); here it is DERIVED rather than pattern-matched
 // on a path convention — a module is outside the index exactly when the index carries no
 // declaration from its file at all.
-fn module_rel_path(module_path: String, modules: List<ModuleDeclarationFact>) -> String {
-  fold(modules, init: "", f: fn(acc, m) { if m.module == module_path { m.path } else { acc } })
+fn module_rel_path(module_path: String, readings: List<ModuleDeclarationReading>) -> String {
+  match module_declaration_reading_for(readings: readings, module_name: module_path) {
+    Present { value: ModuleDeclarationRead { fact: f } } => f.path
+    Present { value: ModuleDeclarationNotThere { module_name: _, cause: _ } } => ""
+    Present { value: ModuleDeclarationUnreadable { module_name: _, cause: _ } } => ""
+    Absent => ""
+  }
 }
 
 fn index_covers_rel_path(rel_path: String, facts: List<DeclFact>) -> Bool {
@@ -123,20 +165,48 @@ type CensusRefVerdict
   | CensusRefAbsent { ref: DeclarationRef }
   | CensusRefOutsideIndex { ref: DeclarationRef }
   | CensusRefAmbiguous { ref: DeclarationRef }
+  | CensusRefUnreadable { ref: DeclarationRef, cause: String }
 
+// THE READING DECIDES FIRST, THE RESOLVER SECOND. A module whose file could not be read, tokenized,
+// parsed or normalized is answered HERE, with the host's own cause, and never handed to the resolver:
+// the resolver has no arm for "unreadable", so it would answer ModuleAbsent and the fold would read an
+// I/O failure as a retirement -- the exact confusion the operator's ruling forbids. NOT THERE is the
+// only answer that means the declaration is gone; READ hands the resolver the module's own single fact,
+// which is the narrowed feed the resolution law was written to take.
 fn census_ref_verdict(
   ref: DeclarationRef,
   facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
+  readings: List<ModuleDeclarationReading>,
 ) -> CensusRefVerdict {
-  match resolve_declaration_ref(ref: ref, facts: facts, modules: modules) {
+  match module_declaration_reading_for(readings: readings, module_name: ref.module_path as String) {
+    Present { value: ModuleDeclarationUnreadable { module_name: _, cause: c } } =>
+      CensusRefUnreadable { ref: ref, cause: c }
+    Present { value: ModuleDeclarationNotThere { module_name: _, cause: _ } } =>
+      CensusRefAbsent { ref: ref }
+    Absent =>
+      CensusRefUnreadable {
+        ref: ref,
+        cause: "no reading was taken for the cited module, so nothing about it is known",
+      }
+    Present { value: ModuleDeclarationRead { fact: f } } =>
+      census_ref_verdict_over_fact(ref: ref, facts: facts, fact: f, readings: readings)
+  }
+}
+
+fn census_ref_verdict_over_fact(
+  ref: DeclarationRef,
+  facts: List<DeclFact>,
+  fact: ModuleDeclarationFact,
+  readings: List<ModuleDeclarationReading>,
+) -> CensusRefVerdict {
+  match resolve_declaration_ref(ref: ref, facts: facts, modules: [fact]) {
     DeclarationRefResolved { declaration_identity: _ } => CensusRefPresent { ref: ref }
     DeclarationRefAmbiguous { reference: _, candidates: _ } => CensusRefAmbiguous { ref: ref }
     DeclarationRefFieldAbsent { reference: _ } => CensusRefAbsent { ref: ref }
     DeclarationRefModuleAbsent { reference: _ } => CensusRefAbsent { ref: ref }
     DeclarationRefDeclarationAbsent { reference: _ } =>
       if index_covers_rel_path(
-        rel_path: module_rel_path(module_path: ref.module_path as String, modules: modules),
+        rel_path: module_rel_path(module_path: ref.module_path as String, readings: readings),
         facts: facts,
       ) {
         CensusRefAbsent { ref: ref }
@@ -152,15 +222,19 @@ fn census_ref_is_present(verdict: CensusRefVerdict) -> Bool {
     CensusRefAbsent { ref: _ } => false
     CensusRefOutsideIndex { ref: _ } => false
     CensusRefAmbiguous { ref: _ } => false
+    CensusRefUnreadable { ref: _, cause: _ } => false
   }
 }
 
+// UNREADABLE IS UNDECIDED, exactly as OutsideIndex and Ambiguous are: the census refuses rather than
+// answering a question the tree could not answer.
 fn census_ref_is_undecided(verdict: CensusRefVerdict) -> Bool {
   match verdict {
     CensusRefPresent { ref: _ } => false
     CensusRefAbsent { ref: _ } => false
     CensusRefOutsideIndex { ref: _ } => true
     CensusRefAmbiguous { ref: _ } => true
+    CensusRefUnreadable { ref: _, cause: _ } => true
   }
 }
 
@@ -170,16 +244,17 @@ fn census_ref_verdict_ref(verdict: CensusRefVerdict) -> DeclarationRef {
     CensusRefAbsent { ref: r } => r
     CensusRefOutsideIndex { ref: r } => r
     CensusRefAmbiguous { ref: r } => r
+    CensusRefUnreadable { ref: r, cause: _ } => r
   }
 }
 
 fn census_ref_verdicts(
   rows: List<FrontierRow>,
   facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
+  readings: List<ModuleDeclarationReading>,
 ) -> List<CensusRefVerdict> {
   census_trigger_refs(rows: rows)
-    |> map(ref => census_ref_verdict(ref: ref, facts: facts, modules: modules))
+    |> map(ref => census_ref_verdict(ref: ref, facts: facts, readings: readings))
 }
 
 // The present population is the roster's OWN refs that resolved, so identity is exact —
@@ -209,9 +284,9 @@ type DissolutionCensusVerdict
 fn dissolution_census_verdict_for(
   rows: List<FrontierRow>,
   facts: List<DeclFact>,
-  modules: List<ModuleDeclarationFact>,
+  readings: List<ModuleDeclarationReading>,
 ) -> DissolutionCensusVerdict {
-  let verdicts = census_ref_verdicts(rows: rows, facts: facts, modules: modules)
+  let verdicts = census_ref_verdicts(rows: rows, facts: facts, readings: readings)
   let undecided = census_undecided_refs(verdicts: verdicts)
   if length(xs: undecided) > 0 {
     DissolutionCensusRefused { undecided: undecided }

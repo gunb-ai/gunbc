@@ -1,0 +1,49 @@
+module test.claim.resolved_program_store_seed_copy_witness
+
+// THE SEED'S COPY OF THE ENTRY BUDGET IS THE MODELED POLICY, VERBATIM (node
+// demand-serve-program-image). The store refuses an entry larger than the family budget, and the number
+// it refuses at lives in Rust (`FAMILY_BUDGET_BYTES`) because
+// gunbc.materialization_store_budgets is outside the seed corpus -- the same wall that makes the stored
+// program's key a seed-local fold (gunbc.resolved_program_store_seed_growth
+// resolved_program_store_seed_growth_justification). A stated copy needs a guard or it is a second
+// authority (gunbc.design_argument::single_authority): this claim reads BOTH faces and holds them to the
+// digits written once below. Change the row without the copy, or the copy without the row, and it goes
+// red; delete either and the refusal it stands behind goes red with it.
+//
+// WHY THIS MODULE DECLARES ReadsLiveTree: it reads source files. The ladder claims beside it
+// (test.claim.resolved_program_materialization_witness) read nothing and stay hermetic, so the remote
+// restricted-compile claim route can serve those; this one runs wet, on the checkout it is grading.
+//
+// WHY THE MODEL SIDE IS AN EQUALITY, NOT A FIELD READ: ByteSize is the alias
+// `Measure<Memory, One, Nat>`, and a claim closure that reads a field of that alias is UNOBSERVED with
+// `dag/std/measure.dag:321: unresolved type 'Memory' / 'One'` -- reproduced on main by a claim that only
+// evaluates `policy.count`. Equality over the same values evaluates, so the rows are pinned with `==`.
+import std.types { Bool, String }
+import std.measure { byte_size }
+import std.algebra { string_contains }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.materialization_store_budgets {
+  materialization_store_resolved_program_budget_policy, materialization_store_resolved_program_family_budget,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data resolved_program_entry_budget_bytes: Int = 4294967296
+
+data resolved_program_store_source_path: String = "src/v1/stage0/src/cli_run/resolved_program_store.rs"
+
+test fn the_seed_carries_the_modeled_entry_budget_verbatim() -> Bool {
+  // The digits are written twice in this body on purpose: once as the text the seed must contain and once
+  // as the number the model row must equal. Either can drift on its own and both go red -- change the Rust
+  // constant and the text test fails; change the row and the equality fails; change both and this claim's
+  // own literals fail until someone re-reads it, which is the whole point of a witness.
+  let read = Filesystem.Read(path: resolved_program_store_source_path)
+  let seed_says = string_contains(
+    s: read.content,
+    pattern: "const FAMILY_BUDGET_BYTES: u64 = 4_294_967_296;"
+  )
+  let model_says = materialization_store_resolved_program_budget_policy
+    == byte_size(count: resolved_program_entry_budget_bytes)
+  read.success && seed_says && model_says
+}
