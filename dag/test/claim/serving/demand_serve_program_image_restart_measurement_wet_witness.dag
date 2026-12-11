@@ -15,8 +15,16 @@ fn w_measure_text() -> String {
   concat(
     "module demand_serve_measure.measure\n\n",
     "import gunbc.roadmap.roadmap_serve { roadmap_serve_handle }\n",
-    "import extdeps.http.server { ServeRequestHeader }\n\n",
-    "fn measure() -> String {\n",
+    "import extdeps.http.server { ServeRequestHeader }\n",
+    "import std.types { String, FilePath }\n",
+    "import std.process { ProcessExit, ExitSuccess, exit_failure }\n",
+    "import extdeps.filesystem.filesystem_io { Filesystem }\n\n",
+    "// THE VERDICT IS THE VERDICT. The run verb maps only a ProcessExit to an exit code (a String\n",
+    "// result is refused before any verdict exists), so the entry exits by verdict: 0 when the handler\n",
+    "// answered 200 and its own file was written, a general failure otherwise. The answer's bytes go\n",
+    "// to the file named by the kernel String argument -- the run verb inhabits no other parameter\n",
+    "// shape -- and the claim compares the two arms' files.\n",
+    "fn measure(answer_path: String) -> ProcessExit {\n",
     "  let r = roadmap_serve_handle(\n",
     "    method: \"GET\",\n",
     "    path: \"/healthz\",\n",
@@ -25,12 +33,18 @@ fn w_measure_text() -> String {
     "    request_headers: [ServeRequestHeader { name: \"accept\", value: \"*/*\" }],\n",
     "    release_revision: \"0000000000000000000000000000000000000000\",\n",
     "  )\n",
-    "  concat(to_string(value: r.status), \"|\", r.body)\n",
+    "  let answer = concat(to_string(value: r.status), \"|\", r.body)\n",
+    "  let wrote = Filesystem.Write(path: answer_path as FilePath, content: answer)\n",
+    "  if r.status == 200 && wrote.success {\n",
+    "    ExitSuccess\n",
+    "  } else {\n",
+    "    exit_failure(reason: concat(\"measure: handler answered \", to_string(value: r.status)))\n",
+    "  }\n",
     "}\n",
   )
 }
 
-fn w_measure_args(dir: String) -> List<String> {
+fn w_measure_args(dir: String, answer_path: String) -> List<String> {
   [
     "run",
     "--source-root", "dag",
@@ -38,6 +52,7 @@ fn w_measure_args(dir: String) -> List<String> {
     "--source-root", dir,
     "--entry", concat(dir, "/measure.dag"),
     "--function", "measure",
+    "--arg", concat("answer_path=", answer_path),
   ]
 }
 
@@ -100,10 +115,18 @@ fn w_number(stderr: String, key: String) -> Int {
   }
 }
 
+fn w_recorded_pre_entry_ms(stderr: String) -> Int {
+  let phases = stderr.split(sep: "\n")
+    |> filter(l => string_contains(s: l, pattern: "[pre-entry] phase=") && string_contains(s: l, pattern: " ms="))
+  fold(phases, init: 0, f: (acc, l) => acc + w_number(stderr: l, key: " ms="))
+}
+
 type WPair {
   fill: WChild
   restart: WChild
   staged: Bool
+  fill_answer: String
+  restart_answer: String
 }
 
 fn w_pair(label: String) -> WPair {
@@ -111,13 +134,30 @@ fn w_pair(label: String) -> WPair {
   let bins = w_dir(label: concat(label, "-bins"))
   let bin = w_bin(dir: bins, store: true)
   let wrote = Filesystem.Write(path: concat(dir, "/measure.dag") as FilePath, content: w_measure_text())
+  let fill_answer_path = concat(dir, "/answer-fill.txt")
+  let restart_answer_path = concat(dir, "/answer-restart.txt")
   if bin == "" || !wrote.success {
-    WPair { fill: WChild { code: -1, stdout: "", stderr: "" }, restart: WChild { code: -1, stdout: "", stderr: "" }, staged: false }
+    WPair {
+      fill: WChild { code: -1, stdout: "", stderr: "" },
+      restart: WChild { code: -1, stdout: "", stderr: "" },
+      staged: false,
+      fill_answer: "",
+      restart_answer: "",
+    }
   } else {
-    let fill = w_run(bin: bin, args: w_measure_args(dir: dir))
-    let restart = w_run(bin: bin, args: w_measure_args(dir: dir))
+    let fill = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: fill_answer_path))
+    let restart = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: restart_answer_path))
+    let fill_answer = if fill.code == 0 { Filesystem.Read(path: fill_answer_path as FilePath).content } else { "" }
+    let restart_answer =
+      if restart.code == 0 { Filesystem.Read(path: restart_answer_path as FilePath).content } else { "" }
     let cleaned = w_cleanup(dirs: [dir, bins])
-    WPair { fill: fill, restart: restart, staged: cleaned }
+    WPair {
+      fill: fill,
+      restart: restart,
+      staged: cleaned,
+      fill_answer: fill_answer,
+      restart_answer: restart_answer,
+    }
   }
 }
 
@@ -135,16 +175,21 @@ test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
     && !string_contains(s: p.restart.stderr, pattern: "phase=resolve_entry_graph_inclusive")
 }
 
-test fn the_stored_restart_pays_less_receipt_wall_than_the_fresh_start() -> Bool {
-  let p = w_pair(label: "wall")
-  let fresh_ms = w_number(stderr: p.fill.stderr, key: "phase=process_invocation_total ms=")
-  let restart_ms = w_number(stderr: p.restart.stderr, key: "phase=process_invocation_total ms=")
+test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_start() -> Bool {
+  let p = w_pair(label: "pre-entry-time")
+  let fresh_ms = w_recorded_pre_entry_ms(stderr: p.fill.stderr)
+  let restart_ms = w_recorded_pre_entry_ms(stderr: p.restart.stderr)
+  let fresh_cpu_ms = w_number(stderr: p.fill.stderr, key: "user_ms=")
+  let restart_cpu_ms = w_number(stderr: p.restart.stderr, key: "user_ms=")
   p.staged
     && p.fill.code == 0
     && p.restart.code == 0
     && fresh_ms > 0
     && restart_ms > 0
     && restart_ms < fresh_ms
+    && fresh_cpu_ms > 0
+    && restart_cpu_ms > 0
+    && restart_cpu_ms < fresh_cpu_ms
 }
 
 test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
@@ -162,7 +207,9 @@ test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
 test fn both_arms_answer_the_same_call() -> Bool {
   let p = w_pair(label: "answer")
   p.staged
-    && p.fill.code == p.restart.code
-    && p.fill.stdout == p.restart.stdout
-    && p.fill.stdout != ""
+    && p.fill.code == 0
+    && p.restart.code == 0
+    && p.fill_answer == p.restart_answer
+    && p.fill_answer != ""
+    && string_contains(s: p.fill_answer, pattern: "200|")
 }
