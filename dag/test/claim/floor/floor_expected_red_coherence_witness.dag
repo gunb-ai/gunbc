@@ -1,6 +1,6 @@
 module test.claim.floor.floor_expected_red_coherence_witness
 
-import std.algebra { count_where, length, list_flat_map }
+import std.algebra { count_where, length, list_flat_map, list_head }
 import std.types { Bool, Int, List, String }
 import v2.workflow.floor_expected_red {
   floor_expected_red_chunk_pair_serving_authority_wet_red,
@@ -28,7 +28,7 @@ import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_m
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
 import v2.std.decl_index { DeclFact, FnItem }
-import v2.std.decl_facts_skeleton { skeleton_contains_marshal_atom_lexeme }
+import v2.std.decl_facts_skeleton { node_skeleton_authored_non_construction_atom_lexemes, skeleton_contains_marshal_atom_lexeme }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.node {
   Atom,
@@ -213,6 +213,18 @@ data ferc_orphaned_first: String = "fixture.severed.orphaned_first"
 data ferc_orphaned_second: String = "fixture.severed.orphaned_second"
 
 data ferc_no_facts: List<DeclFact> = []
+
+// SAME-SPELLING CONTROL (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N): the probe's fully qualified name. Its body is
+// `Cons { head: "Cons", tail: Empty {} }` — the constructor spelling and an authored identity value share
+// the string "Cons". The keyed read carries ConstructTagEdge on the Cons constructor; the shared reader
+// (v2.std.decl_facts_skeleton.node_skeleton_authored_non_construction_atom_lexemes) excludes constructor-
+// spelling atoms by OCCURRENCE, so the string literal "Cons" — different occurrence, same lexeme — survives.
+data ferc_same_spelling_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.ferc_same_spelling_probe"
+
+// TOKEN-MARKER SAME-SPELLING PROBE subject (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N, reviewer follow-up): its
+// single authored string VALUE is spelled exactly like the token-class marker; structural token
+// classification must keep it in the authored population.
+data ferc_marker_spelling_qn: String = "test.fixture.floor_expected_red_coherence.severed_chunk_fixture.ferc_marker_spelling_probe"
 
 // THE THREE CHUNKS THE CHECK IS GIVEN. The check's own SCOPE comment is explicit that which
 // declarations count as chunks is the CALLER's assignment, not something derivable from facts, so this
@@ -404,15 +416,91 @@ fn ferc_live_linkage_holds(facts: List<DeclFact>) -> Bool {
     )
 }
 
+// REAL-POPULATION COHERENT CONTROL (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N): over the ACQUIRED population, with
+// the severed chunk removed from the facts, the coherence check must return Coherent { 2, 3 }. Before this
+// node's fix, the keyed read's normalized construct nodes leaked spine atoms (Cons, Empty) as authored
+// identities, causing a spurious identity-roster failure. With ConstructTagEdge occurrence-based exclusion
+// in the shared reader (v2.std.decl_facts_skeleton), chunk A yields exactly its two authored string
+// literals, chunk B yields its one, and the check returns Coherent { 2, 3 } over the acquired nodes — the
+// real-population half of the withheld `w_severed_fixture_linked_chunks_only_is_coherent` row.
+fn ferc_real_pop_coherent(facts: List<DeclFact>) -> Bool {
+  let without_severed = filter(xs: facts, predicate: fn(x) { x.qualified_name != ferc_chunk_severed_qn })
+  match floor_expected_red_chunk_coherence_check(
+    facts: without_severed,
+    chunks: ferc_linked_only_chunks(),
+    aggregator_qualified_name: ferc_aggregator_qn,
+    evaluated_roster: severed_fixture_roster()
+  ) {
+    ChunkCoherenceCoherent { checked_chunk_count, checked_identity_count } =>
+      checked_chunk_count == 2 && checked_identity_count == 3
+    ChunkCoherenceRefused { causes: _ } => false
+  }
+}
+
+// SAME-SPELLING CONTROL (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N): the probe body is `Cons { head: "Cons", tail: Empty {} }`
+// — the constructor name "Cons" and an authored string literal "Cons" share a lexeme but differ in occurrence.
+// The shared reader's ConstructTagEdge handler excludes the spine's Cons atom by occurrence; the string literal's
+// Cons atom survives the subtraction because its occurrence is distinct. This claim finds the probe's acquired
+// DeclFact and asserts the string "Cons" IS present in `node_skeleton_authored_non_construction_atom_lexemes` —
+// the discriminating control: a lexeme-value filter (hard reject) would remove BOTH and turn this red.
+// EXACT authored population, not mere presence: the probe declaration's authored-identity list IS the
+// expected list -- same length, same elements in fold order. Under-exclusion (constructor spellings
+// leaking) reads too long; over-exclusion (a lexeme filter subtracting the same-spelled string, or an
+// identity comparison subtracting the token-marker-spelled value) reads too short. Both same-spelling
+// controls run over the ACQUIRED keyed population (ferc_facts_read), never supplied facts.
+fn ferc_authored_lexemes_exact(facts: List<DeclFact>, qn: String, expected: List<String>) -> Bool {
+  let matches = filter(xs: facts, predicate: fn(x) { x.qualified_name == qn })
+  match list_head(xs: matches) {
+    Absent => false
+    Present { value: fact } =>
+      if length(xs: matches) != 1 {
+        false
+      } else {
+        let authored = node_skeleton_authored_non_construction_atom_lexemes(node: fact.node)
+        length(xs: authored) == length(xs: expected) && ferc_lexemes_pairwise(xs: authored, ys: expected)
+      }
+  }
+}
+
+fn ferc_lexemes_pairwise(xs: List<String>, ys: List<String>) -> Bool {
+  match xs {
+    Empty => match ys {
+      Empty => true
+      Cons { head: _, tail: _ } => false
+    }
+    Cons { head: h, tail: t } => match ys {
+      Empty => false
+      Cons { head: g, tail: u } => h == g && ferc_lexemes_pairwise(xs: t, ys: u)
+    }
+  }
+}
+
+fn ferc_same_spelling_cons_survives(facts: List<DeclFact>) -> Bool {
+  ferc_authored_lexemes_exact(facts: facts, qn: ferc_same_spelling_qn, expected: ["Cons"])
+}
+
+// The token-marker same-spelling control (reviewer follow-up on skeleton_atom_is_string_literal_token):
+// the authored string "dag_token_string_literal" is INTERNED TO THE TOKEN-CLASS SYMBOL ITSELF, so only
+// the structural token/payload distinction (shared reader dag_string_literal_value_payload_optional)
+// can keep it. A lexeme or identity comparison of the token class subtracts it wrongly.
+fn ferc_marker_spelling_survives(facts: List<DeclFact>) -> Bool {
+  ferc_authored_lexemes_exact(facts: facts, qn: ferc_marker_spelling_qn, expected: ["dag_token_string_literal"])
+}
+
 // THE INHABITANCE CLAIM -- THE ONLY CLAIM IN THIS MODULE THAT READS, AND THE ONLY ACQUISITION THESE
 // ROWS HAVE (gunbc.design_argument::witness_one_interface). The fixture's severed chunk really is
 // authored and really is severed: the refusal the coherence check owes this shape comes out of the
 // module the keyed read admits, with the two orphaned identities, the broken link and the
 // derivation-naming message all present. EVERY LIVE OBLIGATION THIS MODULE CARRIES runs over this one
-// acquired population -- the named refusal (`ferc_verdict`) and the real aggregator's links
-// (`ferc_live_linkage_holds`) are both decided on the same `fs`; no other test identity in this module
-// opens the home. Red if the home does not read, if it answers with no declarations at all, if any half
-// of the named refusal stops being named, or if the real aggregator stops linking a chunk it links.
+// acquired population -- the named refusal (`ferc_verdict`), the real aggregator's links
+// (`ferc_live_linkage_holds`), the real-population coherent control (`ferc_real_pop_coherent`), and the
+// same-spelling occurrence-provenance control (`ferc_same_spelling_cons_survives`) are all decided on
+// the same `fs`; no other test identity in this module opens the home. Red if the home does not read,
+// if it answers with no declarations at all, if any half of the named refusal stops being named, if the
+// real aggregator stops linking a chunk it links, if the linked-chunks-only coherent arm stops answering
+// over the acquired population, or if the string "Cons" stops surviving the authored-identity subtraction.
+// (rn_YF9ILOJHSBS4FIGTZMS9C2TT5N: the real-population coherent control and the same-spelling control
+// are restored here; they were withheld at this node's prerequisite.)
 test fn w_severed_fixture_refuses_with_named_causes() -> Bool {
   match ferc_facts_read() {
     FercFactsUnread { cause: _ } => false
@@ -421,6 +509,9 @@ test fn w_severed_fixture_refuses_with_named_causes() -> Bool {
         && f == ferc_home_file
         && ferc_verdict(facts: fs)
         && ferc_live_linkage_holds(facts: fs)
+        && ferc_real_pop_coherent(facts: fs)
+        && ferc_same_spelling_cons_survives(facts: fs)
+        && ferc_marker_spelling_survives(facts: fs)
   }
 }
 
@@ -570,35 +661,16 @@ test fn w_severed_fixture_refusal_message_names_the_derivation_not_an_exclusion(
 // CONTROL (the row `w_severed_fixture_linked_chunks_only_is_coherent`): the COHERENT arm still answers,
 // with the counts it owes -- TWO checked chunks and THREE checked identities -- when the severed chunk is
 // not among the chunks the caller hands the check. Without this half the verdict could be satisfied by a
-// function that always refuses. THE ROW IS SUPPLIED-INPUT ONLY, AND IT IS THEREFORE ONLY PARTIALLY
-// RESTORED: its real-population half is withheld at the named prerequisite below.
-//
-// WHAT THE DELETED ROW ACTUALLY DID, CORRECTED (a previous version of this comment got this wrong and
-// claimed the row needed the fixture to be coherent -- it did not). The deleted row handed the SAME
-// acquired facts to the checker and chose a different CHUNK SELECTION: over the acquired nodes,
-// (chunk_linked_a, chunk_linked_b, chunk_severed) gives Refused, and (chunk_linked_a, chunk_linked_b)
-// gives Coherent with two checked chunks and three checked identities. So neither the fixture's refusal
-// nor the selection is the obstacle.
-//
-// THE OBSTACLE IS REPRESENTATION CONSERVATION, and this is the prerequisite the restoration waits on:
-// the keyed read hands over NORMALIZED PARSE NODES, so a chunk's `Cons` and `Empty` CONSTRUCTOR spellings
-// appear among its authored identities. Measured at this head, probes deleted: the check's authored-
-// identity census counts SEVEN lexemes for `severed_fixture_chunk_linked_a` -- its two authored identities
-// plus the constructor spellings. The exclusion that is supposed to remove constructor spellings
-// subtracts the targets of edges labelled `record_construction_spelling` (v2.std.decl_facts_skeleton,
-// skeleton_atom_lexeme_census_fold), and NO code in the tree writes that label: `grep -rl
-// record_construction_spelling` hits only this module's own comment and its comparison arm. So a chunk
-// fact acquired from the keyed read's parse can only ever refuse. The census-era row was green because
-// `decl_facts` carried a host-marshal node that surfaced only the literal atoms; the keyed read carries
-// the normalized parse node instead. This is the same shape as the shared-head-reader exhaustiveness
-// prerequisite this series already carries for the ambient-absence row, and it is a PREREQUISITE OF THE
-// OWNING PRODUCER OR THE SHARED READER -- no witness-local `Cons`/`Empty` exclusion is added here, because
-// an exclusion invented by the witness is exactly the heuristic the check exists to prevent.
-//
-// WHAT IS LIVE INSTEAD: the deleted row's real obligation -- that the REAL aggregator links the chunks it
-// is supposed to link -- runs over the acquired population in the inhabitance claim above
-// (`ferc_live_linkage_holds`), under that claim's single read. The check's coherent arm on the acquired
-// population returns with the prerequisite above, in PR 3.
+// function that always refuses. THE SUPPLIED-INPUT HALF runs here; the REAL-POPULATION HALF runs in the
+// inhabitance claim above as `ferc_real_pop_coherent`, restored by rn_YF9ILOJHSBS4FIGTZMS9C2TT5N. The
+// obstacle was representation conservation at the keyed-route shared reader: ConstructTagEdge occurrence
+// subtraction in v2.std.decl_facts_skeleton now excludes constructor-spelling atoms (Cons, Empty) from
+// authored identities without touching same-spelling authored identities. A chunk fact acquired from the
+// keyed read now yields exactly its authored string literals, and the coherence check returns
+// Coherent { 2, 3 } over the acquired population. No witness-local Cons/Empty exclusion was added; the
+// fix is at the owning producer. (gunbc.design_argument::earliest_unjustified_boundary: the keyed route's
+// earliest boundary with the distinction is skeleton_atom_lexeme_census_fold, where ConstructTagEdge is
+// first consumed by a reader that must separate spelling from identity.)
 test fn w_severed_fixture_linked_chunks_only_is_coherent() -> Bool {
   match floor_expected_red_chunk_coherence_check(
     facts: filter(

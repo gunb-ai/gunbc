@@ -4,8 +4,12 @@ import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltAttempts, AttemptsObserved, AttemptsRefused,
   belt_attempts_json_value, belt_attempts_observed_json, belt_attempts_http_status,
-  belt_spawn_session_uuid,
+  belt_spawn_session_uuid, AttemptOutcomeRow,
 }
+import gunbc.worker_lifecycle.worker_lifecycle {
+  AttemptRecordedOutcome, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable, OutcomeRefused,
+}
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_session_placement { SessionSlotRecordsRead, SessionSlotRecordsRefused }
 import gunbc.roadmap.roadmap_dispatch_actuator {
   DispatchAttemptRef, parse_dispatch_attempt_branch, dispatch_attempt_refs,
@@ -21,6 +25,10 @@ import gunbc.roadmap.roadmap_component {
 import gunbc.roadmap.roadmap_style { roadmap_css }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+// The four OUTCOME standings (change, audit, review, publication) are facts about what the lab RECORDED in
+// each attempt's own records, so their witnesses are wet and live in
+// dag/test/claim/dispatch_attempt_report_outcome_witness.dag; this file keeps the parse, the wire grammar
+// and the client machinery, which no filesystem can change.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // U3's receipts: the attempt-branch parse proven on real shapes (an attempt-grain branch
@@ -72,7 +80,7 @@ test fn attempts_multi_line_output_parses() -> Bool {
 }
 
 test fn attempts_observed_projects_to_wire() -> Bool {
-  let j = belt_attempts_observed_json(a: AttemptsObserved { attempts: [attempt_fixture()] }, slots: SessionSlotRecordsRead { records: [], unreadable: [] })
+  let j = belt_attempts_observed_json(a: AttemptsObserved { attempts: [attempt_fixture()] }, slots: SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
   return string_contains(s: j, pattern: "\"schema\": \"roadmap-attempts/v1\"")
     && string_contains(s: j, pattern: "\"attempts_refused\": false")
     && string_contains(s: j, pattern: "\"branch\": \"dispatch/5-regen-cutover-afeedfacefeedface\"")
@@ -85,14 +93,128 @@ test fn attempts_observed_projects_to_wire() -> Bool {
 }
 
 test fn attempts_slots_failure_is_loud_and_never_dropped() -> Bool {
-  let j = belt_attempts_observed_json(a: AttemptsObserved { attempts: [] }, slots: SessionSlotRecordsRead { records: [], unreadable: ["k: undecodable"] })
+  let j = belt_attempts_observed_json(a: AttemptsObserved { attempts: [] }, slots: SessionSlotRecordsRead { records: [], unreadable: ["k: undecodable"] }, outcomes: [])
   return string_contains(s: j, pattern: "\"slots\": []")
     && string_contains(s: j, pattern: "k: undecodable")
 }
 
+// The four OUTCOME standings come ONLY from the lab's per-attempt records, never from a constant built from
+// the branch name. The projection is a fold over the rows the route gathered, so the three standings the
+// report can answer with are distinguishable on ONE attempt shape, driven through the very function the
+// attempts route serves: a row that says the lab recorded a change, an audit approval, a refused review and
+// a publication shows those standings with their details; a row that says the lab recorded nothing shows
+// unrecorded with the reason each absence was established; a row whose records could not be read shows
+// unreadable with the store's own cause. The fourth arm is the one a constant cannot survive: an attempt the
+// route never asked the records about reads unreadable ("no per-attempt outcome records were gathered"),
+// never a plausible value and never the same word the recorded attempt got.
+data outcome_proof_attempt_key: String = "feedfacefeedface"
+
+data outcome_attempt: BeltAttempts = AttemptsObserved {
+  attempts: [
+    DispatchAttemptRef {
+      node_id: "outcome-proof" as NonEmptyStr,
+      branch: dispatch_branch_name(
+        node_id: "outcome-proof" as NonEmptyStr as RoadmapNodeId,
+        attempt_key: "feedfacefeedface",
+      ) as NonEmptyStr,
+      attempt_key: "feedfacefeedface",
+    },
+  ],
+}
+
+fn outcome_row(recorded: AttemptRecordedOutcome) -> AttemptOutcomeRow {
+  AttemptOutcomeRow {
+    node_id: "outcome-proof",
+    attempt_key: outcome_proof_attempt_key,
+    recorded: recorded,
+  }
+}
+
+test fn attempts_outcome_standings_come_from_records_never_a_branch_constant() -> Bool {
+  let recorded = belt_attempts_observed_json(
+    a: outcome_attempt,
+    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
+      change: OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
+      audit: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      review: OutcomeRecorded { standing: "changes_requested", detail: "1 verdict(s) refused" },
+      publication: OutcomeRecorded { standing: "published", detail: "push c0ffee1..deadbeef accepted" },
+    })],
+  )
+  let unrecorded = belt_attempts_observed_json(
+    a: outcome_attempt,
+    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
+      change: OutcomeUnrecorded { reason: "the commit step wrote no outcome record for this attempt" },
+      audit: OutcomeUnrecorded { reason: "no audit verdict is recorded for this attempt" },
+      review: OutcomeUnrecorded { reason: "no review verdict is recorded for this attempt" },
+      publication: OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
+    })],
+  )
+  let unreadable = belt_attempts_observed_json(
+    a: outcome_attempt,
+    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
+      change: OutcomeUnrecorded { reason: "the commit step wrote no outcome record for this attempt" },
+      audit: OutcomeUnreadable { cause: "1234567890abcdef0123456789abcdef01234567.json: not a verdict document" },
+      review: OutcomeUnreadable { cause: "the review directory is unlistable" },
+      publication: OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
+    })],
+  )
+  let refused = belt_attempts_observed_json(
+    a: outcome_attempt,
+    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
+      change: OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
+      audit: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      review: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      publication: OutcomeRefused {
+        reason: "the publication receipt this attempt holds is evidence about another subject: attempt_key is 1234567890abcdef here and 00fedcba09876543 in the receipt",
+      },
+    })],
+  )
+  let ungathered = belt_attempts_observed_json(a: outcome_attempt, slots: SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
+  let recorded_ok = string_contains(s: recorded, pattern: "\"change_standing\": \"recorded\"")
+    && string_contains(s: recorded, pattern: "change produced")
+    && string_contains(s: recorded, pattern: "commit c0ffee1 landed")
+    && string_contains(s: recorded, pattern: "\"audit_standing\": \"recorded\"")
+    && string_contains(s: recorded, pattern: "approve over c0ffee1")
+    && string_contains(s: recorded, pattern: "\"review_standing\": \"recorded\"")
+    && string_contains(s: recorded, pattern: "changes_requested")
+    && string_contains(s: recorded, pattern: "\"publication_standing\": \"recorded\"")
+    && string_contains(s: recorded, pattern: "push c0ffee1..deadbeef accepted")
+    && !string_contains(s: recorded, pattern: "\"change_standing\": \"unrecorded\"")
+    && !string_contains(s: recorded, pattern: "\"audit_standing\": \"unreadable\"")
+  let unrecorded_ok = string_contains(s: unrecorded, pattern: "\"change_standing\": \"unrecorded\"")
+    && string_contains(s: unrecorded, pattern: "the commit step wrote no outcome record for this attempt")
+    && string_contains(s: unrecorded, pattern: "\"audit_standing\": \"unrecorded\"")
+    && string_contains(s: unrecorded, pattern: "no audit verdict is recorded for this attempt")
+    && string_contains(s: unrecorded, pattern: "\"review_standing\": \"unrecorded\"")
+    && string_contains(s: unrecorded, pattern: "\"publication_standing\": \"unrecorded\"")
+    && !string_contains(s: unrecorded, pattern: ": \"recorded\"")
+    && !string_contains(s: unrecorded, pattern: ": \"unreadable\"")
+  let unreadable_ok = string_contains(s: unreadable, pattern: "\"audit_standing\": \"unreadable\"")
+    && string_contains(s: unreadable, pattern: "not a verdict document")
+    && string_contains(s: unreadable, pattern: "\"review_standing\": \"unreadable\"")
+    && string_contains(s: unreadable, pattern: "the review directory is unlistable")
+    && string_contains(s: unreadable, pattern: "\"change_standing\": \"unrecorded\"")
+  let ungathered_ok = string_contains(s: ungathered, pattern: "\"audit_standing\": \"unreadable\"")
+    && string_contains(s: ungathered, pattern: "no per-attempt outcome records were gathered for this attempt")
+    && string_contains(s: ungathered, pattern: "\"change_standing\": \"unreadable\"")
+    && !string_contains(s: ungathered, pattern: ": \"recorded\"")
+  let refused_ok = string_contains(s: refused, pattern: "\"publication_standing\": \"refused\"")
+    && string_contains(s: refused, pattern: "another subject")
+    && string_contains(s: refused, pattern: "00fedcba09876543")
+    && !string_contains(s: refused, pattern: "\"publication_standing\": \"recorded\"")
+    && !string_contains(s: refused, pattern: "published")
+    && string_contains(s: refused, pattern: "\"change_standing\": \"recorded\"")
+    && string_contains(s: refused, pattern: "\"audit_standing\": \"recorded\"")
+  return recorded_ok && unrecorded_ok && unreadable_ok && ungathered_ok && refused_ok
+}
+
 test fn attempts_refusal_is_loud_on_the_wire() -> Bool {
   let a = AttemptsRefused { reason: "git not found on PATH — the attempts set is unknowable" }
-  let j = belt_attempts_observed_json(a: a, slots: SessionSlotRecordsRefused { detail: "slot store unlistable" })
+  let j = belt_attempts_observed_json(a: a, slots: SessionSlotRecordsRefused { detail: "slot store unlistable" }, outcomes: [])
   return string_contains(s: j, pattern: "\"attempts_refused\": true")
     && string_contains(s: j, pattern: "unknowable")
     && belt_attempts_http_status(a: a) == 503
