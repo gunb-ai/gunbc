@@ -169,15 +169,21 @@ type WPair {
 }
 
 fn w_pair(label: String) -> WPair {
+  // THE STAGED PROGRAM AND THE BINARY+STORE ARE SIBLINGS, NEVER NESTED: a store inside a source root
+  // it keys is refused by name at the run's admission (cli_run's guard -- which is what a first
+  // probe of this shape hit, correctly), because a run that published the store would change the
+  // facts it is looked up under. The program directory is one run's source root; the binary and its
+  // store live in a sibling.
   let dir = w_dir(label: label)
-  let bin = w_bin(dir: dir, store: true)
+  let bins = w_dir(label: concat(label, "-bins"))
+  let bin = w_bin(dir: bins, store: true)
   let wrote = Filesystem.Write(path: concat(dir, "/measure.dag") as FilePath, content: w_measure_text())
   if bin == "" || !wrote.success {
     WPair { fill: WChild { code: -1, stdout: "", stderr: "" }, restart: WChild { code: -1, stdout: "", stderr: "" }, staged: false }
   } else {
     let fill = w_run(bin: bin, args: w_measure_args(dir: dir))
     let restart = w_run(bin: bin, args: w_measure_args(dir: dir))
-    let cleaned = w_cleanup(dirs: [dir])
+    let cleaned = w_cleanup(dirs: [dir, bins])
     WPair { fill: fill, restart: restart, staged: cleaned }
   }
 }
