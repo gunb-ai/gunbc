@@ -299,3 +299,62 @@ ROUND-3 SECOND HALF (same evening, after first population run):
   notes/probe_prep_r6.py (needs green head sha arg), run at probe worktree with its own target dir,
   then PR body (notes/pr_body_r6_section.md, fill <GREEN>/<PROBE_SHA>/<VERDICTS>), evidence comment,
   handback. request-acceptance stays ON HOLD.
+
+## Round 3 (merry-bat-646, manager round-2 REQUEST_CHANGES at 8666e43822c) — in progress
+Manager (msg_02bd122e + STOP ruling msg_83c1b53d): nullary_param_type_ref must read ONLY te.declaration
+OR exactly one approved hop te.inferred=Resolved{node:r} -> declaration_ref_of_declaration_node(decl:r)
+(the resolver's minted identity, 04_env.dag:1817 'definition of the identity'; never a helper that can
+fall back to lookup_type_by_name — its first hop itself reconstructs from the authored QUALIFIED spelling);
+the PRODUCER must carry identity at its legitimate resolution boundary so no consumer needs a lookup;
+discriminator: identity ABSENT but a matching type spelling IN scope (unqualified AND qualified) ->
+located typed refusal, never reconstruction; NEW probe ref -r6 sole parent the new green head (old refs
+stay put); heal to FixedPoint with the fresh binary installed at <worktree>/target/release/gunbc first
+(quiet-crane trap); hand back head+probe+results; request-acceptance ON HOLD.
+
+Measured facts (executed, receipts under merry-bat-646/notes/receipts_r6/):
+- Carrier-only reader (te.declaration alone) is DEAD on the real route: the genuine
+  dag/test/claim/nullary_probe_census_witness.dag:48 call refuses located
+  (NullarySiteUnreadable -> 'arguments the route cannot read statically'), and the competing witness
+  arms vanish ('expected exactly 5, got 0'). f_realroute.log.
+- Hop-only (te.declaration + the approved hop) with authored-sig param fallback: probe_census and
+  dag/gunbc/refusal_reason_ownership_join.dag:206 (a REAL nullary call) still refuse — the resolver does
+  not stamp authored sig.params nodes; its stamped output is ResolvedFormals (04_sigs.dag:34
+  {declared_type}, same field call typing at 04_infer.dag ~2853 consumes via reference_type_for),
+  carried on FuncEntry.formals via func_env_declared_func_sig (04_lookup.dag:537 <- declared_func_sig,
+  census_declaration_bound_formals 04_lookup.dag:713).
+- So nullary_discriminant_param_type now PREFERS the first DeclarationBoundFormals resolved formal's
+  declared_type (producer-stamped), reading the authored node only when no resolved formal exists, and
+  stamps the leaf's declaring reference at mint; nullary_concretize still stamps t_ref on renamed
+  references. That is the producer carrying identity at its boundary (manager ruling (B)).
+
+Round-3 commits (local merge-nullary-pr2; origin PR head still 8666e43822c until green):
+- 832065d0233 merge origin/main 62e4cfb34c2 (clean).
+- bae03a77cd0 reader = te.declaration or the one approved hop, no helpers.
+- d5ad4871975 heal_repair FixedPoint regen (run.oyRYvt: 'generation 1 repaired ... fresh process reached fixed point').
+- 1651ae91754 producer read of the resolver's bound node + t_ref at mint.
+- 64206dda463 mirror regen after heal_r6b (run.ofUQ1E, FixedPoint).
+
+Native discriminators (moved to NEW module dag/test/claim/nullary_row_identity_native.dag; pattern
+dag/test/claim/phantom_alias_opacity_native.dag — the interpreter test route CANNOT import
+v1.std.core / v1.compiler.infer_env / v1.compiler.infer, so claims needing the reference constructors are
+NativeClaimDriver-only; the earlier in-witness attempt went UNOBSERVED with ClosureDiagnostics
+'unresolved import'):
+- witness_nullary_row_refuses_an_unstamped_type_reference_in_scope (unqualified leaf bound in env)
+- witness_nullary_row_refuses_an_unstamped_qualified_type_reference_in_scope (qualified leaf)
+- witness_nullary_row_reads_the_resolvers_bound_node_in_declaration_order (positive hop + ordering; the
+  only native-observability item that was a credited limitation: uncredited if UNOBSERVED)
+Scratch module nullary_arrow_scratch.dag DELETED (its claims needed v1.compiler.infer seam access).
+
+Probe -r6 (probe_prep_r6.py in merry-bat-646/notes): single hunk reverting the hop block to
+`Absent => type_reference_declaration_ref(n: te, source_indices, env)` in the authored .dag AND its
+generated mirror; expect the two refusal discriminators DNH (reconstruction succeeds), everything else
+HELD. Ref red-control/nullary-inhabitants-is-compiler-generated-r6.
+
+Build recipe that works here (plain cargo hits the shared /cargo-target + sccache replays from other
+worktrees): cd <worktree> && export CARGO_TARGET_DIR=/home/briansrls/.worktrees/gunbc/merry-bat-646-merge-target
+SCCACHE_DISABLE=1 RUSTC_WRAPPER=; /opt/cargo/bin/cargo build --release --bin gunbc. Same exports before
+heal (heal children exec <worktree>/target/release/gunbc — install the fresh binary there first).
+
+STATUS: heal_r6b FixedPoint; awaiting final build -> install -> claims_r6.sh (7 populations incl. the new
+native module; receipts_r6/f_claims_r6.log, sentinel CLAIMDONE) -> probe -r6 red/green -> push + PR body
+section (notes/pr_body_r6_section.md) -> handback. request-acceptance ON HOLD per manager.
