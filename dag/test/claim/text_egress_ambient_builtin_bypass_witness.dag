@@ -2,6 +2,7 @@ module test.claim.text_egress_ambient_builtin_bypass_witness
 
 import std.algebra { contains, fold_list, list_append }
 import std.types { Bool, List }
+import std.optional { Absent, Present }
 import v2.std.text { String, string_eq }
 import v2.compiler.lexical_scope { declaration_names_value, module_root_declaration_bindings }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
@@ -101,27 +102,41 @@ fn home_reach(routes: List<ChcpDeclRoute>) -> AmbientReach {
   }
 }
 
+// THE ACQUISITION OUTCOME, carried SEPARATELY from the route population (review #17822 P1(1)): an
+// ABSENCE may only ever be credited over routes ACQUIRED from a successful read. A grammar refusal or a
+// HomeModuleUnread is NOT an empty population -- it is no answer at all, and folding it into absence
+// would make the claim permanently green exactly when the reader stopped reading (the reviewer's red:
+// both refusal paths used to return no_decl_routes, and home_reach([]) = AmbientNotReached, which the
+// absence claim accepted). The two arms get EXECUTED red controls: -8t-text-unread (the switched home's
+// file deleted -> HomeModuleUnread) and -8t-text-unparsed (the file present but not parseable -> grammar
+// rejection at tokenize/parse); each must make the absence claim DID-NOT-HOLD, refused not credited.
+type HomeAcquisition
+  = Acquired { routes: List<ChcpDeclRoute> }
+  | GrammarRefused { cause: String }
+  | HomeUnread { cause: String }
+
 // ONE KEYED READ, called by exactly one claim per home. Every module-level VALUE lowers to an Arrow
 // (v2.compiler.lexical_scope declaration_names_value), so the value bindings of the one parsed file are
-// exactly the module's `fn`/`data` declarations -- the population the deleted census answered. A refused
-// read yields NO population and the claims below refuse; an unread home is never folded into an absence.
-fn home_routes(home: String) -> List<ChcpDeclRoute> {
+// exactly the module's `fn`/`data` declarations -- the population the deleted census answered.
+fn home_acquire(home: String) -> HomeAcquisition {
   match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => no_decl_routes
+    Rejected { diagnostics: _ } => GrammarRefused { cause: "the prepared grammar was refused" }
     Accepted { value: prepared, diagnostics: _ } =>
       match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: _, file: _, cause: _ } => no_decl_routes
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => fold_list(
-          xs: module_root_declaration_bindings(root: root),
-          empty: no_decl_routes,
-          cons: fn(acc, b) {
-            if declaration_names_value(declaration: b.declaration) {
-              list_append(left: acc, right: [chcp_decl_route(home: h, binding: b)])
-            } else {
-              acc
+        HomeModuleUnread { home: h, file: f, cause: c } => HomeUnread { cause: concat(h, concat(" at ", concat(match f { Present { value: p } => p, Absent => "(no derived file)" }, concat(": ", c)))) }
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => Acquired {
+          routes: fold_list(
+            xs: module_root_declaration_bindings(root: root),
+            empty: no_decl_routes,
+            cons: fn(acc, b) {
+              if declaration_names_value(declaration: b.declaration) {
+                list_append(left: acc, right: [chcp_decl_route(home: h, binding: b)])
+              } else {
+                acc
+              }
             }
-          }
-        )
+          )
+        }
       }
   }
 }
@@ -130,10 +145,14 @@ fn home_routes(home: String) -> List<ChcpDeclRoute> {
 // text work goes through the structural route. Its keyed read is its own home, taken once, here, and the
 // absence stands only if the read answered AND every call site the shared readers could not name is absent.
 test fn switched_emit_orchestration_reaches_no_ambient_text_builtin() -> Bool {
-  match home_reach(routes: home_routes(home: switched_home)) {
-    AmbientNotReached => true
-    AmbientWithheld => false
-    AmbientReached => false
+  match home_acquire(home: switched_home) {
+    Acquired { routes: routes } => match home_reach(routes: routes) {
+      AmbientNotReached => true
+      AmbientWithheld => false
+      AmbientReached => false
+    }
+    GrammarRefused { cause: _ } => false
+    HomeUnread { cause: _ } => false
   }
 }
 
@@ -141,10 +160,14 @@ test fn switched_emit_orchestration_reaches_no_ambient_text_builtin() -> Bool {
 // remains, so the absence above carries information. Move this claim's home when a cut switches this one.
 // Its keyed read is its own home, taken once, here; no home is read twice in this module.
 test fn the_route_reader_finds_an_ambient_text_builtin_where_one_remains() -> Bool {
-  match home_reach(routes: home_routes(home: control_home)) {
-    AmbientReached => true
-    AmbientWithheld => false
-    AmbientNotReached => false
+  match home_acquire(home: control_home) {
+    Acquired { routes: routes } => match home_reach(routes: routes) {
+      AmbientReached => true
+      AmbientWithheld => false
+      AmbientNotReached => false
+    }
+    GrammarRefused { cause: _ } => false
+    HomeUnread { cause: _ } => false
   }
 }
 
