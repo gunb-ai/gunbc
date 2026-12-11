@@ -339,12 +339,12 @@ type TailnetPolicyWriteAnswer
 
 fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String) -> Delivery<TailnetPolicyWriteAnswer, NonEmptyStr> {
   match answer {
-    TailscalePolicyFileOk => settled_by_answer(answer: TailnetPolicyWriteAccepted)
-    TailscalePolicyFilePreconditionFailed => settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
+    TailscalePolicyFileOk => uncertain(cause: "PLANT P1: the write was accepted" as NonEmptyStr)
+    TailscalePolicyFilePreconditionFailed => uncertain(cause: "PLANT P2: refused for a subject change (412)" as NonEmptyStr)
     TailscalePolicyFileInvalid => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr })
     TailscalePolicyFileOtherStatus { status: st } =>
       if mutation_status_is_commit_ambiguous(status: st) {
-        uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as NonEmptyStr)
+        settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["PLANT P3 5xx-as-refused ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
       } else {
         settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
       }

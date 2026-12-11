@@ -2,7 +2,7 @@ module gunbc.github_app_acquisition
 
 import extdeps.github.auth { github_rest }
 import std.types { NonEmptyStr, String, Bool, List, Int, Secret }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain, proven_not_sent }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain }
 import std.resources { Network }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.human_intervention {
@@ -1102,16 +1102,16 @@ fn classify_census_app_exchange(
       match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
         RestExchangeStatusRefused { status: status, body: body } =>
           if status == 404 {
-            settled_by_answer(answer: ExchangeCodeNotLive { body: body })
+            uncertain(cause: "PLANT P4: the manifest code is not live" as NonEmptyStr)
           } else {
             settled_by_answer(answer: ExchangeRefused {
               reason: join(["manifest conversion refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
             })
           }
         RestExchangeCommitAmbiguous { detail: detail } =>
-          exchange_outcome_unknown(detail: detail as String)
+          settled_by_answer(answer: ExchangeRefused { reason: concat("PLANT P5 commit-ambiguous-as-refused: ", detail) as NonEmptyStr })
         RestExchangeUnreached { cause: cause } =>
-          proven_not_sent(cause: cause)
+          uncertain(cause: concat("PLANT P6 credential-refused-as-uncertain: ", cause) as NonEmptyStr)
         RestExchangeUndecodable { status: _, cause: cause } =>
           exchange_outcome_unknown(detail: cause as String)
       }

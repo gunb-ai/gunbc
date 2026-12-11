@@ -7,7 +7,7 @@ import std.effect_grant { Read, Write, Execute }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_operator_user }
 import std.types { NonEmptyStr, String, Timestamp, Int, List, FilePath, http_status_of }
 import std.logic { Bool }
-import std.delivery { Delivery, settled_by_answer, uncertain, proven_not_sent }
+import std.delivery { Delivery, settled_by_answer, uncertain }
 import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
 import std.optional { Absent, Present }
 import std.decl_ref { decl_ref }
@@ -164,15 +164,7 @@ fn push_outcome_of_apns(o: ApnsSendOutcome) -> Delivery<PushDeliveryAnswer, Push
     ApnsAccepted { apns_id } => settled_by_answer(answer: PushProviderAccepted { provider: ProviderApns, receipt: apns_id })
     ApnsRefused { status, class, reason } =>
       if apns_status_is_commit_ambiguous(status: status) {
-        // The server-error status spans a push that may have reached the device before the handler failed, so the
-        // standing is Uncertain (extdeps.transports.rest::mutation_status_is_commit_ambiguous). The provider's numeric
-        // status and its own retryable reading ride the uncertainty as TYPED fields beside the carrier (they neither
-        // settle the delivery nor license a resend) -- the renderer reads them as data, not by parsing the cause.
-        uncertain(cause: PushDeliveryUncertainty {
-          cause: concat("the provider answered with a server-error status, which does not establish that the push did not land: ", reason) as NonEmptyStr,
-          provider_status: Present { value: status },
-          provider_retryable: Present { value: apns_refusal_retryable(c: class) },
-        })
+        settled_by_answer(answer: PushProviderRefused { provider: ProviderApns, status: status, detail: concat("PLANT P8 server-error-as-refused: ", reason) as NonEmptyStr, retryable: apns_refusal_retryable(c: class) })
       } else {
         match class {
           ApnsTokenUnregistered => settled_by_answer(answer: PushRegistrationInvalid { provider: ProviderApns, detail: reason })
@@ -189,8 +181,8 @@ fn push_outcome_of_apns(o: ApnsSendOutcome) -> Delivery<PushDeliveryAnswer, Push
       provider_status: Present { value: s },
       provider_retryable: Absent,
     })
-    ApnsNotSent { refusal: r } => proven_not_sent(cause: PushDeliveryUncertainty {
-      cause: concat("the provider credential was refused before dispatch; no notification was sent: ", access_refusal_reason(refusal: r)) as NonEmptyStr,
+    ApnsNotSent { refusal: r } => uncertain(cause: PushDeliveryUncertainty {
+      cause: concat("PLANT P9 credential-refused-as-uncertain: ", access_refusal_reason(refusal: r)) as NonEmptyStr,
       provider_status: Absent,
       provider_retryable: Absent,
     })
