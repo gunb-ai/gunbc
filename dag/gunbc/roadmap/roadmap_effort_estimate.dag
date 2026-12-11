@@ -1732,11 +1732,15 @@ fn dated_rows_are_closed_to_the_ruling() -> Bool {
 //      (gunbc.roadmap.roadmap_decomposition::decomposition_for, folded by that module's own stages_leaf_days and
 //      stages_leaf_count). This section prices no node a second way, and a plan that prices no number (a findings
 //      family whose population was never measured) is not collapsed into a number to keep a type tidy.
-//   2. THE CLOCK: the node's FIRST CLAIM, or -- when nothing was ever claimed, which is every node worked
+//   2. THE CLOCK: the node's FIRST CLAIM, or -- when the item was NEVER claimed, which is every node worked
 //      outside the belt -- the day its FIRST MERGED PULL REQUEST naming it landed. Elapsed time is counted in
 //      WORKING days by the calendar authority (gunbc.roadmap.roadmap_schedule_calendar::working_days_between),
 //      the same Monday..Friday week the leaf priors are counted in; no second week rule is spelled here, and no
-//      holiday calendar is invented (the calendar's own note says it models none).
+//      holiday calendar is invented (the calendar's own note says it models none). Whether the item was claimed is
+//      a THREE-WAY fact (`ClaimHistory`): observed, established-absent, or UNREADABLE. An optional date cannot hold
+//      those apart, and the difference is not cosmetic -- an established absence fixes the clock at the first merged
+//      pull request, while unreadable claim history only bounds the clock, because a claim nobody read may sit
+//      earlier. So the first is a measurement and the second is a lower bound (see WHAT A LOWER BOUND MAY PROVE).
 //   3. THE MERGED PULL REQUESTS NAMING IT: counted, never assumed. The count is folded out of dated rows, one
 //      per pull request; a pull request the reading does not carry cannot be counted.
 //
@@ -1752,8 +1756,27 @@ fn dated_rows_are_closed_to_the_ruling() -> Bool {
 // unestimated, never as within"). A node with no declared decomposition, with more than one, or whose plan prices
 // no number answers `Unestimated` with its cause. It is never `WithinEstimate` -- "there is nothing to compare
 // against" is not "it fits" -- and it never owes a replan either: what an unestimated node owes is an ESTIMATE,
-// and estimate authoring is this node's out_of_scope. The three arms are a coproduct, so an unestimated reading
-// cannot be read as the within arm by a caller that forgot to ask.
+// and estimate authoring this node's out_of_scope. The verdict is a coproduct -- `ReadingRefused`, `Unestimated`,
+// `EvidenceInsufficient`, `WithinEstimate`, `OverrunsEstimate` -- so an unestimated reading cannot be read as the
+// within arm by a caller that forgot to ask, and neither can a refused reading or one whose evidence stopped short.
+//
+// NO MEASUREMENT WITHOUT ADMISSION. The projection's first act is `node_overrun_reading_refusal`, and it is the
+// ONLY gate: `node_overrun_reading_holds` is defined as "the projection admits this reading", so the law a witness
+// checks and the law the measurement obeys are one law and cannot drift. A roster that counts one pull request
+// twice, carries a row for another node, links a number to somebody else's pull request, places a merge outside its
+// own window, or dates a claim after the day the roster was read is REFUSED (`ReadingRefused`, naming the defect)
+// -- not measured and not silently corrected. This is load-bearing, not tidiness: a duplicate row inflates a count,
+// and an inflated count manufactures an overrun that never happened.
+//
+// WHAT A LOWER BOUND MAY PROVE, AND WHAT IT MAY NOT. One date governs a reading: `as_of`, the day it is measured
+// AT. A pull request merged after `as_of` is not counted, whoever read the roster later -- `read_on` records when
+// somebody looked and bounds nothing. A merged-pull-request population is ESTABLISHED only when its window reaches
+// `as_of`; a clock started from merged pull requests while claim history was unreadable is established only when the
+// absence of claims was itself established. An incomplete population may still prove an OVERRUN -- what was already
+// observed exceeds the plan, and no later evidence un-observes it -- and can never prove a dimension is WITHIN its
+// estimate, because the part nobody observed may still cross. So `WithinEstimate` requires every measured dimension
+// established and every dimension measured or explained by the one declared frontier; anything else that fails to
+// cross answers `EvidenceInsufficient`, which is not a within and is not an overrun.
 //
 // WHAT THIS MEASUREMENT IS NOT YET, SAID OUT LOUD. The node's headline counts overruns "in elapsed days, merged
 // pull requests naming it, OR ATTEMPTS". The attempt count has no typed carrier this read can ask a node's
@@ -1880,12 +1903,17 @@ fn unmeasured_cause_word(cause: UnmeasuredCause) -> String {
 // measured count. The crossing is NOT stored here -- a stored Bool could disagree with the policy it was decided
 // at, so it is decided by `dimension_crossed` from the factor the verdict carries.
 type DimensionReading
-  = DimensionMeasured { dimension: OverrunDimension, planned: Int, measured: Int }
+  = DimensionMeasured {
+      dimension: OverrunDimension,
+      planned: Int,
+      measured: Int,
+      standing: EvidenceStanding,
+    }
   | DimensionUnmeasured { dimension: OverrunDimension, cause: UnmeasuredCause }
 
 fn dimension_of(reading: DimensionReading) -> OverrunDimension {
   match reading {
-    DimensionMeasured { dimension: dimension, planned: _, measured: _ } => dimension
+    DimensionMeasured { dimension: dimension, planned: _, measured: _, standing: _ } => dimension
     DimensionUnmeasured { dimension: dimension, cause: _ } => dimension
   }
 }
@@ -1900,7 +1928,7 @@ fn dimension_crossed(factor: OverrunFactor, planned: Int, measured: Int) -> Bool
 
 fn dimension_reading_crosses(reading: DimensionReading, factor: OverrunFactor) -> Bool {
   match reading {
-    DimensionMeasured { dimension: _, planned: planned, measured: measured } =>
+    DimensionMeasured { dimension: _, planned: planned, measured: measured, standing: _ } =>
       dimension_crossed(factor: factor, planned: planned, measured: measured)
     DimensionUnmeasured { dimension: _, cause: _ } => false
   }
@@ -1917,7 +1945,7 @@ fn crossed_dimensions(readings: List<DimensionReading>, factor: OverrunFactor) -
 fn unmeasured_dimensions(readings: List<DimensionReading>) -> List<OverrunDimension> {
   map(
     filter(readings, r => match r {
-      DimensionMeasured { dimension: _, planned: _, measured: _ } => false
+      DimensionMeasured { dimension: _, planned: _, measured: _, standing: _ } => false
       DimensionUnmeasured { dimension: _, cause: _ } => true
     }),
     r => dimension_of(reading: r),
@@ -2009,19 +2037,84 @@ fn merged_pr_naming(node: String, pr_number: Int, merged_on: Iso8601CivilDate) -
   }
 }
 
-// THE READING FED TO THE PROJECTION: which node, the window it was read over, the day it was read, how it was
-// read, whether the item was ever CLAIMED (and on what day), and the merged pull requests naming it.
-// `first_claim_on` is Absent in every reading declared below because the Claimed records live on the
-// roadmap-events carrier branch, which this read does not carry -- so those readings' clocks start at the first
-// merged pull request, which is exactly the node's "first claim OR first merged pull request" second arm. The
-// first arm is exercised by a named fixture in the witness, so neither arm is left unexercised.
+// WHETHER THE ITEM WAS EVER CLAIMED, as a three-way fact rather than an optional date. "The item was never claimed,
+// and that was established" and "the claim history could not be read" are different facts, and they give the elapsed
+// clock a different standing: an established absence fixes the clock's start at the first merged pull request, while
+// unavailable claim history only bounds it from above, because an unread claim may sit EARLIER than any merged pull
+// request. Collapsing the two is exactly what lets an incompletely measured dimension be reported as within its
+// estimate, so the type keeps them apart.
+type ClaimHistory
+  = ClaimsObserved { first_claim_on: Iso8601CivilDate }
+  | NoClaimsEstablished { established_by: String }
+  | ClaimHistoryUnavailable { cause: ClaimBlindness }
+
+// WHY THE CLAIM HISTORY COULD NOT BE READ, typed: an absent claim is never reported as one of these, and an
+// unreadable history is never reported as an absence.
+type ClaimBlindness = ClaimedRecordsNotOnThisBranch | ClaimedRecordsUnreadable
+
+fn claim_blindness_word(cause: ClaimBlindness) -> String {
+  match cause {
+    ClaimedRecordsNotOnThisBranch => "the Claimed records live on the roadmap-events carrier branch, which this read does not carry"
+    ClaimedRecordsUnreadable => "the claim records could not be read at all"
+  }
+}
+
+fn claim_history_word(history: ClaimHistory) -> String {
+  match history {
+    ClaimsObserved { first_claim_on: on } => join(["claimed on ", date_text(on)], "")
+    NoClaimsEstablished { established_by: by } => join(["never claimed; ", by], "")
+    ClaimHistoryUnavailable { cause: cause } =>
+      join(["claim history unavailable: ", claim_blindness_word(cause: cause)], "")
+  }
+}
+
+// HOW FULLY A DIMENSION'S POPULATION WAS OBSERVED. A lower bound can prove a crossing -- what was already seen
+// exceeds the plan, and no later evidence un-sees it -- but it can NEVER prove a dimension is within its estimate,
+// because the unobserved part of the population may still cross. So an Incomplete standing is admitted as evidence
+// for an overrun and refused as evidence for `WithinEstimate`; there is no third reading available.
+type EvidenceStanding = PopulationEstablished | PopulationIncomplete { shortfall: PopulationShortfall }
+
+// WHY A POPULATION IS ONLY A LOWER BOUND, typed, with the dates that make it so. The two shortfalls are the only
+// ways this read's evidence falls short of its measurement date: a clock that may start earlier than anything it
+// can see, and a merged-pull-request roster that reaches only part of the way to the date being measured at.
+type PopulationShortfall
+  = ClaimsMayPredateTheFirstMergedPullRequest
+  | WindowEndsBeforeTheMeasurementDate { through: Iso8601CivilDate, as_of: Iso8601CivilDate }
+
+fn population_shortfall_word(shortfall: PopulationShortfall) -> String {
+  match shortfall {
+    ClaimsMayPredateTheFirstMergedPullRequest =>
+      "an unread claim may predate the first merged pull request the clock starts at"
+    WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } =>
+      join(
+        [
+          "the merged-pull-request window reaches only ", date_text(through),
+          ", short of the measurement date ", date_text(as_of),
+        ],
+        "",
+      )
+  }
+}
+
+fn standing_is_established(standing: EvidenceStanding) -> Bool {
+  match standing {
+    PopulationEstablished => true
+    PopulationIncomplete { shortfall: _ } => false
+  }
+}
+
+// THE READING FED TO THE PROJECTION: which node, the window it was read over, the day it was READ, how it was read,
+// the three-way claim history, and the merged pull requests naming it. Two things this record is held to: the
+// projection admits it only through `node_overrun_reading_refusal` (a malformed roster is refused BY the projection,
+// with a typed cause, and is not merely disapproved by a predicate the witness runs on the side), and every count is
+// bounded by `as_of` -- the measurement date -- never by `read_on`, which only says when somebody looked.
 type NodeOverrunReading {
   node: RoadmapNodeId
   window_from: Iso8601CivilDate
   window_through: Iso8601CivilDate
   read_on: Iso8601CivilDate
   basis: String
-  first_claim_on: Optional<Iso8601CivilDate>
+  claims: ClaimHistory
   merged_prs: List<MergedPullRequestNamingNode>
 }
 
@@ -2031,7 +2124,7 @@ fn node_overrun_reading(
   window_through: Iso8601CivilDate,
   read_on: Iso8601CivilDate,
   basis: String,
-  first_claim_on: Optional<Iso8601CivilDate>,
+  claims: ClaimHistory,
   merged_prs: List<MergedPullRequestNamingNode>,
 ) -> NodeOverrunReading {
   NodeOverrunReading {
@@ -2040,38 +2133,148 @@ fn node_overrun_reading(
     window_through: window_through,
     read_on: read_on,
     basis: basis,
-    first_claim_on: first_claim_on,
+    claims: claims,
     merged_prs: merged_prs,
   }
 }
 
-// THE READING HOLDS: every row names the reading's own node, a positive pull request number, the link that
-// number implies, and a merge day inside the reading's window and no later than the day it was read; no pull
-// request is counted twice; and a claim day, if any, is no later than the read. A malformed row is refused here
-// rather than counted, so `count` can only ever count rows that could really have happened.
-fn merged_pr_row_holds(row: MergedPullRequestNamingNode, reading: NodeOverrunReading) -> Bool {
-  row.node == reading.node
-    && row.pr_number > 0
-    && row.url == join(["https://github.com/gunb-ai/gunbc/pull/", to_string(value: row.pr_number)], "")
-    && date_le(a: reading.window_from, b: row.merged_on)
-    && date_le(a: row.merged_on, b: reading.window_through)
-    && date_le(a: row.merged_on, b: reading.read_on)
+// THE READING IS ADMITTED, OR REFUSED WITH A REASON. Every arm names the defect and the row that carries it, so a
+// refusal is checkable rather than a shrug. This is the SAME law the witness's `node_overrun_reading_holds` check
+// runs, because that predicate is defined below as "the projection admits this reading" -- one law, no drift.
+type ReadingRefusal
+  = WindowReversed { window_from: Iso8601CivilDate, window_through: Iso8601CivilDate }
+  | WindowEndsAfterTheRead { through: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | BasisNotStated
+  | DuplicateMergedPullRequest { pr_number: Int }
+  | MergedPullRequestRowNamesAnotherNode { pr_number: Int, row_node: RoadmapNodeId }
+  | MergedPullRequestNumberIsNotPositive { pr_number: Int }
+  | MergedPullRequestLinkDoesNotMatchNumber { pr_number: Int, url: String }
+  | MergedPullRequestMergedBeforeTheWindow { pr_number: Int, merged_on: Iso8601CivilDate, window_from: Iso8601CivilDate }
+  | MergedPullRequestMergedAfterTheWindow { pr_number: Int, merged_on: Iso8601CivilDate, window_through: Iso8601CivilDate }
+  | MergedPullRequestMergedAfterTheRead { pr_number: Int, merged_on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | ClaimDatedAfterTheRead { on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+
+fn reading_refusal_word(refusal: ReadingRefusal) -> String {
+  match refusal {
+    WindowReversed { window_from: window_from, window_through: window_through } =>
+      join(["the window ends ", date_text(window_through), " before it starts ", date_text(window_from)], "")
+    WindowEndsAfterTheRead { through: through, read_on: read_on } =>
+      join(["the window ends ", date_text(through), " after the day it was read ", date_text(read_on)], "")
+    BasisNotStated => "the reading states no basis"
+    DuplicateMergedPullRequest { pr_number: pr_number } =>
+      join(["pull request #", to_string(value: pr_number), " is counted more than once"], "")
+    MergedPullRequestRowNamesAnotherNode { pr_number: pr_number, row_node: row_node } =>
+      join(["pull request #", to_string(value: pr_number), " names ", row_node as String, ", not the reading's node"], "")
+    MergedPullRequestNumberIsNotPositive { pr_number: pr_number } =>
+      join(["pull request number ", to_string(value: pr_number), " is not positive"], "")
+    MergedPullRequestLinkDoesNotMatchNumber { pr_number: pr_number, url: url } =>
+      join(["pull request #", to_string(value: pr_number), " carries a link that is not its own: ", url], "")
+    MergedPullRequestMergedBeforeTheWindow { pr_number: pr_number, merged_on: merged_on, window_from: window_from } =>
+      join(["pull request #", to_string(value: pr_number), " merged ", date_text(merged_on), " before the window opens ", date_text(window_from)], "")
+    MergedPullRequestMergedAfterTheWindow { pr_number: pr_number, merged_on: merged_on, window_through: window_through } =>
+      join(["pull request #", to_string(value: pr_number), " merged ", date_text(merged_on), " after the window closes ", date_text(window_through)], "")
+    MergedPullRequestMergedAfterTheRead { pr_number: pr_number, merged_on: merged_on, read_on: read_on } =>
+      join(["pull request #", to_string(value: pr_number), " merged ", date_text(merged_on), " after the read ", date_text(read_on)], "")
+    ClaimDatedAfterTheRead { on: on, read_on: read_on } =>
+      join(["the claim is dated ", date_text(on), ", after the read ", date_text(read_on)], "")
+  }
 }
 
-fn no_duplicate_merged_prs(prs: List<MergedPullRequestNamingNode>) -> Bool {
-  count(distinct_by_key(xs: prs, key: r => to_string(value: r.pr_number))) == count(prs)
+// ONE ROW'S DEFECT, in the order a reader would want it named: wrong node, impossible number, link that is not the
+// number's own link, then the three ways a merge date can sit where the reading cannot honestly say it was seen.
+fn merged_pr_row_refusal(
+  row: MergedPullRequestNamingNode,
+  reading: NodeOverrunReading,
+) -> Optional<ReadingRefusal> {
+  if row.node != reading.node {
+    optional_present(value: MergedPullRequestRowNamesAnotherNode { pr_number: row.pr_number, row_node: row.node })
+  } else if row.pr_number <= 0 {
+    optional_present(value: MergedPullRequestNumberIsNotPositive { pr_number: row.pr_number })
+  } else if row.url != join(["https://github.com/gunb-ai/gunbc/pull/", to_string(value: row.pr_number)], "") {
+    optional_present(value: MergedPullRequestLinkDoesNotMatchNumber { pr_number: row.pr_number, url: row.url })
+  } else if !date_le(a: reading.window_from, b: row.merged_on) {
+    optional_present(value: MergedPullRequestMergedBeforeTheWindow {
+      pr_number: row.pr_number, merged_on: row.merged_on, window_from: reading.window_from
+    })
+  } else if !date_le(a: row.merged_on, b: reading.window_through) {
+    optional_present(value: MergedPullRequestMergedAfterTheWindow {
+      pr_number: row.pr_number, merged_on: row.merged_on, window_through: reading.window_through
+    })
+  } else if !date_le(a: row.merged_on, b: reading.read_on) {
+    optional_present(value: MergedPullRequestMergedAfterTheRead {
+      pr_number: row.pr_number, merged_on: row.merged_on, read_on: reading.read_on
+    })
+  } else {
+    optional_absent()
+  }
 }
 
-fn node_overrun_reading_holds(reading: NodeOverrunReading) -> Bool {
-  date_le(a: reading.window_from, b: reading.window_through)
-    && date_le(a: reading.window_through, b: reading.read_on)
-    && reading.basis != ""
-    && all(reading.merged_prs, r => merged_pr_row_holds(row: r, reading: reading))
-    && no_duplicate_merged_prs(prs: reading.merged_prs)
-    && match reading.first_claim_on {
-      Absent => true
-      Present { value: on } => date_le(a: on, b: reading.read_on)
+fn merged_pr_row_refusal_step(rows: List<MergedPullRequestNamingNode>, reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
+  match rows.first() {
+    Absent => optional_absent()
+    Present { value: hd } => match merged_pr_row_refusal(row: hd, reading: reading) {
+      Present { value: refusal } => optional_present(value: refusal)
+      Absent => merged_pr_row_refusal_step(rows: rows.skip(n: 1), reading: reading)
     }
+  }
+}
+
+fn merged_pr_appears_more_than_once(prs: List<MergedPullRequestNamingNode>, number: Int) -> Bool {
+  count(filter(prs, r => r.pr_number == number)) > 1
+}
+
+// THE DUPLICATE, NAMED: not "the count disagrees" but which pull request was counted twice, so a refusal can be
+// read back against the roster it came from.
+fn duplicate_merged_pr_refusal(prs: List<MergedPullRequestNamingNode>) -> Optional<ReadingRefusal> {
+  match prs.first() {
+    Absent => optional_absent()
+    Present { value: hd } => if merged_pr_appears_more_than_once(prs: prs, number: hd.pr_number) {
+      optional_present(value: DuplicateMergedPullRequest { pr_number: hd.pr_number })
+    } else {
+      duplicate_merged_pr_refusal(prs: prs.skip(n: 1))
+    }
+  }
+}
+
+fn claim_dating_refusal(reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
+  match reading.claims {
+    ClaimsObserved { first_claim_on: on } =>
+      if date_le(a: on, b: reading.read_on) {
+        optional_absent()
+      } else {
+        optional_present(value: ClaimDatedAfterTheRead { on: on, read_on: reading.read_on })
+      }
+    NoClaimsEstablished { established_by: _ } => optional_absent()
+    ClaimHistoryUnavailable { cause: _ } => optional_absent()
+  }
+}
+
+// THE PROJECTION'S OWN GATE. The measurement does not begin until this returns Absent.
+fn node_overrun_reading_refusal(reading: NodeOverrunReading) -> Optional<ReadingRefusal> {
+  if !date_le(a: reading.window_from, b: reading.window_through) {
+    optional_present(value: WindowReversed { window_from: reading.window_from, window_through: reading.window_through })
+  } else if !date_le(a: reading.window_through, b: reading.read_on) {
+    optional_present(value: WindowEndsAfterTheRead { through: reading.window_through, read_on: reading.read_on })
+  } else if reading.basis == "" {
+    optional_present(value: BasisNotStated)
+  } else {
+    match merged_pr_row_refusal_step(rows: reading.merged_prs, reading: reading) {
+      Present { value: refusal } => optional_present(value: refusal)
+      Absent => match duplicate_merged_pr_refusal(prs: reading.merged_prs) {
+        Present { value: refusal } => optional_present(value: refusal)
+        Absent => claim_dating_refusal(reading: reading)
+      }
+    }
+  }
+}
+
+// THE PREDICATE IS NOW DEFINED FROM THE GATE, so the witness's law and the projection's admission cannot drift: a
+// reading holds exactly when the projection admits it.
+fn node_overrun_reading_holds(reading: NodeOverrunReading) -> Bool {
+  match node_overrun_reading_refusal(reading: reading) {
+    Absent => true
+    Present { value: _ } => false
+  }
 }
 
 // THE CLOCK: the node's first claim if it has one, otherwise the earliest merged pull request naming it,
@@ -2103,19 +2306,68 @@ fn earliest_merged_on(prs: List<MergedPullRequestNamingNode>) -> Optional<Iso860
   }
 }
 
+fn clock_from_first_merged(reading: NodeOverrunReading) -> OverrunClock {
+  match earliest_merged_on(prs: reading.merged_prs) {
+    Absent => NoOverrunClock
+    Present { value: on } => ClockFromFirstMergedPullRequest { on: on }
+  }
+}
+
 fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
-  match reading.first_claim_on {
-    Present { value: on } => ClockFromFirstClaim { on: on }
-    Absent => match earliest_merged_on(prs: reading.merged_prs) {
-      Absent => NoOverrunClock
-      Present { value: on } => ClockFromFirstMergedPullRequest { on: on }
+  match reading.claims {
+    ClaimsObserved { first_claim_on: on } => ClockFromFirstClaim { on: on }
+    NoClaimsEstablished { established_by: _ } => clock_from_first_merged(reading: reading)
+    ClaimHistoryUnavailable { cause: _ } => clock_from_first_merged(reading: reading)
+  }
+}
+
+// THE CLOCK'S STANDING. An observed claim, or an established absence of claims, fixes where the clock starts: the
+// elapsed count is then the whole population. An UNAVAILABLE claim history does not: the true start may be earlier
+// than the first merged pull request, so what is measured from the merged pull request is a LOWER BOUND on the
+// elapsed days -- enough to prove a crossing, never enough to prove the node is within.
+fn elapsed_standing(reading: NodeOverrunReading) -> EvidenceStanding {
+  match reading.claims {
+    ClaimsObserved { first_claim_on: _ } => PopulationEstablished
+    NoClaimsEstablished { established_by: _ } => PopulationEstablished
+    ClaimHistoryUnavailable { cause: _ } =>
+      PopulationIncomplete { shortfall: ClaimsMayPredateTheFirstMergedPullRequest }
+  }
+}
+
+// THE ONE MEASUREMENT HORIZON. `as_of` is the date the reading is measured AT, and nothing merged after it is
+// counted: a pull request that had not merged by the measurement date is not evidence about that date, whoever read
+// the roster later. `read_on` stays what it is -- when somebody looked -- and bounds nothing.
+fn merged_prs_within_horizon(
+  prs: List<MergedPullRequestNamingNode>,
+  as_of: Iso8601CivilDate,
+) -> List<MergedPullRequestNamingNode> {
+  filter(prs, r => date_le(a: r.merged_on, b: as_of))
+}
+
+// THE ROSTER'S STANDING: the population of merged pull requests is established only when the window the roster was
+// read over reaches the measurement date. A window that stops short leaves the count a lower bound, and a lower
+// bound cannot found `WithinEstimate`.
+fn merged_population_standing(
+  reading: NodeOverrunReading,
+  as_of: Iso8601CivilDate,
+) -> EvidenceStanding {
+  if date_le(a: reading.window_through, b: as_of) {
+    PopulationEstablished
+  } else {
+    PopulationIncomplete {
+      shortfall: WindowEndsBeforeTheMeasurementDate { through: reading.window_through, as_of: as_of }
     }
   }
 }
 
 // THE CLOCK MAY NOT RUN BACKWARDS: a start after the read date is a malformed reading, reported with both dates
 // rather than counted as a negative elapsed count or quietly clamped to zero.
-fn elapsed_reading_at(start: Iso8601CivilDate, plan: PlannedPricing, as_of: Iso8601CivilDate) -> DimensionReading {
+fn elapsed_reading_at(
+  start: Iso8601CivilDate,
+  plan: PlannedPricing,
+  as_of: Iso8601CivilDate,
+  standing: EvidenceStanding,
+) -> DimensionReading {
   if days_between(from: start, to: as_of) < 0 {
     DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClockStartsAfterTheRead { on: start, read_on: as_of } }
   } else {
@@ -2123,49 +2375,137 @@ fn elapsed_reading_at(start: Iso8601CivilDate, plan: PlannedPricing, as_of: Iso8
       dimension: ElapsedWorkingDays,
       planned: plan.working_days,
       measured: working_days_between(start: start, finish: as_of),
+      standing: standing,
     }
   }
 }
 
 fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> DimensionReading {
+  let standing = elapsed_standing(reading: reading)
   match overrun_clock(reading: reading) {
     NoOverrunClock => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
-    ClockFromFirstClaim { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
-    ClockFromFirstMergedPullRequest { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+    ClockFromFirstClaim { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of, standing: standing)
+    ClockFromFirstMergedPullRequest { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of, standing: standing)
   }
 }
 
-// THE MERGED-PR COUNT, folded out of the rows the reading carries (never out of a hand-written number).
-fn merged_pr_reading(plan: PlannedPricing, reading: NodeOverrunReading) -> DimensionReading {
+// THE MERGED-PR COUNT, folded out of the rows the reading carries (never out of a hand-written number), and folded
+// out of only the rows inside the horizon.
+fn merged_pr_reading(
+  plan: PlannedPricing,
+  reading: NodeOverrunReading,
+  as_of: Iso8601CivilDate,
+) -> DimensionReading {
   DimensionMeasured {
     dimension: MergedPullRequestsNamingNode,
     planned: plan.leaf_pieces,
-    measured: count(reading.merged_prs),
+    measured: count(merged_prs_within_horizon(prs: reading.merged_prs, as_of: as_of)),
+    standing: merged_population_standing(reading: reading, as_of: as_of),
   }
 }
 
-// THE FRONTIER: the attempt count is declared and unmeasured, so it is never silently absent from a verdict.
+// THE FRONTIER: the attempt count is declared and unmeasured, so it is never silently absent from a verdict. This is
+// the ONE unmeasured dimension that does not withhold `WithinEstimate`: no typed carrier holds a node's attempt
+// count yet (declared frontier below), which is a different fact from "this node's own evidence is missing". Every
+// other unmeasured dimension withholds it, and the witness proves the difference.
 fn attempts_reading() -> DimensionReading {
   DimensionUnmeasured { dimension: AttemptCount, cause: AttemptsCarryNoTypedCountYet }
 }
 
+fn is_attempts_frontier(reading: DimensionReading) -> Bool {
+  match reading {
+    DimensionUnmeasured { dimension: _, cause: AttemptsCarryNoTypedCountYet } => true
+    _ => false
+  }
+}
+
 fn overrun_readings(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> List<DimensionReading> {
   concat(
-    [elapsed_reading(plan: plan, reading: reading, as_of: as_of), merged_pr_reading(plan: plan, reading: reading)],
+    [
+      elapsed_reading(plan: plan, reading: reading, as_of: as_of),
+      merged_pr_reading(plan: plan, reading: reading, as_of: as_of),
+    ],
     [attempts_reading()],
   )
 }
 
-// THE VERDICT. Three arms, and the unestimated arm is not one of the other two wearing a hat: a node this read
-// cannot price is never `WithinEstimate`, and never owes a replan either. `factor` rides in the verdict because a
-// verdict is only readable at the factor it was decided at -- and because the policy is read, it is also visible.
+// WHAT WITHHOLDS `WithinEstimate`: a dimension whose population is only a lower bound, and a dimension that could
+// not be measured at all for any reason other than the declared attempt-count frontier. Crossing is decided
+// separately -- a lower bound DOES prove a crossing, which is why the two questions are not the same function.
+fn dimension_withholds_within(reading: DimensionReading) -> Bool {
+  match reading {
+    DimensionMeasured { dimension: _, planned: _, measured: _, standing: standing } =>
+      !standing_is_established(standing: standing)
+    DimensionUnmeasured { dimension: _, cause: cause } => !is_attempts_frontier(reading: reading) && match cause {
+      AttemptsCarryNoTypedCountYet => false
+      NoClockStartRecorded => true
+      ClockStartsAfterTheRead { on: _, read_on: _ } => true
+    }
+  }
+}
+
+fn withheld_dimensions(readings: List<DimensionReading>) -> List<OverrunDimension> {
+  map(filter(readings, r => dimension_withholds_within(reading: r)), r => dimension_of(reading: r))
+}
+
+fn reading_shortfall(reading: DimensionReading) -> Optional<PopulationShortfall> {
+  match reading {
+    DimensionMeasured { dimension: _, planned: _, measured: _, standing: PopulationIncomplete { shortfall: shortfall } } =>
+      optional_present(value: shortfall)
+    _ => optional_absent()
+  }
+}
+
+fn population_shortfall_step(readings: List<DimensionReading>) -> List<PopulationShortfall> {
+  match readings.first() {
+    Absent => []
+    Present { value: hd } => match reading_shortfall(reading: hd) {
+      Absent => population_shortfall_step(readings: readings.skip(n: 1))
+      Present { value: shortfall } => concat([shortfall], population_shortfall_step(readings: readings.skip(n: 1)))
+    }
+  }
+}
+
+// THE SHORTFALLS A VERDICT CARRIES, in reading order: every dimension whose population was only partly observed,
+// each with the typed reason. A list, not a Bool -- "something is missing" is not enough for a consumer to act on.
+fn population_shortfalls(readings: List<DimensionReading>) -> List<PopulationShortfall> {
+  population_shortfall_step(readings: readings)
+}
+
+// THE VERDICT. Five arms, and no two of them are the same fact wearing a different hat:
+//   `ReadingRefused`      -- the reading itself is malformed; the projection refused to measure it, naming the defect.
+//   `Unestimated`         -- the node has no price to compare against; never `WithinEstimate`, never owes a replan.
+//   `EvidenceInsufficient` -- the node is priced and the reading admitted, but some dimension's population is only a
+//                            lower bound (or is missing evidence that is not the declared frontier), so WITHIN would be
+//                            unsupported. An overrun may still be found on a lower bound; a within may never.
+//   `WithinEstimate`      -- every measured dimension is established AND below the factor.
+//   `OverrunsEstimate`    -- some dimension's measured count, established or a lower bound, exceeds the factor.
+// `factor` rides in the verdict because a verdict is only readable at the factor it was decided at -- and because
+// the policy is read, it is also visible.
 type EstimateOverrun
-  = Unestimated { node: RoadmapNodeId, cause: UnestimatedCause }
+  = ReadingRefused { node: RoadmapNodeId, refusal: ReadingRefusal }
+  | Unestimated { node: RoadmapNodeId, cause: UnestimatedCause }
+  | EvidenceInsufficient {
+      node: RoadmapNodeId,
+      plan: PlannedPricing,
+      factor: OverrunFactor,
+      readings: List<DimensionReading>,
+      withheld: List<OverrunDimension>,
+      shortfalls: List<PopulationShortfall>,
+    }
   | WithinEstimate { node: RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: List<DimensionReading> }
   | OverrunsEstimate { node: RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: List<DimensionReading> }
 
+fn overrun_is_refused(verdict: EstimateOverrun) -> Bool {
+  match verdict { ReadingRefused { node: _, refusal: _ } => true  _ => false }
+}
+
 fn overrun_is_unestimated(verdict: EstimateOverrun) -> Bool {
   match verdict { Unestimated { node: _, cause: _ } => true  _ => false }
+}
+
+fn overrun_is_evidence_insufficient(verdict: EstimateOverrun) -> Bool {
+  match verdict { EvidenceInsufficient { node: _, plan: _, factor: _, readings: _, withheld: _, shortfalls: _ } => true  _ => false }
 }
 
 fn overrun_is_within(verdict: EstimateOverrun) -> Bool {
@@ -2189,14 +2529,41 @@ fn overrun_owes_replan(verdict: EstimateOverrun) -> Bool { overrun_is_overrun(ve
 fn overrun_unestimated_cause(verdict: EstimateOverrun) -> Optional<UnestimatedCause> {
   match verdict {
     Unestimated { node: _, cause: cause } => optional_present(value: cause)
-    WithinEstimate { node: _, plan: _, factor: _, readings: _ } => optional_absent()
-    OverrunsEstimate { node: _, plan: _, factor: _, readings: _ } => optional_absent()
+    _ => optional_absent()
+  }
+}
+
+// WHICH DEFECT the projection refused the reading for, and Absent for every verdict that did measure. A refusal is
+// not an unestimated node and not an insufficient one: it is a roster that could not have happened.
+fn overrun_refusal(verdict: EstimateOverrun) -> Optional<ReadingRefusal> {
+  match verdict {
+    ReadingRefused { node: _, refusal: refusal } => optional_present(value: refusal)
+    _ => optional_absent()
+  }
+}
+
+// WHICH DIMENSIONS withheld `WithinEstimate`, and the typed reasons their populations fall short. Empty for every
+// verdict that is not `EvidenceInsufficient`.
+fn overrun_withheld_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
+  match verdict {
+    EvidenceInsufficient { node: _, plan: _, factor: _, readings: _, withheld: withheld, shortfalls: _ } => withheld
+    _ => []
+  }
+}
+
+fn overrun_population_shortfalls(verdict: EstimateOverrun) -> List<PopulationShortfall> {
+  match verdict {
+    EvidenceInsufficient { node: _, plan: _, factor: _, readings: _, withheld: _, shortfalls: shortfalls } => shortfalls
+    _ => []
   }
 }
 
 fn overrun_factor_read_at(verdict: EstimateOverrun) -> Optional<OverrunFactor> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => optional_absent()
     Unestimated { node: _, cause: _ } => optional_absent()
+    EvidenceInsufficient { node: _, plan: _, factor: factor, readings: _, withheld: _, shortfalls: _ } =>
+      optional_present(value: factor)
     WithinEstimate { node: _, plan: _, factor: factor, readings: _ } => optional_present(value: factor)
     OverrunsEstimate { node: _, plan: _, factor: factor, readings: _ } => optional_present(value: factor)
   }
@@ -2204,7 +2571,9 @@ fn overrun_factor_read_at(verdict: EstimateOverrun) -> Optional<OverrunFactor> {
 
 fn overrun_verdict_readings(verdict: EstimateOverrun) -> List<DimensionReading> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
+    EvidenceInsufficient { node: _, plan: _, factor: _, readings: readings, withheld: _, shortfalls: _ } => readings
     WithinEstimate { node: _, plan: _, factor: _, readings: readings } => readings
     OverrunsEstimate { node: _, plan: _, factor: _, readings: readings } => readings
   }
@@ -2212,7 +2581,10 @@ fn overrun_verdict_readings(verdict: EstimateOverrun) -> List<DimensionReading> 
 
 fn overrun_crossed_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
+    EvidenceInsufficient { node: _, plan: _, factor: factor, readings: readings, withheld: _, shortfalls: _ } =>
+      crossed_dimensions(readings: readings, factor: factor)
     WithinEstimate { node: _, plan: _, factor: factor, readings: readings } => crossed_dimensions(readings: readings, factor: factor)
     OverrunsEstimate { node: _, plan: _, factor: factor, readings: readings } => crossed_dimensions(readings: readings, factor: factor)
   }
@@ -2220,7 +2592,10 @@ fn overrun_crossed_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension
 
 fn overrun_unmeasured_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => []
     Unestimated { node: _, cause: _ } => []
+    EvidenceInsufficient { node: _, plan: _, factor: _, readings: readings, withheld: _, shortfalls: _ } =>
+      unmeasured_dimensions(readings: readings)
     WithinEstimate { node: _, plan: _, factor: _, readings: readings } => unmeasured_dimensions(readings: readings)
     OverrunsEstimate { node: _, plan: _, factor: _, readings: readings } => unmeasured_dimensions(readings: readings)
   }
@@ -2228,7 +2603,10 @@ fn overrun_unmeasured_dimensions(verdict: EstimateOverrun) -> List<OverrunDimens
 
 fn overrun_plan(verdict: EstimateOverrun) -> Optional<PlannedPricing> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => optional_absent()
     Unestimated { node: _, cause: _ } => optional_absent()
+    EvidenceInsufficient { node: _, plan: plan, factor: _, readings: _, withheld: _, shortfalls: _ } =>
+      optional_present(value: plan)
     WithinEstimate { node: _, plan: plan, factor: _, readings: _ } => optional_present(value: plan)
     OverrunsEstimate { node: _, plan: plan, factor: _, readings: _ } => optional_present(value: plan)
   }
@@ -2238,7 +2616,7 @@ fn overrun_plan(verdict: EstimateOverrun) -> Optional<PlannedPricing> {
 // is no measurement, or `AnswerAbsent` when the verdict carries no such dimension at all (an unestimated node's
 // verdict carries none -- it has no plan to read a counterpart from).
 type DimensionAnswer
-  = AnswerMeasured { planned: Int, measured: Int }
+  = AnswerMeasured { planned: Int, measured: Int, standing: EvidenceStanding }
   | AnswerUnmeasured { cause: UnmeasuredCause }
   | AnswerAbsent
 
@@ -2251,7 +2629,8 @@ fn dimension_answer_step(rest: List<DimensionReading>, dimension: OverrunDimensi
     Absent => AnswerAbsent
     Present { value: hd } => if dimension_of(reading: hd) == dimension {
       match hd {
-        DimensionMeasured { dimension: _, planned: planned, measured: measured } => AnswerMeasured { planned: planned, measured: measured }
+        DimensionMeasured { dimension: _, planned: planned, measured: measured, standing: standing } =>
+          AnswerMeasured { planned: planned, measured: measured, standing: standing }
         DimensionUnmeasured { dimension: _, cause: cause } => AnswerUnmeasured { cause: cause }
       }
     } else {
@@ -2264,17 +2643,35 @@ fn dimension_answer_step(rest: List<DimensionReading>, dimension: OverrunDimensi
 // the policy it is handed; the ONLY production entry point is `estimate_overrun` below, which hands it the
 // declared row. No literal factor appears anywhere in this body.
 fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
-  if !overrun_factor_holds(factor: factor) {
-    Unestimated { node: reading.node, cause: PolicyFactorMalformed { factor: factor } }
-  } else {
-    match planned_estimate(node: reading.node) {
-      UnpricedPlan { cause: cause } => Unestimated { node: reading.node, cause: cause }
-      PricedPlan { plan: plan } => {
-        let readings = overrun_readings(plan: plan, reading: reading, as_of: as_of)
-        if any_dimension_crosses(readings: readings, factor: factor) {
-          OverrunsEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
-        } else {
-          WithinEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
+  match node_overrun_reading_refusal(reading: reading) {
+    Present { value: refusal } => ReadingRefused { node: reading.node, refusal: refusal }
+    Absent => {
+      if !overrun_factor_holds(factor: factor) {
+        Unestimated { node: reading.node, cause: PolicyFactorMalformed { factor: factor } }
+      } else {
+        match planned_estimate(node: reading.node) {
+          UnpricedPlan { cause: cause } => Unestimated { node: reading.node, cause: cause }
+          PricedPlan { plan: plan } => {
+            let readings = overrun_readings(plan: plan, reading: reading, as_of: as_of)
+            let withheld = withheld_dimensions(readings: readings)
+            if any_dimension_crosses(readings: readings, factor: factor) {
+              // A lower bound DOES prove a crossing: what was already observed exceeds the plan, and no later
+              // evidence un-observes it. So the incomplete-window case is not a reason to withhold THIS verdict.
+              OverrunsEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
+            } else if count(withheld) > 0 {
+              // Nothing crossed on what was seen, and what was seen is not everything: that is not "within".
+              EvidenceInsufficient {
+                node: reading.node,
+                plan: plan,
+                factor: factor,
+                readings: readings,
+                withheld: withheld,
+                shortfalls: population_shortfalls(readings: readings),
+              }
+            } else {
+              WithinEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
+            }
+          }
         }
       }
     }
