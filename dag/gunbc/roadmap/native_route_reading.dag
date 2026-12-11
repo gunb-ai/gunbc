@@ -6998,6 +6998,20 @@ data native_route_readings: List<NativeRouteReading> = [
   // commits=1, 30 paths changed; the sanctioned screen recorded 6 read-set hits and 6 SEED-INPUT lines -- the
   // read-set class is what qualifies it under the widened trigger). All eight members report NativeTestRefused@NativeTestStageEval in both arms, with driver rows
   // byte-identical across the arms AND byte-identical to reading 44's retained rows: both endpoints of this pair sit above #17630, so no wire-format change crosses it and no raw-byte exception applies to this comparison.
+  // NON-MOVER LABEL DISCLOSURE (2026-12-11, driver (row-writer) class, PR #17773): this row's account of
+  // the steps screened ABOVE its pair head lists PR #17598 (head 82340ad786b), PR #17672 (head e1de620ee6b)
+  // and PR #17681 (head 89b7c350475) as "screened non-mover on both classes". The last two are MOVERS under
+  // the driver class now committed at gunbc.roadmap.native_route_driver_class (340 screened paths = 288
+  // DRIVER_CLASS + 150 STAGE0_PRODUCER): the forward step 82340ad786b..e1de620ee6b (#17672) touches
+  // dag/extdeps/languages/json/emit.dag, and the forward step 2fd8d843de1..89b7c350475 (#17681) touches
+  // src/v2/compiler/native_test_vocabulary.dag and src/v2/compiler/source_root_eval.dag. Those two are the
+  // only falsified non-mover labels among the unique inter-pair steps of readings 42 to 46: 26 steps, 1
+  // aggregate excluded, 2 movers (receipts/driver-class-recount-rows42-46-interpair-2026-12-11.txt sha256
+  // 23e357397aa6917e0a03960e69df4710c0e52471129a374649b2304f17dae8a4; per step the quoted command
+  // git -C /home/briansrls/gunbc diff --name-only <base> <head>, intersected with the committed roster, whose
+  // join-sha256 is recomputed before use). The same paragraph's steps are the ones reading 46 adjudicates as
+  // its own inter-pair window, so this disclosure and reading 46's agree on the count and on the two commits.
+  // No withdrawal, re-seal, re-fire or rescore: this row stands as fired and scored.
   NativeRouteReading {
     seq: 45,
     node: "native-seven" as NonEmptyStr,
@@ -7114,6 +7128,28 @@ data native_route_readings: List<NativeRouteReading> = [
   // commits=1, 6 paths changed; the sanctioned screen recorded 1 read-set hits and 1 SEED-INPUT lines -- the
   // read-set class is what qualifies it under the widened trigger). All eight members report NativeTestRefused@NativeTestStageEval in both arms, with driver rows
   // byte-identical across the arms; NOT byte-identical to reading 45's retained rows: the module_frontier site_details field added in-tree by 89b7c350475 (#17681) inside the screened window moved the rows digest (measured; that step's non-mover screen was WRONG -- see the READ SET AND DRIVER ROWS paragraph).
+  // NON-MOVER LABEL DISCLOSURE (2026-12-11, driver (row-writer) class, PR #17773): this row's
+  // inter-pair account records 20 first-parent steps, each with VERDICT "non-mover on both classes". Two of
+  // them are MOVERS under the driver class now committed at gunbc.roadmap.native_route_driver_class (340
+  // screened paths = 288 DRIVER_CLASS + 150 STAGE0_PRODUCER): step r46-2 e1de620ee6b (PR #17672), whose 3
+  // changed paths include dag/extdeps/languages/json/emit.dag, and step r46-15 89b7c350475 (PR #17681), whose
+  // 4 changed paths include src/v2/compiler/native_test_vocabulary.dag and src/v2/compiler/source_root_eval.dag
+  // -- the step this row already adjudicates as the falsified screen. Measured over the unique inter-pair
+  // steps of readings 42 to 46: 26 steps, 1 aggregate excluded, 2 movers
+  // (receipts/driver-class-recount-rows42-46-interpair-2026-12-11.txt sha256
+  // 23e357397aa6917e0a03960e69df4710c0e52471129a374649b2304f17dae8a4; per step the quoted command
+  // git -C /home/briansrls/gunbc diff --name-only <base> <head>, intersected with the committed roster, whose
+  // join-sha256 is recomputed before use). Three measurement corrections ride with this disclosure, all in
+  // that receipt: an earlier pass counted a span-20 AGGREGATE block (ee3c1682a6a..302630a8b9e, the whole
+  // window) as a step and so reported 3 movers instead of 2; 19 blocks of the retained
+  // receipts/r46-interpair-20steps-2026-12-10T23-19-29Z.txt ran their ranges BACKWARDS (base = child,
+  // head = parent, commits=0), which shifted those blocks' head= labels one commit ahead of the change they
+  // screened -- the path sets, and therefore every screen conclusion, are unaffected, and this row's own
+  // per-step counts were re-verified against the forward diffs (r46-2: 3 paths; r46-15: 4 paths); and a step
+  // recorded once forward and once backwards was counted twice (107 recorded blocks -> 87 unique steps over
+  // the whole rows-42-46 set). Nothing here withdraws, re-seals, re-fires or rescores this row: it stands as
+  // fired and scored, 132 HOLD / 4 FAIL. What this paragraph adds is the class the screen of the time lacked
+  // -- the driver that WRITES the rows -- and the two non-mover labels that class falsifies.
   NativeRouteReading {
     seq: 46,
     node: "native-seven" as NonEmptyStr,
