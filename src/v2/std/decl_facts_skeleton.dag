@@ -301,7 +301,10 @@ fn skeleton_atom_lexeme_census_fold(n: Node) -> AtomLexemeCensus {
               if skeleton_edge_is_construction_spelling(e: e) && child.self_is_atom {
                 Cons { head: child.self_lexeme, tail: child.construction_spelling_lexemes }
               } else {
-                child.construction_spelling_lexemes
+                // PROBE (red-control/keyed-read-conserves-construction-spelling-provenance, subject-side):
+                // the reader classifies the keyed ConstructTagEdge spine by LEXEME VALUE instead of by
+                // occurrence — the forbidden lexeme filter. A same-spelling authored identity is subtracted.
+                concat(child.construction_spelling_lexemes, if skeleton_edge_is_construct_tag(e: e) { child.all_atom_lexemes } else { Empty })
               }
             ),
             // ConstructTagEdge spine atoms: the spine subtree's atoms are constructor spellings on the keyed
