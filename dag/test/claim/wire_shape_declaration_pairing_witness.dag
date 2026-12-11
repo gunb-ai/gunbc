@@ -111,6 +111,8 @@ test fn every_supplied_record_shape_is_paired_to_its_declaration() -> Bool {
     cons: fn(acc, h) { concat(acc, home_observations(home: h)) }
   )
   all(pairs(), p => paired_obs(p: p, observations: observations))
+    && wrong_declaration_not_paired(observations: observations)
+    && reordered_shape_not_paired(observations: observations)
 }
 
 // SUPPLIED observations for the two negative claims: the same shape the read produces, authored from the
@@ -119,21 +121,34 @@ fn supplied_observations() -> List<FieldObservation> {
   [FieldObservation { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", fields: ["expires_at", "nonce_hex"] }]
 }
 
-// RED: a shape paired to the wrong declaration (the key's shape against the challenge's declaration) is not paired.
-test fn a_shape_against_another_declaration_is_not_paired() -> Bool {
+// THE SHARED NEGATIVE PREDICATES. Each takes the observations to compare against, so the inhabitance
+// claim runs them on ACQUIRED observations and the two negative claims run the same functions on supplied
+// ones. Supplying inputs separates cost from claim identity; it must not detach an original live
+// obligation from the acquired population, which is why both halves run here and not only on supplied rows.
+fn wrong_declaration_not_paired(observations: List<FieldObservation>) -> Bool {
   !paired_obs(
     p: ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: key_shape() },
-    observations: supplied_observations()
+    observations: observations
   )
+}
+
+fn reordered_challenge_shape() -> WireShape {
+  WireRecord { fields: [WireField { name: "nonce_hex", rule: WireFreeString }, WireField { name: "expires_at", rule: WireFreeString }] }
+}
+
+fn reordered_shape_not_paired(observations: List<FieldObservation>) -> Bool {
+  !paired_obs(
+    p: ShapePair { qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge", shape: reordered_challenge_shape() },
+    observations: observations
+  )
+}
+
+// RED: a shape paired to the wrong declaration (the key's shape against the challenge's declaration) is not paired.
+test fn a_shape_against_another_declaration_is_not_paired() -> Bool {
+  wrong_declaration_not_paired(observations: supplied_observations())
 }
 
 // RED: the same shape with two members swapped is not the declared order.
 test fn a_reordered_shape_is_not_paired() -> Bool {
-  !paired_obs(
-    p: ShapePair {
-      qualified: "gunbc.auth.approval_device_wire.RedemptionChallenge",
-      shape: WireRecord { fields: [WireField { name: "nonce_hex", rule: WireFreeString }, WireField { name: "expires_at", rule: WireFreeString }] }
-    },
-    observations: supplied_observations()
-  )
+  reordered_shape_not_paired(observations: supplied_observations())
 }

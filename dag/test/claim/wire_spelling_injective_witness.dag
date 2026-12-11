@@ -175,6 +175,7 @@ test fn supplied_arm_lists_cover_the_declared_arms() -> Bool {
     && covers(observations: observations, name: "extdeps.crypto.signature.SignatureSuite", spellings: wire_admission_signature_suite.declared)
     && covers(observations: observations, name: "extdeps.crypto.signature.PublicKeyEncoding", spellings: wire_admission_public_key_encoding.declared)
     && covers(observations: observations, name: "extdeps.crypto.signature.SignatureEncoding", spellings: wire_admission_signature_encoding.declared)
+    && cover_negative_comparisons_hold(observations: observations)
 }
 
 // SUPPLIED observations for the negative claim: the refusal sum's arm count, authored as the read would
@@ -184,10 +185,19 @@ fn supplied_observations() -> List<ArmObservation> {
   [ArmObservation { qualified_name: "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire", arm_count: count(refusal_arm_spellings()) }]
 }
 
+// THE SHARED NEGATIVE PREDICATE: all three of the original's negative comparisons, spelled once so the
+// inhabitance claim runs them on the ACQUIRED population and the negative claim runs the same function on
+// supplied rows. The undeclared-name comparison in particular must be asked of the real homes: run only
+// against a supplied list authored to contain the declared sums, it is absent by construction and proves
+// nothing. If a sum of that name is ever declared in a read home, the live half goes red.
+fn cover_negative_comparisons_hold(observations: List<ArmObservation>) -> Bool {
+  let refusal = "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire"
+  !covers(observations: observations, name: refusal, spellings: filter(refusal_arm_spellings(), x => x != "token_refused"))
+    && !covers(observations: observations, name: refusal, spellings: concat(refusal_arm_spellings(), ["extra"]))
+    && !covers(observations: observations, name: "gunbc.auth.approval_device_wire.NoSuchSum", spellings: refusal_arm_spellings())
+}
+
 // RED: the same comparison refuses a list one arm short, a list one arm long, and an undeclared name.
 test fn the_cover_comparison_refuses_a_list_that_is_not_the_declared_arms() -> Bool {
-  let refusal = "gunbc.auth.approval_device_wire.GoogleEnrolmentRefusalWire"
-  !covers(observations: supplied_observations(), name: refusal, spellings: filter(refusal_arm_spellings(), x => x != "token_refused"))
-    && !covers(observations: supplied_observations(), name: refusal, spellings: concat(refusal_arm_spellings(), ["extra"]))
-    && !covers(observations: supplied_observations(), name: "gunbc.auth.approval_device_wire.NoSuchSum", spellings: refusal_arm_spellings())
+  cover_negative_comparisons_hold(observations: supplied_observations())
 }
