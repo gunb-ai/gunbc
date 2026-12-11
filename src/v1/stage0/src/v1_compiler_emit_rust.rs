@@ -46876,20 +46876,11 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
             __result
         })
         .join(&", ".to_string());
-        match (*sub.realization.clone()).clone() {
-            CliArmRealization::CliRetainedHostKernel => {
-                emit_candidate_compile_host_method(params.clone())
-            }
-            CliArmRealization::CliDelegatesToHostFn { symbol: symbol, .. } => {
-                if (symbol.clone() == "stage0_verb".to_string()) {
-                    emit_candidate_stage0_host_method(sub.clone(), method.clone())
-                } else {
-                    emit_candidate_refusal_host_method(
-                        method.clone(),
-                        params.clone(),
-                        sub.verb.clone(),
-                    )
-                }
+        match method.clone().as_str() {
+            "retained_host_kernel" => emit_candidate_compile_host_method(params.clone()),
+            "stage0_verb" => emit_candidate_stage0_host_method(sub.clone(), method.clone()),
+            "invoke_bound_target_producer" => {
+                emit_candidate_invoke_bound_host_method(sub.clone(), method.clone())
             }
             _ => {
                 emit_candidate_refusal_host_method(method.clone(), params.clone(), sub.verb.clone())
@@ -46971,6 +46962,48 @@ pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: Stri
             ),
             "    }\n".to_string(),
         )
+    }
+}
+
+pub fn emit_candidate_invoke_bound_host_method(
+    sub: Rc<CliSubcommandRow>,
+    method: String,
+) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let sig_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "        ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "                ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(\n".to_string()), "        &self,\n".to_string()), sig_fields.clone()), "    ) -> ! {\n".to_string()), "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n".to_string()), "        // added to a request that named none (the route applies the default pair), and no mode\n".to_string()), "        // word is spelled for a request that named none (the route's default is hermetic).\n".to_string()), "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n".to_string()), "            &cli_run::target_invocation_host::TestInvocationOptions {\n".to_string()), request_fields.clone()), "            },\n".to_string()), "        );\n".to_string()), "        Verdict {\n".to_string()), "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n".to_string()), "            message: Some(outcome.message),\n".to_string()), "        }\n".to_string()), "        .apply()\n".to_string()), "    }\n".to_string())
     }
 }
 
