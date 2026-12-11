@@ -11,16 +11,19 @@ module test.claim.ci.binwet_row_function_liveness_witness
 // from the deletion parent a4b33b084ce4a138bdeeb7589b341e7963f73a09), so the observation comes from the
 // KEYED READ (v2.compiler.module_file_read.home_module_read) of that one home.
 //
-// Held for its own change, in this same file: `every_binwet_row_names_an_existing_function` and
+// Restored in THIS change, BY NAME: `every_binwet_row_names_an_existing_function` and
 // `the_binwet_roster_join_reads_real_inputs`. Their population is the declared roster
 // `gunbc.ci.ci_layer_roots.bin_witness_wet_entries` -- a closed universe with its own authority, so it
-// is bounded, not a whole-root scan -- but its rows are PATH-keyed while the keyed read is NAME-keyed,
-// and there is no DECLARED derivation from a path to a module name: the layout law runs name -> path
-// (v2.compiler.source_authority module_file over v2.cli.repository_layout
-// repository_path_of_module_file), and the only path-side rule, repository_module_file_of_path, yields
-// a file and not a name. That gap is in front of the manager; it is not worked around here by slicing
-// the path into a name. When those two return, this module keeps at most one keyed read of any home --
-// which is why the decoy claim, whose subject is one file, is the identity that reads it now.
+// is bounded, not a whole-root scan. Its rows are PATH-keyed while the keyed read is NAME-keyed, and
+// the path -> name step is NOT sliced by hand: the manager's ruling names the declared composition --
+// v2.cli.repository_layout.repository_module_file_of_path (path -> ModuleFileRef) followed by
+// v2.compiler.source_authority.module_name_for_file (ModuleFileRef -> name, typed refusal
+// ModuleFileNotNamed) -- plus the forward round-trip: module_file of the derived name must return the
+// SAME ModuleFileRef, so a layout disagreement refuses rather than passing a name the layout law did
+// not derive. Each distinct home is keyed-read exactly once inside the inhabitance claim (35 homes over
+// 103 roster rows at this head; the homes ARE the population, and the cost of that read-set is reported
+// as reasoning, per the megarac ruling); no home already read by another claim of this module is read
+// again. The decoy claim keeps its one read of the one fixture home; the fixture is not a roster entry.
 //
 // THE MEANING CARRIED OVER UNCHANGED (review 85702, gunbc.design_argument::fail_closed): a name that
 // occurs only in a COMMENT or a STRING LITERAL of a file is not a declaration, so a join that compares
@@ -30,19 +33,27 @@ module test.claim.ci.binwet_row_function_liveness_witness
 // bindings at all, so the two refusals cannot be vacuous on a wrong name.
 
 import std.types { Bool, List, String }
-import std.algebra { contains, fold_list, length, list_snoc_item }
+import std.algebra { contains, fold_list, length, list_head, list_snoc_item }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.optional { Optional, Absent, Present, optional_absent, optional_present }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.integer { int_to_decimal_string }
 import std.realization_schedule { ExecutionWitnessKind, ScheduleWitnessEntry }
+import gunbc.ci.ci_layer_roots { bin_witness_wet_entries }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.text { string_eq }
 import v2.std.node { symbol_lexeme }
 import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
+import v2.compiler.source_authority {
+  ModuleFileDerived, ModuleFileNotNamed, ModuleNameDerived, ModuleNameUnderivable,
+  module_file, module_name_for_file, source_root_ref_label
+}
+import v2.cli.repository_layout {
+  repository_module_file_of_path, repository_path_of_module_file, repository_storage_layout
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -188,6 +199,210 @@ test fn the_parsed_name_join_accepts_a_carried_name_and_refuses_an_absent_one() 
         concat("; decoys accepted ", int_to_decimal_string(value: length(xs: decoys_accepted)),
         concat(" of 2; accepted from an empty population ", int_to_decimal_string(value: length(xs: from_empty)))))
       )
+    }
+  }
+}
+
+// ---- the roster pair (restored BY NAME from the deletion parent a4b33b084ce) ----------------------
+//
+// The deleted originals joined `bin_witness_wet_entries` against a WHOLE-CORPUS parsed census
+// (`decl_facts(pool_roots:)` at ~3.6 s/call) and counted items in that pool. Both uses of the census
+// are gone; what is kept is the OBSERVATION: (1) every roster row names a function the PARSED bindings
+// of that row's own home carry, and (2) the join reads real inputs -- a roster that silently emptied,
+// or homes that silently read without bindings, reds it by name instead of passing vacuously.
+//
+// THE PATH -> NAME STEP is the manager-named declared composition, not a slice: repository_module_file_of_path
+// yields the ModuleFileRef the layout owns for the path; module_name_for_file turns that ref into the
+// name the same layout rows imply (typed refusal ModuleFileNotNamed); and the FORWARD ROUND-TRIP --
+// module_file of the derived name must return the SAME tree and relative_path -- makes any layout
+// disagreement refuse, so a hand-mangled name cannot survive the join.
+
+// One home of the roster population, as the ONE fold of keyed reads establishes it. `read` is false
+// only with a typed cause from the read itself; `names` are the parsed declaration-binding lexemes.
+type RosterHome {
+  name: String
+  read: Bool
+  cause: String
+  names: List<String>
+}
+
+// The declared name a roster path implies, or a refusal text. Pure layout arithmetic -- no read.
+fn roster_row_home_name(entry_path: String) -> Optional<String> {
+  match repository_module_file_of_path(path: entry_path) {
+    Absent => optional_absent()
+    Present { value: file } =>
+      match module_name_for_file(layout: repository_storage_layout(), file: file) {
+        ModuleNameDerived { name: n } =>
+          match module_file(layout: repository_storage_layout(), name: n) {
+            // THE FORWARD ROUND-TRIP: the same ModuleFileRef the path side yielded, or refuse.
+            ModuleFileDerived { file: back } =>
+              if source_root_ref_label(tree: back.tree) == source_root_ref_label(tree: file.tree)
+                && back.relative_path == file.relative_path {
+                optional_present(value: n)
+              } else {
+                optional_absent()
+              }
+            ModuleNameUnderivable { name: _, cause: _ } => optional_absent()
+          }
+        ModuleFileNotNamed { file: _, cause: _ } => optional_absent()
+      }
+  }
+}
+
+fn roster_home_named(homes: List<RosterHome>, name: String) -> Bool {
+  length(xs: filter(homes, h => string_eq(s: h.name, t: name))) > 0
+}
+
+fn roster_home_for(homes: List<RosterHome>, name: String) -> Optional<RosterHome> {
+  list_head(xs: filter(homes, h => string_eq(s: h.name, t: name)))
+}
+
+// ONE keyed read of one roster home. Called from the fold below only when the accumulator does not
+// already carry that name -- so every home is read EXACTLY ONCE per claim run (the 35 distinct homes
+// of the 103-row roster are the population; no other claim in this module reads any of them).
+fn acquire_roster_home(prepared: PreparedGrammar, name: String) -> RosterHome {
+  match home_module_read(home: name, prepared: prepared, lex: dag_prepared_lex()) {
+    HomeModuleUnread { home: _, file: _, cause: c } =>
+      RosterHome { name: name, read: false, cause: c, names: [] }
+    HomeModuleParsed { home: _, file: _, root: r, imported: _, bindings: _ } =>
+      RosterHome {
+        name: name,
+        read: true,
+        cause: "",
+        names: binding_names(bindings: module_root_declaration_bindings(root: r))
+      }
+  }
+}
+
+// THE ONE FOLD OF KEYED READS, inside the inhabitance claim: rows in roster order, each distinct home
+// opened once. The rows and their names are supplied; only the bindings come from the read.
+fn acquire_roster_homes(prepared: PreparedGrammar, rows: List<ScheduleWitnessEntry>) -> List<RosterHome> {
+  fold_list(
+    xs: rows,
+    empty: [],
+    cons: fn(acc, row) {
+      match roster_row_home_name(entry_path: row.entry) {
+        Absent => acc
+        Present { value: name } =>
+          if roster_home_named(homes: acc, name: name) {
+            acc
+          } else {
+            list_snoc_item(xs: acc, item: acquire_roster_home(prepared: prepared, name: name))
+          }
+      }
+    }
+  )
+}
+
+// THE ONE SHARED JOIN, consumed by BOTH roster identities. It answers the deleted original's question
+// per row: does the home this row's PATH derives to -- by the declared composition above -- carry this
+// row's function among the parsed bindings the read acquired? The inhabitance claim runs it over the
+// acquired population; the supplied twin runs the very same function over RosterHome values shaped
+// like the fold's output, which is what pins it.
+fn roster_row_join_holds(homes: List<RosterHome>, row: ScheduleWitnessEntry) -> Bool {
+  match roster_row_home_name(entry_path: row.entry) {
+    Absent => false
+    Present { value: name } =>
+      match roster_home_for(homes: homes, name: name) {
+        Absent => false
+        Present { value: h } => h.read && contains(xs: h.names, item: row.function, eq: string_eq)
+      }
+  }
+}
+
+// THE INHABITANCE CLAIM, restored BY NAME: no roster row names a function its row-home's PARSED
+// bindings do not carry. Fail-closed: an unnamed path, an unread home, or a missing home refuses the
+// row; the anti-vacuity arms of the deleted original survive over the keyed population -- the roster
+// keeps a lower bound (the silent-emptying side), and EVERY acquired home must be read AND carry at
+// least one parsed binding (the census `fact_count >= 1000` guard is retired with the census: its
+// replacement says the join's inputs are real, home by home, not pool-wide).
+test fn every_binwet_row_names_an_existing_function() -> ProcessExit {
+  let rows = bin_witness_wet_entries
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => ExitFailure {
+      code: 1,
+      reason: "the prepared grammar was refused; the roster join cannot acquire its homes"
+    }
+    Accepted { value: prepared, diagnostics: _ } => {
+      let homes = acquire_roster_homes(prepared: prepared, rows: rows)
+      let bad_rows = filter(rows, row => !roster_row_join_holds(homes: homes, row: row))
+      let unread_homes = filter(homes, h => !h.read)
+      let empty_homes = filter(homes, h => h.read && length(xs: h.names) == 0)
+      let rows_ok = length(xs: rows) >= 80
+      let all_ok = rows_ok && length(xs: bad_rows) == 0
+        && length(xs: unread_homes) == 0 && length(xs: empty_homes) == 0
+        && length(xs: homes) > 0
+      if all_ok {
+        ExitSuccess
+      } else {
+        let rows_text = if rows_ok {
+          concat(int_to_decimal_string(value: length(xs: rows)), " rows (>= 80)")
+        } else {
+          concat("NO -- the roster carries only ", int_to_decimal_string(value: length(xs: rows)))
+        }
+        ExitFailure {
+          code: 1,
+          reason: concat(
+            "bin_wet roster rows naming a function the row-home's parsed bindings do not carry: ",
+            concat(int_to_decimal_string(value: length(xs: bad_rows)),
+            concat(" of ", concat(int_to_decimal_string(value: length(xs: rows)),
+            concat("; homes read ", int_to_decimal_string(value: length(xs: homes)),
+            concat("; unread ", int_to_decimal_string(value: length(xs: unread_homes)),
+            concat("; read-but-bindingless ", int_to_decimal_string(value: length(xs: empty_homes)),
+            concat("; roster size ", rows_text)))))))
+          }
+        }
+      }
+    }
+  }
+}
+
+// THE SUPPLIED TWIN of the anti-vacuity identity, named as new and credited to no deleted identity:
+// the same `roster_row_join_holds` over RosterHome values SHAPED like the fold's output. It pins the
+// join in both directions -- accept the function a carried home names, refuse an invented one, refuse
+// a home that never read, refuse when no home matches -- so the live claim's refusals cannot come from
+// a join that answers true (or false) whatever it is given. No keyed read here: the population is
+// supplied; the live half runs inside the claim above over the acquired homes.
+fn roster_twin_home(name: String, read: Bool, names: List<String>) -> RosterHome {
+  RosterHome { name: name, read: read, cause: "", names: names }
+}
+
+fn roster_twin_row(function: String) -> ScheduleWitnessEntry {
+  ScheduleWitnessEntry { entry: decoy_fixture_path, function: function, kind: ExecutionWitnessKind }
+}
+
+test fn the_binwet_roster_join_reads_real_inputs() -> ProcessExit {
+  let derived = roster_row_home_name(entry_path: decoy_fixture_path)
+  match derived {
+    Absent => ExitFailure {
+      code: 1,
+      reason: concat("the declared path->name composition derives no name for ", decoy_fixture_path)
+    }
+    Present { value: name } => {
+      let carried = roster_twin_home(name: name, read: true, names: [bw_real_fn_name, "one_more_declared_fn"])
+      let never_read = roster_twin_home(name: name, read: false, names: [])
+      let carried_empty = roster_twin_home(name: name, read: true, names: [])
+      let real_holds = roster_row_join_holds(homes: [carried], row: roster_twin_row(function: bw_real_fn_name))
+      let invented_holds = roster_row_join_holds(homes: [carried], row: roster_twin_row(function: "a_function_nothing_declared"))
+      let unread_holds = roster_row_join_holds(homes: [never_read], row: roster_twin_row(function: bw_real_fn_name))
+      let empty_holds = roster_row_join_holds(homes: [carried_empty], row: roster_twin_row(function: bw_real_fn_name))
+      let missing_holds = roster_row_join_holds(homes: [], row: roster_twin_row(function: bw_real_fn_name))
+      let sensitive = real_holds && !invented_holds && !unread_holds && !empty_holds && !missing_holds
+      if sensitive {
+        ExitSuccess
+      } else {
+        ExitFailure {
+          code: 1,
+          reason: concat(
+            "the roster join is not sensitive on ",
+            concat(name, concat(": carried-name accepted ", if real_holds { "yes" } else { "NO" },
+            concat("; invented accepted ", if invented_holds { "WRONGLY YES" } else { "no" },
+            concat("; unread-home accepted ", if unread_holds { "WRONGLY YES" } else { "no" },
+            concat("; bindingless-home accepted ", if empty_holds { "WRONGLY YES" } else { "no" },
+            concat("; missing-home accepted ", if missing_holds { "WRONGLY YES" } else { "no" }, "")))))))
+          }
+        }
+      }
     }
   }
 }
