@@ -14555,18 +14555,10 @@ pub fn load_entry_for_functions(
                 // borrows a resolve name, and no zeroed closure_* row stands in for work that did not
                 // happen; the two names a claim reads for "it resolved anyway" stay absent by
                 // construction, which is the fact the receipt is asked to show.
-                let lookup_inclusive = resolve_started.elapsed();
-                let load_started = std::time::Instant::now();
-                let closure_files = record.source_indices.len();
-                let ctx =
-                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
-                report_reuse_pre_entry_phases(
-                    lookup_inclusive,
-                    load_started.elapsed(),
-                    source_roots,
-                    Some(closure_files),
-                );
-                return Ok((record.graph, ctx));
+                // RED CONTROL (demand-serve-program-image, control 2 / L3): the run says it started
+                // the stored product and then resolves and types the closure anyway.
+                let _lookup_inclusive = resolve_started.elapsed();
+                drop(record);
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(LoadEntryRefusal::Store(format!(
