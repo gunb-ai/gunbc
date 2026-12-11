@@ -99,7 +99,7 @@ test fn the_brief_carries_the_criterion_the_diff_range_and_the_check_and_the_ver
   match review_criterion_by_key(key: "fail-closed") {
     Absent => false
     Present { value: c } => {
-      let b = review_brief(criterion: c, node_id: "n1", headline: "H", boundary: "B", out_of_scope: "O", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
+      let b = review_brief(criterion: c, node_id: "n1", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
       string_contains(s: b, pattern: "git diff aaa..bbb")
         && string_contains(s: b, pattern: "Criterion (fail-closed, grounded on DESIGN proposition fail_closed)")
         && string_contains(s: b, pattern: "Acceptance command: gunbc run x")
@@ -255,7 +255,7 @@ test fn every_conformance_domain_is_a_criterion_whose_brief_names_its_homes() ->
     && all(conformance_domains, d => match review_criterion_by_key(key: d.key) {
       Absent => false
       Present { value: c } => {
-        let b = review_brief(criterion: c, node_id: "n1", headline: "H", boundary: "B", out_of_scope: "O", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
+        let b = review_brief(criterion: c, node_id: "n1", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
         string_contains(s: b, pattern: "Home authorities the change must inhabit")
           && string_contains(s: b, pattern: "one of three ways")
           && all(conformance_domain_homes(d: d), h => string_contains(s: b, pattern: declaration_ref_display_key(ref: h)))
@@ -263,7 +263,7 @@ test fn every_conformance_domain_is_a_criterion_whose_brief_names_its_homes() ->
     })
     && (match review_criterion_by_key(key: "fail-closed") {
       Absent => false
-      Present { value: c } => !string_contains(s: review_brief(criterion: c, node_id: "n1", headline: "H", boundary: "B", out_of_scope: "O", red_control: "R", acceptance_command: "x", base_sha: "a", head_sha: "b", verification_detail: "p"), pattern: "Home authorities")
+      Present { value: c } => !string_contains(s: review_brief(criterion: c, node_id: "n1", red_control: "R", acceptance_command: "x", base_sha: "a", head_sha: "b", verification_detail: "p"), pattern: "Home authorities")
     })
 }
 
