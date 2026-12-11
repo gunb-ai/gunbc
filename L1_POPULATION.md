@@ -8,7 +8,7 @@ The rung-drop population = every .dag that BREAKS when the four seed tools + gun
 - population = sort -u of the two lists (below).
 
 ## Reconciliation
-- 216 = test/claim-only union (manager's '216'). 217 = +1 non-test/claim probe importer (recurring_failure_mode/bare_name_resolved_by_proximity_standing_in_for_resolution.dag). 84 = probe importers under dag/test/claim; 85 = +1. 77/84 'outside the 139' = probe importers that are NOT direct seed call-sites but still test/claim witnesses inside the union (7 of the 84 are also direct call-sites). No non-witness MACHINERY imports probe.
+POPULATION = 216 files (the deduped list below is authoritative; do not use any "217"). 216 = sort -u of 139 direct seed call-sites + 85 probe real importers (overlap 8). The 216 already CONTAINS the single non-test/claim member: dag/gunbc/recurring_failure_mode/bare_name_resolved_by_proximity_standing_in_for_resolution.dag (an earlier "217" was a double-count of that file). Breakdown: 215 under dag/test/claim + 1 recurring_failure_mode witness. 84 of the 85 probe importers are under dag/test/claim, 85th is that witness. 77 of the 84 test/claim probe importers are NOT direct seed call-sites (they are inside the 216 via probe only). No non-witness MACHINERY imports probe.
 
 ## Path list (count: 217)
 dag/gunbc/recurring_failure_mode/bare_name_resolved_by_proximity_standing_in_for_resolution.dag
