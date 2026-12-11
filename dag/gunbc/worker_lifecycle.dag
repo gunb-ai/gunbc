@@ -125,6 +125,70 @@ fn worker_process_evidence_detail(evidence: WorkerProcessEvidence) -> String {
   }
 }
 
+// THE ATTEMPT'S RECORDED OUTCOME, AS THE LAB'S PER-ATTEMPT RECORDS SAY IT. The four standings are what
+// the lab WRITES while an attempt runs: the commit step's outcome record (whether the worker changed
+// anything), the post-work goal audit's verdict, each reviewer's verdict, and the publication receipt.
+// None of them is observable from a branch name -- a branch exists whether or not any of it happened --
+// so a report that cannot ask the records must say UNRECORDED and mean it, never fill the field with a
+// constant that reads like an answer.
+// THE ARMS ARE NOT INTERCHANGEABLE (gunbc.design_argument::fail_closed). OutcomeUnrecorded is established
+// only by a read that positively found no record (a listing that names none, a directory that is itself
+// absent); a read that could not be made is OutcomeUnreadable, which is a different fact with a different
+// remedy (fix the read, do not report an absence). Minting Unrecorded from a refusal is the fail-open this
+// seam exists to prevent, so the minting half lives in the one reader that holds the listing authorities
+// (gunbc.roadmap.roadmap_belt_actuate belt_attempt_recorded_outcome_for_instance).
+// THE RECORDED ARM CARRIES THE WORD ITS OWN RECORD'S AUTHORITY RENDERS (review_verdict_key for a verdict,
+// belt_commit_outcome_kind_key for a commit outcome), so no consumer re-spells a verdict vocabulary here.
+type AttemptOutcomeStanding
+  = OutcomeRecorded { standing: NonEmptyStr, detail: String }
+  | OutcomeUnrecorded { reason: NonEmptyStr }
+  | OutcomeUnreadable { cause: NonEmptyStr }
+
+fn attempt_outcome_standing_label(standing: AttemptOutcomeStanding) -> String {
+  match standing {
+    OutcomeRecorded { standing: _, detail: _ } => "recorded"
+    OutcomeUnreadable { cause: _ } => "unreadable"
+    OutcomeUnrecorded { reason: _ } => "unrecorded"
+  }
+}
+
+fn attempt_outcome_standing_detail(standing: AttemptOutcomeStanding) -> String {
+  match standing {
+    OutcomeRecorded { standing: word, detail: d } =>
+      if d == "" { word as String } else { join([word as String, ": ", d], "") }
+    OutcomeUnrecorded { reason: r } => r as String
+    OutcomeUnreadable { cause: c } => c as String
+  }
+}
+
+// THE FOUR OUTCOME STANDINGS OF ONE ATTEMPT, as read from its records. Its branch, worktree, provider,
+// process and transcript standings are the BRANCH LISTING's own observations and stay separate above;
+// these four are the LAB's records, and they are what the attempt report must show.
+type AttemptRecordedOutcome {
+  change: AttemptOutcomeStanding
+  audit: AttemptOutcomeStanding
+  review: AttemptOutcomeStanding
+  publication: AttemptOutcomeStanding
+}
+
+fn attempt_outcome_unrecorded_outcome(reason: NonEmptyStr) -> AttemptRecordedOutcome {
+  AttemptRecordedOutcome {
+    change: OutcomeUnrecorded { reason: reason },
+    audit: OutcomeUnrecorded { reason: reason },
+    review: OutcomeUnrecorded { reason: reason },
+    publication: OutcomeUnrecorded { reason: reason },
+  }
+}
+
+fn attempt_outcome_unreadable_outcome(cause: NonEmptyStr) -> AttemptRecordedOutcome {
+  AttemptRecordedOutcome {
+    change: OutcomeUnreadable { cause: cause },
+    audit: OutcomeUnreadable { cause: cause },
+    review: OutcomeUnreadable { cause: cause },
+    publication: OutcomeUnreadable { cause: cause },
+  }
+}
+
 type AttemptEvidence {
   node_id: NonEmptyStr
   attempt_key: String
@@ -134,6 +198,7 @@ type AttemptEvidence {
   process_identity: ProcessIdentityEvidence
   transcript: TranscriptEvidence
   terminal_outcome: TerminalOutcomeEvidence
+  recorded: AttemptRecordedOutcome
 }
 
 type WorktreeEvidence

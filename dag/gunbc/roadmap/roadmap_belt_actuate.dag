@@ -1,6 +1,6 @@
 module gunbc.roadmap.roadmap_belt_actuate
 
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOracleIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound }
+import gunbc.roadmap.roadmap_attempt_state_store { AttemptAlignmentBinding, AttemptAuditRequestScratch, AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDiffWindow, AttemptDirectoryAudit, AttemptDirectoryPublication, AttemptDirectoryReview, AttemptEnvironmentAdmission, AttemptKeyRecord, AttemptLaunchIdentity, AttemptOracleIdentity, AttemptOraclePinRefused, AttemptOracleRevision, AttemptProcessFingerprint, AttemptPublicationReceipt, AttemptReviewVerdict, AttemptSpawnFailure, AttemptSpawnOrigin, AttemptStateListingRead, AttemptStateListingUnreadable, AttemptStateMember, AttemptStateReady, AttemptStateUnready, AttemptStateDirectory, AttemptValidationReceipt, AttemptVerificationReceipt, AttemptVerificationSelection, AttemptWorkerEvents, attempt_state_member_name, attempt_state_directory_presence, attempt_state_external_directory, attempt_log_member_path, attempt_log_member_text, attempt_state_list, attempt_state_observe, attempt_state_observe_at, attempt_state_observe_current, attempt_state_open, attempt_state_open_current, attempt_state_presence_at, attempt_state_presence_current, attempt_state_provision, attempt_state_provision_path, attempt_state_read_at, attempt_state_read_current, attempt_state_verification_receipt_read_at, attempt_state_verification_selection_observe_at, attempt_state_write, attempt_state_write_at, attempt_append_log_host_create, AttemptAppendLogCreateRefused, AttemptAppendLogHostUnready, AttemptAppendLogHostLegacyRefused, AttemptAppendLogCreated, AttemptAppendLogAlreadyExists, attempt_state_external_path, AttemptDirectoryVerification, AttemptVerificationRetryEntry, AttemptReviewRound, AttemptReviewRequestScratch }
 import gunbc.durable_append_log_store { LegacyFramingMismatch, LegacyDuplicateClaim }
 import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, ReplayDispatchProvider, DispatchCliProvider, dispatch_attempt_private_git_dir, dispatch_worker_git_pointer_files, dispatch_worker_unit_properties_for_plan, dispatch_worktree_path_for_instance, session_process_bounds }
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_plan_projection_for_instance }
@@ -38,6 +38,9 @@ import gunbc.roadmap.roadmap_review_role {
   CriterionReviewEvidence, criterion_standing, criterion_standing_text, review_verdict_instruction,
   CriterionApproved, CriterionStanding, review_refusal_cause_class, review_rerun_refusal_reason,
   review_carried_approval, review_round_indices_below,
+  HeadVerdict, ReviewApproved, ReviewChangesRequested, ReviewCannotJudge,
+  ReviewVerdictDecoded, ReviewVerdictUndecodable, review_verdict_decode, review_verdict_key,
+  review_verdict_detail,
 }
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewReport, review_plan, review_subject_id, review_aggregate, review_report_approved, review_report_absent, review_report_refused,
@@ -194,6 +197,9 @@ import gunbc.worker_lifecycle {
   process_identity_evidence_label,
   transcript_evidence_label,
   terminal_outcome_evidence_label,
+  AttemptOutcomeStanding, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable,
+  AttemptRecordedOutcome, attempt_outcome_standing_label, attempt_outcome_standing_detail,
+  attempt_outcome_unrecorded_outcome, attempt_outcome_unreadable_outcome,
 }
 import gunbc.dispatch_selection { default_provider_selection_request, SizingProfileExpectation, NoDerivedSizingExpectation, sizing_profile_expectation }
 import gunbc.host.host_layout { belt_spawn_workdir_env_var, attempt_exit_stalled_dir, attempt_exit_stall_record_path }
@@ -5554,7 +5560,437 @@ fn belt_attempt_slots_json_members(slots: SessionSlotRecords) -> List<JsonKeyVal
   }
 }
 
-fn belt_attempts_json_value(a: BeltAttempts, slots: SessionSlotRecords) -> JsonValue {
+// THE ATTEMPT REPORT READS THE LAB'S PER-ATTEMPT RECORDS. Whether an attempt changed anything, what the
+// post-work goal audit said, what each reviewer said and whether the work was published are facts the lab
+// WRITES while the attempt runs, into the attempt's own record directory (gunbc.roadmap.roadmap_attempt_state_store):
+// the commit step's outcome record at the attempt root, the audit directory's `<head>.json` verdicts, the
+// review directory's `<head>.<criterion>.json` verdicts, and the publication directory's receipts. Before
+// this read existed, the report answered all four questions from the branch name: dispatch_attempt_evidence
+// built every field as a constant, so on 2026-12-10 all 81 attempts it served read identically -- an attempt
+// whose worker had produced 39 commits and an attempt that never ran were indistinguishable.
+// THE LAW OF THIS READ IS WHICH ARM AN ABSENCE MINTS. `unrecorded` may be minted only by a read that
+// positively found nothing (the attempt directory itself absent, or a directory listed that holds no record);
+// a read that could not be made is `unreadable`, which is a different fact with a different remedy. Minting
+// `unrecorded` from a refused listing would turn an outage into a report that nothing happened -- the
+// fail-open gunbc.design_argument::fail_closed exists to stop, and the reason the three standings are three
+// arms of one type rather than a Bool with a reason beside it.
+// NO VERDICT VOCABULARY IS RE-SPELLED HERE. A recorded arm carries the word the authority for that record
+// renders (review_verdict_key for a verdict, belt_commit_outcome_kind_key for a commit outcome), and whether
+// a listing entry is a verdict at all is decided by round-tripping the name back through the store's own
+// member row, not by a literal shape in this module.
+
+type AttemptVerdictFileReading
+  = AttemptVerdictFileAbsent
+  | AttemptVerdictFileUnreadable { detail: String }
+  | AttemptVerdictFileUndecodable { name: String, reason: String }
+  | AttemptVerdictFileDecoded { name: String, verdict: HeadVerdict }
+
+// ONE ATTEMPT'S RECORDS, GATHERED FOR THE REPORT, keyed by the same business key the branch listing carries.
+// The report looks an attempt up here; an attempt it cannot look up is reported unreadable with that cause
+// (a missing gather is not an absence the lab established).
+type AttemptOutcomeRow sole_constructor {
+  node_id: String
+  attempt_key: String
+  recorded: AttemptRecordedOutcome
+}
+
+// The two halves of a dotted record name: the head first, everything after it the criterion (a criterion key
+// may itself hold dots, so the split is at the FIRST dot and the whole name is then checked by round-trip).
+type AttemptRecordNameParts {
+  started: Bool
+  head_sha: String
+  rest: String
+}
+
+fn belt_attempt_listing_names(entries: String) -> List<String> {
+  filter(split(s: entries, delimiter: "\n"), n => n != "")
+}
+
+fn belt_attempt_name_suffix_is(name: String, suffix: String) -> Bool {
+  let n = string_length(s: name)
+  let s = string_length(s: suffix)
+  n > s && substring(s: name, start: n - s, end: n) == suffix
+}
+
+fn belt_attempt_name_without_suffix(name: String, suffix: String) -> String {
+  if belt_attempt_name_suffix_is(name: name, suffix: suffix) {
+    substring(s: name, start: 0, end: string_length(s: name) - string_length(s: suffix))
+  } else {
+    name
+  }
+}
+
+// The verdict-file suffix, read off the store's own row for the audit verdict member with an empty head. The
+// review verdict row carries the same suffix; neither is spelled as a literal here, so a rename of either
+// row moves this reader with it instead of leaving it silently matching an old shape.
+fn belt_attempt_verdict_suffix() -> String {
+  attempt_state_member_name(member: AttemptAuditVerdict { head_sha: "" })
+}
+
+// The suffix a review round's harness-request scratch carries, likewise read off that member's own row. A
+// scratch name is `<criterion>.harness-request.json`, which round-trips as a review verdict whose criterion
+// is `harness-request`, so the scratch row's shape is what excludes it.
+fn belt_attempt_review_scratch_suffix() -> String {
+  attempt_state_member_name(member: AttemptReviewRequestScratch { criterion_key: "" })
+}
+
+fn belt_attempt_name_parts(name: String, delimiter: String) -> AttemptRecordNameParts {
+  fold(
+    split(s: name, delimiter: delimiter),
+    init: AttemptRecordNameParts { started: false, head_sha: "", rest: "" },
+    f: fn(acc, x) {
+      if acc.started {
+        AttemptRecordNameParts {
+          started: true,
+          head_sha: acc.head_sha,
+          rest: if acc.rest == "" { x } else { join([acc.rest, delimiter, x], "") },
+        }
+      } else {
+        AttemptRecordNameParts { started: true, head_sha: x, rest: "" }
+      }
+    },
+  )
+}
+
+// IS THIS LISTING ENTRY THE STORE'S OWN AUDIT VERDICT? Decided by round-trip through the store's member row:
+// the auditor's harness-request scratch names no head and is excluded by name equality with its own row.
+fn belt_attempt_audit_verdict_member(name: String) -> AttemptStateMember? {
+  let scratch = attempt_state_member_name(member: AttemptAuditRequestScratch)
+  let head = belt_attempt_name_without_suffix(name: name, suffix: belt_attempt_verdict_suffix())
+  let candidate = AttemptAuditVerdict { head_sha: head }
+  if name != scratch
+    && head != ""
+    && belt_attempt_name_suffix_is(name: name, suffix: belt_attempt_verdict_suffix())
+    && attempt_state_member_name(member: candidate) == name {
+    Present { value: candidate }
+  } else {
+    none
+  }
+}
+
+fn belt_attempt_review_verdict_member(name: String) -> AttemptStateMember? {
+  if belt_attempt_name_suffix_is(name: name, suffix: belt_attempt_review_scratch_suffix()) {
+    none
+  } else {
+    let parts = belt_attempt_name_parts(
+      name: belt_attempt_name_without_suffix(name: name, suffix: belt_attempt_verdict_suffix()),
+      delimiter: ".",
+    )
+    let candidate = AttemptReviewVerdict { head_sha: parts.head_sha, criterion_key: parts.rest }
+    if parts.head_sha != ""
+      && parts.rest != ""
+      && belt_attempt_name_suffix_is(name: name, suffix: belt_attempt_verdict_suffix())
+      && attempt_state_member_name(member: candidate) == name {
+      Present { value: candidate }
+    } else {
+      none
+    }
+  }
+}
+
+fn belt_attempt_publication_receipt_member(name: String) -> AttemptStateMember? {
+  let head = belt_attempt_name_without_suffix(name: name, suffix: belt_attempt_verdict_suffix())
+  let candidate = AttemptPublicationReceipt { head_sha: head }
+  if head != ""
+    && belt_attempt_name_suffix_is(name: name, suffix: belt_attempt_verdict_suffix())
+    && attempt_state_member_name(member: candidate) == name {
+    Present { value: candidate }
+  } else {
+    none
+  }
+}
+
+// THE DIRECTORY A RECORD KIND LIVES IN, read listing-first through the store's own presence authority:
+// whether the directory is there is answered by the ATTEMPT DIRECTORY's listing, so a directory the attempt
+// never created is an established absence (which mints `unrecorded`), a directory that cannot be listed is a
+// hole (which mints `unreadable`), and only a listed directory's entries are read as what the attempt wrote.
+type AttemptDirectoryReading
+  = AttemptDirectoryAbsent
+  | AttemptDirectoryUnreadable { detail: String }
+  | AttemptDirectoryEntries { entries: String }
+
+fn belt_attempt_read_directory(store: AttemptState, directory: AttemptStateDirectory) -> AttemptDirectoryReading {
+  match attempt_state_directory_presence(store: store, directory: directory) {
+    FilesystemEntryAbsent(_) => AttemptDirectoryAbsent
+    FilesystemEntryPresenceIndeterminate { cause } => AttemptDirectoryUnreadable { detail: cause }
+    FilesystemEntrySubjectRefused { directory: _, name: held, cause } =>
+      AttemptDirectoryUnreadable { detail: join([held, ": ", cause], "") }
+    FilesystemEntryListed { directory: _, name: _ } =>
+      match attempt_state_list(store: store, directory: directory) {
+        AttemptStateListingUnreadable { detail } => AttemptDirectoryUnreadable { detail: detail }
+        AttemptStateListingRead { entries } => AttemptDirectoryEntries { entries: entries }
+      }
+  }
+}
+
+// One record file, observed through the store (never by a path this module built) and decoded by the decoder
+// its writer pairs with. Absent, unreadable and undecodable stay three facts: a missing verdict owes a
+// reviewer, an unreadable one owes a fix to the read, and an undecodable one owes the reviewer its reason --
+// collapsing them is how a refusal starts being reported as a verdict.
+fn belt_attempt_verdict_reading(store: AttemptState, name: String, member: AttemptStateMember) -> AttemptVerdictFileReading {
+  match attempt_state_observe(store: store, member: member) {
+    FilesystemFileAbsent(_) => AttemptVerdictFileAbsent
+    FilesystemFileRead { path: _, content } =>
+      match review_verdict_decode(text: content) {
+        ReviewVerdictDecoded { verdict } => AttemptVerdictFileDecoded { name: name, verdict: verdict }
+        ReviewVerdictUndecodable { reason } => AttemptVerdictFileUndecodable { name: name, reason: join([name, ": ", reason], "") }
+      }
+    FilesystemFileIndeterminate { cause } => AttemptVerdictFileUnreadable { detail: join([name, ": ", cause], "") }
+    FilesystemFileObservationsDisagree { path: _, cause } => AttemptVerdictFileUnreadable { detail: join([name, ": ", cause], "") }
+    FilesystemFileSubjectRefused { directory: _, name: held, cause } => AttemptVerdictFileUnreadable { detail: join([held, ": ", cause], "") }
+  }
+}
+
+fn belt_attempt_verdict_severity(v: HeadVerdict) -> Int {
+  match v {
+    ReviewApproved { summary: _ } => 0
+    ReviewCannotJudge { reason: _ } => 1
+    ReviewChangesRequested { reasons: _ } => 2
+  }
+}
+
+fn belt_attempt_worst_verdict_word(decoded: List<AttemptVerdictFileReading>) -> NonEmptyStr {
+  let worst = fold(
+    decoded,
+    init: none,
+    f: fn(acc, r) {
+      match r {
+        AttemptVerdictFileDecoded { name: _, verdict: v } =>
+          match acc {
+            Absent => Present { value: v }
+            Present { value: held } =>
+              if belt_attempt_verdict_severity(v: v) > belt_attempt_verdict_severity(v: held) {
+                Present { value: v }
+              } else {
+                acc
+              }
+          }
+        _ => acc
+      }
+    },
+  )
+  match worst {
+    Present { value: v } => review_verdict_key(v: v) as NonEmptyStr
+    Absent => "recorded" as NonEmptyStr
+  }
+}
+
+// THE FOLD OVER ONE DIRECTORY'S VERDICTS. Any unreadable or undecodable verdict refuses the whole standing --
+// a roster with a hole in it does not know its own verdict -- and only a positively listed directory that
+// holds no verdict mints the unrecorded arm with its reason.
+fn belt_attempt_verdict_standing(readings: List<AttemptVerdictFileReading>, none_reason: NonEmptyStr) -> AttemptOutcomeStanding {
+  let refusal = fold(
+    readings,
+    init: "",
+    f: fn(acc, r) {
+      if acc != "" {
+        acc
+      } else {
+        match r {
+          AttemptVerdictFileUnreadable { detail } => detail
+          AttemptVerdictFileUndecodable { name: _, reason } => reason
+          _ => ""
+        }
+      }
+    },
+  )
+  let decoded = filter(readings, r => match r { AttemptVerdictFileDecoded { name: _, verdict: _ } => true  _ => false })
+  if refusal != "" {
+    OutcomeUnreadable { cause: refusal as NonEmptyStr }
+  } else if count(decoded) == 0 {
+    OutcomeUnrecorded { reason: none_reason }
+  } else {
+    OutcomeRecorded {
+      standing: belt_attempt_worst_verdict_word(decoded: decoded),
+      detail: join(
+        map(decoded, r => match r {
+          AttemptVerdictFileDecoded { name: n, verdict: v } =>
+            join([n, " ", review_verdict_key(v: v), " (", review_verdict_detail(v: v), ")"], "")
+          _ => ""
+        }),
+        "; ",
+      ),
+    }
+  }
+}
+
+// THE COMMIT STEP'S OWN RECORD says whether the worker changed anything: `recorded` and `candidate-captured`
+// are a change, `skipped` is a clean worktree, and the rest name the step's own refusal. The word is the
+// kind key the commit step writes; what is added here is only which of the report's three standings a kind
+// lands in. A record that does not name this attempt is unreadable, never read as no-change.
+fn belt_attempt_change_standing_of_record(content: String, node_id: String, attempt_key: String) -> AttemptOutcomeStanding {
+  match belt_commit_record_decode(content: content, node_id: node_id, attempt_key: attempt_key) {
+    CommitRecordRefused { reason } => OutcomeUnreadable { cause: reason as NonEmptyStr }
+    CommitRecordPredatesHead =>
+      OutcomeUnreadable {
+        cause: "the commit step's record predates its head binding, so which head it settled is unknown" as NonEmptyStr,
+      }
+    CommitRecordDecoded { kind, outcome, head_sha, detail } =>
+      OutcomeRecorded {
+        standing: belt_attempt_change_standing_word(k: kind),
+        detail: match head_sha {
+          Present { value: h } => join([outcome, " at ", h, if detail == "" { "" } else { join([" (", detail, ")"], "") }], "")
+          Absent => join([outcome, if detail == "" { "" } else { join([" (", detail, ")"], "") }], "")
+        },
+      }
+  }
+}
+
+fn belt_attempt_change_standing_word(k: BeltCommitOutcomeKind) -> NonEmptyStr {
+  match k {
+    CommitKindRecorded => "change produced" as NonEmptyStr
+    CommitKindCandidateCaptured => "change produced" as NonEmptyStr
+    CommitKindSkipped => "no change" as NonEmptyStr
+    CommitKindFailed => "change refused" as NonEmptyStr
+    CommitKindCapturePoisoned => "change refused" as NonEmptyStr
+    CommitKindDeferred => "change owed" as NonEmptyStr
+    CommitKindSubjectUnaddressable => "change owed" as NonEmptyStr
+  }
+}
+
+fn belt_attempt_change_standing(store: AttemptState, node_id: String, attempt_key: String) -> AttemptOutcomeStanding {
+  match attempt_state_observe(store: store, member: AttemptCommitOutcomeLast) {
+    FilesystemFileAbsent(_) =>
+      OutcomeUnrecorded {
+        reason: "the commit step wrote no outcome record for this attempt, so whether the worker changed anything is unrecorded" as NonEmptyStr,
+      }
+    FilesystemFileRead { path: _, content } =>
+      belt_attempt_change_standing_of_record(content: content, node_id: node_id, attempt_key: attempt_key)
+    FilesystemFileIndeterminate { cause } => OutcomeUnreadable { cause: cause as NonEmptyStr }
+    FilesystemFileObservationsDisagree { path: _, cause } => OutcomeUnreadable { cause: cause as NonEmptyStr }
+    FilesystemFileSubjectRefused { directory: _, name: held, cause } =>
+      OutcomeUnreadable { cause: join([held, ": ", cause], "") as NonEmptyStr }
+  }
+}
+
+fn belt_attempt_audit_standing(store: AttemptState) -> AttemptOutcomeStanding {
+  match belt_attempt_read_directory(store: store, directory: AttemptDirectoryAudit) {
+    AttemptDirectoryAbsent =>
+      OutcomeUnrecorded { reason: "no audit verdict is recorded for this attempt" as NonEmptyStr }
+    AttemptDirectoryUnreadable { detail } => OutcomeUnreadable { cause: detail as NonEmptyStr }
+    AttemptDirectoryEntries { entries } =>
+      belt_attempt_verdict_standing(
+        readings: map(
+          filter(belt_attempt_listing_names(entries: entries), n => match belt_attempt_audit_verdict_member(name: n) { Present { value: _ } => true  Absent => false }),
+          n => match belt_attempt_audit_verdict_member(name: n) {
+            Present { value: m } => belt_attempt_verdict_reading(store: store, name: n, member: m)
+            Absent => AttemptVerdictFileAbsent
+          },
+        ),
+        none_reason: "no audit verdict is recorded for this attempt" as NonEmptyStr,
+      )
+  }
+}
+
+fn belt_attempt_review_standing(store: AttemptState) -> AttemptOutcomeStanding {
+  match belt_attempt_read_directory(store: store, directory: AttemptDirectoryReview) {
+    AttemptDirectoryAbsent =>
+      OutcomeUnrecorded { reason: "no review verdict is recorded for this attempt" as NonEmptyStr }
+    AttemptDirectoryUnreadable { detail } => OutcomeUnreadable { cause: detail as NonEmptyStr }
+    AttemptDirectoryEntries { entries } =>
+      belt_attempt_verdict_standing(
+        readings: map(
+          filter(belt_attempt_listing_names(entries: entries), n => match belt_attempt_review_verdict_member(name: n) { Present { value: _ } => true  Absent => false }),
+          n => match belt_attempt_review_verdict_member(name: n) {
+            Present { value: m } => belt_attempt_verdict_reading(store: store, name: n, member: m)
+            Absent => AttemptVerdictFileAbsent
+          },
+        ),
+        none_reason: "no review verdict is recorded for this attempt" as NonEmptyStr,
+      )
+  }
+}
+
+fn belt_attempt_publication_standing(store: AttemptState) -> AttemptOutcomeStanding {
+  match belt_attempt_read_directory(store: store, directory: AttemptDirectoryPublication) {
+    AttemptDirectoryAbsent =>
+      OutcomeUnrecorded { reason: "the attempt recorded no publication directory" as NonEmptyStr }
+    AttemptDirectoryUnreadable { detail } => OutcomeUnreadable { cause: detail as NonEmptyStr }
+    AttemptDirectoryEntries { entries } => {
+      let receipts = filter(
+        belt_attempt_listing_names(entries: entries),
+        n => match belt_attempt_publication_receipt_member(name: n) { Present { value: _ } => true  Absent => false },
+      )
+      if count(receipts) == 0 {
+        OutcomeUnrecorded { reason: "the attempt's publication directory holds no receipt" as NonEmptyStr }
+      } else {
+        OutcomeRecorded { standing: "published" as NonEmptyStr, detail: join(receipts, "; ") }
+      }
+    }
+  }
+}
+
+// THE ONE READ OF ONE ATTEMPT'S OUTCOMES. The attempt directory's own presence is consulted first, in its
+// parent, so an attempt that was never provisioned is reported UNRECORDED (the absence is established by a
+// listing) while a directory that cannot be consulted is reported UNREADABLE -- the distinction the census
+// already draws (attempt_state_presence_at) and the one the report must not collapse.
+fn belt_attempt_recorded_outcome_for_instance(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+) -> AttemptRecordedOutcome {
+  let node = node_id as String
+  match attempt_state_presence_at(instance: instance, node: node, attempt_key: attempt_key) {
+    FilesystemEntryAbsent(_) =>
+      attempt_outcome_unrecorded_outcome(
+        reason: "the attempt provisioned no per-attempt state directory, so none of its outcomes is recorded" as NonEmptyStr,
+      )
+    FilesystemEntryPresenceIndeterminate { cause } => attempt_outcome_unreadable_outcome(cause: cause as NonEmptyStr)
+    FilesystemEntrySubjectRefused { directory: _, name: held, cause } =>
+      attempt_outcome_unreadable_outcome(cause: join([held, ": ", cause], "") as NonEmptyStr)
+    FilesystemEntryListed { directory: _, name: _ } =>
+      match attempt_state_open(instance: instance, node: node, attempt_key: attempt_key) {
+        AttemptStateUnready { detail } => attempt_outcome_unreadable_outcome(cause: detail as NonEmptyStr)
+        AttemptStateReady { store } =>
+          AttemptRecordedOutcome {
+            change: belt_attempt_change_standing(store: store, node_id: node, attempt_key: attempt_key),
+            audit: belt_attempt_audit_standing(store: store),
+            review: belt_attempt_review_standing(store: store),
+            publication: belt_attempt_publication_standing(store: store),
+          }
+      }
+  }
+}
+
+// THE GATHER THE ROUTE RUNS over the branch listing's own attempts, so every attempt the report serves has
+// been asked of the records, and the report's projection over them stays a pure fold a control can drive.
+fn belt_attempt_outcome_rows_for_instance(
+  instance: HostDashboardInstance,
+  attempts: List<DispatchAttemptRef>,
+) -> List<AttemptOutcomeRow> {
+  map(attempts, a => AttemptOutcomeRow {
+    node_id: a.node_id as String,
+    attempt_key: a.attempt_key,
+    recorded: belt_attempt_recorded_outcome_for_instance(
+      instance: instance,
+      node_id: a.node_id as RoadmapNodeId,
+      attempt_key: a.attempt_key,
+    ),
+  })
+}
+
+fn belt_attempt_recorded_outcome_lookup(
+  rows: List<AttemptOutcomeRow>,
+  node_id: String,
+  attempt_key: String,
+) -> AttemptRecordedOutcome {
+  let found = fold(
+    rows,
+    init: none,
+    f: fn(acc, r) {
+      match acc {
+        Present { value: held } => Present { value: held }
+        Absent => if r.node_id == node_id && r.attempt_key == attempt_key { Present { value: r.recorded } } else { none }
+      }
+    },
+  )
+  match found {
+    Present { value: recorded } => recorded
+    Absent => attempt_outcome_unreadable_outcome(cause: "no per-attempt outcome records were gathered for this attempt" as NonEmptyStr)
+  }
+}
+
+fn belt_attempts_json_value(a: BeltAttempts, slots: SessionSlotRecords, outcomes: List<AttemptOutcomeRow>) -> JsonValue {
   match a {
     AttemptsRefused { reason: r } =>
       json_object(members: concat([
@@ -5567,7 +6003,12 @@ fn belt_attempts_json_value(a: BeltAttempts, slots: SessionSlotRecords) -> JsonV
         json_kv(key: "schema", value: json_string(s: "roadmap-attempts/v1")),
         json_kv(key: "attempts_refused", value: json_bool(b: false)),
         json_kv(key: "attempts", value: json_array(elements: attempts |> map(a2 => {
-          let evidence = dispatch_attempt_evidence(attempt: a2)
+          let recorded = belt_attempt_recorded_outcome_lookup(
+            rows: outcomes,
+            node_id: a2.node_id as String,
+            attempt_key: a2.attempt_key,
+          )
+          let evidence = dispatch_attempt_evidence(attempt: a2, recorded: recorded)
           json_object(members: [
             json_kv(key: "node_id", value: json_string(s: a2.node_id)),
             json_kv(key: "branch", value: json_string(s: a2.branch)),
@@ -5577,14 +6018,22 @@ fn belt_attempts_json_value(a: BeltAttempts, slots: SessionSlotRecords) -> JsonV
             json_kv(key: "process_identity_evidence", value: json_string(s: process_identity_evidence_label(evidence: evidence.process_identity))),
             json_kv(key: "transcript_evidence", value: json_string(s: transcript_evidence_label(evidence: evidence.transcript))),
             json_kv(key: "terminal_outcome_evidence", value: json_string(s: terminal_outcome_evidence_label(evidence: evidence.terminal_outcome))),
+            json_kv(key: "change_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.change))),
+            json_kv(key: "change_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.change))),
+            json_kv(key: "audit_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.audit))),
+            json_kv(key: "audit_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.audit))),
+            json_kv(key: "review_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.review))),
+            json_kv(key: "review_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.review))),
+            json_kv(key: "publication_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.publication))),
+            json_kv(key: "publication_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.publication))),
           ])
         }))),
       ], belt_attempt_slots_json_members(slots: slots)))
   }
 }
 
-fn belt_attempts_observed_json(a: BeltAttempts, slots: SessionSlotRecords) -> String {
-  serialize_json(v: belt_attempts_json_value(a: a, slots: slots))
+fn belt_attempts_observed_json(a: BeltAttempts, slots: SessionSlotRecords, outcomes: List<AttemptOutcomeRow>) -> String {
+  serialize_json(v: belt_attempts_json_value(a: a, slots: slots, outcomes: outcomes))
 }
 
 fn belt_attempts_http_status(a: BeltAttempts) -> Int {
