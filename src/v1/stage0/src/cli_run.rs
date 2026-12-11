@@ -2820,34 +2820,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn compile_clean_shard_entry_paths_fast_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER,
-            "cli_run_compile_clean_shard_entry_paths_fast"
-        );
-    }
-
-    #[test]
-    fn compile_clean_shard_entry_paths_fast_scaffold_marker_declaration_is_singular() {
-        let source = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cli_run.rs"),
-        )
-        .expect("read cli_run.rs");
-        let count = source
-            .lines()
-            .filter(|line| {
-                line.starts_with(
-                    "pub(crate) const CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER",
-                )
-            })
-            .count();
-        assert_eq!(
-            count, 1,
-            "hand-Rust receipt census: declaration grain must appear exactly once"
-        );
-    }
-
-    #[test]
     fn effect_reach_inference_bridge_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER,
@@ -4967,21 +4939,6 @@ fn format_compile_clean_hard_diagnostic_line(d: &Rc<ErrorNode>) -> String {
         format!("compile-clean: {}: {}", span.file, msg)
     }
 }
-
-// DELETE WHEN dissolved: `compile_clean_shard_entry_paths_from_decl_facts`,
-// `compile_clean_shard_entry_paths_fast` keyed-roster host mirror, and
-// `compile_clean_shard_entry_paths_fast_refuses_duplicate_path_keys` test (~50 LOC).
-// Receipt (declaration grain; bare marker token is multi-hit by design — scaffold
-// header / doc comment / unit test). Executable pin that does NOT self-match this
-// comment (IDENT and TYPE_ANN are on separate lines here; contiguous only on the
-// declaration):
-//   IDENT=CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER
-//   TYPE_ANN=: &str =
-//   rg -F "${IDENT}${TYPE_ANN}" src/v1/stage0/src/cli_run.rs   # == 1 until deletion
-// Witness: dag/test/claim/compile_clean_shard_entry_paths_fast_hand_rust_witness.dag;
-// dissolve-on: gunbc.instruments.dag_compile_clean_shard_roster compile_clean_shard_entry_paths_fast_hand_rust_dissolve_trigger.
-pub(crate) const CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER: &str =
-    "cli_run_compile_clean_shard_entry_paths_fast";
 
 /// Module-path -> source-file index over a set of `.dag` source roots.
 ///
@@ -19766,6 +19723,68 @@ pub fn dependency_resolution_facts_at(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
+/// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
+///
+/// One walk over one edge relation, for the fact `v2.lens.module_graph` `import_closure_live`
+/// asked the host for file by file: the module-file paths reachable from `entry_path`, where each
+/// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
+/// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
+/// half, reference-first deduped, rows in the order the population read carries them), and each
+/// edge's target module is resolved to a path by the keyed module census
+/// [`keyed_module_lookup::keyed_module_path`]. Nothing here re-derives an edge relation or a tier:
+/// it composes the compiler's own definitions and is the only place the walk exists.
+///
+/// THE RESULT IS AN ORDERED LIST AND THE ORDER IS THE CONTRACT. The BFS seeds `[entry_path]` and
+/// appends first-seen targets in discovery order, neighbour order being the edge order above.
+/// `gunbc.fleet.fleet_converge_plan_cli` hands exactly this list to
+/// `FleetConvergePlanSourceClosure { paths, .. }`, and `dag/gunbc/fleet/fleet_converge_receipt.dag`
+/// `fleet_converge_plan_receipt_closure_identity_suffix` joins `paths` WITH `join(paths, ",")` in
+/// recorded order into the v2 receipt's identity hash. A re-sort — or any other normalization —
+/// is a different receipt, and the decoder refuses it. So this returns discovery order, not sorted
+/// order, and a consumer that wants a set sorts for itself and says so.
+///
+/// A target the keyed census does not carry contributes no edge. That is not a smoothing: it is
+/// the whole difference between this closure (1949 on the fleet-converge plan CLI entry) and the
+/// loader's import adjacency (1950), the extra module being
+/// `dag/gunbc/layout_namespace_row/gunbc_tree.dag`, which no file imports and which the keyed
+/// census refuses at that path while the pool-index census accepts it. Both findings are on the
+/// record as `gunbc.integration_concern` rows; neither is fixed here, because fixing one would
+/// move a receipt this function must leave untouched.
+///
+/// REACH. This is reached from the compiler-realized realization row (`v1.compiler.infer`
+/// `synthesize_realization`, the argument-free row keyed by
+/// `v2.lens.module_graph::running_program_source_closure`) and from nothing else: a program asks
+/// for its own source closure by CONTAINING the call, and the compiler answers with a synthesized
+/// item — `gunbc.plans.interpreter_back_doors`, layer 1. It is deliberately not registered as a
+/// user-facing primitive: at run time a pool scan answering "what is in the program" is the tree
+/// answering for a program, which is the back door this item closes.
+pub(crate) fn program_source_closure(
+    entry_path: &str,
+    pool_roots: &[String],
+    exclude_substrings: &[String],
+) -> Vec<String> {
+    let abs_pool_roots = entry_resolve::pool_roots_abs(pool_roots);
+    let mut reached: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<String> = VecDeque::new();
+    seen.insert(entry_path.to_string());
+    reached.push(entry_path.to_string());
+    queue.push_back(entry_path.to_string());
+    while let Some(importer) = queue.pop_front() {
+        for fact in dependency_resolution_facts_at(pool_roots, &importer, exclude_substrings) {
+            if let Some(target_path) =
+                keyed_module_lookup::keyed_module_path(&abs_pool_roots, &fact.import_module)
+            {
+                if seen.insert(target_path.clone()) {
+                    reached.push(target_path.clone());
+                    queue.push_back(target_path);
+                }
+            }
+        }
+    }
+    reached
+}
+
 /// THE UNION, ONCE. Reference-first exact dedup over `{path, import_module, target_declared}`,
 /// keeping first occurrence and therefore a stable order.
 ///
@@ -21649,28 +21668,6 @@ mod witness_layer_roots_compile_clean_tests {
             COMPILE_CLEAN_SHARD_A_VALIDATING_ENTRY,
             &touched
         ));
-    }
-
-    #[test]
-    fn compile_clean_shard_entry_paths_fast_refuses_duplicate_path_keys() {
-        let facts = vec![
-            ModuleDeclarationFactRaw {
-                module: "fixture.alpha".to_string(),
-                path: "dag/fixture/alpha.dag".to_string(),
-            },
-            ModuleDeclarationFactRaw {
-                module: "fixture.alpha_reexport".to_string(),
-                path: "dag/fixture/alpha.dag".to_string(),
-            },
-        ];
-        let err = compile_clean_shard_entry_paths_from_decl_facts(&facts)
-            .expect_err("duplicate path keys must refuse");
-        assert!(
-            err.contains(
-                "shard roster construction refused duplicate path key at admission: dag/fixture/alpha.dag"
-            ),
-            "unexpected refusal: {err}"
-        );
     }
 }
 
