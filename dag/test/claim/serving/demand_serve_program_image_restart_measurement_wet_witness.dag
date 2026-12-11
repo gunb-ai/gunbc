@@ -5,11 +5,22 @@ module test.claim.serving.demand_serve_program_image_restart_measurement_wet_wit
 // read at the pre-entry sampling point per the amended row). This file measures the START of the
 // deployed serve program -- the closure a serve process pays to become ready -- with two arms over
 // the same revision and the same store: a start that pays resolve and typing, and a restart from the
-// stored product that pays neither. The numbers are the ones the pre-entry receipt already prints
-// (`[pre-entry] phase=process_invocation_total ms=.. boundary=main_entry_to_pre_exit_sampling` and
-// `[pre-entry] process_cpu user_ms=.. sys_ms=.. max_rss_kib=..`); this file reads them off the runs
-// and orders the two arms, so a build that stopped skipping the work would flip a claim red rather
-// than quietly re-print the old numbers.
+// stored product that pays neither.
+//
+// THE QUANTITY, NAMED FOR WHAT IT IS. It is the SUM OF THE ARM'S RECORDED `[pre-entry]` PHASE ROWS
+// (`[pre-entry] phase=<name> ms=<count>`), read beside the process_cpu row taken at the same sampling
+// point (`user_ms`, and `max_rss_kib` as the PEAK RSS at that point). It is not called "wall" and not
+// called "restart time", because it is neither: it covers neither the pre-main startup nor anything
+// after the sampling point nor the exit cleanup, and the handback says so.
+// WHY NOT `process_invocation_total`, the row one would reach for: the run verb never prints it. That
+// row is stamped by the compile/emission route's stager (cli_run/emission.rs, via
+// print_compile_transaction_receipt) and the receipt printer emits no rows when nothing was staged
+// (cli_run/pre_entry_phase.rs), so a `gunbc run` of any entry -- this one included -- carries its
+// phases and its process_cpu row but no total. Measured, not assumed: a staged ExitSuccess entry and a
+// staged ExitFailure entry both exit by verdict and both print zero such rows.
+//
+// So this file reads what the runs print, orders the two arms on it, and requires each arm to exit 0 by
+// its own verdict -- an arm that refused is not a cheap arm.
 //
 // WHY THE HANDLER ENTRY AND NOT THE SOCKET. `roadmap_serve_handle` is the serve entry's request
 // function: a pure value of the request facts (gunbc.roadmap.roadmap_serve), and the admitting
@@ -67,8 +78,16 @@ fn w_measure_text() -> String {
   concat(
     "module demand_serve_measure.measure\n\n",
     "import gunbc.roadmap.roadmap_serve { roadmap_serve_handle }\n",
-    "import extdeps.http.server { ServeRequestHeader }\n\n",
-    "fn measure() -> String {\n",
+    "import extdeps.http.server { ServeRequestHeader }\n",
+    "import std.types { String, FilePath }\n",
+    "import std.process { ProcessExit, ExitSuccess, exit_failure }\n",
+    "import extdeps.filesystem.filesystem_io { Filesystem }\n\n",
+    "// THE VERDICT IS THE VERDICT. The run verb maps only a ProcessExit to an exit code (a String\n",
+    "// result is refused before any verdict exists), so the entry exits by verdict: 0 when the handler\n",
+    "// answered 200 and its own file was written, a general failure otherwise. The answer's bytes go\n",
+    "// to the file named by the kernel String argument -- the run verb inhabits no other parameter\n",
+    "// shape -- and the claim compares the two arms' files.\n",
+    "fn measure(answer_path: String) -> ProcessExit {\n",
     "  let r = roadmap_serve_handle(\n",
     "    method: \"GET\",\n",
     "    path: \"/healthz\",\n",
@@ -77,12 +96,18 @@ fn w_measure_text() -> String {
     "    request_headers: [ServeRequestHeader { name: \"accept\", value: \"*/*\" }],\n",
     "    release_revision: \"0000000000000000000000000000000000000000\",\n",
     "  )\n",
-    "  concat(to_string(value: r.status), \"|\", r.body)\n",
+    "  let answer = concat(to_string(value: r.status), \"|\", r.body)\n",
+    "  let wrote = Filesystem.Write(path: answer_path as FilePath, content: answer)\n",
+    "  if r.status == 200 && wrote.success {\n",
+    "    ExitSuccess\n",
+    "  } else {\n",
+    "    exit_failure(reason: concat(\"measure: handler answered \", to_string(value: r.status)))\n",
+    "  }\n",
     "}\n",
   )
 }
 
-fn w_measure_args(dir: String) -> List<String> {
+fn w_measure_args(dir: String, answer_path: String) -> List<String> {
   [
     "run",
     "--source-root", "dag",
@@ -90,6 +115,7 @@ fn w_measure_args(dir: String) -> List<String> {
     "--source-root", dir,
     "--entry", concat(dir, "/measure.dag"),
     "--function", "measure",
+    "--arg", concat("answer_path=", answer_path),
   ]
 }
 
@@ -159,6 +185,15 @@ fn w_number(stderr: String, key: String) -> Int {
   }
 }
 
+// THE SUM OF AN ARM'S RECORDED `[pre-entry]` PHASE ROWS, in ms: every row the run printed under
+// `[pre-entry] phase=` that carries an `ms=` count, added. A renamed key contributes 0, so a receipt
+// that stopped reporting fails the strict orders below instead of flattering the restart.
+fn w_recorded_pre_entry_ms(stderr: String) -> Int {
+  let phases = stderr.split(sep: "\n")
+    |> filter(l => string_contains(s: l, pattern: "[pre-entry] phase=") && string_contains(s: l, pattern: " ms="))
+  fold(phases, init: 0, f: (acc, l) => acc + w_number(stderr: l, key: " ms="))
+}
+
 // Both arms of one measurement, from one directory: the first start pays resolve and typing and
 // commits the product; the restart from that stored product is expected to pay neither. "" from
 // `w_bin` refuses both spawns, so no arm can silently run another binary.
@@ -166,6 +201,8 @@ type WPair {
   fill: WChild
   restart: WChild
   staged: Bool
+  fill_answer: String
+  restart_answer: String
 }
 
 fn w_pair(label: String) -> WPair {
@@ -178,13 +215,32 @@ fn w_pair(label: String) -> WPair {
   let bins = w_dir(label: concat(label, "-bins"))
   let bin = w_bin(dir: bins, store: true)
   let wrote = Filesystem.Write(path: concat(dir, "/measure.dag") as FilePath, content: w_measure_text())
+  let fill_answer_path = concat(dir, "/answer-fill.txt")
+  let restart_answer_path = concat(dir, "/answer-restart.txt")
   if bin == "" || !wrote.success {
-    WPair { fill: WChild { code: -1, stdout: "", stderr: "" }, restart: WChild { code: -1, stdout: "", stderr: "" }, staged: false }
+    WPair {
+      fill: WChild { code: -1, stdout: "", stderr: "" },
+      restart: WChild { code: -1, stdout: "", stderr: "" },
+      staged: false,
+      fill_answer: "",
+      restart_answer: "",
+    }
   } else {
-    let fill = w_run(bin: bin, args: w_measure_args(dir: dir))
-    let restart = w_run(bin: bin, args: w_measure_args(dir: dir))
+    let fill = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: fill_answer_path))
+    let restart = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: restart_answer_path))
+    // Only a clean arm's file is read: an arm that refused wrote no answer, and comparing the debris
+    // of a refusal would compare two nothing-not-a-serve.
+    let fill_answer = if fill.code == 0 { Filesystem.Read(path: fill_answer_path as FilePath).content } else { "" }
+    let restart_answer =
+      if restart.code == 0 { Filesystem.Read(path: restart_answer_path as FilePath).content } else { "" }
     let cleaned = w_cleanup(dirs: [dir, bins])
-    WPair { fill: fill, restart: restart, staged: cleaned }
+    WPair {
+      fill: fill,
+      restart: restart,
+      staged: cleaned,
+      fill_answer: fill_answer,
+      restart_answer: restart_answer,
+    }
   }
 }
 
@@ -207,25 +263,31 @@ test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
     && !string_contains(s: p.restart.stderr, pattern: "phase=resolve_entry_graph_inclusive")
 }
 
-// (2) THE RESTART IS CHEAPER ON THE RECEIPT'S OWN WALL. `process_invocation_total` is the seed's
-// inclusive window from main entry to the pre-exit sampling -- the boundary the restart-cost question
-// is asked at. A restart that skipped nothing could not be strictly cheaper than the start that paid
-// resolve and typing at the same revision, on the same host, through the same binary. RED: the
-// resolve-anyway probe puts both arms inside the same minutes and the strict order fails.
-test fn the_stored_restart_pays_less_receipt_wall_than_the_fresh_start() -> Bool {
-  let p = w_pair(label: "wall")
-  let fresh_ms = w_number(stderr: p.fill.stderr, key: "phase=process_invocation_total ms=")
-  let restart_ms = w_number(stderr: p.restart.stderr, key: "phase=process_invocation_total ms=")
+// (2) THE RESTART PAYS LESS RECORDED PRE-ENTRY TIME. The quantity is the sum of the arm's recorded
+// `[pre-entry]` phase rows (the header names what that is and what it is not), read beside the
+// process_cpu row taken at the same sampling point. A restart that skipped nothing could not be
+// strictly cheaper than the start that paid resolve and typing at the same revision, on the same host,
+// through the same binary and the same store directory. RED: the resolve-anyway probe puts both arms
+// inside the same resolve and both strict orders fail.
+test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_start() -> Bool {
+  let p = w_pair(label: "pre-entry-time")
+  let fresh_ms = w_recorded_pre_entry_ms(stderr: p.fill.stderr)
+  let restart_ms = w_recorded_pre_entry_ms(stderr: p.restart.stderr)
+  let fresh_cpu_ms = w_number(stderr: p.fill.stderr, key: "user_ms=")
+  let restart_cpu_ms = w_number(stderr: p.restart.stderr, key: "user_ms=")
   p.staged
     && p.fill.code == 0
     && p.restart.code == 0
     && fresh_ms > 0
     && restart_ms > 0
     && restart_ms < fresh_ms
+    && fresh_cpu_ms > 0
+    && restart_cpu_ms > 0
+    && restart_cpu_ms < fresh_cpu_ms
 }
 
-// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT. `max_rss_kib` is the peak
-// resident size recorded with the receipt at the pre-entry sampling point (getrusage RUSAGE_SELF).
+// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT. `max_rss_kib` is the PEAK RSS at
+// the pre-entry sampling point (getrusage RUSAGE_SELF) -- a peak at a point, never a resting size.
 // The resolve arm builds and types the graph the stored arm reads as a finished product, and a start
 // that skipped the work cannot have peaked higher. This is the peak AT THE SAMPLING POINT, not a
 // resting size -- see the header for who owes the resident figure. RED: the resolve-anyway probe
@@ -250,7 +312,9 @@ test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
 test fn both_arms_answer_the_same_call() -> Bool {
   let p = w_pair(label: "answer")
   p.staged
-    && p.fill.code == p.restart.code
-    && p.fill.stdout == p.restart.stdout
-    && p.fill.stdout != ""
+    && p.fill.code == 0
+    && p.restart.code == 0
+    && p.fill_answer == p.restart_answer
+    && p.fill_answer != ""
+    && string_contains(s: p.fill_answer, pattern: "200|")
 }
