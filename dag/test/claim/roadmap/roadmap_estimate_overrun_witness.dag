@@ -40,14 +40,14 @@ import gunbc.roadmap.roadmap_effort_estimate {
   ClaimHistory, ClaimBlindness, EvidenceStanding, PopulationShortfall, ReadingRefusal, DimensionReading,
   ClaimsObserved, NoClaimsEstablished, ClaimHistoryUnavailable, ClaimedRecordsNotOnThisBranch,
   PopulationEstablished, PopulationIncomplete,
-  ClaimsMayPredateTheFirstMergedPullRequest, WindowEndsBeforeTheMeasurementDate,
+  WindowEndsBeforeTheMeasurementDate, WindowStartsAfterTheNodeBegan,
   claim_blindness_word, population_shortfall_word, standing_is_established,
   DuplicateMergedPullRequest, MergedPullRequestMergedBeforeTheWindow, MergedPullRequestLinkDoesNotMatchNumber,
   MergedPullRequestRowNamesAnotherNode, ClaimDatedAfterTheRead,
   ElapsedWorkingDays, MergedPullRequestsNamingNode, AttemptCount,
-  NoClockStartRecorded, ClockStartsAfterTheRead, AttemptsCarryNoTypedCountYet,
+  NoClockStartRecorded, ClockStartsAfterTheRead, ClaimHistoryUnreadable, AttemptsCarryNoTypedCountYet,
   NoDecompositionDeclared, PolicyFactorMalformed,
-  d, estimate_overrun_policy_read, overrun_factor_holds, overrun_factor_text, overrun_dimension_word,
+  d, date_le, estimate_overrun_policy_read, overrun_factor_holds, overrun_factor_text, overrun_dimension_word,
   unmeasured_cause_word, unestimated_cause_word, dimension_crossed,
   estimate_overrun_policy_is_well_formed, node_overrun_reading, merged_pr_naming, node_overrun_reading_holds,
   CitedFromRuling, estimate_overrun_policy_standing,
@@ -300,25 +300,42 @@ test fn native_sevens_2026_12_10_state_owes_a_replan() -> Bool {
   overrun_is_overrun(verdict: verdict) && overrun_owes_replan(verdict: verdict)
 }
 
-// Both MEASURED dimensions cross, and the frontier dimension is visible as unmeasured rather than quietly absent.
-// The counts are the ones the committed reading folds out: 74 merged pull requests naming it against a plan of
-// two leaves, and 13 working days since the first of them against a plan of two working days -- at the declared
-// factor of 2, four is the line both must clear, and neither comes close.
-test fn native_sevens_overrun_crosses_both_measured_dimensions() -> Bool {
+// NATIVE-SEVEN OVERRUNS ON ITS MERGED-PULL-REQUEST COUNT ALONE. Its claim history could not be read, so no start is
+// proven and the elapsed dimension is UNMEASURED with that cause -- not zero, and not 13 working days counted from the
+// first pull request either, which would OVERSTATE the node's elapsed time whenever the unread claim postdates that
+// pull request (the clock policy starts at the claim when there is one, so an unread claim is later than the roster's
+// first day, not earlier). The count is untouched: 74 dated rows naming the node, inside a window that reaches the
+// measurement date, against a plan of 2 leaves -- at the declared 2/1 the line is 4, and 74 is 18.5 times over it. An
+// overrun needs one dimension, established or a proven floor, and this one is established outright.
+test fn native_sevens_overrun_is_carried_by_its_merged_pull_request_count_alone() -> Bool {
   let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
   let plan_ok = match overrun_plan(verdict: verdict) {
     Absent => false
     Present { value: plan } => plan.working_days == 2 && plan.leaf_pieces == 2
   }
   plan_ok
-    && words(dimensions: overrun_crossed_dimensions(verdict: verdict)) == "elapsed-working-days|merged-pull-requests-naming-it"
-    && words(dimensions: overrun_unmeasured_dimensions(verdict: verdict)) == "attempts"
+    && words(dimensions: overrun_crossed_dimensions(verdict: verdict)) == "merged-pull-requests-naming-it"
+    && words(dimensions: overrun_unmeasured_dimensions(verdict: verdict)) == "elapsed-working-days|attempts"
+    && match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+      AnswerUnmeasured { cause: cause } =>
+        unmeasured_cause_word(cause: cause)
+          == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+      _ => false
+    }
+    && match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
+      AnswerMeasured { planned: planned, measured: measured, standing: standing } =>
+        planned == 2 && measured == 74 && standing_is_established(standing: standing)
+      _ => false
+    }
 }
 
 test fn native_sevens_measured_counts_are_the_ones_the_reading_folds_out() -> Bool {
   let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  // No proven start, so no elapsed number at all: the dimension reports its cause instead of a count.
   let elapsed_ok = match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
-    AnswerMeasured { planned: planned, measured: measured, standing: _ } => planned == 2 && measured == 13
+    AnswerUnmeasured { cause: cause } =>
+      unmeasured_cause_word(cause: cause)
+        == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
     _ => false
   }
   let pulls_ok = match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
@@ -530,10 +547,12 @@ test fn the_measurement_still_answers_at_the_cited_ratio() -> Bool {
 
 // ================= THE CLOCK: first claim, else first merged pull request, else unmeasured =================
 
-// THE FIRST ARM, by fixture (the declared readings carry no claim: the Claimed records live on the roadmap-events
-// carrier branch). Claimed 2026-12-08, first merged pull request 2026-11-29: the clock starts at the CLAIM, so
-// the elapsed count is 2 working days, not the 7 the roster alone would give -- the discriminating pair against
-// the declared reading, which measures 7 on the same node.
+// THE TWO ARMS THAT MAY START THE CLOCK, each by fixture, and the third that starts nothing. Claimed 2026-12-08,
+// first merged pull request 2026-11-29: with a claim OBSERVED the clock starts at the claim, so the elapsed count is 2
+// working days; with the absence ESTABLISHED it starts at the first merged pull request and the same roster measures
+// 7. With the claim history UNREADABLE -- the truth of the declared roster below -- nothing is proven about a start,
+// and the dimension is left unmeasured rather than silently borrowing the pull request day: 2, 7 and unmeasured are
+// three different answers, and a reading may not choose between them on a caller's behalf.
 fn claimed_replan_criterion_fixture() -> NodeOverrunReading {
   node_overrun_reading(
     node: "replan-criterion-and-decision-modeled",
@@ -551,11 +570,33 @@ test fn a_claim_starts_the_clock_and_the_first_merged_pull_request_does_not() ->
     AnswerMeasured { planned: _, measured: measured, standing: _ } => measured
     _ => -1
   }
-  let unclaimed_days = match dimension_answer(verdict: estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date()), dimension: ElapsedWorkingDays) {
-    AnswerMeasured { planned: _, measured: measured, standing: _ } => measured
+  let unclaimed_days = match dimension_answer(verdict: estimate_overrun(reading: established_absence_replan_roster(), as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerMeasured { planned: _, measured: measured, standing: standing } =>
+      if standing_is_established(standing: standing) { measured } else { -3 }
     _ => -2
   }
-  claimed_days == 2 && unclaimed_days == 7
+  let blind_days_unmeasured = match dimension_answer(verdict: estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } =>
+      unmeasured_cause_word(cause: cause)
+        == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+    _ => false
+  }
+  claimed_days == 2 && unclaimed_days == 7 && blind_days_unmeasured
+}
+
+// THE DECLARED ROSTER with the absence of claims ESTABLISHED -- the same dated rows, the same window, the same read
+// day, differing only in what the reading claims to know about claims. This is the only reading entitled to start the
+// clock on a merged pull request.
+fn established_absence_replan_roster() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: replan_criterion_overrun_reading.window_from,
+    window_through: replan_criterion_overrun_reading.window_through,
+    read_on: replan_criterion_overrun_reading.read_on,
+    basis: "WITNESS FIXTURE, not a measurement: the declared roster with the absence of claims established, to exercise the clock's second arm",
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
 }
 
 // A clock that starts after the read is REPORTED, with both dates: not a zero-day span, and not a negative one.
@@ -862,10 +903,11 @@ fn claim_after_the_read_fixture() -> NodeOverrunReading {
 
 // THE SAME ROSTER, MEASURED AT TWO DATES. Five pull requests name this node; three had merged by 2026-12-10 and two
 // merged later (2026-12-15, 2026-12-19). The roster was READ on 2026-12-20, so a reader who confused "when I looked"
-// with "what I may assert about 2026-12-10" would count five at the earlier date. The projection counts three, and
-// because the window reaches past the date being measured, the population at 2026-12-10 is not established -- so
-// nothing is reported as within. Measured at 2026-12-20, where window and horizon meet, all five are counted and the
-// node reads within its estimate.
+// with "what I may assert about 2026-12-10" would count five at the earlier date. The projection counts THREE at
+// 2026-12-10 -- a pull request that had not merged by the date being measured is not evidence about it, whoever read
+// the roster later -- and because the window covers that date, those three are an ESTABLISHED population, not a floor,
+// so the node reads within its estimate at both dates. `an_incomplete_observation_window_never_founds_within_estimate`
+// measures the same fixture a third time, on 2026-12-25, when the window no longer covers the date at all.
 fn late_merging_fixture() -> NodeOverrunReading {
   node_overrun_reading(
     node: "replan-criterion-and-decision-modeled",
@@ -890,24 +932,38 @@ fn blind_claims_arm() -> ClaimHistory { ClaimHistoryUnavailable { cause: Claimed
 
 fn blind_claim_cause() -> ClaimBlindness { ClaimedRecordsNotOnThisBranch }
 
-fn blind_elapsed_standing() -> EvidenceStanding {
-  PopulationIncomplete { shortfall: ClaimsMayPredateTheFirstMergedPullRequest }
+fn established_standing() -> EvidenceStanding { PopulationEstablished }
+
+// The shortfall the horizon check owes when a window closing 2026-12-20 is measured on 2026-12-25: spelled at its own
+// type by the witness, to be compared against the one the projection computed.
+fn late_window_shortfall() -> PopulationShortfall {
+  WindowEndsBeforeTheMeasurementDate { through: d(y: 2026, m: 12, day: 20), as_of: d(y: 2026, m: 12, day: 25) }
 }
 
-fn complete_elapsed_standing() -> EvidenceStanding { PopulationEstablished }
-
-fn late_window_shortfall() -> PopulationShortfall {
-  WindowEndsBeforeTheMeasurementDate { through: d(y: 2026, m: 12, day: 20), as_of: read_date() }
+// The shortfall the population-start check owes for a window opened 2026-12-10 over a node whose first dated day was
+// 2026-12-08.
+fn late_start_shortfall() -> PopulationShortfall {
+  WindowStartsAfterTheNodeBegan { window_from: d(y: 2026, m: 12, day: 10), on: d(y: 2026, m: 12, day: 8) }
 }
 
 fn duplicate_refusal() -> ReadingRefusal { DuplicateMergedPullRequest { pr_number: 17761 } }
 
-// THE STANDING A DIMENSION WAS MEASURED AT, read back off the verdict -- so a control can insist on the arm and not
-// only on the count beside it. An unmeasured dimension reports as Incomplete: nothing measured is nothing established.
-fn answer_standing_of(verdict: EstimateOverrun, dimension: OverrunDimension) -> EvidenceStanding {
+// THE STANDING A MEASURED DIMENSION WAS READ AT, read back off the verdict -- so a control can insist on the arm and
+// not only on the count beside it. A dimension the projection could not measure answers ABSENT here rather than
+// borrowing a shortfall from somewhere else: nothing measured has no standing to name, and a witness that invented one
+// would let an unmeasured dimension pass for an incompletely measured one.
+fn measured_standing_of(verdict: EstimateOverrun, dimension: OverrunDimension) -> Optional<EvidenceStanding> {
   match dimension_answer(verdict: verdict, dimension: dimension) {
-    AnswerMeasured { planned: _, measured: _, standing: standing } => standing
-    _ => PopulationIncomplete { shortfall: ClaimsMayPredateTheFirstMergedPullRequest }
+    AnswerMeasured { planned: _, measured: _, standing: standing } => Present { value: standing }
+    AnswerUnmeasured { cause: _ } => Absent
+    AnswerAbsent => Absent
+  }
+}
+
+fn standing_is_established_in(verdict: EstimateOverrun, dimension: OverrunDimension) -> Bool {
+  match measured_standing_of(verdict: verdict, dimension: dimension) {
+    Present { value: standing } => standing_is_established(standing: standing)
+    Absent => false
   }
 }
 
@@ -927,10 +983,19 @@ test fn a_pull_request_merged_after_the_measurement_date_is_not_counted() -> Boo
     && count(merged_prs_within_horizon(prs: late_merging_fixture().merged_prs, as_of: read_date())) == 3
     && count(merged_prs_within_horizon(prs: late_merging_fixture().merged_prs, as_of: d(y: 2026, m: 12, day: 20))) == 5
     && overrun_is_within(verdict: at_twentieth)
+    // At the earlier date the window still reaches the measurement date, so what survives the horizon filter is an
+    // ESTABLISHED population -- and the two rows merged on the 15th and 19th are simply not in it.
+    && standing_is_established_in(verdict: at_tenth, dimension: MergedPullRequestsNamingNode)
+    && measured_count_of(verdict: at_tenth, dimension: MergedPullRequestsNamingNode) == 3
+    && count(overrun_population_shortfalls(verdict: at_tenth)) == 0
 }
 
 test fn an_incomplete_observation_window_never_founds_within_estimate() -> Bool {
-  let verdict = estimate_overrun(reading: late_merging_fixture(), as_of: read_date())
+  // Measured five days AFTER the window closed. The roster is complete through its last dated day and that day sits
+  // behind the measurement date, so the observation is incomplete and no arm of it may read `WithinEstimate`. This is
+  // the case the reversed comparison used to report as established; `the_window_must_reach_the_measurement_date` pins
+  // all three sides (before, exactly at, after) so a reversed comparison can no longer pass this witness by accident.
+  let verdict = estimate_overrun(reading: late_merging_fixture(), as_of: d(y: 2026, m: 12, day: 25))
   let shorts = overrun_population_shortfalls(verdict: verdict)
   count(shorts) == 1
     && overrun_is_evidence_insufficient(verdict: verdict)
@@ -941,7 +1006,8 @@ test fn an_incomplete_observation_window_never_founds_within_estimate() -> Bool 
     && overrun_withheld_dimensions(verdict: verdict) == [MergedPullRequestsNamingNode]
     && match shorts.first() {
       Present { value: WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } } =>
-        date_text(through) == date_text(d(y: 2026, m: 12, day: 20)) && date_text(as_of) == date_text(read_date())
+        date_text(through) == date_text(d(y: 2026, m: 12, day: 20))
+          && date_text(as_of) == date_text(d(y: 2026, m: 12, day: 25))
       _ => false
     }
     // The same shortfall, spelled by the witness at its own type, reads identically: the cause is data, not prose
@@ -994,16 +1060,25 @@ fn claims_established_absent_fixture() -> NodeOverrunReading {
 test fn unavailable_claim_history_is_never_treated_as_established_absence() -> Bool {
   let blind = estimate_overrun(reading: blind_claims_fixture(), as_of: read_date())
   let seen = estimate_overrun(reading: claims_established_absent_fixture(), as_of: read_date())
-  let blind_shorts = overrun_population_shortfalls(verdict: blind)
-  count(blind_shorts) == 1
+  // The blind reading owes NO population shortfall from the claim arm: an unreadable history is not an incompletely
+  // observed population, it is an unmeasured dimension, and the projection says so on the answer rather than in the
+  // shortfalls beside it.
+  count(overrun_population_shortfalls(verdict: blind)) == 0
     && count(overrun_population_shortfalls(verdict: seen)) == 0
     && !overrun_is_within(verdict: blind)
     && overrun_is_evidence_insufficient(verdict: blind)
     && overrun_is_within(verdict: seen)
     && overrun_withheld_dimensions(verdict: blind) == [ElapsedWorkingDays]
     && count(overrun_withheld_dimensions(verdict: seen)) == 0
-    && match blind_shorts.first() {
-      Present { value: ClaimsMayPredateTheFirstMergedPullRequest } => true
+    // The elapsed arm is UNMEASURED, with the blindness as its cause -- reported, not silently absent, and not
+    // measured from the first merged pull request either: that day is no bound on a clock that starts at a claim
+    // when there is one, and this fixture's unread claim could sit on 2026-12-10, two days after its first pull
+    // request, in which case the two working days measured from Dec 8 against a nine-working-day plan would be no
+    // bound on anything.
+    && match dimension_answer(verdict: blind, dimension: ElapsedWorkingDays) {
+      AnswerUnmeasured { cause: cause } =>
+        unmeasured_cause_word(cause: cause)
+          == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
       _ => false
     }
     // The two readings differ in no field but the claim arm, and their claim arms are different facts.
@@ -1016,11 +1091,13 @@ test fn unavailable_claim_history_is_never_treated_as_established_absence() -> B
     && claim_history_word(history: blind_claims_fixture().claims) == claim_history_word(history: blind_claims_arm())
     && claim_blindness_word(cause: ClaimedRecordsNotOnThisBranch)
       == claim_blindness_word(cause: blind_claim_cause())
-    && !standing_is_established(standing: blind_elapsed_standing())
-    && standing_is_established(standing: complete_elapsed_standing())
-    && answer_standing_of(verdict: blind, dimension: ElapsedWorkingDays) == blind_elapsed_standing()
-    && answer_standing_of(verdict: seen, dimension: ElapsedWorkingDays) == complete_elapsed_standing()
-    && answer_standing_of(verdict: seen, dimension: MergedPullRequestsNamingNode) == complete_elapsed_standing()
+    // ...and the count it DID establish keeps its established standing: the refusal is scoped to the dimension whose
+    // start could not be proven, and does not silence the reading as a whole.
+    && !standing_is_established_in(verdict: blind, dimension: ElapsedWorkingDays)
+    && standing_is_established_in(verdict: blind, dimension: MergedPullRequestsNamingNode)
+    && standing_is_established_in(verdict: seen, dimension: ElapsedWorkingDays)
+    && standing_is_established_in(verdict: seen, dimension: MergedPullRequestsNamingNode)
+    && standing_is_established(standing: established_standing())
     && count(overrun_verdict_readings(verdict: blind)) == 3
 }
 
@@ -1045,20 +1122,199 @@ test fn a_valid_complete_reading_within_its_estimate_reads_within() -> Bool {
     && count(overrun_population_shortfalls(verdict: verdict)) == 0
 }
 
-// native-seven's 2026-12-10 state on a claim history it could not read: the elapsed days are a LOWER BOUND on the
-// wall-clock, and that lower bound already exceeds twice the plan -- so the overrun is established even though the
-// dimension is incompletely measured. This is the asymmetry the horizon rule exists for: incomplete evidence may
-// prove an overrun, and never a within.
-test fn an_established_overrun_is_reported_even_from_a_lower_bound() -> Bool {
-  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+// INCOMPLETE EVIDENCE MAY PROVE AN OVERRUN, AND NEVER A WITHIN -- the asymmetry the horizon rule exists for, taken on
+// a reading whose incompleteness is the WINDOW's: the roster is complete through 2026-12-07 and the measurement date is
+// 2026-12-20, so seven rows naming native-seven against a plan of 2 leaves is a FLOOR on the population (anything
+// merged after Dec 7 went unobserved) and that floor already clears 2x2. The count is withheld from `Within` and still
+// stands as a proven lower bound, which is what makes the verdict an overrun rather than an insufficiency. The elapsed
+// dimension contributes nothing in either direction here -- no proven start, so no number and no floor either.
+test fn a_floor_that_already_crosses_is_reported_as_an_overrun() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_window_ends_dec_07_fixture(), as_of: d(y: 2026, m: 12, day: 20))
   overrun_is_overrun(verdict: verdict)
     && overrun_owes_replan(verdict: verdict)
-    && (match native_seven_overrun_reading.claims {
-      ClaimHistoryUnavailable { cause: _ } => true
+    && words(dimensions: overrun_crossed_dimensions(verdict: verdict)) == "merged-pull-requests-naming-it"
+    && measured_count_of(verdict: verdict, dimension: MergedPullRequestsNamingNode) == 50
+    // 50 observed rows out of the 74 the full read found: the window closed 2026-12-07 and the measurement date is
+    // 2026-12-20, so the 24 rows in the gap went unobserved. The floor is what is left, and it clears the line.
+    && count(native_seven_window_ends_dec_07_fixture().merged_prs) == 50
+    && count(native_seven_overrun_reading.merged_prs) == 74
+    && count(overrun_population_shortfalls(verdict: verdict)) == 1
+    && match overrun_population_shortfalls(verdict: verdict).first() {
+      Present { value: WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } } =>
+        date_text(through) == date_text(d(y: 2026, m: 12, day: 7)) && date_text(as_of) == date_text(d(y: 2026, m: 12, day: 20))
       _ => false
-    })
-    && string_contains(
-      join(map(overrun_crossed_dimensions(verdict: verdict), dim => overrun_dimension_word(dimension: dim)), ","),
-      "elapsed-working-days",
+    }
+    && match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+      AnswerUnmeasured { cause: cause } =>
+        unmeasured_cause_word(cause: cause)
+          == unmeasured_cause_word(cause: ClaimHistoryUnreadable { cause: ClaimedRecordsNotOnThisBranch })
+      _ => false
+    }
+    && !overrun_is_within(verdict: verdict)
+    && !overrun_is_evidence_insufficient(verdict: verdict)
+    && !overrun_is_refused(verdict: verdict)
+}
+
+// ================= THE WINDOW END, ALL THREE SIDES =================
+
+// The population is "the pull requests merged in the window AND merged no later than the measurement date", so the
+// window must COVER the date it is measured on: `as_of <= window_through`. Three cases, one fixture, with only the
+// window's close and the measurement date moving:
+//
+//   closes AFTER  the measurement date -- it covers the date; whatever merged later is filtered out by the horizon and
+//                            what remains is an ESTABLISHED population;
+//   closes EXACTLY AT the measurement date -- established, the tightest honest cover;
+//   closes BEFORE the measurement date -- the rows merged in the gap were never observed, so the count is a FLOOR:
+//                            `WindowEndsBeforeTheMeasurementDate`, withheld from `WithinEstimate`.
+//
+// The reversed comparison had the arrow pointing at the wrong date: it called the third case established and the first
+// one incomplete, and the earlier version of this witness enforced exactly that (its "incomplete window" control
+// measured a window closing 2026-12-20 on 2026-12-10, which is the FIRST case). `a_pull_request_merged_after_the_
+// measurement_date_is_not_counted` pins the filtering the first case depends on; this one pins which standing each
+// side of the close earns.
+fn horizon_fixture(through: Iso8601CivilDate, read_on: Iso8601CivilDate) -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: through,
+    read_on: read_on,
+    basis: "WITNESS FIXTURE, not a measurement: one roster measured as its window closes after, at, and before the measurement date",
+    claims: NoClaimsEstablished { established_by: "the fixture establishes it: no claim is carried and the basis says so" },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 8)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 9)),
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+test fn the_window_end_is_measured_against_the_measurement_date() -> Bool {
+  let closes_dec_20 = d(y: 2026, m: 12, day: 20)
+  let ends_after = estimate_overrun(reading: horizon_fixture(through: closes_dec_20, read_on: closes_dec_20), as_of: read_date())
+  let ends_exactly = estimate_overrun(reading: horizon_fixture(through: read_date(), read_on: d(y: 2026, m: 12, day: 10)), as_of: read_date())
+  let ends_before = estimate_overrun(reading: horizon_fixture(through: closes_dec_20, read_on: d(y: 2026, m: 12, day: 25)), as_of: d(y: 2026, m: 12, day: 25))
+  // Closes after the measurement date: it covers the date, so this is a total and not a floor, and the reading is
+  // entitled to `WithinEstimate`.
+  let ends_after_ok = overrun_is_within(verdict: ends_after)
+    && !overrun_is_evidence_insufficient(verdict: ends_after)
+    && count(overrun_population_shortfalls(verdict: ends_after)) == 0
+    && standing_is_established_in(verdict: ends_after, dimension: MergedPullRequestsNamingNode)
+    // Closes exactly at the measurement date: the tightest honest cover earns the same answer.
+    && overrun_is_within(verdict: ends_exactly)
+    && count(overrun_population_shortfalls(verdict: ends_exactly)) == 0
+    && standing_is_established_in(verdict: ends_exactly, dimension: MergedPullRequestsNamingNode)
+    // Closes BEFORE the measurement date: the gap was never observed. Withheld, never within, and the shortfall names
+    // both dates it compared -- this is the arm the reversed comparison reported as established.
+    && overrun_is_evidence_insufficient(verdict: ends_before)
+    && !overrun_is_within(verdict: ends_before)
+    && !overrun_is_overrun(verdict: ends_before)
+    && overrun_withheld_dimensions(verdict: ends_before) == [MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: ends_before)) == 1
+    && match overrun_population_shortfalls(verdict: ends_before).first() {
+      Present { value: WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } } =>
+        date_text(through) == date_text(closes_dec_20) && date_text(as_of) == date_text(d(y: 2026, m: 12, day: 25))
+      _ => false
+    }
+    && all(
+      overrun_population_shortfalls(verdict: ends_before),
+      shortfall => population_shortfall_word(shortfall: shortfall) == population_shortfall_word(shortfall: late_window_shortfall()),
     )
+  ends_after_ok
+}
+
+// ================= THE WINDOW MUST ALSO OPEN BEFORE THE NODE BEGAN =================
+
+// `Within` asserts the POPULATION WAS COVERED, and coverage has two ends: the window must reach the measurement date,
+// and it must start no later than the node's own beginning -- proven by an observed claim, else by the first merged
+// pull request inside the horizon. A window opening after that beginning did not observe the population before its
+// first dated day, and rows from that period carry no dates the `merged_on` filter could recover: they were never in
+// the roster to be filtered. Such a window cannot found a `WithinEstimate` however the counts read -- the count it
+// reports is a floor, and a floor may cross but may never settle.
+fn late_start_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 12, day: 10),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a window that opens two days after the node was claimed, so everything merged before it went unobserved",
+    // The node's beginning is PROVEN BY A CLAIM on 2026-12-08, and the roster carries only the row inside the window:
+    // a row merged before `window_from` would be refused at admission rather than reaching the standing check, so a
+    // late window is one that MISSED its rows, not one that contradicts them.
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+// The same claim day, the same single row and the same measurement date, with the window opened at 2026-11-20 -- before
+// the claim that began the node. THE DISCRIMINATING PAIR: only `window_from` differs, so what the two verdicts
+// disagree about is a property of the window, and not of the roster, the counts, or the factor.
+fn early_start_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the reading above with a window that opens before the node was claimed",
+    claims: ClaimsObserved { first_claim_on: d(y: 2026, m: 12, day: 8) },
+    merged_prs: [
+      merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17763, merged_on: d(y: 2026, m: 12, day: 10)),
+    ],
+  )
+}
+
+// native-seven's first seven rows, in a window that closes 2026-12-07 and is measured 2026-12-20: complete through its
+// own last dated day, and that day behind the measurement date.
+fn native_seven_window_ends_dec_07_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "native-seven",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 7),
+    read_on: d(y: 2026, m: 12, day: 20),
+    basis: "WITNESS FIXTURE, not a measurement: the committed native-seven roster truncated at 2026-12-07 -- what that window observed, and nothing from the gap behind it",
+    claims: ClaimHistoryUnavailable { cause: ClaimedRecordsNotOnThisBranch },
+    // DERIVED from the committed roster above rather than hand-copied: the same dated rows, keeping only the ones the
+    // window could have seen. The window's close and the measurement date are the ONLY difference from the 74-row
+    // reading -- which is what turns the count from a total into a floor.
+    merged_prs: filter(
+      native_seven_overrun_reading.merged_prs,
+      row => date_le(a: row.merged_on, b: d(y: 2026, m: 12, day: 7)),
+    ),
+  )
+}
+
+test fn a_window_that_opens_after_the_node_began_never_founds_within() -> Bool {
+  let late = estimate_overrun(reading: late_start_fixture(), as_of: read_date())
+  let early = estimate_overrun(reading: early_start_fixture(), as_of: read_date())
+  overrun_is_evidence_insufficient(verdict: late)
+    && !overrun_is_within(verdict: late)
+    && !overrun_is_overrun(verdict: late)
+    && !overrun_is_unestimated(verdict: late)
+    && !overrun_is_refused(verdict: late)
+    && overrun_withheld_dimensions(verdict: late) == [MergedPullRequestsNamingNode]
+    && count(overrun_population_shortfalls(verdict: late)) == 1
+    // The shortfall is DATA at its own type, and its own sentence names BOTH dates it compares -- what the projection
+    // says about the gap, not what a reader guesses from an opaque arm.
+    && string_contains(
+      s: population_shortfall_word(shortfall: late_start_shortfall()),
+      pattern: date_text(d(y: 2026, m: 12, day: 10)),
+    )
+    && string_contains(
+      s: population_shortfall_word(shortfall: late_start_shortfall()),
+      pattern: date_text(d(y: 2026, m: 12, day: 8)),
+    )
+    && all(
+      overrun_population_shortfalls(verdict: late),
+      shortfall => population_shortfall_word(shortfall: shortfall) == population_shortfall_word(shortfall: late_start_shortfall()),
+    )
+    // The elapsed dimension keeps its own established measurement from the same beginning: the refusal is scoped to
+    // the population the window failed to cover.
+    && standing_is_established_in(verdict: late, dimension: ElapsedWorkingDays)
+    && count(overrun_crossed_dimensions(verdict: late)) == 0
+    // THE DISCRIMINATING PAIR: identical roster, identical window end, identical measurement date -- only the window's
+    // opening day differs, and only that is enough to earn `WithinEstimate`.
+    && overrun_is_within(verdict: early)
+    && count(overrun_withheld_dimensions(verdict: early)) == 0
+    && count(overrun_population_shortfalls(verdict: early)) == 0
 }

@@ -1738,9 +1738,11 @@ fn dated_rows_are_closed_to_the_ruling() -> Bool {
 //      the same Monday..Friday week the leaf priors are counted in; no second week rule is spelled here, and no
 //      holiday calendar is invented (the calendar's own note says it models none). Whether the item was claimed is
 //      a THREE-WAY fact (`ClaimHistory`): observed, established-absent, or UNREADABLE. An optional date cannot hold
-//      those apart, and the difference is not cosmetic -- an established absence fixes the clock at the first merged
-//      pull request, while unreadable claim history only bounds the clock, because a claim nobody read may sit
-//      earlier. So the first is a measurement and the second is a lower bound (see WHAT A LOWER BOUND MAY PROVE).
+//      those apart, and the difference is not cosmetic. An observed claim starts the clock there; an established
+//      absence starts it at the first merged pull request; unreadable claim history starts NOTHING -- a claim nobody
+//      read could sit on either side of that pull request, and this node's own clock policy starts at the claim when
+//      there is one, so counting from the pull request could OVERSTATE the elapsed days. That dimension is then
+//      reported unmeasured with its cause (see NO BOUND WITHOUT A DIRECTION).
 //   3. THE MERGED PULL REQUESTS NAMING IT: counted, never assumed. The count is folded out of dated rows, one
 //      per pull request; a pull request the reading does not carry cannot be counted.
 //
@@ -1768,15 +1770,23 @@ fn dated_rows_are_closed_to_the_ruling() -> Bool {
 // -- not measured and not silently corrected. This is load-bearing, not tidiness: a duplicate row inflates a count,
 // and an inflated count manufactures an overrun that never happened.
 //
-// WHAT A LOWER BOUND MAY PROVE, AND WHAT IT MAY NOT. One date governs a reading: `as_of`, the day it is measured
-// AT. A pull request merged after `as_of` is not counted, whoever read the roster later -- `read_on` records when
-// somebody looked and bounds nothing. A merged-pull-request population is ESTABLISHED only when its window reaches
-// `as_of`; a clock started from merged pull requests while claim history was unreadable is established only when the
-// absence of claims was itself established. An incomplete population may still prove an OVERRUN -- what was already
-// observed exceeds the plan, and no later evidence un-observes it -- and can never prove a dimension is WITHIN its
-// estimate, because the part nobody observed may still cross. So `WithinEstimate` requires every measured dimension
-// established and every dimension measured or explained by the one declared frontier; anything else that fails to
-// cross answers `EvidenceInsufficient`, which is not a within and is not an overrun.
+// ONE MEASUREMENT HORIZON. One date governs a reading: `as_of`, the day it is measured AT. A pull request merged
+// after `as_of` is not counted, whoever read the roster later -- `read_on` records when somebody looked and bounds
+// nothing.
+//
+// NO BOUND WITHOUT A DIRECTION. A count may stand in for a population only when the direction of its error is
+// known, so BOTH ends of the window are established first (`merged_population_standing`, each side with its own
+// `PopulationShortfall`): the window must REACH `as_of`, or pulls merged between the window's end and the measured
+// date were never observed; and it must open no later than the node's proven start, or pulls merged between the
+// node's start and the window's opening were never observed. Elapsed time has the stricter rule of the two, because
+// a start is a single date rather than a set: without a proven start the dimension is unmeasured, never guessed.
+//
+// WHAT AN INCOMPLETE POPULATION MAY PROVE, AND WHAT IT MAY NOT: it may prove an OVERRUN -- what was already
+// observed exceeds the plan, and no later evidence un-observes it, so a floor that already exceeds the plan is
+// sufficient -- and it can NEVER prove a dimension is WITHIN its estimate, because the part nobody observed may still
+// cross. So `WithinEstimate` requires every measured dimension established and every dimension measured or explained
+// by the one declared frontier; anything else that fails to cross answers `EvidenceInsufficient`, which is neither a
+// within nor an overrun.
 //
 // WHAT THIS MEASUREMENT IS NOT YET, SAID OUT LOUD. The node's headline counts overruns "in elapsed days, merged
 // pull requests naming it, OR ATTEMPTS". The attempt count has no typed carrier this read can ask a node's
@@ -1888,6 +1898,7 @@ fn overrun_dimension_word(dimension: OverrunDimension) -> String {
 type UnmeasuredCause
   = NoClockStartRecorded
   | ClockStartsAfterTheRead { on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | ClaimHistoryUnreadable { cause: ClaimBlindness }
   | AttemptsCarryNoTypedCountYet
 
 fn unmeasured_cause_word(cause: UnmeasuredCause) -> String {
@@ -1895,6 +1906,8 @@ fn unmeasured_cause_word(cause: UnmeasuredCause) -> String {
     NoClockStartRecorded => "nothing was ever claimed and no merged pull request names the node"
     ClockStartsAfterTheRead { on: on, read_on: read_on } =>
       join(["the clock starts ", date_text(on), " which is after the read ", date_text(read_on)], "")
+    ClaimHistoryUnreadable { cause: cause } =>
+      join(["the claim history could not be read, so no start is proven: ", claim_blindness_word(cause: cause)], "")
     AttemptsCarryNoTypedCountYet => "no typed carrier holds a node's attempt count yet"
   }
 }
@@ -2078,18 +2091,25 @@ type EvidenceStanding = PopulationEstablished | PopulationIncomplete { shortfall
 // ways this read's evidence falls short of its measurement date: a clock that may start earlier than anything it
 // can see, and a merged-pull-request roster that reaches only part of the way to the date being measured at.
 type PopulationShortfall
-  = ClaimsMayPredateTheFirstMergedPullRequest
-  | WindowEndsBeforeTheMeasurementDate { through: Iso8601CivilDate, as_of: Iso8601CivilDate }
+  = WindowEndsBeforeTheMeasurementDate { through: Iso8601CivilDate, as_of: Iso8601CivilDate }
+  | WindowStartsAfterTheNodeBegan { window_from: Iso8601CivilDate, on: Iso8601CivilDate }
 
 fn population_shortfall_word(shortfall: PopulationShortfall) -> String {
   match shortfall {
-    ClaimsMayPredateTheFirstMergedPullRequest =>
-      "an unread claim may predate the first merged pull request the clock starts at"
     WindowEndsBeforeTheMeasurementDate { through: through, as_of: as_of } =>
       join(
         [
           "the merged-pull-request window reaches only ", date_text(through),
           ", short of the measurement date ", date_text(as_of),
+        ],
+        "",
+      )
+    WindowStartsAfterTheNodeBegan { window_from: window_from, on: on } =>
+      join(
+        [
+          "the merged-pull-request window opens ", date_text(window_from),
+          ", after the node began on ", date_text(on),
+          ", so pull requests merged in between were never observed",
         ],
         "",
       )
@@ -2317,7 +2337,11 @@ fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
   match reading.claims {
     ClaimsObserved { first_claim_on: on } => ClockFromFirstClaim { on: on }
     NoClaimsEstablished { established_by: _ } => clock_from_first_merged(reading: reading)
-    ClaimHistoryUnavailable { cause: _ } => clock_from_first_merged(reading: reading)
+    // No clock at all. The first merged pull request is NOT a stand-in: under this node's own clock policy the
+    // clock starts at the CLAIM when one exists, so an unread claim could sit later than the first pull request, and
+    // measuring from the first pull request would then OVERSTATE the elapsed days. A bound whose direction is not
+    // established is not a bound; `elapsed_reading` reports the dimension unmeasured with that cause.
+    ClaimHistoryUnavailable { cause: _ } => NoOverrunClock
   }
 }
 
@@ -2325,12 +2349,15 @@ fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
 // elapsed count is then the whole population. An UNAVAILABLE claim history does not: the true start may be earlier
 // than the first merged pull request, so what is measured from the merged pull request is a LOWER BOUND on the
 // elapsed days -- enough to prove a crossing, never enough to prove the node is within.
-fn elapsed_standing(reading: NodeOverrunReading) -> EvidenceStanding {
+// WHERE THE NODE BEGAN, as far as this reading can prove it: an observed claim may sit on EITHER SIDE of the first
+// merged pull request -- the declared clock starts at the claim when there is one, so a claim can postdate the first
+// PR -- and an unreadable claim history proves nothing at all. `Absent` here means "no start is proven", which is not
+// the same answer as "the node began on this day", and the two are never collapsed.
+fn population_start(reading: NodeOverrunReading) -> Optional<Iso8601CivilDate> {
   match reading.claims {
-    ClaimsObserved { first_claim_on: _ } => PopulationEstablished
-    NoClaimsEstablished { established_by: _ } => PopulationEstablished
-    ClaimHistoryUnavailable { cause: _ } =>
-      PopulationIncomplete { shortfall: ClaimsMayPredateTheFirstMergedPullRequest }
+    ClaimsObserved { first_claim_on: on } => optional_present(value: on)
+    NoClaimsEstablished { established_by: _ } => earliest_merged_on(prs: reading.merged_prs)
+    ClaimHistoryUnavailable { cause: _ } => optional_absent()
   }
 }
 
@@ -2347,15 +2374,32 @@ fn merged_prs_within_horizon(
 // THE ROSTER'S STANDING: the population of merged pull requests is established only when the window the roster was
 // read over reaches the measurement date. A window that stops short leaves the count a lower bound, and a lower
 // bound cannot found `WithinEstimate`.
+// THE POPULATION BOUNDARY, BOTH ENDS, before any count may be called a total rather than a floor:
+//   END -- the window must REACH the measurement date (`as_of <= window_through`), or pull requests merged between
+//        the window's end and the date being measured at were never observed;
+//   START -- the window must open no later than the node's own proven start, or pull requests merged between the
+//        node's start and the window's opening were never observed.
+// Each side names its own shortfall. An empty roster read over a window that reaches the date DID observe an empty
+// population, so `Absent` start with a covering window is established -- and a node with no start has its elapsed
+// dimension reported unmeasured, which withholds `WithinEstimate` on its own.
 fn merged_population_standing(
   reading: NodeOverrunReading,
   as_of: Iso8601CivilDate,
 ) -> EvidenceStanding {
-  if date_le(a: reading.window_through, b: as_of) {
-    PopulationEstablished
-  } else {
+  if !date_le(a: as_of, b: reading.window_through) {
     PopulationIncomplete {
       shortfall: WindowEndsBeforeTheMeasurementDate { through: reading.window_through, as_of: as_of }
+    }
+  } else {
+    match population_start(reading: reading) {
+      Absent => PopulationEstablished
+      Present { value: on } => if date_le(a: reading.window_from, b: on) {
+        PopulationEstablished
+      } else {
+        PopulationIncomplete {
+          shortfall: WindowStartsAfterTheNodeBegan { window_from: reading.window_from, on: on }
+        }
+      }
     }
   }
 }
@@ -2366,26 +2410,37 @@ fn elapsed_reading_at(
   start: Iso8601CivilDate,
   plan: PlannedPricing,
   as_of: Iso8601CivilDate,
-  standing: EvidenceStanding,
 ) -> DimensionReading {
   if days_between(from: start, to: as_of) < 0 {
     DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClockStartsAfterTheRead { on: start, read_on: as_of } }
   } else {
+    // A count from a proven start over a span the calendar owns: the whole population of that dimension, established.
     DimensionMeasured {
       dimension: ElapsedWorkingDays,
       planned: plan.working_days,
       measured: working_days_between(start: start, finish: as_of),
-      standing: standing,
+      standing: PopulationEstablished,
     }
   }
 }
 
+// ELAPSED DAYS ARE MEASURED ONLY FROM A PROVEN START. An observed claim is one; the first merged pull request is
+// one only once the ABSENCE of claims is established. With unreadable claim history the dimension is reported
+// unmeasured with its cause -- not zero, not the first pull request's day: the claim nobody read could sit later than
+// that pull request, and the clock policy starts at the claim when there is one, so a count from the pull request
+// would overstate the node's elapsed time. An overrun still stands on the merged-pull-request count alone.
 fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> DimensionReading {
-  let standing = elapsed_standing(reading: reading)
-  match overrun_clock(reading: reading) {
-    NoOverrunClock => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
-    ClockFromFirstClaim { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of, standing: standing)
-    ClockFromFirstMergedPullRequest { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of, standing: standing)
+  match reading.claims {
+    ClaimHistoryUnavailable { cause: cause } =>
+      DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClaimHistoryUnreadable { cause: cause } }
+    ClaimsObserved { first_claim_on: _ } => match overrun_clock(reading: reading) {
+      ClockFromFirstClaim { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+      _ => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
+    }
+    NoClaimsEstablished { established_by: _ } => match overrun_clock(reading: reading) {
+      ClockFromFirstMergedPullRequest { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+      _ => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
+    }
   }
 }
 
@@ -2440,6 +2495,7 @@ fn dimension_withholds_within(reading: DimensionReading) -> Bool {
       AttemptsCarryNoTypedCountYet => false
       NoClockStartRecorded => true
       ClockStartsAfterTheRead { on: _, read_on: _ } => true
+      ClaimHistoryUnreadable { cause: _ } => true
     }
   }
 }
@@ -2544,17 +2600,28 @@ fn overrun_refusal(verdict: EstimateOverrun) -> Optional<ReadingRefusal> {
 
 // WHICH DIMENSIONS withheld `WithinEstimate`, and the typed reasons their populations fall short. Empty for every
 // verdict that is not `EvidenceInsufficient`.
+// WHAT THE VERDICT COULD NOT TOTALLE, on whichever arm carried measurements. Both readers below ask the READINGS, not
+// the arm: withholding and shortfall are properties of a dimension's population, not of the verdict the whole reading
+// happened to earn. An overrun does not un-withhold a dimension and does not un-measure the gap that made a count a
+// lower bound -- the arm that crossed is reported, and the reasons the others could not settle stay readable beside it.
+// A consumer that asked only "did it overrun" would never learn that the crossing rested on a floor.
 fn overrun_withheld_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => []
+    Unestimated { node: _, cause: _ } => []
     EvidenceInsufficient { node: _, plan: _, factor: _, readings: _, withheld: withheld, shortfalls: _ } => withheld
-    _ => []
+    WithinEstimate { node: _, plan: _, factor: _, readings: readings } => withheld_dimensions(readings: readings)
+    OverrunsEstimate { node: _, plan: _, factor: _, readings: readings } => withheld_dimensions(readings: readings)
   }
 }
 
 fn overrun_population_shortfalls(verdict: EstimateOverrun) -> List<PopulationShortfall> {
   match verdict {
+    ReadingRefused { node: _, refusal: _ } => []
+    Unestimated { node: _, cause: _ } => []
     EvidenceInsufficient { node: _, plan: _, factor: _, readings: _, withheld: _, shortfalls: shortfalls } => shortfalls
-    _ => []
+    WithinEstimate { node: _, plan: _, factor: _, readings: readings } => population_shortfalls(readings: readings)
+    OverrunsEstimate { node: _, plan: _, factor: _, readings: readings } => population_shortfalls(readings: readings)
   }
 }
 
