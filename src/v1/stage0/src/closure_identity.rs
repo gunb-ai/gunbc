@@ -124,14 +124,23 @@ pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identit
 pub fn transform_content_digest() -> Hash {
     static DIGEST: OnceLock<Hash> = OnceLock::new();
     DIGEST
-        .get_or_init(|| {
-            let causal = compiler_identity_from_sources(
-                crate::cli_run::target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY,
-                crate::cli_run::target_invocation_host::CARRIED_BUILD_TOOLCHAIN_IDENTITY,
-            );
-            v1_rt::bytes_identity_hash(causal.as_bytes())
-        })
+        .get_or_init(|| v1_rt::bytes_identity_hash(carried_compiler_identity().as_bytes()))
         .clone()
+}
+
+/// THE SAME IDENTITY UNPROJECTED: `compiler_identity_from_sources` over the two axes this image
+/// carries, in its `sha256:` wire form. `transform_content_digest` projects exactly this value into the
+/// 16-hex `Hash`; a consumer whose key is itself SHA-256 -- the resolved-program store
+/// (`cli_run::resolved_program_store`), where a collision serves a wrong program -- reads it here
+/// rather than through the narrower projection, and never re-folds either axis.
+pub fn carried_compiler_identity() -> &'static str {
+    static IDENTITY: OnceLock<String> = OnceLock::new();
+    IDENTITY.get_or_init(|| {
+        compiler_identity_from_sources(
+            crate::cli_run::target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY,
+            crate::cli_run::target_invocation_host::CARRIED_BUILD_TOOLCHAIN_IDENTITY,
+        )
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

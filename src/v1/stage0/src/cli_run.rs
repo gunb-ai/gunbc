@@ -103,10 +103,10 @@ pub use claim_execution::*;
 pub mod fixture_row_route;
 pub mod http_ingress_host;
 mod required_floor_runner;
+pub(super) mod resolved_program_store;
 pub mod rostered_row_join;
 pub mod scope_rank_view;
 mod serve_budget_refusal;
-pub mod shared_codec;
 pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrateWorkspaceHeld};
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
@@ -344,7 +344,7 @@ pub(crate) fn collect_dag_files_typed(
         // target is absent today. Record the target on the same read as the listing.
         if !named_dag
             && entry.file_type().is_ok_and(|kind| kind.is_symlink())
-            && std::env::var_os("GUNBC_READ_SET_OUT").is_some()
+            && demand_acquire::read_set_recording()
         {
             demand_acquire::read_set_record("dir", &module_index_path_key(&path));
         }
@@ -6092,9 +6092,10 @@ mod run_route_path_admission_tests {
             entry,
             &["probe"],
             v1_interpreter::ExecutionMode::Hermetic,
+            None,
         ) {
             Ok(_) => panic!("a path in another tree must not load"),
-            Err(cause) => cause,
+            Err(cause) => cause.to_string(),
         }
     }
 
@@ -14447,6 +14448,55 @@ pub fn bind_seed_build_identity(identity: &'static str) {
     }
 }
 
+/// Why [`load_entry_for_functions`] produced no program. Two causes, kept apart because they end the
+/// process differently: a closure that does not resolve is a failed run, and a resolved-program store
+/// that cannot be read, verified or decoded is a REFUSAL -- no observation was made, so the run stops
+/// with exit 2 and never resolves past the store (operator, 2026-12-09).
+#[derive(Debug)]
+pub enum LoadEntryRefusal {
+    /// The closure did not resolve; the resolve's own located cause.
+    Resolve(String),
+    /// The resolved-program store refused: a corrupt or unreadable entry, an unreadable store, or a
+    /// store whose key cannot be completed. Nothing was resolved.
+    Store(String),
+    /// The file system denied the running account a read in the store: an account or mode mismatch,
+    /// never a corrupt store, so it names the store, the running uid and the denying directory's owner
+    /// uid and mode, and asks for nothing to be removed. Nothing was resolved.
+    WrongAccount(resolved_program_store::AccountMismatch),
+}
+
+impl LoadEntryRefusal {
+    /// The process status the run verb and the bootstrap operations end with.
+    pub fn exit_status(&self) -> i32 {
+        match self {
+            LoadEntryRefusal::Resolve(_) => 1,
+            LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_) => 2,
+        }
+    }
+}
+
+impl std::fmt::Display for LoadEntryRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadEntryRefusal::Resolve(cause) => f.write_str(cause),
+            LoadEntryRefusal::Store(cause) => write!(f, "resolved-program store: {cause}"),
+            LoadEntryRefusal::WrongAccount(mismatch) => write!(
+                f,
+                "resolved-program store: {mismatch}. Nothing was resolved and nothing in the store was \
+                 touched"
+            ),
+        }
+    }
+}
+
+/// The resolved-program store a run uses: the provisioned directory beside the running binary
+/// (`resolved_program_store::store_beside_running_binary`). The run verb and the bootstrap operations
+/// pass this; the instrument readers of `gunbc test` pass `None`.
+pub fn resolved_program_store_beside_running_binary(
+) -> Result<Option<std::path::PathBuf>, LoadEntryRefusal> {
+    resolved_program_store::store_beside_running_binary()
+}
+
 /// THE ONE ROUTE BY WHICH THE CLI EXECUTES A NAMED `.dag` FUNCTION: resolve the entry's
 /// demand-acquired closure SCOPED to the requested functions, report where the pre-entry time
 /// went, and build the evaluation context. `gunbc run` (`main.rs` `run_verb`) and every
@@ -14468,12 +14518,13 @@ pub fn load_entry_for_functions(
     entry_file: &str,
     functions: &[impl AsRef<str>],
     execution_mode: v1_interpreter::ExecutionMode,
+    resolved_program_store_root: Option<&std::path::Path>,
 ) -> Result<
     (
         Rc<v1_compiler_compile::ResolvedGraph>,
         v1_interpreter::InterpContext,
     ),
-    String,
+    LoadEntryRefusal,
 > {
     // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
     // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
@@ -14486,20 +14537,128 @@ pub fn load_entry_for_functions(
         .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
         .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
     {
-        return Err(refusal);
+        return Err(LoadEntryRefusal::Resolve(refusal));
     }
     let resolve_started = std::time::Instant::now();
     let requested: Vec<_> = functions
         .iter()
         .map(|function| function.as_ref().to_owned())
         .collect();
+    // THE RESOLVED-PROGRAM STORE LOOKUP (gunbc.design_ruling::resolved_program_reuse_operator_ruled_2026_12_05;
+    // hold lifted by resolved_program_store_host_wiring_hold_lifted_2026_12_09). The resolve
+    // below is this store's MISS PATH. A run with a store starts the
+    // stored program when a manifest stored under its scope still holds for the tree -- no resolve and
+    // no typing, which the pre-entry receipt shows by recording neither phase. A store that cannot be
+    // read REFUSES the run: it never resolves past it. With no store every run resolves, as before.
+    let workspace_root = workspace_root();
+    // THE COMPILER AXIS IS THE CAUSAL COMPILER IDENTITY (closure_identity carried_compiler_identity):
+    // the fold of the build slice this image was compiled from and the toolchain that compiled it,
+    // the one authority every other reuse key here consumes. It is NOT `GUNBC_BUILD_IDENTITY`, the
+    // commit plus `-dirty`, under which two dirty builds of different seed code at one commit would
+    // load each other's programs.
+    let store_slot = match resolved_program_store_root {
+        Some(root) => match resolved_program_store::program_scope(
+            crate::closure_identity::carried_compiler_identity(),
+            root,
+            &workspace_root,
+            source_roots,
+            entry_file,
+            &requested,
+        ) {
+            Ok(scope) => Some((root, scope)),
+            Err(cause) => return Err(LoadEntryRefusal::Store(cause)),
+        },
+        // No store beside the binary: every run resolves.
+        None => None,
+    };
+    if let Some((root, scope)) = store_slot.as_ref() {
+        match resolved_program_store::lookup(root, &workspace_root, scope) {
+            resolved_program_store::Lookup::Hit {
+                record,
+                key,
+                closure,
+                facts,
+            } => {
+                eprintln!(
+                    "[resolved-program] reuse key={key} compiler={} closure={closure} scope={} \
+                     read_set_facts={facts} path={}",
+                    scope.compiler,
+                    scope.scope,
+                    resolved_program_store::program_path(root, &key).display()
+                );
+                eprintln!(
+                    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
+                );
+                let ctx =
+                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
+                return Ok((record.graph, ctx));
+            }
+            resolved_program_store::Lookup::Corrupt { entry, cause } => {
+                return Err(LoadEntryRefusal::Store(format!(
+                    "refusing the stored entry {}: {cause}. Nothing was resolved and the entry was \
+                     not rewritten; remove that file to let the next run resolve and store again",
+                    entry.display()
+                )));
+            }
+            resolved_program_store::Lookup::Denied(mismatch) => {
+                return Err(LoadEntryRefusal::WrongAccount(mismatch));
+            }
+            resolved_program_store::Lookup::Miss => {
+                eprintln!(
+                    "[resolved-program] miss compiler={} scope={} store={}",
+                    scope.compiler,
+                    scope.scope,
+                    root.display()
+                );
+                demand_acquire::read_set_collect_begin();
+            }
+        }
+    }
     let resolved = resolve_entry_graph_demand_acquired_scoped(source_roots, entry_file, &requested);
+    let recorded = if store_slot.is_some() {
+        demand_acquire::read_set_collect_take()
+    } else {
+        None
+    };
     report_pre_entry_phases(
         resolve_started.elapsed(),
         source_roots,
         resolved.as_ref().ok().map(|(_, si)| si.len()),
     );
-    let (graph, source_indices) = resolved?;
+    let (graph, source_indices) = resolved.map_err(LoadEntryRefusal::Resolve)?;
+    // THE STORE COMMIT (miss path only): the program is keyed by the read set this resolve recorded,
+    // published create-new, then its manifest, then the family budget is held. A commit that cannot
+    // complete is named and the run proceeds -- the run resolved correctly.
+    if let Some((root, scope)) = store_slot.as_ref() {
+        match resolved_program_store::commit(
+            root,
+            &workspace_root,
+            scope,
+            recorded,
+            &graph,
+            &source_indices,
+        ) {
+            resolved_program_store::Commit::Stored {
+                key,
+                bytes,
+                facts,
+                evicted,
+            } => eprintln!(
+                "[resolved-program] committed entry key={key} bytes={bytes} read_set_facts={facts} \
+                 evicted={evicted} path={}",
+                resolved_program_store::program_path(root, &key).display()
+            ),
+            resolved_program_store::Commit::Occupied { key } => eprintln!(
+                "[resolved-program] entry key={key} published by another writer; its entry stands"
+            ),
+            resolved_program_store::Commit::Refused { cause } => eprintln!(
+                "[resolved-program] commit refused: {cause}; the run proceeds with its own resolve"
+            ),
+            resolved_program_store::Commit::Denied(mismatch) => eprintln!(
+                "[resolved-program] commit refused: {mismatch}; the run proceeds with its own resolve"
+            ),
+        }
+    }
     let ctx = make_eval_context(graph.as_ref(), source_indices, execution_mode);
     Ok((graph, ctx))
 }
@@ -14656,16 +14815,30 @@ pub fn run_bootstrap_dag_operation(
     // fleet_converge_operator_cli_entry` finished in 13.2 min. A verb is a row bound to the one
     // execution route; what is this operation's own is only the receipt channel below.
     let qualified_declaration = format!("{declaration_module}.{declaration_name}");
+    // The bootstrap operations -- the remote client among them -- run on the same route as
+    // `gunbc run`, so they reuse a stored program from the store beside their binary the same way.
+    let store = match resolved_program_store_beside_running_binary() {
+        Ok(store) => store,
+        Err(cause) => {
+            eprintln!("REFUSED: bootstrap operation at `{entry_path}`: {cause}");
+            std::process::exit(cause.exit_status());
+        }
+    };
     let ctx = match load_entry_for_functions(
         source_roots,
         entry_path,
         std::slice::from_ref(&qualified_declaration),
         v1_interpreter::ExecutionMode::Wet,
+        store.as_deref(),
     ) {
         Ok((_graph, ctx)) => ctx,
         Err(cause) => {
-            eprintln!("REFUSED: bootstrap operation resolve failed at `{entry_path}`: {cause}");
-            std::process::exit(1);
+            let what = match cause {
+                LoadEntryRefusal::Resolve(_) => "resolve failed",
+                LoadEntryRefusal::Store(_) | LoadEntryRefusal::WrongAccount(_) => "refused",
+            };
+            eprintln!("REFUSED: bootstrap operation {what} at `{entry_path}`: {cause}");
+            std::process::exit(cause.exit_status());
         }
     };
     let terminal = match run_named_function(&ctx, &qualified_declaration, &public_operands) {
