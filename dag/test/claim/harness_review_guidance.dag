@@ -4,6 +4,7 @@ import std.types { Bool, String, List }
 import gunbc.harness.harness_review_guidance {
   ReviewPremise, CapabilityWithheld, ChangeTheTree, ReviewGroundedPremise,
   harness_reviewer_guidance_at, review_guidance_prose, review_conclusions, TheOutputIsTheVerdictNotAChange, RunTheCheckBeforeJudging,
+  ApproveWord, review_verdict_word_text,
 }
 
 fn rows() -> List<ReviewGroundedPremise> {
@@ -36,3 +37,32 @@ test fn dropping_the_withheld_change_premise_drops_its_conclusion() -> Bool {
     && any(reduced, c => match c { RunTheCheckBeforeJudging => true  _ => false })
 }
 
+
+// RED CONTROL for criterion-reviewer-approves-its-criterion: this leg is the node's red_control. It is
+// RED against main's model (main's reviewer approve word names the goal, and its prose says "judge the
+// diff against the goal") and GREEN against the head's model. The goal-audit positive control holds on both.
+test fn the_criterion_reviewer_approves_its_criterion_and_not_the_goal_while_the_goal_audit_still_approves_the_goal() -> Bool {
+  let reviewer_prose = review_guidance_prose(rows: rows())
+  let auditor_prose = gunbc.harness.harness_goal_audit_guidance.audit_guidance_prose(
+    rows: gunbc.harness.harness_goal_audit_guidance.harness_auditor_guidance_at(
+      worktree: "/state/worktrees/attempt-1",
+      verdict_path: "/state/audit/abc.json",
+      verdict_shape: "SHAPE-TOKEN",
+    ),
+  )
+  let reviewer_approve = review_verdict_word_text(w: ApproveWord)
+  let auditor_approve = gunbc.harness.harness_goal_audit_guidance.audit_verdict_word_text(
+    w: gunbc.harness.harness_goal_audit_guidance.ApproveWord,
+  )
+  string_contains(s: reviewer_approve, pattern: "criterion")
+    && !string_contains(s: reviewer_approve, pattern: "goal")
+    && string_contains(s: reviewer_approve, pattern: "ran the check")
+    && string_contains(s: reviewer_prose, pattern: reviewer_approve)
+    && !string_contains(s: reviewer_prose, pattern: "does what the goal states")
+    && !string_contains(s: reviewer_prose, pattern: "non-goals forbid")
+    && string_contains(s: reviewer_prose, pattern: "ONE criterion")
+    && string_contains(s: reviewer_prose, pattern: "follow the dependency from the change to a defect")
+    && string_contains(s: auditor_approve, pattern: "goal")
+    && string_contains(s: auditor_approve, pattern: "displaced cost")
+    && string_contains(s: auditor_prose, pattern: auditor_approve)
+}
