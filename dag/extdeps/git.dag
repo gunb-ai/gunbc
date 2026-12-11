@@ -1778,6 +1778,19 @@ fn shape_git_merge_base_args(left: String, right: String) -> List<String> {
   ["merge-base", left, right]
 }
 
+// The changed file names across a two-dot range (git(1) git-diff, `--name-only`): one path per line,
+// the change's own footprint before its dependency closure is walked. The belt reads the closure from
+// these paths (gunbc.roadmap.roadmap_review_criteria derives the review roster from the closure).
+fn shape_git_diff_name_only_range_args(base: String, head: String) -> List<String> {
+  ["diff", "--name-only", base, head]
+}
+
+// One file's content at a revision (git(1) git-show, `<ref>:<path>`). The belt reads a changed .dag
+// file's `import` lines at the review head, so the closure reflects the change and not the checkout.
+fn shape_git_show_file_at_ref_args(ref: String, path: String) -> List<String> {
+  ["show", concat(concat(ref, ":"), path)]
+}
+
 fn shape_git_status_porcelain_nul_args() -> List<String> {
   ["status", "--porcelain", "-z"]
 }

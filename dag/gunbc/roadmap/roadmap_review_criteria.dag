@@ -1,7 +1,9 @@
 module gunbc.roadmap.roadmap_review_criteria
 
 import std.types { String, Bool, List }
+import std.algebra { trim }
 import std.syllogism { Proposition }
+import std.optional { Absent, Optional, Present }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
 import gunbc.design_argument { design_propositions, design_rows, DesignRow, PropositionReview, DefectReview, ConformanceReview, PropositionReviewDisposition, ReviewableOnChange, NotReviewableOnChange, ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued, ConformanceDomain, conformance_domain_homes }
 
@@ -183,4 +185,243 @@ fn review_criteria_homes_match_their_algebra() -> Bool {
     YesIsADefect => count(c.homes) == 0
     ConformanceThreeValued => count(c.homes) > 0
   })
+}
+
+// ============================================================================================
+// REVIEWERS ARE DERIVED FROM THE CHANGE'S DEPENDENCY CLOSURE, NOT THE FULL ROSTER AND NOT ONLY
+// ITS CHANGED FILES (DESIGN section 3b's printing-press direction; the operator, 2026-12-07:
+// proper dependency management is always preferred if possible; node reviewers-derived-from-touched-domains).
+//
+// Every change used to get the whole roster -- 13 to 19 reviewers, most with nothing to say,
+// paid on every attempt. The full roster is the ceiling, not the plan. A change REACHES a
+// criterion through its dependency closure (the modules it pulls in through its imports, the
+// same closure v2.lens.module_graph walks for any other reachability question), and a criterion
+// declares its review responsibilities as homes (the conformance domains' DeclarationRefs,
+// gunbc.design_argument::conformance). Reviewer selection follows the closure against the declared
+// responsibilities: a criterion whose homes the closure reaches is asked; one whose homes the
+// closure provably does not reach is skipped; a criterion the derivation cannot decide -- because
+// it declares no homes at all, or because the closure itself could not be computed -- KEEPS its
+// reviewer. Skipping is the thing that needs a positive fact (declared homes, a decided closure,
+// neither reached); an absence of evidence never skips, it keeps (fail_closed).
+//
+// THE CLOSURE IS A DECLARED INPUT TO THE REVIEW COMPUTATION, not a key scheme of its own. Under
+// std.computation_identity a review is a computation over its criterion and this closure; the
+// existing reuse authority (std.materialization_ladder) already binds an observation to the plan
+// revision it was produced under, so a reused review is invalidated when its declared inputs
+// change simply because the change to the closure moves the derived roster and so moves the
+// revision gunbc.roadmap.roadmap_review_function already keys on -- no new key scheme is minted
+// here, and neither tree/oracle revision nor diff/plan revision is treated as universal.
+// ============================================================================================
+
+// The change's dependency closure: the module names the change reaches through its imports. The
+// belt computes it over the change window (git diff --name-only for the changed files, and each
+// changed .dag file's own `import` lines, read at head); when it cannot read the closure it hands
+// back the undecided arm, which keeps every reviewer.
+type ChangeDependencyClosure
+  = ReachedModules { modules: List<String> }
+  | Undecided { cause: String }
+
+fn undecided_dependency_closure(cause: String) -> ChangeDependencyClosure {
+  Undecided { cause: cause }
+}
+
+// Whether the derivation is able to drop anything for this closure at all. An undecided closure
+// cannot drop anything; that is the whole arm.
+fn dependency_closure_is_decided(closure: ChangeDependencyClosure) -> Bool {
+  match closure {
+    ReachedModules { modules: _ } => true
+    Undecided { cause: _ } => false
+  }
+}
+
+// One criterion's selection outcome. Only `SkippedUnreached` drops a reviewer; both kept arms spawn
+// it, one because the closure reached a declared home and one because the derivation could not
+// decide and fail_closed keeps it rather than skipping it.
+type CriterionSelection
+  = ReachedHome { key: String, reached_homes: List<String> }
+  | KeptUndecidable { key: String, cause: String }
+  | SkippedUnreached { key: String }
+
+fn selection_keeps_reviewer(selection: CriterionSelection) -> Bool {
+  match selection {
+    ReachedHome { key: _, reached_homes: _ } => true
+    KeptUndecidable { key: _, cause: _ } => true
+    SkippedUnreached { key: _ } => false
+  }
+}
+
+fn selection_key(selection: CriterionSelection) -> String {
+  match selection {
+    ReachedHome { key, reached_homes: _ } => key
+    KeptUndecidable { key, cause: _ } => key
+    SkippedUnreached { key } => key
+  }
+}
+
+// THE DERIVATION FOR ONE CRITERION. A criterion declares no homes iff it is a defect (yes/no)
+// review: the review_criteria_homes_match_their_algebra fold above states exactly that a
+// ConformanceThreeValued criterion has homes and a YesIsADefect one has none. So "no homes to test
+// the closure against" and "the yes/no reviewers" are the same population, and it is the population
+// whose relevance the closure cannot speak to -- every such criterion is kept (this is the
+// control's "a domain the derivation cannot decide spawns its reviewer": a defect criterion is a
+// domain the closure cannot decide, so it keeps its reviewer; the conformance domains whose homes
+// the closure does not reach are the ones it can decide to drop).
+fn derive_criterion(criterion: ReviewCriterion, closure: ChangeDependencyClosure) -> CriterionSelection {
+  match closure {
+    Undecided { cause } =>
+      KeptUndecidable { key: criterion.key, cause: join(["the dependency closure is undecided: ", cause], "") }
+    ReachedModules { modules } =>
+      if count(criterion.homes) == 0 {
+        KeptUndecidable { key: criterion.key, cause: "the criterion declares no homes, so the closure cannot decide its reachability" }
+      } else {
+        let home_modules = map(criterion.homes, h => h.module_path as String)
+        let reached = filter(home_modules, m => any(modules, r => r == m))
+        if count(reached) > 0 { ReachedHome { key: criterion.key, reached_homes: reached } }
+        else { SkippedUnreached { key: criterion.key } }
+      }
+  }
+}
+
+fn derive_reviewers(closure: ChangeDependencyClosure) -> List<CriterionSelection> {
+  map(review_criteria, c => derive_criterion(criterion: c, closure: closure))
+}
+
+// THE DERIVED ROSTER for one change, in the same order as review_criteria so the plan a belt
+// realizes and the plan a fold judges stay the same object. A reviewer is kept iff its criterion is
+// reached or its selection is undecided.
+fn review_criteria_for_closure(closure: ChangeDependencyClosure) -> List<ReviewCriterion> {
+  let selections = derive_reviewers(closure: closure)
+  let kept_keys = map(filter(selections, s => selection_keeps_reviewer(selection: s)), s => selection_key(selection: s))
+  filter(review_criteria, c => any(kept_keys, k => k == c.key))
+}
+
+fn review_criterion_keys_for_closure(closure: ChangeDependencyClosure) -> List<String> {
+  map(review_criteria_for_closure(closure: closure), c => c.key)
+}
+
+// THE DERIVED ROSTER IS NEVER EMPTY AND NEVER LARGER THAN THE FULL ROSTER. It is never empty because
+// every defect criterion is kept-undecidable, so the selection always keeps at least the whole
+// yes/no population (an empty roster would read as "nothing left to ask", the very thing the fold
+// refuses). It is never larger because it is built by filtering review_criteria.
+fn derived_roster_is_between_the_defect_floor_and_the_full_ceiling(closure: ChangeDependencyClosure) -> Bool {
+  let derived = review_criteria_for_closure(closure: closure)
+  let defect_floor = filter(review_criteria, c => count(c.homes) == 0)
+  count(derived) >= count(defect_floor) && count(derived) <= count(review_criteria)
+}
+
+// ONE REVIEW COMPARED AGAINST THE FULL ROSTER'S FINDINGS. The node's first slice asks for the
+// derivation AND one compared review: the same change's subject, once through the derived roster and
+// once through the full roster, so the comparison is visible and not asserted. The derived plan is a
+// subset of the full roster on the same subject; the keys the comparison reports as dropped are the
+// reviewers the full roster would have paid for and this change did not reach. Compared by key, never
+// by prose: the two plans share subject and identity machinery.
+type FullRosterComparison {
+  kept: List<String>
+  dropped: List<String>
+  full_roster: List<String>
+}
+
+fn compare_review_against_full_roster(closure: ChangeDependencyClosure) -> FullRosterComparison {
+  let full_roster = map(review_criteria, c => c.key)
+  let kept = review_criterion_keys_for_closure(closure: closure)
+  FullRosterComparison {
+    kept: kept,
+    dropped: filter(full_roster, k => !any(kept, x => x == k)),
+    full_roster: full_roster,
+  }
+}
+
+// Every kept key is a real roster key and every dropped key is too, and the two partition the roster:
+// the comparison describes the roster, it does not invent keys beside it.
+fn full_roster_comparison_partitions_the_roster(closure: ChangeDependencyClosure) -> Bool {
+  let c = compare_review_against_full_roster(closure: closure)
+  let keys_real = all(c.kept, k => any(c.full_roster, r => r == k))
+    && all(c.dropped, k => any(c.full_roster, r => r == k))
+    && all(c.full_roster, r => any(c.kept, k => k == r) || any(c.dropped, k => k == r))
+  let disjoint = !any(c.kept, k => any(c.dropped, d => d == k))
+  keys_real && disjoint
+}
+
+// ------------------------------------------------------------------------------------------
+// THE CLOSURE PRODUCER'S PURE PART. The belt reads the change window on the host; the reading is
+// the belt's, the two spellings below are here so they are testable and have one home. Both are
+// OVER-APPROXIMATE ON PURPOSE: a module name the producer is unsure about is added, never dropped,
+// because a wrongly-missing reached module could skip a reviewer that change actually reaches
+// (fail_open -- a reviewer dropped that should run), while a wrongly-added one only keeps a reviewer
+// that did not need to run. The producer therefore never turns an unreached domain into a reached
+// one it would drop; it can only keep too many.
+// ------------------------------------------------------------------------------------------
+
+// The dotted module name a repository path spells, for a .dag module under the `dag/` source root.
+// A conformance home is always a dotted module path (gunbc.design_argument::conformance: std.*,
+// gunbc.*, extdeps.*), all authored under dag/, so only a dag/ .dag path can name a home module; any
+// other path names none and reaches nothing. "all" replacements are safe here: neither "dag/" nor
+// ".dag" appears anywhere but the prefix and the suffix of such a path.
+fn module_name_for_dag_path(path: String) -> Optional<String> {
+  if starts_with(s: path, prefix: "dag/") && ends_with(s: path, suffix: ".dag") {
+    let stripped = replace(s: replace(s: path, from: "dag/", to: ""), from: ".dag", to: "")
+    if stripped == "" { Absent } else { Present { value: replace(s: stripped, from: "/", to: ".") } }
+  } else {
+    Absent
+  }
+}
+
+fn path_is_dag_module_source(path: String) -> Bool {
+  match module_name_for_dag_path(path: path) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// The dotted names a .dag source's `import` lines carry, over-approximated. Every whitespace token
+// after an `import` keyword is collected (the leading `import` word itself and any punctuation are
+// filtered out), so a spelling the producer cannot fully read still contributes its dotted names
+// rather than losing an import. This only ever ADDS reached modules -- the safe direction above.
+fn imported_module_names_from_source(source: String) -> List<String> {
+  let lines = filter(split(s: source, delimiter: "\n"), l => starts_with(s: trim(s: l), prefix: "import "))
+  flat_map(lines, l =>
+    map(filter(split(s: trim(s: l), delimiter: " "), tok => is_dotted_module_token(token: tok)),
+        t => strip_trailing_import_punctuation(token: t)))
+}
+
+// A token names a module iff it contains a dot and no path separator: the dotted spelling a module
+// path and an import target share ("std.temporal_effect", "gunbc.auth.access_request"). A bare word
+// (the `import` keyword, an opening brace) or a file fragment (a "..." continuation) does not.
+fn is_dotted_module_token(token: String) -> Bool {
+  string_contains(s: token, pattern: ".") && !string_contains(s: token, pattern: "/")
+}
+
+fn strip_trailing_import_punctuation(token: String) -> String {
+  if ends_with(s: token, suffix: ",") { replace(s: token, from: ",", to: "") } else { token }
+}
+
+// THE PRODUCER'S DECISION FROM THE PARTS THE BELT READS. Given the changed .dag file paths (from
+// git diff --name-only over the change window) and, for each, that file's source text read at head,
+// build the closure. If ANY read failed -- any path whose text could not be read -- the closure is
+// Undecided and every reviewer is kept: the belt never reports a reached set it could not fully
+// establish, because a partial reached set would let it drop a reviewer for a domain the change in
+// fact reaches. Otherwise the reached modules are the union of the changed files' own module names
+// (so a change to a home module itself reaches its domain) and every dotted import target.
+type ClosureRead {
+  path: String
+  read: Bool
+  source: String
+}
+
+fn dependency_closure_from_reads(reads: List<ClosureRead>) -> ChangeDependencyClosure {
+  let unreadable = filter(reads, r => !r.read)
+  if count(unreadable) > 0 {
+    let first_cause = match unreadable.first() {
+      Present { value: r } => join(["the change file ", r.path, " could not be read at head"], "")
+      Absent => "a change file could not be read at head"
+    }
+    Undecided { cause: first_cause }
+  } else {
+    let own_names = flat_map(reads, r => match module_name_for_dag_path(path: r.path) {
+      Present { value: m } => [m]
+      Absent => []
+    })
+    let imported = flat_map(reads, r => imported_module_names_from_source(source: r.source))
+    ReachedModules { modules: distinct_strings(xs: concat(own_names, imported)) }
+  }
 }

@@ -2,7 +2,7 @@ module gunbc.roadmap.roadmap_review_function
 
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, review_criteria_for_closure }
 import gunbc.roadmap.roadmap_review_role {
   CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, criterion_standing,
   ReviewReceiptSource, ReviewReconciliation, WorkerFeedback,
@@ -17,8 +17,10 @@ import gunbc.worker_lifecycle { WorkerProcessEvidence }
 //
 // The decomposition (operator, 2026-09-06): one pure function per criterion, each grounded on one
 // design proposition and mutually independent, whose only shared input is the subject. This module
-// is the parent. It PLANS the calls (one per criterion, under a revision that is the content of the
-// roster, so the plan a belt realizes and the plan a fold judges are the same object), it JOINS the
+// is the parent. It PLANS the calls (one per DERIVED criterion -- the reviewers the change's dependency
+// closure and the criteria's declared responsibilities select, under a revision that is the content of
+// that derived roster, so the plan a belt realizes and the plan a fold judges are the same object), it
+// JOINS the
 // observations to the plan exactly (unknown, duplicate, other-subject and other-revision observations
 // refuse; missing ones stay in the denominator as awaiting), and it FOLDS to one verdict for the belt
 // and one piece of feedback for the worker. The belt realizes plan.calls and hands back observations;
@@ -33,6 +35,13 @@ type ReviewSubject {
   base_sha: String
   head_sha: String
   verification_detail: String
+  // THE CHANGE'S DEPENDENCY CLOSURE, a declared input to the review computation
+  // (gunbc.roadmap.roadmap_review_criteria). The reviewer roster is derived from it and each
+  // criterion's declared review responsibilities, not from the full roster and not from only the
+  // changed files. It is not part of review_subject_id (which is node@head, and a change's closure is
+  // a function of its base..head window); it is part of the plan's content, so it is carried by the
+  // plan revision under the existing reuse authority.
+  closure: ChangeDependencyClosure
 }
 
 // The subject's identity for binding: which node's which head. Everything else in the subject is
@@ -87,12 +96,19 @@ fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> Revie
   }
 }
 
-// THE MAP.
+// THE MAP. The roster is DERIVED from the change's dependency closure and each criterion's declared
+// review responsibilities (gunbc.roadmap.roadmap_review_criteria), not the full roster: only the
+// reviewers the change reaches, plus every criterion the derivation cannot decide (which keeps its
+// reviewer). The revision is the content of the DERIVED roster, so a change to the closure that moves
+// the derived set moves the revision -- and an observation produced under the old closure no longer
+// joins (the reuse is invalidated, under std.computation_identity and std.materialization_ladder, by
+// the one revision key the plan already had: no new key scheme).
 fn review_plan(subject: ReviewSubject) -> ReviewPlan {
+  let criteria = review_criteria_for_closure(closure: subject.closure)
   ReviewPlan {
-    revision: review_plan_revision(),
+    revision: review_plan_revision_of(criteria: criteria),
     subject: subject,
-    calls: map(review_criteria, c => criterion_review(criterion: c, subject: subject)),
+    calls: map(criteria, c => criterion_review(criterion: c, subject: subject)),
   }
 }
 

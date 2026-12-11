@@ -43,7 +43,7 @@ import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewReport, review_plan, review_subject_id, review_aggregate, review_report_approved, review_report_absent, review_report_refused,
   ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join, review_join_refusal_text,
 }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, ChangeDependencyClosure, ClosureRead, dependency_closure_from_reads, undecided_dependency_closure, path_is_dag_module_source }
 import gunbc.roadmap.roadmap_goal_audit_role { goal_audit_criterion_key, goal_audit_approved, goal_audit_reconcile, goal_audit_brief }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready, attempt_identity_first_standing_for_instance }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_events_projection_argv_at }
@@ -88,7 +88,7 @@ import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
 }
-import extdeps.git { shape_git_merge_base_args, shape_git_worktree_remove_argv, shape_git_branch_remote_contains_head_args }
+import extdeps.git { shape_git_merge_base_args, shape_git_worktree_remove_argv, shape_git_branch_remote_contains_head_args, shape_git_diff_name_only_range_args, shape_git_show_file_at_ref_args }
 import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection,
   RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
@@ -13199,6 +13199,37 @@ type BeltReviewPlan
   = BeltReviewPlanned { plan: ReviewPlan }
   | BeltReviewPlanRefused { reason: String }
 
+// THE CHANGE'S DEPENDENCY CLOSURE over its change window (base..head), read on the host. The changed
+// files come from `git diff --name-only`; each changed .dag module's own source is read at head with
+// `git show <head>:<path>` so the closure reflects the change and not the checkout (a review base and a
+// head that add an import of, say, std.temporal_effect must reach the leasing domain even when no
+// changed file lives in it). When the listing or any file read fails the closure is Undecided and the
+// derivation keeps every reviewer -- the belt never drops a reviewer for a reachability it could not
+// establish. The pure spelling of the closure (which path names a module, which tokens are imports) is
+// in gunbc.roadmap.roadmap_review_criteria; this is only the host reads that feed it.
+fn belt_change_dependency_closure(
+  worktree: String,
+  git: String,
+  base_sha: String,
+  head_sha: String,
+) -> ChangeDependencyClosure {
+  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_diff_name_only_range_args(base: base_sha, head: head_sha)), workdir: worktree) {
+    ExecOk { stdout: listing } => {
+      let changed_paths = filter(split(s: trim(s: listing), delimiter: "\n"), p => p != "")
+      let dag_paths = filter(changed_paths, p => path_is_dag_module_source(path: p))
+      let reads = map(dag_paths, p =>
+        match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: head_sha, path: p)), workdir: worktree) {
+          ExecOk { stdout: source } => ClosureRead { path: p, read: true, source: source }
+          ExecFailed { program: _, exit_code: _, stderr: _ } => ClosureRead { path: p, read: false, source: "" }
+          ExecRefused { program: _, reason: _ } => ClosureRead { path: p, read: false, source: "" }
+        })
+      dependency_closure_from_reads(reads: reads)
+    }
+    ExecFailed { program: _, exit_code: _, stderr } => undecided_dependency_closure(cause: join(["git diff --name-only failed: ", stderr], ""))
+    ExecRefused { program: _, reason } => undecided_dependency_closure(cause: join(["git diff --name-only refused: ", reason], ""))
+  }
+}
+
 fn belt_review_plan_for_head(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
@@ -13217,14 +13248,17 @@ fn belt_review_plan_for_head(
         ExecRefused { program: _, reason } => BeltReviewPlanRefused { reason: reason }
         ExecOk { stdout: base } => {
           let ticket = line_ticket(item: node.line)
+          let base_sha = trim(base)
+          let closure = belt_change_dependency_closure(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha)
           BeltReviewPlanned { plan: review_plan(subject: ReviewSubject {
             node_id: node_id as String,
             boundary: match ticket { Present { value: t } => t.brief  Absent => "" },
             red_control: match ticket { Present { value: t } => t.red_control  Absent => "" },
             acceptance_command: execution_contract_validation_summary(contract: node.execution, environment: instance.execution_environment),
-            base_sha: trim(base),
+            base_sha: base_sha,
             head_sha: head_sha,
             verification_detail: verification_detail,
+            closure: closure,
           }) }
         }
       }
