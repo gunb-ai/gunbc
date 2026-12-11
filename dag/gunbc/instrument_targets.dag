@@ -3,6 +3,7 @@ module gunbc.instrument_targets
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target }
 import extdeps.bazel.label { Label, PackageName, PackagePath, TargetName }
 import gunbc.build_target { BuildTarget, TestRule }
+import gunbc.interpreted_serve_parity_probe_plan { InterpretedServeProbe }
 import gunbc.native_serve_probe_plan {
   NativeServeProbe, NativeServePhase, NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit, NativeServeUnixSocket,
   native_serve_phase_names, native_serve_declares_peer, native_serve_declares_refused_launch, native_serve_declares_deadline_exit, native_serve_declares_unix_socket,
@@ -15,9 +16,11 @@ import gunbc.target_binding {
   EmittedCrateWorkspaceProducer,
   NativeClaimProgramProducer,
   NativeServeProgramProducer,
+  InterpretedServeProgramProducer,
   CliWireProgramProducer,
   native_claim_deadline_if_entry,
   native_serve_probe_if_entry,
+  interpreted_serve_probe_if_entry,
   HeadsReadingDifferentialStanding,
   HeadsReadingDifferentialCompleted,
   HeadsReadingDifferentialSubjectUnreached,
@@ -334,6 +337,133 @@ fn native_serve_roadmap_label() -> Label {
 
 fn native_serve_roadmap_entry() -> String {
   "dag/gunbc/roadmap/roadmap_native_ingress.dag"
+}
+
+// THE INTERPRETED-SERVE PARITY INSTRUMENTS (roadmap node demand-serve-program-image, R5; leaf L4):
+// the served answer of the DEMANDED PROGRAM IMAGE, seen through the real serving route. Each boots
+// the interpreted door twice over one store directory, sends the reader's requests over real TCP, and
+// requires the restart to answer with the same status and body as the fresh start -- while its own
+// receipt says it reused the stored product and paid neither resolve nor typing. The reader is
+// gunbc.instruments.interpreted_serve_parity_probe; the shape of a run is
+// gunbc.interpreted_serve_parity_probe_plan. Run by name, not a merge gate.
+// `gunbc test //gunbc/instruments:interpreted-serve-parity-roadmap` and
+// `gunbc test --wet //gunbc/instruments:interpreted-serve-parity-fixture`.
+fn interpreted_serve_parity_roadmap_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-roadmap" } }
+}
+
+fn interpreted_serve_parity_fixture_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-fixture" } }
+}
+
+fn interpreted_serve_parity_roadmap_binding() -> TargetBinding {
+  TargetBinding {
+    target: interpreted_serve_parity_roadmap_label()
+    producer: InterpretedServeProgramProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      probe: InterpretedServeProbe {
+        reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
+        admit_deadline: millisecond(count: 1800000)
+      }
+    }
+  }
+}
+
+fn interpreted_serve_parity_fixture_binding() -> TargetBinding {
+  TargetBinding {
+    target: interpreted_serve_parity_fixture_label()
+    producer: InterpretedServeProgramProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      probe: InterpretedServeProbe {
+        reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
+        admit_deadline: millisecond(count: 120000)
+      }
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (held): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_held_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-held" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      fixture: "held"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-status): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_status_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-status" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      fixture: "red-status"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-body): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_body_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-body" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      fixture: "red-body"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-no-reuse-line): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_no_reuse_line_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-no-reuse-line" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      fixture: "red-no-reuse-line"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-no-commit-line): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_no_commit_line_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-no-commit-line" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      fixture: "red-no-commit-line"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-boot-exit): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-boot-exit" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/instruments/native_serve_fixture.dag"
+      fixture: "red-boot-exit"
+    }
+  }
 }
 
 fn native_serve_roadmap_binding() -> TargetBinding {
@@ -1114,7 +1244,7 @@ fn instrument_bindings() -> List<TargetBinding> {
     emitted_crate_workspace_binding(),
     native_crypto_vectors_binding(), native_app_attest_binding(), dag_emit_real_grammar_round_trips_binding(),
     native_materialization_store_closure_binding(),
-    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
+    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_fixture_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
   ]
 }
 

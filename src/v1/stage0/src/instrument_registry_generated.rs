@@ -372,6 +372,84 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-roadmap".to_string(),
+            },
+            TargetProducer::InterpretedServeProgram {
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-fixture".to_string(),
+            },
+            TargetProducer::InterpretedServeProgram {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-held".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                fixture: "held",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-status".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                fixture: "red-status",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-body".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                fixture: "red-body",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-no-reuse-line".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                fixture: "red-no-reuse-line",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-no-commit-line".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                fixture: "red-no-commit-line",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-parity-red-boot-exit".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                fixture: "red-boot-exit",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "native-serve-startup-refusal".to_string(),
             },
             TargetProducer::NativeServeProgram {
