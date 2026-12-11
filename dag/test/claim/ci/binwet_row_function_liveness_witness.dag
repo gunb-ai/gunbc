@@ -39,7 +39,8 @@ import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.text { string_eq }
 import v2.std.node { symbol_lexeme }
 import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, declaration_authored_kind, home_module_read }
+import v2.std.decl_index { FnItem }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
 import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
@@ -78,11 +79,26 @@ fn row_names_a_parsed_function(names: List<String>, row: ScheduleWitnessEntry) -
   contains(xs: names, item: row.function, eq: string_eq)
 }
 
+// THE PARSED FUNCTION NAMES OF ONE HOME -- the population the deleted census's function rows played.
+// The FnItem half of the deleted original's fact_matches_row (fact_is_function) is restored through the
+// ONE shared kind authority, v2.compiler.module_file_read.declaration_authored_kind (landed by
+// keyed-read-conserves-declaration-kind-fn-vs-data, #17816): a binding counts only when its authored
+// kind is FnItem. A DATA declaration spelled like a decoy name therefore stays outside the population,
+// which is what the data-plant probe (red-control/...-7bb4-binwet-decoy, 3311ef4a6a1) measures: the
+// coarse name-only join this replaces went DID-NOT-HOLD under that probe; the FnItem join must stay
+// HELD there, and the fn-plant probe (-8t-binwet-fnplant) is its red control -- plant the decoy names
+// as REAL functions and the absence claim must fire.
 fn binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
   fold_list(
     xs: bindings,
     empty: [],
-    cons: fn(acc, b) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: b.name)) }
+    cons: fn(acc, b) {
+      if declaration_authored_kind(declaration: b.declaration) == FnItem {
+        list_snoc_item(xs: acc, item: symbol_lexeme(sym: b.name))
+      } else {
+        acc
+      }
+    }
   )
 }
 
