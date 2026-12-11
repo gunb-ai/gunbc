@@ -702,3 +702,58 @@ data stage0_producer_paths: List<NonEmptyStr> = [
   "src/v2/workflow/floor_terminal_ledger.dag" as NonEmptyStr,
   "src/v2/workflow/rust_crate_partition.dag" as NonEmptyStr,
 ]
+
+// --------------------------------------------------------------------------- the per-arm sealing rule
+//
+// WHY. The r46 reading sealed four per-arm keys (rows_sha / rows_bytes in both arms) by INDUCTION from
+// reading 45's arms, and both proved FALSE: the sealed baselines were de14e6faf01a.../538834 B and
+// 538834 B while the measured pair produced 0eaf5f17bcb8.../1099538 B. The seal had no basis because the
+// inter-pair window contained a mover -- #17681, invisible to the two committed classes. So a per-arm
+// value may be sealed only when nothing in THAT arm's production path has moved since the key was last
+// measured: the inter-pair window for the baseline arm, the window PLUS the pair step for the after arm
+// (manager ruling 2026-12-11 msg_19e05a90 item 3). Any mover in the R, S or driver class refuses the
+// seal; the value is then reported post-fire as OBSERVED and unsealed. The seal generator calls this rule;
+// the witness exercises the table.
+
+data per_arm_sealable_arms: List<NonEmptyStr> = [
+  "baseline" as NonEmptyStr,
+  "after" as NonEmptyStr,
+]
+
+data per_arm_mover_classes: List<NonEmptyStr> = [
+  "R" as NonEmptyStr,
+  "S" as NonEmptyStr,
+  "DRIVER" as NonEmptyStr,
+]
+
+// True only for the two arms whose production path a screen can speak about.
+fn is_sealable_arm(arm: NonEmptyStr) -> Bool { is_member(xs: per_arm_sealable_arms, p: arm) }
+
+// True when no member of mover_classes is a screen class: an unknown spelling is NOT a mover, so the
+// caller must pass the class names the screen itself emits (R, S, DRIVER).
+fn has_no_screen_class_mover(mover_classes: List<NonEmptyStr>) -> Bool {
+  match mover_classes.first() {
+    Absent => true
+    Present { value: h } => match is_member(xs: per_arm_mover_classes, p: h) {
+      false => has_no_screen_class_mover(mover_classes: mover_classes.skip(n: 1))
+      true => false
+    }
+  }
+}
+
+// THE RULE: an arm's per-arm value is sealable only when its own production path holds no R, S or driver
+// mover since the key's last retained measurement. An arm outside the two screened arms is not sealable
+// either: the rule refuses rather than guessing.
+fn per_arm_value_is_sealable(arm: NonEmptyStr, mover_classes: List<NonEmptyStr>) -> Bool {
+  match is_sealable_arm(arm: arm) {
+    false => false
+    true => has_no_screen_class_mover(mover_classes: mover_classes)
+  }
+}
+
+// The screen's mover-class spellings, as DATA the witness passes in. The seal generator's screen output
+// uses exactly these names, so the table below is the table the generator runs on.
+data mover_case_empty: List<NonEmptyStr> = []
+data mover_case_driver: List<NonEmptyStr> = [ "DRIVER" as NonEmptyStr ]
+data mover_case_r: List<NonEmptyStr> = [ "R" as NonEmptyStr ]
+data mover_case_s: List<NonEmptyStr> = [ "S" as NonEmptyStr ]

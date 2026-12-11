@@ -20,6 +20,13 @@ import gunbc.roadmap.native_route_driver_class {
   list_length,
   stage0_producer_extras,
   entry_paths_equal,
+  per_arm_value_is_sealable,
+  is_sealable_arm,
+  has_no_screen_class_mover,
+  mover_case_empty,
+  mover_case_driver,
+  mover_case_r,
+  mover_case_s,
 }
 
 // WITNESS SUITE FOR THE DRIVER (ROW-WRITER) SCREEN CLASS
@@ -136,6 +143,57 @@ test fn witness_screen_membership_accepts_writers_and_rejects_others() -> Bool {
       true => match is_driver_class_screen_path(p: "src/v2/workflow/native_route_member_termination.dag" as NonEmptyStr) {
         true => false
         false => match is_driver_class_screen_path(p: "src/v1/stage0/src/main.rs" as NonEmptyStr) { true => false, false => true }
+      }
+    }
+  }
+}
+
+// RED-5, the per-arm sealing rule (manager ruling 2026-12-11 msg_19e05a90 item 3): a per-arm value is
+// sealable only when THAT arm's production path holds no R, S or driver mover since the key was last
+// measured. This is the r46 defect class -- four keys sealed by induction across a window that held
+// #17681. Each refusal below is the rule doing its job: with a mover present the value must be reported
+// post-fire as observed, unsealed.
+test fn witness_per_arm_sealing_refuses_any_screen_class_mover() -> Bool {
+  match per_arm_value_is_sealable(arm: "baseline" as NonEmptyStr, mover_classes: mover_case_empty) {
+    false => false
+    true => match per_arm_value_is_sealable(arm: "after" as NonEmptyStr, mover_classes: mover_case_empty) {
+      false => false
+      // the r46 window: a DRIVER mover -- sealing must be refused in both arms.
+      true => match per_arm_value_is_sealable(arm: "baseline" as NonEmptyStr, mover_classes: mover_case_driver) {
+        true => false
+        false => match per_arm_value_is_sealable(arm: "after" as NonEmptyStr, mover_classes: mover_case_driver) {
+          true => false
+          false => match per_arm_value_is_sealable(arm: "baseline" as NonEmptyStr, mover_classes: mover_case_r) {
+            true => false
+            false => match per_arm_value_is_sealable(arm: "after" as NonEmptyStr, mover_classes: mover_case_s) {
+              true => false
+              // an arm the screen does not speak about is not sealable either: the rule refuses rather
+              // than guessing.
+              false => match per_arm_value_is_sealable(arm: "seal" as NonEmptyStr, mover_classes: mover_case_empty) {
+                true => false
+                false => match per_arm_value_is_sealable(arm: "seal" as NonEmptyStr, mover_classes: mover_case_r) {
+                  true => false
+                  false => is_sealable_arm(arm: "baseline" as NonEmptyStr)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The mover spellings the rule refuses on are exactly the three screen classes, and the empty case is
+// genuinely empty (a stale or mis-typed spelling must not read as "no mover").
+test fn witness_per_arm_mover_classes_are_the_three_screen_classes() -> Bool {
+  match has_no_screen_class_mover(mover_classes: mover_case_empty) {
+    false => false
+    true => match has_no_screen_class_mover(mover_classes: mover_case_driver) {
+      true => false
+      false => match has_no_screen_class_mover(mover_classes: mover_case_r) {
+        true => false
+        false => has_no_screen_class_mover(mover_classes: mover_case_s)
       }
     }
   }
