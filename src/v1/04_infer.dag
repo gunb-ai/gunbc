@@ -3452,14 +3452,18 @@ fn stamped_variant_arm_admission(texpr: Node, name: String, expected: Node?, sco
                   if declaration_ref_of_declaration_node(decl: exp_enum, source_indices: scope.type_env.source_indices, env: scope.type_env) == Present { value: d } { exp_enum } else { owner }
                 Absent => owner
               }
-              Present { value: ok_infer(texpr: make_named_expr_node(
-                occurrence_identity: texpr.occurrence_identity,
-                name: name,
-                expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: authored_name_at(source_indices: scope.type_env.source_indices, node: declared_owner), parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } },
-                children: [],
-                inferred: Present { value: Resolved { node: declared_owner } },
-                span: texpr.span,
-                name_span: texpr.span)) }
+              Present { value: InferResult {
+                typed: make_named_expr_node(
+                  occurrence_identity: texpr.occurrence_identity,
+                  name: name,
+                  expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: authored_name_at(source_indices: scope.type_env.source_indices, node: declared_owner), parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } },
+                  children: [],
+                  inferred: Present { value: Resolved { node: declared_owner } },
+                  span: texpr.span,
+                  name_span: texpr.span
+                ),
+                emissions: infer_emissions_of_diagnostics(diagnostics: variant_value_reference_diagnostics(scope: scope, name: name, span: texpr.span, owner: Present { value: declared_owner }))
+              } }
             Absent => none
           }
         _ => none
