@@ -3044,6 +3044,18 @@ fn roster_import_sweep_controls_wire() -> CliWireResponse {
   }
 }
 
+// THE QUALIFY-CONTROL WIRE: prints the ran-listing ("N qualify controls ran: ...") plus any CONTROL-FAIL, the same
+// CliWireResponse channel the sweep oracle uses (the interpreter prints no bare String). `gunbc run --function
+// ...roster_qualify_controls_wire` is the receipt-grade read of the qualified-reference controls.
+fn roster_qualify_controls_wire() -> CliWireResponse {
+  let report = roster_qualify_controls_report()
+  if (report == "") {
+    CliWirePrintable { bytes: "roster-import-sweep qualify controls held\n", exit: ExitSuccess }
+  } else {
+    CliWirePrintable { bytes: report, exit: exit_failure(reason: report) }
+  }
+}
+
 // THE BOUNDARY CONTROLS USE AN OTHERWISE VALID EDIT: an import the splice accepts (roster_control_edit_splices proves
 // it on the text), so a refusal at the write boundary can only be the boundary's own, never an invalid splice's.
 fn roster_control_source(module_name: String) -> String {
@@ -3196,6 +3208,44 @@ fn roster_dry_run_report_verdicts(files: List<RosterDryRunFile>) -> String {
     }
   })
   int_to_decimal_string(value: length(xs: files)) + " files, refused=" + int_to_decimal_string(value: refused_count) + "\n" + refused_body + roster_dry_run_group_report_in(table: roster_head_rows(), bare: parsed_heads)
+}
+
+// THE CLOSURE DRY-RUN ENTRY (native-seven-names-homed, stage 0). Reads each module of the list and keeps its parse verdict;
+// prints the grouped free-head report. Read-only: no import, no edit, no lock -- the Filesystem.Read effect only, the same
+// surface the sweep's read path already admits. The report is the probe's resolved-occurrence reading: HOME/NO_HOME/AMBIGUOUS
+// over the sweep's OWN row table, so a head the rows do not name is reported NO_HOME rather than silently passed.
+fn roster_dry_run_files(paths_csv: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<RosterDryRunFile> {
+  fold_list(
+    xs: split(s: paths_csv, delimiter: ","),
+    empty: [],
+    cons: fn(acc, path) {
+      let t = roster_trim(text: path)
+      if t == "" {
+        acc
+      } else {
+        let read = Filesystem.Read(path: t)
+        if read.success {
+          list_snoc_item(xs: acc, item: roster_dry_run_verdict_of_text(path: t, text: read.content, prepared: prepared, lex: lex))
+        } else {
+          list_snoc_item(xs: acc, item: DryRunUnreadable { path: t })
+        }
+      }
+    }
+  )
+}
+
+fn roster_dry_run_report_for_paths(paths_csv: String) -> String {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => "DRYRUN-REFUSE grammar-unprepared\n"
+    Accepted { value: prepared, diagnostics: _ } =>
+      let lex = dag_prepared_lex()
+      roster_dry_run_report_verdicts(files: roster_dry_run_files(paths_csv: paths_csv, prepared: prepared, lex: lex))
+  }
+}
+
+// THE WIRE (the interpreter prints no bare String): `gunbc run --function ...roster_dry_run_report_wire --arg paths_csv=...`.
+fn roster_dry_run_report_wire(paths_csv: String) -> CliWireResponse {
+  CliWirePrintable { bytes: roster_dry_run_report_for_paths(paths_csv: paths_csv), exit: ExitSuccess }
 }
 
 // CONTROL: the dry-run groups the collector's free heads three ways over a SMALL FIXTURE closure (never the 161 modules).
