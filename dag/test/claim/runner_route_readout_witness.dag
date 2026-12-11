@@ -1,0 +1,66 @@
+module test.claim.runner_route_readout_witness
+
+import std.types { String, Int, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  manifest_fixture,
+  inline_fixture_module_at,
+  row_completed_emission,
+  row_with_emitted_text,
+  row_resolved_rust_fn,
+  rows_all
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE HERMETIC READOUT, ENROLLED. gunbc.plans.interpreter_back_doors layer 2
+// (`diagnostic-census-fixtures-are-compiled-by-the-test-runner`). The `Text` arm (emitted file carries
+// `includes` / excludes `excludes`) and the structured registry projection were, until this route
+// change, realized ONLY on the single-source measure-armed readout; a hermetic (caller-authored)
+// manifest was refused `emitted_text` because the host realization was believed to list emitted PATHS
+// but not CONTENTS. It does carry them: the fold renders every module and holds `result.files` as
+// `(path, content)` already, so the runner reads the emitted bytes and the resolved-registry projection
+// from the SAME host outcome the census and positive control read — ONE compile, never a second fold.
+// Ordered parameter names are INEXPRESSIBLE as emitted text (the Rust emit folds params through
+// `emit_ident`/resource-use transforms), which is why the projection arm exists beside the text arm
+// rather than being encoded as an `includes` on the rendered file.
+
+// A clean TWO-module manifest: the entry imports and calls a parameterized peer function. The peer's
+// authored parameters are (a, b); the run MEASURED the registry projection's ordered_parameter_names for
+// proj.peer::proj_peer_add as ["a", "b"], so the projection row below pins what the fold reported rather
+// than an invented value.
+data peer_source: String = "module proj.peer\nfn proj_peer_add(a: Int, b: Int) -> Int { a }\n"
+data entry_source: String =
+  "module proj.entry\nimport proj.peer { proj_peer_add }\nfn proj_entry_call() -> Int { proj_peer_add(1, 2) }\n"
+
+fn readout_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("proj/entry.dag", entry_source),
+      inline_fixture_module_at("proj/peer.dag", peer_source),
+    ],
+    "proj/entry.dag"
+  )
+}
+
+// THE READOUT ARM, ONE CLAIM IDENTITY OVER ONE INTERNED OPERAND (shared acquisition). The same hermetic
+// manifest carries three checks the runner answers from ONE host compile:
+//  - row_completed_emission: the compile completed, emitted at least one file, positive module count.
+//  - row_with_emitted_text on the rendered entry file: the EMITTED BYTES carry the entry function's name.
+//    This is the hermetic `Text` arm — it reads the `(path, content)` the fold rendered, from the SAME
+//    outcome; before this change a hermetic manifest asking for `emitted_text` was refused by name.
+//  - row_resolved_rust_fn: the resolved-registry signature for (proj.peer, proj_peer_add) has EXACTLY the
+//    ordered parameter names ["a", "b"] — ordered and exact, the fact no emitted-text needle can pin.
+// The three rows carry byte-identical manifests, so the runner interns ONE operand and reads all three
+// verdicts from a single compile — the runner's execution of shared acquisition across emission, hermetic
+// text and projection. If the text needle or the parameter order were wrong the claim DID-NOT-HOLD (the
+// subject differs); the named needles/values are MEASURED from one run of the claim, not invented.
+test fn a_hermetic_manifest_reads_its_emitted_text_and_registry_projection() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_completed_emission(readout_manifest()),
+    row_with_emitted_text(readout_manifest(), "src/proj_entry.rs", ["proj_entry_call"], []),
+    row_resolved_rust_fn(readout_manifest(), "proj.peer", "proj_peer_add", ["a", "b"]),
+  ])
+}

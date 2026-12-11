@@ -29,6 +29,23 @@ import gunbc.roadmap.roadmap_model {
 import gunbc.principal_projection {
   PrincipalRef, principal_ref_label, principal_ref_parse_label, principal_ref_eq, fabric_workflow_principal,
 }
+// THE REPLAN CRITERION CLASSIFIER reads these typed escalation sources. It matches each carrier on
+// its variant ALONE and never reads a String field to decide, so a typed plan defect is told from an
+// infrastructure-only refusal by the type (node replan-criterion-and-decision-modeled).
+import gunbc.roadmap.roadmap_submission { SubmissionReadiness, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext }
+import gunbc.roadmap.roadmap_supervisor { SupervisorVerdict, VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck }
+// The goal-audit source is decided from the TYPED standing (via criterion_standing / goal_audit_reconcile),
+// NOT the Bool goal_audit_approved returns -- that Bool is false for every non-approved standing, so a
+// crashed or absent audit would otherwise be read as a plan defect (the distinction this classifier exists
+// to make). Only an admitted CriterionChangesRequested meets; every no-verdict / infrastructure standing
+// (crashed, signaled, exited-without-verdict, unreadable, undecodable, running, unobserved, awaiting) and
+// a cannot-judge do NOT.
+import gunbc.roadmap.roadmap_review_role {
+  CriterionStanding, CriterionApproved, CriterionChangesRequested, CriterionCannotJudge,
+  CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning,
+  CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
+  CriterionReviewerUnobserved, CriterionAwaitingReviewer,
+}
 
 // THE ROADMAP EVENT LOG: THE CARRIER FOR EVERYTHING ABOUT A NODE THAT HAS A PULSE. A node's contract
 // lives in the repository and changes by pull request; its judgments are receipts the belt writes;
@@ -3521,4 +3538,194 @@ fn roadmap_leaf_in_flight_hold(held: List<LeafInFlightEntry>, entry: LeafInFligh
 // second way to say which leaf is which (roadmap-decomposition spells one only for an error message).
 fn roadmap_leaf_paths_are_the_same(a: LeafPath, b: LeafPath) -> Bool {
   (a.item as String) == (b.item as String) && a.stage == b.stage && a.piece == b.piece && a.member == b.member
+}
+
+// =========================== REPLAN CRITERION CLASSIFIER ===========================
+// Serves gunbc.plans.findings_reach_a_replan under
+// gunbc.design_ruling::escalation_meeting_a_replan_criterion_owes_a_replan_decision_2026_11_27.
+// ONE classifier, modeled before any route consumes it, says which escalations meet a replan
+// criterion so the continuation, supervisor, goal-audit and retry routes cannot each decide for
+// themselves and disagree (the node's displaced cost). The criterion is concrete evidence that the
+// node's premise, boundary, approach, red control or acceptance command is false or insufficient
+// for its intention. The decision is made from the TYPE of the escalation source alone: the
+// classifier reads each carrier's variant and never reads a String field, so a TYPED plan defect
+// (a supervisor VerdictPlanDefect) is told apart from an infrastructure-only refusal by its shape,
+// not by the prose a carrier happens to carry. The typed replan decision (stage 1) and every route
+// that would consume this classifier are OUT OF SCOPE here.
+//
+// THE SOURCES, each read from its existing typed carrier (never from rendered text):
+//   worker submission     gunbc.roadmap.roadmap_submission SubmissionReadiness
+//                         (SubmissionBlocked, SubmissionNeedsContext) -- produced by the worker's
+//                         capture declaration;
+//   supervisor verdict    gunbc.roadmap.roadmap_supervisor SupervisorVerdict (VerdictPlanDefect,
+//                         VerdictStuck), carried by gunbc.harness.harness_turn SupervisionStopVerdict
+//                         (StoppedBySupervisor) -- produced when the convened supervisor stops the
+//                         session with its typed cause;
+//   goal audit            gunbc.roadmap.roadmap_review_role CriterionStanding for the goal-audit
+//                         criterion (via criterion_standing / goal_audit_reconcile) -- produced when
+//                         the goal audit ADMITS a changes-requested finding on the goal-vs-acceptance
+//                         question; a crashed/absent/undecodable verdict is the SAME carrier read as a
+//                         no-verdict standing and does NOT meet (never goal_audit_approved's Bool);
+//   attempt budget        gunbc.roadmap.roadmap_attempt_continuation ContinuationPlan
+//                         (Refuse { cause: RetryExhausted }) -- produced when the belt's bound on
+//                         retrying an infrastructure-refused verification is spent.
+
+// WHY a source meets, does not, or is a declared frontier, carried as a typed reason so the decision
+// itself never rests on prose. Each name is the distinction the classifier drew from the type.
+type ReplanCriterionCause
+  = TypedPlanDefectVerdict
+  // Goal audit, decided from the typed CriterionStanding. Only an admitted changes-requested finding
+  // meets; the audit approving does not, and every no-verdict / infrastructure standing is named here
+  // so a crashed or absent audit is reported as such, never as a plan defect.
+  | GoalAuditFindingAdmitted
+  | GoalAuditApproved
+  | GoalAuditReviewerCannotJudge
+  | GoalAuditReviewerExitedWithoutVerdict
+  | GoalAuditReviewerSignaledWithoutVerdict
+  | GoalAuditReviewerUnobserved
+  | GoalAuditReviewerRunningNoVerdict
+  | GoalAuditVerdictUndecodable
+  | GoalAuditVerdictUnreadable
+  | GoalAuditAwaitingReviewer
+  | SubmissionDeclaresReady
+  | SubmissionCauseCarriedOnlyAsProse
+  | SupervisorVerdictNotAPlanDefect
+  | AttemptBudgetIsInfrastructureRefusal
+  // The frontier trigger: the worker's disproved-premise declaration, whose carrier does not exist yet
+  // and is owned by the sibling node disproved-premise-is-a-submission-outcome. It is a TYPED trigger,
+  // never a string guessed from text.
+  | FrontierTriggerDisprovedPremiseIsASubmissionOutcome
+
+// THE ONE ANSWER. A source either meets the criterion, does not, or is a declared frontier whose
+// decision another node owns -- never silently folded into either of the first two.
+type ReplanCriterion
+  = MeetsReplanCriterion { cause: ReplanCriterionCause }
+  | DoesNotMeetReplanCriterion { cause: ReplanCriterionCause }
+  | ReplanCriterionUnhandled { trigger: ReplanCriterionCause }
+
+// AN ESCALATION, one belt attempt's typed source, as the classifier sees it. The payloads are the
+// TYPED CARRIERS themselves; the prose a carrier carries alongside them is deliberately absent from
+// every arm, which is what makes the classifier's "from the type alone" guarantee structural.
+type ReplanEscalation
+  = FromWorkerSubmission { readiness: SubmissionReadiness }
+  | FromSupervisorVerdict { verdict: SupervisorVerdict }
+  | FromGoalAudit { standing: CriterionStanding }
+  | FromAttemptBudget
+  | FromDisprovedPremise
+
+// WORKER SUBMISSION, decided from SubmissionReadiness alone.
+// TRAP (the node's second): WorkerSubmission carries its cause only as `explanation: String` -- an
+// explanation, never a typed cause. So a blocked-because-infrastructure source cannot be told apart
+// from a blocked-because-the-plan-is-wrong without reading prose, and the classifier may not read
+// prose. Decided from the type alone, SubmissionBlocked and SubmissionNeedsContext therefore DO NOT
+// meet the criterion until a typed cause exists on the arm. The red control's infrastructure case is
+// exactly this arm.
+fn replan_criterion_for_worker_submission(readiness: SubmissionReadiness) -> ReplanCriterion {
+  match readiness {
+    SubmissionReady => DoesNotMeetReplanCriterion { cause: SubmissionDeclaresReady }
+    SubmissionBlocked => DoesNotMeetReplanCriterion { cause: SubmissionCauseCarriedOnlyAsProse }
+    SubmissionNeedsContext => DoesNotMeetReplanCriterion { cause: SubmissionCauseCarriedOnlyAsProse }
+  }
+}
+
+// SUPERVISOR VERDICT, decided from SupervisorVerdict alone. VerdictPlanDefect is a TYPED plan defect:
+// the supervisor decided, inside the paused session, that the plan itself is at fault, so the verdict
+// is exactly the criterion and it MEETS from its variant. VerdictStuck is typed but is not a plan
+// defect (a session that cannot progress is not yet evidence the plan is false), and Continue/Steer
+// are not stops at all: none of them meets.
+fn replan_criterion_for_supervisor_verdict(verdict: SupervisorVerdict) -> ReplanCriterion {
+  match verdict {
+    VerdictPlanDefect { defect: _ } => MeetsReplanCriterion { cause: TypedPlanDefectVerdict }
+    VerdictStuck { cause: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
+    VerdictContinue { basis: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
+    VerdictSteer { direction: _ } => DoesNotMeetReplanCriterion { cause: SupervisorVerdictNotAPlanDefect }
+  }
+}
+
+// GOAL AUDIT, decided from the TYPED CriterionStanding (obtained from the goal audit's one criterion
+// via criterion_standing / goal_audit_reconcile), NEVER from goal_audit_approved: that Bool is
+// review_all_approved, false for EVERY non-approved standing, so an infrastructure failure (a reviewer
+// that crashed, was signaled, exited without a verdict, was unobserved, or is still running; an
+// unreadable or undecodable verdict file) would otherwise be read as "the acceptance command could pass
+// with the goal unmet" -- turning an infrastructure failure into a replan, exactly what this classifier
+// exists to prevent. Only an ADMITTED CriterionChangesRequested meets; the audit approving does not.
+// CannotJudge does NOT meet: it is the reviewer declining to judge (uncertainty), not an admitted
+// finding that the acceptance command is insufficient -- fail-closed, an unjudgeable goal is an audit
+// gap to retry, not concrete evidence the plan's acceptance is false.
+//
+// WHY ANY admitted goal-audit changes-requested meets, whatever the reason text: the classifier decides
+// from the type alone and NEVER reads the reason prose, so it cannot tell a changes-requested whose
+// reason is "the acceptance command could pass with the goal unmet" from one whose reason is "the change
+// does not discharge the goal." Both are the audit ADMITTING its goal-vs-acceptance question failed --
+// the acceptance the node is closed by cannot be trusted for its intention -- so both are the criterion,
+// and the cause is named for the admitted finding (GoalAuditFindingAdmitted) rather than the narrower
+// sub-finding, so it does not over-claim.
+fn replan_criterion_for_goal_audit(standing: CriterionStanding) -> ReplanCriterion {
+  match standing {
+    CriterionChangesRequested { key: _, reasons: _ } => MeetsReplanCriterion { cause: GoalAuditFindingAdmitted }
+    CriterionApproved { key: _, summary: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditApproved }
+    CriterionCannotJudge { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerCannotJudge }
+    CriterionReviewerExitedWithoutVerdict { key: _, exit_code: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerExitedWithoutVerdict }
+    CriterionReviewerSignaledWithoutVerdict { key: _, signal: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerSignaledWithoutVerdict }
+    CriterionReviewerUnobserved { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerUnobserved }
+    CriterionReviewerRunning { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerRunningNoVerdict }
+    CriterionUndecodable { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUndecodable }
+    CriterionUnreadable { key: _, detail: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUnreadable }
+    CriterionAwaitingReviewer { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditAwaitingReviewer }
+  }
+}
+
+// ATTEMPT BUDGET (an exhausted retry), the belt's bound on retrying an INFRASTRUCTURE-refused
+// verification being spent (ruling infrastructure_refusal_is_retried_to_a_bound). The consumer derives
+// this arm by matching gunbc.roadmap.roadmap_attempt_continuation's ContinuationPlan for the TYPED
+// Refuse { cause: RetryExhausted }; the classifier itself stays decoupled from that module (which
+// depends on this one). The arm is typed but it is INFRASTRUCTURE, not evidence the plan is false, so
+// it does NOT meet -- the same discipline that keeps a worker's untyped blocked from meeting, applied
+// to a source that IS typed.
+fn replan_criterion_for_attempt_budget() -> ReplanCriterion {
+  DoesNotMeetReplanCriterion { cause: AttemptBudgetIsInfrastructureRefusal }
+}
+
+// DISPROVED PREMISE -- the frontier arm (the node's first trap). The worker's disproved-premise
+// declaration has no carrier yet; it is owned by the sibling node
+// disproved-premise-is-a-submission-outcome, which declares its decode and its evidence requirement.
+// A declaration WITH evidence would meet the criterion (it is the clearest evidence the premise is
+// false), but that arm cannot be decided here without inventing the carrier or guessing from prose,
+// so the classifier DECLARES it unhandled with the owning node as its typed trigger. Nothing reads
+// text to guess it.
+fn replan_criterion_for_disproved_premise() -> ReplanCriterion {
+  ReplanCriterionUnhandled { trigger: FrontierTriggerDisprovedPremiseIsASubmissionOutcome }
+}
+
+// THE CLASSIFIER: one source in, one answer out. Each source routes to the classifier that reads its
+// own typed carrier; nothing here matches on prose.
+fn meets_replan_criterion(source: ReplanEscalation) -> ReplanCriterion {
+  match source {
+    FromWorkerSubmission { readiness } => replan_criterion_for_worker_submission(readiness: readiness)
+    FromSupervisorVerdict { verdict } => replan_criterion_for_supervisor_verdict(verdict: verdict)
+    FromGoalAudit { standing } => replan_criterion_for_goal_audit(standing: standing)
+    FromAttemptBudget => replan_criterion_for_attempt_budget()
+    FromDisprovedPremise => replan_criterion_for_disproved_premise()
+  }
+}
+
+// WHETHER THE ANSWER MEETS, for a consumer. It is true only of MeetsReplanCriterion: a frontier arm
+// is reported as NOT meeting here, but that is not the same fact as DoesNotMeet -- the frontier arm
+// itself (matched, not folded) is what says another node owns the decision.
+fn replan_criterion_meets(criterion: ReplanCriterion) -> Bool {
+  match criterion {
+    MeetsReplanCriterion { cause: _ } => true
+    DoesNotMeetReplanCriterion { cause: _ } => false
+    ReplanCriterionUnhandled { trigger: _ } => false
+  }
+}
+
+// WHETHER THE ANSWER IS A DECLARED FRONTIER, for a consumer that must not treat another node's
+// decision as a "does not meet".
+fn replan_criterion_is_frontier(criterion: ReplanCriterion) -> Bool {
+  match criterion {
+    MeetsReplanCriterion { cause: _ } => false
+    DoesNotMeetReplanCriterion { cause: _ } => false
+    ReplanCriterionUnhandled { trigger: _ } => true
+  }
 }

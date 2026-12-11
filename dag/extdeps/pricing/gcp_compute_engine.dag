@@ -1,0 +1,198 @@
+module extdeps.pricing.gcp_compute_engine
+
+import std.types { List, NonEmptyStr }
+import std.nat { Nat }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.measure {
+  ByteSize,
+  HardwareThreadCount,
+  MoneyPerHour,
+  byte_size,
+  hardware_thread_count,
+  money_amount_micro,
+}
+import extdeps.currency.currency { Usd }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority }
+import extdeps.uri { Uri, Https }
+
+// GOOGLE COMPUTE ENGINE'S PUBLISHED SPOT PRICES, for the machine shapes that are comparable to the owned fleet's
+// hosts (gunbc.design_ruling::work_is_valued_at_comparable_gcp_spot_rates_2026_12_08). One upstream, one module:
+// Compute Engine's price list and the machine-series facts its prices are for. Which shape is comparable to which
+// host is NOT a fact of this upstream; it is a parameter of the owned fleet (gunbc.fleet.fleet_work_market_value).
+//
+// SPOT PRICES MOVE. Google states that they "are variable and can change up to once every day" (anchor page, "How
+// Spot VM pricing works", read 2026-12-08). So every price row is an OBSERVATION with the date it was read, named
+// with that date, and a later reading is a new row beside it, never an edit of this one.
+//
+// WHERE THE FIGURES WERE READ, AND THE PRODUCER THAT SHOULD RE-DERIVE THEM. The rows below were read on 2026-12-08
+// from the server-rendered tables of the anchor page with its region selector at Iowa (us-central1), which is the
+// page's default: "Tau T2A standard machine types" and the accelerator-optimized G4 table, column "Current Spot
+// pricing (USD)". The same G4 figures appear on the accelerator-optimized pricing page (further citation), which
+// agrees. The machine-readable source is the Cloud Billing Catalog API (cloudbilling.googleapis.com
+// v1/services/6F81-5844-456A/skus, usage type Preemptible). It was tried first, on 2026-12-08, and refused: 403
+// PERMISSION_DENIED with the operator's gcloud token (no quota project with the Billing API enabled), after which the
+// token expired. No committed producer re-derives these rows yet; a catalog-API read through extdeps.cloud.gcp's
+// token route is the producer, and its absence is why they are dated transcriptions. Until it exists, a consumer
+// treats a row older than the day it is used as a stale fact.
+
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "cloud.google.com/spot-vms/pricing"
+  }
+}
+
+data gcp_accelerator_optimized_pricing_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "cloud.google.com/products/compute/pricing/accelerator-optimized"
+  }
+}
+
+data gcp_general_purpose_machines_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "cloud.google.com/compute/docs/general-purpose-machines"
+  }
+}
+
+data gcp_accelerator_optimized_machines_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "cloud.google.com/compute/docs/accelerator-optimized-machines"
+  }
+}
+
+data gcp_regions_zones_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "cloud.google.com/compute/docs/regions-zones"
+  }
+}
+
+// THE MACHINE SERIES whose shapes are priced below, as Google describes them. A series' facts are stable across price
+// changes, so they are rows of their own and a price row names its series.
+//
+// T2A (general-purpose machines page, read 2026-12-08): "The Tau T2A machine series runs on the Ampere Altra Arm
+// processor with a base frequency of 3.0 GHz. Tau T2A offers predefined machine types with 1 to 48 vCPUs, supports 4
+// GB of memory per vCPU" and "doesn't support simultaneous multithreading (SMT)", so one vCPU is one physical core.
+// Google does not name the Altra SKU.
+//
+// G4 (accelerator-optimized machines page, read 2026-12-08): "The G4 machine series uses the AMD EPYC Turin CPU
+// platform and features NVIDIA RTX PRO 6000 Blackwell Server Edition GPUs", 96 GB GDDR7 per GPU; g4-standard-48 is
+// one GPU with 48 vCPUs and 180 GB. The GPU is the Server Edition, which extdeps.gpu.nvidia models as its own row.
+type GcpMachineSeries
+  = GcpTauT2a
+  | GcpG4
+
+type GcpAttachedGpus
+  = GcpNoGpu
+  | GcpGpusAttached { catalog: DeclarationRef, count: Nat }
+
+data gcp_g4_gpu_catalog: DeclarationRef = DeclarationRef {
+  module_path: "extdeps.gpu.nvidia",
+  decl_name: "nvidia_rtx_pro_6000_server_catalog",
+  field: WholeDeclaration,
+}
+
+// ONE PREDEFINED MACHINE TYPE'S SPOT PRICE IN ONE REGION, ON ONE DAY. The price is the whole machine's, as the page
+// prints it: a G4 price includes its vCPUs and memory, and nothing here splits it into a GPU share, because the page
+// publishes no split.
+type GcpSpotMachinePrice {
+  machine_type: NonEmptyStr
+  series: GcpMachineSeries
+  region: NonEmptyStr
+  vcpus: HardwareThreadCount
+  memory_bytes: ByteSize
+  gpus: GcpAttachedGpus
+  spot_hourly: MoneyPerHour
+  observed_on: NonEmptyStr
+  standing: CitedFigureStanding
+}
+
+fn gibibytes(count: Nat) -> ByteSize {
+  byte_size(count: count * 1073741824)
+}
+
+fn usd_micros_per_hour(micros: Nat) -> MoneyPerHour {
+  MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd }
+}
+
+// THE REGION, and why this one: us-central1 (Iowa) is where both comparable series are offered -- T2A in zones a, b
+// and f, G4 in b, c and f (regions-zones page, read 2026-12-08), so us-central1-b and -f offer both -- and it is the
+// pricing pages' default region. A price in another region is a different row, not this one rescaled.
+data gcp_comparable_region: NonEmptyStr = "us-central1"
+
+data gcp_spot_read_2026_12_08: NonEmptyStr = "2026-12-08"
+
+data gcp_t2a_standard_1_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
+  machine_type: "t2a-standard-1",
+  series: GcpTauT2a,
+  region: gcp_comparable_region,
+  vcpus: hardware_thread_count(1),
+  memory_bytes: gibibytes(count: 4),
+  gpus: GcpNoGpu,
+  spot_hourly: usd_micros_per_hour(micros: 20698),
+  observed_on: gcp_spot_read_2026_12_08,
+  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+data gcp_t2a_standard_48_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
+  machine_type: "t2a-standard-48",
+  series: GcpTauT2a,
+  region: gcp_comparable_region,
+  vcpus: hardware_thread_count(48),
+  memory_bytes: gibibytes(count: 192),
+  gpus: GcpNoGpu,
+  spot_hourly: usd_micros_per_hour(micros: 993504),
+  observed_on: gcp_spot_read_2026_12_08,
+  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+data gcp_g4_standard_48_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
+  machine_type: "g4-standard-48",
+  series: GcpG4,
+  region: gcp_comparable_region,
+  vcpus: hardware_thread_count(48),
+  memory_bytes: gibibytes(count: 180),
+  gpus: GcpGpusAttached { catalog: gcp_g4_gpu_catalog, count: 1 },
+  spot_hourly: usd_micros_per_hour(micros: 1737880),
+  observed_on: gcp_spot_read_2026_12_08,
+  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+data gcp_g4_standard_96_spot_us_central1_2026_12_08: GcpSpotMachinePrice = GcpSpotMachinePrice {
+  machine_type: "g4-standard-96",
+  series: GcpG4,
+  region: gcp_comparable_region,
+  vcpus: hardware_thread_count(96),
+  memory_bytes: gibibytes(count: 360),
+  gpus: GcpGpusAttached { catalog: gcp_g4_gpu_catalog, count: 2 },
+  spot_hourly: usd_micros_per_hour(micros: 3475760),
+  observed_on: gcp_spot_read_2026_12_08,
+  standing: CitedToAuthority { authority: extdeps_external_authority_anchor },
+}
+
+data gcp_spot_machine_prices: List<GcpSpotMachinePrice> = [
+  gcp_t2a_standard_1_spot_us_central1_2026_12_08,
+  gcp_t2a_standard_48_spot_us_central1_2026_12_08,
+  gcp_g4_standard_48_spot_us_central1_2026_12_08,
+  gcp_g4_standard_96_spot_us_central1_2026_12_08,
+]
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.pricing.gcp_compute_engine",
+      decl_name: "GcpSpotMachinePrice",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [
+    gcp_accelerator_optimized_pricing_authority,
+    gcp_general_purpose_machines_authority,
+    gcp_accelerator_optimized_machines_authority,
+    gcp_regions_zones_authority,
+  ]
+}

@@ -257,5 +257,18 @@ fn uncataloged_program(invocation: NonEmptyStr) -> ProgramIdentity
     // so answer_on/LocalCommandHost genuinely cannot spawn it and the leg comes back as the typed
     // LegNotDispatched, never a fabricated exit code (gunbc.design_argument::fail_closed).
     decl_ref(module_path: "test.claim.machine_intake.mtcollins_member_leg_producer_local_wet", decl_name: "never_spawned_readback_executable"),
+    // CONTROL-ONLY MINT ROWS (A2 slice 2, PR #17656): the executing controls of the lease and the
+    // emitted trampoline run real host legs (sh, flock, stat, mkdir, touch, readlink) through the
+    // parameterized builder. Each funnel is ONE reviewed builder row in its witness; no production
+    // caller is admitted here, and no new mint is created.
+    decl_ref(module_path: "test.claim.live_deploy.release_pair_activation_exec_witness", decl_name: "w_uncataloged"),
+    decl_ref(module_path: "test.claim.live_deploy.release_pair_launcher_witness", decl_name: "w_l_uncataloged"),
+    decl_ref(module_path: "test.claim.live_deploy.release_pair_launcher_emission_witness", decl_name: "e_uncataloged"),
+    // FENCED-EXECUTION ROWS (A2 slice 2, PR #17656): the deployment-execution lease runs fixed host
+    // rows -- the discovery/identity legs through sh and stat, the wrap through the shared absolute
+    // flock row. Fixed literals only, same class as the bash/aws/coreutils rows above.
+    decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "lease_stat_program"),
+    decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "lease_sh_program"),
+    decl_ref(module_path: "gunbc.live_deploy.deployment_execution_lease", decl_name: "lease_flock_wrap_program"),
   ]
   = ProgramIdentity { invocation: invocation, catalog: UncatalogedDebt }

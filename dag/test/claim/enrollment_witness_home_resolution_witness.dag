@@ -1,0 +1,481 @@
+module test.claim.enrollment_witness_home_resolution_witness
+
+// THE TWO NAMED CONSUMER ENROLLMENTS RESOLVE AGAINST THEIR REAL HOMES.
+//
+// Restored identity (this node, layer-zero-bounded-checks-are-ported-to-the-keyed-read, gunbc#17517 /
+// squash 3839fd3e9b7 deleted it). The deleted claim was
+// `v2.test.claim.enforcement.enrollment_witness_resolution_witness.gate_is_green_at_base_over_the_real_corpus`
+// (src/v2/test/claim/enforcement/enrollment_witness_resolution_witness.dag:211 at 3839fd3e9b7^). It did
+// TWO different things, and the two get DIFFERENT dispositions:
+//
+//   RETIRED -- the genuinely global half. `enforcement_consistency_live()`,
+//   `all_intents_admissible(intents: standing_intent_registry)` and
+//   `non_empty(xs: coverage_receipts_from(facts: enforcement_corpus_facts()))` quantified over EVERY
+//   Blocking contract, EVERY standing intent and the WHOLE-CORPUS declaration census. There is no named
+//   file and no named declaration in them: the scanned population IS the subject, so no keyed read of a
+//   named home could observe what they asked. That half is a legitimate retirement, and it is retired --
+//   no corpus walk returns here.
+//
+//   PORTED -- the bounded half, this module. Two NAMED consumer witnesses,
+//   `lens_contract_cost.consumer_witness` and
+//   `lens_contract_emitted_binary_effect_confinement.consumer_witness`, must resolve as
+//   EnrolledInFloorRoster. The read restores the part of that obligation it can actually establish --
+//   the home reads, the path it derives is the promised entry, and the promised name is declared there as
+//   a value -- and the KIND-dependent conclusion is withheld at a named prerequisite, because the keyed
+//   read returns a parsed node and nothing on that route conserves fn-vs-data kind (see
+//   `EnrollmentDeclarationKind`). The enrollment is therefore reported and pinned as WITHHELD over the real
+//   homes, never as credited. Each is one declaration in one named file, so the observation comes back on
+//   `v2.compiler.module_file_read.home_module_read` of that file (which since gunbc#17623 refuses a file
+//   whose header names another module, so a moved or renamed home cannot stand in for the promised one).
+//   The roster half of the obligation is taken from the real generated roster through
+//   `v2.workflow.enforcement_live.enforcement_ci_witness_entries`, which projects
+//   `gunbc.commit_workflow.commit_gate_roster`: a named generated roster, not a corpus walk.
+//
+// WHY THIS FILE IS IN THE DAG LANE AND NOT IN THE src/v2 FILE THAT LOST THE CHECK. The port was first
+// written where the deleted identity lived, and there it cannot be executed: `gunbc test
+// //v2/test/claim/enforcement/enforcement_witness_resolution_witness:all` adjudicates through the emitted
+// native closure, and as soon as a claim in that file performs a keyed read the run ends in
+// `ACQUISITION-REFUSED` with `reason: "acquisition_refused"` and `correction: Unavailable { reason:
+// ExternalContractUnknown }`, the first tail diagnostic naming the module the emitted front end could not
+// front-end (`module extdeps.cloud.gcp.gcp at dag:extdeps/cloud/gcp/gcp.dag did not front-end:
+// body_lowering_reason_interface_member_unmodeled`), and NO claim in the file -- not the six that were
+// already there -- reports a verdict line. A port nobody can run is not a restored check, so the bounded
+// half lands on the lane where the keyed read executes and its red control can be EXECUTED. The src/v2
+// file is left exactly as it is on main. The named frontier for what blocked the src/v2 landing is
+// recorded in the PR body with these two diagnostics as its discriminators.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface). `the_two_named_enrollments_resolve_against_their_real_homes`
+// is this module's ONE inhabitance claim: the only claim that reads a real home, and it reads each of the
+// two homes EXACTLY ONCE, both under ONE prepared front end, per
+// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run -- two different homes is one
+// preparation plus two parses. There is no cache, no memo and no module-scope data row of read output:
+// `enrollment_observe_home` is a fn called from that claim alone. The module's other five claims judge
+// supplied observations shaped exactly like the one the read hands over.
+//
+// NOTHING SUPPLIED THAT THE READ DID NOT SHOW, AND NOTHING WITHHELD THAT SURVIVES. The decision consumes
+// only what the read established: the module name it read, the file path IT derived, and the PARSED
+// declaration node of the declaration whose lexeme equals the row's promised function name and which the
+// SHARED predicate `v2.compiler.lexical_scope.declaration_names_value` says names a value. A refused read
+// (`HomeModuleUnread`) contributes no declaration, so the enrollment is NOT credited -- the claim fails
+// closed instead of surviving on an absence it never observed (gunbc.design_argument::fail_closed). The
+// supplied controls pin those ways one by one, and they pin the two directions of the KIND question over a
+// kind a control asserts: a fn-kind fact for the promised row is credited by the production resolver, and a
+// same-named, same-path `data` declaration is not. What no claim in this file does is mint a kind out of a
+// parsed node -- that was the defect this correction removed.
+
+import std.types { Bool, List, String }
+import std.algebra { Cons, for_all }
+import std.optional { Absent, Optional, Present }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.node { Atom, Node, TypeNode, symbol_lexeme }
+import v2.std.decl_index { DeclFact, DataItem, FnItem, ItemKind, decl_facts_is_fn_like, qualified_name_from_module }
+import v2.lens.enforcement.vocab {
+  ConsumerWitnessBinding, EnrolledInFloorRoster, EnrollmentWitnessUnresolved,
+  BoundConsumerWitness, NoConsumerWitness,
+  consumer_kind_eq, consumer_is_live
+}
+import v2.lens.enforcement.contract {
+  LensContract,
+  lens_contract_cost,
+  lens_contract_emitted_binary_effect_confinement
+}
+import v2.lens.enforcement.receipts { consumer_enrolled_for }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.workflow.enforcement_live { enforcement_ci_witness_entries }
+
+// The two named homes, spelled as module names. Their correspondence to the contracts' roster rows is NOT
+// assumed: the facts below are built only when the keyed read's derived path equals the contract's promised
+// entry, so a home whose file moved -- or whose header names another module, which the read itself refuses
+// since gunbc#17623 -- starves the enrollment and goes red here.
+data cost_witness_home: String = "v2.test.claim.complexity_gate.budget_roster_completeness"
+
+data effect_confinement_witness_home: String = "v2.test.claim.emitted_binary_effect_confinement_red_control"
+
+// What ONE keyed read of ONE named home establishes for this obligation. `read` is false only when the read
+// itself refused; `promised_declaration` carries the PARSED node of the promised declaration -- zero
+// length when the home was not read or does not declare that name as a value. Zero length is the shape of
+// "this read did not establish it", which is why it withholds the conclusion instead of answering no.
+// `file` is OPTIONAL because the read's own refusal sum is (v2.compiler.module_file_read: `HomeModuleUnread`
+// carries `file: Optional<String>`, `Absent` when the home's name derives no file at all), and a dotted
+// module name is never stood in for a path here -- `Absent` simply fails the path test below.
+type EnrollmentHomeObservation {
+  home: String
+  file: Optional<String>
+  read: Bool
+  promised_declaration: List<Node>
+  kind_evidence: EnrollmentDeclarationKind
+}
+
+// WHETHER THE ROUTE THAT PRODUCED AN OBSERVATION ESTABLISHED THE DECLARATION'S KIND. The keyed read hands
+// over a PARSED NODE, and nothing on that route conserves the fn-vs-data distinction: a `data` declaration
+// lowers to a nullary arrow, so the shared value-naming predicate `declaration_names_value` admits both,
+// while the census authority `v2.std.decl_index.decl_facts_is_fn_like` -- which the PRODUCTION resolver
+// `v2.lens.enforcement.receipts.witness_decl_resolves` requires, and which rejects `DataItem` -- answers
+// only for a kind somebody already established. Minting `FnItem` from evidence that shows only a
+// value-naming declaration would fabricate the kind and hand the resolver a fact it cannot audit, so the
+// live read answers `KindNotEstablished` and the enrollment's KIND-DEPENDENT conclusion is withheld at that
+// named prerequisite: `keyed-read-conserves-declaration-kind-fn-vs-data` (roadmap node rn_Y1BZ15Z8YBS7G0R09D2GJVEUP8,
+// filed on main by gunbc#17682 FROM THIS WITNESS's review, a prerequisite of this work item). Its own text records
+// the same facts this comment states: `declaration_names_value` answers true for any Arrow connective so a lowered
+// data declaration and a nullary function are indistinguishable, `decl_facts_is_fn_like` decides on an `ItemKind`
+// the HOST route supplied, and the authored kind's only producer is `v2.compiler.body_lowering_fold
+// body_lower_data_decl_to_member` -> `body_lower_constant_member_arrow`, which writes a `ConstantMemberEdge` that
+// `v2.std.node_query.arrow_constant_member_codomain` reads -- whether THAT marker survives the keyed read into a
+// `ModuleRootBinding` is exactly what that node must establish by execution. No consumer may pre-empt it: the repair
+// is that node's, and this conjunct becomes live only when it lands, never by a witness-local classifier.
+// It is a DIFFERENT prerequisite from `keyed-read-conserves-construction-spelling-provenance`, which
+// conserves constructor occurrence vs authored identity and says nothing about declaration kind.
+// A SUPPLIED control may assert a kind, which is how both directions of the decision -- a fn-kind fact is
+// credited, a same-named data-kind fact is not -- stay pinned without the witness minting one from a node.
+type EnrollmentDeclarationKind = KindEstablished(ItemKind) | KindNotEstablished { cause: String }
+
+// The path the read derived, but ONLY when the read read the file and the path it derived IS the entry the
+// roster row promises. One copy of that test, and its answer is a path or nothing: when it is `Absent`
+// there is no path to write into a fact, which is the shape of "this read did not establish it".
+fn enrollment_matched_path(observation: EnrollmentHomeObservation, promised_entry: String) -> Optional<String> {
+  match observation.file {
+    Absent => Absent
+    Present { value: derived } =>
+      if observation.read && derived == promised_entry {
+        Present { value: derived }
+      } else {
+        Absent
+      }
+  }
+}
+
+fn enrollment_binding_is_promised(binding: ModuleRootBinding, wanted: String) -> Bool {
+  symbol_lexeme(sym: binding.name) == wanted
+    && declaration_names_value(declaration: binding.declaration)
+}
+
+// ONE keyed read of ONE named home. The only place in this file that touches a real file.
+fn enrollment_observe_home(
+  home: String,
+  promised_function: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> EnrollmentHomeObservation {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleUnread { home: h, file: f, cause: _ } =>
+      EnrollmentHomeObservation {
+        home: h,
+        file: f,
+        read: false,
+        promised_declaration: [],
+        kind_evidence: KindNotEstablished { cause: "the home was never read" }
+      }
+    HomeModuleParsed { home: h, file: f, root: _, imported: _, bindings: bindings } =>
+      EnrollmentHomeObservation {
+        home: h,
+        file: Present { value: f },
+        read: true,
+        kind_evidence: KindNotEstablished {
+          cause: concat("the keyed read of ", h, " yields a parsed node, and no authority on this route conserves fn-vs-data declaration kind")
+        },
+        promised_declaration: fold(bindings, init: [], f: fn(acc, binding) {
+          if enrollment_binding_is_promised(binding: binding, wanted: promised_function) {
+            Cons { head: binding.declaration, tail: acc }
+          } else {
+            acc
+          }
+        })
+      }
+  }
+}
+
+// The decision, run over an OBSERVATION (live, or supplied by a control) rather than over a read: the fact
+// for the census exists only when the read said it read the file, the file it derived IS the entry the
+// roster row promises, and the declaration node it carries is the promised one.
+fn enrollment_row_facts(
+  observation: EnrollmentHomeObservation,
+  promised_entry: String,
+  promised_function: String
+) -> List<DeclFact> {
+  match enrollment_matched_path(observation: observation, promised_entry: promised_entry) {
+    Absent => []
+    Present { value: derived } =>
+      // NO KIND IS MINTED HERE. A fact exists only when some authority established the kind; the live read
+      // never establishes one, so the live path produces no facts and the enrollment stays withheld.
+      match observation.kind_evidence {
+        KindNotEstablished { cause: _ } => []
+        KindEstablished(kind) =>
+          fold(observation.promised_declaration, init: [], f: fn(acc, node) {
+            Cons {
+              head: DeclFact {
+                qualified_name: qualified_name_from_module(module_name: observation.home, name: promised_function),
+                name: promised_function,
+                kind: kind,
+                node: node,
+                rel_path: derived
+              },
+              tail: acc
+            }
+          })
+      }
+  }
+}
+
+// WHAT THE READ ALONE ESTABLISHES, with no kind anywhere in it: the read read the file, the path it
+// DERIVED is the entry the roster row promises, and the promised name is declared there as a value exactly
+// once. This is the live obligation of the inhabitance claim; the kind-dependent half is separate.
+fn enrollment_home_establishes_the_promised_declaration(
+  observation: EnrollmentHomeObservation,
+  contract: LensContract
+) -> Bool {
+  match contract.consumer_witness {
+    NoConsumerWitness => false
+    BoundConsumerWitness { witness } =>
+      observation.read
+        && (match enrollment_matched_path(observation: observation, promised_entry: witness.entry) {
+             Present { value: _ } => true
+             Absent => false
+           })
+        && length(xs: observation.promised_declaration) == 1
+        // The same SHARED predicate the read applied, re-applied here so the claim states what it is
+        // credited with rather than trusting the shape of whatever observation it was handed.
+        && for_all(xs: observation.promised_declaration, predicate: fn(node) {
+             declaration_names_value(declaration: node)
+           })
+  }
+}
+
+// THE WITHHELD STATE, PINNED RATHER THAN ASSUMED: the observation carries no established kind, so the
+// census sees no fn-like fact for the promised row and the resolver answers the withheld arm, which
+// `consumer_is_live` says is not live. An implementation that minted a kind would turn this red.
+fn enrollment_kind_is_withheld(
+  observation: EnrollmentHomeObservation,
+  contract: LensContract
+) -> Bool {
+  match contract.consumer_witness {
+    NoConsumerWitness => false
+    BoundConsumerWitness { witness } => {
+      match observation.kind_evidence {
+        KindEstablished(_) => false
+        KindNotEstablished { cause: _ } =>
+          length(xs: enrollment_row_facts(
+            observation: observation,
+            promised_entry: witness.entry,
+            promised_function: witness.function
+          )) == 0
+            && consumer_kind_eq(
+              a: consumer_enrolled_for(
+                binding: contract.consumer_witness,
+                ci_entries: enforcement_ci_witness_entries(),
+                prepush_entries: [],
+                facts: []
+              ),
+              b: EnrollmentWitnessUnresolved
+            )
+            && consumer_is_live(k: EnrollmentWitnessUnresolved) == false
+      }
+    }
+  }
+}
+
+fn enrollment_contract_row(observation: EnrollmentHomeObservation, contract: LensContract) -> Bool {
+  match contract.consumer_witness {
+    NoConsumerWitness => false
+    BoundConsumerWitness { witness } => {
+      let facts = enrollment_row_facts(
+        observation: observation,
+        promised_entry: witness.entry,
+        promised_function: witness.function
+      )
+      length(xs: facts) == 1
+        && for_all(xs: facts, predicate: fn(fact) { decl_facts_is_fn_like(kind: fact.kind) })
+        && consumer_kind_eq(
+          a: consumer_enrolled_for(
+            binding: contract.consumer_witness,
+            ci_entries: enforcement_ci_witness_entries(),
+            prepush_entries: [],
+            facts: facts
+          ),
+          b: EnrolledInFloorRoster
+        )
+    }
+  }
+}
+
+// THE ONE INHABITANCE CLAIM OF THIS MODULE. Both keyed reads happen here and nowhere else.
+test fn the_two_named_enrollments_resolve_against_their_real_homes() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let cost = lens_contract_cost
+      let confinement = lens_contract_emitted_binary_effect_confinement
+      let cost_home = enrollment_observe_home(
+        home: cost_witness_home,
+        promised_function: enrollment_promised_function(binding: cost.consumer_witness),
+        prepared: prepared,
+        lex: lex
+      )
+      let confinement_home = enrollment_observe_home(
+        home: effect_confinement_witness_home,
+        promised_function: enrollment_promised_function(binding: confinement.consumer_witness),
+        prepared: prepared,
+        lex: lex
+      )
+      enrollment_home_establishes_the_promised_declaration(observation: cost_home, contract: cost)
+        && enrollment_home_establishes_the_promised_declaration(
+          observation: confinement_home,
+          contract: confinement
+        )
+        && enrollment_kind_is_withheld(observation: cost_home, contract: cost)
+        && enrollment_kind_is_withheld(observation: confinement_home, contract: confinement)
+    }
+  }
+}
+
+// The function name a contract's row promises, or the empty string when the contract has no consumer
+// witness at all (which the row decision below refuses anyway).
+fn enrollment_promised_function(binding: ConsumerWitnessBinding) -> String {
+  match binding {
+    NoConsumerWitness => ""
+    BoundConsumerWitness { witness } => witness.function
+  }
+}
+
+// ---- SUPPLIED CONTROLS ----------------------------------------------------
+//
+// The ways an observation can WITHHOLD the enrollment, each over a population shaped like the read's
+// output, each requiring the decision to answer "not enrolled" (never the enrollment arm, and never the
+// witness-only arm either: what is being pinned is that the read's silence is not credited). The first
+// three are the read's own silences -- a refused read, a path the key derived that is not the promised
+// entry, and a home that does not declare the promised name as a value. The last two are the KIND
+// direction, run over a kind a control ASSERTS (which the live read never does): a fn-kind fact for the
+// promised row is credited, and a same-named, same-path DATA declaration is not.
+
+// A refused read contributes no declaration, so the row must be refused rather than enrolled.
+test fn an_unread_home_withholds_the_enrollment() -> Bool {
+  let withheld = EnrollmentHomeObservation {
+    home: cost_witness_home,
+    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    read: false,
+    promised_declaration: [],
+    kind_evidence: KindEstablished(FnItem)
+  }
+  !enrollment_contract_row(observation: withheld, contract: lens_contract_cost)
+}
+
+// A read of the WRONG file -- the name was read, the path the key derived is not the promised entry --
+// is not credited either. This is the conjunct that makes the header-vs-path refusal of gunbc#17623
+// observable from the consumer's side.
+test fn a_home_whose_derived_path_is_not_the_promised_entry_is_not_credited() -> Bool {
+  let witness_function = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let misplaced = EnrollmentHomeObservation {
+    home: cost_witness_home,
+    file: Present { value: "src/v2/test/claim/complexity_gate/some_other_file.dag" },
+    read: true,
+    promised_declaration: [phantom_promised_declaration_node()],
+    kind_evidence: KindEstablished(FnItem)
+  }
+  length(xs: enrollment_row_facts(
+    observation: misplaced,
+    promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
+    promised_function: witness_function
+  )) == 0
+    && !enrollment_contract_row(observation: misplaced, contract: lens_contract_cost)
+}
+
+// The home was read, the path matched, and the promised name is NOT declared as a value there: the
+// enrollment is withheld rather than assumed. (A declaration that exists but is a type or a namespace has
+// this same shape, because `declaration_names_value` is what admitted it into `promised_declaration`.)
+test fn a_home_without_the_promised_value_declaration_is_not_credited() -> Bool {
+  let witness_function = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let missing = EnrollmentHomeObservation {
+    home: cost_witness_home,
+    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    read: true,
+    promised_declaration: [],
+    kind_evidence: KindEstablished(FnItem)
+  }
+  length(xs: enrollment_row_facts(
+    observation: missing,
+    promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
+    promised_function: witness_function
+  )) == 0
+    && !enrollment_contract_row(observation: missing, contract: lens_contract_cost)
+    && consumer_kind_eq(
+      a: consumer_enrolled_for(
+        binding: lens_contract_cost.consumer_witness,
+        ci_entries: enforcement_ci_witness_entries(),
+        prepush_entries: [],
+        facts: []
+      ),
+      b: EnrollmentWitnessUnresolved
+    )
+    && consumer_is_live(k: EnrollmentWitnessUnresolved) == false
+}
+
+// A home observation for the KIND controls: everything the live read establishes (the file it derived IS
+// the promised entry, and the promised name is declared there), with the kind supplied rather than minted.
+fn enrollment_supplied_cost_home(kind: ItemKind) -> EnrollmentHomeObservation {
+  EnrollmentHomeObservation {
+    home: cost_witness_home,
+    file: Present { value: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag" },
+    read: true,
+    promised_declaration: [phantom_promised_declaration_node()],
+    kind_evidence: KindEstablished(kind)
+  }
+}
+
+// THE CREDITING DIRECTION, over a supplied kind: once an authority HAS established that the promised
+// declaration is a fn, the row resolves and the enrollment is EnrolledInFloorRoster. The live claim cannot
+// show this today, because the keyed read establishes no kind -- which is exactly why this mechanism row
+// lives here rather than being smuggled into the inhabitance claim.
+test fn an_established_fn_kind_of_the_promised_name_is_credited() -> Bool {
+  let observation = enrollment_supplied_cost_home(kind: FnItem)
+  let witness = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  length(xs: enrollment_row_facts(
+    observation: observation,
+    promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
+    promised_function: witness
+  )) == 1
+    && enrollment_contract_row(observation: observation, contract: lens_contract_cost)
+}
+
+// THE WRONG-KIND DIRECTION, and the control the review asked for: the promised fn replaced, NAME FOR NAME
+// and PATH FOR PATH, by a DATA declaration is not credited. The production resolver
+// `v2.lens.enforcement.receipts.witness_decl_resolves` requires `decl_facts_is_fn_like`, which rejects
+// `DataItem`, so the census holds no fn-like fact for the promised row and the answer is the withheld arm.
+// A witness that minted `FnItem` from the parsed node alone -- which is what this file did before this
+// correction -- would answer credited here, which is the red this control carries.
+test fn a_data_declaration_of_the_promised_name_is_not_credited() -> Bool {
+  let observation = enrollment_supplied_cost_home(kind: DataItem)
+  let witness = enrollment_promised_function(binding: lens_contract_cost.consumer_witness)
+  let facts = enrollment_row_facts(
+    observation: observation,
+    promised_entry: "src/v2/test/claim/complexity_gate/budget_roster_completeness.dag",
+    promised_function: witness
+  )
+  length(xs: facts) == 1
+    && for_all(xs: facts, predicate: fn(fact) { decl_facts_is_fn_like(kind: fact.kind) == false })
+    && !enrollment_contract_row(observation: observation, contract: lens_contract_cost)
+    && consumer_kind_eq(
+      a: consumer_enrolled_for(
+        binding: lens_contract_cost.consumer_witness,
+        ci_entries: enforcement_ci_witness_entries(),
+        prepush_entries: [],
+        facts: facts
+      ),
+      b: EnrollmentWitnessUnresolved
+    )
+}
+
+// A stand-in node for the supplied controls, which are about the DECISION and not about the body: the
+// census resolution reads rel_path, name and fn-likeness, and `decl_facts_is_fn_like` is decided by the
+// kind the observation's admission already established. Never used by the inhabitance claim, which hands
+// over the parsed node the read itself returned.
+fn phantom_promised_declaration_node() -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^phantom_enrollment_promised_declaration } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}

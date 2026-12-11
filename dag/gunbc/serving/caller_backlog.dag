@@ -10,12 +10,13 @@ import extdeps.languages.json.emit {
 }
 import extdeps.languages.json.parse {
   FieldAbsent, FieldMalformed, FieldRead, JsonDocumentParsed, JsonDocumentUnreadable,
-  json_field, json_field_bool, json_field_int, json_field_nat, json_field_string, parse_json_document,
+  json_field, json_field_bool, json_field_nat, json_field_string, parse_json_document,
 }
 import product.fabric.execution { ReservationRef }
 import product.capacity.event_chain { PartitionId }
-import product.fabric.budget { MoneyAccount, fence_admits }
-import product.capacity.lease { LeaseGrant, LeaseFence, FenceCurrent, FenceObsolete, FenceAhead, FenceForeignGrant, fence_verdict, lease_grant_expired_at }
+import product.fabric.budget { MoneyAccount, held_money_generation, money_fence_of }
+import product.capacity.lease { LeaseGrant, lease_grant_expired_at }
+import std.durable_fence { Fence, fence_verdict, fence_admits_current, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
 import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
 import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
 import std.encoding { base64_encode, UrlSafe }
@@ -23,7 +24,7 @@ import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_display_key }
 import std.durable_compare_and_set {
   ExpectSlotAbsent, ExpectSlotGeneration, CasCommitted, CasPreconditionFailed, CasStoreRefused,
   CasReadableAbsent, CasReadablePresent, CasObservedReadable, CasObservedUnreadable,
-  CasGeneration, cas_generation_count, cas_unreadable_slot_detail,
+  CasGeneration, cas_unreadable_slot_detail,
 }
 import gunbc.durable_cas_file_store {
   admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable,
@@ -35,7 +36,8 @@ import gunbc.durable_cas_file_store {
 // gunbc.serving.caller_retry_contract names the seven properties a durable caller backlog owes.
 // This module is the executing basis: one logical-work record, persisted before any offer,
 // resumed from the snapshot after a controller dies, fenced by the fabric money-lease generation
-// (product.fabric.budget fence_admits), cancelled only into a terminal phase, and bounded across
+// (product.fabric.budget money_epoch_current, over std.durable_fence fence_verdict), cancelled only
+// into a terminal phase, and bounded across
 // the WHOLE recovery history so a succeeding probe cannot reset a failing request series.
 //
 // THERE IS NO ROUTER-LOCAL QUEUE. gunbc.serving.router_realization forbids MaintainAuthoritativeBindingLedger;
@@ -112,7 +114,6 @@ fn seat_refs_agree(held: SeatRef?, expected: SeatRef?) -> Bool {
 type CallerWorkRecord {
   work: LogicalWorkId
   seat: SeatRef?
-  generation: Int
   phase: CallerWorkPhase
   recovery: List<RecoveryEvent>
 }
@@ -159,11 +160,10 @@ fn replace_record(snapshot: CallerBacklogSnapshot, next: CallerWorkRecord) -> Ca
   }
 }
 
-fn waiting_record(work: LogicalWorkId, seat: SeatRef?, generation: Int) -> CallerWorkRecord {
+fn waiting_record(work: LogicalWorkId, seat: SeatRef?) -> CallerWorkRecord {
   CallerWorkRecord {
     work: work,
     seat: seat,
-    generation: generation,
     phase: WorkWaiting,
     recovery: [] as List<RecoveryEvent>,
   }
@@ -182,10 +182,9 @@ fn persist_waiting(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   seat: SeatRef?,
-  generation: Int,
 ) -> PersistStanding {
   match lookup_record(snapshot: snapshot, work: work) {
-    CallerRecordAbsent => WaitingPersisted { record: waiting_record(work: work, seat: seat, generation: generation) }
+    CallerRecordAbsent => WaitingPersisted { record: waiting_record(work: work, seat: seat) }
     CallerRecordDuplicated => PersistRefusedDuplicate
     CallerRecordFound { record: head } =>
       match head.phase {
@@ -264,9 +263,7 @@ fn resume_after_restart(view: ControllerView, work: LogicalWorkId) -> ResumeStan
 // THE SLOT PAYLOAD IS RFC 8259 JSON. encode_waiting builds a JsonValue for CallerWorkRecord and
 // serialize_json emits it (extdeps.languages.json.emit); decode_waiting parses with
 // parse_json_document (extdeps.languages.json.parse) and reads members through json_field_*.
-// generation here is product.fabric.budget MoneyLease.generation (Int), not
-// std.durable_compare_and_set CasGeneration (the slot's version). Tabs and newlines in work
-// or reservation ids are JSON-escaped, not a private refusal class.
+// Tabs and newlines in work or reservation ids are JSON-escaped, not a private refusal class.
 
 fn encode_phase(phase: CallerWorkPhase) -> JsonValue {
   match phase {
@@ -308,7 +305,6 @@ fn encode_waiting_value(record: CallerWorkRecord) -> JsonValue {
   json_object(members: concat(concat([
     json_kv(key: "work", value: json_string(s: record.work as String)),
   ], encode_seat_members(seat: record.seat)), [
-    json_kv(key: "generation", value: json_int(n: record.generation)),
     json_kv(key: "phase", value: encode_phase(phase: record.phase)),
     json_kv(key: "recovery", value: json_array(elements: fold(record.recovery, init: [] as List<JsonValue>, f: (acc, e) => concat(acc, [encode_recovery_event(event: e)])))),
   ]))
@@ -341,14 +337,6 @@ fn encode_waiting(record: CallerWorkRecord) -> WaitingWire {
 fn required_json_string(obj: JsonValue, key: String) -> String? {
   match json_field_string(obj: obj, key: key) {
     FieldRead { value: s } => if s == "" { none } else { Present { value: s } }
-    FieldAbsent => none
-    FieldMalformed { cause: _ } => none
-  }
-}
-
-fn required_json_int(obj: JsonValue, key: String) -> Int? {
-  match json_field_int(obj: obj, key: key) {
-    FieldRead { value: n } => Present { value: n }
     FieldAbsent => none
     FieldMalformed { cause: _ } => none
   }
@@ -499,30 +487,29 @@ fn decode_waiting_value(obj: JsonValue) -> CallerWorkRecord? {
 }
 
 fn decode_waiting_rest(obj: JsonValue, work_s: String, seat: SeatRef?) -> CallerWorkRecord? {
-  match required_json_int(obj: obj, key: "generation") {
+  // The record carries no generation: the old field mixed a 0-based money epoch with a 1-based seat
+  // generation and the stored bytes never said which, so any reading of it invented provenance the
+  // history cannot establish. A legacy payload may still hold a "generation" key; the decoder reads
+  // only work/seat/phase/recovery and ignores it, so pre-change records still decode.
+  match required_json_object(obj: obj, key: "phase") {
+    Absent => none
+    Present { value: phase_obj } =>
+      match decode_phase(obj: phase_obj) {
+        Absent => none
+        Present { value: phase } =>
+          match decode_recovery_events(obj: obj) {
             Absent => none
-            Present { value: generation } =>
-              match required_json_object(obj: obj, key: "phase") {
-                Absent => none
-                Present { value: phase_obj } =>
-                  match decode_phase(obj: phase_obj) {
-                    Absent => none
-                    Present { value: phase } =>
-                      match decode_recovery_events(obj: obj) {
-                        Absent => none
-                        Present { value: recovery } =>
-                          Present {
-                            value: CallerWorkRecord {
-                              work: work_s as LogicalWorkId,
-                              seat: seat,
-                              generation: generation,
-                              phase: phase,
-                              recovery: recovery,
-                            },
-                          }
-                      }
-                  }
+            Present { value: recovery } =>
+              Present {
+                value: CallerWorkRecord {
+                  work: work_s as LogicalWorkId,
+                  seat: seat,
+                  phase: phase,
+                  recovery: recovery,
+                },
               }
+          }
+      }
   }
 }
 
@@ -699,9 +686,8 @@ fn persist_waiting_durable(
   snapshot: CallerBacklogSnapshot,
   work: LogicalWorkId,
   seat: SeatRef?,
-  generation: Int,
 ) -> DurablePersistStanding {
-  match persist_waiting(snapshot: snapshot, work: work, seat: seat, generation: generation) {
+  match persist_waiting(snapshot: snapshot, work: work, seat: seat) {
     WaitingPersisted { record: r } => persist_waiting_on_store(root: root, record: r)
     PersistIdempotent { record: r } => persist_waiting_idempotent_on_store(root: root, record: r)
     PersistRefusedTerminal { phase: p } => DurablePersistRefusedTerminal { phase: p }
@@ -830,35 +816,34 @@ type AttemptCommit
 // THE FENCE IS A SUM OVER THE TWO SHAPES OF HOLDER, NOT TWO COMMIT FOLDS. A compute cell is fenced
 // by the money account's lease generation; a serving seat is not a money-settling cell
 // (docs/plans/serving-capacity-home-ruling.md) and is fenced by the generation of its
-// product.capacity.lease LeaseGrant: the replica presents its LeaseFence (grant identity and generation),
+// product.capacity.lease LeaseGrant: the replica presents its capacity Fence (resource identity and generation),
 // fence_verdict must find it current, the grant must be the work's reservation, and unexpired at `at`.
 // CONSUMERS (gunbc.design_argument::consumption): SeatLeaseFence and logical_work_id_of/DispatchTurnKey are consumed by the harness
 // serving seat (gunbc.harness.harness_seat harness_complete_caller_turn, harness_caller_admit), which
 // builds the fence from the grant it reads out of the seat partition at completion.
 type AttemptFence
-  = ComputeCellFence { account: MoneyAccount, presented: Int }
-  | SeatLeaseFence { grant: LeaseGrant, holder: LeaseFence, at: EpochSecs }
+  = ComputeCellFence { account: MoneyAccount, fence: Fence }
+  | SeatLeaseFence { grant: LeaseGrant, holder: Fence, at: EpochSecs }
 
-// The generation a replica presents lives in its fence, once: the compute-cell arm carries it
-// beside the account, the seat arm carries it as the holder's LeaseFence.
-fn attempt_fence_generation(fence: AttemptFence) -> Int {
-  match fence {
-    ComputeCellFence { account: _, presented: g } => g
-    SeatLeaseFence { grant: _, holder: h, at: _ } => cas_generation_count(g: h.generation)
-  }
-}
+// THE MONEY FENCE ARM reads the held epoch and compares against the presented fence; the seat arm
+// compares the holder fence against the grant's fence. Both route through std.durable_fence.
 
 fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Bool {
   match fence {
-    ComputeCellFence { account: a, presented: g } => fence_admits(a: a, reference: reservation, presented: g)
+    ComputeCellFence { account: a, fence: p } =>
+      match held_money_generation(a: a, reference: reservation) {
+        Present { value: h } => fence_admits_current(
+          current: money_fence_of(account: a.account, reference: reservation, generation: h), presented: p)
+        Absent => false
+      }
     SeatLeaseFence { grant: g, holder: h, at: now } =>
       (g.reference as String) == (reservation as String)
         && !lease_grant_expired_at(grant: g, at: now)
         && (match fence_verdict(current: g.fence, presented: h) {
           FenceCurrent => true
-          FenceObsolete { presented: _, current: _ } => false
-          FenceAhead { presented: _, current: _ } => false
-          FenceForeignGrant { presented: _, current: _ } => false
+          FenceGenerationStale { presented: _, current: _ } => false
+          FenceForeignResource { presented: _, current: _ } => false
+          FenceForeignScope { presented: _, current: _ } => false
         })
   }
 }
@@ -888,7 +873,6 @@ fn commit_attempt(
               record: CallerWorkRecord {
                 work: head.work,
                 seat: head.seat,
-                generation: attempt_fence_generation(fence: fence),
                 phase: WorkCompleted,
                 recovery: head.recovery,
               },
@@ -928,7 +912,6 @@ fn cancel_work(snapshot: CallerBacklogSnapshot, work: LogicalWorkId) -> CancelSt
             record: CallerWorkRecord {
               work: head.work,
               seat: head.seat,
-              generation: head.generation,
               phase: WorkCancelled,
               recovery: head.recovery,
             },
@@ -1027,7 +1010,6 @@ fn rebind_reservation(snapshot: CallerBacklogSnapshot, work: LogicalWorkId, expe
               record: CallerWorkRecord {
                 work: head.work,
                 seat: Present { value: next },
-                generation: head.generation,
                 phase: WorkWaiting,
                 recovery: head.recovery,
               },
@@ -1203,7 +1185,6 @@ fn note_recovery(
           let next = CallerWorkRecord {
             work: head.work,
             seat: head.seat,
-            generation: head.generation,
             phase: next_phase,
             recovery: next_events,
           }
