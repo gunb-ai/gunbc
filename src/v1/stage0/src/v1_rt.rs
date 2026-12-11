@@ -274,18 +274,6 @@ pub fn concat<T: V2Concat>(a: T, b: T) -> T {
     a.v1_concat(b)
 }
 
-pub trait DagConstructorTag {
-    fn dag_constructor_tag(&self) -> String;
-}
-
-/// Coproduct carriers reach generic seams behind an `Rc`; the delegation is the ONE
-/// Rc answer -- the impl a coproduct earns stays the structural authority.
-impl<T: DagConstructorTag + ?Sized> DagConstructorTag for std::rc::Rc<T> {
-    fn dag_constructor_tag(&self) -> String {
-        (**self).dag_constructor_tag()
-    }
-}
-
 /// Code-point indexing over UTF-8, with the ASCII fast path bounded by `pos`
 /// rather than by the whole string. A leading run of ASCII bytes makes the byte
 /// offset equal the code-point offset, so nothing past `pos` is examined and the
@@ -1861,6 +1849,18 @@ pub fn bytes_identity_hash(bytes: &[u8]) -> Hash {
 
 pub fn atom_identity_hash(s: String) -> Hash {
     bytes_identity_hash(s.as_bytes())
+}
+
+/// std.content_hash sha256_hex_of_text: the declaration's three steps -- the text's UTF-8 octets
+/// (a Rust `String` is UTF-8, so `as_bytes` is the encoding), their FIPS 180-4 SHA-256 digest by
+/// RustCrypto sha2, rendered as 64 lowercase hex digits. The interpreter's free_call arm answers
+/// through this body, and extdeps.crypto.sha2's pure fold is its differential oracle.
+pub fn sha256_hex_of_text(text: String) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|octet| format!("{:02x}", octet))
+        .collect()
 }
 
 pub fn hash_combine(a: Hash, b: Hash) -> Hash {
