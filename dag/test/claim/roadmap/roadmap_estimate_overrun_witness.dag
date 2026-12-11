@@ -1,0 +1,416 @@
+module test.claim.roadmap.roadmap_estimate_overrun_witness
+
+// THE WITNESS FOR THE ESTIMATE OVERRUN MEASUREMENT (estimate-overrun-owes-a-replan, stage 0; serves
+// gunbc.plans.findings_reach_a_replan under
+// gunbc.design_ruling::dispatched_node_criteria_are_revised_not_edited_in_place_2026_12_10). It drives the real
+// projection -- gunbc.roadmap.roadmap_effort_estimate::estimate_overrun, the entry point every consumer uses --
+// over the dated readings committed beside it, and it holds every one of the node's four red controls:
+//
+//   (1) native-seven's 2026-12-10 state owes a replan;
+//   (2) a node within its estimate does not;
+//   (3) a node with no estimate is reported as unestimated, never as within;
+//   (4) changing the policy factor changes the verdict with no edit to the check.
+//
+// Each is paired with a DISCRIMINATING arm, because a check that always answers the same way passes none of them:
+// the same function, on the same reading, at the same read date, answers differently as the declared factor moves
+// (so no verdict is hardcoded), and the crossing table pins the comparison to the policy's own ratio in whole
+// numbers (so no threshold is baked into `dimension_crossed`). The unmeasured dimensions are asserted too: a
+// clock that never started is `NoClockStartRecorded`, not a zero-day span, and the attempt count stays a named
+// frontier until a typed carrier can answer it.
+//
+// WHAT IS AND IS NOT EVIDENCE HERE. The three rosters are dated off-tree readings committed with their basis
+// (see the section header in the carrier); the fixtures built below are FIXTURES, each named as one in the basis
+// it carries, and none is presented as a measurement. Nothing in this witness builds an escalation, opens a work
+// item or touches a dispatch: stage 1 does that, and it waits on escalations-route-to-the-replan.
+
+import std.types { Bool, Int, String }
+import std.optional { Optional, Present, Absent, optional_present, optional_absent }
+import extdeps.units.iso8601_calendar { Iso8601CivilDate }
+import gunbc.roadmap.roadmap_authority { nid }
+import gunbc.roadmap.roadmap_effort_estimate {
+  OverrunFactor, OverrunDimension, UnestimatedCause, UnmeasuredCause, DimensionAnswer, NodeOverrunReading,
+  MergedPullRequestNamingNode, AnswerMeasured, AnswerUnmeasured, AnswerAbsent,
+  ElapsedWorkingDays, MergedPullRequestsNamingNode, AttemptCount,
+  NoClockStartRecorded, ClockStartsAfterTheRead, AttemptsCarryNoTypedCountYet,
+  NoDecompositionDeclared, PolicyFactorMalformed,
+  d, estimate_overrun_policy_read, overrun_factor_holds, overrun_factor_text, overrun_dimension_word,
+  unmeasured_cause_word, unestimated_cause_word, dimension_crossed,
+  native_seven_overrun_reading, replan_criterion_overrun_reading, diagnostic_census_fixtures_overrun_reading,
+  estimate_overrun_readings, estimate_overrun_readings_hold, estimate_overrun_readings_name_declared_nodes,
+  estimate_overrun_policy_is_well_formed, node_overrun_reading, merged_pr_naming, node_overrun_reading_holds,
+  estimate_overrun, estimate_overrun_at, overrun_owes_replan, overrun_is_within, overrun_is_unestimated,
+  overrun_is_overrun, overrun_crossed_dimensions, overrun_unmeasured_dimensions, overrun_factor_read_at,
+  overrun_unestimated_cause, overrun_plan, dimension_answer,
+}
+
+// THE READ DATE every control is taken at: 2026-12-10, the state the operator's ruling measured.
+fn read_date() -> Iso8601CivilDate { d(y: 2026, m: 12, day: 10) }
+
+// FACTORS BUILT IN THE WITNESS, for the controls that must move the verdict. These are arguments to the
+// projection, never declarations it reads: the projection's own threshold still comes only from
+// estimate_overrun_policy_read.
+fn enormous_factor() -> OverrunFactor { OverrunFactor { numerator: 100000, denominator: 1 } }
+
+fn pinhole_factor() -> OverrunFactor { OverrunFactor { numerator: 1, denominator: 1000 } }
+
+fn malformed_factor() -> OverrunFactor { OverrunFactor { numerator: 0, denominator: 1 } }
+
+fn factor_words(factor: OverrunFactor) -> String { overrun_factor_text(factor: factor) }
+
+fn words(dimensions: List<OverrunDimension>) -> String {
+  join(map(dimensions, x => overrun_dimension_word(dimension: x)), "|")
+}
+
+// THE SHAPE OF A VERDICT, as one comparable string: which arm answered, at what factor it was decided, which
+// dimensions crossed and which could not be measured. Used to show that the entry point and the explicit read of
+// the declared policy answer identically -- the test that the factor really is READ rather than restated.
+fn verdict_shape(verdict: EstimateOverrun) -> String {
+  let arm = if overrun_is_unestimated(verdict: verdict) {
+    join(["unestimated:", unestimated_cause_text(verdict: verdict)], "")
+  } else if overrun_is_within(verdict: verdict) {
+    "within"
+  } else {
+    "overruns"
+  }
+  join([arm, "@", factor_at_text(verdict: verdict), "#", words(dimensions: overrun_crossed_dimensions(verdict: verdict)), "~", words(dimensions: overrun_unmeasured_dimensions(verdict: verdict))], "")
+}
+
+fn factor_at_text(verdict: EstimateOverrun) -> String {
+  match overrun_factor_read_at(verdict: verdict) {
+    Absent => "no-factor"
+    Present { value: factor } => factor_words(factor: factor)
+  }
+}
+
+fn unestimated_cause_text(verdict: EstimateOverrun) -> String {
+  match overrun_unestimated_cause(verdict: verdict) {
+    Absent => "unestimated-without-a-cause"
+    Present { value: cause } => unestimated_cause_word(cause: cause)
+  }
+}
+
+// ================= RED CONTROL 1: native-seven's 2026-12-10 state owes a replan =================
+
+test fn native_sevens_2026_12_10_state_owes_a_replan() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: verdict) && overrun_owes_replan(verdict: verdict)
+}
+
+// Both MEASURED dimensions cross, and the frontier dimension is visible as unmeasured rather than quietly absent.
+// The counts are the ones the committed reading folds out: 74 merged pull requests naming it against a plan of
+// two leaves, and 13 working days since the first of them against a plan of two working days -- at the declared
+// factor of 2, four is the line both must clear, and neither comes close.
+test fn native_sevens_overrun_crosses_both_measured_dimensions() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let plan_ok = match overrun_plan(verdict: verdict) {
+    Absent => false
+    Present { value: plan } => plan.working_days == 2 && plan.leaf_pieces == 2
+  }
+  plan_ok
+    && words(dimensions: overrun_crossed_dimensions(verdict: verdict)) == "elapsed-working-days|merged-pull-requests-naming-it"
+    && words(dimensions: overrun_unmeasured_dimensions(verdict: verdict)) == "attempts"
+}
+
+test fn native_sevens_measured_counts_are_the_ones_the_reading_folds_out() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let elapsed_ok = match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerMeasured { planned: planned, measured: measured } => planned == 2 && measured == 13
+    _ => false
+  }
+  let pulls_ok = match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
+    AnswerMeasured { planned: planned, measured: measured } => planned == 2 && measured == count(native_seven_overrun_reading.merged_prs) && measured == 74
+    _ => false
+  }
+  let attempts_ok = match dimension_answer(verdict: verdict, dimension: AttemptCount) {
+    AnswerUnmeasured { cause: cause } => unmeasured_cause_word(cause: cause) == unmeasured_cause_word(cause: AttemptsCarryNoTypedCountYet)
+    _ => false
+  }
+  elapsed_ok && pulls_ok && attempts_ok
+}
+
+// ================= RED CONTROL 2: a node within its estimate does not =================
+
+// replan-criterion-and-decision-modeled: a three-leaf, nine-working-day plan, three merged pull requests naming
+// it and 7 working days since the first, at the read date. Both dimensions sit under the declared factor's line.
+test fn a_node_within_its_estimate_owes_no_replan() -> Bool {
+  let verdict = estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date())
+  overrun_is_within(verdict: verdict)
+    && !overrun_owes_replan(verdict: verdict)
+    && count(overrun_crossed_dimensions(verdict: verdict)) == 0
+}
+
+// The discriminating half of control 2: the within answer is EARNED, not default. At a pinhole factor (1/1000)
+// the same projection on the same reading crosses -- so a projection that always answered "within" would fail
+// here, and one that always answered "overruns" would fail the test above.
+test fn the_within_answer_moves_when_the_policy_says_so_not_when_the_check_does() -> Bool {
+  let at_declared = estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date())
+  let at_pinhole = estimate_overrun_at(factor: pinhole_factor(), reading: replan_criterion_overrun_reading, as_of: read_date())
+  overrun_is_within(verdict: at_declared) && overrun_is_overrun(verdict: at_pinhole)
+}
+
+// ================= RED CONTROL 3: no estimate is reported unestimated, never within =================
+
+// Thirty merged pull requests naming it, five working days since the first, and no decomposition anywhere in the
+// carrier. A projection that defaulted a missing plan to zero would call this an overrun; one that treated
+// "nothing to compare" as agreement would call it within. It is neither: it is unestimated, and it owes nothing
+// here because what it owes is an estimate (this node's out_of_scope).
+test fn a_node_with_no_estimate_is_unestimated_never_within() -> Bool {
+  let verdict = estimate_overrun(reading: diagnostic_census_fixtures_overrun_reading, as_of: read_date())
+  overrun_is_unestimated(verdict: verdict)
+    && !overrun_is_within(verdict: verdict)
+    && !overrun_is_overrun(verdict: verdict)
+    && !overrun_owes_replan(verdict: verdict)
+    && match overrun_unestimated_cause(verdict: verdict) {
+      Present { value: cause } => unestimated_cause_word(cause: cause) == unestimated_cause_word(cause: NoDecompositionDeclared)
+      Absent => false
+    }
+}
+
+// An unestimated verdict carries no dimension answers at all -- not "planned 0", not "measured 0". A caller
+// cannot read one of its dimensions as a measurement.
+test fn an_unestimated_verdict_reports_no_dimension_measurements() -> Bool {
+  let verdict = estimate_overrun(reading: diagnostic_census_fixtures_overrun_reading, as_of: read_date())
+  match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerAbsent => match dimension_answer(verdict: verdict, dimension: MergedPullRequestsNamingNode) {
+      AnswerAbsent => match dimension_answer(verdict: verdict, dimension: AttemptCount) {
+        AnswerAbsent => true
+        _ => false
+      }
+      _ => false
+    }
+    _ => false
+  }
+}
+
+// ================= RED CONTROL 4: the factor is read, and moving it moves the verdict =================
+
+// The same projection, the same reading, the same read date: at the declared factor native-seven overruns, at an
+// enormous factor it fits. No check was edited between the two calls -- only the factor argument moved, and the
+// only place the production entry point ever gets its factor is estimate_overrun_policy_read.
+test fn changing_the_policy_factor_changes_the_verdict_without_editing_the_check() -> Bool {
+  let at_declared = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let at_enormous = estimate_overrun_at(factor: enormous_factor(), reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: at_declared) && overrun_is_within(verdict: at_enormous)
+}
+
+// THE READ PATH ITSELF: at every declared reading, the entry point's answer is exactly the answer at the declared
+// policy's own fields -- so the entry point reads the policy rather than restating a number beside it.
+test fn the_entry_point_answers_at_the_policy_it_reads() -> Bool {
+  all(estimate_overrun_readings, r =>
+    verdict_shape(verdict: estimate_overrun(reading: r, as_of: read_date()))
+      == verdict_shape(verdict: estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: r, as_of: read_date())))
+}
+
+// A verdict names the factor it was decided at, and that factor IS the declared row's fields.
+test fn a_verdict_names_the_factor_it_was_decided_at() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  let policy = estimate_overrun_policy_read()
+  match overrun_factor_read_at(verdict: verdict) {
+    Absent => false
+    Present { value: factor } =>
+      factor.numerator == policy.numerator
+        && factor.denominator == policy.denominator
+        && overrun_factor_holds(factor: factor)
+  }
+}
+
+// THE COMPARISON IS THE POLICY'S RATIO, in whole numbers, decided at the factor it is handed -- the table that
+// keeps any threshold out of `dimension_crossed`. Exactly at the factor is not a crossing; one count above it is.
+test fn the_crossing_boundary_is_the_policies_ratio() -> Bool {
+  !dimension_crossed(factor: OverrunFactor { numerator: 2, denominator: 1 }, planned: 2, measured: 4)
+    && dimension_crossed(factor: OverrunFactor { numerator: 2, denominator: 1 }, planned: 2, measured: 5)
+    && !dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 1 }, planned: 2, measured: 6)
+    && dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 1 }, planned: 2, measured: 7)
+    && !dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 2 }, planned: 2, measured: 3)
+    && dimension_crossed(factor: OverrunFactor { numerator: 3, denominator: 2 }, planned: 2, measured: 4)
+    && dimension_crossed(factor: OverrunFactor { numerator: 1, denominator: 1 }, planned: 0, measured: 1)
+    && !dimension_crossed(factor: OverrunFactor { numerator: 1, denominator: 1 }, planned: 0, measured: 0)
+}
+
+// A malformed factor decides NOTHING: the node is reported unestimated with that cause, measured against no
+// threshold nobody declared (#gunbc.design_argument::fail_closed).
+test fn a_malformed_policy_factor_measures_nothing() -> Bool {
+  let verdict = estimate_overrun_at(factor: malformed_factor(), reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_unestimated(verdict: verdict)
+    && !overrun_owes_replan(verdict: verdict)
+    && match overrun_unestimated_cause(verdict: verdict) {
+      Present { value: cause } => unestimated_cause_word(cause: cause) == unestimated_cause_word(cause: PolicyFactorMalformed { factor: malformed_factor() })
+      Absent => false
+    }
+}
+
+// ================= THE CLOCK: first claim, else first merged pull request, else unmeasured =================
+
+// THE FIRST ARM, by fixture (the declared readings carry no claim: the Claimed records live on the roadmap-events
+// carrier branch). Claimed 2026-12-08, first merged pull request 2026-11-29: the clock starts at the CLAIM, so
+// the elapsed count is 2 working days, not the 7 the roster alone would give -- the discriminating pair against
+// the declared reading, which measures 7 on the same node.
+fn claimed_replan_criterion_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the declared reading's roster with a planted first claim day, to exercise the clock's first arm",
+    first_claim_on: optional_present(value: d(y: 2026, m: 12, day: 8)),
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
+}
+
+test fn a_claim_starts_the_clock_and_the_first_merged_pull_request_does_not() -> Bool {
+  let claimed_days = match dimension_answer(verdict: estimate_overrun(reading: claimed_replan_criterion_fixture(), as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerMeasured { planned: _, measured: measured } => measured
+    _ => -1
+  }
+  let unclaimed_days = match dimension_answer(verdict: estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date()), dimension: ElapsedWorkingDays) {
+    AnswerMeasured { planned: _, measured: measured } => measured
+    _ => -2
+  }
+  claimed_days == 2 && unclaimed_days == 7
+}
+
+// A clock that starts after the read is REPORTED, with both dates: not a zero-day span, and not a negative one.
+fn backwards_clock_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a first claim planted after the read date, to show the clock refuses to run backwards",
+    first_claim_on: optional_present(value: d(y: 2026, m: 12, day: 12)),
+    merged_prs: replan_criterion_overrun_reading.merged_prs,
+  )
+}
+
+test fn a_clock_after_the_read_is_reported_and_not_counted_as_zero() -> Bool {
+  let verdict = estimate_overrun(reading: backwards_clock_fixture(), as_of: read_date())
+  match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } =>
+      unmeasured_cause_word(cause: cause) == unmeasured_cause_word(cause: ClockStartsAfterTheRead { on: d(y: 2026, m: 12, day: 12), read_on: read_date() })
+        // The other dimension still answers on its own: one unmeasured dimension does not blank the verdict,
+        // and does not turn into a crossing either.
+        && overrun_is_within(verdict: verdict)
+    _ => false
+  }
+}
+
+// Nothing claimed and nothing merged: the elapsed dimension is UNMEASURED with its cause -- not "zero days",
+// which would read as a node that finished the day it started.
+fn never_started_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: an empty roster and no claim, to show an unstarted node is not measured at zero days",
+    first_claim_on: optional_absent(),
+    merged_prs: [],
+  )
+}
+
+test fn an_unstarted_node_is_unmeasured_not_zero_days() -> Bool {
+  let verdict = estimate_overrun(reading: never_started_fixture(), as_of: read_date())
+  match dimension_answer(verdict: verdict, dimension: ElapsedWorkingDays) {
+    AnswerUnmeasured { cause: cause } => unmeasured_cause_word(cause: cause) == unmeasured_cause_word(cause: NoClockStartRecorded)
+    _ => false
+  }
+}
+
+// ================= THE COUNT: folded out of the rows, never carried as a number =================
+
+// Drop one pull request from the roster and the measured count drops by exactly one. A hand-carried count would
+// not move, which is the failure this control exists to catch.
+test fn the_merged_pr_count_is_folded_out_of_the_rows() -> Bool {
+  let full = estimate_overrun(reading: replan_criterion_overrun_reading, as_of: read_date())
+  let shorter = node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the declared roster minus pull request 17761",
+    first_claim_on: optional_absent(),
+    merged_prs: filter(replan_criterion_overrun_reading.merged_prs, r => r.pr_number != 17761),
+  )
+  let full_count = match dimension_answer(verdict: full, dimension: MergedPullRequestsNamingNode) {
+    AnswerMeasured { planned: _, measured: measured } => measured
+    _ => -1
+  }
+  let short_count = match dimension_answer(verdict: estimate_overrun(reading: shorter, as_of: read_date()), dimension: MergedPullRequestsNamingNode) {
+    AnswerMeasured { planned: _, measured: measured } => measured
+    _ => -2
+  }
+  full_count == count(replan_criterion_overrun_reading.merged_prs) && short_count == full_count - 1
+}
+
+// ================= THE READINGS HOLD (positive controls on the reading's own checks) =================
+
+test fn every_declared_reading_holds_and_names_a_declared_node() -> Bool {
+  estimate_overrun_readings_hold()
+    && estimate_overrun_readings_name_declared_nodes()
+    && estimate_overrun_policy_is_well_formed()
+}
+
+// POSITIVE CONTROLS that the reading's own refusals actually fire: a duplicated row, a row outside the window and
+// a row carrying a link that is not its number are each refused. A well-formedness check that refuses nothing
+// would let a fabricated roster through the controls above.
+fn duplicate_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: the declared roster with pull request 17761 counted twice",
+    first_claim_on: optional_absent(),
+    merged_prs: concat(replan_criterion_overrun_reading.merged_prs, [merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10))]),
+  )
+}
+
+fn outside_window_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a row merged before the reading's window opened",
+    first_claim_on: optional_absent(),
+    merged_prs: [merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 16000, merged_on: d(y: 2026, m: 11, day: 2))],
+  )
+}
+
+fn wrong_link_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a row whose link is not the pull request it numbers",
+    first_claim_on: optional_absent(),
+    merged_prs: [MergedPullRequestNamingNode {
+      node: nid(s: "replan-criterion-and-decision-modeled"),
+      pr_number: 17761,
+      url: "https://github.com/gunb-ai/gunbc/pull/99999",
+      merged_on: d(y: 2026, m: 12, day: 10),
+    }],
+  )
+}
+
+fn wrong_node_row_fixture() -> NodeOverrunReading {
+  node_overrun_reading(
+    node: "replan-criterion-and-decision-modeled",
+    window_from: d(y: 2026, m: 11, day: 20),
+    window_through: d(y: 2026, m: 12, day: 10),
+    read_on: d(y: 2026, m: 12, day: 11),
+    basis: "WITNESS FIXTURE, not a measurement: a row that names another node than the reading does",
+    first_claim_on: optional_absent(),
+    merged_prs: [merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21))],
+  )
+}
+
+test fn a_malformed_roster_is_refused_by_the_readings_own_checks() -> Bool {
+  !node_overrun_reading_holds(reading: duplicate_row_fixture())
+    && !node_overrun_reading_holds(reading: outside_window_row_fixture())
+    && !node_overrun_reading_holds(reading: wrong_link_row_fixture())
+    && !node_overrun_reading_holds(reading: wrong_node_row_fixture())
+    && node_overrun_reading_holds(reading: claimed_replan_criterion_fixture())
+    && node_overrun_reading_holds(reading: never_started_fixture())
+}

@@ -6,6 +6,13 @@ import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapNodeIdentity }
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid }
 
+// THE ESTIMATE OVERRUN MEASUREMENT below reads the plan from its authority and the working-day week from
+// the calendar authority; both imports belong to that section (see its header for what each is used for).
+import gunbc.roadmap.roadmap_decomposition {
+  decomposition_for, stages_leaf_days, stages_leaf_count, Priced, Unpriced, Counted, Uncounted,
+}
+import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between, date_text }
+
 // THE CLOCK IS THE ESTIMATE, NOT THE MILESTONE (gunbc.design_ruling::effort_estimates_are_public_and_live_in_gunbc,
 // operator 2026-11-17, reversing the private-only placement; the shape is the operator's own from the private
 // plan, 2026-11-03). One row per estimate, keyed by the roadmap node that stands for the milestone: when it was
@@ -1705,3 +1712,717 @@ data dated_rows_closed_on: Iso8601CivilDate = d(y: 2026, m: 11, day: 19)
 fn dated_rows_are_closed_to_the_ruling() -> Bool {
   all(roadmap_effort_estimates, e => date_le(a: e.made_on, b: dated_rows_closed_on))
 }
+
+// ==================== THE ESTIMATE OVERRUN MEASUREMENT ====================
+// estimate-overrun-owes-a-replan, stage 0 (gunbc.plans.findings_reach_a_replan; node
+// gunbc.roadmap.roadmap_authority::estimate-overrun-owes-a-replan, ruling
+// gunbc.design_ruling::dispatched_node_criteria_are_revised_not_edited_in_place_2026_12_10).
+//
+// THE RULED FACT this measures: a node that outgrows its plan owes a REPLAN, not another edit. Before anything
+// can raise that replan, the overrun has to be MEASURED -- which is the whole of this section, and the whole of
+// the node's stage 0. Raising the owed replan into the replan route is the node's STAGE 1 and waits on
+// escalations-route-to-the-replan: nothing here mints an escalation, opens a work item, refuses a dispatch or
+// decides what the replan says (the node's out_of_scope: "what the replan decides; estimate authoring").
+//
+// WHAT IS COMPARED -- the node's first_slice, three quantities and no more:
+//   1. THE PLANNED ESTIMATE: the item's LEAF ESTIMATES, read from their authority
+//      (gunbc.roadmap.roadmap_decomposition::decomposition_for, folded by that module's own stages_leaf_days and
+//      stages_leaf_count). This section prices no node a second way, and a plan that prices no number (a findings
+//      family whose population was never measured) is not collapsed into a number to keep a type tidy.
+//   2. THE CLOCK: the node's FIRST CLAIM, or -- when nothing was ever claimed, which is every node worked
+//      outside the belt -- the day its FIRST MERGED PULL REQUEST naming it landed. Elapsed time is counted in
+//      WORKING days by the calendar authority (gunbc.roadmap.roadmap_schedule_calendar::working_days_between),
+//      the same Monday..Friday week the leaf priors are counted in; no second week rule is spelled here, and no
+//      holiday calendar is invented (the calendar's own note says it models none).
+//   3. THE MERGED PULL REQUESTS NAMING IT: counted, never assumed. The count is folded out of dated rows, one
+//      per pull request; a pull request the reading does not carry cannot be counted.
+//
+// THE FACTOR IS POLICY, READ -- the node's boundary binds it: "the factor is policy, read by the check and never
+// a constant in it". Every comparison takes an OverrunFactor, and the ONLY production entry point,
+// `estimate_overrun`, gets it from one place: `estimate_overrun_policy_read`, which reads the declared policy row
+// below. No comparison in this section contains a factor of its own -- `dimension_crossed` compares
+// measured * denominator against planned * numerator in whole numbers, so the numbers it multiplies by come out
+// of the policy row and nowhere else. Changing that one declared row changes every verdict with no edit to any
+// check, and the witness holds the SAME projection at several factors to prove the verdict moves.
+//
+// FAIL CLOSED ON WHAT IS NOT ESTIMATED (the node's red control: "a node with no estimate is reported as
+// unestimated, never as within"). A node with no declared decomposition, with more than one, or whose plan prices
+// no number answers `Unestimated` with its cause. It is never `WithinEstimate` -- "there is nothing to compare
+// against" is not "it fits" -- and it never owes a replan either: what an unestimated node owes is an ESTIMATE,
+// and estimate authoring is this node's out_of_scope. The three arms are a coproduct, so an unestimated reading
+// cannot be read as the within arm by a caller that forgot to ask.
+//
+// WHAT THIS MEASUREMENT IS NOT YET, SAID OUT LOUD. The node's headline counts overruns "in elapsed days, merged
+// pull requests naming it, OR ATTEMPTS". The attempt count has no typed carrier this read can ask a node's
+// attempts of (the belt's refusals carry per-attempt counts; nothing folds them per node), so that dimension is
+// reported as `DimensionUnmeasured { dimension: AttemptCount, cause: AttemptsCarryNoTypedCountYet }` -- a named
+// frontier, not a zero and not a silence. Its trigger to become a measurement: the event log carrying each
+// attempt under its claim (gunbc.roadmap.roadmap_decomposition::dispatched-claims-close-with-one-terminal-entry),
+// the same producer that would let the elapsed clock read a real first claim instead of falling back to the first
+// merged pull request. Until then a node's answer is decided from the two dimensions that ARE measured, and the
+// unmeasured one is visible in every verdict that carries it.
+//
+// THE PR ROSTERS BELOW ARE A DATED OFF-TREE READING, NOT A PRODUCTION AUTHORITY. They are hand-kept the way
+// extdeps.github.pulls' PullTimingObservation rows are hand-kept: each row names the pull request and the day it
+// merged, and each reading names the command, the window and the day it was read. Their homing trigger: the
+// roadmap event log's PullRequestMergedEvent recorded per pull request under its claim -- when every PR naming a
+// node is recorded there these rows are deleted, not refreshed (the hand-kept arm is meant to disappear). Until
+// then no verdict here substitutes for that record: it is a reading, and it says which reading it is.
+
+// THE POLICY: one factor, declared once, read by every comparison. It is a RATIO (numerator over denominator), so
+// a policy may declare a factor under one -- 3/4 -- without rounding itself into a whole number. Both parts are
+// positive by `overrun_factor_holds`; 1/1 means "any measured count above the planned count crosses".
+type OverrunFactor {
+  numerator: Int
+  denominator: Int
+}
+
+// THE DECLARED POLICY ROW -- the only place the factor lives. The check reads it and never restates it, so this
+// row and nothing else is what a policy change edits.
+data estimate_overrun_policy: OverrunFactor = OverrunFactor { numerator: 2, denominator: 1 }
+
+// THE ONE READ. Every production answer in this section comes through `estimate_overrun`, which reads the factor
+// here and nowhere else.
+fn estimate_overrun_policy_read() -> OverrunFactor { estimate_overrun_policy }
+
+// A factor is well-formed when both of its parts carry a positive count. A non-positive part is never read as 1
+// and never skipped: the projection refuses to decide at a malformed factor
+// (#gunbc.design_argument::fail_closed -- the bad state is made unwritable rather than guarded at each use).
+fn overrun_factor_holds(factor: OverrunFactor) -> Bool {
+  factor.numerator >= 1 && factor.denominator >= 1
+}
+
+fn overrun_factor_text(factor: OverrunFactor) -> String {
+  join([to_string(value: factor.numerator), "/", to_string(value: factor.denominator)], "")
+}
+
+// THE THREE DIMENSIONS the node's headline names. The third is declared and unmeasured today; declaring it is
+// what keeps a future measurement from arriving as a fourth thing a caller has to guess at.
+type OverrunDimension = ElapsedWorkingDays | MergedPullRequestsNamingNode | AttemptCount
+
+fn overrun_dimension_word(dimension: OverrunDimension) -> String {
+  match dimension {
+    ElapsedWorkingDays => "elapsed-working-days"
+    MergedPullRequestsNamingNode => "merged-pull-requests-naming-it"
+    AttemptCount => "attempts"
+  }
+}
+
+// WHY A DIMENSION COULD NOT BE MEASURED, typed. Every arm names its own cause; none of them is "zero".
+type UnmeasuredCause
+  = NoClockStartRecorded
+  | ClockStartsAfterTheRead { on: Iso8601CivilDate, read_on: Iso8601CivilDate }
+  | AttemptsCarryNoTypedCountYet
+
+fn unmeasured_cause_word(cause: UnmeasuredCause) -> String {
+  match cause {
+    NoClockStartRecorded => "nothing was ever claimed and no merged pull request names the node"
+    ClockStartsAfterTheRead { on: on, read_on: read_on } =>
+      join(["the clock starts ", date_text(on), " which is after the read ", date_text(read_on)], "")
+    AttemptsCarryNoTypedCountYet => "no typed carrier holds a node's attempt count yet"
+  }
+}
+
+// ONE DIMENSION'S READING: either the planned count beside the measured count, or the typed reason there is no
+// measured count. The crossing is NOT stored here -- a stored Bool could disagree with the policy it was decided
+// at, so it is decided by `dimension_crossed` from the factor the verdict carries.
+type DimensionReading
+  = DimensionMeasured { dimension: OverrunDimension, planned: Int, measured: Int }
+  | DimensionUnmeasured { dimension: OverrunDimension, cause: UnmeasuredCause }
+
+fn dimension_of(reading: DimensionReading) -> OverrunDimension {
+  match reading {
+    DimensionMeasured { dimension: dimension, planned: _, measured: _ } => dimension
+    DimensionUnmeasured { dimension: dimension, cause: _ } => dimension
+  }
+}
+
+// THE COMPARISON, and the only arithmetic in this section that decides anything: measured/planned exceeds
+// numerator/denominator, cross-multiplied in whole numbers so no fraction is ever rounded. Both counts are
+// non-negative by construction (a day count from the calendar, a count of rows); a negative one is malformed and
+// crosses NOTHING -- it is refused here rather than trusted.
+fn dimension_crossed(factor: OverrunFactor, planned: Int, measured: Int) -> Bool {
+  planned >= 0 && measured >= 0 && measured * factor.denominator > planned * factor.numerator
+}
+
+fn dimension_reading_crosses(reading: DimensionReading, factor: OverrunFactor) -> Bool {
+  match reading {
+    DimensionMeasured { dimension: _, planned: planned, measured: measured } =>
+      dimension_crossed(factor: factor, planned: planned, measured: measured)
+    DimensionUnmeasured { dimension: _, cause: _ } => false
+  }
+}
+
+fn any_dimension_crosses(readings: List<DimensionReading>, factor: OverrunFactor) -> Bool {
+  any(readings, r => dimension_reading_crosses(reading: r, factor: factor))
+}
+
+fn crossed_dimensions(readings: List<DimensionReading>, factor: OverrunFactor) -> List<OverrunDimension> {
+  map(filter(readings, r => dimension_reading_crosses(reading: r, factor: factor)), r => dimension_of(reading: r))
+}
+
+fn unmeasured_dimensions(readings: List<DimensionReading>) -> List<OverrunDimension> {
+  map(
+    filter(readings, r => match r {
+      DimensionMeasured { dimension: _, planned: _, measured: _ } => false
+      DimensionUnmeasured { dimension: _, cause: _ } => true
+    }),
+    r => dimension_of(reading: r),
+  )
+}
+
+// THE PLANNED ESTIMATE, read from the decomposition authority: the leaf estimates' working-day total and their
+// leaf-piece count. One leaf is one pull request (gunbc.roadmap.roadmap_decomposition's own leaf rule), so the
+// leaf count IS the planned counterpart of the merged-pull-request count -- the repo's rule, not a ratio invented
+// here.
+type PlannedPricing {
+  working_days: Int
+  leaf_pieces: Int
+}
+
+fn planned_pricing_holds(plan: PlannedPricing) -> Bool {
+  plan.working_days >= 0 && plan.leaf_pieces >= 0
+}
+
+// WHY A NODE IS NOT ESTIMATED, typed. `PlanPricesNoNumber` is where an item with an unprobed findings family, or
+// a decomposition that sums to no work at all, lands: its plan exists and prices nothing, which is NOT the same
+// fact as "no plan" and is never a number.
+type UnestimatedCause
+  = NoDecompositionDeclared
+  | DecompositionAmbiguous { rows: Int }
+  | PlanPricesNoNumber
+  | PolicyFactorMalformed { factor: OverrunFactor }
+
+fn unestimated_cause_word(cause: UnestimatedCause) -> String {
+  match cause {
+    NoDecompositionDeclared => "no decomposition is declared for the item"
+    DecompositionAmbiguous { rows: rows } =>
+      join(["the item declares ", to_string(value: rows), " decompositions; a plan is read only from exactly one"], "")
+    PlanPricesNoNumber => "the declared decomposition prices no number"
+    PolicyFactorMalformed { factor: factor } =>
+      join(["the declared overrun factor ", overrun_factor_text(factor: factor), " is not a positive ratio"], "")
+  }
+}
+
+type PlanRead
+  = PricedPlan { plan: PlannedPricing }
+  | UnpricedPlan { cause: UnestimatedCause }
+
+// THE PLAN READ: exactly one decomposition for the node, priced by the decomposition module's OWN folds. Zero
+// rows is `NoDecompositionDeclared`; more than one is `DecompositionAmbiguous` -- taking the "first" of two plans
+// would be a fabricated plan, so the node is reported unestimated and says which failure it is.
+fn planned_estimate(node: RoadmapNodeId) -> PlanRead {
+  let rows = decomposition_for(node: node)
+  if count(rows) == 0 {
+    UnpricedPlan { cause: NoDecompositionDeclared }
+  } else if count(rows) > 1 {
+    UnpricedPlan { cause: DecompositionAmbiguous { rows: count(rows) } }
+  } else {
+    match rows.first() {
+      Absent => UnpricedPlan { cause: NoDecompositionDeclared }
+      Present { value: declared } => match stages_leaf_days(stages: declared.stages) {
+        Unpriced { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
+        Priced { days: days } => match stages_leaf_count(stages: declared.stages) {
+          Uncounted { families: _ } => UnpricedPlan { cause: PlanPricesNoNumber }
+          Counted { members: members } =>
+            if days <= 0 && members <= 0 {
+              // A decomposition that sums to no days and no leaves is a shape, not an estimate: the node is
+              // unestimated, and a caller is never handed "planned 0" to compare a real count against.
+              UnpricedPlan { cause: PlanPricesNoNumber }
+            } else {
+              PricedPlan { plan: PlannedPricing { working_days: days, leaf_pieces: members } }
+            }
+        }
+      }
+    }
+  }
+}
+
+// ONE MERGED PULL REQUEST NAMING A NODE. `url` is DERIVED from the number, so a row cannot name one pull request
+// and carry another one's link.
+type MergedPullRequestNamingNode {
+  node: RoadmapNodeId
+  pr_number: Int
+  url: String
+  merged_on: Iso8601CivilDate
+}
+
+fn merged_pr_naming(node: String, pr_number: Int, merged_on: Iso8601CivilDate) -> MergedPullRequestNamingNode {
+  MergedPullRequestNamingNode {
+    node: nid(s: node),
+    pr_number: pr_number,
+    url: join(["https://github.com/gunb-ai/gunbc/pull/", to_string(value: pr_number)], ""),
+    merged_on: merged_on,
+  }
+}
+
+// THE READING FED TO THE PROJECTION: which node, the window it was read over, the day it was read, how it was
+// read, whether the item was ever CLAIMED (and on what day), and the merged pull requests naming it.
+// `first_claim_on` is Absent in every reading declared below because the Claimed records live on the
+// roadmap-events carrier branch, which this read does not carry -- so those readings' clocks start at the first
+// merged pull request, which is exactly the node's "first claim OR first merged pull request" second arm. The
+// first arm is exercised by a named fixture in the witness, so neither arm is left unexercised.
+type NodeOverrunReading {
+  node: RoadmapNodeId
+  window_from: Iso8601CivilDate
+  window_through: Iso8601CivilDate
+  read_on: Iso8601CivilDate
+  basis: String
+  first_claim_on: Optional<Iso8601CivilDate>
+  merged_prs: List<MergedPullRequestNamingNode>
+}
+
+fn node_overrun_reading(
+  node: String,
+  window_from: Iso8601CivilDate,
+  window_through: Iso8601CivilDate,
+  read_on: Iso8601CivilDate,
+  basis: String,
+  first_claim_on: Optional<Iso8601CivilDate>,
+  merged_prs: List<MergedPullRequestNamingNode>,
+) -> NodeOverrunReading {
+  NodeOverrunReading {
+    node: nid(s: node),
+    window_from: window_from,
+    window_through: window_through,
+    read_on: read_on,
+    basis: basis,
+    first_claim_on: first_claim_on,
+    merged_prs: merged_prs,
+  }
+}
+
+// THE READING HOLDS: every row names the reading's own node, a positive pull request number, the link that
+// number implies, and a merge day inside the reading's window and no later than the day it was read; no pull
+// request is counted twice; and a claim day, if any, is no later than the read. A malformed row is refused here
+// rather than counted, so `count` can only ever count rows that could really have happened.
+fn merged_pr_row_holds(row: MergedPullRequestNamingNode, reading: NodeOverrunReading) -> Bool {
+  row.node == reading.node
+    && row.pr_number > 0
+    && row.url == join(["https://github.com/gunb-ai/gunbc/pull/", to_string(value: row.pr_number)], "")
+    && date_le(a: reading.window_from, b: row.merged_on)
+    && date_le(a: row.merged_on, b: reading.window_through)
+    && date_le(a: row.merged_on, b: reading.read_on)
+}
+
+fn no_duplicate_merged_prs(prs: List<MergedPullRequestNamingNode>) -> Bool {
+  count(distinct_by_key(xs: prs, key: r => to_string(value: r.pr_number))) == count(prs)
+}
+
+fn node_overrun_reading_holds(reading: NodeOverrunReading) -> Bool {
+  date_le(a: reading.window_from, b: reading.window_through)
+    && date_le(a: reading.window_through, b: reading.read_on)
+    && reading.basis != ""
+    && all(reading.merged_prs, r => merged_pr_row_holds(row: r, reading: reading))
+    && no_duplicate_merged_prs(prs: reading.merged_prs)
+    && match reading.first_claim_on {
+      Absent => true
+      Present { value: on } => date_le(a: on, b: reading.read_on)
+    }
+}
+
+// THE CLOCK: the node's first claim if it has one, otherwise the earliest merged pull request naming it,
+// otherwise nothing at all. "Otherwise nothing" is an arm of the type, so a caller cannot take an unstarted
+// node's silence for a measurement of zero days.
+type OverrunClock
+  = ClockFromFirstClaim { on: Iso8601CivilDate }
+  | ClockFromFirstMergedPullRequest { on: Iso8601CivilDate }
+  | NoOverrunClock
+
+fn earlier_of(best: Optional<Iso8601CivilDate>, other: Iso8601CivilDate) -> Optional<Iso8601CivilDate> {
+  match best {
+    Absent => optional_present(value: other)
+    Present { value: held } => if date_le(a: other, b: held) { optional_present(value: other) } else { optional_present(value: held) }
+  }
+}
+
+fn earliest_merged_from(prs: List<MergedPullRequestNamingNode>, best: Optional<Iso8601CivilDate>) -> Optional<Iso8601CivilDate> {
+  match prs.first() {
+    Absent => best
+    Present { value: hd } => earliest_merged_from(prs: prs.skip(n: 1), best: earlier_of(best: best, other: hd.merged_on))
+  }
+}
+
+fn earliest_merged_on(prs: List<MergedPullRequestNamingNode>) -> Optional<Iso8601CivilDate> {
+  match prs.first() {
+    Absent => optional_absent()
+    Present { value: hd } => earliest_merged_from(prs: prs.skip(n: 1), best: optional_present(value: hd.merged_on))
+  }
+}
+
+fn overrun_clock(reading: NodeOverrunReading) -> OverrunClock {
+  match reading.first_claim_on {
+    Present { value: on } => ClockFromFirstClaim { on: on }
+    Absent => match earliest_merged_on(prs: reading.merged_prs) {
+      Absent => NoOverrunClock
+      Present { value: on } => ClockFromFirstMergedPullRequest { on: on }
+    }
+  }
+}
+
+// THE CLOCK MAY NOT RUN BACKWARDS: a start after the read date is a malformed reading, reported with both dates
+// rather than counted as a negative elapsed count or quietly clamped to zero.
+fn elapsed_reading_at(start: Iso8601CivilDate, plan: PlannedPricing, as_of: Iso8601CivilDate) -> DimensionReading {
+  if days_between(from: start, to: as_of) < 0 {
+    DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: ClockStartsAfterTheRead { on: start, read_on: as_of } }
+  } else {
+    DimensionMeasured {
+      dimension: ElapsedWorkingDays,
+      planned: plan.working_days,
+      measured: working_days_between(start: start, finish: as_of),
+    }
+  }
+}
+
+fn elapsed_reading(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> DimensionReading {
+  match overrun_clock(reading: reading) {
+    NoOverrunClock => DimensionUnmeasured { dimension: ElapsedWorkingDays, cause: NoClockStartRecorded }
+    ClockFromFirstClaim { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+    ClockFromFirstMergedPullRequest { on: on } => elapsed_reading_at(start: on, plan: plan, as_of: as_of)
+  }
+}
+
+// THE MERGED-PR COUNT, folded out of the rows the reading carries (never out of a hand-written number).
+fn merged_pr_reading(plan: PlannedPricing, reading: NodeOverrunReading) -> DimensionReading {
+  DimensionMeasured {
+    dimension: MergedPullRequestsNamingNode,
+    planned: plan.leaf_pieces,
+    measured: count(reading.merged_prs),
+  }
+}
+
+// THE FRONTIER: the attempt count is declared and unmeasured, so it is never silently absent from a verdict.
+fn attempts_reading() -> DimensionReading {
+  DimensionUnmeasured { dimension: AttemptCount, cause: AttemptsCarryNoTypedCountYet }
+}
+
+fn overrun_readings(plan: PlannedPricing, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> List<DimensionReading> {
+  concat(
+    [elapsed_reading(plan: plan, reading: reading, as_of: as_of), merged_pr_reading(plan: plan, reading: reading)],
+    [attempts_reading()],
+  )
+}
+
+// THE VERDICT. Three arms, and the unestimated arm is not one of the other two wearing a hat: a node this read
+// cannot price is never `WithinEstimate`, and never owes a replan either. `factor` rides in the verdict because a
+// verdict is only readable at the factor it was decided at -- and because the policy is read, it is also visible.
+type EstimateOverrun
+  = Unestimated { node: RoadmapNodeId, cause: UnestimatedCause }
+  | WithinEstimate { node: RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: List<DimensionReading> }
+  | OverrunsEstimate { node: RoadmapNodeId, plan: PlannedPricing, factor: OverrunFactor, readings: List<DimensionReading> }
+
+fn overrun_is_unestimated(verdict: EstimateOverrun) -> Bool {
+  match verdict { Unestimated { node: _, cause: _ } => true  _ => false }
+}
+
+fn overrun_is_within(verdict: EstimateOverrun) -> Bool {
+  match verdict { WithinEstimate { node: _, plan: _, factor: _, readings: _ } => true  _ => false }
+}
+
+fn overrun_is_overrun(verdict: EstimateOverrun) -> Bool {
+  match verdict { OverrunsEstimate { node: _, plan: _, factor: _, readings: _ } => true  _ => false }
+}
+
+// THE ANSWER THE NODE ASKS FOR: does this node owe a replan on this read? True only of the overrun arm -- an
+// unestimated node owes an ESTIMATE (that node's own work, not this one's), and a node within its estimate owes
+// nothing. This is the measurement's answer, not the escalation: stage 1 carries it into the replan route.
+fn overrun_owes_replan(verdict: EstimateOverrun) -> Bool { overrun_is_overrun(verdict: verdict) }
+
+// THE VERDICT READ BACK, for a consumer and for the witness: the factor it was decided at, the dimensions that
+// crossed, the dimensions that could not be measured, and -- per dimension -- the planned count beside the
+// measured one, or the typed reason neither exists.
+// WHY an unestimated verdict is unestimated. `optional_absent` for the two measured arms: a within node and an
+// overrun node have nothing of this kind to report, and neither is allowed to look unestimated.
+fn overrun_unestimated_cause(verdict: EstimateOverrun) -> Optional<UnestimatedCause> {
+  match verdict {
+    Unestimated { node: _, cause: cause } => optional_present(value: cause)
+    WithinEstimate { node: _, plan: _, factor: _, readings: _ } => optional_absent()
+    OverrunsEstimate { node: _, plan: _, factor: _, readings: _ } => optional_absent()
+  }
+}
+
+fn overrun_factor_read_at(verdict: EstimateOverrun) -> Optional<OverrunFactor> {
+  match verdict {
+    Unestimated { node: _, cause: _ } => optional_absent()
+    WithinEstimate { node: _, plan: _, factor: factor, readings: _ } => optional_present(value: factor)
+    OverrunsEstimate { node: _, plan: _, factor: factor, readings: _ } => optional_present(value: factor)
+  }
+}
+
+fn overrun_verdict_readings(verdict: EstimateOverrun) -> List<DimensionReading> {
+  match verdict {
+    Unestimated { node: _, cause: _ } => []
+    WithinEstimate { node: _, plan: _, factor: _, readings: readings } => readings
+    OverrunsEstimate { node: _, plan: _, factor: _, readings: readings } => readings
+  }
+}
+
+fn overrun_crossed_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
+  match verdict {
+    Unestimated { node: _, cause: _ } => []
+    WithinEstimate { node: _, plan: _, factor: factor, readings: readings } => crossed_dimensions(readings: readings, factor: factor)
+    OverrunsEstimate { node: _, plan: _, factor: factor, readings: readings } => crossed_dimensions(readings: readings, factor: factor)
+  }
+}
+
+fn overrun_unmeasured_dimensions(verdict: EstimateOverrun) -> List<OverrunDimension> {
+  match verdict {
+    Unestimated { node: _, cause: _ } => []
+    WithinEstimate { node: _, plan: _, factor: _, readings: readings } => unmeasured_dimensions(readings: readings)
+    OverrunsEstimate { node: _, plan: _, factor: _, readings: readings } => unmeasured_dimensions(readings: readings)
+  }
+}
+
+fn overrun_plan(verdict: EstimateOverrun) -> Optional<PlannedPricing> {
+  match verdict {
+    Unestimated { node: _, cause: _ } => optional_absent()
+    WithinEstimate { node: _, plan: plan, factor: _, readings: _ } => optional_present(value: plan)
+    OverrunsEstimate { node: _, plan: plan, factor: _, readings: _ } => optional_present(value: plan)
+  }
+}
+
+// ONE DIMENSION'S ANSWER, by name: the planned count and the measured count together, or the typed reason there
+// is no measurement, or `AnswerAbsent` when the verdict carries no such dimension at all (an unestimated node's
+// verdict carries none -- it has no plan to read a counterpart from).
+type DimensionAnswer
+  = AnswerMeasured { planned: Int, measured: Int }
+  | AnswerUnmeasured { cause: UnmeasuredCause }
+  | AnswerAbsent
+
+fn dimension_answer(verdict: EstimateOverrun, dimension: OverrunDimension) -> DimensionAnswer {
+  dimension_answer_step(rest: overrun_verdict_readings(verdict: verdict), dimension: dimension)
+}
+
+fn dimension_answer_step(rest: List<DimensionReading>, dimension: OverrunDimension) -> DimensionAnswer {
+  match rest.first() {
+    Absent => AnswerAbsent
+    Present { value: hd } => if dimension_of(reading: hd) == dimension {
+      match hd {
+        DimensionMeasured { dimension: _, planned: planned, measured: measured } => AnswerMeasured { planned: planned, measured: measured }
+        DimensionUnmeasured { dimension: _, cause: cause } => AnswerUnmeasured { cause: cause }
+      }
+    } else {
+      dimension_answer_step(rest: rest.skip(n: 1), dimension: dimension)
+    }
+  }
+}
+
+// THE PROJECTION, decided at one factor. The factor is an ARGUMENT because the check must be able to answer at
+// the policy it is handed; the ONLY production entry point is `estimate_overrun` below, which hands it the
+// declared row. No literal factor appears anywhere in this body.
+fn estimate_overrun_at(factor: OverrunFactor, reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
+  if !overrun_factor_holds(factor: factor) {
+    Unestimated { node: reading.node, cause: PolicyFactorMalformed { factor: factor } }
+  } else {
+    match planned_estimate(node: reading.node) {
+      UnpricedPlan { cause: cause } => Unestimated { node: reading.node, cause: cause }
+      PricedPlan { plan: plan } => {
+        let readings = overrun_readings(plan: plan, reading: reading, as_of: as_of)
+        if any_dimension_crosses(readings: readings, factor: factor) {
+          OverrunsEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
+        } else {
+          WithinEstimate { node: reading.node, plan: plan, factor: factor, readings: readings }
+        }
+      }
+    }
+  }
+}
+
+// THE ENTRY POINT every consumer uses: the projection at the DECLARED policy. This one line is where the factor
+// is read; nothing else in this section supplies a threshold.
+fn estimate_overrun(reading: NodeOverrunReading, as_of: Iso8601CivilDate) -> EstimateOverrun {
+  estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: reading, as_of: as_of)
+}
+
+// THE MEASURED READINGS (dated, off-tree, hand-kept -- see the section header). The window and the command are
+// part of the datum: a count without its basis is a fabrication, and a reading nobody can re-run is unauditable.
+//
+// BASIS (all three, read 2026-12-11): every merged pull request of gunb-ai/gunbc whose title or body carries the
+// literal node id, over the window each reading names --
+//   gh api "search/issues?q=repo:gunb-ai/gunbc+is:pr+is:merged+merged:<from>..<through>&per_page=100&page=<n>"
+//     --jq '.items[] | {number, merged_at: .pull_request.merged_at, title, body}'
+// filtered locally for the literal string. The counts below are what that filter returned; none is carried here
+// as a number, and each is folded out of its rows by `merged_pr_reading`.
+//
+// native-seven's window (2026-11-20..2026-12-10) is the window the operator's ruling measured, and this reading
+// re-ran it rather than quoting it: the ruling recorded 39 without recording its method, and this filter returns
+// 74 for the same window. The verdict is the same under either count -- the witness holds the projection at a
+// factor large enough that even the smallest count considered would fit -- so no verdict here depends on which
+// method was right.
+data native_seven_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "native-seven",
+  window_from: d(y: 2026, m: 11, day: 20),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'native-seven', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id; no Claimed record was available to this read, so the clock starts at the first merged pull request",
+  first_claim_on: optional_absent(),
+  merged_prs: [
+  merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21)),
+  merged_pr_naming(node: "native-seven", pr_number: 17279, merged_on: d(y: 2026, m: 11, day: 29)),
+  merged_pr_naming(node: "native-seven", pr_number: 17268, merged_on: d(y: 2026, m: 12, day: 1)),
+  merged_pr_naming(node: "native-seven", pr_number: 17401, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17384, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17379, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17406, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17410, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17411, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17415, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17418, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17422, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17409, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17429, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17430, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17444, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17451, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17460, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17459, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17427, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17462, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17463, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17465, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17467, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17466, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17469, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17471, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17474, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17476, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17475, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17477, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17456, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17493, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17504, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17509, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17423, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17521, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17522, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17525, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17512, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17523, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17529, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17458, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17531, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17530, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17549, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17564, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17581, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17582, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17600, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17607, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17612, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17616, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17639, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17632, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17601, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17645, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17649, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17654, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17668, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17667, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17680, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17686, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17693, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17681, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17696, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17712, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17718, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17719, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17743, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17747, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17748, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17756, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+// THE CONTROL READING THAT FITS: three merged pull requests naming it over 2026-11-20..2026-12-10 against a
+// three-leaf, nine-working-day plan. It is within its estimate at the declared factor, and the witness pairs it
+// with native-seven so the projection cannot pass by answering one arm the same way every time.
+data replan_criterion_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "replan-criterion-and-decision-modeled",
+  window_from: d(y: 2026, m: 11, day: 20),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'replan-criterion-and-decision-modeled', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  first_claim_on: optional_absent(),
+  merged_prs: [
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17267, merged_on: d(y: 2026, m: 11, day: 29)),
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17747, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+// THE CONTROL READING WITH NO PLAN AT ALL: thirty merged pull requests naming it over 2026-12-01..2026-12-10 and
+// no decomposition anywhere in gunbc.roadmap.roadmap_decomposition. Its answer is `Unestimated`, and the size of
+// its roster is the point -- a projection that defaulted a missing plan to zero, or read "nothing to compare" as
+// within, would call thirty pull requests a node that fits.
+data diagnostic_census_fixtures_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner",
+  window_from: d(y: 2026, m: 12, day: 1),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'diagnostic-census-fixtures-are-compiled-by-the-test-runner', 2026-12-01..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  first_claim_on: optional_absent(),
+  merged_prs: [
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17434, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17638, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17579, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17651, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17658, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17655, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17677, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17691, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17694, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17695, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17698, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17697, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17703, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17705, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17707, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17706, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17713, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17715, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17722, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17724, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17720, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17732, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17728, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17730, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17752, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17740, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17735, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17741, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17758, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17759, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+// THE READINGS, as a population the checks below can walk: a declared reading whose rows those checks refuse
+// would put a fabricated roster in front of a real consumer.
+data estimate_overrun_readings: List<NodeOverrunReading> = [
+  native_seven_overrun_reading,
+  replan_criterion_overrun_reading,
+  diagnostic_census_fixtures_overrun_reading,
+]
+
+fn estimate_overrun_readings_hold() -> Bool {
+  all(estimate_overrun_readings, r => node_overrun_reading_holds(reading: r))
+}
+
+// EVERY READING NAMES A DECLARED ROADMAP NODE: the projection is asked about roadmap nodes, and a reading about
+// a node nobody declared is refused rather than measured.
+fn estimate_overrun_readings_name_declared_nodes() -> Bool {
+  all(estimate_overrun_readings, r => count(filter(declared_roadmap_nodes(), n => n.node == r.node)) == 1)
+}
+
+// THE POLICY ROW IS WELL-FORMED, so the read every consumer takes is a factor and not an accident.
+fn estimate_overrun_policy_is_well_formed() -> Bool {
+  overrun_factor_holds(factor: estimate_overrun_policy_read())
+}
+
+// THE CONSUMPTION FRONTIER (gunbc.design_argument::consumption). Nothing on this branch consumes the verdict but
+// its own witness: raising the owed replan into the replan route is this node's STAGE 1, which waits on
+// escalations-route-to-the-replan (gunbc.roadmap.roadmap_decomposition::estimate-overrun-owes-a-replan, stage 1).
+// The named consuming change is that stage-1 leaf -- "crossing the factor raises an escalation into the replan
+// route, native-seven's 2026-12-10 state raising one" -- which reads `estimate_overrun`, `overrun_owes_replan`
+// and `overrun_crossed_dimensions` here. Trigger: that leaf landing. Until then the frontier stays declared, not
+// faked: no consumer is manufactured for it and no escalation carrier is built just to look used.
