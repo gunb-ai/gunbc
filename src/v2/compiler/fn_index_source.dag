@@ -502,7 +502,7 @@ fn skeleton_walk_bind(node: Node) -> FnSkeleton {
         Absent => skeleton_walk_shape(node: node)
         Present { value: bound } =>
           let continuation = skeleton_walk(node: body)
-          if is_underscore_prefixed(lexeme: symbol_lexeme(sym: bound)) || contains_symbol(xs: continuation.reaches, item: bound) {
+          if contains_symbol(xs: continuation.reaches, item: bound) {
             let grafted = skeleton_walk(node: value)
             FnSkeleton {
               node: node_synthetic(kind: TypeNode { connective: Conj }, children: [ positional_to(target: continuation.node), positional_to(target: grafted.node) ]),
