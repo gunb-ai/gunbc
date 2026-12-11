@@ -1,51 +1,65 @@
-module dag/gunbc/test/claim/serving/demand_serve_program_image_parity_wet_witness
+module test.claim.serving.demand_serve_program_image_parity_wet_witness
 
-imports std.core { * }
-imports std.algebra { * }
-imports std.process { ProcessExit, ExitSuccess, ExitFailure }
-imports dag/gunbc/instruments/interpreted_serve_parity_probe.dag { * }
+import std.types { Int, String, List }
+import gunbc.instruments.interpreted_serve_parity_probe {
+  interpreted_serve_probe_announcement_prefix,
+  interpreted_serve_probe_announcement_suffix,
+  interpreted_serve_probe_handler_module_for_entry,
+  interpreted_serve_probe_handler_for_entry,
+  interpreted_serve_probe_release_revision,
+  interpreted_serve_probe_cpu_limit_ms_for_entry,
+  interpreted_serve_probe_wall_limit_ms_for_entry,
+}
 
 // THE WITNESS FOR THE REAL-ROUTE PARITY INSTRUMENT (roadmap node://demand-serve-program-image, leaf
-// L4 of gunbc.plans.rollout_and_state_consolidation). The instrument itself answers only when the
-// stored resolved program answers every route with the same status and body as the fresh resolve;
-// this witness says that answer DISCRIMINATES, which no real-server run can show (a working server
-// never shows its own red). Its arms are canned bytes of the two boots -- what the door printed --
-// fed through the SAME reader judgment the instrument runs, with the door's resolve/typist left
-// running so a red can reach this far. The judgment itself is never re-implemented here; only the
-// bytes vary. Each row's stem names the disagreement it carries and the verdict that disagreement
-// must earn; the witness holds exactly when the judgment answers what the stem expects.
+// L4 of gunbc.plans.rollout_and_state_consolidation). The instrument answers only when the stored
+// resolved program answers every route of the real serve entry with the same status and body as a
+// fresh resolve at the same revision; a working instrument cannot show that its answer DISCRIMINATES,
+// and no real-server run can -- a server that works never shows its own red. So this module carries
+// canned bytes of the two boots, in the shapes the real boots carry, and the host (target_invocation_
+// host run_interpreted_serve_parity_witness) feeds them through the ONE judgment the instrument uses
+// (gunbc.instruments.interpreted_serve_parity_probe interpreted_serve_parity_judge). No comparison
+// rule is written here; only bytes vary.
+//
+// THE FIVE REDS AND THE HELD STEM, one per instrument label (gunbc.instrument_targets):
+//   held                 -- both arms answer each route alike; the first boot commits the entry, the
+//                           restart reuses it and records neither resolve nor typing. HELD.
+//   red-status           -- the restart answers one route 500 where the fresh start answered 200.
+//                           DID-NOT-HOLD: a status change under reuse is a different answer.
+//   red-body             -- the restart answers one route with different BODY bytes at the same
+//                           status. DID-NOT-HOLD: the stale product served, and parity is bytes.
+//   red-no-reuse-line    -- the restart answers alike but its receipt carries no reuse line and no
+//                           `resolve 0 modules, typing 0 functions`: the restart resolved again
+//                           silently. DID-NOT-HOLD: reuse is an observation, never an assumption.
+//   red-no-commit-line   -- the fresh start's receipt commits nothing, so the restart could not have
+//                           reused this node's stored product. DID-NOT-HOLD.
+//   red-boot-exit        -- a door exits before any exchange. SUBJECT-UNREACHED: two deaths are not
+//                           parity between answers, so the run refuses rather than comparing.
+// Each stem's required verdict is `canned_arm_expectation` (0 held, 1 did-not-hold, 2
+// subject-unreached), so a judgment that stopped discriminating fails a label instead of passing a
+// parity it never exercised.
 
-type InterpretedServeParityFixture {
-  stem: String,
+// THE ANNOUNCEMENT LINE THE DOOR PRINTS, composed from the reader's OWN rendering of this entry --
+// prefix, the OS-chosen port the host armed it with, and the suffix carrying the handler, the fixed
+// release revision and the budgets. The canned boot carries the line because the door would have
+// printed it, not because the witness guessed its shape: a boot that never bound cannot carry it, and
+// `boot_announced` refuses exactly then.
+fn announcement_line(entry: String) -> String {
+  concat(
+    interpreted_serve_probe_announcement_prefix(),
+    "9",
+    interpreted_serve_probe_announcement_suffix(
+      handler_module: interpreted_serve_probe_handler_module_for_entry(entry: entry),
+      handler: interpreted_serve_probe_handler_for_entry(entry: entry),
+      release_revision: interpreted_serve_probe_release_revision(),
+      cpu_limit_ms: interpreted_serve_probe_cpu_limit_ms_for_entry(entry: entry),
+      wall_limit_ms: interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
+    ),
+  )
 }
 
-data fixture_held: InterpretedServeParityFixture = InterpretedServeParityFixture {
-  stem: "held",
-}
-
-data fixture_red_status: InterpretedServeParityFixture = InterpretedServeParityFixture {
-  stem: "red-status",
-}
-
-data fixture_red_body: InterpretedServeParityFixture = InterpretedServeParityFixture {
-  stem: "red-body",
-}
-
-data fixture_red_no_reuse_line: InterpretedServeParityFixture = InterpretedServeParityFixture {
-  stem: "red-no-reuse-line",
-}
-
-data fixture_red_no_commit_line: InterpretedServeParityFixture = InterpretedServeParityFixture {
-  stem: "red-no-commit-line",
-}
-
-data fixture_red_boot_exit: InterpretedServeParityFixture = InterpretedServeParityFixture {
-  stem: "red-boot-exit",
-}
-
-// WHAT THE JUDGMENT MUST ANSWER FOR THIS STEM: 0 held, 1 did-not-hold, 2 subject-unreached. The
-// reds exist so the instrument cannot pass on canned bytes that disagree, a restart that silently
-// resolved again, a first boot that stored nothing, or a door that never exchanged.
+// WHAT THE JUDGMENT MUST ANSWER FOR THIS STEM. A stem whose name this module does not carry is
+// expected to reach no verdict (2): an unbound stem cannot be said to hold.
 fn canned_arm_expectation(entry: String, fixture: String) -> Int {
   if fixture == "held" {
     0
@@ -63,60 +77,37 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
 //   "R <line>"           -- one line of the boot's own receipt (the announcement and the store lines
 //                           are carried in full, exactly as the real door prints them);
 //   "X"                  -- the door exited before any exchange, so nothing was answered.
-// The held stem carries what the fixture door answers when it serves its own program: both arms the
+// The held stem carries what the dashboard door answers when it serves its own program: both arms the
 // same status and body for each route, the first boot's receipt committing the entry, the restart's
-// receipt reusing it and recording neither resolve nor typing.
+// receipt reusing it and recording neither resolve nor typing. Each red changes exactly one thing, and
+// its name says which.
 fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String> {
+  let health = "S 200|{\"status\": \"ok\", \"service\": \"gunbc-roadmap\"}"
+  let board = "S 200|<html>the roadmap board</html>"
+  let stale_board = "S 200|<html>the board of another revision</html>"
+  let board_refused = "S 500|the board is unavailable"
+  let announce = concat("R ", announcement_line(entry: entry))
+  let store_miss = "R [resolved-program] miss key="
+  let store_commit = "R [resolved-program] committed entry key="
+  let reuse_facts = [
+    "R [resolved-program] reuse key=",
+    "R [resolved-program] resolve 0 modules, typing 0 functions",
+  ]
   if arm == "1" {
     if fixture == "red-no-commit-line" {
-      [
-        "S 200|hello, probe",
-        "S 404|no native route: /not-there",
-        "R http-ingress listening on 127.0.0.1:9 (eval_budget_wall_ms=120000)",
-        "R [resolved-program] miss key=",
-      ]
+      [health, board, announce, store_miss]
     } else if fixture == "red-boot-exit" {
       ["X"]
     } else {
-      [
-        "S 200|hello, probe",
-        "S 404|no native route: /not-there",
-        "R http-ingress listening on 127.0.0.1:9 (eval_budget_wall_ms=120000)",
-        "R [resolved-program] miss key=",
-        "R [resolved-program] committed entry key=",
-      ]
+      [health, board, announce, store_miss, store_commit]
     }
+  } else if fixture == "red-status" {
+    concat([health, board_refused, announce], reuse_facts)
+  } else if fixture == "red-body" {
+    concat([health, stale_board, announce], reuse_facts)
+  } else if fixture == "red-no-reuse-line" {
+    [health, board, announce]
   } else {
-    if fixture == "red-status" {
-      [
-        "S 500|hello, probe",
-        "S 404|no native route: /not-there",
-        "R http-ingress listening on 127.0.0.1:9 (eval_budget_wall_ms=120000)",
-        "R [resolved-program] reuse key=",
-        "R [resolved-program] resolve 0 modules, typing 0 functions",
-      ]
-    } else if fixture == "red-body" {
-      [
-        "S 200|hello, stale",
-        "S 404|no native route: /not-there",
-        "R http-ingress listening on 127.0.0.1:9 (eval_budget_wall_ms=120000)",
-        "R [resolved-program] reuse key=",
-        "R [resolved-program] resolve 0 modules, typing 0 functions",
-      ]
-    } else if fixture == "red-no-reuse-line" {
-      [
-        "S 200|hello, probe",
-        "S 404|no native route: /not-there",
-        "R http-ingress listening on 127.0.0.1:9 (eval_budget_wall_ms=120000)",
-      ]
-    } else {
-      [
-        "S 200|hello, probe",
-        "S 404|no native route: /not-there",
-        "R http-ingress listening on 127.0.0.1:9 (eval_budget_wall_ms=120000)",
-        "R [resolved-program] reuse key=",
-        "R [resolved-program] resolve 0 modules, typing 0 functions",
-      ]
-    }
+    concat([health, board, announce], reuse_facts)
   }
 }
