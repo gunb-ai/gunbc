@@ -286,23 +286,19 @@ fn run_extdeps_scope_placement_gate_body() -> ProcessExit {
   )
 }
 
-// The loudness half (gunbc#7644 diagnosis): the floor witness collapses this gate's ProcessExit to
-// Bool via std.process.exit_ok, so ten consecutive main runs reported the bare string 'returned
-// Bool(false)' and named neither the refusing arm nor the offending path — the located diagnostic
-// scope_placement_gate_verdict already builds was discarded one frame above it. This projects the
-// SAME verdict (one authority, never a second decision path) into the claim_executor
-// failure-receipt companion channel, the mechanism v2.std.native_agreement established for exactly
-// this class.
+// The typed reason projection over this gate's own verdict. It stayed when the floor wrapper retype
+// of 2026-12-11 (roadmap node gate-refusal-reason-survives-wrapper) deleted this module's loudness
+// companion `scope_placement_failure_receipt`: the floor witness in
+// gunbc.instruments.floor_effect_gate_witness no longer collapses this gate's ProcessExit to Bool
+// through std.process.exit_ok, so the reason the located verdict built travels on the exit itself and
+// needs no second String channel. What remains is a projection a CALLER applies to an exit it already
+// holds — never a second decision path beside the verdict.
 
 fn scope_placement_failure_reason(exit: ProcessExit) -> String {
   match exit {
     ExitSuccess => ""
     ExitFailure { code: _, reason: reason } => reason
   }
-}
-
-fn scope_placement_failure_receipt() -> String {
-  scope_placement_failure_reason(exit: run_extdeps_scope_placement_gate_body())
 }
 
 fn main() -> ProcessExit {
