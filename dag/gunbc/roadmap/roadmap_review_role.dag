@@ -606,9 +606,14 @@ fn review_all_approved(evidence: List<CriterionReviewEvidence>) -> Bool {
 // the cost it displaces are NOT here: judging goal sufficiency is the goal audit's judgment alone
 // (gunbc.roadmap.roadmap_goal_audit_role, gunbc.harness.harness_goal_audit_guidance), and framing each
 // criterion review against the ticket's goal and out-of-scope would fence every review to the ticket.
+// The worker's brief IS shown, but labelled context rather than a standard to judge against: some
+// criteria read it (gunbc.design_argument::how_to_work asks whether a brief was forced through against
+// evidence the change itself contains), and a reviewer never shown it could not answer that. It is the
+// worker's brief, not the goal -- the label keeps a reviewer from mistaking it for an approval standard.
 fn review_brief(
   criterion: ReviewCriterion,
   node_id: String,
+  boundary: String,
   red_control: String,
   acceptance_command: String,
   base_sha: String,
@@ -618,6 +623,7 @@ fn review_brief(
   join([
     "Review of node ", node_id, ", on one criterion.\n",
     review_criterion_brief_text(c: criterion),
+    "Brief the worker was given (context, not the goal you judge): ", boundary, "\n",
     "What should go red if the change is wrong: ", red_control, "\n",
     "Acceptance command: ", acceptance_command, "\n",
     "Change under review: git diff ", base_sha, "..", head_sha, " (the worktree is at ", head_sha, ")\n",

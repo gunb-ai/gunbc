@@ -6,6 +6,8 @@ import gunbc.harness.harness_review_guidance {
   harness_reviewer_guidance_at, review_guidance_prose, review_conclusions, TheOutputIsTheVerdictNotAChange, RunTheCheckBeforeJudging,
   FollowTheChangeToAFalsifyingDefect, EvidenceOffered, TheOneCriterion, ApproveWord, review_verdict_word_text,
 }
+import gunbc.roadmap.roadmap_review_criteria { review_criterion_by_key }
+import gunbc.roadmap.roadmap_review_role { review_brief }
 
 fn rows() -> List<ReviewGroundedPremise> {
   harness_reviewer_guidance_at(worktree: "/state/worktrees/attempt-1", verdict_path: "/state/review/abc.json", verdict_shape: "SHAPE-TOKEN")
@@ -88,4 +90,26 @@ test fn the_criterion_reviewer_approves_its_criterion_and_not_the_goal_while_the
     && string_contains(s: auditor_approve, pattern: "goal")
     && string_contains(s: auditor_approve, pattern: "displaced cost")
     && string_contains(s: auditor_prose, pattern: auditor_approve)
+}
+
+// THE WORKER'S BRIEF IS CONTEXT THE CRITERION MAY READ, NOT THE GOAL IT JUDGES. The worker's brief is
+// shown (gunbc.design_argument::how_to_work asks whether a brief was forced through against evidence the
+// change itself contains, and a reviewer never shown it cannot answer that), but labelled as context and
+// not an approval standard; the goal and out-of-scope lines stay out, and the reviewer's approve word
+// still names the criterion and not the goal.
+test fn the_how_to_work_brief_shows_the_workers_brief_as_context_not_the_goal() -> Bool {
+  let reviewer_approve = review_verdict_word_text(w: ApproveWord)
+  match review_criterion_by_key(key: "how-to-work") {
+    Absent => false
+    Present { value: c } => {
+      let b = review_brief(criterion: c, node_id: "n1", boundary: "the worker's brief text", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed")
+      string_contains(s: b, pattern: "Brief the worker was given (context, not the goal you judge): the worker's brief")
+        // the labelled brief is present; the goal and out-of-scope the node fences out are absent
+        && !string_contains(s: b, pattern: "Goal: ")
+        && !string_contains(s: b, pattern: "Out of scope: ")
+        // the reviewer still approves its criterion, not the goal
+        && string_contains(s: reviewer_approve, pattern: "criterion")
+        && !string_contains(s: reviewer_approve, pattern: "goal")
+    }
+  }
 }
