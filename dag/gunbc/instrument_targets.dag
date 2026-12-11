@@ -378,7 +378,11 @@ fn interpreted_serve_parity_seam_binding() -> TargetBinding {
       entry: "dag/test/fixture/serve_seam_ingress.dag"
       probe: InterpretedServeProbe {
         reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
-        admit_deadline: millisecond(count: 120000)
+        // A cold boot resolves its own closure BEFORE it binds: the dashboard door measured 14.5 min
+        // from start to `http-ingress listening` on srv1 with a 1781-module closure, and this door's
+        // std closure is minutes on a loaded host. The deadline bounds the wait honestly; it does not
+        // pretend the wait is short.
+        admit_deadline: millisecond(count: 900000)
       }
     }
   }
