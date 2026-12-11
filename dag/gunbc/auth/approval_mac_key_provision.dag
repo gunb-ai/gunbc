@@ -13,12 +13,13 @@ import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, classify
 import gunbc.secret_provision { SecretRef, SecretProvisionAttemptIdentity, fleet_secrets_gcp_project }
 import gunbc.secret_provision_actuator {
   observe_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused,
-  create_secret_for_attempt, SecretCreatedForAttempt, SecretCreationRefused, SecretCreationOutcomeUnknown,
+  create_secret_for_attempt, SecretCreatedForAttempt, SecretCreationOutcome,
   ObservedSecretContainer, version_add_capability_for_observed_container, add_initial_version,
-  VersionAdditionOutcome, VersionAddedAndVerified, VersionAdditionRefused, VersionAdditionOutcomeUnknown, VersionAddedButUnverified,
+  VersionAdditionOutcome, VersionAddedAndVerified, VersionAddedButUnverified,
   snapshot_minted_secret, CredentialSnapshotTaken, CredentialSnapshotRefused, CredentialSnapshotRefusedResidueRemains,
   verified_version, verified_snapshot_identity,
 }
+import std.delivery { Answered, is_open, may_resend_non_idempotent }
 import gunbc.auth.access_token_source { OperatorSuppliedToken, read_supplied_access_token, SuppliedTokenReady, SuppliedTokenUnavailable }
 import gunbc.auth.gcp_secret_access { secret_access_ensure_for }
 import gunbc.auth.fleet_secret_accessor_roster { FleetAccessorGrantRow, fleet_accessor_grant, approval_capability_mac_key_accessor_row, approval_submission_mac_key_accessor_row, approval_store_receipt_mac_key_accessor_row }
@@ -42,7 +43,8 @@ import gunbc.auth.approval_request_submission { approval_submission_mac_key_secr
 // added, so a repeated run cannot rotate a key out from under the links in flight
 // (approval_capability: key_id pins what is checked). Only a container with NO enabled version
 // receives a new one. The one run that must NOT be repeated is a run that ended
-// KeyProvisionOutcomeUnknown: a create or add-version was sent and no answer came back, and
+// KeyContainerStep or KeyVersionStep whose held delivery is open (std.delivery's Uncertain): a
+// create or add-version was sent and no answer came back, and
 // gunbc.secret_provision_actuator rules that a later GetSecret 404 does not establish absence
 // after that. Such a run exits non-zero naming the key, and the operator resolves the container
 // by inspection before any further run; nothing here reads a 404 past an unknown outcome because
@@ -90,31 +92,62 @@ fn mint_key_material() -> MintedKeyMaterial {
 }
 
 // ONE KEY'S STANDING AFTER THE RUN: which version is enabled and whether this run added it.
+// The standing says WHICH STEP of the provision process it reached. Only the create and
+// add-version steps are non-idempotent effects, and each of those holds std.delivery's carrier
+// directly: a delivery is never re-spelled here as a local REFUSED or OUTCOME-UNKNOWN arm. Steps
+// decided without sending -- mint (a local entropy read), the snapshot (a local file digest), the
+// container observation, and the pin check -- are local preconditions, so their refusals ride
+// KeyPreconditionRefused: nothing was sent, so they are not delivery facts. Success is a receipt.
 type KeyProvisionStanding
   = KeyAlreadyEnabled { secret_id: NonEmptyStr, version: NonEmptyStr }
-  | KeyVersionAdded { secret_id: NonEmptyStr, version: NonEmptyStr, digest_prefix: String }
-  | KeyProvisionRefused { secret_id: NonEmptyStr, cause: NonEmptyStr }
-  | KeyProvisionOutcomeUnknown { secret_id: NonEmptyStr, cause: NonEmptyStr }
+  | KeyPreconditionRefused { secret_id: NonEmptyStr, cause: NonEmptyStr }
+  | KeyContainerStep { secret_id: NonEmptyStr, delivery: SecretCreationOutcome }
+  | KeyVersionStep { secret_id: NonEmptyStr, delivery: VersionAdditionOutcome }
+  | KeyProvisioned { secret_id: NonEmptyStr, version: NonEmptyStr, digest_prefix: String }
 
 // REFUSED AND UNKNOWN ARE DIFFERENT FACTS ON A MINT PATH: refused means the store answered and
 // nothing changed; unknown means a create or add-version mutation may have landed without an
 // answer, so a container or version may now exist under this attempt's custody. The next run's
 // observation is the only thing that settles it, and the operator reads which of the two they are in.
+// Readings over the held carrier, not a re-spelling of it: never-sent / not-yet-settled come from
+// may_resend_non_idempotent and is_open, and only the answered arm names the domain's own reason.
+fn create_delivery_fragment(delivery: SecretCreationOutcome) -> String {
+  if may_resend_non_idempotent(delivery) {
+    "outcome=create-never-sent may-rerun=true"
+  } else if is_open(delivery) {
+    "outcome=create-unknown do-not-rerun=true resolve-the-container-by-inspection-first"
+  } else {
+    match delivery { Answered { answer: SecretCreatedForAttempt { capability: _ }, running: _ } => "outcome=create-answered", _ => "outcome=create-refused-by-target" }
+  }
+}
+
+fn version_delivery_fragment(delivery: VersionAdditionOutcome) -> String {
+  if may_resend_non_idempotent(delivery) {
+    "outcome=add-never-sent may-rerun=true"
+  } else if is_open(delivery) {
+    "outcome=add-unknown do-not-rerun=true a-404-after-this-does-not-establish-absence"
+  } else {
+    match delivery { Answered { answer: VersionAddedButUnverified { version: _, cause: _ }, running: _ } => "outcome=added-unverified investigate-or-disable-never-rewrite", _ => "outcome=add-refused-by-target" }
+  }
+}
+
 fn standing_line(s: KeyProvisionStanding) -> String {
   match s {
     KeyAlreadyEnabled { secret_id: id, version: v } => join(["secret=", id as String, " standing=already-enabled version=", v as String], "")
-    KeyVersionAdded { secret_id: id, version: v, digest_prefix: d } => join(["secret=", id as String, " standing=version-added version=", v as String, " sha256_prefix=", d], "")
-    KeyProvisionRefused { secret_id: id, cause: c } => join(["secret=", id as String, " standing=REFUSED cause=", c as String], "")
-    KeyProvisionOutcomeUnknown { secret_id: id, cause: c } => join(["secret=", id as String, " standing=OUTCOME-UNKNOWN do-not-rerun=resolve the container by inspection first; a 404 after this does not establish absence cause=", c as String], "")
+    KeyProvisioned { secret_id: id, version: v, digest_prefix: d } => join(["secret=", id as String, " standing=version-added version=", v as String, " sha256_prefix=", d], "")
+    KeyPreconditionRefused { secret_id: id, cause: c } => join(["secret=", id as String, " standing=PRECONDITION-REFUSED nothing-sent=true cause=", c as String], "")
+    KeyContainerStep { secret_id: id, delivery: d } => join(["secret=", id as String, " step=container-create ", create_delivery_fragment(delivery: d)], "")
+    KeyVersionStep { secret_id: id, delivery: d } => join(["secret=", id as String, " step=version-add ", version_delivery_fragment(delivery: d)], "")
   }
 }
 
 fn standing_ok(s: KeyProvisionStanding) -> Bool {
   match s {
     KeyAlreadyEnabled { secret_id: _, version: _ } => true
-    KeyVersionAdded { secret_id: _, version: _, digest_prefix: _ } => true
-    KeyProvisionRefused { secret_id: _, cause: _ } => false
-    KeyProvisionOutcomeUnknown { secret_id: _, cause: _ } => false
+    KeyProvisioned { secret_id: _, version: _, digest_prefix: _ } => true
+    KeyPreconditionRefused { secret_id: _, cause: _ } => false
+    KeyContainerStep { secret_id: _, delivery: _ } => false
+    KeyVersionStep { secret_id: _, delivery: d } => match d { Answered { answer: VersionAddedAndVerified { verified: _ }, running: _ } => true, _ => false }
   }
 }
 
@@ -154,11 +187,9 @@ fn pinned_version_standing(ref: SecretRef, token: Secret) -> PinnedVersionStandi
 
 fn standing_of_addition(secret_id: NonEmptyStr, added: VersionAdditionOutcome) -> KeyProvisionStanding {
   match added {
-    VersionAddedAndVerified { verified: v } =>
-      KeyVersionAdded { secret_id: secret_id, version: verified_version(v), digest_prefix: (verified_snapshot_identity(v).hex as String).substring(start: 0, end: 12) }
-    VersionAdditionRefused { cause: c } => KeyProvisionRefused { secret_id: secret_id, cause: c }
-    VersionAdditionOutcomeUnknown { cause: c } => KeyProvisionOutcomeUnknown { secret_id: secret_id, cause: c }
-    VersionAddedButUnverified { version: _, cause: c } => KeyProvisionRefused { secret_id: secret_id, cause: concat("added but unverified: ", c as String) as NonEmptyStr }
+    Answered { answer: VersionAddedAndVerified { verified: v }, running: _ } =>
+      KeyProvisioned { secret_id: secret_id, version: verified_version(v), digest_prefix: (verified_snapshot_identity(v).hex as String).substring(start: 0, end: 12) }
+    _ => KeyVersionStep { secret_id: secret_id, delivery: added }
   }
 }
 
@@ -167,18 +198,17 @@ fn standing_of_addition(secret_id: NonEmptyStr, added: VersionAdditionOutcome) -
 fn add_first_version(secret_id: NonEmptyStr, container: ObservedSecretContainer?, token: Secret, attempt: SecretProvisionAttemptIdentity = approval_mac_key_provision_attempt) -> KeyProvisionStanding
 {
   match mint_key_material() {
-    KeyMaterialRefused { cause: c } => KeyProvisionRefused { secret_id: secret_id, cause: c }
+    KeyMaterialRefused { cause: c } => KeyPreconditionRefused { secret_id: secret_id, cause: c }
     KeyMaterialMinted { hex: material } => match snapshot_minted_secret(payload: material) {
-      CredentialSnapshotRefused { cause: c } => KeyProvisionRefused { secret_id: secret_id, cause: c }
+      CredentialSnapshotRefused { cause: c } => KeyPreconditionRefused { secret_id: secret_id, cause: c }
       CredentialSnapshotRefusedResidueRemains { workspace: w, cause: c } =>
-        KeyProvisionRefused { secret_id: secret_id, cause: concat(c as String, concat(" (residue remains at ", concat(w as String, ")"))) as NonEmptyStr }
+        KeyPreconditionRefused { secret_id: secret_id, cause: concat(c as String, concat(" (residue remains at ", concat(w as String, ")"))) as NonEmptyStr }
       CredentialSnapshotTaken { snapshot: snap } => {
         match container {
           Absent =>
             match create_secret_for_attempt(attempt: attempt, project: fleet_secrets_gcp_project, secret_id: secret_id, snapshot: snap, token: token) {
-              SecretCreatedForAttempt { capability: cap } => standing_of_addition(secret_id: secret_id, added: add_initial_version(capability: cap, token: token))
-              SecretCreationRefused { cause: c } => KeyProvisionRefused { secret_id: secret_id, cause: c }
-              SecretCreationOutcomeUnknown { cause: c } => KeyProvisionOutcomeUnknown { secret_id: secret_id, cause: c }
+              Answered { answer: SecretCreatedForAttempt { capability: cap }, running: _ } => standing_of_addition(secret_id: secret_id, added: add_initial_version(capability: cap, token: token))
+              other => KeyContainerStep { secret_id: secret_id, delivery: other }
             }
           Present { value: c } =>
             standing_of_addition(secret_id: secret_id, added: add_initial_version(
@@ -196,16 +226,16 @@ fn provision_one(ref: SecretRef, token: Secret, attempt: SecretProvisionAttemptI
   let secret_id = ref.secret
   match observe_secret_container(project: fleet_secrets_gcp_project, secret_id: secret_id, token: token) {
     SecretObservationRefused { cause: c } =>
-      KeyProvisionRefused { secret_id: secret_id, cause: concat("the container could not be observed, so nothing is created over it: ", c as String) as NonEmptyStr }
+      KeyPreconditionRefused { secret_id: secret_id, cause: concat("the container could not be observed, so nothing is created over it: ", c as String) as NonEmptyStr }
     SecretContainerAbsent { project: _, secret_id: _ } =>
       add_first_version(secret_id: secret_id, container: none, token: token, attempt: attempt)
     SecretContainerObserved { container: _ } =>
       match pinned_version_standing(ref: ref, token: token) {
         PinnedVersionAccessible { version: v } => KeyAlreadyEnabled { secret_id: secret_id, version: v }
         PinnedVersionNotAccessible { version: v, detail: d } =>
-          KeyProvisionRefused { secret_id: secret_id, cause: concat("the container exists but pinned version ", concat(v as String, concat(" is not accessible; refusing to add a version beside the pin: ", d))) as NonEmptyStr }
+          KeyPreconditionRefused { secret_id: secret_id, cause: concat("the container exists but pinned version ", concat(v as String, concat(" is not accessible; refusing to add a version beside the pin: ", d))) as NonEmptyStr }
         RefUnpinned =>
-          KeyProvisionRefused { secret_id: secret_id, cause: "the container exists but the SecretRef is unpinned; pin the version the store holds (this run adds versions only to a container it created)" }
+          KeyPreconditionRefused { secret_id: secret_id, cause: "the container exists but the SecretRef is unpinned; pin the version the store holds (this run adds versions only to a container it created)" }
       }
   }
 }
