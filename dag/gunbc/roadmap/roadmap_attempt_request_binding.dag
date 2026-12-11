@@ -183,6 +183,24 @@ fn dispatch_claim_operation_identity(attempt_key: String) -> String {
 // WHAT OPENING THE DISPATCH'S CLAIM ANSWERS. Held names the claim this launch binds to -- whether the
 // append committed it now or found the same command already on the log; refused names the step and the
 // guard's own words, and the launch fails closed on it.
+// GRAIN ADMITTED, OR THE REFUSAL IN THE GUARD'S OWN WORDS. This is the ONE place this leaf asks the grain
+// law (gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible -- the same guard the human
+// assignment routes ask, gunbc.roadmap.roadmap_serve's assign route and gunbc.roadmap.roadmap_event_cli);
+// the spawn route asks IT before it stages an attempt (roadmap_belt_actuate belt_spawn_stage) and the claim
+// open asks it before it appends, so one law has two callers and no second grain law exists. The verdict is
+// re-spelled into this module's own type so a caller outside it can judge the answer without importing the
+// guard's vocabulary.
+type DispatchGrainAdmission
+  = DispatchGrainAdmitted { grain: ClaimGrain }
+  | DispatchGrainRefused { step: String, reason: String }
+
+fn dispatch_grain_admission(node_id: RoadmapNodeId, grain: ClaimGrain) -> DispatchGrainAdmission {
+  match roadmap_claimed_grain_admissible(node: node_id, grain: grain) {
+    Refused { reason } => DispatchGrainRefused { step: "dispatch-claim-grain", reason: roadmap_claimed_grain_refusal_text(reason: reason) }
+    Admitted { grain: admitted } => DispatchGrainAdmitted { grain: admitted }
+  }
+}
+
 type DispatchClaimOpen
   = DispatchClaimHeld { claim: RoadmapEventId, opened: Bool }
   | DispatchClaimRefused { step: String, reason: String }
@@ -207,9 +225,9 @@ fn dispatch_claim_open_for_instance(
   principals: DispatchClaimPrincipals,
   recorded_at: String,
 ) -> DispatchClaimOpen {
-  match roadmap_claimed_grain_admissible(node: node_id, grain: grain) {
-    Refused { reason } => DispatchClaimRefused { step: "dispatch-claim-grain", reason: roadmap_claimed_grain_refusal_text(reason: reason) }
-    Admitted { grain: admitted } => {
+  match dispatch_grain_admission(node_id: node_id, grain: grain) {
+    DispatchGrainRefused { step, reason } => DispatchClaimRefused { step: step, reason: reason }
+    DispatchGrainAdmitted { grain: admitted } => {
       let operation = dispatch_claim_operation_identity(attempt_key: attempt_key)
       let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
       match roadmap_events_read(layout: layout, node: node_id) {
@@ -304,7 +322,43 @@ fn attempt_request_binding_commit_for_instance(
   match request {
     LaunchAutonomous { grain } =>
       match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-        RequestBindingRead { binding } => RequestBindingCommitted { binding: binding }
+        // A READABLE RECORD IS NOT AN ADMISSION (merge review of 415ab108e2d, P1). The record says what an
+        // EARLIER launch decided for this attempt key; whether this dispatch's command is the same command the
+        // record rests on is the carrier's fact, never the record's. So the binding is first asked the question
+        // no write answers -- does it bind a claim at all -- and then the ONE authority that separates a replay
+        // of the same command (EventAlreadyPresent) from reuse of an operation identity under a different payload
+        // (operation-conflict) decides. An identical replay is answered with the original claim and appends
+        // nothing; a replay declaring a different leaf or answering a different cause is refused by the carrier;
+        // a historical autonomous binding is refused by this module, because keeping what it already authorized
+        // is not the same as letting it authorize a dispatch that owes a claim of its own.
+        RequestBindingRead { binding } =>
+          match binding {
+            RequestAutonomous =>
+              RequestBindingCommitRefused {
+                step: "request-binding-authority",
+                detail: "the attempt's record binds no claim: an autonomous binding is kept for what it already authorized and cannot authorize this dispatch, which owes the claim its own launch opens",
+              }
+            RequestClaimBound { claim: recorded } =>
+              match dispatch_claim_open_for_instance(
+                instance: instance,
+                node_id: node_id,
+                attempt_key: attempt_key,
+                grain: grain,
+                principals: dispatch_claim_principals(cause: cause),
+                recorded_at: recorded_at,
+              ) {
+                DispatchClaimRefused { step, reason } => RequestBindingCommitRefused { step: step, detail: reason }
+                DispatchClaimHeld { claim: held, opened } =>
+                  if opened || held != recorded {
+                    RequestBindingCommitRefused {
+                      step: "request-binding-authority",
+                      detail: join(["the record binds claim ", recorded as String, " and this dispatch's command opens ", held as String, if opened { " by a fresh append" } else { " as an already-written claim" }, ", so the record does not answer this dispatch; it is refused rather than served a binding it did not earn"], ""),
+                    }
+                  } else {
+                    RequestBindingCommitted { binding: binding }
+                  }
+              }
+          }
         RequestBindingUnreadable { reason } =>
           RequestBindingCommitRefused { step: "request-binding", detail: join(["the attempt's request record exists and cannot be read, so neither its claim nor a new one can be established: ", reason], "") }
         RequestBindingAbsent =>
