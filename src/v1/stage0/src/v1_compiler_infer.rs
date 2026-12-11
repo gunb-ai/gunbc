@@ -258,7 +258,7 @@ pub use crate::v1_compiler_infer_env::{
     text_representation_is_unidentified, text_representations_cross, transparent_alias_rhs,
     type_env_with_equality_by_target, type_reference_declaration,
     type_reference_declaration_reading, type_reference_declaration_ref,
-    unit_variant_index_shadow_insert, GlobalBareCandidate, GlobalBareLookupState,
+    unit_variant_index_shadow_insert, CensusImportRow, GlobalBareCandidate, GlobalBareLookupState,
     GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
     TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
     UnitVariantPhantomLookup,
@@ -376,7 +376,7 @@ pub use crate::v1_compiler_infer_types::{
 };
 pub use crate::v1_compiler_ownership::fold_terminal_expr;
 pub use crate::v1_compiler_resolve::{
-    get_declared_names, ModuleGraph, ResolvedImport, ResolvedModule,
+    get_declared_names, get_exported_names, ModuleGraph, ResolvedImport, ResolvedModule,
 };
 use crate::v1_compiler_type_head_exposure::TypeHeadExposure::{
     ExposedTypeHead, MalformedApplicationHead, OpaqueTypeHead, StuckTypeHead,
@@ -35522,6 +35522,7 @@ pub fn build_symbol_index_census_raw_nodes(
                     )
                 },
             ),
+            module_imports: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
         })
     }
 }
@@ -35530,7 +35531,77 @@ pub fn build_symbol_index_census_raw(
     modules: Rc<Vec<Rc<ResolvedModule>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<SymbolIndex> {
-    build_symbol_index_census_raw_nodes(census_module_nodes(modules), source_indices)
+    {
+        let raw = build_symbol_index_census_raw_nodes(
+            census_module_nodes(modules.clone()),
+            source_indices.clone(),
+        );
+        Rc::new(SymbolIndex {
+            entries: raw.entries.clone(),
+            global_bare: raw.global_bare.clone(),
+            services: raw.services.clone(),
+            transparent_alias_rep: raw.transparent_alias_rep.clone(),
+            alias_cycles: raw.alias_cycles.clone(),
+            type_head_exposures: raw.type_head_exposures.clone(),
+            file_modules: raw.file_modules.clone(),
+            module_named_imports: raw.module_named_imports.clone(),
+            module_imports: census_module_import_rows(modules.clone(), source_indices.clone()),
+        })
+    }
+}
+
+pub fn census_module_import_rows(
+    modules: Rc<Vec<Rc<ResolvedModule>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<HashMap<String, Rc<Vec<Rc<CensusImportRow>>>>> {
+    modules.iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<CensusImportRow>>>>>, rm: Rc<ResolvedModule>| {
+            v1_rt::rc_map_insert(
+                acc,
+                crate::v1_std_core::authored_name_at(source_indices.clone(), rm.module.clone()),
+                Rc::new({
+                    let mut __result = Vec::new();
+                    for imp in rm.resolved_imports.clone().iter().cloned() {
+                        __result.extend(
+                            (*match imp.target_module.clone() {
+                                Some(target) => Rc::new(vec![Rc::new(CensusImportRow {
+                                    src_module: imp.module_path.clone(),
+                                    names: if imp.is_all.clone() {
+                                        crate::v1_compiler_resolve::get_exported_names(
+                                            target.clone(),
+                                            source_indices.clone(),
+                                        )
+                                    } else {
+                                        imp.specific_names.clone()
+                                    }
+                                    .iter()
+                                    .cloned()
+                                    .fold(
+                                        v1_rt::rc_empty_map::<String, bool>(),
+                                        |x: Rc<HashMap<String, bool>>, n: String| {
+                                            v1_rt::rc_map_insert(
+                                                v1_rt::rc_map_insert(x, n.clone(), true),
+                                                v1_rt::concat(
+                                                    imp.module_path.clone(),
+                                                    v1_rt::concat(".".to_string(), n.clone()),
+                                                ),
+                                                true,
+                                            )
+                                        },
+                                    ),
+                                })]),
+                                std::option::Option::None => Rc::new(vec![]),
+                            })
+                            .iter()
+                            .cloned(),
+                        );
+                    }
+                    __result
+                }),
+            )
+        },
+    )
 }
 
 pub fn census_binding_is_borrowable_fn_sig(
@@ -36142,6 +36213,7 @@ pub fn census_bare_fill_with_resolved_fn_sigs(
             type_head_exposures: index.type_head_exposures.clone(),
             file_modules: index.file_modules.clone(),
             module_named_imports: index.module_named_imports.clone(),
+            module_imports: index.module_imports.clone(),
         })
     }
 }
@@ -36189,6 +36261,7 @@ pub fn census_with_resolved_fn_sigs(
             type_head_exposures: fill.type_head_exposures.clone(),
             file_modules: fill.file_modules.clone(),
             module_named_imports: fill.module_named_imports.clone(),
+            module_imports: fill.module_imports.clone(),
         })
     }
 }
@@ -36379,6 +36452,8 @@ pub fn symbol_index_with_bare_fill(
                 tree.module_named_imports.clone(),
                 closure.module_named_imports.clone(),
             );
+            let __rb_8_0 =
+                v1_rt::rc_map_merge(tree.module_imports.clone(), closure.module_imports.clone());
             let mut __rb_h = tree;
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
@@ -36390,6 +36465,7 @@ pub fn symbol_index_with_bare_fill(
                     __rb_r.type_head_exposures = __rb_5_0;
                     __rb_r.file_modules = __rb_6_0;
                     __rb_r.module_named_imports = __rb_7_0;
+                    __rb_r.module_imports = __rb_8_0;
                 }
                 None => {
                     __rb_h = Rc::new(SymbolIndex {
@@ -36401,6 +36477,7 @@ pub fn symbol_index_with_bare_fill(
                         type_head_exposures: __rb_5_0,
                         file_modules: __rb_6_0,
                         module_named_imports: __rb_7_0,
+                        module_imports: __rb_8_0,
                     });
                 }
             }

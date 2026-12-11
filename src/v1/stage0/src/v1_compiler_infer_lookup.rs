@@ -29,13 +29,17 @@ pub use crate::v1_compiler_infer_emit_info::{
     build_enum_field_summaries, build_struct_field_summaries,
 };
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
+use crate::v1_compiler_infer_env::OwnerImportRead::{
+    OwnerImportAbsent, OwnerImportAmbiguous, OwnerImportFound,
+};
 pub use crate::v1_compiler_infer_env::{
     authored_name, borrowed_generic_param_names, census_declaration_type_env,
-    declaration_substitution_basis, declared_module_owner, global_bare_declarer_in_scope,
-    global_bare_policy_candidate, import_visible_name, is_recursive_type,
-    listed_import_required_bare_call_blocked, lookup_binding_by_name, lookup_binding_by_name_local,
-    lookup_type, lookup_type_for, qualified_all_but_last, qualify_borrowed_type_names,
-    symbol_index_lookup, GlobalBareCandidate, GlobalBareLookupState, TypeBinding, TypeEnv,
+    census_owner_import_decl, declaration_ref_of_declaration_node, declaration_substitution_basis,
+    declared_module_owner, global_bare_declarer_in_scope, global_bare_policy_candidate,
+    import_visible_name, is_recursive_type, listed_import_required_bare_call_blocked,
+    lookup_binding_by_name, lookup_binding_by_name_local, lookup_type, lookup_type_for,
+    qualified_all_but_last, qualify_borrowed_type_names, symbol_index_lookup, GlobalBareCandidate,
+    GlobalBareLookupState, OwnerImportRead, SymbolIndex, TypeBinding, TypeEnv,
 };
 use crate::v1_compiler_infer_items::ItemKind::{
     DataItem, FnItem, OtherItem, ResourceItem, ServiceItem, TypeItem,
@@ -48,7 +52,8 @@ pub use crate::v1_compiler_infer_method::{
     bare_call_non_declaration_binding, infer_builtin_call_type, NonDeclarationBinding,
 };
 pub use crate::v1_compiler_infer_resolve::{
-    expand_nominal_alias_rhs, fn_type_param_names, reference_with_declaration,
+    expand_nominal_alias_rhs, fn_type_param_names, node_with_declaration,
+    reference_with_declaration,
 };
 pub use crate::v1_compiler_infer_service::{
     check_service_method_call_node, OpEntry, ServiceMethodResult,
@@ -750,6 +755,49 @@ pub fn borrowed_census_callable_candidate(
     }
 }
 
+pub fn nullary_owner_import_stamp(
+    n: Rc<Node>,
+    owner_module_path: String,
+    census: Rc<SymbolIndex>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Node> {
+    if ((n.declaration.clone() != std::option::Option::None)
+        || ((n.children.clone().len() as i64) > 0))
+    {
+        n.clone()
+    } else {
+        match (*crate::v1_compiler_infer_env::census_owner_import_decl(
+            census.clone(),
+            owner_module_path,
+            crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
+        ))
+        .clone()
+        {
+            OwnerImportRead::OwnerImportFound {
+                node: d,
+                declaring_module,
+                ..
+            } => match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                d.clone(),
+                source_indices.clone(),
+                crate::v1_compiler_infer_env::census_declaration_type_env(
+                    census.clone(),
+                    declaring_module.clone(),
+                    Rc::new(vec![]),
+                    source_indices.clone(),
+                ),
+            ) {
+                Some(r) => {
+                    crate::v1_compiler_infer_resolve::node_with_declaration(n.clone(), r.clone())
+                }
+                std::option::Option::None => n.clone(),
+            },
+            OwnerImportRead::OwnerImportAbsent => n.clone(),
+            OwnerImportRead::OwnerImportAmbiguous => n.clone(),
+        }
+    }
+}
+
 pub fn census_declaration_bound_formals(
     type_env: Rc<TypeEnv>,
     owner_module_path: String,
@@ -799,11 +847,15 @@ pub fn census_declaration_bound_formals(
             .cloned()
             {
                 __result.push({
-                    let declared_type =
+                    let declared_type = nullary_owner_import_stamp(
                         crate::v1_compiler_infer_resolve::reference_with_declaration(
                             crate::v1_std_core::param_node_type_expr(p.clone()),
                             declaration_env.clone(),
-                        );
+                        ),
+                        owner_module_path.clone(),
+                        type_env.symbol_index.clone(),
+                        type_env.source_indices.clone(),
+                    );
                     Rc::new(ResolvedFormal {
                         parameter_identity: crate::v1_std_core::param_node_name_at(
                             p.clone(),
