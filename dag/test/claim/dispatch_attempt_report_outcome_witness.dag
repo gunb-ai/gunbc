@@ -343,3 +343,47 @@ test fn attempts_report_without_the_gather_reads_unreadable_never_a_constant() -
   let cleaned = shell.Remove.RecursiveForce(path: stage.path)
   observed && cleaned.success
 }
+
+// AN UNREADABLE RECORD IS NOT AN UNRECORDED ONE, AT THE REPORT. The attempt's audit verdict member is
+// present and its directory lists it, but the bytes are not the document the audit writes: the report reads
+// that lane UNREADABLE and names the file it could not decode, and it must not quietly answer "unrecorded" --
+// that would let a corrupt or truncated verdict pass as an attempt that simply never got audited, which is a
+// different fact and deserves a different word. Beside it, the review lane, which really does hold nothing,
+// still reads unrecorded: the report chooses the word per lane, from what that lane's records actually did,
+// not from one constant for the whole attempt.
+data report_unreadable_key: String = "0f1e2d3c4b5a6978"
+
+test fn attempts_report_reads_an_unreadable_record_as_unreadable_not_unrecorded() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = report_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_directory_made_at(
+    instance: instance,
+    node: report_node,
+    key: report_unreadable_key,
+    directory: AttemptDirectoryAudit,
+  ) {
+    false
+  } else if !report_member_written_at(
+    instance: instance,
+    node: report_node,
+    key: report_unreadable_key,
+    member: AttemptAuditVerdict { head_sha: report_head },
+    content: "{ this is not the document the audit writes",
+  ) {
+    false
+  } else {
+    let j = report_served_json(instance: instance, key: report_unreadable_key)
+    string_contains(s: j, pattern: "\"audit_standing\": \"unreadable\"")
+      && string_contains(s: j, pattern: join([report_head, ".json"], ""))
+      && !string_contains(s: j, pattern: "\"audit_standing\": \"unrecorded\"")
+      && !string_contains(s: j, pattern: "\"audit_standing\": \"recorded\"")
+      && string_contains(s: j, pattern: "\"review_standing\": \"unrecorded\"")
+      && string_contains(s: j, pattern: "no review verdict is recorded for this attempt")
+      && string_contains(s: j, pattern: "\"publication_standing\": \"unrecorded\"")
+      && !string_contains(s: j, pattern: ": \"recorded\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
