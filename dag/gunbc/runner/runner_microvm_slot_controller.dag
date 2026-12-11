@@ -1013,27 +1013,32 @@ fn workspace_slot_apply_if_needed(allocation: WorkspaceAllocation, slot: RunnerS
 }
 
 fn workspace_settle_controller_outcome(reservation: WorkspaceReservation, store: FabricStorageBinding, outcome: ControllerOutcome) -> SlotControllerOutcome {
-  match outcome {
-    ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } =>
-      workspace_settle_teardown_result(reservation: reservation, store: store, outcome: outcome, teardown: completed)
-    ControllerRecovered { teardown: recovered } =>
-      workspace_settle_teardown_result(reservation: reservation, store: store, outcome: outcome, teardown: recovered)
-    other => SlotControllerRan { outcome: other }
+  // THE CELLS STORE IS MINTED ONCE HERE, at the one place host_state_tree() is the authority for the
+  // settle path, and threaded into workspace_settle_teardown_result (which feeds it to the admitted
+  // workspace_complete_teardown). Production passes the host tree exactly as before; a wet witness
+  // reaches the same admitted caller with an isolated store. The admission gate on complete_teardown is
+  // unchanged.
+  match fabric_allocation_store(tree: host_state_tree()) {
+    FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
+    FabricAllocationStoreReady { store: cells } => match outcome {
+      ControllerRanAttempt { launch: _, trigger: _, bring_up: _, teardown: completed } =>
+        workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: completed)
+      ControllerRecovered { teardown: recovered } =>
+        workspace_settle_teardown_result(reservation: reservation, store: store, cells: cells, outcome: outcome, teardown: recovered)
+      other => SlotControllerRan { outcome: other }
+    }
   }
 }
 
-fn workspace_settle_teardown_result(reservation: WorkspaceReservation, store: FabricStorageBinding, outcome: ControllerOutcome, teardown: TeardownRun) -> SlotControllerOutcome {
+fn workspace_settle_teardown_result(reservation: WorkspaceReservation, store: FabricStorageBinding, cells: FabricAllocationStore, outcome: ControllerOutcome, teardown: TeardownRun) -> SlotControllerOutcome {
   match clock_now_probed_at() {
     Absent => workspace_slot_refused(reason: "teardown completed but release clock is unreadable; reservation remains held")
-    Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-    FabricAllocationStoreUnready { detail: _ } => workspace_slot_refused(reason: "teardown completed but the allocation store is unready; reservation remains held")
-    FabricAllocationStoreReady { store: cells } => match workspace_complete_teardown(store: store, cells: cells,
+    Present { value: now } => match workspace_complete_teardown(store: store, cells: cells,
       reservation: reservation, teardown: teardown, observed_at: now) {
       WorkspaceStoreWritten { allocation: observed } => if (observed.phase == WorkspaceReleased) { SlotControllerRan { outcome: outcome } }
         else { workspace_slot_refused(reason: concat("workspace cleanup remains outstanding: ", observed.reason)) }
       WorkspaceStoreConflict => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
       WorkspaceStoreWriteRefused { reason: _ } => workspace_slot_refused(reason: "workspace teardown settlement remains unconfirmed; recovery must retain owner quota")
-    }
     }
   }
 }
