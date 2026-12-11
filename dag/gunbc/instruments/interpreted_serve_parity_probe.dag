@@ -108,14 +108,27 @@ fn interpreted_serve_probe_answers_without_server_error(entry: String) -> Bool {
 
 // THE REQUESTS, in order, as paths on the door. Each is sent once per arm, over the same connection
 // discipline (one request per connection, `Connection: close`), and the pair is compared per path.
-// The dashboard's set is one health line and one board line: a route answered before evaluation and
-// one that reaches the plan -- both served from the same stored program. The seam's set is two paths
-// its echoing probe answers, so the two bodies differ by path and a body that did not come from the
-// request is visible: an instrument that only ever saw one canned success could not tell parity from
-// a door that answers nothing.
+// THE DASHBOARD'S SET, three literals taken from the entry's own route table
+// (gunbc.roadmap.roadmap_serve roadmap_serve_own_route_specs -- no path parameters, so one request each
+// is the whole route):
+//   /healthz        -- answered by the door BEFORE the evaluator (gunbc.roadmap.roadmap_ingress
+//                      roadmap_ingress_answering_healthz_before_evaluation), body
+//                      roadmap_site_healthz_body_for_release: the tree's surface bundle plus the release
+//                      identity, and it takes NO plan. Parity here is parity of the door's own contract;
+//                      it is NOT the evidence that the program answered.
+//   /projection.json -- the plan projection, rendered inside the evaluator by the stored program. This
+//                      is the route that carries the leaf: a restart that silently resolved again, or
+//                      answered from anything but the stored product, shows up in this body.
+//   /instance.json  -- the served instance record, also answered inside the evaluator, so the leaf does
+//                      not rest on a single document.
+// A render refusal on the evaluator routes is fail-closed 5xx with the emitter's reason, which this
+// module's gate refuses and names -- never compares two failures. The seam's set is two paths its
+// echoing probe answers, so the bodies differ by path and a body that did not come from the request is
+// visible: an instrument that only ever saw one canned success could not tell parity from a door that
+// answers nothing.
 fn interpreted_serve_probe_requests_for_entry(entry: String) -> List<String> {
   if entry == interpreted_serve_parity_roadmap_entry() {
-    ["/healthz", "/roadmap"]
+    ["/healthz", "/projection.json", "/instance.json"]
   } else {
     ["/seam-a", "/seam-b"]
   }

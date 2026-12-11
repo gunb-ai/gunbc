@@ -82,10 +82,19 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
 // receipt reusing it and recording neither resolve nor typing. Each red changes exactly one thing, and
 // its name says which.
 fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String> {
-  let health = "S 200|{\"status\": \"ok\", \"service\": \"gunbc-roadmap\"}"
-  let board = "S 200|<html>the roadmap board</html>"
-  let stale_board = "S 200|<html>the board of another revision</html>"
-  let board_refused = "S 500|the board is unavailable"
+  // THE CANNED ANSWERS, one per route the reader names for THIS entry, in the order it names them, in
+  // the shapes those routes really answer in (gunbc.roadmap.roadmap_serve roadmap_serve_healthz_response
+  // / DashboardInstanceHandler / ProjectionJsonHandler: JSON documents, 200, application/json). They are
+  // canned bytes, not served ones -- the real bytes are the roadmap arm's job on the host -- but they are
+  // the entry's OWN routes with the entry's OWN shapes, so a judgment that passed the old fixture's
+  // hello-and-absence pair and would fail on this entry has nowhere to hide. The projection body is the
+  // route that carries the leaf: the red-body stem makes it another revision's projection at the SAME
+  // length, so the only thing left to tell them apart is the bytes themselves.
+  let health = "S 200|{\"status\": \"ok\", \"service\": \"gunbc-roadmap\", \"surface_bundle_identity\": \"surface-digest\"}"
+  let projection = "S 200|{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"]}"
+  let stale_projection = "S 200|{\"projection\": \"roadmap\", \"nodes\": [\"demand-stale-program-image\"]}"
+  let instance = "S 200|{\"instance\": \"srv1-live\", \"stage\": \"prod\"}"
+  let projection_refused = "S 503|the projection is unavailable"
   let announce = concat("R ", announcement_line(entry: entry))
   let store_miss = "R [resolved-program] miss key="
   let store_commit = "R [resolved-program] committed entry key="
@@ -95,19 +104,22 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
   ]
   if arm == "1" {
     if fixture == "red-no-commit-line" {
-      [health, board, announce, store_miss]
+      concat([health, projection, instance, announce, store_miss], [])
     } else if fixture == "red-boot-exit" {
       ["X"]
     } else {
-      [health, board, announce, store_miss, store_commit]
+      [health, projection, instance, announce, store_miss, store_commit]
     }
   } else if fixture == "red-status" {
-    concat([health, board_refused, announce], reuse_facts)
+    // The restart's evaluator route answers a server error where the fresh start answered its document.
+    // That is a refusal of what the entry owes, so the run refuses and names the route -- it does not
+    // compare the two arms' bodies.
+    concat([health, projection_refused, instance, announce], reuse_facts)
   } else if fixture == "red-body" {
-    concat([health, stale_board, announce], reuse_facts)
+    concat([health, stale_projection, instance, announce], reuse_facts)
   } else if fixture == "red-no-reuse-line" {
-    [health, board, announce]
+    [health, projection, instance, announce]
   } else {
-    concat([health, board, announce], reuse_facts)
+    concat([health, projection, instance, announce], reuse_facts)
   }
 }
