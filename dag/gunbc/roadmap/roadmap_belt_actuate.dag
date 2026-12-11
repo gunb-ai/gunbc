@@ -43,11 +43,13 @@ import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewReport, review_plan, review_subject_id, review_aggregate, review_report_approved, review_report_absent, review_report_refused,
   ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join, review_join_refusal_text,
   review_reuse_is_permitted,
+  ReachWalk, RevisionReach, BeltWindowEvidence, closure_walk_read_budget, review_graph_tree_relative,
+  ModuleTextRead, ModuleTextAbsent, ModuleTextAvailable, ModuleTextUnreadable, RevisionGraph, entry_module_of_neither_side,
+  revision_graph, revision_reach, revision_reach_of, window_evidence_of, unestablished_window_evidence, full_reach_subject,
+  module_file_of, review_pool_root_directories, storage_path_of_module,
 }
 import gunbc.roadmap.roadmap_review_criteria {
-  ReviewCriterion, ChangeDependencyClosure, ClosureRead, ChangedFileRead, ReachedModuleRead,
-  dependency_closure_from_reads, undecided_dependency_closure, closure_read_succeeded,
-  modules_owed_a_read, followed_reads, all_homes_dependency_closure,
+  ReviewCriterion, ChangeDependencyClosure, undecided_dependency_closure, all_homes_dependency_closure,
 }
 import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
 import gunbc.roadmap.roadmap_goal_audit_role { goal_audit_criterion_key, goal_audit_approved, goal_audit_reconcile, goal_audit_brief }
@@ -94,7 +96,7 @@ import extdeps.systemd.systemd_run {
   systemd_run_option_words_refused_cause_detail, systemd_run_property_assignments,
   SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
 }
-import extdeps.git { shape_git_merge_base_args, shape_git_worktree_remove_argv, shape_git_branch_remote_contains_head_args, shape_git_diff_name_only_range_args, shape_git_show_file_at_ref_args }
+import extdeps.git { shape_git_merge_base_args, shape_git_worktree_remove_argv, shape_git_worktree_add_detached_argv, shape_git_branch_remote_contains_head_args, shape_git_diff_name_only_range_args, shape_git_diff_name_only_no_renames_range_args, shape_git_show_file_at_ref_args, shape_git_cat_file_exists_args }
 import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjection,
   RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
@@ -13219,124 +13221,311 @@ type BeltReviewPlan
   = BeltReviewPlanned { plan: ReviewPlan }
   | BeltReviewPlanRefused { reason: String }
 
-// THE CHANGE'S DEPENDENCY CLOSURE over its change window (base..head), read on the host. The changed
-// files come from `git diff --name-only`; EVERY changed path is handed to the law, and each path the
-// storage policy maps to a module has its own source read with `git show <ref>:<path>` so the closure
-// reflects the change and not the checkout -- at BOTH refs of the window, because a file exists only on
-// the side it was added or deleted on, and because an import the change REMOVED is still a dependency the
-// review must cover: the reach is the union over base and head, so removing the line does not remove the
-// domain from what the review has to consider. Nothing is filtered out here: a changed path the policy
-// maps to no module (Rust under src/v1, a workflow, a script) is a reach this producer cannot establish,
-// and dropping it from the list would let the closure come back DECIDED and empty and skip every
-// conformance reviewer. The path stays in the list, unread, and the law in
-// gunbc.roadmap.roadmap_review_criteria turns it into Undecided. The path-to-module rule is
-// gunbc.source_layout's, not spelled here; this is only the host reads.
+// THE CHANGE'S DEPENDENCY CLOSURE over its change window (base..head): the belt's whole part in it is
+// HOST READS. What a module depends on is read by the one dependency authority
+// (v2.lens.module_graph::dependency_resolution_facts_at_live -- the keyed read of the single edge producer,
+// whose edges are the reference-first union of declared imports and the modules owning the importer's
+// scoped qualified references), not by a token scan of `import` lines here: a change that reaches a
+// leasing home only through a qualified reference must keep the leasing reviewer, and an imports-only read
+// cannot see that edge (the specimen in this corpus is dag/std/credentials.dag, which names
+// `std.resources.<name>` in its code and never imports std.resources). The walk, its budget, and what
+// counts as established are the law's, in gunbc.roadmap.roadmap_review_function; the belt supplies two
+// things and nothing else -- the window's changed file list, and each revision of the window ON DISK.
 //
-// THE WALK IS TRANSITIVE AND THE LAW POLICES ITS COMPLETENESS. The producer keeps reading until
-// modules_owed_a_read comes back empty: every module any source it read imports is itself read at head by
-// name, so a change that touches a helper which imports the leasing home reaches leasing -- and a module
-// the walk could not open (no storage path, an unreadable file) is left OWED, which the law reads as an
-// unestablished reach and answers with the full roster rather than a skip. The belt's diligence is
-// therefore not what makes a drop safe; the law's refusal to conclude from an unfinished walk is. The
-// budget bounds the host reads (a change reaching a wide std fan-out is bounded work, not an unbounded
-// crawl); running out leaves modules owed, which is Undecided -- the safe direction, never a skip.
-data closure_walk_read_budget: Int = 600
+// EACH REVISION IS PUT ON DISK AS ITS OWN TREE, because the door reads files and refuses any path outside
+// the process workspace root. `git worktree add --detach <repo>/target/review-graphs/<revision> <revision>`
+// materialises one revision; `target/` is gitignored, so the materialised tree is never read as an
+// uncommitted change in the tree under review. The base graph is read from the base tree and the head
+// graph from the head tree, by separate calls with separate evidence: a read that failed on one side is
+// never filled in from the other, which is what made a failed base read erase a dependency the change had
+// removed. A rename is covered on both sides because the listing is taken with `--no-renames`, so git
+// reports the path that disappeared AND the path that appeared, and each is asked only of the revision
+// that has it.
+//
+// NOTHING HERE DECIDES ANYTHING. A revision that cannot be put on disk, a listing git refused, a changed
+// path the storage policy maps to no module, or a walk that ran out of its read budget is Undecided, and
+// Undecided keeps every reviewer (gunbc.roadmap.roadmap_review_criteria). The belt's diligence is not what
+// makes a drop safe; the law's refusal to conclude from an unfinished walk is.
+type BeltGraphCheckout
+  = GraphCheckoutReady { tree_relative_root: String }
+  | GraphCheckoutRefused { revision: String, cause: String }
 
-fn belt_change_dependency_closure(
+// Put one revision on disk under the repo root and report the directory it lives in, relative to that
+// root -- which is how the keyed door is addressed (it names files by their path under the workspace).
+// A tree already there at this revision is reused; a directory that is registered as some other
+// worktree is removed and re-added ONCE, and a second refusal is reported, not worked around.
+fn belt_review_graph_checkout(repo_root: String, git: String, revision: String) -> BeltGraphCheckout {
+  let tree = review_graph_tree_relative(revision: revision)
+  let tree_abs = join([repo_root, "/", tree], "")
+  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_rev_parse_head_args()), workdir: tree_abs) {
+    // Reuse only what is provably this revision: a stale directory left by an earlier run of another
+    // revision would otherwise be read as this one's graph.
+    ExecOk { stdout: current } =>
+      if trim(s: current) == revision {
+        GraphCheckoutReady { tree_relative_root: tree }
+      } else {
+        belt_review_graph_checkout_readd(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+      }
+    ExecFailed { program: _, exit_code: _, stderr: _ } =>
+      belt_review_graph_checkout_readd(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+    ExecRefused { program: _, reason: _ } =>
+      belt_review_graph_checkout_readd(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+  }
+}
+
+fn belt_review_graph_checkout_readd(repo_root: String, git: String, revision: String, tree_abs: String, tree: String) -> BeltGraphCheckout {
+  match belt_exec(
+    cmd: host_exec_argv(program: git, args: shape_git_worktree_add_detached_argv(path: tree_abs as FilePath, commit: revision as GitRef)),
+    workdir: repo_root,
+  ) {
+    ExecOk { stdout: _ } => GraphCheckoutReady { tree_relative_root: tree }
+    ExecFailed { program: _, exit_code: _, stderr } =>
+      match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_worktree_remove_argv(path: tree_abs as FilePath)), workdir: repo_root) {
+        ExecOk { stdout: _ } =>
+          match belt_exec(
+            cmd: host_exec_argv(program: git, args: shape_git_worktree_add_detached_argv(path: tree_abs as FilePath, commit: revision as GitRef)),
+            workdir: repo_root,
+          ) {
+            ExecOk { stdout: _ } => GraphCheckoutReady { tree_relative_root: tree }
+            ExecFailed { program: _, exit_code: _, stderr: again } =>
+              GraphCheckoutRefused { revision: revision, cause: join(["git worktree add refused twice for ", revision, ": ", again], "") }
+            ExecRefused { program: _, reason } =>
+              GraphCheckoutRefused { revision: revision, cause: join(["git worktree add refused for ", revision, ": ", reason], "") }
+          }
+        ExecFailed { program: _, exit_code: _, stderr: _ } =>
+          GraphCheckoutRefused { revision: revision, cause: join(["git worktree add refused for ", revision, " and the stale tree could not be removed"], "") }
+        ExecRefused { program: _, reason } =>
+          GraphCheckoutRefused { revision: revision, cause: join(["git worktree add refused for ", revision, ": ", reason], "") }
+      }
+    ExecRefused { program: _, reason } =>
+      GraphCheckoutRefused { revision: revision, cause: join(["git worktree add refused for ", revision, ": ", reason], "") }
+  }
+}
+
+// The window's changed files, with rename detection OFF so both sides of a rename are listed: the path
+// that disappeared is the base's entry and the path that appeared is the head's, and a roster derived
+// from only one of them would drop a domain the change moved out of (or into).
+fn belt_window_changed_paths(worktree: String, git: String, base_sha: String, head_sha: String) -> BeltChangedPaths {
+  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_diff_name_only_no_renames_range_args(base: base_sha, head: head_sha)), workdir: worktree) {
+    ExecOk { stdout: listing } =>
+      ChangedPathsRead { paths: filter(split(s: trim(s: listing), delimiter: "\n"), p => p != "") }
+    ExecFailed { program: _, exit_code: _, stderr } => ChangedPathsUnreadable { cause: join(["git diff --name-only --no-renames failed: ", stderr], "") }
+    ExecRefused { program: _, reason } => ChangedPathsUnreadable { cause: join(["git diff --name-only --no-renames refused: ", reason], "") }
+  }
+}
+
+type BeltChangedPaths
+  = ChangedPathsRead { paths: List<String> }
+  | ChangedPathsUnreadable { cause: String }
+
+// THE TEXT READER THE LAW IS HANDED. Reading a module's text is a host read, so it belongs here and not in
+// the law -- and it is the read that lets the law refuse rather than guess: the law asks the ONE import
+// authority what a module's source says it depends on, and compares that with what the dependency producer
+// named. Absence and refusal are different answers and get different arms: a module this revision does not
+// contain is established-absent (which is what makes a deleted file's half of a window harmless, and what a
+// rename needs), while a file git would not hand over establishes nothing and stops the walk.
+//
+// THE THREE QUESTIONS ARE ASKED IN THIS ORDER, AND THE ORDER IS THE POINT. `git cat-file -e` asks whether
+// this revision contains the file at all; only then does `git show` ask for its bytes. Asking `git show`
+// alone would have to read a failure as absence, and a git that failed for a reason nobody predicted
+// (an unreachable object, a corrupt pack) would be recorded as "this revision has no such module" -- an
+// established absence the belt invented. The bytes come from the SAME revision the graph is read at, so the
+// text the import authority delimits is the bytes the producer read.
+fn belt_module_text(worktree: String, git: String, revision: String, graph: RevisionGraph, module_name: String) -> ModuleTextRead {
+  match storage_path_of_module(module_name: module_name) {
+    // The layout puts this name in no file: it is not a module of the governed trees, and a walk cannot
+    // open it. That is not absence at this revision -- the name may be a module of somewhere the closure
+    // does not read -- so it is unreadable, which is Undecided, and not a quiet skip.
+    Absent =>
+      ModuleTextUnreadable { module_name: module_name, cause: "the source layout puts this module name in no file, so the walk cannot open it" }
+    Present { value: path } =>
+      if !path_is_in_a_reviewed_pool(path: path) {
+        ModuleTextUnreadable { module_name: module_name, cause: join([path, " is outside the source layers a review's closure reads (", join(review_pool_root_directories, ", "), ")"], "") }
+      } else {
+        let file = module_file_of(g: graph, module_name: module_name)
+        let blob = join([revision, ":", file], "")
+        match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_cat_file_exists_args(revision: revision, path: file)), workdir: worktree) {
+          ExecFailed { program: _, exit_code: _, stderr: _ } => ModuleTextAbsent { module_name: module_name }
+          ExecRefused { program: _, reason } =>
+            ModuleTextUnreadable { module_name: module_name, cause: join(["git cat-file refused for ", blob, ": ", reason], "") }
+          ExecOk { stdout: _ } =>
+            match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: revision, path: file)), workdir: worktree) {
+              ExecFailed { program: _, exit_code: _, stderr } =>
+                ModuleTextUnreadable { module_name: module_name, cause: join(["git show failed for ", blob, ": ", stderr], "") }
+              ExecRefused { program: _, reason } =>
+                ModuleTextUnreadable { module_name: module_name, cause: join(["git show refused for ", blob, ": ", reason], "") }
+              ExecOk { stdout: source } => ModuleTextAvailable { module_name: module_name, source: source }
+            }
+        }
+      }
+  }
+}
+
+// Is a layout path inside a source layer a review's closure is allowed to read? A module the layout names
+// but puts outside every reviewed layer cannot be addressed by the keyed door at all, so nothing about what
+// it reaches can be established -- and "cannot be addressed" must arrive as Undecided, never as the empty
+// reach that would drop every conformance reviewer.
+fn path_is_in_a_reviewed_pool(path: String) -> Bool {
+  any(review_pool_root_directories, layer => starts_with(s: path, prefix: join([layer, "/"], "")))
+}
+
+// One side of a window: its graph, read on its own. The reader is bound to this revision and this tree, so
+// a module the walk asks about can only ever be answered from the side it was asked of.
+fn belt_revision_evidence(worktree: String, git: String, graph: RevisionGraph, changed_paths: List<String>) -> RevisionReach {
+  revision_reach_of(
+    g: graph,
+    walk: revision_reach(
+      g: graph,
+      changed_paths: changed_paths,
+      budget: closure_walk_read_budget,
+      read_text: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: graph.revision, graph: graph, module_name: module_name) },
+    ),
+  )
+}
+
+// THE EVIDENCE FOR A WINDOW, read from the one dependency authority at each revision of the window.
+// Every failure path here ends in an unestablished side with the host's own reason, which is the
+// roster-keeping arm: the closure comes back Undecided, the derivation drops nobody, and the two sides say
+// which one could not be read.
+fn belt_window_evidence(
   worktree: String,
   git: String,
   base_sha: String,
   head_sha: String,
-) -> ChangeDependencyClosure {
-  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_diff_name_only_range_args(base: base_sha, head: head_sha)), workdir: worktree) {
-    ExecOk { stdout: listing } => {
-      let changed_paths = filter(split(s: trim(s: listing), delimiter: "\n"), p => p != "")
-      let changed_reads = flat_map(changed_paths, p => belt_reads_of_changed_path(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha, path: p))
-      let walked_reads = belt_closure_walk(worktree: worktree, git: git, head_sha: head_sha, reads: changed_reads, budget: closure_walk_read_budget)
-      dependency_closure_from_reads(reads: walked_reads)
+) -> BeltWindowEvidence {
+  match belt_window_changed_paths(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha) {
+    ChangedPathsUnreadable { cause } =>
+      unestablished_window_evidence(base_revision: base_sha, head_revision: head_sha, cause: cause)
+    ChangedPathsRead { paths: changed_paths } =>
+      match belt_review_graph_checkout(repo_root: worktree, git: git, revision: base_sha) {
+        GraphCheckoutRefused { revision: _, cause: cause } =>
+          unestablished_window_evidence(base_revision: base_sha, head_revision: head_sha, cause: cause)
+        GraphCheckoutReady { tree_relative_root: base_tree } =>
+          match belt_review_graph_checkout(repo_root: worktree, git: git, revision: head_sha) {
+            GraphCheckoutRefused { revision: _, cause: cause } =>
+              unestablished_window_evidence(base_revision: base_sha, head_revision: head_sha, cause: cause)
+            GraphCheckoutReady { tree_relative_root: head_tree } =>
+              // TWO GRAPHS, TWO TREES, BUILT INDEPENDENTLY. Each side is one RevisionGraph -- its own
+              // revision, its own materialised tree, its own pool roots, its own reader bound to that
+              // revision -- and the walk is asked of one graph at a time: it never sees the other side's
+              // root, so it cannot borrow an answer from it. A base read that failed therefore cannot erase
+              // a dependency the head no longer names, and a name that exists only on one side of the
+              // window is missing from exactly one graph, which is the truth about it.
+              let base_graph = revision_graph(revision: base_sha, tree_relative_root: base_tree)
+              let head_graph = revision_graph(revision: head_sha, tree_relative_root: head_tree)
+              match entry_module_of_neither_side(
+                changed_paths: changed_paths,
+                read_base: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: base_sha, graph: base_graph, module_name: module_name) },
+                read_head: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: head_sha, graph: head_graph, module_name: module_name) },
+              ) {
+                Present { value: m } =>
+                  unestablished_window_evidence(
+                    base_revision: base_sha,
+                    head_revision: head_sha,
+                    cause: join(["the changed module ", m, " is in neither side of the window, so this walk cannot open it anywhere"], ""),
+                  )
+                Absent =>
+                  window_evidence_of(
+                    changed_paths: changed_paths,
+                    base: belt_revision_evidence(worktree: worktree, git: git, graph: base_graph, changed_paths: changed_paths),
+                    head: belt_revision_evidence(worktree: worktree, git: git, graph: head_graph, changed_paths: changed_paths),
+                  )
+              }
+          }
+      }
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// THE ONE REVIEW COMPUTATION SUBJECT: LAUNCH, OBSERVATION, CONTINUATION AND AGGREGATION ALL READ IT
+// ------------------------------------------------------------------------------------------
+//
+// A review is a function of one subject, so there is ONE place that subject is built. It used to have
+// three: the launch route built it with the verification detail read off the attempt's verification
+// segment, while the report and both resume routes rebuilt it with `verification_detail: ""`. The plan
+// revision is the content of the roster and the whole declared-input preimage (the detail is in it), and
+// EVERY ARTIFACT OF A CALL IS ADDRESSED BY THAT REVISION (belt_review_call_key: the verdict path, the
+// reviewer unit name, the exit-record role token, the metering-roster entry). So the reviewers launched
+// with a non-empty detail wrote their verdicts under a revision that the report -- hashing an empty
+// detail -- never computed, and the report walked past verdicts it could not find and reported every
+// criterion as awaiting. Not a wrong verdict: an unreadable review, produced by two spellings of one
+// subject.
+//
+// The fix is one builder, not three call sites with matching literals. The verification detail is read
+// from its ONE authority -- the attempt's verification segment, through the same progress read every
+// other route uses -- by whoever asks for a review computation, and no caller may supply it. A route that
+// cannot read it refuses: an empty detail is not a default, it is a different review. The unchanged-inputs
+// control (test.claim.roadmap.roadmap_review_round_wet_witness) runs this route end to end -- launch, then
+// report -- and the report must find what the launch wrote.
+type BeltReviewComputation
+  = BeltReviewComputationReady { plan: ReviewPlan }
+  | BeltReviewComputationRefused { reason: String }
+
+// The one place a review's declared verification detail comes from: the attempt's own verification
+// segment. It is a TYPED read -- an attempt whose segment cannot be read is refused, not defaulted to
+// empty, because the empty string is a different review's declared input and a review computed on it is a
+// different review.
+type BeltVerificationDetail
+  = VerificationDetailObserved { detail: String }
+  | VerificationDetailUnreadable { reason: String }
+
+fn belt_review_verification_detail(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltVerificationDetail {
+  match belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    BeltAttemptProgressRefused { reason } =>
+      VerificationDetailUnreadable { reason: join(["the attempt's workflow progress could not be read, so the review's verification detail is not established: ", reason], "") }
+    BeltAttemptNotCurrent { reason } =>
+      VerificationDetailUnreadable { reason: join(["the review's attempt is not the current one, so its verification detail is not established: ", reason], "") }
+    BeltAttemptProgressFound { progress } =>
+      match workflow_segment_of_kind(segments: progress.segments, kind: VerificationWorkflowSegment) {
+        Absent => VerificationDetailUnreadable { reason: "the attempt carries no verification segment, so there is no verification detail to bind a review to" }
+        Present { value: v } => VerificationDetailObserved { detail: v.detail }
+      }
+  }
+}
+
+// THE ONE SUBJECT, from the candidate's window and the attempt's own evidence. Every plan a reviewer is
+// launched from, a verdict is read against, or a report is folded under comes through here, so the plan
+// revision -- and therefore every artifact name of every call -- is the same value on every route.
+fn belt_review_computation_for_window(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+) -> BeltReviewComputation {
+  match belt_review_verification_detail(instance: instance, node_id: node_id as String, attempt_key: attempt_key) {
+    VerificationDetailUnreadable { reason } => BeltReviewComputationRefused { reason: reason }
+    VerificationDetailObserved { detail: verification_detail } => {
+      let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
+      let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
+      belt_review_computation_for_window_with_evidence(
+        instance: instance,
+        node_id: node_id,
+        base_sha: base_sha,
+        head_sha: head_sha,
+        verification_detail: verification_detail,
+        evidence: belt_window_evidence(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha),
+      )
     }
-    ExecFailed { program: _, exit_code: _, stderr } => undecided_dependency_closure(cause: join(["git diff --name-only failed: ", stderr], ""))
-    ExecRefused { program: _, reason } => undecided_dependency_closure(cause: join(["git diff --name-only refused: ", reason], ""))
   }
 }
 
-// The reads for one changed path: its text at head and at base, each one read that succeeded. A path
-// readable at neither is offered unread, which the law reads as an unestablished reach. A path the policy
-// maps to no module is offered unread at head only -- there is no text that would make its reach
-// established, and the law does not ask for one; it asks only that the path be in the list.
-fn belt_reads_of_changed_path(worktree: String, git: String, base_sha: String, head_sha: String, path: String) -> List<ClosureRead> {
-  let at_head = belt_read_at_ref(worktree: worktree, git: git, ref: head_sha, path: path)
-  let at_base = belt_read_at_ref(worktree: worktree, git: git, ref: base_sha, path: path)
-  let readable = filter([at_head, at_base], r => closure_read_succeeded(read: r))
-  if count(readable) > 0 { readable } else { [ChangedFileRead { path: path, read: false, source: "" }] }
-}
-
-fn belt_read_at_ref(worktree: String, git: String, ref: String, path: String) -> ClosureRead {
-  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: ref, path: path)), workdir: worktree) {
-    ExecOk { stdout: source } => ChangedFileRead { path: path, read: true, source: source }
-    ExecFailed { program: _, exit_code: _, stderr: _ } => ChangedFileRead { path: path, read: false, source: "" }
-    ExecRefused { program: _, reason: _ } => ChangedFileRead { path: path, read: false, source: "" }
-  }
-}
-
-// THE WALK. Each round asks the law which reached modules it still owes a read for and opens exactly
-// those; it stops when the law is satisfied (nothing owed), when anything owed turned out unreadable
-// (the answer is already Undecided, and re-reading a file the repository refused to show changes nothing),
-// or when the read budget is gone (also Undecided, by the same law). Recursion is the fixpoint: no depth
-// limit and no one-hop shortcut.
-fn belt_closure_walk(worktree: String, git: String, head_sha: String, reads: List<ClosureRead>, budget: Int) -> List<ClosureRead> {
-  let followed = followed_reads(reads: reads)
-  let owed = modules_owed_a_read(reads: reads)
-  if budget <= 0 || count(owed) == 0 || any(followed, f => !f.read) {
-    reads
-  } else {
-    belt_closure_walk(
-      worktree: worktree,
-      git: git,
-      head_sha: head_sha,
-      reads: concat(reads, map(owed, m => belt_read_module_at_head(worktree: worktree, git: git, head_sha: head_sha, module_name: m))),
-      budget: budget - count(owed),
-    )
-  }
-}
-
-// One reached module, read at head by the storage policy's own path for it. No path for the module (it is
-// not a module the policy names) is an UNREADABLE reach, not an empty one: the module was named by an
-// import, so something depends on it, and the law must not conclude anything past it.
-fn belt_read_module_at_head(worktree: String, git: String, head_sha: String, module_name: String) -> ClosureRead {
-  match layout_module_storage_path(module: module_name) {
-    Absent => ReachedModuleRead { module_name: module_name, path: join(["<no storage path for module ", module_name, ">"], ""), read: false, source: "" }
-    Present { value: p } => match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: head_sha, path: p)), workdir: worktree) {
-      ExecOk { stdout: source } => ReachedModuleRead { module_name: module_name, path: p, read: true, source: source }
-      ExecFailed { program: _, exit_code: _, stderr: _ } => ReachedModuleRead { module_name: module_name, path: p, read: false, source: "" }
-      ExecRefused { program: _, reason: _ } => ReachedModuleRead { module_name: module_name, path: p, read: false, source: "" }
-    }
-  }
-}
-
-// THE REVIEW PLAN FOR AN EXPLICIT CHANGE WINDOW AND A GIVEN CLOSURE. Split out of
-// belt_review_plan_for_head so the window is a named input rather than something only the head-reading path
-// can supply. The comparison of one review against the full roster (gunbc.roadmap.roadmap_review_compare_cli,
-// test.claim.roadmap.roadmap_review_round_wet_witness) has to run BOTH rosters over ONE candidate: same node,
-// same base, same head, same verification detail, same closure -- only the roster the plan is built from
-// differs. And the base is a DECLARED INPUT of the review (review_plan_revision_of binds it into the plan's
-// identity), so asking for a plan at a different base is asking for a different review, which the reuse gate
-// must then treat as one: that is what makes the reuse control testable at the real consumer instead of only
-// in the law.
-fn belt_review_plan_for_window_with_closure(
+// The subject, given the window's already-read evidence. Split out so a witness can hand the SAME evidence
+// to both arms of a comparison and be certain the only thing that differs is the roster.
+fn belt_review_computation_for_window_with_evidence(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
   base_sha: String,
   head_sha: String,
   verification_detail: String,
-  closure: ChangeDependencyClosure,
-) -> BeltReviewPlan {
+  evidence: BeltWindowEvidence,
+) -> BeltReviewComputation {
   match belt_lookup_node(node_id: node_id as String) {
-    AuthorityProjectionRefused { detail } => BeltReviewPlanRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
-    NodeMissing => BeltReviewPlanRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
+    AuthorityProjectionRefused { detail } => BeltReviewComputationRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
+    NodeMissing => BeltReviewComputationRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
     NodeFound { node } => {
       let ticket = line_ticket(item: node.line)
-      BeltReviewPlanned { plan: review_plan(subject: ReviewSubject {
+      BeltReviewComputationReady { plan: review_plan(subject: ReviewSubject {
         node_id: node_id as String,
         boundary: match ticket { Present { value: t } => t.brief  Absent => "" },
         red_control: match ticket { Present { value: t } => t.red_control  Absent => "" },
@@ -13344,9 +13533,43 @@ fn belt_review_plan_for_window_with_closure(
         base_sha: base_sha,
         head_sha: head_sha,
         verification_detail: verification_detail,
-        closure: closure,
+        closure: evidence.closure,
+        base_reach: evidence.base,
+        head_reach: evidence.head,
       }) }
     }
+  }
+}
+
+// THE COMPARISON ARM'S COMPUTATION: the same subject, its roster widened to every declared home. Nothing
+// else about the candidate moves -- same node, same window, same verification detail, same change
+// evidence -- which is what makes the comparison a statement about the derivation rather than about two
+// different changes (gunbc.roadmap.roadmap_review_function::full_reach_subject).
+fn belt_review_computation_full_roster_for_window(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+) -> BeltReviewComputation {
+  match belt_review_computation_for_window(
+    instance: instance,
+    node_id: node_id,
+    attempt_key: attempt_key,
+    base_sha: base_sha,
+    head_sha: head_sha,
+  ) {
+    BeltReviewComputationRefused { reason } => BeltReviewComputationRefused { reason: reason }
+    BeltReviewComputationReady { plan } => BeltReviewComputationReady { plan: review_plan(subject: full_reach_subject(s: plan.subject)) }
+  }
+}
+
+// THE PLAN THE BELT REALIZES: the projection every route that only needs the plan takes, so none of them
+// can build a subject of its own.
+fn belt_review_plan_of_computation(computation: BeltReviewComputation) -> BeltReviewPlan {
+  match computation {
+    BeltReviewComputationRefused { reason } => BeltReviewPlanRefused { reason: reason }
+    BeltReviewComputationReady { plan } => BeltReviewPlanned { plan: plan }
   }
 }
 
@@ -13358,17 +13581,15 @@ fn belt_review_plan_from_window(
   attempt_key: String,
   base_sha: String,
   head_sha: String,
-  verification_detail: String,
 ) -> BeltReviewPlan {
-  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
-  let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
-  belt_review_plan_for_window_with_closure(
-    instance: instance,
-    node_id: node_id,
-    base_sha: base_sha,
-    head_sha: head_sha,
-    verification_detail: verification_detail,
-    closure: belt_change_dependency_closure(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha),
+  belt_review_plan_of_computation(
+    computation: belt_review_computation_for_window(
+      instance: instance,
+      node_id: node_id,
+      attempt_key: attempt_key,
+      base_sha: base_sha,
+      head_sha: head_sha,
+    ),
   )
 }
 
@@ -13383,15 +13604,15 @@ fn belt_review_plan_for_full_roster_comparison(
   attempt_key: String,
   base_sha: String,
   head_sha: String,
-  verification_detail: String,
 ) -> BeltReviewPlan {
-  belt_review_plan_for_window_with_closure(
-    instance: instance,
-    node_id: node_id,
-    base_sha: base_sha,
-    head_sha: head_sha,
-    verification_detail: verification_detail,
-    closure: all_homes_dependency_closure(),
+  belt_review_plan_of_computation(
+    computation: belt_review_computation_full_roster_for_window(
+      instance: instance,
+      node_id: node_id,
+      attempt_key: attempt_key,
+      base_sha: base_sha,
+      head_sha: head_sha,
+    ),
   )
 }
 
@@ -13400,7 +13621,6 @@ fn belt_review_plan_for_head(
   node_id: RoadmapNodeId,
   attempt_key: String,
   head_sha: String,
-  verification_detail: String,
 ) -> BeltReviewPlan {
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
@@ -13413,7 +13633,6 @@ fn belt_review_plan_for_head(
       attempt_key: attempt_key,
       base_sha: trim(base),
       head_sha: head_sha,
-      verification_detail: verification_detail,
     )
   }
 }
@@ -13553,7 +13772,7 @@ fn belt_review_report(
   attempt_key: String,
   head_sha: String,
 ) -> ReviewReport {
-  match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha, verification_detail: "") {
+  match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head_sha) {
     BeltReviewPlanRefused { reason } => review_report_refused(reason: join(["the review plan could not be built: ", reason], ""))
     BeltReviewPlanned { plan } =>
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head_sha) {
@@ -13657,7 +13876,7 @@ fn belt_review_attempt_for_instance(instance: HostDashboardInstance, admitted: A
     Absent => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "the attempt carries no verification segment" } ]
     Present { value: v } =>
       match v.state {
-        WorkflowSegmentComplete => belt_review_verified_attempt(instance: instance, admitted: admitted, progress: progress, verification_detail: v.detail)
+        WorkflowSegmentComplete => belt_review_verified_attempt(instance: instance, admitted: admitted, progress: progress)
         WorkflowSegmentPending => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "verification has not passed for this head" } ]
         WorkflowSegmentActive => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "verification has not passed for this head" } ]
         WorkflowSegmentFailed => [ ReviewSkipped { node_id: progress.node_id, criterion: "", reason: "verification has not passed for this head" } ]
@@ -13667,13 +13886,13 @@ fn belt_review_attempt_for_instance(instance: HostDashboardInstance, admitted: A
   }
 }
 
-fn belt_review_verified_attempt(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress, verification_detail: String) -> List<BeltReviewOutcome> {
+fn belt_review_verified_attempt(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, progress: WorkflowAttemptProgress) -> List<BeltReviewOutcome> {
   // The shared review pass runs at the CURRENT round. It is deliberately NOT advanced here: advancing a
   // review round re-spawns every criterion's metered reviewer, and the autonomous wake must not do that
   // against a possibly-still-broken host (the thrash the verification CANDIDATE path also refuses). The
   // round is advanced ONLY by the operator verb belt_review_resume_for_instance, after the host is fixed --
   // the symmetric disposition to belt_verify_resume_for_instance re-running a recorded refused verification.
-  belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: progress.node_id, attempt_key: progress.attempt_key, verification_detail: verification_detail)
+  belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: progress.node_id, attempt_key: progress.attempt_key)
 }
 
 // THE CURRENT HEAD of an attempt's worktree, if it can be observed -- for the round advance, which must
@@ -13767,7 +13986,7 @@ fn belt_review_round_advance_and_review(instance: HostDashboardInstance, admitte
     // Only re-run the reviewers once the round has actually advanced; a refused advance must not run the
     // pass at the OLD round (it would re-report the dead reviewers' records and spawn no one).
     ReviewRoundAdvanced { round } => {
-      belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id as String, attempt_key: attempt_key, verification_detail: "")
+      belt_review_head_for_instance(instance: instance, admitted: admitted, node_id: node_id as String, attempt_key: attempt_key)
       ReviewRoundAdvanced { round: round }
     }
     ReviewRoundAdvanceRefused { reason } => ReviewRoundAdvanceRefused { reason: reason }
@@ -13777,7 +13996,7 @@ fn belt_review_round_advance_and_review(instance: HostDashboardInstance, admitte
 // REVIEW ONE ATTEMPT'S HEAD: the one path the tick takes after verification and the operator takes on
 // demand (gunbc.roadmap.roadmap_belt_tick_cli belt_review_head_cli). It reads the head, builds the plan, reports
 // a superseded earlier roster, and realizes plan.calls; nothing here enumerates criteria.
-fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, verification_detail: String) -> List<BeltReviewOutcome> {
+fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> List<BeltReviewOutcome> {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
   let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
@@ -13791,7 +14010,7 @@ fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: Admi
         // colliding with retained round-0 records); defer with the located diagnostic instead.
         ReviewRoundUnreadable { detail } => [ ReviewDeferred { node_id: node_id, criterion: "", reason: join(["the review round could not be read: ", detail], "") } ]
         ReviewRoundRead { round } =>
-          match belt_review_plan_for_head(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head, verification_detail: verification_detail) {
+          match belt_review_plan_for_head(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head) {
             BeltReviewPlanRefused { reason } => [ ReviewDeferred { node_id: node_id, criterion: "", reason: reason } ]
             BeltReviewPlanned { plan } => belt_review_round_cohort_for_plan(
               instance: instance,
@@ -13905,7 +14124,7 @@ fn belt_review_refusal_reading(instance: HostDashboardInstance, node_id: Roadmap
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head) {
         ReviewRoundUnreadable { detail } => BeltReviewRefusalUnreadable { reason: join(["the review round ledger could not be read to classify the refusal: ", detail], "") }
         ReviewRoundRead { round } =>
-          match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head, verification_detail: "") {
+          match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head) {
             BeltReviewPlanRefused { reason } => BeltReviewRefusalUnreadable { reason: join(["the review plan could not be built to classify the refusal: ", reason], "") }
             BeltReviewPlanned { plan } =>
               match review_join(plan: plan, observations: belt_review_observations(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head, plan: plan, round: round)) {

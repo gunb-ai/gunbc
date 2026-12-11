@@ -17,6 +17,8 @@ import gunbc.roadmap.roadmap_review_function {
   review_join, ReviewJoined, ReviewJoinRefused, ReviewObservationForUnknownCall, ReviewObservationDuplicated, ReviewObservationForOtherSubject, ReviewObservationForOtherRevision,
   review_aggregate, review_report_approved, review_report_worker_text,
   review_reuse_identity, review_reuse_is_permitted, subject_computation_of, review_subject_window_is_established,
+  RevisionReach, ReachEstablished, ReachUnestablished, RevisionReachPair, established_reach_of_names, reaches_over_window,
+  reaches_agree_with_closure, criteria_to_review, full_reach_subject,
 }
 import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, identity_permits_share, identity_grade_is_known }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentFailed, WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending }
@@ -27,8 +29,43 @@ import gunbc.worker_lifecycle { WorkerProcessAbsent, WorkerProcessRunning }
 // reviewer selection existed. A closure is a declared input, not a key; nothing here reads a sha.
 fn full_reach_closure() -> ChangeDependencyClosure { all_homes_dependency_closure() }
 
+// The reaches a subject must carry with a closure. A DECIDED closure is the union of two established sides
+// -- that is what it means to have read a reach -- so a witness that hands the law a decided closure hands it
+// the two sides that union came from, and a witness that wants to see what happens when a side was NOT read
+// says so outright (`subject_with_unread_base`), which is the arm that must keep every reviewer. An
+// UNDECIDED closure places no demand: nothing was established, and both sides are spelled unestablished,
+// which is what the belt's unreadable arms produce.
+fn reaches_for(closure: ChangeDependencyClosure, base_sha: String, head_sha: String) -> RevisionReachPair {
+  match closure {
+    ReachedModules { modules: modules } => reaches_over_window(base_sha: base_sha, head_sha: head_sha, modules: modules, reads: count(modules))
+    Undecided { cause: _ } => RevisionReachPair {
+      base: ReachUnestablished { revision: base_sha, cause: "witness: the closure is undecided", reads: 0 },
+      head: ReachUnestablished { revision: head_sha, cause: "witness: the closure is undecided", reads: 0 },
+    }
+  }
+}
+
+fn subject_with_reaches(closure: ChangeDependencyClosure, base_reach: RevisionReach, head_reach: RevisionReach) -> ReviewSubject {
+  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: closure, base_reach: base_reach, head_reach: head_reach }
+}
+
 fn subject_with_closure(closure: ChangeDependencyClosure) -> ReviewSubject {
-  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: closure }
+  let pair = reaches_for(closure: closure, base_sha: "aaa", head_sha: "bbb")
+  subject_with_reaches(closure: closure, base_reach: pair.base, head_reach: pair.head)
+}
+
+// A subject that CLAIMS a decided closure while one side of its window was never read -- the shape of a
+// closure computed from the head alone. The derivation must not narrow on it.
+fn subject_with_unread_base(closure: ChangeDependencyClosure) -> ReviewSubject {
+  match closure {
+    ReachedModules { modules: head_modules } =>
+      subject_with_reaches(
+        closure: closure,
+        base_reach: ReachUnestablished { revision: "aaa", cause: "witness: the base graph was never opened", reads: 0 },
+        head_reach: established_reach_of_names(revision: "bbb", modules: head_modules, reads: count(head_modules)),
+      )
+    Undecided { cause: _ } => subject_with_closure(closure: closure)
+  }
 }
 
 fn subject() -> ReviewSubject { subject_with_closure(closure: undecided_dependency_closure(cause: "witness: full roster (the undecided arm keeps every reviewer)")) }
@@ -548,5 +585,6 @@ test fn control10_unchanged_declared_inputs_still_reuse_the_review() -> Bool {
 
 // A subject spelled out, so a control can move exactly one declared input and leave the rest alone.
 fn subject_window(base: String, head: String, closure: ChangeDependencyClosure) -> ReviewSubject {
-  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: base, head_sha: head, verification_detail: "passed", closure: closure }
+  let pair = reaches_for(closure: closure, base_sha: base, head_sha: head)
+  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: base, head_sha: head, verification_detail: "passed", closure: closure, base_reach: pair.base, head_reach: pair.head }
 }

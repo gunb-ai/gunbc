@@ -1785,6 +1785,24 @@ fn shape_git_diff_name_only_range_args(base: String, head: String) -> List<Strin
   ["diff", "--name-only", base, head]
 }
 
+// The same listing with rename detection turned OFF, for a consumer that must see BOTH sides of a rename.
+// git-diff(1) pairs a rename into ONE entry and --name-only then prints the new path alone; a consumer
+// deriving a change's dependency reach from the listing would therefore never ask what the OLD path
+// reached, and a domain the change moved out of would read as never reached. --no-renames makes git report
+// the disappearance and the appearance as two entries, which is what such a consumer needs. It is a
+// different question from shape_git_diff_name_only_range_args (which is a listing of what changed, where
+// one entry per rename is the right answer), so it is a different shaper and not a flag added there.
+// Does one revision contain one path? `cat-file -e` answers with its exit code and nothing else, and it is
+// asked BEFORE the bytes are asked for, so "this revision has no such file" is never inferred from a git
+// that failed for some other reason.
+fn shape_git_cat_file_exists_args(revision: String, path: String) -> List<String> {
+  ["cat-file", "-e", join([revision, ":", path], "")]
+}
+
+fn shape_git_diff_name_only_no_renames_range_args(base: String, head: String) -> List<String> {
+  ["diff", "--name-only", "--no-renames", base, head]
+}
+
 // One file's content at a revision (git(1) git-show, `<ref>:<path>`). The belt reads a changed .dag
 // file's `import` lines at the review head, so the closure reflects the change and not the checkout.
 fn shape_git_show_file_at_ref_args(ref: String, path: String) -> List<String> {

@@ -3,8 +3,12 @@ module gunbc.roadmap.roadmap_review_function
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
 import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, MissingEnforcement, BoundUnmodeled, identity_permits_share }
-import std.algebra { trim, string_contains }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, change_dependency_closure_text, review_criteria_for_closure, review_criterion_keys_for_closure, all_homes_dependency_closure }
+import std.algebra { trim, string_contains, FreeMonoid, fold_list, list_snoc_item }
+import std.optional { Absent, Optional, Present }
+import v2.std.text { string_eq }
+import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, change_dependency_closure_text, review_criteria_for_closure, review_criterion_keys_for_closure, all_homes_dependency_closure, undecided_dependency_closure,
+  ImportReadOutcome, ImportsOf, ImportsUnread, imported_module_names_from_source }
 import gunbc.roadmap.roadmap_review_role {
   CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, CriterionApproved, CriterionChangesRequested, criterion_standing, criterion_standing_text,
   CriterionCannotJudge, CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning, CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
@@ -46,6 +50,13 @@ type ReviewSubject {
   // spells a different reach is a different review, and a review recorded under another closure is not an
   // answer to this one.
   closure: ChangeDependencyClosure
+  // EACH SIDE OF THE WINDOW'S OWN EVIDENCE, kept apart from the union above. The union is what the roster
+  // is derived from; these two are what makes a reuse honest: a review recorded while the BASE graph was
+  // unestablished is not the same computation as one where it was read, even though the union -- and so
+  // the roster -- came out the same. Carrying only the union would let a review computed on half the
+  // evidence stand in for one computed on all of it.
+  base_reach: RevisionReach
+  head_reach: RevisionReach
 }
 
 // The subject's identity for BINDING an observation to what it observes: which node's which head. It is
@@ -102,7 +113,7 @@ fn review_plan_revision_of(subject: ReviewSubject, criteria: List<ReviewCriterio
   content_hash_tagged_structural(
     tag: "roadmap-review-plan-v1" as NonEmptyStr,
     payload: content_hash_atom(
-      value: join([review_roster_text(criteria), review_declared_inputs_text(subject)], "\n") as NonEmptyStr,
+      value: join(concat(review_roster_fields(criteria: criteria), review_declared_input_fields(s: subject)), "\n") as NonEmptyStr,
     ),
   ).digest as String
 }
@@ -116,28 +127,102 @@ fn review_plan_revision() -> String {
   ).digest as String
 }
 
-// The roster half of the preimage: the criteria in plan order, each by its full identity text.
-fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
-  join(map(criteria, c => review_criterion_identity_text(c: c)), "\n")
+// The roster half of the preimage: the criteria in plan order, each by its full identity text -- one
+// FIELD each, tagged with its own length, so no criterion's text can reach across its own end and be read
+// as the next criterion.
+fn review_roster_fields(criteria: List<ReviewCriterion>) -> List<String> {
+  map(criteria, c => identity_field(label: "criterion", value: review_criterion_identity_text(c: c)))
 }
 
-// The subject half of the preimage: every field the review computation reads, spelled. A field is
-// named as well as valued so no two different subjects can be made to spell the same string by
-// shifting a value across a boundary.
+fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
+  join(review_roster_fields(criteria: criteria), "\n")
+}
+
+// The subject half of the preimage: EVERY field the review computation reads, as its own structurally
+// separated field -- label, the value's own length, then the value. Length-tagging is the whole point:
+// `verification_detail` is free text a verifier wrote and can contain anything, including "\n" and a
+// field label. Joined on newlines alone (which is how this preimage used to be spelled), a detail ending
+// in "\nverification=<something>" could spell the same string as a different subject, and two different
+// reviews could be handed the same revision. With each value's length in front of it, a value cannot
+// extend past its own end, so the fields cannot be re-segmented, and the revision is a function of the
+// fields and not of how they happen to be punctuated.
+fn identity_field(label: String, value: String) -> String {
+  join([label, "=", to_string(string_length(value)), ":", value], "")
+}
+
+fn review_declared_input_fields(s: ReviewSubject) -> List<String> {
+  [
+    identity_field(label: "node", value: s.node_id),
+    identity_field(label: "boundary", value: s.boundary),
+    identity_field(label: "red_control", value: s.red_control),
+    identity_field(label: "acceptance_command", value: s.acceptance_command),
+    identity_field(label: "base", value: s.base_sha),
+    identity_field(label: "head", value: s.head_sha),
+    identity_field(label: "verification", value: s.verification_detail),
+    identity_field(label: "closure", value: change_dependency_closure_text(closure: s.closure)),
+    identity_field(label: "base_reach", value: revision_reach_text(reach: s.base_reach)),
+    identity_field(label: "head_reach", value: revision_reach_text(reach: s.head_reach)),
+  ]
+}
+
 fn review_declared_inputs_text(s: ReviewSubject) -> String {
-  join(
-    [
-      "node=", s.node_id, "\n",
-      "boundary=", s.boundary, "\n",
-      "red_control=", s.red_control, "\n",
-      "acceptance_command=", s.acceptance_command, "\n",
-      "base=", s.base_sha, "\n",
-      "head=", s.head_sha, "\n",
-      "verification=", s.verification_detail, "\n",
-      "closure=", change_dependency_closure_text(closure: s.closure),
-    ],
-    "",
-  )
+  join(review_declared_input_fields(s: s), "\n")
+}
+
+// One side of the window, spelled for the preimage: the reach itself, or the reason it was not
+// established. A side that was never read is spelled as such, so a review recorded with a missing base
+// graph is never the same computation as one with that graph read.
+fn revision_reach_text(reach: RevisionReach) -> String {
+  match reach {
+    ReachEstablished { revision: revision, modules: modules, reads: reads } =>
+      join(["established@", revision, "(", to_string(reads), " reads):", join(modules, ",")], "")
+    ReachUnestablished { revision: revision, cause: cause, reads: reads } =>
+      join(["unestablished@", revision, "(", to_string(reads), " reads)(", cause, ")"], "")
+  }
+}
+
+// A reach a caller states outright, for a witness that reasons about the derivation and the reuse without
+// paying for a real `git`. It states what an established walk leaves: distinct module names, every one of
+// them read. It is NOT how the belt gets a reach -- the belt's comes from `revision_reach` over the
+// revision's own tree, and only that route can be a witness's evidence about what was actually read.
+fn established_reach_of_names(revision: String, modules: List<String>, reads: Int) -> RevisionReach {
+  ReachEstablished { revision: revision, modules: distinct_strings(xs: modules), reads: reads }
+}
+
+// Both sides of one window, established over the modules a decided closure names. The plan builder demands
+// this shape of a DECIDED subject: a closure is the union of the two sides, so a subject that claims a
+// decided closure while one side was never read is claiming a reach it did not establish -- the plan that
+// would skip a reviewer on it is refused.
+type RevisionReachPair {
+  base: RevisionReach
+  head: RevisionReach
+}
+
+fn reaches_over_window(base_sha: String, head_sha: String, modules: List<String>, reads: Int) -> RevisionReachPair {
+  RevisionReachPair {
+    base: established_reach_of_names(revision: base_sha, modules: modules, reads: reads),
+    head: established_reach_of_names(revision: head_sha, modules: modules, reads: reads),
+  }
+}
+
+// Whether a subject's two reaches are the union its closure claims -- and, on the decided side, whether
+// either half of the window was left unread. Undecided closures place no demand: nothing was established,
+// and the roster keeps everyone whatever the reaches say.
+fn reaches_agree_with_closure(s: ReviewSubject) -> Bool {
+  match s.closure {
+    Undecided { cause: _ } => true
+    ReachedModules { modules: modules } =>
+      match s.base_reach {
+        ReachUnestablished { revision: _, cause: _, reads: _ } => false
+        ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
+          match s.head_reach {
+            ReachUnestablished { revision: _, cause: _, reads: _ } => false
+            ReachEstablished { revision: _, modules: head_modules, reads: _ } =>
+              let union = distinct_strings(xs: concat(base_modules, head_modules))
+              count(union) == count(modules) && !any(union, m => !any(modules, n => n == m))
+          }
+      }
+  }
 }
 
 // THE IDENTITY GRADE OF A REUSE, on the one computation-identity lattice (std.computation_identity --
@@ -207,8 +292,24 @@ fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> Revie
 // the derived set moves the revision -- and an observation produced under the old closure no longer
 // joins (the reuse is invalidated, under std.computation_identity and std.materialization_ladder, by
 // the one revision key the plan already had: no new key scheme).
+// THE DERIVATION'S OWN FLOOR: a reviewer is skipped only on an ESTABLISHED reach. The closure must be
+// decided AND both sides of the change window must have been read, and their union must be the reach the
+// closure claims. Anything less -- a decided closure whose base graph nobody opened, a union that does not
+// add up, a side reported unestablished -- is asked of the Undecided closure, which keeps every reviewer.
+// This is checked HERE, in the derivation, and not only in the belt: the belt is not trusted to have got
+// the window right, and a plan must not skip a reviewer on evidence the plan can see is missing.
+fn criteria_to_review(subject: ReviewSubject) -> List<ReviewCriterion> {
+  if !reaches_agree_with_closure(s: subject) {
+    review_criteria_for_closure(
+      closure: undecided_dependency_closure(cause: "the subject's closure claims a reach its change window did not establish"),
+    )
+  } else {
+    review_criteria_for_closure(closure: subject.closure)
+  }
+}
+
 fn review_plan(subject: ReviewSubject) -> ReviewPlan {
-  let criteria = review_criteria_for_closure(closure: subject.closure)
+  let criteria = criteria_to_review(subject: subject)
   ReviewPlan {
     revision: review_plan_revision_of(subject: subject, criteria: criteria),
     subject: subject,
@@ -398,6 +499,11 @@ fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
     head_sha: s.head_sha,
     verification_detail: s.verification_detail,
     closure: all_homes_dependency_closure(),
+    // The candidate's OWN change evidence, unchanged: the comparison arm differs from the derived arm in
+    // the roster and in nothing else, so the same windows, the same base and head, the same verification
+    // detail. Replacing these too would compare two different changes and call it a comparison of rosters.
+    base_reach: s.base_reach,
+    head_reach: s.head_reach,
   }
 }
 
@@ -533,4 +639,555 @@ fn roster_findings_report_text(comparison: RosterFindingsComparison) -> String {
     ],
     "\n",
   )
+}
+
+// ------------------------------------------------------------------------------------------
+// THE CHANGE'S DEPENDENCY CLOSURE, READ FROM THE ONE DEPENDENCY AUTHORITY
+// (v2.lens.module_graph) AT EACH REVISION OF THE WINDOW
+// ------------------------------------------------------------------------------------------
+//
+// The roster is derived from what a change REACHES, so the reach must be read from the one authority
+// that knows what a module depends on. That authority is v2.lens.module_graph, and its edges are
+// REFERENCE-DERIVED, not import-only: for one importer the keyed read
+// (dependency_resolution_facts_at_live, host realization v1_compiler.cli_run
+// dependency_resolution_facts_at, whose union is union_dedup_import_facts_reference_first) returns the
+// declared imports UNION the modules that own the importer's scoped qualified references
+// (v2.lens.module_graph::reference_site_module_demands, over
+// v2.compiler.reference_site_collector.collect_scoped_module_reference_sites and
+// v2.compiler.module_acquisition.acquisition_reference_texts). Reading imports alone -- a token scan of
+// `import` lines, which is what an earlier cut of this derivation did -- loses every provider named only
+// by qualified reference, and a module that reaches a leasing home that way loses the leasing reviewer.
+// The specimen in this corpus is dag/std/credentials.dag, which names `std.resources.<name>` in its code
+// and never imports std.resources (test.claim.roadmap.roadmap_review_function_witness holds it).
+//
+// ONE REVISION AT A TIME, FROM ITS OWN TREE. The review is over a WINDOW (base..head), and a dependency
+// the change REMOVED is still a dependency the review must cover: the change may delete the only line
+// that reached a domain, and a roster derived from the head alone would drop that domain's reviewer for
+// the very change that removed it. So the reach is the UNION of two graphs, each read from its own
+// revision's tree -- the base graph from the base tree, the head graph from the head tree. They are built
+// by SEPARATE calls with SEPARATE evidence; a read that failed on one side is never filled in from the
+// other (that conflation is what made a failed base read erase a removed dependency). A rename appears on
+// both sides of it, because `git diff --name-only` over the window lists the path that disappeared and
+// the path that appeared, and each side is asked only of the tree that has it.
+//
+// ABSENCE AND FAILURE ARE DIFFERENT ANSWERS. A module the keyed door does not list at this revision is
+// absent HERE -- an established fact, which is what makes a deleted file's side of a window harmless. A
+// module whose file is listed but cannot be read is NOT absent: nothing is established about what it
+// reaches, so the closure is Undecided and every reviewer stays. The walk never reports a graph it could
+// not finish: the read budget is spent per read, and a frontier left standing when the budget runs out is
+// an Undecided closure, not a shorter reach. The budget is a bound, not a suggestion -- the walk refuses
+// BEFORE dispatching a batch it cannot pay for, so no host read happens once the bound is reached.
+//
+// THE TREES ARE MATERIALISED, BECAUSE THE DOOR READS DISK. The keyed door resolves a module name to the
+// file the layout derives for it and opens it, so a base revision's graph needs the base revision ON
+// DISK. `git worktree add --detach` materialises each revision under `target/` (a cargo-ignored
+// workspace directory -- the door refuses any path outside the process workspace root, so a tree in /tmp
+// is not readable by it). The checkout is the belt's job, not the law's; the law is handed the tree's
+// relative root and never touches a process.
+// ------------------------------------------------------------------------------------------
+
+// Where a revision's graph is materialised, relative to the repo root. `target/` is gitignored, so a
+// materialised revision never reads as an uncommitted change in the tree under review.
+data review_graph_tree_prefix: String = "target/review-graphs"
+
+// The source layers a review's changed files can live in. A changed path outside every one of them is not
+// a module the layout names, so nothing about what it reaches is established -- which is Undecided, and
+// the full roster, not an empty reach.
+data review_pool_root_directories: List<String> = ["dag", "src/v2"]
+
+// The tree a revision's graph is materialised in, by convention: under the gitignored `target/`, named by
+// the revision. The belt owns putting a revision on disk (only `git worktree add` can), and hands the law
+// the tree it made -- the law never asks for a revision by name alone.
+fn review_graph_tree_relative(revision: String) -> String {
+  join([review_graph_tree_prefix, "/", revision], "")
+}
+
+// WHICH TREE A GRAPH IS READ FROM. The law reads a revision's dependencies out of a tree that someone else
+// materialised; saying so is what keeps the two sides of a window apart (one RevisionGraph per side, each
+// with its own root) and lets a witness point the SAME law at a tree it prepared, instead of at a
+// hand-authored list of edges. `tree_relative_root` is relative to the process workspace root, because the
+// keyed door refuses any path outside it -- a tree in /tmp is not readable by it. "." is the working tree
+// itself, which is what a head graph is when the head is checked out.
+type RevisionGraph {
+  revision: String
+  tree_relative_root: String
+}
+
+fn revision_graph(revision: String, tree_relative_root: String) -> RevisionGraph {
+  RevisionGraph { revision: revision, tree_relative_root: tree_relative_root }
+}
+
+// The graph of a revision at the belt's own convention, for a caller that materialised it there.
+fn revision_graph_at_convention(revision: String) -> RevisionGraph {
+  revision_graph(revision: revision, tree_relative_root: review_graph_tree_relative(revision: revision))
+}
+
+// The source layers the one edge producer reads for a graph: that tree's own layers, and nothing else.
+// Asking both revisions' walks of one pool-root list is how a head graph leaks into a base graph.
+fn graph_pool_roots(g: RevisionGraph) -> List<String> {
+  map(review_pool_root_directories, d =>
+    if g.tree_relative_root == "." { d } else { join([g.tree_relative_root, "/", d], "") })
+}
+
+// One file of a graph, named the way the edge producer names it.
+fn graph_entry_path(g: RevisionGraph, path: String) -> String {
+  if g.tree_relative_root == "." { path } else { join([g.tree_relative_root, "/", path], "") }
+}
+
+
+// ------------------------------------------------------------------------------------------
+// THE LAYOUT RULES, BOTH TAKEN FROM gunbc.source_layout -- NEITHER SPELLED HERE
+// ------------------------------------------------------------------------------------------
+//
+// Which module a changed FILE is, and which file a reached module lives in, are the same fact read twice:
+// the one name-to-path rule of the source layout (gunbc.source_layout::layout_module_storage_path) and its
+// inverse (layout_module_name_for_storage_path). Both are CALLED here and nowhere re-derived: a path->module
+// rule spelled inside this derivation would be a second layout authority, and the two would disagree about
+// which reviewers a change keeps. The rule covers every governed tree -- `dag/` and `src/v2` (whose
+// namespace is elided, so `v2.std.node` lives at `src/v2/std/node.dag`) -- so a change to a home module
+// outside `dag/` is not read as reaching nothing. A path the rule maps to no module (Rust under `src/v1`, a
+// workflow, a script, a generated artifact) is an UNESTABLISHED reach -- the full roster -- and never an
+// empty one.
+
+// The modules the change's own files are. A path the rule names no module for is not silently dropped: it
+// is returned by `changed_paths_outside_the_layout` so it can make the window Undecided.
+fn changed_modules(changed_paths: List<String>) -> List<String> {
+  distinct_strings(
+    xs: flat_map(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
+      Present { value: m } => [m]
+      Absent => []
+    }),
+  )
+}
+
+fn changed_paths_outside_the_layout(changed_paths: List<String>) -> List<String> {
+  filter(changed_paths, p => match layout_module_name_for_storage_path(path: p) {
+    Present { value: _ } => false
+    Absent => true
+  })
+}
+
+// The file a reached module lives in, by the layout's one name-to-path rule. A module the layout puts
+// nowhere cannot be opened, and a module that cannot be opened establishes nothing beyond its own name.
+fn storage_path_of_module(module_name: String) -> String? {
+  match layout_module_storage_path(module: module_name) {
+    Present { value: p } => Present { value: p }
+    Absent => none
+  }
+}
+
+data no_module_names: FreeMonoid<String> = []
+data no_reached_modules: FreeMonoid<ReachedModule> = []
+
+fn distinct_strings(xs: List<String>) -> List<String> {
+  fold(xs, init: [], f: (acc, x) => if any(acc, y => y == x) { acc } else { concat(acc, [x]) })
+}
+
+// THE HARD BOUND ON HOST READS, one read per module the walk opens and one per module it asks the door
+// about. It is 600 and it stays 600: the number is not the defect, an unenforced number was. The walk
+// refuses BEFORE it dispatches a batch it cannot pay for, so the count is an upper bound on the reads that
+// actually happen, and a walk that runs out reports Undecided (every reviewer kept) rather than the
+// shorter reach it happened to finish.
+data closure_walk_read_budget: Int = 600
+
+// The targets of the one edge producer's keyed read, as module names, keeping module_graph's own law that
+// an edge whose target module is undeclared contributes no path. This is the ONLY place the derivation
+// reads what a module depends on.
+fn edge_target_modules(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> List<String> {
+  fold_list(
+    xs: edges,
+    empty: no_module_names,
+    cons: fn(acc, edge) {
+      if edge.target_declared {
+        list_snoc_item(xs: acc, item: edge.target_module)
+      } else {
+        acc
+      }
+    },
+  )
+}
+
+// THE ONE EDGE READ: the reference-derived dependencies of one module of one revision, asked of
+// v2.lens.module_graph's keyed read at that revision's own tree.
+fn edge_targets_at(g: RevisionGraph, module_name: String) -> List<String> {
+  match storage_path_of_module(module_name: module_name) {
+    Present { value: path } =>
+      edge_target_modules(
+        edges: v2.lens.module_graph.dependency_resolution_facts_at_live(
+          pool_roots: graph_pool_roots(g: g),
+          importer_path: graph_entry_path(g: g, path: path),
+          exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
+        ),
+      )
+    Absent => []
+  }
+}
+
+// WHAT A MODULE'S OWN TEXT SAYS IT DEPENDS ON. THE CLOSURE DOES NOT TAKE THE EDGE PRODUCER'S WORD ALONE.
+//
+// The producer's dependency set is the union of what a file IMPORTS (a record the ingest captured,
+// `v2.compiler.normalized_tree.normalized_tree_imported_modules`) and what it REFERENCES by scoped qualified
+// name (`reference_site_module_demands`, which is how std.credentials reaches std.resources with no import
+// statement anywhere). The second half is why a closure built from imports alone is not a closure; the first
+// half is why the producer's word cannot be taken unexamined. Measured on this branch, at the producer
+// production consumes:
+//
+//   the one import authority (`v2.workflow.parsed_import_statement_production.parsed_import_statements_live`,
+//   which delimits statements with the parser and admits " ", "\t", "\n" and "\r" between the keyword and
+//   the module path -- std.import_statement::is_import_whitespace) reads `import\twitness.target {...}` as an
+//   import of witness.target. The producer, over the SAME file, reported no such dependency. A walk that
+//   believed the capture would have established a reach that omitted it -- the silent drop this node exists
+//   to make impossible, arrived at by spelling instead of by deletion.
+//
+// So each module the walk opens is asked twice: of the ONE tokenizer authority over its text, and of the
+// producer. Every module the authority names must be a dependency the producer named; anything else is
+// evidence this walk cannot trust, and the window is Undecided with the unaccounted name in the cause. A
+// source the authority itself refuses (the newline spelling between the keyword and the path is refused,
+// typed `ImportStatementMalformed`) is likewise Undecided -- refused before the door or the producer is
+// touched, because the keyed door indexes its pool and a hard refusal from the host is not a value a review
+// can carry.
+//
+// THE TEXT IS READ BY THE BELT AND HANDED IN, because reading it is a host read: the law states what to do
+// with a module's text, the belt is where bytes are acquired. An absent text is a DIFFERENT answer from an
+// unreadable one: a module this revision does not contain is established-absent here (which is what makes a
+// deleted file's half of a window harmless, and what a rename needs), while a file the host refused to hand
+// over establishes nothing.
+
+type ModuleTextRead
+  = ModuleTextAvailable { module_name: String, source: String }
+  | ModuleTextAbsent { module_name: String }
+  | ModuleTextUnreadable { module_name: String, cause: String }
+
+type ImportNames
+  = ImportNamesRead { names: List<String> }
+  | ImportNamesRefused { cause: String }
+
+// The names the ONE authority read in a module's text, or the reason it refused to read them. The reading
+// is done by the one reader this corpus already has (gunbc.roadmap.roadmap_review_criteria::
+// imported_module_names_from_source, which crosses to the parser that owns import syntax via
+// v2.workflow.parsed_import_statement_production::parsed_import_statements_live); nothing here re-delimits
+// an import statement, because a second reader is a second tokenizer, and a second tokenizer is how a
+// statement gets dropped by one of them. A module with no imports answers `ImportNamesRead { names: [] }`
+// -- which is a fact, and different from a refusal.
+fn imported_module_names(module_name: String, text: ModuleTextRead, file: String) -> ImportNames {
+  match text {
+    ModuleTextUnreadable { module_name: m, cause: cause } =>
+      ImportNamesRefused { cause: join(["the source of ", m, " could not be read: ", cause], "") }
+    ModuleTextAbsent { module_name: m } =>
+      ImportNamesRefused { cause: join([m, " was asked for as text without being present at this revision"], "") }
+    ModuleTextAvailable { module_name: m, source: source } =>
+      match imported_module_names_from_source(file: file, source: source) {
+        ImportsOf { modules: modules } => ImportNamesRead { names: modules }
+        ImportsUnread { cause: cause } =>
+          ImportNamesRefused { cause: join([m, ": the one import authority refused this source (", cause, ")"], "") }
+      }
+  }
+}
+
+// Every name the authority read must be a dependency the producer named. The first one that is not is
+// returned, because the cause a reviewer reads should name the dependency that went missing, not merely
+// report that something did.
+fn first_unaccounted_import(names: List<String>, dependencies: List<String>) -> String? {
+  match names |> filter(n => !any(dependencies, d => d == n)) |> first {
+    Present { value: n } => Present { value: n }
+    Absent => none
+  }
+}
+
+// One module the walk reached: its name, and whether its own dependencies were read. A module can be
+// reached as a NAME without its file being openable at this revision -- the name came from a read edge,
+// but the door may refuse the file -- and that difference is what the Undecided arm is for.
+type ReachedModule {
+  module_name: String
+  dependencies_read: Bool
+}
+
+type ReachWalk
+  = WalkOpen { reached: List<ReachedModule>, frontier: List<String>, reads: Int }
+  | WalkBudgetExhausted { reached: List<ReachedModule>, unread: List<String>, reads: Int }
+  | WalkEvidenceUnreadable { module_name: String, cause: String, reads: Int }
+
+fn reached_names(reached: List<ReachedModule>) -> List<String> {
+  map(reached, r => r.module_name)
+}
+
+// THE WALK, ONE REVISION AT A TIME. Breadth-first from the change's own modules. Each module on the
+// frontier is opened once, in the order that keeps a refusal harmless: its TEXT (a belt read), then the ONE
+// import authority over that text, then the ONE edge producer -- and every module the authority named must
+// be a dependency the producer named. `reads` counts every host read the walk made, TWO PER MODULE OPENED
+// (its text and its dependency set), and the bound is checked BEFORE the batch goes out, so it is a bound
+// and not a tally taken afterwards: no host read happens once the bound is reached. A frontier still
+// standing when the budget is spent is WalkBudgetExhausted, and a source or a dependency set the walk cannot
+// trust is WalkEvidenceUnreadable; both are reported Undecided, never as the shorter reach they stopped at.
+fn reach_walk(g: RevisionGraph, state: ReachWalk, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  match state {
+    WalkBudgetExhausted { reached: _, unread: _, reads: _ } => state
+    WalkEvidenceUnreadable { module_name: _, cause: _, reads: _ } => state
+    WalkOpen { reached: reached, frontier: frontier, reads: reads } =>
+      if count(frontier) == 0 {
+        state
+      } else {
+        match open_modules(g: g, modules: frontier, budget: budget, reads: reads, read_text: read_text) {
+          BatchOverBudget { unread: unread, reads: spent } =>
+            WalkBudgetExhausted { reached: reached, unread: unread, reads: spent }
+          BatchRefused { module_name: module_name, cause: cause, reads: spent } =>
+            WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: spent }
+          BatchTrusted { dependencies: dependencies, reads: spent } =>
+            let opened = concat(
+              reached,
+              map(frontier, m => ReachedModule { module_name: m, dependencies_read: true }),
+            )
+            let already = reached_names(reached: opened)
+            let next = filter(distinct_strings(xs: dependencies), t => !any(already, a => a == t))
+            if reads_of_batch(count(next)) > budget - spent {
+              WalkBudgetExhausted { reached: opened, unread: next, reads: spent }
+            } else {
+              reach_walk(
+                g: g,
+                state: WalkOpen { reached: opened, frontier: next, reads: spent },
+                budget: budget,
+                read_text: read_text,
+              )
+            }
+        }
+      }
+  }
+}
+
+// TWO HOST READS PER MODULE OPENED: its text, and its dependency set. Stated once, so the budget check and
+// the tally cannot drift apart -- a bound that counts one thing while spending another is how the old walk
+// overrun its 600.
+data reads_per_module: Int = 2
+
+fn reads_of_batch(modules: Int) -> Int {
+  modules * reads_per_module
+}
+
+// One frontier batch, opened. `BatchTrusted` carries the union of the dependencies the producer named for
+// every module asked (the next frontier), `BatchRefused` names the module whose evidence could not be
+// trusted and the reason, and `BatchOverBudget` is the walk refusing BEFORE it pays for a batch it cannot
+// afford -- which module was still standing is reported, so the cause of the Undecided names a real debt.
+type BatchEvidence
+  = BatchTrusted { dependencies: List<String>, reads: Int }
+  | BatchRefused { module_name: String, cause: String, reads: Int }
+  | BatchOverBudget { unread: List<String>, reads: Int }
+
+fn open_modules(g: RevisionGraph, modules: List<String>, budget: Int, reads: Int, read_text: fn(String) -> ModuleTextRead) -> BatchEvidence {
+  if reads_of_batch(count(modules)) > budget - reads {
+    BatchOverBudget { unread: modules, reads: reads }
+  } else {
+    fold(
+      modules,
+      init: BatchTrusted { dependencies: [], reads: reads },
+      f: fn(acc, module_name) {
+        match acc {
+          // A refusal is sticky and stops the asking: the walk does not keep reading a graph whose evidence
+          // it has already found it cannot trust.
+          BatchRefused { module_name: refused, cause: cause, reads: spent } =>
+            BatchRefused { module_name: refused, cause: cause, reads: spent }
+          BatchOverBudget { unread: unread, reads: spent } => BatchOverBudget { unread: unread, reads: spent }
+          BatchTrusted { dependencies: dependencies, reads: spent } =>
+            if reads_of_batch(1) > budget - spent {
+              BatchOverBudget { unread: [module_name], reads: spent }
+            } else {
+              match module_evidence(g: g, module_name: module_name, read_text: read_text) {
+                EvidenceRefused { module_name: m, cause: cause } =>
+                  BatchRefused { module_name: m, cause: cause, reads: spent + reads_per_module }
+                EvidenceTrusted { module_name: _, dependencies: named } =>
+                  BatchTrusted { dependencies: concat(dependencies, named), reads: spent + reads_per_module }
+              }
+            }
+        }
+      },
+    )
+  }
+}
+
+// What one module establishes: the dependencies the producer named for it, once the ONE import authority has
+// agreed that they cover what its text says; or the reason nothing is established about it.
+type ModuleEvidence
+  = EvidenceTrusted { module_name: String, dependencies: List<String> }
+  | EvidenceRefused { module_name: String, cause: String }
+
+fn module_evidence(g: RevisionGraph, module_name: String, read_text: fn(String) -> ModuleTextRead) -> ModuleEvidence {
+  let text = read_text(module_name)
+  match imported_module_names(module_name: module_name, text: text, file: module_file_of(g: g, module_name: module_name)) {
+    ImportNamesRefused { cause: cause } => EvidenceRefused { module_name: module_name, cause: cause }
+    ImportNamesRead { names: names } =>
+      let dependencies = edge_targets_at(g: g, module_name: module_name)
+      match first_unaccounted_import(names: names, dependencies: dependencies) {
+        Present { value: n } =>
+          EvidenceRefused {
+            module_name: module_name,
+            cause: join([module_name, " imports ", n, ", which the dependency producer did not name: its capture and the import authority disagree, so what this module reaches is not established"], ""),
+          }
+        Absent => EvidenceTrusted { module_name: module_name, dependencies: dependencies }
+      }
+  }
+}
+
+// The file a module's text is read from: the graph's own tree, at the one path the layout derives for the
+// name. The belt reads THAT file, so the text the authority delimits is the bytes the producer read.
+fn module_file_of(g: RevisionGraph, module_name: String) -> String {
+  match storage_path_of_module(module_name: module_name) {
+    Present { value: path } => graph_entry_path(g: g, path: path)
+    Absent => ""
+  }
+}
+
+// What one revision of the window reaches: the modules, or the reason nothing is established about them.
+type RevisionReach
+  = ReachEstablished { revision: String, modules: List<String>, reads: Int }
+  | ReachUnestablished { revision: String, cause: String, reads: Int }
+
+// A changed file the layout names a module for must be a module of AT LEAST ONE side of the window: if
+// neither side's text can be read because the file is in neither, this walk cannot open it anywhere, and a
+// roster must not be narrowed on a file nobody read. The belt asks this before it asks anything to be
+// skipped. (A text that was REFUSED rather than absent is not this case: that arrives as an unestablished
+// side through the walk, with the host's own reason.)
+fn entry_module_of_neither_side(changed_paths: List<String>, read_base: fn(String) -> ModuleTextRead, read_head: fn(String) -> ModuleTextRead) -> String? {
+  let beyond_both = filter(changed_modules(changed_paths: changed_paths), m =>
+    match read_base(m) { ModuleTextAbsent { module_name: _ } => true ModuleTextAvailable { module_name: _, source: _ } => false ModuleTextUnreadable { module_name: _, cause: _ } => false }
+    && match read_head(m) { ModuleTextAbsent { module_name: _ } => true ModuleTextAvailable { module_name: _, source: _ } => false ModuleTextUnreadable { module_name: _, cause: _ } => false })
+  match beyond_both |> first {
+    Present { value: m } => Present { value: m }
+    Absent => none
+  }
+}
+
+// The reach of ONE revision of the window, from the change's own modules. The entry modules come from the
+// layout rule, not from a guess; a changed path the rule maps to no module is refused by
+// `window_dependency_closure` before any walk is attempted.
+fn revision_reach(g: RevisionGraph, changed_paths: List<String>, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
+  let entries = changed_modules(changed_paths: changed_paths)
+  // Only a module this revision CONTAINS is an entry. A changed file that exists on the other side of the
+  // window only -- added by the change, or deleted by it, or moved by a rename -- is established-absent
+  // here, which is a fact about this revision and not a read failure, and the same path is walked from the
+  // other revision's tree, where it is there. Nothing is filled in across the two sides, and the two
+  // answers are never collapsed into one: absence is filtered, a refused read stops the walk.
+  let present = filter(entries, m => match read_text(m) {
+    ModuleTextAvailable { module_name: _, source: _ } => true
+    ModuleTextAbsent { module_name: _ } => false
+    ModuleTextUnreadable { module_name: _, cause: _ } => true
+  })
+  reach_walk(
+    g: g,
+    state: WalkOpen { reached: [], frontier: present, reads: 0 },
+    budget: budget,
+    read_text: read_text,
+  )
+}
+
+fn revision_reach_of(g: RevisionGraph, walk: ReachWalk) -> RevisionReach {
+  let revision = g.revision
+  match walk {
+    WalkOpen { reached: reached, frontier: frontier, reads: reads } =>
+      if count(frontier) == 0 {
+        ReachEstablished { revision: revision, modules: reached_names(reached: reached), reads: reads }
+      } else {
+        ReachUnestablished {
+          revision: revision,
+          cause: join([revision, ": ", to_string(count(frontier)), " modules were still owed a read"], ""),
+          reads: reads,
+        }
+      }
+    WalkBudgetExhausted { reached: _, unread: unread, reads: reads } =>
+      ReachUnestablished {
+        revision: revision,
+        cause: join(
+          [
+            revision,
+            ": the read budget of ",
+            to_string(reads),
+            " reads was spent with ",
+            to_string(count(unread)),
+            " modules unread, so what they reach is not established",
+          ],
+          "",
+        ),
+        reads: reads,
+      }
+    WalkEvidenceUnreadable { module_name: module_name, cause: cause, reads: reads } =>
+      ReachUnestablished {
+        revision: revision,
+        cause: join([revision, ": ", cause], ""),
+        reads: reads,
+      }
+  }
+}
+
+// THE CLOSURE OVER A WINDOW: the union of what the change reaches at the base and at the head, each read
+// from its own materialised revision, or Undecided. Undecided is the answer whenever anything about the
+// window could not be read -- a revision that could not be materialised, a walk that ran out of reads, a
+// changed file that is no module the layout names, an empty change list -- and Undecided keeps every
+// reviewer, which is the only safe answer for a reach the derivation did not establish. Each side is asked
+// of its own tree and its own reads; the base's failure is never filled in from the head, nor the head's
+// from the base.
+fn closure_of_revisions(base: RevisionReach, head: RevisionReach) -> ChangeDependencyClosure {
+  match base {
+    ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
+    ReachEstablished { revision: _, modules: base_modules, reads: _ } =>
+      match head {
+        ReachUnestablished { revision: _, cause: cause, reads: _ } => Undecided { cause: cause }
+        ReachEstablished { revision: _, modules: head_modules, reads: _ } =>
+          ReachedModules { modules: distinct_strings(xs: concat(base_modules, head_modules)) }
+      }
+  }
+}
+
+// THE EVIDENCE THE BELT HANDS THE DERIVATION for one change window: the closure the roster is derived
+// from, and each side's own reach -- so a reuse can be judged on whether BOTH sides were read, not only on
+// whether the union happened to come out the same. Every failure to read the window (a revision git would
+// not put on disk, a listing git refused) arrives here as an unestablished side with the host's own reason,
+// which is the roster-keeping arm.
+type BeltWindowEvidence {
+  closure: ChangeDependencyClosure
+  base: RevisionReach
+  head: RevisionReach
+}
+
+// The law's answer over the two sides' reaches. An empty window and a changed file the layout names no
+// module for are both Undecided -- nothing was established -- and never an empty reach, which is the
+// spelling that would drop every conformance reviewer.
+fn window_evidence_of(changed_paths: List<String>, base: RevisionReach, head: RevisionReach) -> BeltWindowEvidence {
+  let all_changed = distinct_strings(xs: changed_paths)
+  let outside = changed_paths_outside_the_layout(changed_paths: all_changed)
+  if count(all_changed) == 0 {
+    BeltWindowEvidence {
+      closure: Undecided { cause: "the change window listed no changed file, so nothing was established about what the change reaches" },
+      base: base,
+      head: head,
+    }
+  } else {
+    match outside |> first {
+      Present { value: p } =>
+        BeltWindowEvidence {
+          closure: Undecided { cause: join(["the changed file ", p, " is no module the storage policy names, so what it reaches is not established"], "") },
+          base: base,
+          head: head,
+        }
+      Absent => BeltWindowEvidence { closure: closure_of_revisions(base: base, head: head), base: base, head: head }
+    }
+  }
+}
+
+// The window's evidence when the host could not read it at all: both sides unestablished, with the host's
+// own reason, and the closure Undecided. There is no arm in which a window nobody read comes back decided.
+fn unestablished_window_evidence(base_revision: String, head_revision: String, cause: String) -> BeltWindowEvidence {
+  BeltWindowEvidence {
+    closure: Undecided { cause: cause },
+    base: ReachUnestablished { revision: base_revision, cause: cause, reads: 0 },
+    head: ReachUnestablished { revision: head_revision, cause: cause, reads: 0 },
+  }
+}
+
+// THE FACT A WITNESS HOLDS: the walk's read count never exceeds the budget it was given, whichever arm it
+// ended in. A budget the walk can overrun is not a bound, and a reach reported established past the bound
+// is a graph the producer never finished reading.
+fn reach_is_within_budget(walk: ReachWalk, budget: Int) -> Bool {
+  match walk {
+    WalkOpen { reached: _, frontier: _, reads: reads } => reads <= budget
+    WalkBudgetExhausted { reached: _, unread: _, reads: reads } => reads <= budget
+    WalkEvidenceUnreadable { module_name: _, cause: _, reads: reads } => reads <= budget
+  }
 }
