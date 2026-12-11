@@ -305,8 +305,27 @@ fn roster_row_join_holds(homes: List<RosterHome>, row: ScheduleWitnessEntry) -> 
     Present { value: name } =>
       match roster_home_for(homes: homes, name: name) {
         Absent => false
-        Present { value: h } => h.read && contains(xs: h.names, item: row.function, eq: string_eq)
+        // THE ENTRY-LEVEL ARM, verbatim in meaning from the deleted original's fact_matches_row: a
+        // row whose function is the empty string (a CommitWitnessClaim.check_fns: [] projection) asks
+        // only that the home was read AND carries at least one parsed binding -- never a name test.
+        Present { value: h } =>
+          if row.function == "" {
+            h.read && length(xs: h.names) > 0
+          } else {
+            h.read && contains(xs: h.names, item: row.function, eq: string_eq)
+          }
       }
+  }
+}
+
+fn roster_row_identity(row: ScheduleWitnessEntry) -> String {
+  concat(row.entry, concat(" :: ", row.function))
+}
+
+fn roster_first_bad_text(rows: List<ScheduleWitnessEntry>) -> String {
+  match list_head(xs: rows) {
+    Present { value: h } => roster_row_identity(row: h)
+    Absent => "(none)"
   }
 }
 
@@ -349,7 +368,8 @@ test fn every_binwet_row_names_an_existing_function() -> ProcessExit {
             concat("; homes read ", int_to_decimal_string(value: length(xs: homes)),
             concat("; unread ", int_to_decimal_string(value: length(xs: unread_homes)),
             concat("; read-but-bindingless ", int_to_decimal_string(value: length(xs: empty_homes)),
-            concat("; roster size ", rows_text))))))))
+            concat("; roster size ", rows_text,
+            concat("; first bad row: ", roster_first_bad_text(rows: bad_rows))))))))))
           }
         }
       }
@@ -386,7 +406,11 @@ test fn the_binwet_roster_join_reads_real_inputs() -> ProcessExit {
       let unread_holds = roster_row_join_holds(homes: [never_read], row: roster_twin_row(function: bw_real_fn_name))
       let empty_holds = roster_row_join_holds(homes: [carried_empty], row: roster_twin_row(function: bw_real_fn_name))
       let missing_holds = roster_row_join_holds(homes: [], row: roster_twin_row(function: bw_real_fn_name))
+      let entry_level = ScheduleWitnessEntry { entry: decoy_fixture_path, function: "", kind: ExecutionWitnessKind }
+      let entry_holds = roster_row_join_holds(homes: [carried], row: entry_level)
+      let entry_unread_holds = roster_row_join_holds(homes: [never_read], row: entry_level)
       let sensitive = real_holds && !invented_holds && !unread_holds && !empty_holds && !missing_holds
+        && entry_holds && !entry_unread_holds
       if sensitive {
         ExitSuccess
       } else {
@@ -398,7 +422,9 @@ test fn the_binwet_roster_join_reads_real_inputs() -> ProcessExit {
             concat("; invented accepted ", if invented_holds { "WRONGLY YES" } else { "no" },
             concat("; unread-home accepted ", if unread_holds { "WRONGLY YES" } else { "no" },
             concat("; bindingless-home accepted ", if empty_holds { "WRONGLY YES" } else { "no" },
-            concat("; missing-home accepted ", if missing_holds { "WRONGLY YES" } else { "no" }, "")))))))
+            concat("; missing-home accepted ", if missing_holds { "WRONGLY YES" } else { "no" },
+            concat("; entry-level accepted ", if entry_holds { "yes" } else { "NO" },
+            concat("; entry-level on unread home ", if entry_unread_holds { "WRONGLY YES" } else { "no" }, "")))))))))
           }
         }
       }
