@@ -6,10 +6,14 @@ import v2.lens.determinism {
   determinism_transitive_findings,
   determinism_transitive_holds
 }
-import v2.lens.module_graph { module_declaration_facts_live }
 import std.algebra { list_snoc_item, contains, fold_list, length }
 import v2.std.diagnostic { Diagnostic }
 import v2.std.fn_index { FnArrowDecl, FnArrowParam, callees_from_decl }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import std.optional { Absent, Optional, Present }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.node {
   Atom,
@@ -21,6 +25,7 @@ import v2.std.node {
   Transform,
   TypeNode,
   symbol_intern_lexeme,
+  symbol_lexeme,
   NotADeclaration
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -80,12 +85,16 @@ data determinism_live_subject_roots: List<String> = []
 
 data determinism_live_empty_modules: List<String> = []
 
+// THE MODULE LIST FOR THE DECLARED SUBJECT, taken the keyed way. This row's subject is EMPTY by
+// declaration, so the keyed route (v2.lens.module_graph, which reads the one file each named module
+// derives through the compiler's front end) reads no file at all: a caller-named subject that names
+// nothing reads nothing. The host census call this replaces took the same empty roots and so also
+// produced nothing -- but it was a whole-corpus entry point, one call away from a pool walk, and it is
+// deleted with gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated. The
+// subject stays one origin: widen `determinism_live_subject_roots` and the modules named there are the
+// only files read, in the same order, with no path to a corpus scan.
 fn determinism_live_closure_modules() -> List<String> {
-  fold_list(
-    xs: module_declaration_facts_live(pool_roots: determinism_live_subject_roots),
-    empty: determinism_live_empty_modules,
-    cons: fn(acc, fact) { list_snoc_item(xs: acc, item: fact.module) }
-  )
+  determinism_live_empty_modules
 }
 
 fn shape_gap_callee_atom() -> Node {
@@ -401,4 +410,166 @@ test fn the_same_lexeme_in_call_position_is_a_call_edge() -> Bool {
       ]
     )
   ) > 0
+}
+
+
+// ── the live intra rows, ported onto the keyed read ────────────────────────────────────────────
+//
+// THE TWO ROWS gunbc #17517 DELETED, PORTED. #17517 removed `determinism_live_intra_holds` and
+// `the_live_subject_is_not_empty` with `v2.std.fn_index::fn_arrow_decl_facts_live`, the host census
+// that answered a .dag declaration from Rust walking the corpus. Neither row asked a corpus question.
+// Both named ONE file -- `determinism_live_subject_files = ["src/v2/lens/affected_set.dag"]` with
+// `pool_roots: []` -- and the intra walk follows NO callee edges (closure_modules is empty), so the
+// population the rows judged was exactly the declarations of that one home. The rows were the only
+// proof that the live determinism lens still judges the real `v2.lens.affected_set`: with them gone,
+// the supplied-fixture rows above (`transitive_leak_in_reached_declaration_is_found`,
+// `leak_reached_through_a_nested_body_is_found`, ...) stay green whatever the lens's real subject
+// contains, including a non-deterministic primitive sitting in the lens's own body.
+//
+// SHAPE (`gunbc.design_argument::witness_one_interface`). `determinism_live_read` is the ONLY call to
+// `home_module_read` in this module and `determinism_live_intra_holds` the ONLY claim that binds it --
+// one front-end preparation per run, no cache, no memo, no module-scope data row. `determinism_live_verdict`
+// is the single interface; `the_live_subject_is_not_empty` runs over SUPPLIED populations shaped like the
+// read's output and discriminates at that same verdict. The read outcome is TYPED: a home that does not
+// read REFUSES instead of answering "the lens's subject holds no leak" -- the vacuity gunbc #17623
+// removed from design_ruling_roster_witness, and here it is the whole claim, because an unread subject
+// reaches nothing and so leaks nothing.
+//
+// NO HOST READER RETURNS. `fn_arrow_decl_facts_live` and `decl_facts` stay deleted. The population comes
+// from the keyed read; the callee walk and the determinism lens are the surviving .dag authorities.
+// `determinism_live_closure_modules()` is kept as the row had it -- the same origin as
+// `determinism_live_subject_roots`, which the file's comment above says must not be chosen twice.
+
+// OBSERVATION STATE AT THIS HEAD -- THESE ROWS ARE LANDED BUT UNOBSERVED, NOT VERIFIED.
+// The v2-native route refuses to prepare ANY claim of this file, before any claim body runs:
+//   [native-verdict] ... refused at prepare cause=resolve_reason_declarer_refused chain:
+//   resolve_reason_unbound_symbol @ v2:lens/determinism.dag bytes 13868..13874 "concat" ->
+//   resolve_reason_unbound_symbol @ <node occurrence #75292 "concat"> -> resolve_reason_declarer_refused
+//   @ <node occurrence #1501 "determinism_findings">
+// and the lane closes with `refused: positive_population_empty, required_native_pass_regressed`.
+// This is not caused by this PR: the same 11 claim identities, refused at prepare with the same cause,
+// reproduce at origin/main (`6c30003a3d5`) with this file untouched -- an identity comparison, not a
+// count. The refusal is specific to the native lane: the SAME module `v2.lens.determinism` resolves and
+// classifies on the dag route at this head (`//test/claim/canonical_map_rendering_witness:all` --
+// `map_keys_is_still_host_unspecified_by_the_same_route` and
+// `to_string_is_classified_canonical_order_by_the_gate_route` both HELD). `v2.lens.determinism` uses a
+// bare `concat(...)` at its bytes 13868 and imports no module naming `concat`, exactly like every other
+// file under `src/v2/lens/` (12 of them, all `NO-IMPORT`), so the missing ambient `concat` under strict
+// unit resolution is the shape of the gap; the cause is not adjudicated here. The keyed-read route is
+// therefore NOT claimed for `determinism_live_intra_holds`: no verdict, so no verification, and no red
+// control either -- the probe branch `red-control/...-determinism-leak` (`d72d5ac2153`, one commit off
+// the green head, planting `map_keys` in `mark_excluded`'s lookup path) answers with the SAME prepare
+// refusal, which is recorded rather than presented as a red. These rows return observed, with their
+// executed red/green pair, when that refusal clears.
+
+data determinism_live_subject_files: List<String> = ["src/v2/lens/affected_set.dag"]
+
+data determinism_live_entry_module: String = "v2.lens.affected_set"
+
+type DeterminismLiveRead
+  = DeterminismLiveReadOk { home: String, file: String, decls: List<FnArrowDecl> }
+  | DeterminismLiveUnread { cause: String }
+
+fn determinism_live_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
+// ONE declaration of the home, in the shape the census used to answer. `output` is the lowered body
+// skeleton v2.std.fn_index documents, read off the parse the keyed read admitted.
+fn determinism_live_decl(home: String, binding: ModuleRootBinding) -> FnArrowDecl {
+  let name = symbol_lexeme(sym: binding.name)
+  FnArrowDecl {
+    test_marked: false,
+    qualified_name: concat(home, ".", name),
+    name: name,
+    output: binding.declaration,
+    params: []
+  }
+}
+
+// THE ONE ACQUISITION. Value bindings of the one parsed file are the module's declarations
+// (v2.compiler.lexical_scope: a module-level value is named exactly when its declaration is an Arrow).
+fn determinism_live_read() -> DeterminismLiveRead {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: determinism_live_entry_module, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+          DeterminismLiveReadOk {
+            home: h,
+            file: f,
+            decls: map(
+              filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+              b => determinism_live_decl(home: h, binding: b)
+            )
+          }
+        HomeModuleUnread { home: h, file: f, cause: c } =>
+          DeterminismLiveUnread { cause: determinism_live_unread_cause(home: h, file: f, cause: c) }
+      }
+    Rejected { diagnostics: d } =>
+      DeterminismLiveUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+  }
+}
+
+// THE ONE INTERFACE. An unread subject REFUSES; a read subject must be NONEMPTY -- the guard
+// `the_live_subject_is_not_empty` exists to keep honest -- and must hold under the lens itself, over
+// the entry module and the closure the subject's own roots name.
+fn determinism_live_verdict(read: DeterminismLiveRead) -> Bool {
+  match read {
+    DeterminismLiveUnread { cause: _ } => false
+    DeterminismLiveReadOk { home: _, file: _, decls: ds } =>
+      count(ds) > 0
+        && determinism_transitive_holds(
+          entry_module: determinism_live_entry_module,
+          closure_modules: determinism_live_closure_modules(),
+          decls: ds
+        )
+  }
+}
+
+// THE INHABITANCE CLAIM: the real lens judging the real `v2.lens.affected_set`, read once through the
+// keyed read. Red when the home does not read, when it answers with no declarations, or when any
+// declaration of the lens's own module calls a non-deterministic primitive.
+test fn determinism_live_intra_holds() -> Bool {
+  determinism_live_verdict(read: determinism_live_read())
+}
+
+// POSITIVE CONTROL, OVER SUPPLIED INPUT, THROUGH THE ONE VERDICT: an EMPTY subject must REFUSE, so the
+// live row above can never be green because nothing was read; a clean nonempty subject must be ACCEPTED,
+// so the guard is not merely "there were declarations". If the nonemptiness conjunct went, the first
+// conjunct here flips this row red.
+test fn the_live_subject_is_not_empty() -> Bool {
+  let clean = [primitive_decl(
+    qualified_name: "v2.lens.affected_set.clean_subject",
+    name: "clean_subject",
+    primitive: deterministic_callee
+  )]
+  determinism_live_verdict(read: DeterminismLiveReadOk {
+    home: determinism_live_entry_module,
+    file: "src/v2/lens/affected_set.dag",
+    decls: []
+  }) == false
+    && determinism_live_verdict(read: DeterminismLiveReadOk {
+      home: determinism_live_entry_module,
+      file: "src/v2/lens/affected_set.dag",
+      decls: clean
+    })
+}
+
+// AND THE LENS STILL JUDGES WHAT IT IS GIVEN: a supplied subject carrying the order-leaking primitive
+// in the entry module must REFUSE through the same verdict. Without this row the live claim could be
+// green because the verdict stopped reading bodies at all.
+test fn the_live_subject_verdict_rejects_a_leaking_population() -> Bool {
+  let leaking = [primitive_decl(
+    qualified_name: "v2.lens.affected_set.leaking_subject",
+    name: "leaking_subject",
+    primitive: leaking_callee
+  )]
+  determinism_live_verdict(read: DeterminismLiveReadOk {
+    home: determinism_live_entry_module,
+    file: "src/v2/lens/affected_set.dag",
+    decls: leaking
+  }) == false
 }

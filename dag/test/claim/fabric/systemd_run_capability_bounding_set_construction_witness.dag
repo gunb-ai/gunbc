@@ -3,6 +3,14 @@ module test.claim.fabric.systemd_run_capability_bounding_set_construction_witnes
 import std.types { Bool, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture
+}
 // Each fixture imports extdeps.systemd and extdeps.systemd.systemd_run from the corpus, so the compile reads
 // the live tree.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -17,7 +25,8 @@ data named_capability_bounding_set_source: String = "module cbs_named_setting\ni
 
 data named_memory_max_source: String = "module cbs_named_control\nimport std.types \{ NonEmptyStr \}\nimport extdeps.systemd \{ MemoryMax \}\nimport extdeps.systemd.systemd_run \{ SystemdRunProperty, NamedUnitSetting \}\nfn mm() -> SystemdRunProperty \{\n  NamedUnitSetting \{ property: MemoryMax, value: \"1G\" as NonEmptyStr \}\n\}\n"
 
-test fn a_capability_bounding_set_has_no_named_setting_constructor() -> Bool {
-  !compile_dag_rust_emit_check(named_capability_bounding_set_source, "src/cbs_named_setting.rs", [], [])
-    && compile_dag_rust_emit_check(named_memory_max_source, "src/cbs_named_control.rs", [], [])
-}
+test data a_capability_bounding_set_has_no_named_setting_constructor: CompileFixtureRow =
+  rows_all([
+    row_refused(single_module_fixture(inline_fixture_module(named_capability_bounding_set_source)), "src/cbs_named_setting.rs"),
+    row_with_emitted_text(single_module_fixture(inline_fixture_module(named_memory_max_source)), "src/cbs_named_control.rs", [], [])
+  ])

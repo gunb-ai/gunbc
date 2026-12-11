@@ -2,6 +2,13 @@ module test.claim.homomorphism_trait_derive_emit_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Discriminating controls for trait_derive_emit item-own generic parameters used as
@@ -11,28 +18,16 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // Positive: emission succeeds without trait_derive_emit / compile_error! refusal. Negative:
 // genuinely unknown heads still refuse with a located name.
 
-fn w_item_own_generic_param_applied_type_emits() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.homomorphism\n\ntype Homomorphism<C, Source, Target> {\n  source: C<Source>\n  target: C<Target>\n  map: fn(Source) -> Target\n}\n",
-    "src/generic_item_witness_homomorphism.rs",
-    ["struct Homomorphism<C, Source, Target>"],
-    ["trait_derive_emit: generic item", "compile_error!"]
-  )
+fn w_item_own_generic_param_applied_type_emits() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.homomorphism\n\ntype Homomorphism<C, Source, Target> {\n  source: C<Source>\n  target: C<Target>\n  map: fn(Source) -> Target\n}\n"))
 }
 
-fn w_unknown_type_head_still_refuses() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.unknown_head\n\ntype BadApply<X> {\n  field: NotInClosure<X>\n}\n",
-    "src/generic_item_witness_unknown_head.rs",
-    ["trait_derive_emit: generic item 'BadApply' has a field applying type 'NotInClosure'"],
-    []
-  )
+fn w_unknown_type_head_still_refuses() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.unknown_head\n\ntype BadApply<X> {\n  field: NotInClosure<X>\n}\n"))
 }
 
-test fn item_own_generic_param_applied_type_positive() -> Bool {
-  w_item_own_generic_param_applied_type_emits()
-}
+test data item_own_generic_param_applied_type_positive: CompileFixtureRow =
+  row_with_emitted_text(w_item_own_generic_param_applied_type_emits(), "src/generic_item_witness_homomorphism.rs", ["struct Homomorphism<C, Source, Target>"], ["trait_derive_emit: generic item", "compile_error!"])
 
-test fn unknown_type_head_refusal_negative_control() -> Bool {
-  w_unknown_type_head_still_refuses()
-}
+test data unknown_type_head_refusal_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_unknown_type_head_still_refuses(), "src/generic_item_witness_unknown_head.rs", ["trait_derive_emit: generic item 'BadApply' has a field applying type 'NotInClosure'"], [])

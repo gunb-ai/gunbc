@@ -1,0 +1,16 @@
+module fixtures.sk11_regression.fx_gen_use
+
+// NO imports. The scrutinee's type is INFERRED from the cross-module call; the arms are spelled
+// as module-qualified variant names. RED (b2 regression): "variant '...Rejected' not found in
+// type '...Outcome'". The annotated-let twin is fx_gen_let.dag.
+
+fn probe(k: Int) -> Int {
+  match fixtures.sk11_regression.fx_gen_mod.compute(k) {
+    fixtures.sk11_regression.fx_gen_mod.Rejected { reason: _ } => 0
+    fixtures.sk11_regression.fx_gen_mod.Accepted { value: v } => v
+  }
+}
+
+fn run() -> Int {
+  probe(1)
+}

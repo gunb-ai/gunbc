@@ -3,6 +3,13 @@ module test.claim.duplicate_declaration_wall_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Bool }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE WALL THIS ROW GUARDS, and why it exists at the FIXTURE boundary rather than over the corpus.
@@ -26,7 +33,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // specimens this wall's landing repaired had passed every witness over them.
 //
 // WHAT THIS SURFACE OBSERVES, so no receipt reads more coverage than it has:
-// `compile_dag_rust_emit_check` answers false when the compile carries ANY hard diagnostic, so a
+// A bare Bool answer says only that the compile carried SOME hard diagnostic, so a
 // red row alone does not establish WHICH judgment refused. The discrimination is carried by the
 // PAIR: each red fixture and its green control differ by exactly the duplicated declaration, so a
 // red that survives its control's green is a red caused by the duplication. The path measured is
@@ -57,43 +64,19 @@ fn distinct_data_and_fn_source() -> String {
 
 // THE DISCRIMINATING REDS.
 
-test fn two_function_declarations_of_one_name_are_refused() -> Bool {
-  compile_dag_rust_emit_check(
-    duplicate_fn_source(),
-    "src/test_claim_duplicate_declaration_wall_duplicate_fn.rs",
-    [],
-    []
-  ) == false
-}
+test data two_function_declarations_of_one_name_are_refused: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(duplicate_fn_source())), "src/test_claim_duplicate_declaration_wall_duplicate_fn.rs")
 
-test fn a_data_and_a_function_sharing_one_name_are_refused() -> Bool {
-  compile_dag_rust_emit_check(
-    duplicate_data_and_fn_source(),
-    "src/test_claim_duplicate_declaration_wall_duplicate_kind.rs",
-    [],
-    []
-  ) == false
-}
+test data a_data_and_a_function_sharing_one_name_are_refused: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(duplicate_data_and_fn_source())), "src/test_claim_duplicate_declaration_wall_duplicate_kind.rs")
 
 // THE POSITIVE CONTROLS. Each is its red's fixture with the duplication removed and nothing else
 // changed, so a red above cannot pass by its fixture being broken some other way. Per gunbc.design_argument::guarantee_ladder (dissolution on climb)
 // they stay enrolled after the wall lands: they are the executing evidence that the rung is real,
 // and deleting them would recreate specification-without-execution one rung up.
 
-test fn one_function_declaration_compiles_clean() -> Bool {
-  compile_dag_rust_emit_check(
-    single_fn_source(),
-    "src/test_claim_duplicate_declaration_wall_single_fn.rs",
-    ["which_one"],
-    []
-  )
-}
+test data one_function_declaration_compiles_clean: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(single_fn_source())), "src/test_claim_duplicate_declaration_wall_single_fn.rs", ["which_one"], [])
 
-test fn a_data_and_a_function_with_distinct_names_compile_clean() -> Bool {
-  compile_dag_rust_emit_check(
-    distinct_data_and_fn_source(),
-    "src/test_claim_duplicate_declaration_wall_distinct_kind.rs",
-    ["other"],
-    []
-  )
-}
+test data a_data_and_a_function_with_distinct_names_compile_clean: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(distinct_data_and_fn_source())), "src/test_claim_duplicate_declaration_wall_distinct_kind.rs", ["other"], [])

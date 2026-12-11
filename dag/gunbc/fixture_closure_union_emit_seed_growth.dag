@@ -19,7 +19,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 // uncompilable, empty, or per-module emit refusal.
 //
 // WHAT IS SEED AND WHY. The recording seam sits on two host builtins
-// (compile_dag_rust_emit_check / compile_dag_diagnostic_census) that call the seed compile
+// (the emit-check builtin, deleted at the emit-check cut / compile_dag_diagnostic_census) that call the seed compile
 // synchronously. The union is a process-lived host set of (path, bytes) plus a memo-replay table
 // so a later run in the same process whose fixture calls all hit still has a population. A .dag
 // fold cannot name that compile or that thread-local recorder.
@@ -43,6 +43,6 @@ data fixture_closure_union_emit_seed_growth_justification: SeedGrowthJustificati
   ],
   reason: "The required floor's fixture-closure-union-emit phase must record every source a fixture compile resolved (except the fixture itself), union those closures by path and bytes, and render the union once. Recording and memo replay are host process state around seed compiles no .dag fold can name. FixtureClosureUnion / FixtureClosureUnionObserved are the population and the receipt. begin/finish_fixture_closure_fill plus record_fixture_closure_memo_hit keep the union complete on a later run whose fixture calls all hit. record_fixture_closure is the fill seam both instruments share. take_fixture_closure_union is the once-per-run take. fixture_closure_union_digest is the identity printed on the floor line. fixture_closure_union_emit_receipt is the render-and-refuse. fixture_closure_union_controls are the enrolled red and positive control the floor runs before the live union.",
   owning_dissolution_lane: "v1-hand-queue-drain" as RoadmapNodeId,
-  trigger: "Delete these items when compile_dag_rust_emit_check and compile_dag_diagnostic_census are modeled operations rather than host builtins, so the fixture closure is a demand the substrate already carries and the union render is a modeled emit over that demand. The floor phase migrates with those instruments or is deleted with them.",
+  trigger: "Delete these items when compile_dag_diagnostic_census is a modeled operation rather than a host builtin (the emit-check half of this receipt's subject was deleted outright at the emit-check cut), so the fixture closure is a demand the substrate already carries and the union render is a modeled emit over that demand. The floor phase migrates with those instruments or is deleted with them.",
   current_boundary: "Runs inside the required floor after claims and after prepared-graph teardown. Writes no tree path except the union compile's ephemeral emit. Every failure is a typed floor refusal (empty, conflict, uncompilable, emit refused). The population is exactly the closures those two instruments recorded on that run, including memo replay."
 }

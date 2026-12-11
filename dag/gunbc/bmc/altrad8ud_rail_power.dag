@@ -1,58 +1,118 @@
 module gunbc.bmc.altrad8ud_rail_power
 
-import std.types { List, NonEmptyStr, String }
-import std.nat { Nat, nat_to_decimal_string }
+import std.types { List, NonEmptyStr, String, Timestamp }
+import std.nat { Nat, Succ, Zero, nat_to_decimal_string }
+import std.integer { int_to_decimal_string }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+  FilesystemCreateKindUnrecognized,
+  FilesystemCreateRefused,
+  FilesystemCreateTargetOccupied,
+  FilesystemCreated,
+  filesystem_create_new,
+}
+import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
+import std.decimal { zero_pad_left }
 import std.optional { Absent, Present }
 import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { Watt, watt, watt_count }
+import std.measure { Celsius, Second, Watt, celsius, celsius_count, second, watt, watt_count }
 import extdeps.ssh.password_session { PasswordSshSession }
 import extdeps.bmc.openbmc_fan_control {
   OpenBmcSensorValueAbsent,
   OpenBmcSensorValueObserved,
   OpenBmcSensorValueRefused,
+  OpenBmcSensorBatch,
   OpenBmcSensorValueResult,
-  openbmc_sensor_value,
+  openbmc_batch_sensor_value,
+  openbmc_sensor_batch,
 }
 import product.host_identity { HostIdentity }
-import gunbc.bmc.altrad8ud_fan_program { FanHost, FanSessionOpen, FanSessionRefused, altrad8ud_fan_hosts, fan_session }
+import gunbc.bmc.altrad8ud_fan_program { FanHost, FanSessionOpen, FanSessionRefused, altrad8ud_fan_hosts, dimm_sensor_name, fan_session }
+import gunbc.clock_read { clock_now_probed_at }
 
-// THE ALTRAD8UD-1L2T's REGULATOR POWER, READ FROM ITS BMC: the instrument behind the BmcRegulatorRails readings in
-// gunbc.fleet.fleet_cpu_heat_rejection (operator 2026-12-07: the BMC's per-regulator power "is the better
-// instrument"), so a reading is a run of this module rather than a transcription.
+// THE ALTRAD8UD-1L2T's REGULATOR POWER AND THE TEMPERATURES THAT POWER PRODUCES, READ FROM ITS BMC IN ONE RUN: the
+// instrument behind the BmcRegulatorRails readings in gunbc.fleet.fleet_cpu_heat_rejection (operator 2026-12-07: the
+// BMC's per-regulator power "is the better instrument") and behind the DIMM and SoC temperature receipts in
+// gunbc.fleet.altrad8ud_thermal_receipts, so a reading is a run of this module rather than a transcription.
 //
-// The board's OpenBMC publishes four regulator outputs on the xyz.openbmc_project.AmpereCPUSensor service, under
-// /xyz/openbmc_project/sensors/power/: PWR_Core_VRD (the cores), PWR_SOC_VRD (the rest of the SoC), and PWR_DIMM_VR1
-// and PWR_DIMM_VR2 (the memory). Each is read as its xyz.openbmc_project.Sensor.Value Value through the same
-// password session the fan program opens (gunbc.bmc.altrad8ud_fan_program fan_session), by the OpenBMC sensor read
-// extdeps.bmc.openbmc_fan_control openbmc_sensor_value already models, which reports whole watts.
+// The board's OpenBMC publishes, on ONE service, xyz.openbmc_project.AmpereCPUSensor:
+//   - four regulator outputs under /xyz/openbmc_project/sensors/power/: PWR_Core_VRD (the cores), PWR_SOC_VRD (the
+//     rest of the SoC), and PWR_DIMM_VR1 and PWR_DIMM_VR2 (the memory);
+//   - the SoC's own temperature and one temperature per DIMM slot under /xyz/openbmc_project/sensors/temperature/:
+//     TEMP_SOC and TEMP_DIMM_<slot> (read on srv1's BMC 2026-12-08 with `busctl tree --list
+//     xyz.openbmc_project.AmpereCPUSensor`). A DIMM slot's reading is the module's own on-board thermal sensor (the
+//     JEDEC TSE2004av class, extdeps.memory.jedec tse2004av_class_accuracy_requirement), relayed by the SoC.
+// Each is read as its xyz.openbmc_project.Sensor.Value Value through the same password session the fan program opens
+// (gunbc.bmc.altrad8ud_fan_program fan_session), projected out of ONE GetManagedObjects reply per host
+// (extdeps.bmc.openbmc_fan_control openbmc_sensor_batch), which reports each Value rounded to a whole unit.
 //
-// WHAT THIS BOARD CANNOT READ: power at the wall. Its supplies publish no power sensor, and the BMC's VirtualSensor
-// total_power read 0 on srv3 on 2026-12-07, so nothing here or anywhere in the fleet measures what a host draws from
-// its outlet; the regulators bound the CPU and the memory and nothing else on the board.
+// WHY ONE RUN READS BOTH: a DIMM temperature with no load beside it says nothing about the margin at a workload, so
+// the temperatures are taken in the same session as the regulator power that loads them, and the observation carries
+// both or refuses. Only the populated slots are read (gunbc.bmc.altrad8ud_fan_program FanHost dimms); a populated
+// slot whose sensor publishes nothing refuses the whole observation by name, because a missing DIMM reading read as
+// "not hot" is exactly the silent wrong answer the 85 C constraint exists to prevent.
 //
-// One run is one read per regulator per host. A recorded BmcRegulatorRails reading in
-// gunbc.fleet.fleet_cpu_heat_rejection folds several runs into one span per regulator. Run it with:
+// THE TIMESTAMP is the OBSERVER's clock (gunbc.clock_read clock_now_probed_at, UTC, whole seconds), read after the
+// host's last sensor read returned -- not the BMC's clock. The reads of one host span the few seconds the session
+// takes; the stamp marks the end of that span.
+//
+// WHAT THIS BOARD CANNOT READ: power at the wall, and the air entering the chassis. Its supplies publish no power
+// sensor (PSU1/PSU2 sensors read "Disabled" on every ALTRAD8UD BMC), and the BMC's VirtualSensor total_power read 0
+// on srv3 on 2026-12-07, so nothing here or anywhere in the fleet measures what a host draws from its outlet; the
+// regulators bound the CPU and the memory and nothing else on the board. There is no inlet or ambient sensor in the
+// BMC's sensor table (see gunbc.plans.host_thermal_operating_point, section 7, the NH-D9 law design).
+//
+// One run is one remote call per host. Run it with:
 //   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/bmc/altrad8ud_rail_power.dag \
 //     --function altrad8ud_rail_power_observe --arg report=<path>
-// It writes one line per host to the report and exits 0 only when every host's four regulators were read; a host
-// that refused is a line in the report AND the reason the run fails.
+// It writes one line per host to the report and exits 0 only when every host's every sensor was read; a host that
+// refused is a line in the report AND the reason the run fails.
 
 data ampere_cpu_sensor_service: NonEmptyStr = "xyz.openbmc_project.AmpereCPUSensor"
+// The service's ObjectManager root, under which every sensor below is published (srv3's BMC, 2026-12-08:
+// GetManagedObjects at "/" is refused as an unknown object, and at this path returns all seventeen).
+data ampere_cpu_sensor_object_manager_path: NonEmptyStr = "/xyz/openbmc_project/sensors"
 
 data core_vrd_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_Core_VRD"
 data soc_vrd_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_SOC_VRD"
 data dimm_vr1_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_DIMM_VR1"
 data dimm_vr2_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_DIMM_VR2"
+data soc_temperature_path: NonEmptyStr = "/xyz/openbmc_project/sensors/temperature/TEMP_SOC"
+// Named only by a refusal that has no slot to name: the family the per-slot paths below belong to.
+data dimm_temperature_family_path: NonEmptyStr = "/xyz/openbmc_project/sensors/temperature/TEMP_DIMM_<slot>"
 
+fn temperature_path(sensor_name: String) -> NonEmptyStr {
+  concat("/xyz/openbmc_project/sensors/temperature/", sensor_name) as NonEmptyStr
+}
+
+fn dimm_temperature_path(slot: NonEmptyStr) -> NonEmptyStr {
+  temperature_path(sensor_name: dimm_sensor_name(slot: slot))
+}
+
+// ONE DIMM SLOT'S READING, keyed by the slot the board names (A1 .. H1), never by position in a list.
+type DimmTemperature {
+  slot: NonEmptyStr
+  temperature: Celsius
+}
+
+// The load witness and the temperatures it produced, from one session, stamped once.
 type HostRailPowerObservation
-  = RailPowerObserved { host: HostIdentity, core_vrd: Watt, soc_vrd: Watt, dimm_vrs: Watt }
+  = RailPowerObserved {
+      host: HostIdentity,
+      observed_at: Timestamp,
+      core_vrd: Watt,
+      soc_vrd: Watt,
+      dimm_vrs: Watt,
+      soc_temperature: Celsius,
+      dimm_temperatures: List<DimmTemperature>,
+    }
   | RailPowerRefused { host: HostIdentity, sensor_path: NonEmptyStr, reason: String }
 
-// FOUR READS TO ONE OBSERVATION. A regulator that publishes no number, or whose read is refused, refuses the whole
-// observation and names the regulator: a reading with a rail missing would floor the package low without saying so.
+// ONE READ TO ONE VALUE. A sensor that publishes no number, or whose read is refused, refuses the whole observation
+// and names the sensor: a reading with a rail or a DIMM missing would floor the load low, or the heat low, without
+// saying so.
 type RailRead
   = RailReadWatts { watts: Nat }
   | RailReadRefused { sensor_path: NonEmptyStr, reason: String }
@@ -69,12 +129,65 @@ fn rail_read(sensor_path: NonEmptyStr, result: OpenBmcSensorValueResult) -> Rail
   }
 }
 
+type TemperatureRead
+  = TemperatureReadCelsius { temperature: Celsius }
+  | TemperatureReadRefused { sensor_path: NonEmptyStr, reason: String }
+
+fn temperature_read(sensor_path: NonEmptyStr, result: OpenBmcSensorValueResult) -> TemperatureRead {
+  match result {
+    OpenBmcSensorValueObserved { value: v } => TemperatureReadCelsius { temperature: celsius(count: v) }
+    OpenBmcSensorValueAbsent => TemperatureReadRefused { sensor_path: sensor_path, reason: "the sensor published no numeric Value" }
+    OpenBmcSensorValueRefused { reason: r } => TemperatureReadRefused { sensor_path: sensor_path, reason: r }
+  }
+}
+
+// One populated slot's raw read, as the session returned it.
+type DimmTemperatureResult {
+  slot: NonEmptyStr
+  result: OpenBmcSensorValueResult
+}
+
+type SlotTemperatureRead {
+  slot: NonEmptyStr
+  read: TemperatureRead
+}
+
+type DimmTemperaturesRead
+  = DimmTemperaturesObserved { temperatures: List<DimmTemperature> }
+  | DimmTemperaturesRefused { sensor_path: NonEmptyStr, reason: String }
+
+// Every populated slot read, or the first slot that was not, by name. An empty population refuses too: a board the
+// fan program drives with no DIMM named is a modeling defect, not a host with no memory heat.
+fn dimm_temperatures_read(results: List<DimmTemperatureResult>) -> DimmTemperaturesRead {
+  let reads = results |> map(r => SlotTemperatureRead { slot: r.slot, read: temperature_read(sensor_path: dimm_temperature_path(slot: r.slot), result: r.result) })
+  let refused = reads |> flat_map(r => match r.read {
+    TemperatureReadCelsius { temperature: _ } => []
+    TemperatureReadRefused { sensor_path: p, reason: why } => [DimmTemperaturesRefused { sensor_path: p, reason: why }]
+  })
+  let observed = reads |> flat_map(r => match r.read {
+    TemperatureReadCelsius { temperature: t } => [DimmTemperature { slot: r.slot, temperature: t }]
+    TemperatureReadRefused { sensor_path: _, reason: _ } => []
+  })
+  match refused.first() {
+    Present { value: first_refusal } => first_refusal
+    Absent =>
+      if count(observed) == 0 {
+        DimmTemperaturesRefused { sensor_path: dimm_temperature_family_path, reason: "no populated DIMM slot is named for this host, so no DIMM temperature was read" }
+      } else {
+        DimmTemperaturesObserved { temperatures: observed }
+      }
+  }
+}
+
 fn rail_power_from(
   host: HostIdentity,
+  observed_at: Timestamp,
   core: OpenBmcSensorValueResult,
   soc: OpenBmcSensorValueResult,
   dimm_vr1: OpenBmcSensorValueResult,
   dimm_vr2: OpenBmcSensorValueResult,
+  soc_temperature: OpenBmcSensorValueResult,
+  dimm_temperatures: List<DimmTemperatureResult>,
 ) -> HostRailPowerObservation {
   match rail_read(sensor_path: core_vrd_path, result: core) {
     RailReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
@@ -88,20 +201,62 @@ fn rail_power_from(
               match rail_read(sensor_path: dimm_vr2_path, result: dimm_vr2) {
                 RailReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
                 RailReadWatts { watts: d2 } =>
-                  RailPowerObserved { host: host, core_vrd: watt(count: c), soc_vrd: watt(count: s), dimm_vrs: watt(count: d1 + d2) }
+                  match temperature_read(sensor_path: soc_temperature_path, result: soc_temperature) {
+                    TemperatureReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
+                    TemperatureReadCelsius { temperature: soc_t } =>
+                      match dimm_temperatures_read(results: dimm_temperatures) {
+                        DimmTemperaturesRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
+                        DimmTemperaturesObserved { temperatures: dimms } =>
+                          RailPowerObserved {
+                            host: host,
+                            observed_at: observed_at,
+                            core_vrd: watt(count: c),
+                            soc_vrd: watt(count: s),
+                            dimm_vrs: watt(count: d1 + d2),
+                            soc_temperature: soc_t,
+                            dimm_temperatures: dimms,
+                          }
+                      }
+                  }
               }
           }
       }
   }
 }
 
+// ONE REMOTE CALL PER OBSERVATION (since 2026-12-08): every sensor this module reads is projected out of one
+// GetManagedObjects reply (extdeps.bmc.openbmc_fan_control openbmc_sensor_batch), instead of one SSH session per
+// sensor. The refusals are unchanged: a refused call refuses at the first sensor read from it, and a populated slot
+// or rail the reply does not carry reads as absent and refuses the observation by its own path.
+fn sensor_batch_read(session: PasswordSshSession) -> OpenBmcSensorBatch {
+  openbmc_sensor_batch(session: session, service: ampere_cpu_sensor_service, object_manager_path: ampere_cpu_sensor_object_manager_path)
+}
+
 fn rail_power_session(host: FanHost, session: PasswordSshSession) -> HostRailPowerObservation {
+  rail_power_from_batch(host: host, batch: sensor_batch_read(session: session))
+}
+
+fn rail_power_from_batch(host: FanHost, batch: OpenBmcSensorBatch) -> HostRailPowerObservation {
+  match clock_now_probed_at() {
+    Absent => RailPowerRefused { host: host.host.identity, sensor_path: core_vrd_path, reason: "the observer clock was unreadable, so the reads carry no instant" }
+    Present { value: at } => rail_power_from_batch_at(host: host, observed_at: at as String, batch: batch)
+  }
+}
+
+// The batch's projection, pure: what the witness supplies and the live run reaches through the clock read above.
+fn rail_power_from_batch_at(host: FanHost, observed_at: Timestamp, batch: OpenBmcSensorBatch) -> HostRailPowerObservation {
   rail_power_from(
     host: host.host.identity,
-    core: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: core_vrd_path),
-    soc: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: soc_vrd_path),
-    dimm_vr1: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_vr1_path),
-    dimm_vr2: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_vr2_path),
+    observed_at: observed_at,
+    core: openbmc_batch_sensor_value(batch: batch, sensor_path: core_vrd_path),
+    soc: openbmc_batch_sensor_value(batch: batch, sensor_path: soc_vrd_path),
+    dimm_vr1: openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_vr1_path),
+    dimm_vr2: openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_vr2_path),
+    soc_temperature: openbmc_batch_sensor_value(batch: batch, sensor_path: soc_temperature_path),
+    dimm_temperatures: host.dimms |> map(slot => DimmTemperatureResult {
+      slot: slot,
+      result: openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_temperature_path(slot: slot)),
+    }),
   )
 }
 
@@ -112,7 +267,8 @@ fn rail_power_observe(host: FanHost) -> HostRailPowerObservation {
   }
 }
 
-// One observation per ALTRAD8UD host the fan program drives. Read-only: four D-Bus property reads per BMC.
+// One observation per ALTRAD8UD host the fan program drives. Read-only: D-Bus property reads per BMC, four
+// regulators, the SoC and each populated DIMM slot.
 fn altrad8ud_rail_power_observations() -> List<HostRailPowerObservation> {
   altrad8ud_fan_hosts |> map(h => rail_power_observe(host: h))
 }
@@ -121,17 +277,30 @@ fn watt_text(w: Watt) -> String {
   concat(nat_to_decimal_string(value: watt_count(w: w)), " W")
 }
 
+fn celsius_text(c: Celsius) -> String {
+  concat(int_to_decimal_string(value: celsius_count(c: c)), " C")
+}
+
+fn dimm_temperature_text(d: DimmTemperature) -> String {
+  join([dimm_sensor_name(slot: d.slot), " ", celsius_text(c: d.temperature)], "")
+}
+
 fn observation_line(o: HostRailPowerObservation) -> String {
   match o {
-    RailPowerObserved { host: h, core_vrd: c, soc_vrd: s, dimm_vrs: d } =>
-      join([h as String, ": PWR_Core_VRD ", watt_text(w: c), ", PWR_SOC_VRD ", watt_text(w: s), ", PWR_DIMM_VR1 + PWR_DIMM_VR2 ", watt_text(w: d)], "")
+    RailPowerObserved { host: h, observed_at: at, core_vrd: c, soc_vrd: s, dimm_vrs: d, soc_temperature: soc_t, dimm_temperatures: dimms } =>
+      join([
+        at, " ", h as String,
+        ": PWR_Core_VRD ", watt_text(w: c), ", PWR_SOC_VRD ", watt_text(w: s), ", PWR_DIMM_VR1 + PWR_DIMM_VR2 ", watt_text(w: d),
+        "; TEMP_SOC ", celsius_text(c: soc_t),
+        "; ", join(dimms |> map(t => dimm_temperature_text(d: t)), ", "),
+      ], "")
     RailPowerRefused { host: h, sensor_path: path, reason: r } => join([h as String, ": refused at ", path as String, ": ", r], "")
   }
 }
 
 fn observation_refused(o: HostRailPowerObservation) -> Bool {
   match o {
-    RailPowerObserved { host: _, core_vrd: _, soc_vrd: _, dimm_vrs: _ } => false
+    RailPowerObserved { host: _, observed_at: _, core_vrd: _, soc_vrd: _, dimm_vrs: _, soc_temperature: _, dimm_temperatures: _ } => false
     RailPowerRefused { host: _, sensor_path: _, reason: _ } => true
   }
 }
@@ -147,5 +316,346 @@ fn altrad8ud_rail_power_observe(report: String) -> ProcessExit {
     ExitSuccess
   } else {
     exit_failure(reason: join(refused, "\n"))
+  }
+}
+
+// ---- THE SAMPLING MODE: one host, read repeatedly, each sample judged against the worst-case run's abort edges ----
+//
+// gunbc.plans.host_thermal_operating_point section 7a needs this instrument to follow ONE host through a load step:
+// the same reads as one run, repeated a bounded number of times with a pause between, each sample stamped and each
+// judged against the abort edges that section designs. It is this module extended, not a second instrument, and the
+// one-run mode above is unchanged.
+//
+// IT ACTUATES NOTHING. A fired abort is REPORTED -- which edge, on which sensor, at which sample -- and the run goes
+// on sampling to its bound, so the cooldown after whoever runs the load stops it is recorded too. Stopping the load
+// is the operator's act and is not reachable from here.
+//
+// THE REGULATOR TEMPERATURES. Section 7a's abort includes "any VRD temperature at or above 85 C", which the one-run
+// mode does not read. The board's regulator temperatures are TEMP_Core_VRD, TEMP_SOC_VRD, TEMP_DIMM_VRD and
+// TEMP_RCA_VR (gunbc.fleet.fleet_health altrad8ud_temperature_sensors); all four read "No Reading" with the host
+// dark (artifacts/bmc/srv13-first-contact-2026-10-07, sdr-elist-host-dark.txt), as the SoC-relayed DIMM sensors do,
+// so they are read on the same AmpereCPUSensor service. TEMP_VR, which reads with the host dark, is a board sensor
+// and is not one of them. A regulator sensor the service does not publish refuses the sample by name; it is never
+// read as cool.
+//
+// EVERY SAMPLE IS ITS OWN FILE, sample-NNNN.txt under the report directory, created new (an existing file refuses,
+// so a second run cannot overwrite the first), and written as soon as it is read, so the run can be followed while it
+// goes. summary.txt, written last, names the host, the edges, the count and the first abort. The cadence is the
+// pause PLUS the read time. A sample is one remote call (sensor_batch_read), so the read time is about one SSH
+// login; the first live run, which made one call per sensor, sampled every ~37 s at a 15 s pause. The stamps, not
+// the pause, say how far apart two samples are.
+//
+// Run it with:
+//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/bmc/altrad8ud_rail_power.dag \
+//     --function altrad8ud_thermal_sampling_observe --arg host=<srvN> --arg samples=<n> --arg pause_seconds=<s> \
+//     --arg report_dir=<existing directory>
+// It exits 0 only when every sample was read and none crossed an edge; 1 when any sample fired an abort (the first is
+// the failure reason) or the run could not record.
+
+data regulator_temperature_sensors: List<NonEmptyStr> = ["TEMP_Core_VRD", "TEMP_SOC_VRD", "TEMP_DIMM_VRD", "TEMP_RCA_VR"]
+
+// Named only by a refusal that has no sensor to name.
+data regulator_temperature_family_path: NonEmptyStr = "/xyz/openbmc_project/sensors/temperature/TEMP_*_VRD"
+data observer_clock_source: NonEmptyStr = "observer clock (gunbc.clock_read clock_now_probed_at)"
+
+type RegulatorTemperature {
+  sensor: NonEmptyStr
+  temperature: Celsius
+}
+
+type RegulatorTemperatureResult {
+  sensor: NonEmptyStr
+  result: OpenBmcSensorValueResult
+}
+
+type RegulatorTemperaturesRead
+  = RegulatorTemperaturesObserved { temperatures: List<RegulatorTemperature> }
+  | RegulatorTemperaturesRefused { sensor_path: NonEmptyStr, reason: String }
+
+type SensorTemperatureRead {
+  sensor: NonEmptyStr
+  read: TemperatureRead
+}
+
+// Every regulator read, or the first that was not, by name; an empty roster refuses, as an empty DIMM population does.
+fn regulator_temperatures_read(results: List<RegulatorTemperatureResult>) -> RegulatorTemperaturesRead {
+  let reads = results |> map(r => SensorTemperatureRead { sensor: r.sensor, read: temperature_read(sensor_path: temperature_path(sensor_name: r.sensor), result: r.result) })
+  let refused = reads |> flat_map(r => match r.read {
+    TemperatureReadCelsius { temperature: _ } => []
+    TemperatureReadRefused { sensor_path: p, reason: why } => [RegulatorTemperaturesRefused { sensor_path: p, reason: why }]
+  })
+  let observed = reads |> flat_map(r => match r.read {
+    TemperatureReadCelsius { temperature: t } => [RegulatorTemperature { sensor: r.sensor, temperature: t }]
+    TemperatureReadRefused { sensor_path: _, reason: _ } => []
+  })
+  match refused.first() {
+    Present { value: first_refusal } => first_refusal
+    Absent =>
+      if count(observed) == 0 {
+        RegulatorTemperaturesRefused { sensor_path: regulator_temperature_family_path, reason: "no regulator temperature sensor is named, so none was read" }
+      } else {
+        RegulatorTemperaturesObserved { temperatures: observed }
+      }
+  }
+}
+
+// THE ABORT EDGES of the worst-case run, as gunbc.plans.host_thermal_operating_point section 7a designs them: any
+// populated DIMM at or above 80 C (85 C less 1 C of class accuracy less 4 C of reaction allowance), the SoC at or above
+// 95 C, any regulator at or above 85 C. They are that design's figures, not derived margins, and they change by
+// editing this row between runs, never during one.
+type ThermalAbortEdges {
+  dimm_at_or_above: Celsius
+  soc_at_or_above: Celsius
+  regulator_at_or_above: Celsius
+}
+
+data worst_case_run_abort_edges: ThermalAbortEdges = ThermalAbortEdges {
+  dimm_at_or_above: celsius(count: 80),
+  soc_at_or_above: celsius(count: 95),
+  regulator_at_or_above: celsius(count: 85),
+}
+
+// WHICH ABORT FIRED. A refused reading is an abort of its own kind: a reading that could not be taken is never read
+// as below an edge.
+type ThermalAbort
+  = AbortDimmAtOrAbove { slot: NonEmptyStr, temperature: Celsius }
+  | AbortSocAtOrAbove { temperature: Celsius }
+  | AbortRegulatorAtOrAbove { sensor: NonEmptyStr, temperature: Celsius }
+  | AbortReadingRefused { sensor_path: NonEmptyStr, reason: String }
+
+type SampleVerdict
+  = SampleWithinEdges
+  | SampleAbortFired { aborts: List<ThermalAbort> }
+
+type ThermalSample {
+  index: Nat
+  stamped_at: NonEmptyStr?
+  rails: HostRailPowerObservation
+  regulators: RegulatorTemperaturesRead
+  verdict: SampleVerdict
+}
+
+fn at_or_above(t: Celsius, edge: Celsius) -> Bool {
+  celsius_count(c: t) >= celsius_count(c: edge)
+}
+
+// EVERY ABORT THE SAMPLE SHOWS, not the first: a DIMM and the SoC crossing together are two facts.
+fn sample_aborts(stamped_at: NonEmptyStr?, rails: HostRailPowerObservation, regulators: RegulatorTemperaturesRead, edges: ThermalAbortEdges) -> List<ThermalAbort> {
+  let clock_aborts = match stamped_at {
+    Absent => [AbortReadingRefused { sensor_path: observer_clock_source, reason: "the observer clock was unreadable, so the sample carries no instant" }]
+    Present { value: _ } => []
+  }
+  let rail_aborts = match rails {
+    RailPowerRefused { host: _, sensor_path: p, reason: r } => [AbortReadingRefused { sensor_path: p, reason: r }]
+    RailPowerObserved { host: _, observed_at: _, core_vrd: _, soc_vrd: _, dimm_vrs: _, soc_temperature: soc_t, dimm_temperatures: dimms } =>
+      concat(
+        dimms |> flat_map(d => if at_or_above(t: d.temperature, edge: edges.dimm_at_or_above) { [AbortDimmAtOrAbove { slot: d.slot, temperature: d.temperature }] } else { [] }),
+        if at_or_above(t: soc_t, edge: edges.soc_at_or_above) { [AbortSocAtOrAbove { temperature: soc_t }] } else { [] },
+      )
+  }
+  let regulator_aborts = match regulators {
+    RegulatorTemperaturesRefused { sensor_path: p, reason: r } => [AbortReadingRefused { sensor_path: p, reason: r }]
+    RegulatorTemperaturesObserved { temperatures: ts } =>
+      ts |> flat_map(t => if at_or_above(t: t.temperature, edge: edges.regulator_at_or_above) { [AbortRegulatorAtOrAbove { sensor: t.sensor, temperature: t.temperature }] } else { [] })
+  }
+  concat(concat(clock_aborts, rail_aborts), regulator_aborts)
+}
+
+// ONE SAMPLE FROM ITS READS, all supplied: the fold the witness drives and the live run calls.
+fn thermal_sample_from(
+  index: Nat,
+  stamped_at: NonEmptyStr?,
+  rails: HostRailPowerObservation,
+  regulators: List<RegulatorTemperatureResult>,
+  edges: ThermalAbortEdges,
+) -> ThermalSample {
+  let regulators_read = regulator_temperatures_read(results: regulators)
+  let aborts = sample_aborts(stamped_at: stamped_at, rails: rails, regulators: regulators_read, edges: edges)
+  ThermalSample {
+    index: index,
+    stamped_at: stamped_at,
+    rails: rails,
+    regulators: regulators_read,
+    verdict: if count(aborts) == 0 { SampleWithinEdges } else { SampleAbortFired { aborts: aborts } },
+  }
+}
+
+fn sample_aborted(s: ThermalSample) -> Bool {
+  match s.verdict {
+    SampleWithinEdges => false
+    SampleAbortFired { aborts: _ } => true
+  }
+}
+
+// One sample on an open session: the one-run reads, then the regulators, then the observer's clock.
+fn thermal_sample_session(host: FanHost, session: PasswordSshSession, index: Nat, edges: ThermalAbortEdges) -> ThermalSample {
+  let batch = sensor_batch_read(session: session)
+  let rails = rail_power_from_batch(host: host, batch: batch)
+  let regulators = regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
+    sensor: s,
+    result: openbmc_batch_sensor_value(batch: batch, sensor_path: temperature_path(sensor_name: s)),
+  })
+  let stamped_at = clock_now_probed_at()
+  thermal_sample_from(index: index, stamped_at: stamped_at, rails: rails, regulators: regulators, edges: edges)
+}
+
+fn abort_text(a: ThermalAbort, edges: ThermalAbortEdges) -> String {
+  match a {
+    AbortDimmAtOrAbove { slot: s, temperature: t } =>
+      join([dimm_sensor_name(slot: s), " ", celsius_text(c: t), " at or above ", celsius_text(c: edges.dimm_at_or_above)], "")
+    AbortSocAtOrAbove { temperature: t } =>
+      join(["TEMP_SOC ", celsius_text(c: t), " at or above ", celsius_text(c: edges.soc_at_or_above)], "")
+    AbortRegulatorAtOrAbove { sensor: s, temperature: t } =>
+      join([s as String, " ", celsius_text(c: t), " at or above ", celsius_text(c: edges.regulator_at_or_above)], "")
+    AbortReadingRefused { sensor_path: p, reason: r } =>
+      join(["reading refused at ", p as String, ": ", r], "")
+  }
+}
+
+fn regulators_text(r: RegulatorTemperaturesRead) -> String {
+  match r {
+    RegulatorTemperaturesObserved { temperatures: ts } =>
+      join(ts |> map(t => join([t.sensor as String, " ", celsius_text(c: t.temperature)], "")), ", ")
+    RegulatorTemperaturesRefused { sensor_path: p, reason: why } => join(["regulators refused at ", p as String, ": ", why], "")
+  }
+}
+
+fn sample_index_text(index: Nat) -> String {
+  zero_pad_left(digits: nat_to_decimal_string(value: index), width: 4)
+}
+
+fn thermal_sample_line(s: ThermalSample, edges: ThermalAbortEdges) -> String {
+  let at = match s.stamped_at {
+    Present { value: t } => t as String
+    Absent => "unstamped"
+  }
+  let verdict = match s.verdict {
+    SampleWithinEdges => "within edges"
+    SampleAbortFired { aborts: aborts } => concat("ABORT: ", join(aborts |> map(a => abort_text(a: a, edges: edges)), "; "))
+  }
+  join(["sample ", sample_index_text(index: s.index), " at ", at, " | ", observation_line(o: s.rails), " | ", regulators_text(r: s.regulators), " | ", verdict], "")
+}
+
+type ThermalSamplingOutcome
+  = SamplingWithinEdges { samples: Nat }
+  | SamplingAbortObserved { samples: Nat, first_abort: String }
+  | SamplingStopped { samples: Nat, cause: String }
+
+fn sampling_outcome_after(samples: Nat, first_abort: String?) -> ThermalSamplingOutcome {
+  match first_abort {
+    Absent => SamplingWithinEdges { samples: samples }
+    Present { value: line } => SamplingAbortObserved { samples: samples, first_abort: line }
+  }
+}
+
+fn sample_path(report_dir: String, index: Nat) -> String {
+  join([report_dir, "/sample-", sample_index_text(index: index), ".txt"], "")
+}
+
+// THE LOOP, bounded by `remaining`: read, record at once, then pause unless it was the last. A sample that cannot be
+// recorded stops the run -- a reading nobody can see is not a sample.
+fn thermal_sampling_loop(
+  host: FanHost,
+  session: PasswordSshSession,
+  report_dir: String,
+  index: Nat,
+  remaining: Nat,
+  pause: Second,
+  edges: ThermalAbortEdges,
+  first_abort: String?,
+) -> ThermalSamplingOutcome {
+  match remaining {
+    Zero => sampling_outcome_after(samples: index, first_abort: first_abort)
+    Succ { prev: rest } => {
+      let sample = thermal_sample_session(host: host, session: session, index: index + 1, edges: edges)
+      let line = thermal_sample_line(s: sample, edges: edges)
+      let path = sample_path(report_dir: report_dir, index: index + 1)
+      let w = Filesystem.WriteCreateNew(path: path, content: concat(line, "\n"))
+      match filesystem_create_new(path: path, success: w.success, error: w.error, error_kind: w.error_kind) {
+        FilesystemCreated { path: _ } => {
+          let next_first = match first_abort {
+            Present { value: _ } => first_abort
+            Absent => if sample_aborted(s: sample) { Present { value: line } } else { Absent }
+          }
+          match rest {
+            Zero => sampling_outcome_after(samples: index + 1, first_abort: next_first)
+            Succ { prev: _ } =>
+              if !sleep_delay_seconds_second_carrier_projection(duration: pause) {
+                SamplingStopped { samples: index + 1, cause: "the pause between samples failed" }
+              } else {
+                thermal_sampling_loop(host: host, session: session, report_dir: report_dir, index: index + 1, remaining: rest, pause: pause, edges: edges, first_abort: next_first)
+              }
+          }
+        }
+        FilesystemCreateTargetOccupied { path: p } => SamplingStopped { samples: index, cause: concat("the sample file already exists, so it was not overwritten: ", p) }
+        FilesystemCreateRefused { path: p, kind: _, error: e } => SamplingStopped { samples: index, cause: join(["writing ", p, " failed: ", e], "") }
+        FilesystemCreateKindUnrecognized { path: p, observed: _, error: e } => SamplingStopped { samples: index, cause: join(["writing ", p, " failed: ", e], "") }
+      }
+    }
+  }
+}
+
+fn sampling_outcome_line(host: FanHost, outcome: ThermalSamplingOutcome, edges: ThermalAbortEdges) -> String {
+  let head = join([
+    host.host.identity as String, ": edges DIMM ", celsius_text(c: edges.dimm_at_or_above), ", SoC ", celsius_text(c: edges.soc_at_or_above),
+    ", regulators ", celsius_text(c: edges.regulator_at_or_above), "; ",
+  ], "")
+  match outcome {
+    SamplingWithinEdges { samples: n } => concat(head, join([nat_to_decimal_string(value: n), " samples, every one read and within edges"], ""))
+    SamplingAbortObserved { samples: n, first_abort: line } => concat(head, join([nat_to_decimal_string(value: n), " samples; first abort: ", line], ""))
+    SamplingStopped { samples: n, cause: c } => concat(head, join(["stopped after ", nat_to_decimal_string(value: n), " samples: ", c], ""))
+  }
+}
+
+type SamplingAdmission
+  = SamplingAdmitted { host: FanHost, samples: Nat, pause: Second }
+  | SamplingRefused { cause: String }
+
+fn admit_sampling(host: String, samples: Int, pause_seconds: Int) -> SamplingAdmission {
+  match filter(altrad8ud_fan_hosts, h => h.host.identity as String == host).first() {
+    Absent => SamplingRefused { cause: concat("no ALTRAD8UD host is named ", host) }
+    Present { value: fan_host } =>
+      if samples <= 0 {
+        SamplingRefused { cause: "samples must be at least 1" }
+      } else if pause_seconds <= 0 {
+        SamplingRefused { cause: "pause_seconds must be at least 1" }
+      } else {
+        match checked_int_to_nat(n: samples) {
+          Absent => SamplingRefused { cause: "samples must be at least 1" }
+          Present { value: n } =>
+            match checked_int_to_nat(n: pause_seconds) {
+              Absent => SamplingRefused { cause: "pause_seconds must be at least 1" }
+              Present { value: p } => SamplingAdmitted { host: fan_host, samples: n, pause: second(count: p) }
+            }
+        }
+      }
+  }
+}
+
+fn altrad8ud_thermal_sampling_observe(host: String, samples: Int, pause_seconds: Int, report_dir: String) -> ProcessExit {
+  match admit_sampling(host: host, samples: samples, pause_seconds: pause_seconds) {
+    SamplingRefused { cause: c } => exit_failure(reason: c)
+    SamplingAdmitted { host: fan_host, samples: n, pause: p } =>
+      match fan_session(host: fan_host) {
+        FanSessionRefused { reason: r } => exit_failure(reason: concat("no BMC session: ", r))
+        FanSessionOpen { session: session } => {
+          let edges = worst_case_run_abort_edges
+          let outcome = thermal_sampling_loop(host: fan_host, session: session, report_dir: report_dir, index: 0, remaining: n, pause: p, edges: edges, first_abort: Absent)
+          let summary = sampling_outcome_line(host: fan_host, outcome: outcome, edges: edges)
+          let summary_path = concat(report_dir, "/summary.txt")
+          let w = Filesystem.WriteCreateNew(path: summary_path, content: concat(summary, "\n"))
+          match filesystem_create_new(path: summary_path, success: w.success, error: w.error, error_kind: w.error_kind) {
+            FilesystemCreated { path: _ } =>
+              match outcome {
+                SamplingWithinEdges { samples: _ } => ExitSuccess
+                SamplingAbortObserved { samples: _, first_abort: _ } => exit_failure(reason: summary)
+                SamplingStopped { samples: _, cause: _ } => exit_failure(reason: summary)
+              }
+            FilesystemCreateTargetOccupied { path: sp } => exit_failure(reason: join(["the summary already exists, so it was not overwritten: ", sp, "\n", summary], ""))
+            FilesystemCreateRefused { path: sp, kind: _, error: e } => exit_failure(reason: join(["writing ", sp, " failed: ", e, "\n", summary], ""))
+            FilesystemCreateKindUnrecognized { path: sp, observed: _, error: e } => exit_failure(reason: join(["writing ", sp, " failed: ", e, "\n", summary], ""))
+          }
+        }
+      }
   }
 }

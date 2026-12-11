@@ -1,0 +1,1623 @@
+module v2.compiler.occurrence_transport_assembly
+
+// PRODUCER (v2-reachable): normalized tree + parse spans + the production symbol index + the parse
+// role table -> OccurrenceTransport, assembled for the EXISTING validators
+// (std.occurrence_identity transport laws via std.occurrence_binding_candidates /
+// std.occurrence_binding_resolve). No second builder; no v1 walker use -- v1's
+// gunbc.occurrence_binding_parser_walk is a shape reference only and stays where it is.
+//
+// FAITHFULNESS RULES (each delegates to the one authority that already decides the fact; this file
+// reconstructs none):
+//   PATH     -- declaration candidate paths advance exactly as v2.compiler.symbol_index_fill
+//               symbol_index_fill_containment_node/edge do: the module spine is unwrapped through
+//               v2.extdeps.languages.dag namespace_graft_spine_body_optional, projection-wrapper
+//               edges (v2.compiler.parse parse_tree_projection_edge) recurse WITHOUT advancing, edges
+//               that introduce no declarations (v2.compiler.symbol_index_fill
+//               symbol_index_edge_introduces_no_declarations) introduce no rows, declared children
+//               descend the DECLARED MEMBERS node (symbol_index_declared), not raw children, and
+//               segments come from the label itself (v2.std.node label_sort_key for structural edges).
+//   CATEGORY -- declarations: v2.std.symbol_index symbol_index_candidate_category, the one classifier
+//               (kind eligibility before none/one/many; it classifies the candidate node, never a
+//               re-lookup). References: the site's ReferencePosition, which the collector read for
+//               EVERY mention through the single marker-table rule (v2.compiler.occurrence_role
+//               position_under_marker); position_category names the citation per arm and mints no
+//               classifier. Label/pattern-tag positions are a TYPED REFUSAL, never a default. The
+//               parse role table is consulted only where it answers the bearer, as a cross-check.
+//   ONE ROW PER AUTHORED ID is an OUTPUT invariant of the validators
+//               (occurrence_identity_transport_row_laws DuplicateAuthoredOccurrenceIdentity), not
+//               permission for this file to pick. Coalesce ONLY when every projected fact agrees;
+//               a disagreement keeps BOTH rows so the existing validator refuses them -- this file
+//               never erases evidence. rows_walked vs rows_projected makes every coalescing visible.
+//   BEARERS    -- a mention's row keys to its bearer's OWN authored occurrence and the bearer's
+//               ACTUAL containment. The scan inspects EVERY path to the bearer: chains that disagree
+//               refuse (InconsistentBearerChains); a synthetic DeclaresAt on the bearer's path
+//               refuses (MissingAuthoredOccurrence role "reference-ancestor"). Fail-closed, never a
+//               first-found guess.
+//
+// REFUSALS are typed and total: the fold that meets one returns Refused with every refusal collected;
+// nothing silently drops a row, a chain, or a category.
+
+type OccurrenceAssembly
+  = Assembled {
+      transport: std.occurrence_identity.OccurrenceTransport
+      validated: std.occurrence_identity.ValidatedOccurrenceTransport
+      rows_walked: Int
+      rows_projected: Int
+      coalesced_away: List<AssemblyRow>
+      // THE KEPT ROWS: rows_walked/rows_projected/coalesced_away make coalescing visible but the
+      // kept projections themselves were unreachable, so a consumer could not compare the TWO
+      // classifiers (role table, production index) PER ROW without re-deriving them. The rows the
+      // transport is built from travel with it; the row is the single home of both answers.
+      kept_rows: List<AssemblyRow>
+    }
+  | Refused { refusals: List<OccurrenceAssemblyRefusal> }
+
+type OccurrenceAssemblyRefusal
+  = MissingAuthoredOccurrence { role: String, path: String }
+  | MissingSourceExtent { occurrence_value: Int, role: String }
+  | ReferenceNotInReferenceRole { occurrence_value: Int, spelling: String }
+  | ReferenceCategoryDisagree { occurrence_value: Int, spelling: String }
+  | UnsupportedReferencePosition { spelling: String, position_text: String }
+  | InconsistentBearerChains { occurrence_value: Int, spelling: String }
+  | UnknownReferencePosition { spelling: String }
+  | CollectorUnreadableRoot { count: Int }
+  | TransportRefusal { refusal: std.occurrence_identity.OccurrenceTransportRefusal }
+  | RoleTableRefused { unlisted: Int, unknown: Int, unkeyed: Int }
+  | RoleReadRefused { production: String, why: String }
+  | RoleReadBinderMissingInTree { occurrence_value: Int, spelling: String }
+  | RoleReadBinderChainDisagrees { occurrence_value: Int, spelling: String }
+  // A declared row covers a role-read binder's occurrence while DISAGREEING on the slot fact:
+  // the covering row's bind_slot differs from what the ONE admitted binder population says the
+  // occurrence occupies. Skipping here would let arrival order decide the exposure, so covering
+  // is conditional on agreement and disagreement is a typed refusal, never a silent drop.
+  | RoleReadSlotDisagrees { occurrence_value: Int, spelling: String }
+
+// role_read records HOW the row was minted: false = the tree's own DeclaresAt edge declared it
+// (the tree's declaration authority); true = the parse role table answered a binder the tree does
+// not declare (a body-local let binding, normalized below the surface where no production identity
+// survives). It is provenance for the coalescing rule, not a comparison field: two rows for one
+// id agree on everything except provenance only when the SAME token was read twice, and the
+// DeclaresAt row (the tree's own word) wins that collision -- see mint_role_read_rows.
+type AssemblyRow {
+  occurrence: std.occurrence_identity.OccurrenceId
+  containment: std.occurrence_identity.OccurrenceContainmentPath
+  category: std.occurrence_identity.OccurrenceCategory
+  diagnostic_span: std.types.SourceSpan
+  authored_name: String
+  is_declaration: Bool
+  role_read: Bool
+  // The index's OWN answer for this row, computed whenever the row's classifier rule runs -- not
+  // only when it is selected. Together with category_from_index this makes the two classifiers
+  // (parse role table, production symbol index) comparable PER ROW from the ONE producer, so a
+  // witness can see which arm answered and whether the fallback arm is exercised at all.
+  // Absent means the row's category does not consult the index (a reference row is positioned by
+  // its site, never indexed).
+  index_category: std.optional.Optional<std.occurrence_identity.OccurrenceCategory>
+  category_from_index: Bool
+  // THE BINDER-SLOT ROW FACT, carried through to DeclarationOccurrence.bind_slot. Stamped by
+  // walk_declarations ONLY: the fold numbers each child's positional ordinal and asks the ONE slot
+  // table (std.occurrence_identity bind_positional_slot_in_arity at the container's positional
+  // arity, bind_slot_sees_binder for the visibility question) -- the same table the reference-side
+  // descent asks through child_sees_container_binders, so one vocabulary serves both sides. Rows
+  // minted elsewhere (bearer rows, role-read rows) carry Absent: they have no numbered position in
+  // a container, and only the exposure authority's binder-body-scope arm reads this field.
+  bind_slot: std.optional.Optional<std.occurrence_identity.BindSlot>
+}
+
+type AssemblyWalk
+  = WalkRows { rows: List<AssemblyRow> }
+  | WalkRefused { refusals: List<OccurrenceAssemblyRefusal> }
+
+// The declaration walk's fold accumulator: the running rows plus the POSITIONAL ORDINAL, counted
+// exactly as the bearer scan counts it (non-positional edges never advance it), so the slot table
+// is asked at the same ordinal on both sides of the transport.
+type WalkFold
+  = WalkFoldState { aw: AssemblyWalk, ordinal: Int }
+
+// THE ROW FACT, decided once from the ONE admitted binder fact. BINDER ATOMS are threaded from
+// the single role-table binder population collected by collect_role_read_binders (parse side,
+// the role table's own reader door): the atoms are exactly those binders the table read through
+// ReadLetBinder, the reader whose lowering produces the slot-numbered Bind node. A row whose
+// authored occurrence is one of them is a binder's own row: Present(BindBinderSlot). There is no
+// second recognizer on the normalized tree: membership in the admitted population decides, and a
+// lowered Bind numbers its children with the slot table itself (edge_slot, counted on the
+// positional ordinal both sides use). Any other row carries the slot its edge occupies, and an
+// edge-numbered BindBinderSlot that is NOT in the admitted population is demoted to Absent: the
+// numbering alone never claims the binder slot.
+fn row_bind_slot(
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
+  edge_slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  row_occurrence: std.occurrence_identity.OccurrenceId
+) -> std.optional.Optional<std.occurrence_identity.BindSlot> {
+  if std.list.list_member(xs: binder_atoms, x: row_occurrence, eq: fn(a, b) { a.value == b.value }) {
+    std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+  } else {
+    match edge_slot {
+      Present { value: std.occurrence_identity.BindBinderSlot } => std.optional.optional_absent()
+      other => other
+    }
+  }
+}
+
+// --- the assembly -------------------------------------------------------------------------------
+
+fn assemble_occurrence_transport(
+  tree: v2.compiler.normalized_tree.NormalizedTree,
+  spans: v2.std.provenance.SpanIndex,
+  index: v2.std.symbol_index.SymbolIndex,
+  module_qn: v2.std.qualified_name.QualifiedName,
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  parse_root: v2.std.node.Node
+) -> OccurrenceAssembly {
+  // THE TABLE, ADMITTED ONCE: production identity survives the lowering cut only on the PARSE tree,
+  // so the role table answers binders (body-local let bindings above all) from parse nodes; the
+  // NORMALIZED tree supplies containment, where the binder's authored occurrence survived the cut
+  // (rebuilt-reference identity). Neither tree alone carries both facts; this file joins them, and
+  // the join is the manager's (c)-answer for what the v2 route carries but does not project.
+  match v2.compiler.occurrence_role.name_production_table_admission(
+    root: v2.extdeps.languages.dag.dag_grammar_root(),
+    rows: v2.compiler.occurrence_role.dag_name_production_rows()
+  ) {
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
+      v2.compiler.occurrence_transport_assembly.Refused {
+        refusals: [v2.compiler.occurrence_transport_assembly.RoleTableRefused {
+          unlisted: count(u),
+          unknown: count(k),
+          unkeyed: count(x)
+        }]
+      }
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: by_emitted } =>
+      match collect_role_read_binders(parse_root: parse_root, by_emitted: by_emitted) {
+        v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: refusal } =>
+          v2.compiler.occurrence_transport_assembly.Refused { refusals: [refusal] }
+        v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+      let collection =
+    v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
+      root: tree.root,
+      imported: []
+    )
+  let unreadable_count = count_unreadable(roots: collection.unreadable_roots)
+  // THE ONE ADMITTED BINDER FACT feeds BOTH producers. The atoms are exactly the collected
+  // binders the role table read through ReadLetBinder - the same entries mint_role_read_rows
+  // stamps its slot from. Recognition happened ONCE, on the parse side, at the table's own
+  // reader door; the declaration walk only asks membership in this population.
+  let admitted_binder_atoms = fold(
+    binders,
+    init: [],
+    f: fn(acc, binder) {
+      if binder.reader == v2.compiler.occurrence_role.ReadLetBinder {
+        concat(acc, [binder.occurrence])
+      } else {
+        acc
+      }
+    }
+  )
+  match walk_declarations(
+    node: tree.root,
+    path: module_qn,
+    ancestors: [],
+    spans: spans,
+    index: index,
+    roles: roles,
+    binder_atoms: admitted_binder_atoms
+  ) {
+    v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+      v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
+    v2.compiler.occurrence_transport_assembly.WalkRows { rows: drows } =>
+      match mint_role_read_rows(
+        declared: drows,
+        binders: binders,
+        root: tree.root,
+        spans: spans
+      ) {
+        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+          v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: brows } =>
+      if unreadable_count == 0 {
+        match walk_sites(
+          sites: collection.sites,
+          root: tree.root,
+          spans: spans,
+          roles: roles,
+          binders: binders
+        ) {
+          v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+            v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
+          v2.compiler.occurrence_transport_assembly.WalkRows { rows: rrows } =>
+            let all = concat(concat(drows, brows), rrows)
+            let coalesced = coalesce_rows(rows: all)
+            let kept = coalesced.kept
+            let built = std.occurrence_identity.OccurrenceTransport {
+              index: std.occurrence_identity.OccurrenceIndex {
+                entries: map(
+                  xs: kept,
+                  f: fn(row) {
+                    std.occurrence_identity.OccurrenceIndexEntry {
+                      projection: std.occurrence_identity.OccurrenceProjection {
+                        occurrence: row.occurrence,
+                        authored_name: row.authored_name,
+                        diagnostic_span: row.diagnostic_span
+                      },
+                      containment: row.containment
+                    }
+                  }
+                )
+              },
+              declarations: map(
+                xs: keep_is(rows: kept, want: true),
+                f: fn(row) {
+                  std.occurrence_identity.DeclarationOccurrence {
+                    occurrence: row.occurrence,
+                    containment: row.containment,
+                    category: row.category,
+                    diagnostic_span: row.diagnostic_span,
+                    bind_slot: row.bind_slot
+                  }
+                }
+              ),
+              references: map(
+                xs: keep_is(rows: kept, want: false),
+                f: fn(row) {
+                  std.occurrence_identity.ReferenceOccurrence {
+                    occurrence: row.occurrence,
+                    containment: row.containment,
+                    category: row.category,
+                    diagnostic_span: row.diagnostic_span
+                  }
+                }
+              )
+            }
+            // ONE VALIDATOR, THE CANONICAL ONE: the transport this fold built enters the existing
+            // boundary (occurrence_transport_validate -- index build, role index build, per-role
+            // cross checks). A refusal here is a transport fact, surfaced typed, never a re-decision.
+            match std.occurrence_identity.occurrence_transport_validate(transport: built) {
+              std.occurrence_identity.OccurrenceTransportValidated { transport: validated } =>
+                v2.compiler.occurrence_transport_assembly.Assembled {
+                  transport: built,
+                  validated: validated,
+                  rows_walked: count(all),
+                  rows_projected: count(kept),
+                  coalesced_away: coalesced.dropped,
+                  kept_rows: kept
+                }
+              std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
+                v2.compiler.occurrence_transport_assembly.Refused {
+                  refusals: [v2.compiler.occurrence_transport_assembly.TransportRefusal { refusal: refusal }]
+                }
+            }
+        }
+      } else {
+        v2.compiler.occurrence_transport_assembly.Refused {
+          refusals: [v2.compiler.occurrence_transport_assembly.CollectorUnreadableRoot { count: unreadable_count }]
+        }
+      }
+      }
+      }
+        }
+  }
+}
+
+fn count_unreadable(
+  roots: List<v2.compiler.reference_site_collector.UnreadableModuleRoot>
+) -> Int {
+  fold(roots, init: 0, f: fn(n, _r) { n + 1 })
+}
+
+// --- declaration walk: the containment shape of v2.compiler.symbol_index_fill --------------------
+
+fn walk_declarations(
+  node: v2.std.node.Node,
+  path: v2.std.qualified_name.QualifiedName,
+  ancestors: List<std.occurrence_identity.OccurrenceId>,
+  spans: v2.std.provenance.SpanIndex,
+  index: v2.std.symbol_index.SymbolIndex,
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>
+) -> AssemblyWalk {
+  // The descent carries the ONE admitted population unchanged; nothing here re-recognizes a
+  // binder head on the normalized tree.
+  let child_binder_atoms = binder_atoms
+  let children =
+    match node.kind {
+      v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+        match v2.extdeps.languages.dag.namespace_graft_spine_body_optional(node: node) {
+          Present { value: body } => body.children
+          Absent => node.children
+        }
+      _ => node.children
+    }
+  // The slot context for EVERY row this fold stamps: only a Bind container has numbered slots,
+  // and the arity counted is POSITIONAL only -- the same count the reference side uses, so both
+  // sides ask the table the same question at the same ordinal.
+  let is_bind =
+    match node.kind {
+      v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => true
+      _ => false
+    }
+  let arity =
+    if is_bind {
+      v2.std.node.positional_child_count(children: children)
+    } else {
+      0
+    }
+  match fold(
+    children,
+    init: v2.compiler.occurrence_transport_assembly.WalkFoldState {
+      aw: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+      ordinal: 0
+    },
+    f: fn(acc, edge) {
+      match acc.aw {
+        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+          v2.compiler.occurrence_transport_assembly.WalkFoldState {
+            aw: v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r },
+            ordinal: acc.ordinal
+          }
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } => {
+          let is_positional =
+            match edge.label {
+              v2.std.node.Positional => true
+              _ => false
+            }
+          let edge_slot =
+            if is_bind && is_positional {
+              std.occurrence_identity.bind_positional_slot_in_arity(
+                ordinal: acc.ordinal,
+                arity: arity
+              )
+            } else {
+              std.optional.optional_absent()
+            }
+          match walk_declaration_edge(
+            edge: edge,
+            path: path,
+            ancestors: ancestors,
+            spans: spans,
+            index: index,
+            roles: roles,
+            slot: edge_slot,
+            binder_atoms: child_binder_atoms
+          ) {
+            v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+              v2.compiler.occurrence_transport_assembly.WalkFoldState {
+                aw: v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r },
+                ordinal: acc.ordinal
+              }
+            v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
+              v2.compiler.occurrence_transport_assembly.WalkFoldState {
+                aw: v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, sub) },
+                ordinal: if is_positional { acc.ordinal + 1 } else { acc.ordinal }
+              }
+          }
+        }
+      }
+    }
+  ) {
+    v2.compiler.occurrence_transport_assembly.WalkFoldState { aw: aw, ordinal: _ } => aw
+  }
+}
+
+fn walk_declaration_edge(
+  edge: v2.std.node.Edge,
+  path: v2.std.qualified_name.QualifiedName,
+  ancestors: List<std.occurrence_identity.OccurrenceId>,
+  spans: v2.std.provenance.SpanIndex,
+  index: v2.std.symbol_index.SymbolIndex,
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>
+) -> AssemblyWalk {
+  match edge.label {
+    v2.std.node.Authored { name: name } =>
+      if v2.compiler.parse.parse_tree_projection_edge(name: name) {
+        // A projection wrapper: the index walks through it and does NOT name the child after it.
+        // The wrapper is not a container: the slot context passes through untouched.
+        walk_declarations(
+          node: edge.target,
+          path: path,
+          ancestors: ancestors,
+          spans: spans,
+          index: index,
+          roles: roles,
+          binder_atoms: binder_atoms
+        )
+      } else if v2.compiler.symbol_index_fill.symbol_index_edge_introduces_no_declarations(e: edge) {
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] }
+      } else {
+        declared_child(
+          segment: name,
+          edge: edge,
+          path: path,
+          ancestors: ancestors,
+          spans: spans,
+          index: index,
+          roles: roles,
+          slot: slot,
+          binder_atoms: binder_atoms
+        )
+      }
+    v2.std.node.StructuralLabel { label: _ } =>
+      if v2.extdeps.languages.dag.dag_surface_module_header_metadata_edge(e: edge) {
+        walk_declarations(
+          node: edge.target,
+          path: path,
+          ancestors: ancestors,
+          spans: spans,
+          index: index,
+          roles: roles,
+          binder_atoms: binder_atoms
+        )
+      } else if v2.compiler.symbol_index_fill.symbol_index_edge_introduces_no_declarations(e: edge) {
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] }
+      } else {
+        declared_child(
+          segment: v2.std.node.label_sort_key(label: edge.label),
+          edge: edge,
+          path: path,
+          ancestors: ancestors,
+          spans: spans,
+          index: index,
+          roles: roles,
+          slot: slot,
+          binder_atoms: binder_atoms
+        )
+      }
+    v2.std.node.Positional =>
+      walk_declarations(
+        node: edge.target,
+        path: path,
+        ancestors: ancestors,
+        spans: spans,
+        index: index,
+        roles: roles,
+        binder_atoms: binder_atoms
+      )
+  }
+}
+
+// THE DECLARATION'S CATEGORY, BY THE AUTHORITIES THAT ANSWER IT: first the parse role table
+// (std.occurrence_role -- the production-keyed reading that says a field_decl_block binder is
+// FieldOccurrence, an fn name CallableOccurrence, a type declaration TypeOccurrence); when the
+// table is silent for this occurrence, the PRODUCTION INDEX answers through the same door
+// resolve uses (symbol_index_candidate_category). No witness-side or assembly-side classifier:
+// this join mints no category, it only asks the two authorities that already do, in the order
+// the compile route itself reads them (roles are parse-side facts, the index is the resolve-side
+// reading of the same normalized tree).
+// THE ONE CATEGORY RULE, answered as FACTS: BOTH classifiers are computed -- the parse role
+// table's answer for the occurrence and the production index's candidate classification -- and
+// `selected` follows the rule (role table first, index second) while BOTH remain on the row for
+// per-row comparison. The rule is unchanged; what the pair adds is visibility: category_from_index
+// proves which arm answered, so a witness can show the fallback arm is actually exercised instead
+// of trusting precedence to hide it.
+type DeclarationCategoryFacts {
+  selected: std.occurrence_identity.OccurrenceCategory,
+  role_answer: std.optional.Optional<std.occurrence_identity.OccurrenceCategory>,
+  index_answer: std.occurrence_identity.OccurrenceCategory,
+  from_index: Bool
+}
+
+fn declaration_category(
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  index: v2.std.symbol_index.SymbolIndex,
+  occ: std.occurrence_identity.OccurrenceId,
+  child_path: v2.std.qualified_name.QualifiedName,
+  target: v2.std.node.Node
+) -> DeclarationCategoryFacts {
+  let index_answer =
+    v2.std.symbol_index.symbol_index_candidate_category(
+      index: index,
+      candidate: v2.std.symbol_index.LexicalBindingCandidate {
+        path: child_path,
+        node: target
+      }
+    )
+  match std.algebra.map_lookup(m: roles, key: occ) {
+    Present { value: r } =>
+      v2.compiler.occurrence_transport_assembly.DeclarationCategoryFacts {
+        selected: r.category,
+        role_answer: std.optional.Present { value: r.category },
+        index_answer: index_answer,
+        from_index: false
+      }
+    Absent =>
+      v2.compiler.occurrence_transport_assembly.DeclarationCategoryFacts {
+        selected: index_answer,
+        role_answer: std.optional.Absent,
+        index_answer: index_answer,
+        from_index: true
+      }
+  }
+}
+
+fn declared_child(
+  segment: v2.std.node.Symbol,
+  edge: v2.std.node.Edge,
+  path: v2.std.qualified_name.QualifiedName,
+  ancestors: List<std.occurrence_identity.OccurrenceId>,
+  spans: v2.std.provenance.SpanIndex,
+  index: v2.std.symbol_index.SymbolIndex,
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>
+) -> AssemblyWalk {
+  let child_path = v2.std.qualified_name.qualified_name_snoc(qn: path, segment: segment)
+  match edge.declaration {
+    v2.std.node.DeclaresAt { occurrence: ident } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: ident) {
+        Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+          refusals: [v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
+            role: "declaration",
+            path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: child_path)
+          }]
+        }
+        Present { value: occ } =>
+          match span_of(spans: spans, id: occ, role: "declaration") {
+            Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+              refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
+                occurrence_value: occ.value,
+                role: "declaration"
+              }]
+            }
+            Present { value: span } => {
+              // The index descends the DECLARED MEMBERS node (its own declared_child), not raw children.
+              let cat = declaration_category(
+                roles: roles,
+                index: index,
+                occ: occ,
+                child_path: child_path,
+                target: edge.target
+              )
+              match walk_declarations(
+                node: declared_members_of(node: edge.target),
+                path: child_path,
+                ancestors: concat(ancestors, [occ]),
+                spans: spans,
+                index: index,
+                roles: roles,
+                binder_atoms: binder_atoms
+              ) {
+                v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+                  v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+                v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
+                  v2.compiler.occurrence_transport_assembly.WalkRows {
+                    rows: concat(
+                      sub,
+                      [AssemblyRow {
+                        occurrence: occ,
+                        containment: std.occurrence_identity.OccurrenceContainmentPath {
+                          ancestors: ancestors,
+                          terminal: occ
+                        },
+                        category: cat.selected,
+                        diagnostic_span: span,
+                        authored_name: v2.std.node.symbol_lexeme(sym: segment),
+                        is_declaration: true,
+                        role_read: false,
+                        index_category: std.optional.Present { value: cat.index_answer },
+                        category_from_index: cat.from_index,
+                        bind_slot: row_bind_slot(
+                          binder_atoms: binder_atoms,
+                          edge_slot: slot,
+                          row_occurrence: occ
+                        )
+                      }]
+                    )
+                  }
+              }
+            }
+          }
+      }
+    v2.std.node.NotADeclaration =>
+      walk_declarations(
+        node: declared_members_of(node: edge.target),
+        path: child_path,
+        ancestors: ancestors,
+        spans: spans,
+        index: index,
+        roles: roles,
+        binder_atoms: binder_atoms
+      )
+  }
+}
+
+// The members door of the index (v2.compiler.symbol_index_fill symbol_index_declared): a declared
+// child's subtree continues at its declared members node; with no members the walk stops there.
+// Members descent follows the SAME declaration reading the production index uses for
+// TYPE declarations: the record's member node is the declared member sequence
+// (symbol_index_fill.symbol_index_declared -> symbol_index_fill_containment_node), which is
+// where field / ctor / label declaration paths are built from — projection wrappers above it
+// are never segments because they are never descended as declarations at all.
+// For NON-type declarations the index's index_members policy decides which rows it wants,
+// which is an index-row policy and NOT an occurrence fact: a function body still carries
+// authored let-bound declarations and references for the transport, so the walk continues
+// through the target's own children instead of stopping where the index stops.
+fn declared_members_of(node: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.std.type_binder.type_decl_identity_atom_optional(n: node) {
+    Present { value: id } =>
+      match v2.extdeps.languages.dag_surface_item_standing.dag_surface_item_row(id: id) {
+        Present { value: row } =>
+          match row.standing {
+            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceTypeDeclaration =>
+              match v2.compiler.symbol_index_fill.symbol_index_declared(target: node).members {
+                Present { value: member } => member
+                Absent => v2.std.node.Node {
+                  kind: node.kind,
+                  children: [],
+                  occurrence_id: node.occurrence_id
+                }
+              }
+            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNonTypeDeclaration { index_members: _ } => node
+          }
+        Absent => node
+      }
+    Absent => node
+  }
+}
+
+// --- reference walk: bearer scan with EVERY path inspected ---------------------------------------
+
+// THE REFERENCE CATEGORY, ONE SOURCE: the site's ReferencePosition, which the collector read for
+// EVERY mention through the single marker-table rule (v2.compiler.occurrence_role
+// position_under_marker / reference_position_step -- "THE ONE AUTHORITY" comment there). This file
+// maps position to category with the citations named on each arm and mints no classifier:
+//   ValuePosition            -> LexicalValueOccurrence  (v1's parsed_occurrence_role_for_node
+//                               answers ExprVar, a bare name at a value position, the same way)
+//   TypeAnnotationPosition   -> TypeOccurrence          (annotation edge decides)
+//   ReturnPosition           -> TypeOccurrence          (v2.compiler.occurrence_role:526 "the codomain
+//                               is the Arrow's RESULT: a type mention, and the one position no
+//                               marker carries")
+//   LabelPosition / PatternTagPosition -> TYPED REFUSAL. A member/parameter label or a pattern tag
+//                               names a SLOT, not a binding occurrence; no authority in std answers
+//                               its category (v1 answered field/method/call from AST shapes that do
+//                               not exist on the normalized tree), so this assembly refuses rather
+//                               than inventing one -- never a default, never a skip.
+// CROSS-CHECK, NOT A SECOND SOURCE: where the parse role table (v2.compiler.occurrence_role) DOES
+// answer this bearer, its answer is asked and must agree; the table answers only binder/annotation
+// name productions, so it can never be the sole source for value mentions.
+fn position_category(
+  position: std.occurrence_identity.ReferencePosition
+) -> std.optional.Optional<std.occurrence_identity.OccurrenceCategory> {
+  match position {
+    std.occurrence_identity.ValuePosition =>
+      Present { value: std.occurrence_identity.LexicalValueOccurrence }
+    std.occurrence_identity.TypeAnnotationPosition =>
+      Present { value: std.occurrence_identity.TypeOccurrence }
+    std.occurrence_identity.ReturnPosition =>
+      Present { value: std.occurrence_identity.TypeOccurrence }
+    std.occurrence_identity.LabelPosition => std.optional.Absent
+    std.occurrence_identity.PatternTagPosition => std.optional.Absent
+  }
+}
+
+fn position_text(position: std.occurrence_identity.ReferencePosition) -> String {
+  match position {
+    std.occurrence_identity.ValuePosition => "value"
+    std.occurrence_identity.TypeAnnotationPosition => "type-annotation"
+    std.occurrence_identity.ReturnPosition => "return"
+    std.occurrence_identity.LabelPosition => "label"
+    std.occurrence_identity.PatternTagPosition => "pattern-tag"
+  }
+}
+
+fn walk_sites(
+  sites: List<v2.compiler.reference_site_collector.ScopedReferenceSite>,
+  root: v2.std.node.Node,
+  spans: v2.std.provenance.SpanIndex,
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  binders: List<RoleBinder>
+) -> AssemblyWalk {
+  fold(
+    sites,
+    init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+    f: fn(acc, site) {
+      match acc {
+        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+          v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+          match resolve_bearer_occurrence(
+            bearer: site.occurrence,
+            root: root,
+            spans: spans,
+            roles: roles,
+            position: site.position,
+            binders: binders,
+            spelling: v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.site.spelling)
+          ) {
+            v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
+              v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, [row]) }
+            v2.compiler.occurrence_transport_assembly.BearerMissingAuthored { occurrence_value: occurrence_value, path: path } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
+                  role: "reference-ancestor",
+                  path: path
+                }]
+              }
+            v2.compiler.occurrence_transport_assembly.BearerMissingExtent { occurrence_value: occurrence_value, role: role } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
+                  occurrence_value: occurrence_value,
+                  role: role
+                }]
+              }
+            v2.compiler.occurrence_transport_assembly.BearerWrongRole { occurrence_value: occurrence_value, spelling: spelling } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.ReferenceNotInReferenceRole {
+                  occurrence_value: occurrence_value,
+                  spelling: spelling
+                }]
+              }
+            v2.compiler.occurrence_transport_assembly.BearerCategoryDisagree { occurrence_value: occurrence_value, spelling: spelling } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.ReferenceCategoryDisagree {
+                  occurrence_value: occurrence_value,
+                  spelling: spelling
+                }]
+              }
+            v2.compiler.occurrence_transport_assembly.BearerUnsupportedPosition { spelling: spelling, position_text: position_text } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.UnsupportedReferencePosition {
+                  spelling: spelling,
+                  position_text: position_text
+                }]
+              }
+            v2.compiler.occurrence_transport_assembly.BearerInconsistentChains { occurrence_value: occurrence_value, spelling: spelling } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.InconsistentBearerChains {
+                  occurrence_value: occurrence_value,
+                  spelling: spelling
+                }]
+              }
+            v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling } =>
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.UnknownReferencePosition {
+                  spelling: spelling
+                }]
+              }
+          }
+      }
+    }
+  )
+}
+
+// THE PUBLIC BEARER DOOR (the controls of the witness call it directly): one bearer occurrence, the
+// whole tree, the site's position, and either its projected row -- keyed to the bearer's OWN authored
+// occurrence, with the bearer's ACTUAL containment and the category the site's POSITION answers for it
+// (cross-checked against the parse role table where that table answers this bearer) -- or the typed
+// refusal of why it cannot be projected. Refusals carry their case, never a swallowed default.
+fn resolve_bearer_occurrence(
+  bearer: std.occurrence_identity.NodeOccurrenceIdentity,
+  root: v2.std.node.Node,
+  spans: v2.std.provenance.SpanIndex,
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  position: std.occurrence_identity.ReferencePosition,
+  binders: List<RoleBinder>,
+  spelling: String
+) -> BearerOutcome {
+  match std.occurrence_identity.authored_occurrence_of(identity: bearer) {
+    Absent =>
+      v2.compiler.occurrence_transport_assembly.BearerMissingAuthored {
+        occurrence_value: 0,
+        path: spelling
+      }
+    Present { value: occ } =>
+      match scan_bearers(node: root, bearer_value: occ.value, binders: binders, ancestors: []) {
+        v2.compiler.occurrence_transport_assembly.BearerNone =>
+          v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling }
+        v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } =>
+          v2.compiler.occurrence_transport_assembly.BearerMissingAuthored {
+            occurrence_value: occ.value,
+            path: spelling
+          }
+        v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+          if chains_agree(chains: chains) {
+            match position_category(position: position) {
+              Absent =>
+                v2.compiler.occurrence_transport_assembly.BearerUnsupportedPosition {
+                  spelling: spelling,
+                  position_text: position_text(position: position)
+                }
+              Present { value: category } =>
+                match std.algebra.map_lookup(m: roles, key: occ) {
+                  Absent =>
+                    match span_of(spans: spans, id: occ, role: "reference") {
+                      Absent =>
+                        v2.compiler.occurrence_transport_assembly.BearerMissingExtent {
+                          occurrence_value: occ.value,
+                          role: "reference"
+                        }
+                      Present { value: span } =>
+                        project_bearer_row(
+                          occ: occ,
+                          chains: chains,
+                          category: category,
+                          span: span,
+                          spelling: spelling
+                        )
+                    }
+                  Present { value: role_fact } =>
+                    match role_fact.role {
+                      std.occurrence_identity.ReferenceRole =>
+                        if role_fact.category == category {
+                          match span_of(spans: spans, id: occ, role: "reference") {
+                            Absent =>
+                              v2.compiler.occurrence_transport_assembly.BearerMissingExtent {
+                                occurrence_value: occ.value,
+                                role: "reference"
+                              }
+                            Present { value: span } =>
+                              project_bearer_row(
+                                occ: occ,
+                                chains: chains,
+                                category: category,
+                                span: span,
+                                spelling: spelling
+                              )
+                          }
+                        } else {
+                          v2.compiler.occurrence_transport_assembly.BearerCategoryDisagree {
+                            occurrence_value: occ.value,
+                            spelling: spelling
+                          }
+                        }
+                      std.occurrence_identity.DeclarationRole =>
+                        v2.compiler.occurrence_transport_assembly.BearerWrongRole {
+                          occurrence_value: occ.value,
+                          spelling: spelling
+                        }
+                    }
+                }
+            }
+          } else {
+            v2.compiler.occurrence_transport_assembly.BearerInconsistentChains {
+              occurrence_value: occ.value,
+              spelling: spelling
+            }
+          }
+      }
+  }
+}
+
+fn bearer_row(
+  occ: std.occurrence_identity.OccurrenceId,
+  chain: std.occurrence_identity.OccurrenceContainmentPath,
+  category: std.occurrence_identity.OccurrenceCategory,
+  span: std.types.SourceSpan,
+  spelling: String
+) -> AssemblyRow {
+  AssemblyRow {
+    occurrence: occ,
+    containment: std.occurrence_identity.OccurrenceContainmentPath {
+      ancestors: chain.ancestors,
+      terminal: occ
+    },
+    category: category,
+    diagnostic_span: span,
+    authored_name: spelling,
+    is_declaration: false,
+    role_read: false,
+    // A reference row is positioned by its site, never indexed: no index answer applies.
+    index_category: std.optional.optional_absent(),
+    category_from_index: false,
+    // A bearer row is a reference row: it is never projected as a declaration, so no slot question
+    // is asked of it. Absent is not a claim about its position, it is the absence of a row stamp.
+    bind_slot: std.optional.optional_absent()
+  }
+}
+
+type BearerOutcome
+  = BearerRow { row: AssemblyRow }
+  | BearerMissingAuthored { occurrence_value: Int, path: String }
+  | BearerMissingExtent { occurrence_value: Int, role: String }
+  | BearerWrongRole { occurrence_value: Int, spelling: String }
+  | BearerCategoryDisagree { occurrence_value: Int, spelling: String }
+  | BearerUnsupportedPosition { spelling: String, position_text: String }
+  | BearerInconsistentChains { occurrence_value: Int, spelling: String }
+  | BearerUnknownPosition { spelling: String }
+
+// THE BEARER SCAN, authored-keyed and total. Two facts decide the chain:
+//   * a DeclaresAt edge contributes its authored occurrence (the tree's own declaration word); and
+//   * a CONTAINER whose child targets include a role-table binder atom contributes that binder --
+//     this is the normalized-tree mirror of the parse-tree fact that a let-in body nests under its
+//     binder: the binder ATOM is a sibling child of the let container, so descent toward the body
+//     passes through the container, and the container's child atoms are what the role table named.
+// When the node matched IS the bearer (the binder's own token), its self-injected ancestor is
+// stripped: a declaration's containment path ends at its terminal, it does not contain itself.
+type BearerScan
+  = BearerNone
+  | BearerFound { chains: List<std.occurrence_identity.OccurrenceContainmentPath> }
+  | BearerRefused { why: String }
+
+// Fold accumulator carrying the positional ordinal: only POSITIONAL edges consume slots of the
+// bind slot table (named marker edges -- a type annotation beside a let's value -- are children
+// too but never occupy a slot), so the ordinal handed to the slot authority counts positional
+// edges only, exactly as v2.std.node positional_child_count does.
+type BearerFold {
+  scan: BearerScan,
+  ordinal: Int
+}
+
+// THE BEARER SCAN, authored-keyed and total. Two facts decide the chain:
+//   * a DeclaresAt edge contributes its authored occurrence (the tree's own declaration word); and
+//   * a CONTAINER whose child targets include a role-table binder atom contributes that binder --
+//     but ONLY to the subtrees the slot authority lets see it: v2.std.node bind_positional_slot_in_arity
+//     numbers the child's slot and v2.compiler.lexical_scope bind_slot_sees_binder answers whether
+//     the binder is visible there (the body, and nowhere else). That is the one rule that makes
+//     `let x = x` mean what it means: the INITIALIZER is a child of the bind container too, and it
+//     must descend WITHOUT the new binder -- the first cut injected every binder into every child.
+// The chain is an OccurrenceContainmentPath (the same shape the rows carry), so agreement is
+// decided by the ONE authority std.occurrence_identity.occurrence_containment_paths_equal --
+// ancestors are ORDERED, [outer, inner] is not [inner, outer].
+// When the node matched IS the bearer (the binder's own token), its self-injected ancestor is
+// stripped: a declaration's containment path ends at its terminal, it does not contain itself.
+fn scan_bearers(
+  node: v2.std.node.Node,
+  bearer_value: Int,
+  binders: List<RoleBinder>,
+  ancestors: List<std.occurrence_identity.OccurrenceId>
+) -> BearerScan {
+  // A MISSING authored identity is no value at all -- compared through the Present arm only,
+  // never collapsed to 0, which is a legal allocator id.
+  let is_bearer =
+    match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
+      Present { value: own } => own.value == bearer_value
+      Absent => false
+    }
+  if is_bearer {
+    v2.compiler.occurrence_transport_assembly.BearerFound {
+      chains: [std.occurrence_identity.OccurrenceContainmentPath {
+        ancestors: strip_self(ancestors: ancestors, terminal_value: bearer_value),
+        terminal: std.occurrence_identity.OccurrenceId { value: bearer_value }
+      }]
+    }
+  } else {
+    let walked = fold(
+      node.children,
+      init: v2.compiler.occurrence_transport_assembly.BearerFold {
+        scan: v2.compiler.occurrence_transport_assembly.BearerNone,
+        ordinal: 0
+      },
+      f: fn(acc, edge) {
+        match acc.scan {
+          v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => acc
+          _ => {
+            let is_positional =
+              match edge.label {
+                v2.std.node.Positional => true
+                _ => false
+              }
+            let inner =
+              if child_sees_container_binders(
+                node: node,
+                positional: is_positional,
+                ordinal: acc.ordinal
+              ) {
+                container_inject(container: node, binders: binders, base: ancestors)
+              } else {
+                ancestors
+              }
+            let next =
+              match edge.declaration {
+                v2.std.node.DeclaresAt { occurrence: ident } =>
+                  match std.occurrence_identity.authored_occurrence_of(identity: ident) {
+                    Present { value: occ } =>
+                      join_scan(
+                        acc: acc.scan,
+                        next: scan_bearers(
+                          node: edge.target,
+                          bearer_value: bearer_value,
+                          binders: binders,
+                          ancestors: concat(inner, [occ])
+                        )
+                      )
+                    Absent =>
+                      match scan_bearers(
+                        node: edge.target,
+                        bearer_value: bearer_value,
+                        binders: binders,
+                        ancestors: inner
+                      ) {
+                        v2.compiler.occurrence_transport_assembly.BearerFound { chains: _ } =>
+                          v2.compiler.occurrence_transport_assembly.BearerRefused { why: "reference-ancestor" }
+                        other => join_scan(acc: acc.scan, next: other)
+                      }
+                  }
+                v2.std.node.NotADeclaration =>
+                  join_scan(
+                    acc: acc.scan,
+                    next: scan_bearers(
+                      node: edge.target,
+                      bearer_value: bearer_value,
+                      binders: binders,
+                      ancestors: inner
+                    )
+                  )
+              }
+            v2.compiler.occurrence_transport_assembly.BearerFold {
+              scan: next,
+              ordinal: if is_positional { acc.ordinal + 1 } else { acc.ordinal }
+            }
+          }
+        }
+      }
+    )
+    walked.scan
+  }
+}
+
+// Whether the child being descended may carry its container's binder atoms in its ancestors.
+// Only a BIND container has binder slots to consult: v2.std.node bind_positional_slot_in_arity
+// is the one table that numbers its positional children (arity 2 has NO binder; malformed
+// arities answer Absent) and v2.compiler.lexical_scope bind_slot_sees_binder answers the
+// visibility question -- body yes, binder and value NO, annotated sibling (a non-positional
+// edge) never. Non-bind containers keep the plain sibling-injection shape.
+fn child_sees_container_binders(node: v2.std.node.Node, positional: Bool, ordinal: Int) -> Bool {
+  match node.kind {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+      if positional {
+        match std.occurrence_identity.bind_positional_slot_in_arity(
+          ordinal: ordinal,
+          arity: v2.std.node.positional_child_count(children: node.children)
+        ) {
+          Present { value: slot } =>
+            std.occurrence_identity.bind_slot_sees_binder(slot: slot)
+          Absent => false
+        }
+      } else {
+        false
+      }
+    _ => true
+  }
+}
+
+fn join_scan(
+  acc: BearerScan,
+  next: BearerScan
+) -> BearerScan {
+  match acc {
+    v2.compiler.occurrence_transport_assembly.BearerNone => next
+    v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => acc
+    v2.compiler.occurrence_transport_assembly.BearerFound { chains: a } =>
+      match next {
+        v2.compiler.occurrence_transport_assembly.BearerNone => acc
+        v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => next
+        v2.compiler.occurrence_transport_assembly.BearerFound { chains: b } =>
+          v2.compiler.occurrence_transport_assembly.BearerFound { chains: concat(a, b) }
+      }
+  }
+}
+
+// All chains must agree -- by the ONE containment-path authority (std.occurrence_identity
+// occurrence_containment_paths_equal): ancestors are ORDERED FreeMonoids, so the same members in
+// a different order DISAGREE (evidence, never a coin-flip). An empty chain list fails closed.
+fn chains_agree(chains: List<std.occurrence_identity.OccurrenceContainmentPath>) -> Bool {
+  match std.algebra.list_head(xs: chains) {
+    Absent => false
+    Present { value: first } =>
+      fold(
+        chains,
+        init: true,
+        f: fn(acc, c) {
+          if acc {
+            std.occurrence_identity.occurrence_containment_paths_equal(left: first, right: c)
+          } else {
+            false
+          }
+        }
+      )
+  }
+}
+
+// The agreed chain, extracted safely: chains_agree already refused the empty list, and this arm
+// fails closed the same way, so a projected row's containment always comes from a real path.
+fn project_bearer_row(
+  occ: std.occurrence_identity.OccurrenceId,
+  chains: List<std.occurrence_identity.OccurrenceContainmentPath>,
+  category: std.occurrence_identity.OccurrenceCategory,
+  span: std.types.SourceSpan,
+  spelling: String
+) -> BearerOutcome {
+  match std.algebra.list_head(xs: chains) {
+    Present { value: path } =>
+      v2.compiler.occurrence_transport_assembly.BearerRow {
+        row: bearer_row(
+          occ: occ,
+          chain: path,
+          category: category,
+          span: span,
+          spelling: spelling
+        )
+      }
+    Absent =>
+      v2.compiler.occurrence_transport_assembly.BearerInconsistentChains {
+        occurrence_value: occ.value,
+        spelling: spelling
+      }
+  }
+}
+
+// --- coalescing: agreement only, never a pick ------------------------------------------------------
+
+// FIX-1 receipt carrier: kept rows plus the rows that coalescing DROPPED (each of them agreed,
+// fact-for-fact, with an earlier kept row -- disagreement never drops, see the else arm). The
+// assembly's report is faithful: rows_walked - rows_projected == count(dropped), witnessed.
+type Coalesced {
+  kept: List<AssemblyRow>,
+  dropped: List<AssemblyRow>
+}
+
+fn coalesce_rows(rows: List<AssemblyRow>) -> Coalesced {
+  let step = fold(
+    rows,
+    init: Coalesced { kept: [], dropped: [] },
+    f: fn(acc, row) {
+      if has_occurrence(rows: acc.kept, value: row.occurrence.value) {
+        if agrees_with(rows: acc.kept, value: row.occurrence.value, row: row) {
+          v2.compiler.occurrence_transport_assembly.Coalesced {
+            kept: acc.kept,
+            dropped: concat(acc.dropped, [row])
+          }
+        } else {
+          v2.compiler.occurrence_transport_assembly.Coalesced {
+            kept: concat(acc.kept, [row]),
+            dropped: acc.dropped
+          }
+        }
+      } else {
+        v2.compiler.occurrence_transport_assembly.Coalesced {
+          kept: concat(acc.kept, [row]),
+          dropped: acc.dropped
+        }
+      }
+    }
+  )
+  step
+}
+
+fn has_occurrence(rows: List<AssemblyRow>, value: Int) -> Bool {
+  fold(
+    rows,
+    init: false,
+    f: fn(acc, row) {
+      acc || row.occurrence.value == value
+    }
+  )
+}
+
+// EVERY projected fact must agree; the first row sharing the id is THE row to compare against, because
+// it is only reachable when all rows so far with that id agreed.
+fn agrees_with(
+  rows: List<AssemblyRow>,
+  value: Int,
+  row: AssemblyRow
+) -> Bool {
+  fold(
+    rows,
+    init: true,
+    f: fn(acc, other) {
+      if other.occurrence.value == value {
+        acc
+          && other.is_declaration == row.is_declaration
+          && other.authored_name == row.authored_name
+          && other.category == row.category
+          && other.diagnostic_span == row.diagnostic_span
+          && std.occurrence_identity.occurrence_containment_paths_equal(
+            left: other.containment,
+            right: row.containment
+          )
+          // THE SLOT FACT IS A COALESCING FACT: an Absent row and a Present(BindBinderSlot) row
+          // for the same occurrence are NOT agreement - dropping either would let arrival order
+          // decide the exposure. Disagreement keeps both rows and the duplicate-identity
+          // refusal downstream decides.
+          && bind_slots_equal(left: other.bind_slot, right: row.bind_slot)
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn keep_is(rows: List<AssemblyRow>, want: Bool) -> List<AssemblyRow> {
+  fold(
+    rows,
+    init: [],
+    f: fn(acc, row) {
+      if row.is_declaration == want {
+        concat(acc, [row])
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+// --- shared helpers --------------------------------------------------------------------------------
+
+// The three-valued source extent, fail-closed: only a recorded Textual ByteRange answers. WholeFile or
+// a non-textual locus on an authored name means the route did not record THIS occurrence's range -- the
+// caller turns Absent into a typed MissingSourceExtent refusal, never a skip.
+fn span_of(
+  spans: v2.std.provenance.SpanIndex,
+  id: std.occurrence_identity.OccurrenceId,
+  role: String
+) -> std.optional.Optional<std.types.SourceSpan> {
+  match v2.std.provenance.span_index_extent(index: spans, id: id) {
+    Present { value: recorded } =>
+      match recorded {
+        v2.std.provenance.SourceExtentKnown { locus: locus } =>
+          match locus {
+            v2.std.diagnostic.Textual { file: file, extent: extent } =>
+              match extent {
+                v2.std.diagnostic.ByteRange { start: start, end: end } =>
+                  Present {
+                    value: std.types.SourceSpan {
+                      file: v2.std.node.symbol_lexeme(sym: file) as std.types.FilePath,
+                      start: start,
+                      end: end
+                    }
+                  }
+                _ => std.optional.Absent
+              }
+            _ => std.optional.Absent
+          }
+        _ => std.optional.Absent
+      }
+    Absent => std.optional.Absent
+  }
+}
+
+// --- role-read binders: the table answers what the normalized tree no longer carries -------------
+
+type RoleBinder {
+  occurrence: std.occurrence_identity.OccurrenceId
+  spelling: String
+  category: std.occurrence_identity.OccurrenceCategory
+  // The table's own reader for the head that read this binder. It is CARRIED, not re-decided:
+  // the row fact below asks it whether the binder belongs to the Bind-shape head (ReadLetBinder),
+  // the only reader whose lowering produces the slot-numbered Bind node.
+  reader: v2.compiler.occurrence_role.NameReader
+}
+
+type RoleBinderScan
+  = BindersCollected { binders: List<RoleBinder> }
+  | BindersRefused { refusal: OccurrenceAssemblyRefusal }
+
+// WHICH BINDERS THE GRAMMAR SAID EXIST. The walk is the role table's own: production identity on
+// the PARSE tree, disposition from the admitted table, atoms through the table's own reader door
+// (v2.compiler.occurrence_role read_names -- no second classifier; this file reads the answer,
+// never re-decides it). A DeclarationRole production whose reader refuses is a typed REFUSAL
+// (condition 3: an occurrence the authorities say exists and cannot be projected is evidence of a
+// defect, never a silently-skipped row). An unminted atom or an atom with no identity is likewise
+// a refusal, named per production.
+fn collect_role_read_binders(
+  parse_root: v2.std.node.Node,
+  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
+) -> RoleBinderScan {
+  fold(
+    v2.std.node.node_subtree_nodes(root: parse_root),
+    init: v2.compiler.occurrence_transport_assembly.BindersCollected { binders: [] },
+    f: fn(acc, node) {
+      match acc {
+        v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => acc
+        v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+          match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+            Absent => acc
+            Present { value: emitted } =>
+              match std.algebra.map_lookup(m: by_emitted, key: emitted) {
+                Absent => acc
+                Present { value: disposition } =>
+                  match disposition {
+                    v2.compiler.occurrence_role.NameRoleRead {
+                      role: std.occurrence_identity.DeclarationRole,
+                      category: category,
+                      reader: reader
+                    } =>
+                      match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+                        Absent => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                          refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
+                            production: v2.std.node.symbol_lexeme(sym: emitted),
+                            why: "no-captured-child"
+                          }
+                        }
+                        Present { value: captured } =>
+                          match v2.compiler.occurrence_role.read_names(reader: reader, captured: captured) {
+                            v2.compiler.occurrence_role.NamesFound { atoms: atoms } =>
+                              std.algebra.fold_list(
+                                xs: atoms,
+                                empty: acc,
+                                cons: fn(inner, atom) {
+                                  match inner {
+                                    v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => inner
+                                    v2.compiler.occurrence_transport_assembly.BindersCollected { binders: bs } =>
+                                      match std.occurrence_identity.authored_occurrence_of(identity: atom.occurrence_id) {
+                                        Absent => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                                          refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
+                                            production: v2.std.node.symbol_lexeme(sym: emitted),
+                                            why: "unminted-atom"
+                                          }
+                                        }
+                                        Present { value: occ } =>
+                                          match v2.std.grammar.node_atom_identity_optional(node: atom) {
+                                            Present { value: ident } =>
+                                              v2.compiler.occurrence_transport_assembly.BindersCollected {
+                                                binders: concat(bs, [RoleBinder {
+                                                  occurrence: occ,
+                                                  spelling: v2.std.node.symbol_lexeme(sym: ident),
+                                                  category: category,
+                                                  reader: reader
+                                                }])
+                                              }
+                                            _ => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                                              refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
+                                                production: v2.std.node.symbol_lexeme(sym: emitted),
+                                                why: "atom-identity-absent"
+                                              }
+                                            }
+                                          }
+                                      }
+                                  }
+                                }
+                              )
+                            v2.compiler.occurrence_role.NoNameHere => acc
+                            v2.compiler.occurrence_role.NameReadRefused =>
+                              v2.compiler.occurrence_transport_assembly.BindersRefused {
+                                refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
+                                  production: v2.std.node.symbol_lexeme(sym: emitted),
+                                  why: "reader-refused"
+                                }
+                              }
+                          }
+                      }
+                    v2.compiler.occurrence_role.NameRoleRead { role: _, category: _, reader: _ } => acc
+                    v2.compiler.occurrence_role.NamesAreReferences => acc
+                    v2.compiler.occurrence_role.NamesAreImportChannel => acc
+                    v2.compiler.occurrence_role.NamesAreMarkers => acc
+                    v2.compiler.occurrence_role.NameRoleNotYetRead => acc
+                  }
+              }
+          }
+      }
+    }
+  )
+}
+
+// MINT THE BINDER ROWS. A binder whose token the tree ALREADY declares through a DeclaresAt edge
+// is skipped -- the tree's own declaration word is the more authoritative carrier for that token
+// (fn / field / label tokens arrive both ways; the edge wins, deterministically). Every other
+// binder -- body-local lets above all -- gets its containment from the authored-keyed bearer scan
+// over the NORMALIZED tree: no chain means the occurrence did not survive into the tree at all
+// (typed refusal, never a dropped row); chains that disagree refuse too.
+fn mint_role_read_rows(
+  declared: List<AssemblyRow>,
+  binders: List<RoleBinder>,
+  root: v2.std.node.Node,
+  spans: v2.std.provenance.SpanIndex
+) -> AssemblyWalk {
+  fold(
+    binders,
+    init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+    f: fn(acc, binder) {
+      match acc {
+        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+          v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+          if declared_covers(rows: concat(declared, rows), value: binder.occurrence.value) {
+            if covering_slots_agree(
+              rows: concat(declared, rows),
+              value: binder.occurrence.value,
+              want: role_read_binder_slot(binder: binder)
+            ) {
+              // The tree's own declaration word agrees with the admitted binder fact: the edge
+              // wins the collision, the row is skipped WITHOUT hiding a disagreement.
+              v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows }
+            } else {
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees {
+                  occurrence_value: binder.occurrence.value,
+                  spelling: binder.spelling
+                }]
+              }
+            }
+          } else {
+            match scan_bearers(
+              node: root,
+              bearer_value: binder.occurrence.value,
+              binders: binders,
+              ancestors: []
+            ) {
+              v2.compiler.occurrence_transport_assembly.BearerNone =>
+                v2.compiler.occurrence_transport_assembly.WalkRefused {
+                  refusals: [v2.compiler.occurrence_transport_assembly.RoleReadBinderMissingInTree {
+                    occurrence_value: binder.occurrence.value,
+                    spelling: binder.spelling
+                  }]
+                }
+              v2.compiler.occurrence_transport_assembly.BearerRefused { why: why } =>
+                v2.compiler.occurrence_transport_assembly.WalkRefused {
+                  refusals: [v2.compiler.occurrence_transport_assembly.RoleReadRefused {
+                    production: binder.spelling,
+                    why: why
+                  }]
+                }
+              v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+                if chains_agree(chains: chains) {
+                  // THE ONE CHAIN: agreement was decided by the ordered path authority over the
+                  // WHOLE set; the row carries that chain. The head extraction is fail-closed --
+                  // an empty set could not have passed chains_agree, and this arm mints nothing.
+                  match std.algebra.list_head(xs: chains) {
+                    Absent =>
+                      v2.compiler.occurrence_transport_assembly.WalkRefused {
+                        refusals: [v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees {
+                          occurrence_value: binder.occurrence.value,
+                          spelling: binder.spelling
+                        }]
+                      }
+                    Present { value: chain } =>
+                  match span_of(spans: spans, id: binder.occurrence, role: "declaration") {
+                    Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+                      refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
+                        occurrence_value: binder.occurrence.value,
+                        role: "declaration"
+                      }]
+                    }
+                    Present { value: span } =>
+                      v2.compiler.occurrence_transport_assembly.WalkRows {
+                        rows: concat(
+                          rows,
+                          [AssemblyRow {
+                            occurrence: binder.occurrence,
+                            containment: chain,
+                            category: binder.category,
+                            diagnostic_span: span,
+                            authored_name: binder.spelling,
+                            is_declaration: true,
+                            role_read: true,
+                            // A role-read row is minted BY the role table; the index's candidate
+                            // classifier is not consulted for it, so there is no index answer to
+                            // compare -- Absent, and category_from_index false.
+                            index_category: std.optional.optional_absent(),
+                            category_from_index: false,
+                            // The slot fact from the table's own reader, through the ONE
+                            // function both producers ask (role_read_binder_slot): a binder read
+                            // by the Bind-shape head (ReadLetBinder) occupies the Bind's binder
+                            // slot - the same admitted-population fact the declaration walk
+                            // stamps by membership, so agreement is by construction and a
+                            // disagreement is evidence of a defect, refused, never coalesced.
+                            bind_slot: role_read_binder_slot(binder: binder)
+                          }]
+                        )
+                      }
+                  }
+                  }
+                } else {
+                  v2.compiler.occurrence_transport_assembly.WalkRefused {
+                    refusals: [v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees {
+                      occurrence_value: binder.occurrence.value,
+                      spelling: binder.spelling
+                    }]
+                  }
+                }
+            }
+          }
+      }
+    }
+  )
+}
+
+// THE ONE VOCABULARY, read not re-encoded: two optional slot facts are equal when both answer
+// not-in-a-Bind, or both name the same slot arm of std.occurrence_identity.BindSlot. Nothing
+// else is equal.
+fn bind_slots_equal(
+  left: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  right: std.optional.Optional<std.occurrence_identity.BindSlot>
+) -> Bool {
+  match left {
+    Absent =>
+      match right {
+        Absent => true
+        Present { value: _ } => false
+      }
+    Present { value: l } =>
+      match right {
+        Present { value: r } => l == r
+        Absent => false
+      }
+  }
+}
+
+// The slot the ONE admitted binder population says this binder occupies: read by the Bind-shape
+// head (ReadLetBinder) -> the Bind's binder slot; every other table reader numbers no Bind slot.
+// Both producers ask THIS function: mint_role_read_rows stamps from it, declared_covers'
+// conditional skip compares against it.
+fn role_read_binder_slot(binder: RoleBinder) -> std.optional.Optional<std.occurrence_identity.BindSlot> {
+  if binder.reader == v2.compiler.occurrence_role.ReadLetBinder {
+    std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+  } else {
+    std.optional.optional_absent()
+  }
+}
+
+// Do ALL covering declared rows carry the admitted slot fact for this occurrence? Covering is
+// allowed only on agreement: a covering row that answers differently is a disagreement the
+// caller must refuse, never a row a skip can hide.
+fn covering_slots_agree(
+  rows: List<AssemblyRow>,
+  value: Int,
+  want: std.optional.Optional<std.occurrence_identity.BindSlot>
+) -> Bool {
+  fold(
+    rows,
+    init: true,
+    f: fn(acc, row) {
+      if row.is_declaration && !row.role_read && row.occurrence.value == value {
+        acc && bind_slots_equal(left: row.bind_slot, right: want)
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+// The tree's DeclaresAt rows for this id: is_declaration rows whose minting was NOT role-read are
+// exactly the rows the tree declared itself.
+fn declared_covers(rows: List<AssemblyRow>, value: Int) -> Bool {
+  fold(
+    rows,
+    init: false,
+    f: fn(acc, row) {
+      acc || (row.is_declaration && !row.role_read && row.occurrence.value == value)
+    }
+  )
+}
+
+// A container contributes every role-table binder whose ATOM is one of its direct children --
+// that is the shape the normalizer leaves behind for `let`: the binder atom and the in-body are
+// sibling children of one container. WHETHER a given child descends WITH these binders is decided
+// by the caller through the slot authority (child_sees_container_binders), never here.
+fn container_inject(
+  container: v2.std.node.Node,
+  binders: List<RoleBinder>,
+  base: List<std.occurrence_identity.OccurrenceId>
+) -> List<std.occurrence_identity.OccurrenceId> {
+  fold(
+    binders,
+    init: base,
+    f: fn(acc, binder) {
+      if child_holds_atom(node: container, value: binder.occurrence.value) {
+        concat(acc, [binder.occurrence])
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+// Authored presence is COMPARED IN THE PRESENT ARM ONLY: an absent authored identity is not the
+// value 0, which is a legal allocator id (a synthetic root would otherwise match a bearer minted
+// with id 0 at the root itself).
+fn child_holds_atom(node: v2.std.node.Node, value: Int) -> Bool {
+  fold(
+    node.children,
+    init: false,
+    f: fn(acc, edge) {
+      match std.occurrence_identity.authored_occurrence_of(identity: edge.target.occurrence_id) {
+        Present { value: own } => acc || own.value == value
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn strip_self(
+  ancestors: List<std.occurrence_identity.OccurrenceId>,
+  terminal_value: Int
+) -> List<std.occurrence_identity.OccurrenceId> {
+  match std.algebra.list_last(xs: ancestors) {
+    Present { value: last } =>
+      if last.value == terminal_value {
+        std.algebra.list_init(xs: ancestors)
+      } else {
+        ancestors
+      }
+    Absent => ancestors
+  }
+}

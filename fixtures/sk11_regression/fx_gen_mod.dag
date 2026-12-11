@@ -1,0 +1,23 @@
+module fixtures.sk11_regression.fx_gen_mod
+
+// Generic coproduct in another module, returned by a cross-module call. Shape of the manager's
+// repro (v2.std.diagnostic.Outcome / v2.lens.module_graph.source_refs_from_declared), minimized.
+
+type Outcome<T>
+  = Accepted { value: T }
+  | Rejected { reason: String }
+
+fn compute(k: Int) -> Outcome<Int> {
+  if k > 0 {
+    Accepted { value: k }
+  } else {
+    Rejected { reason: "neg" }
+  }
+}
+
+// Callable-returning door for the P1-a negative (fx_gen_fn_use): the FIELD form (algebra.dag
+// style) avoids the nullary-callable wall; the door hands the callable back un-applied.
+
+type Holder { go: fn(Int) -> Outcome<Int> }
+
+fn get_fn(h: Holder) -> fn(Int) -> Outcome<Int> { h.go }

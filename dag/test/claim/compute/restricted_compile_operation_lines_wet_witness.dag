@@ -1,7 +1,7 @@
 module test.claim.compute.restricted_compile_operation_lines_wet_witness
 
 import extdeps.shell
-import std.types { Bool, Int, String, List }
+import std.types { Bool, Int, String, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { trim, skip }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
@@ -10,7 +10,11 @@ import gunbc.compute.work_provider_local { compute_exec, ComputeExecOk, ComputeE
 import gunbc.compute.restricted_compile_units {
   restricted_compile_main_commands, restricted_compile_approved_bundle, restricted_compile_limit_maximums,
   restricted_compile_built_gunbc, restricted_compile_output_dir, restricted_compile_path_file, restricted_compile_claims_file,
+  restricted_compile_claim_command,
 }
+import extdeps.tools.findutils { xargs_trace_line }
+import gunbc.compute.restricted_compile_serve { RestrictedClaimRunMember, restricted_claim_members_claims_text }
+import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -36,16 +40,25 @@ fn w_stubbed(line: List<String>, items_file: String, request_file: String) -> Li
   map(line, w => if w == request_file { items_file } else if w == restricted_compile_built_gunbc() { "/usr/bin/echo" } else { w })
 }
 
+type WRan {
+  stdout: String
+  stderr: String
+}
+
 // The printed lines of one run of the stubbed line over a request file holding `items`, or Absent when xargs
 // itself failed.
 fn w_run(line: List<String>, request_file: String, items: String) -> String? {
+  match w_run_both(line: line, request_file: request_file, items: items) { Present { value: r } => Present { value: r.stdout }  Absent => none }
+}
+
+fn w_run_both(line: List<String>, request_file: String, items: String) -> WRan? {
   let stage = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_operation_lines.XXXXXX").path
   let items_file = concat(stage, "/items")
   let wrote = Filesystem.Write(path: items_file, content: items)
   let argv = w_stubbed(line: line, items_file: items_file, request_file: request_file)
   let ran = if !wrote.success { none } else {
     match compute_exec(program: match argv |> first { Present { value: p } => p  Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
-      ComputeExecOk { stdout, stderr: _ } => Present { value: trim(s: stdout) }
+      ComputeExecOk { stdout, stderr } => Present { value: WRan { stdout: trim(s: stdout), stderr: trim(s: stderr) } }
       ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
     }
   }
@@ -66,14 +79,34 @@ test fn an_empty_request_file_runs_neither_operation() -> Bool {
     }
 }
 
-// GREEN: the claim line runs ONCE with every label, after root's fixed words: `gunbc test`, the two source roots
-// and the hermetic flag. No submitted word stands before the labels, and no wet, record or fixture-store word
-// appears at all.
-test fn the_claim_line_runs_once_with_every_label_after_the_hermetic_flag() -> Bool {
-  match w_run(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: "//test/claim/a_witness:f\u{0}//test/claim/a_witness:g\u{0}//test/claim/b_witness:h\u{0}") {
-    Present { value: printed } =>
-      printed == "test --source-root dag --source-root src/v2 --hermetic //test/claim/a_witness:f //test/claim/a_witness:g //test/claim/b_witness:h"
-        && !any(split(s: printed, delimiter: " "), w => w == "--wet" || w == "--record" || w == "--fixture-store")
+// A member as the serving side builds one; the claims file is the serving side's own text for the members
+// (gunbc.compute.restricted_compile_serve restricted_claim_members_claims_text).
+fn w_member(entry: String, functions: List<String>, labels: List<String>) -> RestrictedClaimRunMember {
+  RestrictedClaimRunMember {
+    entry: entry,
+    op: remote_build_claim_module_operation(claim_module: RemoteClaimModule { entry: entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }),
+    identity: concat("identity-", entry),
+    labels: labels,
+  }
+}
+
+// GREEN: the claim line runs ONCE PER MODULE LINE of the claims file, in order, each with that module's labels after
+// root's fixed words: `gunbc test`, the two source roots, the hermetic flag and the flag that asks the route for each
+// held claim's eval-step standing. No submitted word stands before the
+// labels, and no wet, record or fixture-store word appears at all. Before each run xargs writes that run's command line
+// to standard error, and that line is the one the serving side reads a cut-short answer by
+// (gunbc.compute.restricted_compile_units restricted_compile_claim_trace_line, over the stubbed command here).
+// RED (on the one-process line this replaces): both modules' labels ran in ONE process.
+test fn the_claim_line_runs_once_per_module_and_traces_each_run() -> Bool {
+  let a = ["//test/claim/a_witness:f", "//test/claim/a_witness:g"]
+  let b = ["//test/claim/b_witness:h"]
+  let stubbed = w_stubbed(line: restricted_compile_claim_command(), items_file: "", request_file: "")
+  let members = [w_member(entry: "dag/test/claim/a_witness.dag", functions: ["f", "g"], labels: a), w_member(entry: "dag/test/claim/b_witness.dag", functions: ["h"], labels: b)]
+  match w_run_both(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: restricted_claim_members_claims_text(members: members)) {
+    Present { value: ran } =>
+      ran.stdout == concat("test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/a_witness:f //test/claim/a_witness:g\n", "test --source-root dag --source-root src/v2 --hermetic --eval-step-standing //test/claim/b_witness:h")
+        && ran.stderr == concat(xargs_trace_line(command: stubbed, words: a), concat("\n", xargs_trace_line(command: stubbed, words: b)))
+        && !any(split(s: ran.stdout, delimiter: " "), w => w == "--wet" || w == "--record" || w == "--fixture-store")
     Absent => false
   }
 }

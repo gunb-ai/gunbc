@@ -1,0 +1,1212 @@
+module gunbc.roadmap.native_route_prediction_rule
+
+import std.types { NonEmptyStr, Bool, Int, List }
+import std.algebra { list_snoc_item }
+import std.content_hash { sha256_hex_of_text }
+
+// THE PREDICTION CLASS RULE FOR THE NATIVE-ROUTE CAMPAIGN, AS A COMMITTED AUTHORITY.
+//
+// WHY THIS MODULE EXISTS (the reason a new type owes, gunbc.design_argument::single_authority):
+// through reading 41 the campaign derived each row's predictions from tooling outside the
+// repository -- session-home scripts whose classification rule drifted alongside the
+// measurements they governed, and whose prediction dispositions were prose in a seal rather
+// than a checkable derivation. The side chat approved a three-valued prediction design on
+// 2026-12-09 and required the rule to live HERE: versioned, reviewable, and CONSUMED by the
+// instrument rather than duplicated. WHAT LIVES WHERE: this module is the methodology and
+// CLASS_RULE authority -- the three populations and their pinned rosters, the membership and
+// comparison semantics, the decision table, the committed ledger of retained pair observations,
+// the known-answer controls and the eligibility account. CONSUMED BY: the witness
+// dag/test/claim/native_route_prediction_rule_witness.dag, which IMPORTS these functions and
+// data and measures the semantics (18 test fns); tools/native_route_prediction_rule_controls.sh,
+// a mutation harness that proves the witness READS this committed data -- it mutates the data in
+// a copy of the tree and the claim suite must go red; and tools/native_route_prediction_driver.sh,
+// a MECHANICAL git-only instrument (pair inventory and verify-pairs) that carries no rule constant
+// and supplies each seal's changed-path and manifest inventory verbatim. A seal-time parser that
+// re-reads these data declarations outside the compiler is PENDING: it lands with the first seal
+// under this rule (the reading at adoption_boundary_seq, or that reading's standing-rule
+// substitute); until then the witness is the only consumer that checks this data. Individual
+// predictions stay in immutable pre-fire seals; history stays in the carrier and in receipts.
+// NOTHING HERE RE-SCORES HISTORY: the known-answer cases are replay controls over retained
+// observations, not retroactive validation, and no earlier reading's seal, score or row
+// changes. SCREENING (which pair to fire) is NOT governed by this module and is unchanged.
+//
+// ADOPTION: this rule governs prospectively from adoption_boundary_seq. See
+// receipts/prediction-rule-proposal-v3-2026-12-09.txt (session evidence) for the reviewed
+// design text this module realizes; where prose and data disagree, THIS FILE IS THE AUTHORITY.
+
+data class_rule_version: NonEmptyStr = "native-route-prediction-class-rule/v1"
+
+// THE THREE POPULATIONS (R, S, E). A changed path's MEMBERSHIP VECTOR is the three-bit word
+// (in R)(in S)(in E); the CLASS TUPLE is the sorted set of occupied vectors, pipe-joined (the
+// CANONICAL FORM: class_tuple_canonical). Class identity is equality of that canonical form
+// and nothing else -- paths and per-component counts are audit detail, never comparison
+// material. A path counts as CHANGED if it differs at EITHER endpoint: additions, deletions
+// and renames each count at the endpoint where they exist (renames contribute both sides),
+// so deleting an input cannot hide its change.
+//
+// POPULATION V (src/v1/compiler) was DECLINED at adoption: its path roster (267 paths at
+// 2026-12-09) is a strict SUBSET of S, so it is not materially distinct evidence. Reconsider
+// only if observed predictive failures under R/S/E justify a fourth population.
+
+type ReadSetKeyRule {
+  namespace_prefix: NonEmptyStr
+  key_prefix: NonEmptyStr
+}
+type PopulationRoster {
+  name: NonEmptyStr
+  expected_count: Int
+  roster_sha256: NonEmptyStr
+  derivation: NonEmptyStr
+}
+type SeedInputRule {
+  exact_files: List<NonEmptyStr>
+  exact_dirs: List<NonEmptyStr>
+  linked_manifest: NonEmptyStr
+}
+// THE SIX DISPOSITIONS. Forced arms REQUIRE the direction; abstention arms carry the
+// retirement condition named in the methodology: AbstainNoObservation retires at the next
+// eligible observation; AbstainConflict at a separately reviewed discriminator;
+// AbstainNewClass at its first eligible measured pair; AbstainNoAuthority at a repaired
+// measurement-authority boundary. Budget does not shrink monotonically: new classes and
+// contradictions can grow it.
+type PredictionOutcome
+  = ForcedDiffers
+  | ForcedSame
+  | AbstainConflict
+  | AbstainNoObservation
+  | AbstainNewClass
+  | AbstainNoAuthority
+type DecisionTableRow {
+  label: NonEmptyStr
+  outcome: PredictionOutcome
+}
+type ObservationDirection
+  = ObservedSame
+  | ObservedDiffers
+type LedgerEntry {
+  comparison_seq: Int
+  base_head_full: NonEmptyStr
+  entry_rule_version: NonEmptyStr
+  class_tuple: NonEmptyStr
+  direction: ObservationDirection
+  authority: NonEmptyStr
+  scored: Bool
+}
+// INTERSECTING-ONLY OBSERVATIONS are a SEPARATE disclosure channel: pairs whose class tuple
+// shares a component with the target but is not equal. They are context for the seal's prose
+// and can NEVER force a prediction, never enter predict, and never override a required
+// outcome -- this type is kept out of the ledger path entirely (control C5).
+type ContextEntry {
+  comparison_seq: Int
+  class_tuple: NonEmptyStr
+  direction: ObservationDirection
+  authority: NonEmptyStr
+}
+type KnownAnswerCase {
+  seq: Int
+  class_tuple: NonEmptyStr
+  expected: PredictionOutcome
+  eligible_entry_count: Int
+  evidence_cutoff_seq: Int
+  authority: NonEmptyStr
+  note: NonEmptyStr
+}
+type IneligibleReading {
+  seq: Int
+  criterion: NonEmptyStr
+  reason: NonEmptyStr
+}
+
+// Path-to-key rules for R membership (first matching non-empty namespace_prefix wins; the
+// empty prefix is the catch-all spelling path:<rel>). The KEY must appear in read_set_keys.
+data read_set_key_rules: List<ReadSetKeyRule> = [
+  ReadSetKeyRule { namespace_prefix: "dag/", key_prefix: "dag:" },
+  ReadSetKeyRule { namespace_prefix: "src/v2/", key_prefix: "v2:" },
+  ReadSetKeyRule { namespace_prefix: "src/v1/", key_prefix: "v1:" },
+  ReadSetKeyRule { namespace_prefix: "", key_prefix: "path:" },
+]
+
+// E membership: a changed path hits the emitted census if the path ITSELF is a census member
+// (when it lives under src/), or -- for any .dag path -- its emitted spelling does: strip the
+// first four characters of the path, replace slashes with underscores, swap the .dag suffix
+// for .rs, and prefix emitted_prefix. Both candidates are checked for any path; a hit via
+// EITHER counts.
+data census_emitted_prefix: NonEmptyStr = "src/v1/stage0/src/"
+
+// S membership: the exact files, the exact directories (and everything under them), plus the
+// linked-crate directories LISTED IN EACH ENDPOINT'S OWN TREE at linked_manifest (a window
+// that changes the projection itself changes the seed slice). Resolution is PER ENDPOINT.
+data seed_input_rule: SeedInputRule = SeedInputRule {
+  exact_files: ["Cargo.lock" as NonEmptyStr, "Cargo.toml" as NonEmptyStr, "rust-toolchain" as NonEmptyStr, "rust-toolchain.toml" as NonEmptyStr],
+  exact_dirs: [".cargo" as NonEmptyStr, "src/v1/stage0" as NonEmptyStr],
+  linked_manifest: "src/v1/stage0/linked_partition_crates.generated.txt" as NonEmptyStr
+}
+
+data component_labels: List<NonEmptyStr> = ["000" as NonEmptyStr, "001" as NonEmptyStr, "010" as NonEmptyStr, "011" as NonEmptyStr, "100" as NonEmptyStr, "101" as NonEmptyStr, "110" as NonEmptyStr, "111" as NonEmptyStr]
+
+// THE DECISION TABLE. predict walks THIS table over the eligible ledger slice; the table is
+// the single authority for what forces a prediction and what abstains. The labels are the
+// exclusive states of the eligible slice, computed by eligible_state; each appears exactly
+// once (witness-checked).
+data decision_table: List<DecisionTableRow> = [
+  DecisionTableRow { label: "all_differs" as NonEmptyStr, outcome: ForcedDiffers },
+  DecisionTableRow { label: "all_same" as NonEmptyStr, outcome: ForcedSame },
+  DecisionTableRow { label: "mixed" as NonEmptyStr, outcome: AbstainConflict },
+  DecisionTableRow { label: "empty" as NonEmptyStr, outcome: AbstainNoObservation },
+  DecisionTableRow { label: "new_class" as NonEmptyStr, outcome: AbstainNewClass },
+  DecisionTableRow { label: "missing_authority" as NonEmptyStr, outcome: AbstainNoAuthority },
+]
+
+// RECORDED MEASUREMENT AUTHORITIES for the emitted-compiler field. Two eras exist because
+// the instrument changed at r32 (rows before it took the executable identity from the seed
+// binary). COMPATIBILITY IS IDENTITY: observations pool only under one and the same
+// authority string; opposite authorities NEVER pool, cancel or override each other. The
+// unlabelled era is retained but is NOT a prediction source for v1 seals (no v1 seal may
+// name an unlabelled authority for the emitted-compiler field); it is kept so the
+// r28-to-r31 observations stay inspectable and so the no-pooling control has teeth.
+data unlabelled_compiler_authority: NonEmptyStr = "host-facts per FIRE-META:compiler_sha256 (unlabelled, r28 to r31 era)" as NonEmptyStr
+data labelled_compiler_authority: NonEmptyStr = "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr
+
+// ELIGIBILITY. A retained pair observation is eligible for a target reading iff: its
+// entry_rule_version marks it as classified under this rule; its comparison_seq is STRICTLY
+// BELOW the target's EVIDENCE CUTOFF (pinned in the seal, normally the target's own seq --
+// this is what makes a pre-fire seal pre-fire even when the archive already holds later
+// readings); its class tuple canonically equals the target's; and its authority is
+// compatible. Eligibility is INDEPENDENT of historical score: a scored FAIL's observation
+// remains eligible evidence (control C7).
+data entry_rule_version_label: NonEmptyStr = "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr
+data class_rule_v1_ineligible: List<IneligibleReading> = [
+  IneligibleReading {
+    seq: 27,
+    criterion: "fire_receipt_absent" as NonEmptyStr,
+    reason: "r27 has no usable FIRE-META in the retained archive (the pair baseline arm's receipt is missing), so neither endpoint, nor the measured direction, nor the measurement authority of any r27 observation can be pinned; an observation whose instrument cannot be named is not eligible evidence under any rule version. The same criterion applies to EVERY retained observation: the ledger admits only pairs whose both-arm FIRE-META receipts enumerate (the registry walk refuses a pair without them), and no earlier retained observation fails it -- r28 is the oldest pair with complete receipts." as NonEmptyStr,
+  },
+]
+
+// ADOPTION BOUNDARY: v1 governs PROSPECTIVELY from this reading. Every ledger entry below is
+// history recorded under the standing rule; none of their seals, scores or rows changes.
+data adoption_boundary_seq: Int = 42
+
+// KNOWN-ANSWER CASES: the five replay controls of the accepted methodology (design text
+// delivered 2026-12-09 as receipts/prediction-rule-proposal-v3-2026-12-09.txt). The tuples,
+// outcomes and counts below are PINNED data; the witness known_answers_replay re-executes every
+// case over THIS committed ledger at the stated cutoffs, and the mutation harness shows the
+// claims read these pins (flipping a tuple, a direction or a decision-table outcome turns the
+// suite red). Re-deriving the tuples from git plus the pinned rosters outside the compiler is
+// part of the PENDING seal-time parser obligation named in the header. Each replays
+// predict_from_ledger over the committed ledger at the stated evidence cutoff, always under
+// the LABELED compiler authority, and must reproduce the stated outcome and eligible count.
+// Together: forced_same (r33), authority non-pooling yielding abstain_no_observation (r34:
+// same-class r28 exists but only under the unlabelled authority), abstain_new_class twice
+// (r36, r40), forced_differs (r41).
+data known_answer_cases: List<KnownAnswerCase> = [
+  KnownAnswerCase {
+    seq: 33,
+    class_tuple: "000|010" as NonEmptyStr,
+    expected: ForcedSame,
+    eligible_entry_count: 1,
+    evidence_cutoff_seq: 33,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    note: "replay control for the reading-33 pair 751bc2ed14fd6f4d036da15326bd6c3c1a31768e..791464add9f76d7ab9e042ec23e5d39d6a0295cf" as NonEmptyStr,
+  },
+  KnownAnswerCase {
+    seq: 34,
+    class_tuple: "000|101" as NonEmptyStr,
+    expected: AbstainNoObservation,
+    eligible_entry_count: 0,
+    evidence_cutoff_seq: 34,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    note: "replay control for the reading-34 pair 35bcb6bd1b35ef24b521caf3fc100d345692a7a4..c341ca8b2de1c36782805e58c1a1742b11347004" as NonEmptyStr,
+  },
+  KnownAnswerCase {
+    seq: 36,
+    class_tuple: "000|011|101" as NonEmptyStr,
+    expected: AbstainNewClass,
+    eligible_entry_count: 0,
+    evidence_cutoff_seq: 36,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    note: "replay control for the reading-36 pair 2a933f916f0f8ad9b0acdb493ba21f1e4973dac9..52d69a536d26800709065b36a638f4a9a702c105" as NonEmptyStr,
+  },
+  KnownAnswerCase {
+    seq: 40,
+    class_tuple: "001|101" as NonEmptyStr,
+    expected: AbstainNewClass,
+    eligible_entry_count: 0,
+    evidence_cutoff_seq: 40,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    note: "replay control for the reading-40 pair 67c5242f571e2220218fd44a912a28e7b971b029..0d09dafa106dd9b4a1b821a96b8144db5fa777df" as NonEmptyStr,
+  },
+  KnownAnswerCase {
+    seq: 41,
+    class_tuple: "000|101" as NonEmptyStr,
+    expected: ForcedDiffers,
+    eligible_entry_count: 1,
+    evidence_cutoff_seq: 41,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    note: "replay control for the reading-41 pair fb090dde4b06e0fdbbb40bb8beb0db3c52840d25..36a21bc555bd920e03e75eb476a8276ec436d16a" as NonEmptyStr,
+  },
+]
+
+// THE COMMITTED LEDGER: every retained executed-pair observation of the emitted-compiler
+// field, independently enumerated from the archives' FIRE-META receipts (NOT generated from
+// this ledger -- the witness re-checks that the enumeration covers the contiguous seq range
+// from the retained-window floor (28) through the LATEST COMMITTED READING in the carrier log
+// (gunbc.roadmap.native_route_reading::latest_reading), with no duplicates), classified under this rule. DUTY: when a new reading lands,
+// its observation is APPENDED HERE (append-only; never rewrite an earlier entry) in the same
+// PR that records the row, and each seal carries the ledger identity (ledger_identity).
+data ledger_entries: List<LedgerEntry> = [
+  LedgerEntry {
+    comparison_seq: 28,
+    base_head_full: "3718c77dd08322c448e8cd7cbb39beac3c62205c..847d701b3e1a1eb2410f8e670558f5aee18371dd" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per FIRE-META:compiler_sha256 (unlabelled, r28 to r31 era)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 29,
+    base_head_full: "b4a744dc8516f3bc22edf53f098c74e90bdaa393..eae3c253acab8a7dec99552ffe07e8f815bcc509" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|001|010|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per FIRE-META:compiler_sha256 (unlabelled, r28 to r31 era)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 30,
+    base_head_full: "8dae2340256bc13e53192be7727f1d9dd2551f4d..a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per FIRE-META:compiler_sha256 (unlabelled, r28 to r31 era)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 31,
+    base_head_full: "a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897..732fd8dcff2b627d851550e483e15cff7eafaa42" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|001|010|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per FIRE-META:compiler_sha256 (unlabelled, r28 to r31 era)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 32,
+    base_head_full: "6b169c6ddd9e2113a2e81223d2b4c9e55ee7704c..9eed5bd94d8b3d8c2417522f3e52f2aff01735b7" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 33,
+    base_head_full: "751bc2ed14fd6f4d036da15326bd6c3c1a31768e..791464add9f76d7ab9e042ec23e5d39d6a0295cf" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 34,
+    base_head_full: "35bcb6bd1b35ef24b521caf3fc100d345692a7a4..c341ca8b2de1c36782805e58c1a1742b11347004" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 35,
+    base_head_full: "a94f6344279b4b276b50f9eb51c3a444a1130940..855320b2cef0f52de9908b9ef2bdd774a283d80a" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|001|010|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 36,
+    base_head_full: "2a933f916f0f8ad9b0acdb493ba21f1e4973dac9..52d69a536d26800709065b36a638f4a9a702c105" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 37,
+    base_head_full: "52d69a536d26800709065b36a638f4a9a702c105..7d30a1b18432de0bece3a29bd2a9a1791dab77b7" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 38,
+    base_head_full: "7d30a1b18432de0bece3a29bd2a9a1791dab77b7..39ee17ca0310556d920a916dea0bc5e43fc0ac5d" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 39,
+    base_head_full: "3f8282e534cf2f530821ffc0c5c8f6f11cd00f73..18239971e3d44a8d6532d8d85773397d90f930e2" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 40,
+    base_head_full: "67c5242f571e2220218fd44a912a28e7b971b029..0d09dafa106dd9b4a1b821a96b8144db5fa777df" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "001|101" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 41,
+    base_head_full: "fb090dde4b06e0fdbbb40bb8beb0db3c52840d25..36a21bc555bd920e03e75eb476a8276ec436d16a" as NonEmptyStr,
+    entry_rule_version: "native-route-prediction-class-rule/v1-retrospective" as NonEmptyStr,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
+    scored: true,
+  },
+  // Appended by the reading-43 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. The seq-42 row is the omission this duty had missed:
+  // the r42 row landed without a ledger entry, so r43's pre-fire derivation ran on
+  // an incomplete ledger (5 eligible where 6 were due). The disposition was
+  // unaffected (6 consistent ObservedSame still force SAME_REQUIRED); r43's row
+  // discloses the deficit. These two entries shift ledger_identity from
+  // eb10457a57184975614101460bd699f71c1d65bde3ddc39fe2fa7a3ca0ca9e7e to the value
+  // computed over the 16 committed entries and named in that PR's body and row.
+  LedgerEntry {
+    comparison_seq: 42,
+    base_head_full: "36a21bc555bd920e03e75eb476a8276ec436d16a..0961b72a312484cec6ab9257a95bbc9d50a533b9" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 43,
+    base_head_full: "2203ca2e1e0006f61e3194d58e0c5e537cc4c49e..dd2d38724b5f8e66822a7880e636342a32fdac56" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  // Appended by the reading-44 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. Pair 888f3803e61..e40ec15acd8 (PR #17643), class
+  // 000|101 (four R-hits + one OTHER, either-endpoint, pinned rosters), measured
+  // DIFFERS across the arms under the labelled compiler authority -- the r44 score
+  // receipt confirms the cross-arm MEASUREMENT (arms DIFFER; the sealed-summary
+  // authoring error adjudicated in reading 44's row does not touch the direction).
+  // ledger_identity moves from
+  // 6e77f04499f7d54523cb0f08fd1c50b7e3147d254b39a75767181e2d3cd1980e (the value
+  // r44's seal derived against) to the value pinned by expected_ledger_identity below.
+  LedgerEntry {
+    comparison_seq: 44,
+    base_head_full: "888f3803e61321c6a6514b2d0b983bace756096f..e40ec15acd8cdf13d0df0f3310f8beafc672964f" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  // Appended by the reading-45 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. Pair e83f9082493..ee3c1682a6a (PR #17595), class
+  // 000|001|010|011|101 (six R-hits, two E-hits, five S-hits, one S+E, sixteen
+  // OTHER, either-endpoint, pinned rosters R 164/1ad93244110b, E 279/df9cde7a9cce),
+  // measured DIFFERS across the arms under the labelled compiler authority -- the
+  // r45 score receipt confirms the cross-arm measurement (137 HOLD / 0 FAIL, the
+  // emitted-compiler, both seed fields DIFFERS held, rows SAME held) and the fired
+  // seal's differs= line and DIFFERS_REQUIRED body derivation attest the direction;
+  // ledger_identity moves from 1ab00d65bd159e7384b3eec57819345111622d22100b1aef53891db62a9e87df
+  // (the value r45's fired seal derived against, retained in
+  // receipts/r45-derivation-2026-12-10T19-35-42Z.txt.pre-append.txt) to the value
+  // pinned by expected_ledger_identity below.
+  LedgerEntry {
+    comparison_seq: 45,
+    base_head_full: "e83f90824939540952673663bc0b7a652cb825d9..ee3c1682a6aead9f61350baf4e4463301151eae2" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|001|010|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  // Appended by the reading-46 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. Pair 302630a8b9e..320cd932b36 (PR #17676, roster kind
+  // index keyed off the declared occurrence relation), class 000|010|101 (four OTHER,
+  // one E-only src/v1/stage0/src/instrument_registry_generated.rs, one R+S
+  // src/v2/std/kind.dag, either-endpoint, pinned rosters R 164/1ad93244110b,
+  // E 279/df9cde7a9cce). The committed rule ABSTAINED for this new class
+  // (DISPOSITION=ABSTAIN_NEW_CLASS, eligible 0, ledger_identity 1ab00d65bd159e7384b3eec57819345111622d22100b1aef53891db62a9e87df
+  // through reading 44 at seal time; the seq-45 entry the row-45 carrier added is an
+  // exact-tuple MISMATCH, so eligibility is unchanged -- disclosed in the row), so the
+  // emitted-compiler comparison was NEVER a scored prediction: scored false. The
+  // direction records the MEASURED within-pair arm comparison under the labelled
+  // compiler authority: baseline executable_identity 76f68223adfb54e8022a3c2bf4a2d0ade917ce9531e5f9a9c6025940a77bc6c3 versus after 5fb1a7bcac016bf8c49a7d5a51dbf3a16dc2a7383299ca8aa520dbb47c56135a (the emitted
+  // compiler MOVED across the pair while the key sat unsealed -- the abstention that
+  // hid it), the score carries no row for the key, and the two structural seed
+  // predictions scored HELD. The four FAIL rows are the per-arm rows_sha/rows_bytes
+  // observations (baseline/after), falsified under convention-sealed per-arm values;
+  // kept scored per the manager KEEP/SCORED ruling of 2026-12-11 (msg_d9d6717d), two
+  // named causes (induction from r45 arms; the falsified #17681 non-mover screen).
+  // ledger_identity moves from the value committed when this PR
+  // was cut (44235692857836e93fe15b5527e668fe0f5e735f89c0606297b26a6bfe08e89e, 18
+  // entries through reading 45, pinned by the row-45 carrier #17762) to the value
+  // pinned by expected_ledger_identity below.
+  LedgerEntry {
+    comparison_seq: 46,
+    base_head_full: "302630a8b9e185c0322653881d7627126a6c5215..320cd932b3627db060fdb8f4d4391d46237e18c3" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: false,
+  },
+]
+
+// Ledger identity pin (side chat on #17748 review, 2026-12-10): the rule witness
+// claim witness_ledger_identity_equals_the_pinned_literal asserts ledger_identity()
+// == this literal; every carrier PR updates it alongside its own append, so a silent
+// edit of any historical entry goes RED in-repo.
+data expected_ledger_identity: NonEmptyStr = "52c26700b8784b9afcd1f90129e045c5fe2b34e0616f5aa0fc9de705f3282d4a" as NonEmptyStr
+// ---------------------------------------------------------------------------
+// DERIVATION (pure, total; the witness controls exercise exactly these functions)
+// ---------------------------------------------------------------------------
+
+fn list_contains(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
+  match xs.first() {
+    Absent => false
+    Present { value: h } => match h == needle { true => true, false => list_contains(xs: xs.skip(n: 1), needle: needle) }
+  }
+}
+
+
+// Canonical form of a class tuple: the occupied component labels in ASCENDING component
+// order (component_labels is that order), pipe-joined. Both the witness and the instrument
+// produce class identity through THIS canonical form; an unsorted or duplicate spelling is
+// not a class tuple, and equal-class comparison is equality of canonical strings.
+fn class_tuple_canonical(occupied: List<NonEmptyStr>) -> NonEmptyStr {
+  join(canonical_step(occupied: occupied, remaining: component_labels, acc: [] as List<NonEmptyStr>), "|")
+}
+
+fn canonical_step(occupied: List<NonEmptyStr>, remaining: List<NonEmptyStr>, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  match remaining.first() {
+    Absent => acc
+    Present { value: label } => match list_contains(xs: occupied, needle: label) {
+      true => canonical_step(occupied: occupied, remaining: remaining.skip(n: 1), acc: list_snoc_item(xs: acc, item: label))
+      false => canonical_step(occupied: occupied, remaining: remaining.skip(n: 1), acc: acc)
+    }
+  }
+}
+
+// The occupied component set of a changed-path population, given per-path membership vectors
+// -- the CLASS FUNCTION's core: dedupe by canonical membership vectors only. Membership
+// itself is computed by the instrument from the pinned rosters and the endpoint-resolved
+// seed rule (and independently by the witness fixture below).
+fn occupied_components(bits: List<NonEmptyStr>) -> NonEmptyStr {
+  class_tuple_canonical(occupied: bits)
+}
+
+// The exclusive state of the eligible slice, in decision-table order.
+fn eligible_state(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> NonEmptyStr {
+  match authority_recorded(ledger: ledger, authority: authority) {
+    false => "missing_authority"
+    true => match class_ever_observed(ledger: ledger, class_tuple: class_tuple, target_seq: target_seq) {
+      false => "new_class"
+      true => match is_empty(eligible_slice(ledger: ledger, target_seq: target_seq, class_tuple: class_tuple, authority: authority)) {
+        true => "empty"
+        false => match all_direction(ledger: eligible_slice(ledger: ledger, target_seq: target_seq, class_tuple: class_tuple, authority: authority), want: ObservedDiffers) {
+          true => "all_differs"
+          false => match all_direction(ledger: eligible_slice(ledger: ledger, target_seq: target_seq, class_tuple: class_tuple, authority: authority), want: ObservedSame) {
+            true => "all_same"
+            false => "mixed"
+          }
+        }
+      }
+    }
+  }
+}
+
+fn is_empty(ledger: List<LedgerEntry>) -> Bool {
+  match ledger.first() { Absent => true, Present { value: h } => false }
+}
+
+fn authority_recorded(ledger: List<LedgerEntry>, authority: NonEmptyStr) -> Bool {
+  match ledger.first() {
+    Absent => false
+    Present { value: e } => match e.authority == authority { true => true, false => authority_recorded(ledger: ledger.skip(n: 1), authority: authority) }
+  }
+}
+
+// Prior-only scan at the cutoff: a class counts as observed if some entry BELOW the
+// evidence cutoff carries it. A target's own observation in the committed ledger must not
+// disguise its first appearance as a recurrence (the r36 and r40 known answers pin this).
+fn class_ever_observed(ledger: List<LedgerEntry>, class_tuple: NonEmptyStr, target_seq: Int) -> Bool {
+  match ledger.first() {
+    Absent => false
+    Present { value: e } => match e.comparison_seq < target_seq {
+      false => class_ever_observed(ledger: ledger.skip(n: 1), class_tuple: class_tuple, target_seq: target_seq)
+      true => match e.class_tuple == class_tuple { true => true, false => class_ever_observed(ledger: ledger.skip(n: 1), class_tuple: class_tuple, target_seq: target_seq) }
+    }
+  }
+}
+
+// Eligibility, spelled once. NOTE the scored field is not consulted: eligibility is
+// INDEPENDENT of historical score (control C7).
+fn ledger_entry_is_eligible(e: LedgerEntry, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> Bool {
+  match e.entry_rule_version == entry_rule_version_label {
+    false => false
+    true => match e.comparison_seq < target_seq {
+      false => false
+      true => match e.class_tuple == class_tuple {
+        false => false
+        true => e.authority == authority
+      }
+    }
+  }
+}
+
+fn eligible_slice(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> List<LedgerEntry> {
+  eligible_step(ledger: ledger, target_seq: target_seq, class_tuple: class_tuple, authority: authority, acc: [] as List<LedgerEntry>)
+}
+
+fn eligible_step(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr, acc: List<LedgerEntry>) -> List<LedgerEntry> {
+  match ledger.first() {
+    Absent => acc
+    Present { value: e } => match ledger_entry_is_eligible(e: e, target_seq: target_seq, class_tuple: class_tuple, authority: authority) {
+      true => eligible_step(ledger: ledger.skip(n: 1), target_seq: target_seq, class_tuple: class_tuple, authority: authority, acc: list_snoc_item(xs: acc, item: e))
+      false => eligible_step(ledger: ledger.skip(n: 1), target_seq: target_seq, class_tuple: class_tuple, authority: authority, acc: acc)
+    }
+  }
+}
+
+fn all_direction(ledger: List<LedgerEntry>, want: ObservationDirection) -> Bool {
+  match ledger.first() {
+    Absent => true
+    Present { value: e } => match e.direction == want { false => false, true => all_direction(ledger: ledger.skip(n: 1), want: want) }
+  }
+}
+
+fn count_eligible(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> Int {
+  match ledger.first() {
+    Absent => 0
+    Present { value: e } => match ledger_entry_is_eligible(e: e, target_seq: target_seq, class_tuple: class_tuple, authority: authority) {
+      true => 1 + count_eligible(ledger: ledger.skip(n: 1), target_seq: target_seq, class_tuple: class_tuple, authority: authority)
+      false => count_eligible(ledger: ledger.skip(n: 1), target_seq: target_seq, class_tuple: class_tuple, authority: authority)
+    }
+  }
+}
+
+fn decision_outcome(label: NonEmptyStr) -> PredictionOutcome {
+  decision_outcome_step(rows: decision_table, label: label)
+}
+
+fn decision_outcome_step(rows: List<DecisionTableRow>, label: NonEmptyStr) -> PredictionOutcome {
+  match rows.first() {
+    Absent => AbstainConflict
+    Present { value: r } => match r.label == label { true => r.outcome, false => decision_outcome_step(rows: rows.skip(n: 1), label: label) }
+  }
+}
+
+// THE DERIVATION. Predict the emitted-compiler field for a target reading from a ledger.
+// The decision table is consulted THROUGH decision_outcome, so the table -- not prose, not
+// the instrument -- decides what is required and what abstains.
+fn predict_with_ledger(ledger: List<LedgerEntry>, target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> PredictionOutcome {
+  decision_outcome(label: eligible_state(ledger: ledger, target_seq: target_seq, class_tuple: class_tuple, authority: authority))
+}
+
+fn predict_from_ledger(target_seq: Int, class_tuple: NonEmptyStr, authority: NonEmptyStr) -> PredictionOutcome {
+  predict_with_ledger(ledger: ledger_entries, target_seq: target_seq, class_tuple: class_tuple, authority: authority)
+}
+
+// Ledger identity: sha256 over the CANONICAL JOIN of the committed ledger, one line per
+// entry in file order, fields in declaration order, semicolon-separated. Seals carry this
+// digest next to the evidence cutoff, so a seal pins WHAT it read, not just where it cut.
+fn ledger_canonical_line(e: LedgerEntry) -> NonEmptyStr {
+  concat(concat(concat(concat(concat(e.entry_rule_version, ";"), concat(e.base_head_full, ";")), concat(e.class_tuple, ";")), concat(direction_word(e: e), ";")), concat(concat(e.authority, ";"), bool_word(e: e)))
+}
+
+fn direction_word(e: LedgerEntry) -> NonEmptyStr { match e.direction { ObservedSame => "same", ObservedDiffers => "differs" } }
+fn bool_word(e: LedgerEntry) -> NonEmptyStr { match e.scored { true => "scored", false => "unscored" } }
+fn ledger_canonical(ledger: List<LedgerEntry>) -> NonEmptyStr {
+  join(ledger_canonical_step(ledger: ledger, acc: [] as List<NonEmptyStr>), "\n")
+}
+fn ledger_canonical_step(ledger: List<LedgerEntry>, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  match ledger.first() {
+    Absent => acc
+    Present { value: e } => ledger_canonical_step(ledger: ledger.skip(n: 1), acc: list_snoc_item(xs: acc, item: ledger_canonical_line(e: e)))
+  }
+}
+fn ledger_identity() -> NonEmptyStr { sha256_hex_of_text(text: ledger_canonical(ledger: ledger_entries)) }
+
+// Canonical joins for the pinned rosters -- the witness checks these against roster_sha256,
+// so the pins are checkable in-repo against the committed content, without any receipt.
+fn read_set_canonical() -> NonEmptyStr { join(read_set_keys, "\n") }
+fn emitted_census_canonical() -> NonEmptyStr { join(emitted_census_paths, "\n") }
+fn seed_rule_canonical(rule: SeedInputRule) -> NonEmptyStr {
+  join(seed_rule_canonical_step(files: rule.exact_files, dirs: rule.exact_dirs, manifest: rule.linked_manifest, acc: [] as List<NonEmptyStr>), "\n")
+}
+fn seed_rule_canonical_step(files: List<NonEmptyStr>, dirs: List<NonEmptyStr>, manifest: NonEmptyStr, acc: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  match files.first() {
+    Absent => match dirs.first() {
+      Absent => list_snoc_item(xs: acc, item: manifest)
+      Present { value: d } => seed_rule_canonical_step(files: files, dirs: dirs.skip(n: 1), manifest: manifest, acc: list_snoc_item(xs: acc, item: d))
+    }
+    Present { value: f } => seed_rule_canonical_step(files: files.skip(n: 1), dirs: dirs, manifest: manifest, acc: list_snoc_item(xs: acc, item: f))
+  }
+}
+
+fn roster_named(name: NonEmptyStr) -> Optional<PopulationRoster> {
+  roster_named_step(rows: population_rosters, name: name)
+}
+fn roster_named_step(rows: List<PopulationRoster>, name: NonEmptyStr) -> Optional<PopulationRoster> {
+  match rows.first() {
+    Absent => Absent
+    Present { value: r } => match r.name == name { true => Present { value: r }, false => roster_named_step(rows: rows.skip(n: 1), name: name) }
+  }
+}
+
+fn roster_count_matches(name: NonEmptyStr, actual: Int) -> Bool {
+  match roster_named(name: name) {
+    Absent => false
+    Present { value: r } => r.expected_count == actual
+  }
+}
+fn roster_count_is_pinned(name: NonEmptyStr, actual: Int) -> Bool {
+  match roster_named(name: name) {
+    Absent => false
+    Present { value: r } => r.expected_count == actual
+  }
+}
+fn read_set_digest_matches() -> Bool {
+  match roster_named(name: "READ_SET") {
+    Absent => false
+    Present { value: r } => sha256_hex_of_text(text: read_set_canonical()) == r.roster_sha256
+  }
+}
+fn emitted_digest_matches() -> Bool {
+  match roster_named(name: "EMITTED_CENSUS") {
+    Absent => false
+    Present { value: r } => sha256_hex_of_text(text: emitted_census_canonical()) == r.roster_sha256
+  }
+}
+
+fn list_length(xs: List<NonEmptyStr>) -> Int {
+  match xs.first() { Absent => 0, Present { value: h } => 1 + list_length(xs: xs.skip(n: 1)) }
+}
+
+// Ineligible-seq checks the witness uses for the r27 exclusion (no ledger entry may carry an
+// ineligible seq; every ineligible reading states a criterion and a reason).
+fn ledger_holds_no_ineligible_seq(ledger: List<LedgerEntry>) -> Bool {
+  match ledger.first() {
+    Absent => true
+    Present { value: e } => match is_ineligible_seq(seq: e.comparison_seq) {
+      true => false
+      false => ledger_holds_no_ineligible_seq(ledger: ledger.skip(n: 1))
+    }
+  }
+}
+fn is_ineligible_seq(seq: Int) -> Bool {
+  is_ineligible_step(rows: class_rule_v1_ineligible, seq: seq)
+}
+fn is_ineligible_step(rows: List<IneligibleReading>, seq: Int) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: x } => match x.seq == seq { true => true, false => is_ineligible_step(rows: rows.skip(n: 1), seq: seq) }
+  }
+}
+
+fn known_answers_replay() -> Bool { known_answers_replay_more(rest: known_answer_cases) }
+fn known_answers_replay_more(rest: List<KnownAnswerCase>) -> Bool {
+  match rest.first() {
+    Absent => true
+    Present { value: k } => match k.authority == labelled_compiler_authority {
+      false => false
+      true => match predict_from_ledger(target_seq: k.evidence_cutoff_seq, class_tuple: k.class_tuple, authority: k.authority) == k.expected {
+        false => false
+        true => match count_eligible(ledger: ledger_entries, target_seq: k.evidence_cutoff_seq, class_tuple: k.class_tuple, authority: k.authority) == k.eligible_entry_count {
+          false => false
+          true => known_answers_replay_more(rest: rest.skip(n: 1))
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PINNED ROSTER CONTENT (committed; the roster pins above bind them)
+// ---------------------------------------------------------------------------
+
+data read_set_keys: List<NonEmptyStr> = [
+  "dag:extdeps/communication/fidelity_carriers.dag" as NonEmptyStr,
+  "dag:extdeps/communication/medium.dag" as NonEmptyStr,
+  "dag:extdeps/currency/currency.dag" as NonEmptyStr,
+  "dag:extdeps/external_authority.dag" as NonEmptyStr,
+  "dag:extdeps/ietf/http_semantics.dag" as NonEmptyStr,
+  "dag:extdeps/languages/dag/syntax.dag" as NonEmptyStr,
+  "dag:extdeps/numeric/base16.dag" as NonEmptyStr,
+  "dag:extdeps/transports/file_declared.dag" as NonEmptyStr,
+  "dag:extdeps/transports/rest_declared.dag" as NonEmptyStr,
+  "dag:extdeps/transports/shell_declared.dag" as NonEmptyStr,
+  "dag:extdeps/units/dimensionless.dag" as NonEmptyStr,
+  "dag:extdeps/units/iec_80000_13.dag" as NonEmptyStr,
+  "dag:extdeps/units/iso8601.dag" as NonEmptyStr,
+  "dag:extdeps/units/iso_80000_3.dag" as NonEmptyStr,
+  "dag:extdeps/uri.dag" as NonEmptyStr,
+  "dag:extdeps/uri_path.dag" as NonEmptyStr,
+  "dag:gunbc/non_fold_residue.dag" as NonEmptyStr,
+  "dag:gunbc/structural_realization_bindings.dag" as NonEmptyStr,
+  "dag:std/algebra.dag" as NonEmptyStr,
+  "dag:std/bit.dag" as NonEmptyStr,
+  "dag:std/checked_arithmetic.dag" as NonEmptyStr,
+  "dag:std/coercion.dag" as NonEmptyStr,
+  "dag:std/computation.dag" as NonEmptyStr,
+  "dag:std/constructors.dag" as NonEmptyStr,
+  "dag:std/content_hash.dag" as NonEmptyStr,
+  "dag:std/decimal.dag" as NonEmptyStr,
+  "dag:std/decl_ref.dag" as NonEmptyStr,
+  "dag:std/disposition.dag" as NonEmptyStr,
+  "dag:std/dissolution.dag" as NonEmptyStr,
+  "dag:std/effects.dag" as NonEmptyStr,
+  "dag:std/error_primitives.dag" as NonEmptyStr,
+  "dag:std/execution_mode.dag" as NonEmptyStr,
+  "dag:std/fermi.dag" as NonEmptyStr,
+  "dag:std/fidelity.dag" as NonEmptyStr,
+  "dag:std/float.dag" as NonEmptyStr,
+  "dag:std/graph.dag" as NonEmptyStr,
+  "dag:std/host_text.dag" as NonEmptyStr,
+  "dag:std/induction.dag" as NonEmptyStr,
+  "dag:std/integer.dag" as NonEmptyStr,
+  "dag:std/integer_interval.dag" as NonEmptyStr,
+  "dag:std/integer_width_construction.dag" as NonEmptyStr,
+  "dag:std/interval.dag" as NonEmptyStr,
+  "dag:std/kernel_spelling.dag" as NonEmptyStr,
+  "dag:std/keyed_roster.dag" as NonEmptyStr,
+  "dag:std/keyed_row.dag" as NonEmptyStr,
+  "dag:std/layout.dag" as NonEmptyStr,
+  "dag:std/literal_elaboration.dag" as NonEmptyStr,
+  "dag:std/live_tree.dag" as NonEmptyStr,
+  "dag:std/machine_constraints.dag" as NonEmptyStr,
+  "dag:std/machine_width_range.dag" as NonEmptyStr,
+  "dag:std/measure.dag" as NonEmptyStr,
+  "dag:std/nat.dag" as NonEmptyStr,
+  "dag:std/occurrence_binding.dag" as NonEmptyStr,
+  "dag:std/occurrence_binding_resolve.dag" as NonEmptyStr,
+  "dag:std/occurrence_identity.dag" as NonEmptyStr,
+  "dag:std/operation_argv.dag" as NonEmptyStr,
+  "dag:std/operator_realization.dag" as NonEmptyStr,
+  "dag:std/optional.dag" as NonEmptyStr,
+  "dag:std/primitive_projection.dag" as NonEmptyStr,
+  "dag:std/render_repeat_string_bootstrap.dag" as NonEmptyStr,
+  "dag:std/resource_contract.dag" as NonEmptyStr,
+  "dag:std/roster_frontier.dag" as NonEmptyStr,
+  "dag:std/source_annotation.dag" as NonEmptyStr,
+  "dag:std/syntax.dag" as NonEmptyStr,
+  "dag:std/template.dag" as NonEmptyStr,
+  "dag:std/termination.dag" as NonEmptyStr,
+  "dag:std/types.dag" as NonEmptyStr,
+  "dag:std/unicode/char_class.dag" as NonEmptyStr,
+  "dag:std/unicode/scalar.dag" as NonEmptyStr,
+  "dag:std/unicode/types.dag" as NonEmptyStr,
+  "v2:compiler/body_lowering_fold.dag" as NonEmptyStr,
+  "v2:compiler/body_producer_forward.dag" as NonEmptyStr,
+  "v2:compiler/fold_lowering.dag" as NonEmptyStr,
+  "v2:compiler/grammar_reach.dag" as NonEmptyStr,
+  "v2:compiler/infer.dag" as NonEmptyStr,
+  "v2:compiler/inferred_tree.dag" as NonEmptyStr,
+  "v2:compiler/lexical_scope.dag" as NonEmptyStr,
+  "v2:compiler/module_header.dag" as NonEmptyStr,
+  "v2:compiler/name_resolve.dag" as NonEmptyStr,
+  "v2:compiler/namespace_graft.dag" as NonEmptyStr,
+  "v2:compiler/normalize.dag" as NonEmptyStr,
+  "v2:compiler/normalized_tree.dag" as NonEmptyStr,
+  "v2:compiler/parse.dag" as NonEmptyStr,
+  "v2:compiler/primitive_authority.dag" as NonEmptyStr,
+  "v2:compiler/program_assembly.dag" as NonEmptyStr,
+  "v2:compiler/resolve.dag" as NonEmptyStr,
+  "v2:compiler/service_realization.dag" as NonEmptyStr,
+  "v2:compiler/source_authority.dag" as NonEmptyStr,
+  "v2:compiler/symbol_index_fill.dag" as NonEmptyStr,
+  "v2:compiler/target_carriers.dag" as NonEmptyStr,
+  "v2:compiler/target_serialize.dag" as NonEmptyStr,
+  "v2:compiler/test_marker_capture.dag" as NonEmptyStr,
+  "v2:compiler/tokenize.dag" as NonEmptyStr,
+  "v2:compiler/wrap_decision.dag" as NonEmptyStr,
+  "v2:extdeps/languages/dag.dag" as NonEmptyStr,
+  "v2:extdeps/languages/dag_surface_item_standing.dag" as NonEmptyStr,
+  "v2:extdeps/languages/fidelity.dag" as NonEmptyStr,
+  "v2:extdeps/languages/python.dag" as NonEmptyStr,
+  "v2:extdeps/languages/typescript.dag" as NonEmptyStr,
+  "v2:std/algebra_structure_signature.dag" as NonEmptyStr,
+  "v2:std/anonymous_binder.dag" as NonEmptyStr,
+  "v2:std/anti_unification.dag" as NonEmptyStr,
+  "v2:std/arrow_contract.dag" as NonEmptyStr,
+  "v2:std/arrow_signature.dag" as NonEmptyStr,
+  "v2:std/artifact.dag" as NonEmptyStr,
+  "v2:std/bounded_lattice_completeness.dag" as NonEmptyStr,
+  "v2:std/cardinality.dag" as NonEmptyStr,
+  "v2:std/coercion.dag" as NonEmptyStr,
+  "v2:std/compilers/body_lowering.dag" as NonEmptyStr,
+  "v2:std/compilers/lexing.dag" as NonEmptyStr,
+  "v2:std/compilers/lowered_shape.dag" as NonEmptyStr,
+  "v2:std/compilers/sugar.dag" as NonEmptyStr,
+  "v2:std/compilers/target_model.dag" as NonEmptyStr,
+  "v2:std/constraint_satisfaction_predicate.dag" as NonEmptyStr,
+  "v2:std/constraints.dag" as NonEmptyStr,
+  "v2:std/cross_tree/import_model.dag" as NonEmptyStr,
+  "v2:std/cross_tree/resolution.dag" as NonEmptyStr,
+  "v2:std/data_initializer_identity.dag" as NonEmptyStr,
+  "v2:std/decl_index.dag" as NonEmptyStr,
+  "v2:std/declaration_marker.dag" as NonEmptyStr,
+  "v2:std/diagnostic.dag" as NonEmptyStr,
+  "v2:std/effects.dag" as NonEmptyStr,
+  "v2:std/exact_structural_equality_zip_fold_predicate.dag" as NonEmptyStr,
+  "v2:std/find_witness.dag" as NonEmptyStr,
+  "v2:std/fold_assembly.dag" as NonEmptyStr,
+  "v2:std/grammar.dag" as NonEmptyStr,
+  "v2:std/grammar_choice_ambiguity.dag" as NonEmptyStr,
+  "v2:std/grounding.dag" as NonEmptyStr,
+  "v2:std/host_transport.dag" as NonEmptyStr,
+  "v2:std/inhabitance.dag" as NonEmptyStr,
+  "v2:std/integer.dag" as NonEmptyStr,
+  "v2:std/integer_value_set.dag" as NonEmptyStr,
+  "v2:std/kind.dag" as NonEmptyStr,
+  "v2:std/language_model.dag" as NonEmptyStr,
+  "v2:std/list_introduction.dag" as NonEmptyStr,
+  "v2:std/logic.dag" as NonEmptyStr,
+  "v2:std/machine.dag" as NonEmptyStr,
+  "v2:std/map_introduction.dag" as NonEmptyStr,
+  "v2:std/member_declaration_kind.dag" as NonEmptyStr,
+  "v2:std/model_core.dag" as NonEmptyStr,
+  "v2:std/namespace_alias.dag" as NonEmptyStr,
+  "v2:std/nat.dag" as NonEmptyStr,
+  "v2:std/node.dag" as NonEmptyStr,
+  "v2:std/node_query.dag" as NonEmptyStr,
+  "v2:std/node_shape.dag" as NonEmptyStr,
+  "v2:std/occurrence_id.dag" as NonEmptyStr,
+  "v2:std/optional_layers.dag" as NonEmptyStr,
+  "v2:std/parse_refusal_reason.dag" as NonEmptyStr,
+  "v2:std/passing_candidate_fold.dag" as NonEmptyStr,
+  "v2:std/primitive_contract_ref.dag" as NonEmptyStr,
+  "v2:std/project_to_core_predicate.dag" as NonEmptyStr,
+  "v2:std/provenance.dag" as NonEmptyStr,
+  "v2:std/qualified_name.dag" as NonEmptyStr,
+  "v2:std/refinement.dag" as NonEmptyStr,
+  "v2:std/refinement_widening_predicate.dag" as NonEmptyStr,
+  "v2:std/resolution_policy.dag" as NonEmptyStr,
+  "v2:std/resource_declaration.dag" as NonEmptyStr,
+  "v2:std/runtime.dag" as NonEmptyStr,
+  "v2:std/service_realization_labels.dag" as NonEmptyStr,
+  "v2:std/symbol_index.dag" as NonEmptyStr,
+  "v2:std/text.dag" as NonEmptyStr,
+  "v2:std/type_binder.dag" as NonEmptyStr,
+  "v2:std/witness.dag" as NonEmptyStr,
+  "v2:test/claim/parse/expression_bodied_fn_decl_parse.dag" as NonEmptyStr,
+]
+
+data emitted_census_paths: List<NonEmptyStr> = [
+  "Cargo.toml" as NonEmptyStr,
+  "src/bin/gunbc-emitted-closure-src-v2-compiler-source-root-eval-dag.rs" as NonEmptyStr,
+  "src/emitted_population.rs" as NonEmptyStr,
+  "src/lib.rs" as NonEmptyStr,
+  "src/v1/stage0/src/dry_run.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_access_posix.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_bazel_bazel.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_bazel_label.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_bazel_target_pattern.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_communication_fidelity_carriers.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_communication_medium.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_currency_currency.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_exec_command.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_exec_program.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_external_authority.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_filesystem_filesystem_io.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_ietf_http_semantics.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_languages_dag_syntax.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_languages_json_emit.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_languages_json_grammar.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_numeric_base16.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_posix_process.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_posix_shell_command_language.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_process_gnu_bash_exit.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_process_posix_exit.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_rust_cargo.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_rust_version.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_tools_env.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_tools_ls.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_transports_file_declared.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_transports_rest_declared.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_transports_shell_declared.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_units_dimensionless.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_units_iec_80000_13.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_units_iso8601.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_units_iso_80000_3.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_uri.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_uri_path.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_version.rs" as NonEmptyStr,
+  "src/v1/stage0/src/extdeps_version_semver.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_layout_namespace_row.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_layout_namespace_row_gunbc_tree.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_layout_namespace_row_roster.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_native_route_universe.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_non_fold_residue.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_remote_shell_command.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_repo_repo_self_warning_policy.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_rust_emitted_edge.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_source_layout.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_source_layout_namespaces.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_source_root_read.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_stage0_stage0_emitted_population_manifest.rs" as NonEmptyStr,
+  "src/v1/stage0/src/gunbc_structural_realization_bindings.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_algebra.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_bit.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_bytes.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_cache_identity.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_cache_interface.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_checked_arithmetic.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_coercion.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_compiler_entry.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_computation.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_constructors.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_content_hash.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_decimal.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_decl_ref.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_disposition.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_dissolution.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_effects.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_env_binding.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_error_primitives.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_execution_mode.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_fermi.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_fidelity.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_float.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_graph.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_host_text.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_induction.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_integer.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_integer_interval.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_integer_width_construction.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_interval.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_judgment_contract.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_keyed_roster.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_keyed_row.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_layout.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_list.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_literal_elaboration.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_live_tree.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_logic.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_machine_constraints.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_machine_width_range.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_materialization_ladder.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_measure.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_nat.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_occurrence_binding.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_occurrence_binding_resolve.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_occurrence_identity.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_operation_argv.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_operator_realization.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_optional.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_pareto.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_primitive_projection.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_process.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_process_termination.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_realization.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_realization_measurement.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_realization_schedule.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_realization_width.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_render_repeat_string_bootstrap.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_resource_contract.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_roster_frontier.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_source_annotation.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_syntax.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_template.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_termination.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_types.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_unicode_char_class.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_unicode_scalar.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_unicode_types.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_witness_admission.rs" as NonEmptyStr,
+  "src/v1/stage0/src/std_workspace_artifact.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v1_rt.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_cli_repository_layout.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_cli_source_root_bindings.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_body_lowering_fold.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_body_producer_forward.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_dependency_demand.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_dependency_demand_facts.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_emit.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_emit_produced.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_emit_semantic_decl.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_eval.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_fold_lowering.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_generated_head_demand.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_grammar_reach.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_infer.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_inferred_tree.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_lexical_scope.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_module_acquisition.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_module_header.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_name_resolve.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_namespace_graft.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_native_test_vocabulary.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_normalize.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_normalized_tree.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_occurrence_resolution_census.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_occurrence_role.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_parse.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_primitive_authority.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_program_assembly.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_reference_site_collector.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_refinement_discharge.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_resolution_provenance.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_resolve.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_self_host_seed_retention_frontier.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_self_host_stage0_crate_layout.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_service_realization.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_source_authority.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_source_root_eval.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_symbol_index_fill.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_target_carriers.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_target_serialize.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_test_marker_capture.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_tokenize.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_translate.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_type_declaration_use_census.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_compiler_wrap_decision.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_languages_dag.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_languages_dag_surface_item_standing.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_languages_fidelity.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_languages_python.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_languages_typescript.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_runtimes_v2_effect_io_pure.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_extdeps_runtimes_v2_evaluator.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_lens_common_construction_justification.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_lens_reference_deps.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_algebra_structure_signature.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_anonymous_binder.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_anti_unification.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_arrow_contract.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_arrow_signature.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_artifact.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_bounded_lattice_completeness.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_cardinality.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_coercion.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_body_lowering.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_coproduct_variant_shape.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_lexing.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_lowered_shape.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_semantic_decl_emission.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_sugar.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_compilers_target_model.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_constraint_satisfaction_predicate.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_constraints.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_cross_tree_import_model.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_cross_tree_resolution.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_data_initializer_identity.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_decl_index.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_declaration_marker.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_demand_engine.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_dependency.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_diagnostic.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_exact_structural_equality_zip_fold_predicate.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_find_witness.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_fold_assembly.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_grammar.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_grammar_choice_ambiguity.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_grounding.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_host_run.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_host_transport.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_inhabitance.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_integer.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_integer_value_set.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_kind.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_language_model.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_lens_verdict.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_list_introduction.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_logic.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_machine.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_map_introduction.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_member_declaration_kind.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_model_core.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_namespace_alias.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_node.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_node_query.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_node_shape.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_occurrence_id.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_operation_declaration.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_optional_layers.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_parse_refusal_reason.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_passing_candidate_fold.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_primitive_contract_ref.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_project_to_core_predicate.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_provenance.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_qualified_name.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_refinement.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_refinement_widening_predicate.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_resolution_policy.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_resource_declaration.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_runtime.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_service_realization_labels.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_sorted_floor.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_source_position.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_subject_evidence.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_symbol_index.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_test_claim_falsification.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_text.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_type_binder.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_verdict.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_verification.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_std_witness.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_compile_door_cause_ownership.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_floor_discovery_row.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_floor_discovery_source_authority.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_floor_expected_red.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_floor_route_gap.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_native_frontier_debt.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_native_frontier_ratchet.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_native_frontier_roster.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_native_route_progress_guard.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_source_locus.rs" as NonEmptyStr,
+  "src/v1/stage0/src/v2_workflow_v2_native_route.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-0/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-0/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-1/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-1/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-2/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-2/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-3/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-3/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-4/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-4/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-5/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-5/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-6/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-policy-unit-6/src/lib.rs" as NonEmptyStr,
+  "src/v1/v2-emitted-runtime/Cargo.toml" as NonEmptyStr,
+  "src/v1/v2-emitted-runtime/src/lib.rs" as NonEmptyStr,
+]
+
+data population_rosters: List<PopulationRoster> = [
+  PopulationRoster { name: "READ_SET" as NonEmptyStr, expected_count: 164, roster_sha256: "1ad93244110b5014613aa67736740ef5532fbae09a97dec0297c2cba1c2abe58" as NonEmptyStr, derivation: "the executed run's n7 read set (transitive import closure of the N7 label), retained receipt receipts/r31-pair/baseline/n7-context-files.txt; module keys, sorted, one per line; digest over that canonical join" as NonEmptyStr },
+  PopulationRoster { name: "SEED_BUILD_INPUT" as NonEmptyStr, expected_count: 0, roster_sha256: "dc5e9c41074ce395323de14d0e7ccac1504a743947ad47fbb18fa8ff98591827" as NonEmptyStr, derivation: "seed_input_rule resolved PER ENDPOINT: exact files, exact dirs, and the linked-crate directories listed by each endpoint's own tree at linked_manifest; the roster digest covers the RULE (files, then dirs, then the manifest path, IN DECLARATION ORDER, one per line -- the seed_rule_canonical join) and each seal records the two resolved digests" as NonEmptyStr },
+  PopulationRoster { name: "EMITTED_CENSUS" as NonEmptyStr, expected_count: 279, roster_sha256: "df9cde7a9cce351af11ce3d42bef0feb721e8b448e0d2e25ef3eb6db742e1eb1" as NonEmptyStr, derivation: "the emitted workspace census population, retained receipt receipts/crosspair-emitted-workspace-evidence/emitted_population.rs; emitted .rs paths, sorted, one per line; digest over that canonical join" as NonEmptyStr },
+]

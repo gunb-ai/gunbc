@@ -199,10 +199,13 @@ test fn a_decision_between_two_work_stages_preserves_every_barrier_edge() -> Boo
   }
 }
 
-// Inhabitance companion: the current belt row still has real work on both sides of its Decision.
-// The invariant is the full dependency relation, not a frozen count of modules from an old plan.
+// Inhabitance companion: a real row with real work on both sides of a Decision-only stage. It was the belt row
+// (factory-attempt-execution-on-fabric-lease) until section 7 of gunbc.plans.factory_dogfood answered that row's
+// realization-home decision and its stages became the three cuts; the deploy route's artifact-source decision, taken
+// after its probe and before its implementation, is the real Decision-only stage now. The invariant is the full
+// dependency relation, not a frozen count of pieces.
 test fn the_real_fixture_carries_the_stage_barrier_across_its_empty_decision_stage() -> Bool {
-  match expand_node(item: nid(s: "factory-attempt-execution-on-fabric-lease"), findings_count: 2) {
+  match expand_node(item: nid(s: "instances-deploy-only-through-the-release-pair-route"), findings_count: 2) {
     Expanded { occurrences, edges, omitted_composites: _, unresolved_waits: _ } => {
       let audits = filter(occurrences, o => nat_to_int(n: o.path.stage) == 0)
       let cuts = filter(occurrences, o => nat_to_int(n: o.path.stage) == 2)

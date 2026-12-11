@@ -11,10 +11,9 @@ import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.exec.command { argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
-import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token }
-import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling }
+import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
+import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling, gunbc_test_eval_step_standing_words }
 import gunbc.cli_invoke { invocation_words_bare }
-import gunbc.compute.remote_build_wire { remote_build_claims_function_limit }
 import extdeps.tools.grep { grep_whole_line_quiet_arguments }
 import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments, cat_file_command }
 import extdeps.tools.diffutils { cmp_bytes_arguments }
@@ -26,7 +25,7 @@ import extdeps.systemd.unit_file {
   SystemdUnitDirective, Description, UnitCollectMode, CollectInactiveOrFailed,
   SystemdServiceDirective, ServiceType, OneshotMode, ExecStartPre, ExecStart, ExecStopPost,
   ServiceStandardOutput, ServiceStandardError, OutputInherit, Environment, WorkingDirectory, ServiceSlice,
-  TimeoutStartSec, TimeoutStopSec, ServiceKillMode, KillModeControlGroup, ServiceTasksMax,
+  TimeoutStartSec, TimeoutStopSec, ServiceKillMode, ServiceOomPolicy, OomPolicyStop, KillModeControlGroup, ServiceTasksMax,
   ServiceResourceControl, service_memory_max, service_memory_swap_max, service_cpu_quota,
   ServiceExecSetting, SystemdExecSetting, TemporaryFileSystem, BindReadOnlyPaths, ServiceCapabilityBoundingSet,
   ExecDynamicUser, ExecPrivateNetwork, ExecPrivateDevices, ExecPrivateIpc, ExecProtectKernelTunables,
@@ -449,8 +448,13 @@ fn restricted_compile_start_step_names() -> List<String> {
 // (gunbc.compute.work_provider_local compute_claim_argv): `gunbc test`, the source roots and the hermetic flag,
 // from gunbc.gunbc_cli_command with the mode fixed to HermeticBatch, so no wet, record or fixture-store word can
 // appear. The operands are the labels the service derives (gunbc.instruments.claim_operand), each beginning
-// //test/claim/, so none can be read as an option; at most the request's function bound of them run in ONE
-// process, which is what lets the modules of one request share one closure and one build.
+// //test/claim/, so none can be read as an option. The claims file holds ONE LINE PER MODULE, its labels separated by
+// one space, and xargs runs one `gunbc test` per line, one after another (gunbc.design_ruling
+// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08): the modules of one request
+// share one build, and each module's run is its own process, so the unit's memory holds one module's run at a time.
+// The labels need no quoting (the request's words are portable argv tokens), so xargs' line reading splits them
+// exactly. -t writes each module's command line before that module's run starts and only after the previous one
+// exited (restricted_compile_claim_trace_line), which is how an answer cut short says which module was running.
 //
 // The build's job count is the unit's own CPU bound, the same `limits.cpu` its CPUQuota is rendered from, and
 // it is passed on cargo's command line. Cargo runs in the unpacked tree, so without the flag it would take the
@@ -481,9 +485,8 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
         "--entry",
       ],
     )),
-    concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
+    concat([restricted_compile_xargs_program as String], xargs_traced_line_records_unless_empty_arguments(
       items_file: restricted_compile_claims_file(),
-      items_per_run: remote_build_claims_function_limit,
       command: restricted_compile_claim_command(),
     )),
   ]
@@ -494,9 +497,17 @@ fn restricted_compile_claim_command() -> List<String> {
     [restricted_compile_built_gunbc()],
     concat(
       invocation_words_bare(words: gunbc_test_batch_invocation_words(operands: [], mode: HermeticBatch, source_roots: ["dag", "src/v2"])),
-      invocation_words_bare(words: gunbc_test_batch_hermetic_spelling(mode: HermeticBatch)),
+      concat(
+        invocation_words_bare(words: gunbc_test_batch_hermetic_spelling(mode: HermeticBatch)),
+        invocation_words_bare(words: gunbc_test_eval_step_standing_words()),
+      ),
     ),
   )
+}
+
+// THE LINE THE CLAIM LINE'S xargs PRINTS BEFORE ONE MODULE'S RUN: the claim command and that module's labels.
+fn restricted_compile_claim_trace_line(labels: List<String>) -> String {
+  xargs_trace_line(command: restricted_compile_claim_command(), words: labels)
 }
 
 fn restricted_compile_end_command() -> List<String> {
@@ -660,6 +671,10 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
             TimeoutStartSec { duration: to_string(value: command_seconds) as NonEmptyStr },
             TimeoutStopSec { duration: to_string(value: limits.stop_seconds) as NonEmptyStr },
             ServiceKillMode { mode: KillModeControlGroup },
+            // A KILL AT THE MEMORY LIMIT STOPS THE UNIT, and its result is oom-kill: the claim run's reading names the
+            // module that was running from that ending (gunbc.compute.restricted_compile_serve
+            // restricted_claim_run_outcomes), so the policy is the unit's own and not the host's default.
+            ServiceOomPolicy { policy: OomPolicyStop },
           ],
           map(restricted_compile_environment_assignments(bundle: bundle), a => Environment { assignment: a as NonEmptyStr }),
         )), concat(concat(

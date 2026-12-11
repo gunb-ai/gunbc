@@ -644,3 +644,20 @@ data xargs_replace_token: String = "{}"
 fn xargs_each_nul_item_replaced_arguments(items_file: String, command: List<String>) -> List<String> {
   concat(["-0", "-a", items_file, "-I", xargs_replace_token], command)
 }
+
+// GNU xargs (findutils), ONE COMMAND PER LINE OF A FILE, TRACED. Each non-empty line of the named file runs the command
+// once, with that line's blank-separated words appended as its last arguments (-L 1; a line ending in a blank
+// continues onto the next), one run after another, and not at all when the file holds no line (-r). -t prints each
+// command line on standard error before running it, so a command's trace line is written only after the previous
+// command exited; -x exits rather than run a line that exceeds the size limit (-s). Without -0, xargs reads quotes
+// and backslashes in a line as quoting, so this form is for words that need no quoting (xargs(1), OPTIONS).
+fn xargs_traced_line_records_unless_empty_arguments(items_file: String, command: List<String>) -> List<String> {
+  concat(["-t", "-r", "-a", items_file, "-L", "1", "-x"], command)
+}
+
+// THE LINE -t PRINTS for one run: the command and its appended words, each separated by one space. GNU findutils 4.9
+// shell-quotes a word that needs quoting, so this is the trace only of words that need none; a word that does yields a
+// different line, which a reader that matches this one reads as no trace at all.
+fn xargs_trace_line(command: List<String>, words: List<String>) -> String {
+  join(concat(command, words), " ")
+}

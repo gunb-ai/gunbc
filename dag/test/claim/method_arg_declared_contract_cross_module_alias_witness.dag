@@ -1,5 +1,12 @@
 module test.claim.method_arg_declared_contract_cross_module_alias_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // PERMANENT REGRESSION CONTROL, companion to method_arg_declared_contract_witness.dag (#8592).
 // Landed per dashboard node adhoc-28a6f804-3cd, reconciling #8572 and #8579, handoff repair from
 // deep-ant-102.
@@ -21,12 +28,12 @@ module test.claim.method_arg_declared_contract_cross_module_alias_witness
 //
 // WHAT IS ASSERTED. test.fixture.cross_module_alias_handler.definer
 // (dag/test/fixture/cross_module_alias_handler/definer.dag, a real on-disk fixture module,
-// following the sole_constructor_sealed fixture-pair pattern -- compile_dag_rust_emit_check
+// following the sole_constructor_sealed fixture-pair pattern -- the row route
 // resolves a single virtual module against the real corpus, so the alias's declaring module must be
 // real, not inline) declares `type Handler = fn(Int) -> Int` and `type Boxed { handler: Handler }`.
 // The virtual fixture module fixture.cross_module_call, a DIFFERENT module from definer, imports
 // Boxed and calls `.handler(...)` on a Boxed value with a well-typed Int argument.
-// compile_dag_rust_emit_check must SUCCEED (return true, no blocking diagnostic) on this fixture:
+// This row must be ACCEPTED (no blocking diagnostic) on this fixture:
 // the cross-module alias must actually expand to its real Int parameter so the well-typed call is
 // accepted rather than wrongly refused as ContractUnavailable. Confirmed by direct execution
 // against the repaired stage0 mirror: this fixture compiles clean.
@@ -53,14 +60,8 @@ fn method_arg_cross_module_alias_fixture_source() -> String {
 // expand the cross-module alias without a TypeEnv, so it answered ContractUnavailable
 // and wrongly refused this well-typed call outright. Fixed, expand_field_type resolves
 // the alias's real Int parameter and the well-typed call compiles clean.
-test fn w_method_arg_infers_against_cross_module_alias_contract_test() -> Bool {
-  compile_dag_rust_emit_check(
-    method_arg_cross_module_alias_fixture_source(),
-    "src/fixture_cross_module_call.rs",
-    [],
-    []
-  )
-}
+test data w_method_arg_infers_against_cross_module_alias_contract_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(method_arg_cross_module_alias_fixture_source())), "src/fixture_cross_module_call.rs", [], [])
 
 fn method_arg_contract_unavailable_fixture_source() -> String {
   "module fixture.contract_unavailable_probe\n\ntype Plain {\n  count: Int\n}\n\nfn probe(p: Plain, bad_arg: Int) -> Int {\n  p.count(bad_arg)\n}\n"
@@ -71,11 +72,5 @@ fn method_arg_contract_unavailable_fixture_source() -> String {
 // and this repair must not relax that refusal. This fixture must keep refusing
 // (hard diagnostic) unchanged by the repair; it is enrolled to prove the
 // ContractUnavailable boundary itself was not widened.
-test fn w_method_arg_contract_unavailable_boundary_unchanged_test() -> Bool {
-  !compile_dag_rust_emit_check(
-    method_arg_contract_unavailable_fixture_source(),
-    "src/fixture_contract_unavailable_probe.rs",
-    [],
-    []
-  )
-}
+test data w_method_arg_contract_unavailable_boundary_unchanged_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(method_arg_contract_unavailable_fixture_source())), "src/fixture_contract_unavailable_probe.rs")

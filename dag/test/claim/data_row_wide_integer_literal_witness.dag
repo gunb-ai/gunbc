@@ -3,6 +3,12 @@ module test.claim.data_row_wide_integer_literal_witness
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // A NESTED-RECORD DATA ROW WHOSE Int IS ABOVE 2^31 MUST EMIT AS PARSED JSON TEXT.
@@ -35,20 +41,8 @@ fn narrow_literal_row_source() -> String {
   "module probe_narrow_data_row\n\nimport std.types { Int, List }\n\ntype NarrowPair {\n  hi: Int\n  lo: Int\n}\n\ndata narrow_rows: List<NarrowPair> = [NarrowPair { hi: 7, lo: 1 }]\n"
 }
 
-test fn a_wide_integer_in_a_record_data_row_is_parsed_from_json_text() -> Bool {
-  compile_dag_rust_emit_check(
-    wide_literal_row_source(),
-    "src/probe_wide_data_row.rs",
-    ["serde_json::from_str(", "3144134277"],
-    ["serde_json::json!("]
-  )
-}
+test data a_wide_integer_in_a_record_data_row_is_parsed_from_json_text: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(wide_literal_row_source())), "src/probe_wide_data_row.rs", ["serde_json::from_str(", "3144134277"], ["serde_json::json!("])
 
-test fn a_narrow_integer_row_takes_the_same_route() -> Bool {
-  compile_dag_rust_emit_check(
-    narrow_literal_row_source(),
-    "src/probe_narrow_data_row.rs",
-    ["serde_json::from_str("],
-    ["serde_json::json!("]
-  )
-}
+test data a_narrow_integer_row_takes_the_same_route: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(narrow_literal_row_source())), "src/probe_narrow_data_row.rs", ["serde_json::from_str("], ["serde_json::json!("])

@@ -17,8 +17,8 @@ module test.claim.record_emission_candidate_set_witness
 // WHY F2 (single-field ambiguity) ASSERTS EMITTED TEXT and F4 (multi-field ambiguity) ASSERTS A
 // CENSUS: the located AmbiguousAnonymousRecordLiteral diagnostic fires only for literals with more
 // than one field (the walker's children |> count > 1 condition), and it is GateBlocking — a hard
-// diagnostic. compile_dag_rust_emit_check refuses to read the file at all when the compile carries
-// any hard diagnostic, so F4's emitted text is NOT readable through that host and its refusal is
+// diagnostic. A row reads no emitted file when the compile carries any hard diagnostic -- the
+// refusal is reported and the file is not readable, so F4's emitted text is NOT readable and its refusal is
 // asserted where located diagnostics are observable: the compile diagnostic census, class-pinned
 // AND subject-pinned (the subject for this class is the sorted candidate names joined on '|', so
 // "LanegDupA|LanegDupB" says the refusal is about THESE two structs, not about the fixture being
@@ -31,6 +31,13 @@ import std.process { ProcessExit }
 import gunbc.compile_census_probe { blocking_class_census, blocking_subject_census, census_verdict, census_verdict_all, census_exit }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // The changed arms' refusal string, verbatim from the merge base (05_emit_rust.dag renders it for
@@ -40,38 +47,23 @@ data refusal_text: String = "compile_error!(\"ambiguous anonymous record literal
 // F1: single field, ZERO candidates reachable from the consumer scope (the consumer imports only
 // the function, so no record type summary is in scope) — the changed single-field arm's
 // zero-candidate pass-through renders the bare value, exactly the merge-base render.
-fn w_single_field_pass_through() -> Bool {
-  compile_dag_rust_emit_check(
-    "module laneg_single_res_consumer\n\nimport test.fixture.laneg_single_res_provider \{\n  takes_solo,\n\}\n\nfn probe() -> Int \{\n  takes_solo(s: \{ v: 7 \})\n\}\n",
-    "src/laneg_single_res_consumer.rs",
-    ["takes_solo(7)"],
-    [refusal_text, "LanegSolo \{"]
-  )
+fn w_single_field_pass_through() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module laneg_single_res_consumer\n\nimport test.fixture.laneg_single_res_provider \{\n  takes_solo,\n\}\n\nfn probe() -> Int \{\n  takes_solo(s: \{ v: 7 \})\n\}\n"))
 }
 
 // F2: single field, TWO same-shape candidates — the changed single-field arm's refusal, read from
 // the emitted call site (no hard diagnostic here: the located diagnostic needs >1 field). The
 // negative assertion pins the silent pick the refusal replaces: had the arm chosen first, the call
 // would carry a LanegDupS1 struct literal.
-fn w_single_field_refusal() -> Bool {
-  compile_dag_rust_emit_check(
-    "module laneg_single_amb_consumer\n\nimport test.fixture.laneg_single_amb_provider \{\n  takes_ds1,\n\}\n\nfn probe() -> Int \{\n  takes_ds1(a: \{ w: 7 \})\n\}\n",
-    "src/laneg_single_amb_consumer.rs",
-    ["takes_ds1(compile_error!(\"ambiguous anonymous record literal shape; add a nominal type\"))"],
-    ["takes_ds1(LanegDupS1 \{", "takes_ds1(LanegDupS2 \{"]
-  )
+fn w_single_field_refusal() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module laneg_single_amb_consumer\n\nimport test.fixture.laneg_single_amb_provider \{\n  takes_ds1,\n\}\n\nfn probe() -> Int \{\n  takes_ds1(a: \{ w: 7 \})\n\}\n"))
 }
 
 // F3: multi field, exactly ONE candidate — the changed multi-field arm's singleton renders the
 // nominal struct literal. The negative assertion pins the tuple pass-through the singleton replaces:
 // a zero-candidate fall-through would have rendered `takes_point((1, 2))`.
-fn w_multi_field_nominal_struct() -> Bool {
-  compile_dag_rust_emit_check(
-    "module laneg_multi_res_consumer\n\nimport test.fixture.laneg_multi_res_provider \{\n  takes_point,\n\}\n\nfn probe() -> Int \{\n  takes_point(p: \{ x: 1, y: 2 \})\n\}\n",
-    "src/laneg_multi_res_consumer.rs",
-    ["LanegPoint \{", "x: 1", "y: 2"],
-    [refusal_text, "(1, 2)"]
-  )
+fn w_multi_field_nominal_struct() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module laneg_multi_res_consumer\n\nimport test.fixture.laneg_multi_res_provider \{\n  takes_point,\n\}\n\nfn probe() -> Int \{\n  takes_point(p: \{ x: 1, y: 2 \})\n\}\n"))
 }
 
 // F4: multi field, TWO same-shape candidates with identical field types (no hint narrowing is
@@ -93,17 +85,14 @@ fn laneg_multi_amb_source() -> String {
   "module laneg_multi_amb_consumer\n\nimport test.fixture.laneg_multi_amb_provider \{\n  takes_da,\n\}\n\nfn probe() -> Int \{\n  takes_da(a: \{ left: 1, right: 2 \})\n\}\n"
 }
 
-test fn single_field_literal_passes_through_bare_value() -> Bool {
-  w_single_field_pass_through()
-}
+test data single_field_literal_passes_through_bare_value: CompileFixtureRow =
+  row_with_emitted_text(w_single_field_pass_through(), "src/laneg_single_res_consumer.rs", ["takes_solo(7)"], [refusal_text, "LanegSolo \{"])
 
-test fn single_field_ambiguous_literal_emits_the_refusal() -> Bool {
-  w_single_field_refusal()
-}
+test data single_field_ambiguous_literal_emits_the_refusal: CompileFixtureRow =
+  row_with_emitted_text(w_single_field_refusal(), "src/laneg_single_amb_consumer.rs", ["takes_ds1(compile_error!(\"ambiguous anonymous record literal shape; add a nominal type\"))"], ["takes_ds1(LanegDupS1 \{", "takes_ds1(LanegDupS2 \{"])
 
-test fn multi_field_literal_emits_nominal_struct() -> Bool {
-  w_multi_field_nominal_struct()
-}
+test data multi_field_literal_emits_nominal_struct: CompileFixtureRow =
+  row_with_emitted_text(w_multi_field_nominal_struct(), "src/laneg_multi_res_consumer.rs", ["LanegPoint \{", "x: 1", "y: 2"], [refusal_text, "(1, 2)"])
 
 test fn multi_field_ambiguous_literal_refuses_with_located_diagnostic() -> ProcessExit {
   w_multi_field_located_refusal()

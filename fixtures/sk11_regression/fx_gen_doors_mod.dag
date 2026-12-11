@@ -1,0 +1,38 @@
+module fixtures.sk11_regression.fx_gen_doors_mod
+
+// sc611 leg shapes: cross-module doors whose declared return is an instantiated coproduct
+// (nested), plus a std.optional door, arms qualified and matched in nested layers.
+
+type Box<T> { inner: T }
+
+type Outcome2<T>
+  = Ok { value: T }
+  | Err { reason: String }
+
+fn ingest(r: List<Int>) -> Outcome2<Box<List<Int>>> {
+  if r |> count > 0 {
+    Ok { value: Box { inner: r } }
+  } else {
+    Err { reason: "empty" }
+  }
+}
+
+fn pick(xs: List<Int>) -> Outcome2<Int> {
+  if xs |> count > 0 {
+    Ok { value: 1 }
+  } else {
+    Err { reason: "no" }
+  }
+}
+
+fn locate(b: Box<List<Int>>) -> Outcome2<Int> {
+  pick(b.inner)
+}
+
+fn first_opt(k: Int) -> std.optional.Optional<Int> {
+  if k > 0 {
+    std.optional.optional_present(k)
+  } else {
+    std.optional.optional_absent()
+  }
+}

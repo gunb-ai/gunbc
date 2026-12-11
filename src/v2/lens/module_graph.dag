@@ -7,7 +7,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, contains, fold_list, is_empty, list_reverse, empty_map, map_insert }
+import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, contains, fold_list, is_empty, list_map, list_reverse, empty_map, map_insert }
 import v2.std.witness { map_get_checked }
 import std.optional {
   Absent,
@@ -32,12 +32,20 @@ import v2.std.qualified_name {
   QualifiedName,
   qualified_name_to_dotted_string
 }
-import v2.std.symbol_index {
-  SymbolIndex,
-  empty_symbol_index
-}
 import v2.std.text { String, string_eq }
-import v2.compiler.program_assembly { located_module_roots_from_source_root_ingest }
+import v2.compiler.program_assembly {
+  dag_prepared_grammar,
+  dag_prepared_lex,
+  located_module_roots_from_source_root_ingest,
+}
+import v2.compiler.module_file_read {
+  ModuleFileAbsent,
+  ModuleFileDisagrees,
+  ModuleFileNoDeclaration,
+  ModuleFileRead,
+  ModuleFileUnread,
+  module_source_read,
+}
 import v2.compiler.reference_site_collector {
   ReferenceSiteCollection,
   UnreadableModuleRoot,
@@ -52,7 +60,6 @@ import v2.compiler.source_authority {
 }
 import v2.cli.repository_layout { repository_tree_of_root_argument }
 import v2.compiler.source_authority_read { source_root_ingest_from_source_refs }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
 import v2.extdeps.languages.dag {
   dag_language_model,
   qualified_name_from_module_node,
@@ -68,6 +75,220 @@ type ImportResolutionFact {
   path: String
   import_module: String
   target_declared: Bool
+}
+
+// THE KEYED ROUTE FOR THE MODULE CENSUS TYPE: ONE MODULE AT A TIME, THE FILE ITS NAME DERIVES.
+//
+// The census route (module_declaration_facts_live, a host builtin that walked every pool root and
+// parsed everything under them) is deleted with gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated: a whole-corpus read is not what a consumer that asks
+// about NAMED modules ever needed, and the compiler already owns the only authority on where a module
+// name's file is and on how a module file is read. So a consumer that asks "is module M declared, and
+// at which path?" asks about M, by name, and gets the answer from the one file the layout derives for
+// that name, parsed by the compiler's own front end (v2.compiler.module_file_read
+// module_source_observation: v2.compiler.parse's prepared grammar, tokenize, normalize and
+// module_root_bindings). Nothing here walks a pool root, and no second declaration reader is minted
+// (gunbc.design_argument::single_authority).
+//
+// THREE OUTCOMES STAY APART, because their meanings are opposite:
+//   READ            -- the file is listed in its parent directory and parsed; the reading carries the
+//                      module name and that path (the same path form the keyed host read returned).
+//   NOT THERE       -- the name derives no file at all, or the parent listing enumerated its entries
+//                      and did not contain the file. This is the only answer that licenses "retired".
+//   UNREADABLE      -- the file listed but could not be read, tokenized, parsed or normalized, or its
+//                      parent directory could not be listed at all, with the host's own cause carried.
+//                      An unreadable module is NOT a declared module and NOT a retired one: a consumer
+//                      that answers "retired?" with a Bool must discharge `unread` separately, because
+//                      an I/O or parse failure may never read as retirement (the operator's ruling on
+//                      the interpreter back doors, 2026-12-07).
+// Two differences from the deleted census are deliberate and conservative. The census answered "not a
+// module" for a file whose module binding did not parse, while this route calls that UNREADABLE, so a
+// damaged file is refused rather than silently reclassified as absent. And a file that PARSES but
+// DECLARES ANOTHER MODULE at the path this name derives is NOT THERE: the name's path holds someone
+// else's module, so this name is not declared there -- the cause says what the file does declare, and
+// an answer of READ means the file at the derived path declared exactly the name asked about.
+type ModuleDeclarationReading
+  = ModuleDeclarationRead { fact: ModuleDeclarationFact }
+  | ModuleDeclarationNotThere { module_name: String, cause: String }
+  | ModuleDeclarationUnreadable { module_name: String, cause: String }
+
+// THE READING OF EVERY NAMED MODULE, one per name asked about, in the order asked. The three states
+// live in ONE list because keeping them in three parallel lists would let a name answer from the wrong
+// list, which is the failure this route exists to remove.
+fn module_declaration_readings(module_names: List<String>) -> List<ModuleDeclarationReading> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => list_map(
+      xs: module_names,
+      f: fn(n) {
+        ModuleDeclarationUnreadable {
+          module_name: n,
+          cause: "the dag grammar refused to prepare, so no module file could be read",
+        }
+      },
+    )
+    Accepted { value: prepared } => {
+      let lex = dag_prepared_lex()
+      list_map(
+        xs: module_names,
+        f: fn(name) {
+          match module_source_read(module_name: name, prepared: prepared, lex: lex) {
+            ModuleFileRead { path: p, declared_module: d, imports: _ } =>
+              ModuleDeclarationRead { fact: ModuleDeclarationFact { module: d, path: p } },
+            // The reader's own admission (v2.compiler.module_file_read reference_present at the one
+            // boundary) refuses a mis-headed file before this site sees it; no compare lives here.
+            ModuleFileDisagrees { path: p, requested: _, declared: d } =>
+              ModuleDeclarationNotThere {
+                module_name: name,
+                cause: concat("the file at ", concat(p, concat(" declares ", concat(d, ": it is not the file this name's path holds")))),
+              },
+            ModuleFileAbsent { path: p, established: e, cause: c } =>
+              if e {
+                ModuleDeclarationNotThere { module_name: name, cause: c }
+              } else {
+                ModuleDeclarationUnreadable {
+                  module_name: name,
+                  cause: concat("the parent listing could not state whether ", concat(p, " is listed, so its absence is not established: ", c)),
+                }
+              }
+            ModuleFileNoDeclaration { path: p, cause: c } =>
+              ModuleDeclarationNotThere {
+                module_name: name,
+                cause: concat(p, concat(" is present and parses, and carries no module line: ", c)),
+              }
+            ModuleFileUnread { path: p, cause: c } =>
+              ModuleDeclarationUnreadable { module_name: name, cause: concat(p, concat(": ", c)) }
+          }
+        },
+      )
+    }
+  }
+}
+
+// The reading of ONE named module: its own file, read once.
+fn module_declaration_reading(module_name: String) -> ModuleDeclarationReading {
+  match module_declaration_readings(module_names: [module_name]) {
+    Cons { head: reading, tail: _ } => reading
+    Empty => ModuleDeclarationUnreadable {
+      module_name: module_name,
+      cause: "no reading was taken",
+    }
+  }
+}
+
+// The facts a caller wants when its question is "which of THESE modules are declared". A caller whose
+// question is "is this one retired?" takes `module_declaration_readings` and discharges `unread`.
+fn module_declaration_facts_for(module_names: List<String>) -> List<ModuleDeclarationFact> {
+  fold_list(
+    xs: module_declaration_readings(module_names: module_names),
+    empty: [],
+    cons: fn(acc, reading) {
+      match reading {
+        ModuleDeclarationRead { fact: f } => list_snoc_item(xs: acc, item: f)
+        ModuleDeclarationNotThere { module_name: _, cause: _ } => acc
+        ModuleDeclarationUnreadable { module_name: _, cause: _ } => acc
+      }
+    },
+  )
+}
+
+fn module_declaration_unread(readings: List<ModuleDeclarationReading>) -> List<ModuleDeclarationReading> {
+  fold_list(
+    xs: readings,
+    empty: [],
+    cons: fn(acc, reading) {
+      match reading {
+        ModuleDeclarationRead { fact: _ } => acc
+        ModuleDeclarationNotThere { module_name: _, cause: _ } => acc
+        ModuleDeclarationUnreadable { module_name: _, cause: _ } => list_snoc_item(xs: acc, item: reading)
+      }
+    },
+  )
+}
+
+fn module_declaration_not_there(readings: List<ModuleDeclarationReading>) -> List<String> {
+  fold_list(
+    xs: readings,
+    empty: [],
+    cons: fn(acc, reading) {
+      match reading {
+        ModuleDeclarationRead { fact: _ } => acc
+        ModuleDeclarationNotThere { module_name: m, cause: _ } => list_snoc_item(xs: acc, item: m)
+        ModuleDeclarationUnreadable { module_name: _, cause: _ } => acc
+      }
+    },
+  )
+}
+
+// THE READING FOR ONE NAME inside a reading list -- the lookup a per-ref consumer uses. Absent means no
+// reading was taken for that name, which a consumer treats exactly like UNREADABLE: nothing is retired.
+fn module_declaration_reading_for(
+  readings: List<ModuleDeclarationReading>,
+  module_name: String,
+) -> Optional<ModuleDeclarationReading> {
+  fold_list(
+    xs: readings,
+    empty: Absent,
+    cons: fn(acc, reading) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if module_declaration_reading_name(reading: reading) == module_name {
+            Present { value: reading }
+          } else {
+            Absent
+          }
+      }
+    },
+  )
+}
+
+fn module_declaration_reading_name(reading: ModuleDeclarationReading) -> String {
+  match reading {
+    ModuleDeclarationRead { fact: f } => f.module
+    ModuleDeclarationNotThere { module_name: m, cause: _ } => m
+    ModuleDeclarationUnreadable { module_name: m, cause: _ } => m
+  }
+}
+
+fn module_is_declared(module_name: String) -> Bool {
+  match module_declaration_reading(module_name: module_name) {
+    ModuleDeclarationRead { fact: _ } => true
+    ModuleDeclarationNotThere { module_name: _, cause: _ } => false
+    ModuleDeclarationUnreadable { module_name: _, cause: _ } => false
+  }
+}
+
+// THE IMPORTS OF ONE NAMED MODULE, from its own file's parsed `import` declarations
+// (v2.compiler.module_file_read module_source_read: the normalized tree's captured import targets,
+// never text). This is the keyed answer to the question the deleted census route
+// import_resolution_facts_live asked over every pool root: "does module C import module O?" is one
+// module's own file, read once.
+//
+// THE EMPTY ANSWER IS FAIL-CLOSED, AND THAT IS THE POINT. An unreadable, absent or module-line-less
+// file yields no imports, so a consumer asserting "the caller imports the owner" REFUSES when it
+// cannot read the caller -- it never passes on a file it could not see. A consumer that must tell
+// "imports nothing" from "could not read" takes module_source_read itself and keeps the four arms.
+fn module_import_names(module_name: String) -> List<String> {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => []
+    Accepted { value: prepared } =>
+      match module_source_read(module_name: module_name, prepared: prepared, lex: dag_prepared_lex()) {
+        ModuleFileRead { path: _, declared_module: _, imports: names } => names
+        ModuleFileAbsent { path: _, established: _, cause: _ } => []
+        ModuleFileNoDeclaration { path: _, cause: _ } => []
+        ModuleFileUnread { path: _, cause: _ } => []
+        ModuleFileDisagrees { path: _, requested: _, declared: _ } => []
+      }
+  }
+}
+
+// Does the named module import `imported`, by the dotted spelling its own import line carries?
+fn module_imports_module(module_name: String, imported: String) -> Bool {
+  fold_list(
+    xs: module_import_names(module_name: module_name),
+    empty: false,
+    cons: fn(acc, name) { if acc { true } else { string_eq(a: name, b: imported) } }
+  )
 }
 
 type ModuleDependencyEdge {
@@ -226,7 +447,6 @@ data no_reference_derived_edges: List<ModuleDependencyEdge> = []
 data no_reference_sites: FreeMonoid<ReferenceSite> = Empty
 
 type ReferenceDerivedPool {
-  index: SymbolIndex
   trees: Map<String, Node>
   roster: FreeMonoid<QualifiedName>
   qn_by_path: Map<String, QualifiedName>
@@ -237,9 +457,9 @@ type ReferenceDerivedPool {
   context: Outcome<v2.compiler.name_resolve.ResolutionContext>
 }
 
-// record_declarations rides beside the root for the same reason ModuleBindingSource carries it:
-// the record rehome erased it from the root, and the pool's symbol index answers the
-// declared-payload question from it (v2.compiler.symbol_index_fill symbol_index_fill_module_root).
+// record_declarations and resource_declarations ride beside the root for the same reason
+// ModuleBindingSource carries them: the record rehome erased them from the root, and the located
+// record/resource symbol lists are what an index fill over a located root consumes.
 type LocatedModuleRoot {
   path: String
   root: Node
@@ -660,7 +880,6 @@ fn no_reference_derived_context() -> Outcome<v2.compiler.name_resolve.Resolution
 
 fn empty_reference_derived_pool() -> ReferenceDerivedPool {
   ReferenceDerivedPool {
-    index: empty_symbol_index(),
     trees: empty_map(),
     roster: Empty,
     qn_by_path: empty_map(),
@@ -703,12 +922,6 @@ fn reference_derived_pool_from_located_roots(
       match qualified_name_from_module_node(root: item.root) {
         Rejected { diagnostics: _ } =>
           ReferenceDerivedPool {
-            index: symbol_index_fill_module_root(
-              index: pool.index,
-              root: item.root,
-              record_declarations: item.record_declarations,
-              resource_declarations: item.resource_declarations
-            ),
             trees: map_insert(m: pool.trees, key: item.path, value: item.root),
             roster: pool.roster,
             qn_by_path: pool.qn_by_path,
@@ -716,12 +929,6 @@ fn reference_derived_pool_from_located_roots(
           }
         Accepted { value: module_qn, diagnostics: _ } =>
           ReferenceDerivedPool {
-            index: symbol_index_fill_module_root(
-              index: pool.index,
-              root: item.root,
-              record_declarations: item.record_declarations,
-              resource_declarations: item.resource_declarations
-            ),
             trees: map_insert(m: pool.trees, key: item.path, value: item.root),
             roster: list_snoc_item(xs: pool.roster, item: module_qn),
             qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn),
@@ -741,7 +948,6 @@ fn reference_derived_pool_from_located_roots(
     }
   )
   ReferenceDerivedPool {
-    index: base.index,
     trees: base.trees,
     roster: base.roster,
     qn_by_path: base.qn_by_path,

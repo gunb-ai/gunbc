@@ -31,8 +31,8 @@ data host_seam_evaluator_answer_body_has_no_shared_binding: IntegrationConcern =
     ],
   },
   question: "Where does a host seam's IMPLEMENTATION live so that the emitter's bridge rendering and the evaluator's dynamic answer are the same generated artifact, given that .dag cannot call into the host runtime and the selection table (std.host_seam_realization) is already shared?",
-  sightings: [
-    ConcernSighting {
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
       revision: "dd8c0b75fa7a961499f882f7d100f7aeaf8fb65f",
       evidence: FreeSemigroup {
         head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "v2_eval_realize_bytes_octets") },
@@ -40,6 +40,7 @@ data host_seam_evaluator_answer_body_has_no_shared_binding: IntegrationConcern =
       },
       account: "PR #17613 rev 3 put the identity-keyed decision before ordinary body admission and added the evaluator's realization arm. What was established AT THIS REVISION is that the two answer bodies EXIST in source and are each reachable on their own route -- the evaluator's fold in v2.compiler.eval::v2_eval_realize_bytes_octets, and the Rust the emitter renders for the same roster row (the bytes_octets literal inside v1.compiler.runtime_rust::rt_header). No case executed the evaluator's body yet: the dynamic-call fixture landed later (next sighting), so what is recorded here is existence and reachability, not execution. The v2 lane ruled on the review that rev 3 establishes the DECISION and NOT done-when (c), because the answer body is authored twice.",
     },
+    tail: [
     ConcernSighting {
       revision: "9f1c2c98fa4cf5b8e0f14ef22cf2ec05fe70c7bb",
       evidence: FreeSemigroup {
@@ -50,6 +51,18 @@ data host_seam_evaluator_answer_body_has_no_shared_binding: IntegrationConcern =
       },
       account: "At this revision the dynamic-call fixture EXECUTES the evaluator's answer body (dag/test/claim/host_seam_eval_realization.dag: a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path), under supplied, matching type facts -- so both bodies are now executed rather than merely present, one per route, and still nothing keeps them equal: the selection is one generated table (std.host_seam_realization) while the implementation is two authored answers that happen to agree. That is the gap the row records, and why done-when (c) stays unestablished in this slice.",
     },
-  ],
+    ConcernSighting {
+      revision: "a94f6344279b4b276b50f9eb51c3a444a1130940",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.extdeps.runtimes.v2_evaluator", decl_name: "v2_eval_call_primitive") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "v2_eval_realize_bytes_octets") },
+          CitesDeclaration { declaration: decl_ref(module_path: "std.primitives", decl_name: "builtin_registry_surface_names") },
+        ],
+      },
+      account: "THE BLOCKER, STATED PLAINLY, AT THIS REVISION (the branch base this row is edited on; measured there, recorded by this change). At the v2 lane's request this session searched for the route by which the v2 dynamic evaluator could obtain the answer of a primitive whose implementation is the single emitter literal that gunbc.plans.interpreter_back_doors requires -- the ruling that a function has a .dag body OR one authored native Rust literal, with the interpreter's dispatch GENERATED from that literal, never both. It identified NO SANCTIONED EXECUTABLE ROUTE at this revision, and four measurements say why. Scope of that claim, stated so it is not read past itself: measurement (1) is a keyword search over one file, which is evidence about what that file imports and is NOT a reachability proof over the evaluator's whole closure; nothing here asserts that no route can exist, only that no sanctioned executable route was identified. (1) v2.compiler.eval imports no execution surface at all: no std.process, no Command, no compile_dag_rust (zero matches in the file), so the evaluator cannot compile or run a literal. (2) The evaluator's only primitive answers today are coerce and int_add, hand-written in v2.extdeps.runtimes.v2_evaluator::v2_eval_call_primitive, which reads its arguments positionally -- an answer authored BESIDE the binding rather than generated from it, which is this row's own model, and v2.compiler.eval::v2_eval_realize_bytes_octets is a third such answer. (3) The literal route's counterpart is the V1 interpreter, and its dispatch is NOT generated at this revision: 132 hand-written arm \"free_call.<name>\" sites in src/v1/stage0/src/v1_interpreter.rs keyed by spelling, with no .dag that generates them, and std.primitives::builtin_registry_surface_names is a hand-authored name list. (4) The two shortcuts that remain are both forbidden: the ambient builtin table by spelling (the names series refuses a minted or by-spelling binder outright), and a new host hook, which would be a fresh interpreter back door of exactly the kind that plan's layer 5 deletes (try_resolved_declaration_realization, try_witness_evaluation_dispatch). CONSEQUENCE: for a seam whose implementation is an emitter literal the evaluator has no sanctioned EXECUTABLE route to that implementation's answer identified at this revision, so the plan's done-when (c) is not reachable by this lane's evaluator arm alone, whatever it is given. TWO SHAPES would clear it and THIS ROW DOES NOT CHOOSE between them, which is the v2 lane's ruling: P1, the literal route also EMITS a GENUINELY EXECUTABLE, MECHANICALLY DERIVED representation of the implementation -- derived from the one authored implementation, keyed by identity, and RUNNABLE by the evaluator, with no per-operation hand-written Rust on either side. A shared datum that merely identifies the operation, paired with an answer the evaluator still hand-writes, is NOT P1: it would leave the two answer bodies authored twice, which is the defect this row exists to close; P2, the evaluator gets ONE sanctioned host dispatch keyed by declaration identity and generated from that same literal, with no per-operation arm anywhere. Which of the two is the least general rule belongs to the authority over gunbc.plans.interpreter_back_doors, not to this lane, and the operator escalation of 2026-12-08 (park (c) as blocked on layer 3, or staff layer 3's design) was open AT SIGHTING TIME, which is the standing this sentence records; it has since closed by default approval of option A, recorded in gunbc.design_ruling::host_seam_done_when_c_parked_on_emitter_literal_layer_3_2026_12_08, so read it as history. And the prerequisite is narrower than layer 3's completion: layer 3 is the EARLIEST prerequisite, not the discharge. Completing it does not by itself establish the plan's done-when (c) -- that layer's design must additionally show that the binding it produces is CONSUMABLE by the v2 dynamic evaluator, and until it does, that consumability is a SEPARATELY OWNED PREREQUISITE, recorded as this row's own gap rather than as a task layer 3 owes automatically. One consequence is already decided by the constraint rather than by taste: while this is undecided NO seam among the 51 rostered HostRealizedSeam rows can be a first row -- bytes_octets belongs to that plan's layer 4, and the text and collection families (string_length, char_at, substring, string_contains, trim, list_push, list_at) to its layer 3.",
+    },
+    ],
+  },
   disposition: Open,
 }

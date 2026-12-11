@@ -10,7 +10,7 @@ import gunbc.workspace_allocation { WorkspaceReservation, workspace_reservation_
 import gunbc.workspace_money_codec { workspace_money_json }
 import gunbc.fabric.fabric_control_plane { fabric_money_reservation_ref }
 import gunbc.auth.approval_capability { utc_instant_is_canonical }
-import product.fabric.budget { MoneyAccount, release_money, AccountAdvanced }
+import product.fabric.budget { MoneyAccount, release_money, AccountAdvanced, money_fence_of }
 import extdeps.languages.json.emit { json_object, json_kv, json_string, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, FieldRead }
 
@@ -45,7 +45,7 @@ fn workspace_release_derive(reservation: WorkspaceReservation, released_at: Time
   if !utc_instant_is_canonical(t: released_at) { WorkspaceReleaseRefused { reason: "release timestamp is not canonical UTC" } }
   else { match release_money(
     a: reservation.money_account, reference: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer),
-    generation: reservation.money_generation, reason: workspace_release_reason, released_at: released_at,
+    fence: money_fence_of(account: reservation.money_account.account, reference: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer), generation: reservation.money_generation), reason: workspace_release_reason, released_at: released_at,
   ) {
     AccountAdvanced { account: advanced } => WorkspaceReleasePrepared { plan: WorkspaceReleasePlan {
       reservation: reservation, released_at: released_at, released_account: advanced,

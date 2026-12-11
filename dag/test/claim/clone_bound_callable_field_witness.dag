@@ -3,6 +3,13 @@ module test.claim.clone_bound_callable_field_witness
 import std.types { Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // A CALLABLE FIELD HID ITS DECLARED TYPE FROM THE WELL-FORMEDNESS FIXPOINT.
@@ -28,35 +35,20 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // except the field is a callable, and it is the arm that goes red without the descent. Measuring
 // only the second would not distinguish a repair from a corpus in which every parameter is bounded.
 
-fn a_plain_field_carries_the_declared_types_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_callable_plain\n\ntype PlainRow<K, V> {\n  k: K\n  v: V\n}\n\ntype PlainHolder<K, V> {\n  row: PlainRow<K, V>\n}\n",
-    "src/probe_callable_plain.rs",
-    ["pub struct PlainHolder<K: Clone, V: Clone>"],
-    ["compile_error"]
-  )
+fn a_plain_field_carries_the_declared_types_bounds() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_callable_plain\n\ntype PlainRow<K, V> {\n  k: K\n  v: V\n}\n\ntype PlainHolder<K, V> {\n  row: PlainRow<K, V>\n}\n"))
 }
 
-fn a_callable_argument_carries_the_declared_types_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_callable_arg\n\ntype ArgFlag = ArgOn | ArgOff\n\ntype ArgRow<K, V> {\n  k: K\n  v: V\n}\n\ntype ArgHolder<K, V> {\n  ready: fn(ArgRow<K, V>) -> ArgFlag\n}\n",
-    "src/probe_callable_arg.rs",
-    ["pub struct ArgHolder<K: Clone, V: Clone>"],
-    ["compile_error"]
-  )
+fn a_callable_argument_carries_the_declared_types_bounds() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_callable_arg\n\ntype ArgFlag = ArgOn | ArgOff\n\ntype ArgRow<K, V> {\n  k: K\n  v: V\n}\n\ntype ArgHolder<K, V> {\n  ready: fn(ArgRow<K, V>) -> ArgFlag\n}\n"))
 }
 
 // THE RETURN POSITION IS THE SAME FACT, and it is a separate arm because it travels a different
 // accessor: the argument types live on `.params` and the return type lives on `.inferred`, so an
 // implementation that descended into one and not the other would pass the arm above and still leave
 // the corpus red. This arm is what forbids that half-repair.
-fn a_callable_return_carries_the_declared_types_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_callable_ret\n\ntype RetFlag = RetOn | RetOff\n\ntype RetRow<K, V> {\n  k: K\n  v: V\n}\n\ntype RetHolder<K, V> {\n  build: fn(RetFlag) -> RetRow<K, V>\n}\n",
-    "src/probe_callable_ret.rs",
-    ["pub struct RetHolder<K: Clone, V: Clone>"],
-    ["compile_error"]
-  )
+fn a_callable_return_carries_the_declared_types_bounds() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_callable_ret\n\ntype RetFlag = RetOn | RetOff\n\ntype RetRow<K, V> {\n  k: K\n  v: V\n}\n\ntype RetHolder<K, V> {\n  build: fn(RetFlag) -> RetRow<K, V>\n}\n"))
 }
 
 // THE CONVERSE CONTROL, and it is the one that keeps the descent honest rather than merely wide.
@@ -64,27 +56,18 @@ fn a_callable_return_carries_the_declared_types_bounds() -> Bool {
 // parameters that no declaration bounds must stay bare. Without this arm, "bound every parameter
 // mentioned inside an arrow" would pass every arm above -- and a spurious bound is not free, it
 // tightens the emitted signature and refuses callers instantiating with a non-Clone type.
-fn a_callable_over_unbounded_parameters_stays_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_callable_bare\n\ntype BareFlag = BareOn | BareOff\n\ntype BareHolder<K> {\n  decide: fn(K) -> BareFlag\n}\n",
-    "src/probe_callable_bare.rs",
-    ["pub struct BareHolder<K>"],
-    ["pub struct BareHolder<K: Clone>"]
-  )
+fn a_callable_over_unbounded_parameters_stays_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_callable_bare\n\ntype BareFlag = BareOn | BareOff\n\ntype BareHolder<K> {\n  decide: fn(K) -> BareFlag\n}\n"))
 }
 
-test fn a_plain_field_still_carries_its_bounds() -> Bool {
-  a_plain_field_carries_the_declared_types_bounds()
-}
+test data a_plain_field_still_carries_its_bounds: CompileFixtureRow =
+  row_with_emitted_text(a_plain_field_carries_the_declared_types_bounds(), "src/probe_callable_plain.rs", ["pub struct PlainHolder<K: Clone, V: Clone>"], ["compile_error"])
 
-test fn a_callable_argument_position_carries_its_bounds() -> Bool {
-  a_callable_argument_carries_the_declared_types_bounds()
-}
+test data a_callable_argument_position_carries_its_bounds: CompileFixtureRow =
+  row_with_emitted_text(a_callable_argument_carries_the_declared_types_bounds(), "src/probe_callable_arg.rs", ["pub struct ArgHolder<K: Clone, V: Clone>"], ["compile_error"])
 
-test fn a_callable_return_position_carries_its_bounds() -> Bool {
-  a_callable_return_carries_the_declared_types_bounds()
-}
+test data a_callable_return_position_carries_its_bounds: CompileFixtureRow =
+  row_with_emitted_text(a_callable_return_carries_the_declared_types_bounds(), "src/probe_callable_ret.rs", ["pub struct RetHolder<K: Clone, V: Clone>"], ["compile_error"])
 
-test fn a_callable_over_unbounded_parameters_gains_no_bound() -> Bool {
-  a_callable_over_unbounded_parameters_stays_bare()
-}
+test data a_callable_over_unbounded_parameters_gains_no_bound: CompileFixtureRow =
+  row_with_emitted_text(a_callable_over_unbounded_parameters_stays_bare(), "src/probe_callable_bare.rs", ["pub struct BareHolder<K>"], ["pub struct BareHolder<K: Clone>"])

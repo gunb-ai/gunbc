@@ -1,0 +1,60 @@
+module test.claim.unary_prefix_emitted_text_witness
+
+import std.types { String, List }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture
+}
+
+// WHAT THIS MODULE WITNESSES. The emitted-text half of the unary-prefix operator wall: what the
+// EMITTED RUST says about a prefix operator's attachment point. Its partner, the VALUE half
+// (v2.test.claim.manual.unary_prefix_values), evaluates the same trees and refuses when a value is
+// wrong; this one reads the emission, which is where the defect was actually located. Both are read
+// off the same tree by the same front end, and this one runs on the route that owns a row: `gunbc
+// test` compiles each fixture with the compiler under test and compares the emitted text, in the
+// fixture-row route (src/v1/stage0/src/cli_run/fixture_row_route.rs).
+
+// THE EMITTED-RUST CHANNEL: the emitter reads the same tree the parser built, so the emitted text
+// carries the same defect. The claim-facing oracle is the emitted-text arm of a fixture row
+// (#gunbc.instruments.multi_module_compile_fixture::row_with_emitted_text) -- a substring oracle over
+// the emitted Rust (src/v1/stage0/src/
+// emitted_closure_compile_host.rs; the pattern is v2.test.claim.compilation_unit_witness).
+// Int unary/binary operators route through runtime helpers, NOT literal -/: an Int Neg emits
+// v1_rt::int_neg(x) and Sub emits v1_rt::int_sub(a, b) (src/v1/05_emit_rust.dag emit_typed_expr),
+// so the substrings below are the OBSERVED emission (windowed dump, BuildBuddy invocation 1568cdbd-614c-4486-8b2a-feee235f82f1):
+//   -1 - 2 - 3  ->  v1_rt::int_sub(v1_rt::int_sub(v1_rt::int_neg(1), 2), 3)   (fixed: neg on the 1)
+//   -(1 - 2 - 3)->  v1_rt::int_neg(v1_rt::int_sub(v1_rt::int_sub(1, 2), 3))   (bug: neg on the row)
+// Four poles, not two: the positive arms show the fixed tree's text occurs and the bug's text is
+// absent; the NON-VACUITY poles build the bug's very trees by explicit parentheses and show they
+// really do emit the refused text -- so the excludes are executed, not hand-derived. A check that
+// returned false because the fixture was REFUSED would fail the positive arms, so a green here is
+// evidence emission happened, not of a vacuous substring miss.
+
+fn emit_probe(source: String, emit_path: String, includes: List<String>, excludes: List<String>) -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), emit_path, includes, excludes)
+}
+
+// ONE CLAIM, FOUR CHECKS. The claim on main was a single `-> Bool` witness that chained the four
+// emit probes with `&&`; a row is data, so the conjunction is not an operator applied to rows but a
+// row whose checks are the four -- `rows_all` is exactly the shape the old `&&` chain had, held when
+// every check holds and naming the first that does not. The identity is unchanged, and so is the
+// non-vacuity design: each pole states the text it requires AND the bug's text it forbids.
+test data unary_prefix_emitted_text_follows_the_tree: CompileFixtureRow =
+  rows_all([
+    emit_probe(
+      source: "module probe.unary_prefix.minus\n\nfn probe_case() -> Int {\n  -1 - 2 - 3\n}\n", emit_path: "src/probe_unary_prefix_minus.rs", includes: ["int_sub(v1_rt::int_sub(v1_rt::int_neg(1), 2), 3)"], excludes: ["int_neg(v1_rt::int_sub(v1_rt::int_sub(1, 2), 3))"]
+    ),
+    emit_probe(
+      source: "module probe.unary_prefix.minusbug\n\nfn probe_case() -> Int {\n  -(1 - 2 - 3)\n}\n", emit_path: "src/probe_unary_prefix_minusbug.rs", includes: ["int_neg(v1_rt::int_sub(v1_rt::int_sub(1, 2), 3))"], excludes: ["int_sub(v1_rt::int_sub(v1_rt::int_neg(1), 2), 3)"]
+    ),
+    emit_probe(
+      source: "module probe.unary_prefix.bang\n\nfn probe_case(t: Bool, f: Bool) -> Bool {\n  !t && f && t\n}\n", emit_path: "src/probe_unary_prefix_bang.rs", includes: ["((!t.clone() && f.clone()) && t.clone())"], excludes: ["!((t.clone() && f.clone()) && t.clone())"]
+    ),
+    emit_probe(
+      source: "module probe.unary_prefix.bangbug\n\nfn probe_case(t: Bool, f: Bool) -> Bool {\n  !(t && f && t)\n}\n", emit_path: "src/probe_unary_prefix_bangbug.rs", includes: ["!((t.clone() && f.clone()) && t.clone())"], excludes: ["((!t.clone() && f.clone()) && t.clone())"]
+    )
+  ])

@@ -3,12 +3,14 @@ module test.claim.compute.restricted_compile_claims_witness
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, UnitMemoryGrantExceeded, UnitEndedWithoutResult, work_refusal_detail, work_outcome_ending }
-import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums }
+import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums, restricted_compile_claim_trace_line }
 import std.algebra { string_contains }
 import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal }
+import gunbc.target_invocation { ClaimRouteEvalStepStanding, ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged }
 import gunbc.compute.restricted_compile_serve {
   RestrictedClaimRunMember, RestrictedClaimModuleDecided, RestrictedClaimRunOutcomes, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer,
+  RestrictedClaimRunCutShort, RestrictedClaimRunCutShortUnread, restricted_claim_members_claims_text,
   restricted_claim_run_outcomes, restricted_claim_outcome_is_stored, restricted_claim_attempt_identity,
   RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_unit_ending_refusal,
 }
@@ -39,10 +41,15 @@ fn w_members() -> List<RestrictedClaimRunMember> {
 }
 
 data w_build_output: String = "   Compiling v1-compiler v0.1.0\n    Finished `release` profile [optimized] target(s)\n✓ compile.frontend done in 10 seconds"
-data w_af_held: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1"
-data w_ag_held: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_af_held: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
+data w_ag_held: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
 data w_ag_failed: String = "//test/claim/a_witness:g DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1"
-data w_bh_held: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_bh_held: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
+// A HELD claim the build judged over its eval-step budget, and one the build did not judge: the first as the route
+// prints a blocking standing, the second as a route that was not asked to judge prints it.
+data w_ag_blocked: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks"
+data w_ag_unjudged: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_standing=unjudged"
+data w_ag_bare: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
 data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
 
 fn w_body(lines: List<String>) -> String {
@@ -65,6 +72,8 @@ fn w_is_no_result(o: RestrictedClaimRunOutcomes?) -> Bool {
       RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true
       RestrictedClaimRunNoResult { exit_status: _, reason: _ } => true
       RestrictedClaimRunDecided { modules: _ } => false
+      RestrictedClaimRunCutShort { finished: _, killed: _, not_run: _ } => false
+      RestrictedClaimRunCutShortUnread { ending: _, reason: _ } => true
     }
   }
 }
@@ -78,14 +87,43 @@ fn w_outcome_word(o: WorkOutcome) -> String {
   }
 }
 
+fn w_modules_words(modules: List<RestrictedClaimModuleDecided>) -> String {
+  join(map(modules, m => join([m.member.entry, w_outcome_word(o: m.outcome), to_string(value: count(m.verdicts))], " ")), "; ")
+}
+
 fn w_decided_words(o: RestrictedClaimRunOutcomes?) -> String {
   match o {
     Absent => "unread"
     Present { value: v } => match v {
       RestrictedClaimRunEndedWithoutAnswer { ending: _ } => "ended-without-answer"
       RestrictedClaimRunNoResult { exit_status: _, reason } => concat("no-result: ", reason)
-      RestrictedClaimRunDecided { modules } => join(map(modules, m => join([m.member.entry, w_outcome_word(o: m.outcome), to_string(value: count(m.verdicts))], " ")), "; ")
+      RestrictedClaimRunDecided { modules } => w_modules_words(modules: modules)
+      RestrictedClaimRunCutShort { finished, killed, not_run } =>
+        join(["finished [", w_modules_words(modules: finished), "] killed ", killed.entry, " not-run [", join(map(not_run, m => m.entry), "; "), "]"], "")
+      RestrictedClaimRunCutShortUnread { ending: _, reason } => concat("cut-short-unread: ", reason)
     }
+  }
+}
+
+// Each decided module's claims' standings as words, modules separated by "; ".
+fn w_standing_word(s: ClaimRouteEvalStepStanding?) -> String {
+  match s {
+    Absent => "none"
+    Present { value: v } => match v {
+      ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => "admits"
+      ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => "blocks"
+      ClaimEvalStepsUnjudged => "unjudged"
+    }
+  }
+}
+
+fn w_standing_words(o: RestrictedClaimRunOutcomes?) -> String {
+  match o {
+    Present { value: v } => match v {
+      RestrictedClaimRunDecided { modules } => join(map(modules, m => join(map(m.verdicts, c => w_standing_word(s: c.eval_step_standing)), " ")), "; ")
+      _ => "undecided"
+    }
+    Absent => "unread"
   }
 }
 
@@ -103,6 +141,30 @@ test fn a_claim_that_did_not_hold_fails_its_module_and_is_not_stored() -> Bool {
     == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1"
     && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_unobserved], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
       == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
+}
+
+// RED: a HELD claim whose eval-step standing blocks makes its module WorkFailed with exit 2 -- a budget refusal, not a
+// verdict on the claim -- and leaves it unstored, though the route itself exited 0 because every claim held; the other
+// module is still stored. The claim keeps the verdict it gave, and its standing travels with it.
+test fn a_held_claim_whose_standing_blocks_fails_its_module_unstored() -> Bool {
+  let decided = w_outcomes(lines: [w_af_held, w_ag_blocked, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_decided_words(o: decided) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+    && w_standing_words(o: decided) == "admits blocks; admits"
+}
+
+// RED: a HELD line the build did not judge -- with no standing word, as from a route not asked to judge, or with the
+// route's own `unjudged` -- is not admitted, so its module is not stored. Absence is never read as admitted.
+test fn a_held_claim_that_was_not_judged_is_not_stored() -> Bool {
+  let bare = w_outcomes(lines: [w_af_held, w_ag_bare, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0")
+  w_decided_words(o: bare) == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+    && w_standing_words(o: bare) == "admits unjudged; admits"
+    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_unjudged, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+      == "dag/test/claim/a_witness.dag failed:2 2; dag/test/claim/b_witness.dag stored 1"
+}
+
+// A claim that did not hold carries no standing and is decided as before: the standing is asked only of held claims.
+test fn a_claim_that_did_not_hold_carries_no_standing() -> Bool {
+  w_standing_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123")) == "admits none; admits"
 }
 
 // RED: a label answered twice, a label not answered, and a located line for a label the request did not derive are
@@ -210,4 +272,88 @@ test fn the_restricted_shape_admits_a_claims_request_and_nothing_wider() -> Bool
     && !w_admitted(operation: ["claims", "dag/test/claim/a_witness.dag"])
     && !w_admitted(operation: ["compile", "dag/x.dag", "dag/y.dag"])
     && !w_admitted(operation: ["gate", "//test/claim:all"])
+}
+
+// ── A RUN CUT SHORT AT THE MEMORY LIMIT, READ MODULE BY MODULE (gunbc.design_ruling
+// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08) ───────────────────────────
+//
+// Three modules, each its own `gunbc test` process; before each one the claim line's xargs writes that module's trace
+// line (restricted_compile_claim_trace_line), spelled here by the units' own function.
+
+fn w_three() -> List<RestrictedClaimRunMember> {
+  concat(w_members(), [w_member(entry: "dag/test/claim/c_witness.dag", functions: ["k"], labels: ["//test/claim/c_witness:k"], identity: "identity-c")])
+}
+
+fn w_trace(entry: String) -> String {
+  match w_three() |> filter(m => m.entry == entry) |> first {
+    Present { value: m } => restricted_compile_claim_trace_line(labels: m.labels)
+    Absent => ""
+  }
+}
+
+data w_a: String = "dag/test/claim/a_witness.dag"
+data w_b: String = "dag/test/claim/b_witness.dag"
+data w_c: String = "dag/test/claim/c_witness.dag"
+data w_ck_held: String = "//test/claim/c_witness:k HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits"
+
+fn w_oom(lines: List<String>) -> RestrictedClaimRunOutcomes? {
+  match restricted_unit_ending_of_markers(service_result: "oom-kill", exit_code: "killed", exit_status: "KILL") {
+    RestrictedUnitEndingUnread { reason: _ } => none
+    RestrictedUnitEndingRead { ending } => Present { value: restricted_claim_run_outcomes(members: w_three(), body: w_body(lines: lines), ending: ending) }
+  }
+}
+
+// THE CLAIMS FILE holds one line per module, its labels separated by one space, in request order.
+test fn the_claims_file_is_one_line_per_module() -> Bool {
+  restricted_claim_members_claims_text(members: w_three())
+    == "//test/claim/a_witness:f //test/claim/a_witness:g\n//test/claim/b_witness:h\n//test/claim/c_witness:k\n"
+}
+
+// GREEN: killed while its second module ran, the run keeps the first module's verdicts (stored: every claim held), names
+// the second as the killed one, and the third as never started. The killed module is never decided -- not from a partial
+// answer, and not even from a complete one, since its process did not exit.
+test fn a_run_killed_in_its_second_module_keeps_the_first_and_names_the_second() -> Bool {
+  let expected = concat(concat("finished [", w_a), " stored 2] killed dag/test/claim/b_witness.dag not-run [dag/test/claim/c_witness.dag]")
+  w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)])) == expected
+    && w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b), w_bh_held])) == expected
+}
+
+// GREEN: killed in the last module, every module before it is kept and none is left to run; killed in the first, nothing
+// is decided and the other two never started. A finished module whose claim did not hold is kept as failed, not stored.
+test fn the_killed_module_is_the_last_one_that_started() -> Bool {
+  w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_failed, w_trace(entry: w_b), w_bh_held, w_trace(entry: w_c)]))
+    == "finished [dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1] killed dag/test/claim/c_witness.dag not-run []"
+    && w_decided_words(o: w_oom(lines: [w_trace(entry: w_a)]))
+      == "finished [] killed dag/test/claim/a_witness.dag not-run [dag/test/claim/b_witness.dag; dag/test/claim/c_witness.dag]"
+}
+
+// RED: a module that ran to its end is decided only from a complete answer. One of its labels unanswered, or answered
+// twice, makes the whole answer unread -- no module is decided from it.
+test fn a_finished_module_with_an_incomplete_answer_makes_the_answer_unread() -> Bool {
+  w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_trace(entry: w_b)]))
+    && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_ag_held, w_trace(entry: w_b)]))
+    && string_contains(s: w_decided_words(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_trace(entry: w_b)])), pattern: "did not answer each of its labels once")
+}
+
+// RED: trace lines that are not the request's first modules in order, each once -- a later module traced without an
+// earlier one, or one traced twice -- and a verdict for a module that never started each make the answer unread.
+test fn trace_lines_out_of_order_or_an_answer_from_an_unstarted_module_is_unread() -> Bool {
+  w_is_no_result(o: w_oom(lines: [w_trace(entry: w_b), w_bh_held]))
+    && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_a)]))
+    && w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b), w_ck_held]))
+    // CONTROL: the same first module with its trace in place is read.
+    && !w_is_no_result(o: w_oom(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]))
+}
+
+// RED: a kill before any module started -- the build's -- is the ending for every module, as before; and a run that ended
+// otherwise than by the memory limit is not read module by module, even with trace lines present.
+test fn a_kill_before_any_module_or_another_ending_is_not_read_by_module() -> Bool {
+  (match w_oom(lines: []) { Present { value: o } => match o { RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true  _ => false }  Absent => false })
+    && match restricted_unit_ending_of_markers(service_result: "signal", exit_code: "killed", exit_status: "KILL") {
+      RestrictedUnitEndingUnread { reason: _ } => false
+      RestrictedUnitEndingRead { ending } => match restricted_claim_run_outcomes(members: w_three(), body: w_body(lines: [w_trace(entry: w_a), w_af_held, w_ag_held, w_trace(entry: w_b)]), ending: ending) {
+        RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true
+        _ => false
+      }
+    }
 }

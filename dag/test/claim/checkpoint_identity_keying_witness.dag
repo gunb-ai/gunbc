@@ -2,6 +2,13 @@ module test.claim.checkpoint_identity_keying_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing floor migration of src/v1/tests/claim/checkpoint_identity_keying_witness_test.dag
@@ -10,7 +17,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // unresolvable under the required floor; see checkpoint_table_bypasses_identity_note in
 // src/v1/05_emit_rust.dag for the mechanism this reproduces black-box).
 //
-// compile_dag_rust_emit_check drives the real v1 emitter over an inline fixture whose
+// The rows below (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) drive the
+// real v1 emitter over an inline fixture whose
 // imports resolve transitively against the real corpus (build_module_path_index_from_witness_roots),
 // so a fixture field referencing an IMPORTED type carries that type's REAL declaring-module
 // path as its resolved identity (type_reference_decl_file / decl_identity_file), not the
@@ -63,13 +71,13 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 //     namespace scan -- so dag/std/occurrence_identity.dag is never discovered and the
 //     compile fails before v2.std.nat.Nat's own declaration is ever reached, regardless of
 //     T7's coercion/checkpoint fix. This is a pre-existing, orthogonal structural gap in the
-//     compile_dag_rust_emit_check witness-authoring surface (import-closure discovery vs.
+//     the fixture-row witness-authoring surface (import-closure discovery vs.
 //     namespace-only resolution), not a checkpoint-identity-keying defect and not in T7's
 //     scope to repair. Leaving the corresponding test fn in the executing set would red for
 //     the wrong reason and mislead a future reader into re-diagnosing checkpoint identity
 //     keying instead of this namespace-resolution gap -- so, per the same discipline as the
 //     empty-decl_file row, it is recorded here as an honest gap rather than migrated.
-data checkpoint_identity_keying_migration_note: String = "Migrated from src/v1/tests/claim/checkpoint_identity_keying_witness_test.dag per the src-v1-outside-every-workflow-source-root gap: that file's rows are real assertions about rust_scalar_checkpoint_reference_base but cannot execute in CI. Of its seven rows, exactly ONE executes here as real evidence, via compile_dag_rust_emit_check's transitive-import mechanism, which gives a fixture field reference the SAME resolved decl_file as the real declaration it imports -- CORRECTED BY REAL EXECUTION (2026-08-19) from an earlier draft of this file that asserted must_contain: [\"i64\"] for the native-Nat row without having executed it: the real emitted field renders as `pub field: Nat` behind a `crate::std_nat` type-alias import, and the literal substring \"i64\" does not appear in that file at all, because this black-box surface observes the emitter's field rendering one layer downstream of rust_scalar_checkpoint_reference_base's own return value, where a native realization imports the shared alias module rather than inlining the scalar name.\n\nThe remaining SIX rows are honest, permanently-excluded gaps, each confirmed by real execution rather than assumed, none of them deferred to a later commit or PR:\n  - table_present_name_renders_from_the_table (Int, dag/std/integer.dag): EXECUTED at authorship time (bare \"i64\" rendering, confirmed true), then REMOVED from the executing set on 2026-08-19 for real, measured cost -- see checkpoint_identity_keying_int_table_present_cost_note below for the full account. This is a cost gap, not a correctness gap: the assertion is not in doubt, only its right to run in the fast lane.\n  - unknown_declaration_identity_refuses_rather_than_guessing (empty decl_file): unreachable from any ordinary parsed source reference, since every reachable reference carries a real ident_span; the empty-identity arm has no construction path through this surface.\n  - same_spelling_different_declaration_does_not_realize_natively (cross-decl, v2.std.nat.Nat): hard-fails to compile, hard_diagnostics=9, every diagnostic located in src/v2/std/node.dag and none related to Nat/coercion/checkpoint -- v2.std.node references std.occurrence_identity by bare qualified name with no explicit import, and this surface's import-closure-based dependency discovery never follows that namespace-only reference to load dag/std/occurrence_identity.dag.\n  - residue_table_present_int_bypasses_identity (Int under a src/v2 decl path): the same import-closure-vs-namespace-only-resolution gap, reached through a different corpus path -- v2.std.integer.dag itself references v2.std.nat.Nat by bare qualified name with no explicit import (UnlistedImportUse), and its transitive closure also reaches dag/std/measure.dag's 45+ pre-existing UnlistedImportUse diagnostics, none related to Int, Nat, coercion, or checkpoint rendering. hard_diagnostics is nonzero purely from this unrelated closure; the target file is never emitted and checkpoint identity keying is never exercised for this fixture.\n  - residue_table_present_string_bypasses_identity: RETIRED at the source level, not reproduced here -- structural_declaration_modules_for (v1.compiler.coercion) now enrolls \"String\" => [\"src/v2/std/text.dag\", \"dag/std/string_type.dag\"], both of which DO declare String (type String = FreeMonoid<Char>), correcting an earlier draft of this note that claimed no such v2 declaration path existed. The legacy oracle's residue row is replaced by two CLOSED rows (table_present_string_refuses_under_structural_declaration_text / _string_type asserting == none), mirroring table_present_hash_refuses_under_structural_declaration; like that Hash row, the String closure is evidenced by the legacy oracle's authored assertion plus the coercion.dag source, not by this black-box surface, and is not migrated here for the same reason.\n  - table_present_hash_refuses_under_structural_declaration (the CLOSED Hash row): not reproduced here either -- the legacy oracle's own note records this row as already CLOSED (structural_declaration_modules_for enrolls Hash), so it needs no black-box migration; the closure is evidenced by the legacy oracle's authored assertion plus the coercion.dag source, not by this surface.\n\nFive of the six gaps are structural properties of the compile_dag_rust_emit_check witness-authoring surface itself (import-closure dependency discovery vs. namespace-only resolution) or of unclaimed scope (String), NOT checkpoint-identity-keying defects; the sixth (table_present_name_renders_from_the_table) is a real-cost gap, also not a checkpoint-identity-keying defect. NONE are in T7's scope to repair. No test fn for any of the six is included in the executing set, to avoid a red whose real cause is unrelated to what the row's name claims to test."
+data checkpoint_identity_keying_migration_note: String = "Migrated from src/v1/tests/claim/checkpoint_identity_keying_witness_test.dag per the src-v1-outside-every-workflow-source-root gap: that file's rows are real assertions about rust_scalar_checkpoint_reference_base but cannot execute in CI. Of its seven rows, exactly ONE executes here as real evidence, via the fixture rows' transitive-import mechanism, which gives a fixture field reference the SAME resolved decl_file as the real declaration it imports -- CORRECTED BY REAL EXECUTION (2026-08-19) from an earlier draft of this file that asserted must_contain: [\"i64\"] for the native-Nat row without having executed it: the real emitted field renders as `pub field: Nat` behind a `crate::std_nat` type-alias import, and the literal substring \"i64\" does not appear in that file at all, because this black-box surface observes the emitter's field rendering one layer downstream of rust_scalar_checkpoint_reference_base's own return value, where a native realization imports the shared alias module rather than inlining the scalar name.\n\nThe remaining SIX rows are honest, permanently-excluded gaps, each confirmed by real execution rather than assumed, none of them deferred to a later commit or PR:\n  - table_present_name_renders_from_the_table (Int, dag/std/integer.dag): EXECUTED at authorship time (bare \"i64\" rendering, confirmed true), then REMOVED from the executing set on 2026-08-19 for real, measured cost -- see checkpoint_identity_keying_int_table_present_cost_note below for the full account. This is a cost gap, not a correctness gap: the assertion is not in doubt, only its right to run in the fast lane.\n  - unknown_declaration_identity_refuses_rather_than_guessing (empty decl_file): unreachable from any ordinary parsed source reference, since every reachable reference carries a real ident_span; the empty-identity arm has no construction path through this surface.\n  - same_spelling_different_declaration_does_not_realize_natively (cross-decl, v2.std.nat.Nat): hard-fails to compile, hard_diagnostics=9, every diagnostic located in src/v2/std/node.dag and none related to Nat/coercion/checkpoint -- v2.std.node references std.occurrence_identity by bare qualified name with no explicit import, and this surface's import-closure-based dependency discovery never follows that namespace-only reference to load dag/std/occurrence_identity.dag.\n  - residue_table_present_int_bypasses_identity (Int under a src/v2 decl path): the same import-closure-vs-namespace-only-resolution gap, reached through a different corpus path -- v2.std.integer.dag itself references v2.std.nat.Nat by bare qualified name with no explicit import (UnlistedImportUse), and its transitive closure also reaches dag/std/measure.dag's 45+ pre-existing UnlistedImportUse diagnostics, none related to Int, Nat, coercion, or checkpoint rendering. hard_diagnostics is nonzero purely from this unrelated closure; the target file is never emitted and checkpoint identity keying is never exercised for this fixture.\n  - residue_table_present_string_bypasses_identity: RETIRED at the source level, not reproduced here -- structural_declaration_modules_for (v1.compiler.coercion) now enrolls \"String\" => [\"src/v2/std/text.dag\", \"dag/std/string_type.dag\"], both of which DO declare String (type String = FreeMonoid<Char>), correcting an earlier draft of this note that claimed no such v2 declaration path existed. The legacy oracle's residue row is replaced by two CLOSED rows (table_present_string_refuses_under_structural_declaration_text / _string_type asserting == none), mirroring table_present_hash_refuses_under_structural_declaration; like that Hash row, the String closure is evidenced by the legacy oracle's authored assertion plus the coercion.dag source, not by this black-box surface, and is not migrated here for the same reason.\n  - table_present_hash_refuses_under_structural_declaration (the CLOSED Hash row): not reproduced here either -- the legacy oracle's own note records this row as already CLOSED (structural_declaration_modules_for enrolls Hash), so it needs no black-box migration; the closure is evidenced by the legacy oracle's authored assertion plus the coercion.dag source, not by this surface.\n\nFive of the six gaps are structural properties of the the fixture-row witness-authoring surface itself (import-closure dependency discovery vs. namespace-only resolution) or of unclaimed scope (String), NOT checkpoint-identity-keying defects; the sixth (table_present_name_renders_from_the_table) is a real-cost gap, also not a checkpoint-identity-keying defect. NONE are in T7's scope to repair. No test fn for any of the six is included in the executing set, to avoid a red whose real cause is unrelated to what the row's name claims to test."
 
 // checkpoint_identity_keying_int_table_present_cost_note: table_present_name_renders_from_the_table
 // (Int, dag/std/integer.dag) was authored and confirmed executing (bare "i64" rendering) before
@@ -83,7 +91,7 @@ data checkpoint_identity_keying_migration_note: String = "Migrated from src/v1/t
 // real corpus work, not a fabricated or copied-accumulator cost-shape defect subject to
 // gunbc.design_argument::how_to_work's mandatory-fix rule: dag/std/integer.dag genuinely imports std.measure transitively,
 // and this same file's own comments already document std.measure as a heavy corpus subgraph
-// (45+ pre-existing UnlistedImportUse diagnostics). compile_dag_rust_emit_check compiles that
+// (45+ pre-existing UnlistedImportUse diagnostics). A row compiles that
 // whole closure for real, per fixture, because reproducing the exact real (dag_name, decl_file)
 // pair black-box is the entire point of this witness-authoring surface -- there is no narrower
 // import that still resolves Int's decl_file to the real dag/std/integer.dag.
@@ -139,17 +147,8 @@ fn checkpoint_identity_keying_cross_decl_source() -> String {
 fn checkpoint_identity_keying_int_table_present_bypass_source() -> String {
   "module test.claim.checkpoint_identity_keying_int_table_present_bypass\nimport v2.std.integer { Int }\n\ntype Wrapper {\n  field: Int\n}\n"
 }
-
-// w_table_present_name_renders_from_the_table has no test fn: see
-// checkpoint_identity_keying_int_table_present_cost_note. Retained as the honest specification
-// of the assertion that executed and passed before removal for real, measured cost.
-fn w_table_present_name_renders_from_the_table() -> Bool {
-  compile_dag_rust_emit_check(
-    checkpoint_identity_keying_table_present_source(),
-    "src/test_claim_checkpoint_identity_keying_table_present.rs",
-    ["i64"],
-    []
-  )
+fn w_table_present_name_renders_from_the_table() -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(checkpoint_identity_keying_table_present_source())), "src/test_claim_checkpoint_identity_keying_table_present.rs", ["i64"], [])
 }
 
 // SINCE THE Nat DE-FORK (operator ruling A, 2026-09-30) std.nat Nat is the inductive declaration,
@@ -157,18 +156,12 @@ fn w_table_present_name_renders_from_the_table() -> Bool {
 // positions -- so the field now renders the realization itself. The subject is unchanged: the std
 // declaration, which no Rust checkpoint row names, still realizes natively, and neither an enum
 // path nor a shared-layer wrap appears where its field is declared.
-fn w_table_absent_name_realizes_natively_for_the_std_declaration() -> Bool {
-  compile_dag_rust_emit_check(
-    checkpoint_identity_keying_table_absent_native_source(),
-    "src/test_claim_checkpoint_identity_keying_table_absent_native.rs",
-    ["pub field: i64"],
-    ["Nat::", "Rc<Nat>"]
-  )
+fn w_table_absent_name_realizes_natively_for_the_std_declaration() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(checkpoint_identity_keying_table_absent_native_source()))
 }
 
-test fn table_absent_name_realizes_natively_for_the_std_declaration() -> Bool {
-  w_table_absent_name_realizes_natively_for_the_std_declaration()
-}
+test data table_absent_name_realizes_natively_for_the_std_declaration: CompileFixtureRow =
+  row_with_emitted_text(w_table_absent_name_realizes_natively_for_the_std_declaration(), "src/test_claim_checkpoint_identity_keying_table_absent_native.rs", ["pub field: i64"], ["Nat::", "Rc<Nat>"])
 
 // same_spelling_different_declaration_does_not_realize_natively has NO test fn here: see
 // checkpoint_identity_keying_migration_note. Its fixture (checkpoint_identity_keying_cross_decl_source)
@@ -183,7 +176,7 @@ test fn table_absent_name_realizes_natively_for_the_std_declaration() -> Bool {
 // dag/std/measure.dag, which independently carries 45+ of its own pre-existing UnlistedImportUse
 // diagnostics (Area, One, Volume, PlaneAngle, Time, Currency, Dimensionless, etc. -- corpus debt
 // with no relation to Int, Nat, coercion, or checkpoint rendering). hard_diagnostics is nonzero
-// purely from this unrelated closure; the target file is never emitted and compile_dag_rust_emit_check
+// purely from this unrelated closure; the target file is never emitted and the row's check
 // fast-fails before checkpoint identity keying is ever exercised for this fixture. Confirmed by real
 // execution, not inference. Retained as a documented gap rather than an executing (and misleadingly
 // failing) test, per the same discipline as the cross-decl row above.
