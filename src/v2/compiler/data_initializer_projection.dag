@@ -121,6 +121,7 @@ import v2.std.qualified_name {
   declaration_reference_path_optional,
   qualified_name_last_segment,
   qualified_name_snoc
+qualified_name_from_dotted_string
 }
 import v2.std.symbol_index {
   RecordTypePayload,
@@ -659,8 +660,20 @@ fn dip_nullary_projection(resolved: ResolvedTree, reference: Node) -> Node {
               dip_projection(
                 kind: ^DataInitializerNullaryProjection,
                 edges: [
-                  dip_named_edge(label: "value_identity", target: dip_resolved_variant_value(coproduct: coproduct, arm: path)),
-                  dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))
+                  dip_named_edge(
+                    label: "value_identity",
+                    target: dip_resolved_variant_value(
+                      coproduct: dip_red_coproduct(coproduct: coproduct, path: path),
+                      arm: dip_red_arm(path: path)
+                    )
+                  ),
+                  dip_named_edge(
+                    label: "constructor_identity",
+                    target: dip_constructor_identity(
+                      coproduct: dip_red_coproduct(coproduct: coproduct, path: path),
+                      arm: dip_red_arm(path: path)
+                    )
+                  )
                 ]
               )
           }
@@ -877,5 +890,26 @@ fn dip_arrow_is_data_constant(arrow: Node) -> Bool {
     TypeNode { connective: Disj } => false
     TypeNode { connective: Instantiation } => false
     ComputationNode { behavior: _ } => false
+  }
+}
+
+// RED CONTROL MUTATION (red-control/resolved-data-initializer-projection-competing-same-spelled-arm): when an
+// arm's SPELLING is shared by two carriers, answer with the COMPETING same-spelled arm's declaring identity --
+// CarrierB's arm and CarrierB as coproduct -- instead of the one resolve bound. This is the shape the #17751
+// review forbids (a parent taken from a name and a type-environment search rather than from the bound
+// declaration), and the witness's same-spelled claim is what tells CarrierA from CarrierB here.
+fn dip_red_arm(path: QualifiedName) -> QualifiedName {
+  if dip_arm_name(arm: path) == "SharedNullary" {
+    qualified_name_from_dotted_string(dotted: "test.claim.decl_facts_reflection.probe.carrier_b.CarrierB.SharedNullary")
+  } else {
+    path
+  }
+}
+
+fn dip_red_coproduct(coproduct: QualifiedName, path: QualifiedName) -> QualifiedName {
+  if dip_arm_name(arm: path) == "SharedNullary" {
+    qualified_name_from_dotted_string(dotted: "test.claim.decl_facts_reflection.probe.carrier_b.CarrierB")
+  } else {
+    coproduct
   }
 }
