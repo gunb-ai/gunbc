@@ -3434,6 +3434,40 @@ fn match_arm_join_diagnostics(unified_arm_type: Node, arm: ArmInferResult, scope
   }
 }
 
+// A synthesized arm reference arrives at the checker already carrying its parent's conserved
+// identity (gunbc.plans.interpreter_back_doors::nullary-inhabitants-is-compiler-generated): the
+// nullary realization mints each arm with VariantParentDeclaration { declaration }, and the checker
+// types it THROUGH THAT DECLARATION -- declaration_node_of_ref is the resolver's identity-keyed
+// read (name AND module must both agree with the ref), never a caller-scope name lookup. An
+// unstamped variable keeps the ordinary paths below, so authored programs are unaffected.
+fn stamped_variant_arm_admission(texpr: Node, name: String, expected: Node?, scope: InferScope) -> InferResult? {
+  match texpr.expr_data {
+    ExprVar { binding_kind: bk } =>
+      match bk {
+        Present { value: VariantValueBinding { parent_enum: _, parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } =>
+          match declaration_node_of_ref(d: d, env: scope.type_env) {
+            Present { value: owner } =>
+              let declared_owner = match expected_variant_owner_instantiation(expected: expected, name: name, scope: scope) {
+                Present { value: exp_enum } =>
+                  if declaration_ref_of_declaration_node(decl: exp_enum, source_indices: scope.type_env.source_indices, env: scope.type_env) == Present { value: d } { exp_enum } else { owner }
+                Absent => owner
+              }
+              Present { value: ok_infer(texpr: make_named_expr_node(
+                occurrence_identity: texpr.occurrence_identity,
+                name: name,
+                expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: authored_name_at(source_indices: scope.type_env.source_indices, node: declared_owner), parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } },
+                children: [],
+                inferred: Present { value: Resolved { node: declared_owner } },
+                span: texpr.span,
+                name_span: texpr.span)) }
+            Absent => none
+          }
+        _ => none
+      }
+    _ => none
+  }
+}
+
 fn infer_expr(texpr: Node, scope: InferScope, expected: Node?) -> InferResult {
   with_expected_where_refinement_diags(
     result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
@@ -11376,6 +11410,9 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         Present { value: decided } =>
           expected_decided_variant_value(texpr: texpr, name: name, decided: decided, expected: expected, scope: scope)
         Absent =>
+      match stamped_variant_arm_admission(texpr: texpr, name: name, expected: expected, scope: scope) {
+        Present { value: admitted } => admitted
+        Absent =>
       if kernel_spelling_ambiguous_and_unbound(name: name, scope: scope) {
         ambiguous_reference_refusal(name: name, candidates: kernel_variant_owner_candidates(env: scope.type_env, name: name), span: span, scope: scope)
       } else {
@@ -11551,6 +11588,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   }
               }
           }
+      }
       }
       }
       }

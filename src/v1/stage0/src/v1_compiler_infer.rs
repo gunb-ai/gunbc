@@ -4854,6 +4854,69 @@ pub fn match_arm_join_diagnostics(
     }
 }
 
+pub fn stamped_variant_arm_admission(
+    texpr: Rc<Node>,
+    name: String,
+    expected: Option<Rc<Node>>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<InferResult>> {
+    match (*texpr.expr_data.clone()).clone() {
+        ExprData::ExprVar {
+            binding_kind: bk, ..
+        } => {
+            match bk.clone().as_deref().cloned() {
+                Some(VarBindingKind::VariantValueBinding {
+                    parent_identity: ref __rc_parent_identity,
+                    ..
+                }) if matches!(__rc_parent_identity.as_ref(), VariantParentIdentity::VariantParentIdentified { key: ref __rc_key, .. } if matches!(__rc_key.as_ref(), VariantParentKey::VariantParentDeclaration { declaration: _, .. })) =>
+                {
+                    let VariantParentIdentity::VariantParentIdentified {
+                        key: ref __rc_key, ..
+                    } = __rc_parent_identity.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    let VariantParentKey::VariantParentDeclaration { declaration: d, .. } =
+                        __rc_key.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    match crate::v1_compiler_infer_env::declaration_node_of_ref(
+                        d.clone(),
+                        scope.type_env.clone(),
+                    ) {
+                        Some(owner) => {
+                            let declared_owner = match expected_variant_owner_instantiation(expected, name.clone(), scope.clone()) {
+    Some(exp_enum) => if (crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(exp_enum.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) == Some(d.clone())) {
+            exp_enum.clone()
+        } else {
+            owner.clone()
+        },
+    std::option::Option::None => owner.clone(),
+};
+                            Some(ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprVar {
+    binding_kind: Some(Rc::new(VarBindingKind::VariantValueBinding {
+    parent_enum: crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), declared_owner.clone()),
+    parent_identity: Rc::new(VariantParentIdentity::VariantParentIdentified {
+    key: Rc::new(VariantParentKey::VariantParentDeclaration {
+    declaration: d.clone(),
+}),
+}),
+})),
+}), Rc::new(vec![]), Some(Rc::new(InferredNode::Resolved {
+    node: declared_owner.clone(),
+})), texpr.span.clone(), texpr.span.clone())))
+                        }
+                        std::option::Option::None => std::option::Option::None,
+                    }
+                }
+                _ => std::option::Option::None,
+            }
+        }
+        _ => std::option::Option::None,
+    }
+}
+
 pub fn infer_expr(
     texpr: Rc<Node>,
     scope: Rc<InferScope>,
@@ -18099,19 +18162,26 @@ pub fn infer_expr_body(
                         expected.clone(),
                         scope.clone(),
                     ),
-                    std::option::Option::None => {
-                        if kernel_spelling_ambiguous_and_unbound(name.clone(), scope.clone()) {
-                            ambiguous_reference_refusal(
-                                name.clone(),
-                                kernel_variant_owner_candidates(
-                                    scope.type_env.clone(),
+                    std::option::Option::None => match stamped_variant_arm_admission(
+                        texpr.clone(),
+                        name.clone(),
+                        expected.clone(),
+                        scope.clone(),
+                    ) {
+                        Some(admitted) => admitted.clone(),
+                        std::option::Option::None => {
+                            if kernel_spelling_ambiguous_and_unbound(name.clone(), scope.clone()) {
+                                ambiguous_reference_refusal(
                                     name.clone(),
-                                ),
-                                span.clone(),
-                                scope.clone(),
-                            )
-                        } else {
-                            match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
+                                    kernel_variant_owner_candidates(
+                                        scope.type_env.clone(),
+                                        name.clone(),
+                                    ),
+                                    span.clone(),
+                                    scope.clone(),
+                                )
+                            } else {
+                                match v1_rt::map_get(&scope.locals.clone(), name.clone()) {
     Some(binding) => {
                 let scope_parent = lookup_variant_parent_enum(scope.clone(), name.clone());
 match scope_parent.clone() {
@@ -18263,8 +18333,9 @@ Rc::new(InferResult {
 },
 },
 }
+                            }
                         }
-                    }
+                    },
                 },
             }
         }
