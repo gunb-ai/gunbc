@@ -195,7 +195,7 @@ fn durable_hold_release_assess(
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: owner) {
         HoldReleaseRefused { refusal: HoldReleaseHeldByAnotherOwner { generation: g, holder: holder } }
-      } else if match fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: presented) {
+      } else if match fence_identity_verdict(current: hold_fence_of(hold: hold, generation: g), presented: hold_fence_of(hold: hold, generation: presented.generation)) {
         Present { value: _ } => true
         Absent => false
       } {
