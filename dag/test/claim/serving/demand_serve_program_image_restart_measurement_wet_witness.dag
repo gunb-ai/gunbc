@@ -52,21 +52,44 @@ import gunbc.resolved_program_store_root { resolved_program_store_root }
 // first entry of the served-handler row the ingress binding admits (gunbc.roadmap.roadmap_ingress
 // roadmap_ingress_served_handlers). The roots are the deployment's own -- a run of the serve program
 // outside them would key and resolve a closure the units never start.
-fn w_serve_args() -> List<String> {
+//
+// WHY THE ARMS DO NOT NAME THE HANDLER IN `--arg`. The handler declares `request_headers:
+// List<ServeRequestHeader>`, and `gunbc run --arg` inhabits only kernel String, Int, Bool and
+// std.types NonEmptyStr: the run verb cannot arm that entry with a list, and this leaf does not
+// widen the run verb. The measurement entry is instead STAGED beside the run (a witness-owned file,
+// written fresh into the same private directory as the binary and its store): a kernel-args function
+// that IMPORTS the real handler and calls it with the request facts a /healthz request carries. The
+// resolve and typing the arms pay are the real handler's own closure -- the same graph the door
+// resolves, keyed by the same rule, from the deployment's own roots -- and the answer compared is
+// the real handler's bytes. Nothing is stubbed and no second serve route exists: this is one claim
+// child that terminates, which a listening door is not (extdeps.gunbc gunbc.WitnessBin.Run waits).
+fn w_measure_text() -> String {
+  concat(
+    "module demand_serve_measure.measure\n\n",
+    "import gunbc.roadmap.roadmap_serve { roadmap_serve_handle }\n",
+    "import extdeps.http.server { ServeRequestHeader }\n\n",
+    "fn measure() -> String {\n",
+    "  let r = roadmap_serve_handle(\n",
+    "    method: \"GET\",\n",
+    "    path: \"/healthz\",\n",
+    "    body: \"\",\n",
+    "    tailscale_identity: \"local\",\n",
+    "    request_headers: [ServeRequestHeader { name: \"accept\", value: \"*/*\" }],\n",
+    "    release_revision: \"0000000000000000000000000000000000000000\",\n",
+    "  )\n",
+    "  concat(to_string(value: r.status), \"|\", r.body)\n",
+    "}\n",
+  )
+}
+
+fn w_measure_args(dir: String) -> List<String> {
   [
     "run",
     "--source-root", "dag",
     "--source-root", "src/v2",
-    "--entry", "dag/gunbc/roadmap/roadmap_ingress.dag",
-    "--function", "roadmap_serve_handle",
-    // The request facts a healthz request carries. /healthz is answered from the request facts and
-    // the release revision alone, so both arms answer the same bytes and neither reaches the plan.
-    "--arg", "method=GET",
-    "--arg", "path=/healthz",
-    "--arg", "body=",
-    "--arg", "tailscale_identity=local",
-    "--arg", "request_headers=[]",
-    "--arg", "release_revision=0000000000000000000000000000000000000000",
+    "--source-root", dir,
+    "--entry", concat(dir, "/measure.dag"),
+    "--function", "measure",
   ]
 }
 
@@ -148,11 +171,12 @@ type WPair {
 fn w_pair(label: String) -> WPair {
   let dir = w_dir(label: label)
   let bin = w_bin(dir: dir, store: true)
-  if bin == "" {
+  let wrote = Filesystem.Write(path: concat(dir, "/measure.dag") as FilePath, content: w_measure_text())
+  if bin == "" || !wrote.success {
     WPair { fill: WChild { code: -1, stdout: "", stderr: "" }, restart: WChild { code: -1, stdout: "", stderr: "" }, staged: false }
   } else {
-    let fill = w_run(bin: bin, args: w_serve_args())
-    let restart = w_run(bin: bin, args: w_serve_args())
+    let fill = w_run(bin: bin, args: w_measure_args(dir: dir))
+    let restart = w_run(bin: bin, args: w_measure_args(dir: dir))
     let cleaned = w_cleanup(dirs: [dir])
     WPair { fill: fill, restart: restart, staged: cleaned }
   }
