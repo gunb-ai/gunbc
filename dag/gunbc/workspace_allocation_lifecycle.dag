@@ -24,7 +24,7 @@ import gunbc.workspace_money_codec { workspace_money_json }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_hold }
 import std.durable_exclusive_hold { HoldSlotFree, hold_fence_of }
-import std.durable_compare_and_set { cas_generation_following }
+import std.durable_compare_and_set { cas_generation }
 import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 import gunbc.fabric.fabric_control_plane { fabric_hold_release_ref, CellHoldEnd, CellHoldEnded, release_reserved_cell_money_generation, fabric_cell_allocation_key, fabric_money_reservation_ref }
 import product.fabric.budget { money_fence_of }
@@ -66,7 +66,7 @@ fn workspace_release_sanitized(cells: FabricAllocationStore, sanitized: Workspac
   // operated cell store's own root), the reservation's recorded slot, and its recorded acquired
   // generation. It is the conserved acquisition identity, not a second authority: a release against a
   // different operated store still refuses, because the recorded root does not name that store.
-  let acquired_generation = match cas_generation_following(prior: reservation.generation - 1) {
+  let acquired_generation = match cas_generation(n: reservation.generation) {
     Present { value: g } => g
     Absent => none
   }

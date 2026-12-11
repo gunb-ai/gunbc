@@ -22,12 +22,12 @@ import product.fabric.selection { SelectedOffer }
 import product.fabric.grant_issue { AttemptNamesAnotherWork }
 import gunbc.host_state_root { isolated_host_state_tree }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store_path }
-import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
+import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run, allocation_witness_run_two }
 import gunbc.fabric.fabric_cell_grant {
   CellGrant, CellGranted, CellAlreadyGranted, CellGrantIssueRefused,
   grant_selected_cell,
   CellGrantSettlement, CellGrantReceiptAdmitted, CellGrantReceiptAlreadyAdmitted, CellGrantReceiptForeign,
-  CellGrantSanitationUnproven, CellGrantSanitationForAnotherCell, settle_cell_grant,
+  CellGrantSanitationUnproven, CellGrantSanitationForAnotherCell, CellGrantSettlementStoreUnavailable, settle_cell_grant,
 }
 import test.claim.fabric.fabric_grant_issuance_witness {
   subject_work, first_attempt, second_attempt, misdirected_attempt, admitted_offer,
@@ -232,6 +232,8 @@ fn cg_settlement_label(s: List<CellGrantSettlement>) -> String {
       CellGrantReceiptForeign { slot_key: _, holder: _, generation: _ } => "foreign"
       CellGrantSanitationUnproven { cell: _, unproven: _ } => "unproven"
       CellGrantSanitationForAnotherCell { slot_key: _, sanitized: _ } => "other-cell"
+      CellGrantSettlementStoreUnavailable { slot_key: _, detail: d } =>
+        if (d as String) == "the presented acquisition names a different hold than the cell being released" { "cross-store" } else { "store-unavailable" }
       _ => "other"
     }
     Empty {} => "none"
@@ -277,5 +279,25 @@ test fn unproven_or_foreign_sanitation_leaves_the_cell_held_by_real_execution() 
     let still_held = cg_read(root: root, attempt: first_attempt) == "grant@1"
     let admitted = cg_settlement_label(s: cg_settle(store: store, receipts: receipts, readiness: cg_ready()))
     unproven == "unproven" && other_cell == "other-cell" && still_held && admitted == "admitted@2"
+  })
+}
+
+// CROSS-STORE ACQUISITION IDENTITY (L5 conservation). A settlement authority whose acquisition fence
+// was RECORDED in store A must not free the same-key hold in a different store B, even when B holds
+// the same slot, owner and generation: the presented acquisition names A's hold, so the assessment
+// refuses it as presented-for-another-hold and B stays held. B's own recorded authority then settles
+// it. This is the control that fails if the release rebuilds the presented fence from the OPERATED
+// store instead of conserving the recorded acquisition identity.
+test fn settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution() -> ProcessExit {
+  allocation_witness_run_two(claim: "settlement_authority_recorded_in_another_store_does_not_free_the_cell_by_real_execution", body: fn(adir, a, bdir, b) {
+    let grants_a = cg_granted(outcomes: cg_grant(store: a, attempt: first_attempt))
+    let receipt_a = cg_receipt(attempt: first_attempt, grants: grants_a, key: "receipt-1")
+    let grants_b = cg_granted(outcomes: cg_grant(store: b, attempt: first_attempt))
+    let b_held_before = cg_read(root: bdir, attempt: first_attempt) == "grant@1"
+    let cross = cg_settlement_label(s: cg_settle(store: b, receipts: receipt_a, readiness: cg_ready()))
+    let b_still_held = cg_read(root: bdir, attempt: first_attempt) == "grant@1"
+    let receipt_b = cg_receipt(attempt: first_attempt, grants: grants_b, key: "receipt-1")
+    let own = cg_settlement_label(s: cg_settle(store: b, receipts: receipt_b, readiness: cg_ready()))
+    b_held_before && cross == "cross-store" && b_still_held && own == "admitted@2"
   })
 }
