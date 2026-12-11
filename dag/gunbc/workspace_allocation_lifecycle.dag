@@ -66,10 +66,7 @@ fn workspace_release_sanitized(cells: FabricAllocationStore, sanitized: Workspac
   // operated cell store's own root), the reservation's recorded slot, and its recorded acquired
   // generation. It is the conserved acquisition identity, not a second authority: a release against a
   // different operated store still refuses, because the recorded root does not name that store.
-  let acquired_generation = match cas_generation(n: reservation.generation) {
-    Present { value: g } => g
-    Absent => none
-  }
+  let acquired_generation = cas_generation(n: reservation.generation)
   match acquired_generation {
     Absent => HoldEndAttemptRefused { slot_key: fabric_cell_allocation_key(slot: reservation.slot), detail: "the recorded acquired generation is not a representable generation; retaining the hold for investigation" }
     Present { value: gen } => release_reserved_cell_money_generation(
