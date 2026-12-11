@@ -636,10 +636,9 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
         Err(refused) => return refused,
     };
     for manifest in manifests {
-        let corrupt = |cause: String| Lookup::Corrupt {
-            entry: manifest.clone(),
-            cause,
-        };
+        // RED CONTROL (demand-serve-program-image, control 3b): an entry that cannot be read or
+        // verified is swallowed as a miss, so the run resolves past it instead of refusing.
+        let corrupt = |_cause: String| Lookup::Miss;
         let text = match std::fs::read_to_string(&manifest) {
             Ok(t) => t,
             // Removed between the listing and the read (the budget's sweep): not this lookup's answer.
@@ -675,10 +674,7 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             Err(e) if is_absent(&e) => return Lookup::Miss,
             Err(e) => return unreadable(root, "reading", &program, e),
         };
-        let corrupt_program = |cause: String| Lookup::Corrupt {
-            entry: program.clone(),
-            cause,
-        };
+        let corrupt_program = |_cause: String| Lookup::Miss;
         if size > FAMILY_BUDGET_BYTES {
             return corrupt_program(format!(
                 "{size} bytes exceed the family budget of {FAMILY_BUDGET_BYTES}"
