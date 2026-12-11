@@ -14555,17 +14555,12 @@ pub fn load_entry_for_functions(
                 // borrows a resolve name, and no zeroed closure_* row stands in for work that did not
                 // happen; the two names a claim reads for "it resolved anyway" stay absent by
                 // construction, which is the fact the receipt is asked to show.
-                let lookup_inclusive = resolve_started.elapsed();
-                let load_started = std::time::Instant::now();
-                let closure_files = record.source_indices.len();
+                let _lookup_inclusive = resolve_started.elapsed();
+                let _load_started = std::time::Instant::now();
+                let _closure_files = record.source_indices.len();
                 let ctx =
                     make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
-                report_reuse_pre_entry_phases(
-                    lookup_inclusive,
-                    load_started.elapsed(),
-                    source_roots,
-                    Some(closure_files),
-                );
+                // RED: the receipt call is absent -- the reuse arm returns silently.
                 return Ok((record.graph, ctx));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
@@ -14725,6 +14720,7 @@ fn report_pre_entry_phases(
 /// load`: handing that graph to the evaluator. Nothing else is recorded, because nothing else
 /// happened: no closure stage ran and no typecheck computed. The names a restart must NOT carry
 /// (`resolve_entry_graph_inclusive`, `closure_typecheck`) are absent by construction, not by erasure.
+#[allow(dead_code)]
 fn report_reuse_pre_entry_phases(
     lookup_inclusive: std::time::Duration,
     load_inclusive: std::time::Duration,
