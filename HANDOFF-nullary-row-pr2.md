@@ -389,3 +389,28 @@ ROUND-3 LATEST (commits 13a808d357e + heal regen pending; manager caution msg_5a
   FINDING to manager with two options (instrument-routed native runner vs. executed
   probe_census-positive + competing ordered-arm witnesses as this round's identity controls).
   -r6 will only be cut if it flips a witness; measured first, never invented.
+
+## Round 4c (merry-bat-646, 2026-12-11): identity witness landed on the single-module fold
+
+- The EXECUTED caller-witness shape is IMPOSSIBLE for owner-vs-caller identity: the caller
+  module cannot bind both homonyms (ambiguous import, by design) and cannot see the OWNER's
+  constructors (the derived-package flattening resolves constructor VALUES in the caller's
+  imports -- measured: ClosureDiagnostics "undefined variable 'IdentityAlpha'"). The hermetic
+  multi-module manifest renders nothing at this seam (measured: emitted 0 file(s) -- the route's
+  hermetic-text arm answered from an empty emission), so the row uses the PROVEN single-module
+  fold: fixtures nullary_identity_a/b/owner are TREE modules; the caller is an inline fixture
+  module (nullary_identity_probe) importing B's sum and owner's fn; the oracle is the CALLER'S
+  EMITTED Rust -- includes A's arms (NullaryIdentitySum::IdentityAlpha/IdentityBeta), excludes
+  B's (IdentityGamma/IdentityDelta). Same instrument that carries the green RustCapability and
+  same-module rows.
+- Fixture-source law (measured): an inline fixture fn MUST carry its return annotation
+  ("expected return type annotation (-> Type)") -- a parse error there reads as
+  `did-not-hold refused=[ParseError ...]` on the row, NOT as a harness refusal.
+- Binary law (measured twice): after ANY src/ change rebuild AND install at
+  <worktree>/target/release/gunbc before `gunbc test` -- the checker refuses StaleBinary by
+  build-slice digest (fresh mirror edits change the checkout's build slice under a
+  not-yet-reinstalled binary).
+- -r6 probe (notes/probe_prep_r7.py) drops the census stamp at the call site and restores the
+  reader's name-repair hop (`_ => type_reference_declaration_ref(...)`): the fold's caller env
+  binds NullaryIdentitySum to B, so the synthesized item emits B's arms and ONLY the identity
+  row flips to DNH.
