@@ -648,6 +648,18 @@ type EmitGraphInfo {
   fn_constructor_tag_bounds: Map<String, List<String>>
   constructor_tag_impl_types: Set<String>
   fn_constructor_tag_params: List<String>
+  // fn_ctor_tag_operand_types: the operand-name bindings of the fn currently being emitted --
+  // pairs "name=TYPE" for every named operand of a resolved discriminant-primitive call (lambda
+  // parameters included) whose census answer is one of the fn's constructor-tag-bounded generics.
+  // The SAME census that bounds the signature and demands the impl answers the operand's type from
+  // the body walk's lambda context, so an unannotated member-lambda parameter carries its formals'
+  // type through the one identity-keyed population (manager msg 3d6d1a11 P1c: the existing
+  // parameter-type authority, never a spelling). Absent entry = no binding; the operand refuses.
+  fn_ctor_tag_operand_types: List<String>
+  // fn_ctor_tag_operand_table: the WHOLE per-fn operand binding table, keyed by declaration
+  // identity the same way as fn_constructor_tag_bounds; the per-fn list above is this table's row
+  // for the fn being emitted. One census, one table, read at both entrances.
+  fn_ctor_tag_operand_table: Map<String, List<String>>
 
   fn_generic_param_names: List<String>
   fn_type_env: TypeEnv
@@ -716,6 +728,8 @@ fn empty_emit_graph_info() -> EmitGraphInfo {
     fn_constructor_tag_bounds: empty_map(),
     constructor_tag_impl_types: empty_set(),
     fn_constructor_tag_params: [],
+    fn_ctor_tag_operand_types: [],
+    fn_ctor_tag_operand_table: empty_map(),
 
     fn_generic_param_names: [],
     fn_type_env: empty_type_env(),
@@ -758,6 +772,8 @@ fn emit_info_with_fn_type_context(emit_info: EmitGraphInfo, generic_param_names:
     fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
     constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
     fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
     fn_generic_param_names: generic_param_names,
     fn_type_env: env,
     fn_return_type: emit_info.fn_return_type,
@@ -799,6 +815,8 @@ fn emit_info_with_fn_return(emit_info: EmitGraphInfo, fn_return_type: Node?) -> 
     fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
     constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
     fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
     fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: emit_info.fn_type_env,
     fn_return_type: fn_return_type,
@@ -845,6 +863,8 @@ fn emit_info_with_expected_type(emit_info: EmitGraphInfo, expected_type: Node?) 
     fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
     constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
     fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
     fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: emit_info.fn_type_env,
     fn_return_type: emit_info.fn_return_type,

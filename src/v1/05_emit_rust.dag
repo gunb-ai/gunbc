@@ -4220,6 +4220,7 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
   let data_items = build_data_item_index(modules: typed.modules)
   let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let ctor_tag_impl_types = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
@@ -4232,8 +4233,10 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: closure_source_indices),
     fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: closure_source_indices),
     fn_constructor_tag_bounds: ctor_tag_bounds,
+    fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
     fn_constructor_tag_params: [],
+    fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
     fielded_variants: base_info.fielded_variants,
     positional_payload_variants: base_info.positional_payload_variants,
@@ -4952,6 +4955,7 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
   let data_items = build_data_item_index(modules: [typed_module])
   let module_index = build_module_index(modules: [typed_module], leaf_owner_modules: base_info.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let ctor_tag_impl_types = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
@@ -4964,8 +4968,10 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
     fn_map_key_bounds: v1_fn_map_key_bound_table(fn_decl_items: base_info.fn_decl_items, type_decl_items: base_info.type_decl_items, type_bounds: map_key_bounded, source_indices: merged_module_source_indices(modules: [typed_module])),
     fn_equality_bounds: v1_fn_equality_bound_table(fn_decl_items: base_info.fn_decl_items, source_indices: merged_module_source_indices(modules: [typed_module])),
     fn_constructor_tag_bounds: ctor_tag_bounds,
+    fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
     fn_constructor_tag_params: [],
+    fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
     fielded_variants: base_info.fielded_variants,
     positional_payload_variants: base_info.positional_payload_variants,
@@ -6423,6 +6429,8 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
     constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
     fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+    fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+    fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
     fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: scope.type_env,
     fn_return_type: emit_info.fn_return_type,
@@ -8616,6 +8624,11 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
               Present { value: ctor_row } => ctor_row
               Absent => []
             },
+            fn_ctor_tag_operand_types: match map_get(emit_info.fn_ctor_tag_operand_table, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
+              Present { value: op_row } => op_row
+              Absent => []
+            },
+            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
             fn_generic_param_names: emit_info.fn_generic_param_names,
             fn_type_env: emit_info.fn_type_env,
             fn_return_type: emit_info.fn_return_type,
@@ -10724,12 +10737,19 @@ fn v1_ctor_tag_operand_type_name_scoped(n: Node, scope: InferScope, emit_info: E
   // the lambda's parameter, is not a type the declaration ever named a tag for. Recognition is
   // the judgment; the routes are only the candidates. When nothing is recognized the operand
   // REFUSES at the realization boundary; a spelling of the value name never reaches emitted text.
+  let from_fn = if nm == "" {
+    ""
+  } else {
+    v1_ctor_tag_operand_type_lookup(rows: emit_info.fn_ctor_tag_operand_types, name: nm)
+  }
   if v1_ctor_tag_type_is_recognized(name: own, scope: scope, emit_info: emit_info) {
     own
   } else if v1_ctor_tag_type_is_recognized(name: from_binder, scope: scope, emit_info: emit_info) {
     from_binder
   } else if v1_ctor_tag_type_is_recognized(name: from_callable, scope: scope, emit_info: emit_info) {
     from_callable
+  } else if v1_ctor_tag_type_is_recognized(name: from_fn, scope: scope, emit_info: emit_info) {
+    from_fn
   } else if own != "" {
     // Unrecognized but named: keep the spelling for the REFUSAL MESSAGE only -- the caller's
     // lookup arm refuses it; no tag is derived from it.
@@ -10958,6 +10978,106 @@ fn v1_fn_constructor_tag_bound_table(
     }
   )
   v1_ctor_tag_fixpoint(identities: ids, fn_decl_identity_items: fn_decl_identity_items, source_indices: source_indices, table: seed, fuel: ids |> count)
+}
+
+// THE OPERAND READING of the same census, one fn body: for every named operand of a resolved
+// discriminant-primitive call whose census answer is one of the fn's bounded generics, the pair
+// (operand name, formal type) as two adjacent entries. The lambda's parameter name is the census's
+// own reading of the body's lambda boundary (v1_ctor_tag_param_ctx growth) -- never a spelling of
+// a type: the ANSWER is the formal's declared type token, the name is only the key.
+fn v1_ctor_tag_operand_pair_in_body(
+  body: Node,
+  param_ctx: Map<String, Node>,
+  generic_param_names: List<String>,
+  table: Map<String, List<String>>,
+  id: String,
+  ret: Node?,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  let here = match body.expr_data {
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match call_target_runtime_primitive_name(target: call_semantics_target(cs: cs)) {
+        Present { value: p } =>
+          if p == "discriminant" {
+            let arg_by_name = call_args_by_name(call: body, source_indices: source_indices)
+            match map_get(arg_by_name, "v") {
+              Absent => []
+              Present { value: arg } =>
+                let nm = authored_name_at(source_indices: source_indices, node: arg)
+                if nm == "" {
+                  []
+                } else {
+                  let t = v1_ctor_tag_operand_type_name_census(n: arg, param_ctx: param_ctx, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices)
+                  let bounded = match map_get(table, id) {
+                    Present { value: row } => row |> any(r => r == t)
+                    Absent => false
+                  }
+                  if t != "" && bounded && (generic_param_names |> any(g => g == t)) { [nm, t] } else { [] }
+                }
+            }
+          } else { [] }
+        Absent => []
+      }
+    _ => []
+  }
+  let ctx_next = match body.expr_data {
+    ExprLambda => v1_ctor_tag_param_ctx(param_nodes: body.children |> skip(1), seed: param_ctx, source_indices: source_indices)
+    _ => param_ctx
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_bound_param_names(base: acc, extra: v1_ctor_tag_operand_pair_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, table: table, id: id, ret: ret, type_decl_items: type_decl_items, source_indices: source_indices))
+  )
+}
+
+// THE OPERAND TABLE: per fn identity, the operand-name bindings read from the body under the
+// BOUNDED table -- an operand is answered only where the same census already bounds the answer's
+// type, so signature, impl demand and operand binding are three readings of ONE population.
+fn v1_fn_ctor_tag_operand_type_table(
+  fn_decl_identity_items: Map<String, Node>,
+  table: Map<String, List<String>>,
+  type_decl_items: TypeDeclIndex,
+  source_indices: Map<String, NewlineIndex>
+) -> Map<String, List<String>> {
+  if (map_keys(table) |> count) == 0 {
+    empty_map()
+  } else {
+    sorted_map_keys(fn_decl_identity_items) |> fold(init: empty_map(), f: (acc, id) =>
+      match map_get(fn_decl_identity_items, id) {
+        Absent => acc
+        Present { value: item } =>
+          match item.body {
+            Absent => acc
+            Present { value: body } =>
+              let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
+              let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
+              let ret_node = match item.inferred {
+                Present { value: Resolved { node: rt } } => Present { value: rt }
+                _ => none
+              }
+              let pairs = v1_ctor_tag_operand_pair_in_body(body: body, param_ctx: ctx, generic_param_names: generics, table: table, id: id, ret: ret_node, type_decl_items: type_decl_items, source_indices: source_indices)
+              if (pairs |> count) > 0 { map_insert(acc, id, pairs) } else { acc }
+          }
+      }
+    )
+  }
+}
+
+// THE OPERAND LOOKUP, emit side: rows are adjacent (name, type) pairs; a name answers its paired
+// type, anything else answers "" and the operand REFUSES at the realization boundary.
+fn v1_ctor_tag_operand_type_lookup(rows: List<String>, name: String) -> String {
+  match rows |> first {
+    Absent => ""
+    Present { value: head } =>
+      if head != name {
+        v1_ctor_tag_operand_type_lookup(rows: rows |> skip(2), name: name)
+      } else {
+        match rows |> skip(1) |> first {
+          Present { value: ty } => ty
+          Absent => ""
+        }
+      }
+  }
 }
 
 fn v1_ctor_tag_fixpoint(
@@ -14492,8 +14612,17 @@ fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: I
   let scope_next = match texpr.expr_data {
     ExprLambda =>
       match emit_info.expected_type {
-        Present { value: et } =>
-          let ft = resolved_type(n: et)
+        Present { value: et0 } =>
+          // A FIELD-INIT TYPED POSITION CARRIES ITS ARROW AS THE INIT'S CHILD: a record member's
+          // declared type reaches the value emitter as the field-init node (name + value child),
+          // whose OWN resolution is the field, not the arrow. Descend one level only when the
+          // child resolves to an arrow -- a non-arrow child changes nothing.
+          let et = match et0.children |> first {
+            Present { value: c } =>
+              if resolved_type(n: c).connective == Arrow { c } else { et0 }
+            Absent => et0
+          }
+          let ft = if et.connective == Arrow { et } else { resolved_type(n: et) }
           if ft.connective == Arrow {
             let fs = function_value_params(params: ft.params)
             let ps = lambda_param_names_at(texpr: texpr, source_indices: scope.type_env.source_indices)
@@ -14516,20 +14645,20 @@ fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: I
     wrap_result: result => result,
     recurse: child => emit_typed_expr(texpr: child, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: fuel - 1),
     emit_var: expr => emit_rust_expr_var(expr: expr, registry: registry, shared_types: shared_types, emit_info: emit_info, source_indices: scope.type_env.source_indices, module_name: scope.module_name),
-    emit_field_access: expr => emit_rust_expr_field_access(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_call: expr => emit_rust_expr_call(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_method_call: expr => emit_rust_expr_method_call(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_match: expr => emit_rust_expr_match(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_if: expr => emit_rust_expr_if(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_let: expr => emit_rust_expr_let(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_record_lit: expr => emit_rust_expr_record_lit(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_string_interp: expr => emit_rust_expr_string_interp(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_block: expr => emit_rust_expr_block(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_cast: expr => emit_rust_expr_cast(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_for_each: expr => emit_rust_expr_for_each(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_index: expr => emit_rust_expr_index(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_slice: expr => emit_rust_expr_slice(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info),
-    emit_bin_op: expr => emit_rust_expr_bin_op(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info))
+    emit_field_access: expr => emit_rust_expr_field_access(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_call: expr => emit_rust_expr_call(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_method_call: expr => emit_rust_expr_method_call(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_match: expr => emit_rust_expr_match(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_if: expr => emit_rust_expr_if(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_let: expr => emit_rust_expr_let(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_record_lit: expr => emit_rust_expr_record_lit(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_string_interp: expr => emit_rust_expr_string_interp(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_block: expr => emit_rust_expr_block(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_cast: expr => emit_rust_expr_cast(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_for_each: expr => emit_rust_expr_for_each(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_index: expr => emit_rust_expr_index(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_slice: expr => emit_rust_expr_slice(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info),
+    emit_bin_op: expr => emit_rust_expr_bin_op(expr: expr, registry: registry, scope: scope_next, depth: depth, shared_types: shared_types, emit_info: emit_info))
 }
 
 fn emit_cloned_arg(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
@@ -14686,7 +14815,7 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
       // third route: 04_infer's not-an-expectation rule keeps the member arrow from stamping the
       // unannotated lambda's parameter, so the emitter reads the formal from the declaration --
       // established, not assumed.
-      emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unresolved operand type ", concat(ty_name, concat(" in ", scope.module_name))), ": no declaration to derive a tag from")
+      emit_rust_compile_error_expr(message: concat("std.reflection.discriminant: unresolved operand type ", concat(ty_name, concat(" in ", concat(scope.module_name, ": no declaration to derive a tag from")))))
   }
   }
 }
@@ -15924,6 +16053,8 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
               fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
               constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
               fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
               fn_generic_param_names: emit_info.fn_generic_param_names,
               fn_type_env: emit_info.fn_type_env,
               fn_return_type: emit_info.fn_return_type,
@@ -15972,6 +16103,8 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
               fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
               constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
               fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
+            fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
+            fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
               fn_generic_param_names: emit_info.fn_generic_param_names,
               fn_type_env: emit_info.fn_type_env,
               fn_return_type: emit_info.fn_return_type,
@@ -17766,10 +17899,70 @@ fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_typ
             rust_shared_wrap_ctor(inner_expr: raw)
           } else { raw }
         Absent =>
-          emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info)), fuel: 1024)
+          emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: match record_field_arrow_expectation(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) { Present { value: arrow_expectation } => Present { value: arrow_expectation }  Absent => record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) }), fuel: 1024)
       }
     _ =>
-      emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info)), fuel: 1024)
+      emit_typed_expr(texpr: field_value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info_with_expected_type(emit_info: emit_info, expected_type: match record_field_arrow_expectation(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) { Present { value: arrow_expectation } => Present { value: arrow_expectation }  Absent => record_field_expected_type(struct_node: struct_node, outer_type_name: outer_type_name, field_name: field_name, scope: scope, emit_info: emit_info) }), fuel: 1024)
+  }
+}
+
+// A FIELD INIT LIVES ON ITS CONSTRUCTOR: a sole_constructor product's declaration resolves as a
+// sum whose CHILD is the constructor holding the field inits, so a one-level find_child_named on
+// the declaration misses it. Ask the container directly first, then one level down through its
+// children (constructors) -- the same shape coproduct arm readers use.
+fn find_field_init_shallow_or_under_constructors(container: Node, field_name: String, source_indices: Map<String, NewlineIndex>) -> Node? {
+  match find_child_named(n: container, name: field_name, source_indices: source_indices) {
+    Present { value: f } => Present { value: f }
+    Absent =>
+      container.children |> fold(init: none, f: (acc, c) =>
+        match acc {
+          Present { value: v } => Present { value: v }
+          Absent => find_child_named(n: c, name: field_name, source_indices: source_indices)
+        }
+      )
+  }
+}
+
+// THE FN-VALUED MEMBER'S ARROW, UNMEDIATED. rust_struct_field_type_node_from_container answers a
+// field by resolving the FIELD-INIT NODE -- right for value members, meaningless for an fn member
+// (resolving the member's NAME as a value answers the container's shape, not the arrow). When the
+// named child's own value child resolves to an arrow, THAT child is the field's declared type: the
+// lambda checked against it pairs its parameters with its formals by position (the checker's own
+// pairing). Answers none when no arrow is positively established; the caller then falls back to the
+// ordinary expectation unchanged.
+fn record_field_arrow_expectation(struct_node: Node, outer_type_name: String?, field_name: String, scope: InferScope, emit_info: EmitGraphInfo) -> Node? {
+  let si = scope.type_env.source_indices
+  let from_container = match find_field_init_shallow_or_under_constructors(container: struct_node, field_name: field_name, source_indices: si) {
+    Present { value: fnode } =>
+      match fnode.children |> first {
+        Present { value: c } => if resolved_type(n: c).connective == Arrow { Present { value: c } } else { none }
+        Absent => none
+      }
+    Absent => none
+  }
+  match from_container {
+    Present { value: a } => Present { value: a }
+    Absent =>
+      // THE SAME AUTHORITY the storage decision uses: rust_record_field_needs_fn_rc sweeps
+      // rust_struct_field_lookup_candidates (the name widened through its container template
+      // algebra -- an algebra declares its OPERATIONS as arrow-typed members) and reads each
+      // candidate's field type. That sweep is what proves the member is fn-valued before the
+      // value is wrapped in Rc<dyn Fn(..)>; ask it the same question, and when it answers an
+      // arrow, that arrow is the lambda's expectation.
+      match outer_type_name {
+        Present { value: sn } =>
+          rust_struct_field_lookup_candidates(struct_name: sn, scope: scope) |> fold(init: none, f: (acc, candidate) =>
+            match acc {
+              Present { value: a } => Present { value: a }
+              Absent =>
+                match rust_struct_field_type_node(scope: scope, struct_name: candidate, field_name: field_name) {
+                  Present { value: ft } => if ft.connective == Arrow { Present { value: ft } } else { none }
+                  Absent => none
+                }
+            }
+          )
+        Absent => none
+      }
   }
 }
 
@@ -21911,11 +22104,16 @@ fn module_compiler_pipeline_entry_decls(tm: TypedModule) -> List<CompilerPipelin
         Present { value: ta } => authored_name_at(source_indices: si, node: ta)
         Absent => ""
       }
-      if type_name != compiler_entry_driver_type_name {
+      // A FULL PATH NAMES THE SAME DECLARATION AS THE IMPORTED SPELLING: the type annotation and
+      // the driver body are compared by their LAST SEGMENT, the same authority every qualified
+      // reference folds to (qualified_last_segment). An unqualified module authored pre-import-cut
+      // reads identically through this projection, so nothing existing moves; an entry row written
+      // by full path (the import-cut idiom, no import line) binds without bolting on debt.
+      if qualified_last_segment(name: type_name) != compiler_entry_driver_type_name {
         []
       } else {
         let driver = match item.body {
-          Present { value: b } => authored_name_at(source_indices: si, node: b)
+          Present { value: b } => qualified_last_segment(name: authored_name_at(source_indices: si, node: b))
           Absent => ""
         }
         [CompilerPipelineEntryDecl { module_name: module_name, driver: driver, body: item.body, source_indices: si, span: item.span }]

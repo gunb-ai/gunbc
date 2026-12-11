@@ -43266,6 +43266,8 @@ pub fn build_value_ref_graph_info(
             fn_constructor_tag_bounds: base.fn_constructor_tag_bounds.clone(),
             constructor_tag_impl_types: base.constructor_tag_impl_types.clone(),
             fn_constructor_tag_params: base.fn_constructor_tag_params.clone(),
+            fn_ctor_tag_operand_types: base.fn_ctor_tag_operand_types.clone(),
+            fn_ctor_tag_operand_table: base.fn_ctor_tag_operand_table.clone(),
             data_variant_wire_spellings: base.data_variant_wire_spellings.clone(),
             fn_decl_items: base.fn_decl_items.clone(),
             fn_decl_identity_items: base.fn_decl_identity_items.clone(),
@@ -43340,6 +43342,8 @@ pub fn build_emit_graph_info(
             fn_constructor_tag_bounds: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             constructor_tag_impl_types: v1_rt::rc_empty_set::<String>(),
             fn_constructor_tag_params: Rc::new(vec![]),
+            fn_ctor_tag_operand_types: Rc::new(vec![]),
+            fn_ctor_tag_operand_table: v1_rt::rc_empty_map::<String, Rc<Vec<String>>>(),
             data_variant_wire_spellings: v1_rt::rc_empty_map::<String, Rc<DataVariantWireSpelling>>(
             ),
             fn_decl_items: built.fn_decl_items.clone(),
