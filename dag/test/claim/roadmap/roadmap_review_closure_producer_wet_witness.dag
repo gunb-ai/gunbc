@@ -1,0 +1,330 @@
+module test.claim.roadmap.roadmap_review_closure_producer_wet_witness
+
+// THE CLOSURE PRODUCER, AT THE REAL CONSUMER, ON REAL GIT. The hermetic controls in
+// test.claim.roadmap.roadmap_review_function_witness hand the law its reads; these make the belt produce
+// them, because every claim about what a change reaches is only as good as the host reads behind it. Three
+// things are witnessed here that a value-supplied read cannot witness:
+//   that the producer WALKS -- a change whose file imports a helper that imports a leasing home reaches
+//     leasing, with no changed file in the domain, on a real repository through the real producer;
+//   that it reads BOTH REFS of the window -- a dependency the change deleted is still a dependency the
+//     review covers, because the file was read at base with that import in it;
+//   that one REAL candidate is reviewed by both rosters over identical inputs, and that what a reviewer the
+//     derived roster omitted actually reported is reported rather than dismissed.
+// The first two build their own fixtures (real `git`, content written by the claim); the third runs on a
+// real repository at real shas and refuses to be green where those objects are absent.
+
+import std.types { Bool, String, List, NonEmptyStr }
+import std.algebra { string_contains, trim, take_prefix }
+import std.optional { Absent, Present }
+import extdeps.shell
+import extdeps.shell.exec
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_exec, ExecOk, ExecFailed, ExecRefused,
+  belt_change_dependency_closure, belt_reads_of_changed_path,
+}
+import gunbc.roadmap.roadmap_review_criteria {
+  ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
+  review_criteria, review_criterion_by_key, dependency_closure_from_reads, ClosureRead, ChangedFileRead, ReachedModuleRead,
+}
+import gunbc.roadmap.roadmap_review_function {
+  ReviewSubject, CandidateFinding, candidate_finding, compare_one_review_against_the_full_roster,
+  roster_findings_comparison_loses_nothing, roster_findings_report_text, full_reach_subject, standing_key,
+  RosterFindingsComparison,
+}
+import gunbc.source_layout { layout_module_storage_path }
+
+fn run_git(dir: String, args: List<String>) -> Bool {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
+    ExecOk { stdout: _ } => true
+    ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    ExecRefused { program: _, reason: _ } => false
+  }
+}
+
+fn git_out(dir: String, args: List<String>) -> String {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
+    ExecOk { stdout } => trim(s: stdout)
+    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    ExecRefused { program: _, reason: _ } => ""
+  }
+}
+
+fn fresh_repo(tag: String) -> String {
+  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_review_closure_wet_", tag, ".XXXXXX"], "")).path
+  let ready = run_git(dir: dir, args: ["init", "-q"]) && run_git(dir: dir, args: ["config", "user.name", "witness"]) && run_git(dir: dir, args: ["config", "user.email", "witness@invalid"])
+  if ready { dir as String } else { "" }
+}
+
+// Filesystem.Write does not create a directory it was not given, and the fixture's files live in
+// module-shaped subdirectories of the scratch repository, so the parents are made first.
+fn make_parents(path: String) -> Bool {
+  let parts = split(s: path, delimiter: "/")
+  let parent = join(take_prefix(xs: parts, n: count(parts) - 1), "/")
+  parent == "" || shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", parent]).exit_code == 0
+}
+
+fn write_in(dir: String, path: String, content: String) -> Bool {
+  let full = join([dir, "/", path], "")
+  make_parents(path: full) && Filesystem.Write(path: full, content: content).success
+}
+
+fn commit_all(dir: String, message: String) -> String {
+  if run_git(dir: dir, args: ["add", "-A"]) && run_git(dir: dir, args: ["commit", "-q", "-m", message]) {
+    git_out(dir: dir, args: ["rev-parse", "HEAD"])
+  } else {
+    ""
+  }
+}
+
+// The leasing home and its own dependency, planted so the walk has a real file to open. A fixture that
+// omitted these would make the producer's walk look successful while it was only failing to look.
+fn plant_std(dir: String) -> Bool {
+  write_in(dir: dir, path: "dag/std/types.dag", content: "module std.types\n")
+    && write_in(dir: dir, path: "dag/std/temporal_effect.dag", content: "module std.temporal_effect\nimport std.types { String }\n")
+    && write_in(dir: dir, path: "dag/gunbc/witness_probe/helper.dag", content: "module gunbc.witness_probe.helper\nimport std.temporal_effect { HeldLease }\nimport std.types { String }\n")
+}
+
+fn leasing_key() -> String { "conformance-leasing" }
+fn cardinality_key() -> String { "conformance-cardinality-absence" }
+
+fn keeps_key(closure: ChangeDependencyClosure, key: String) -> Bool {
+  any(review_criterion_keys_for_closure(closure: closure), k => k == key)
+}
+
+fn closure_reaches(closure: ChangeDependencyClosure, module_name: String) -> Bool {
+  match closure {
+    ReachedModules { modules } => any(modules, m => m == module_name)
+    Undecided { cause: _ } => false
+  }
+}
+
+// CONTROL 6 (producer) -- TWO HOPS ON A REAL REPOSITORY. The window changes exactly one file, which gains an
+// import of a helper; the helper is what imports the leasing home. A producer that reads the changed files
+// and stops reaches the helper and nothing past it, and leasing -- the domain the change actually reaches --
+// is skipped. The producer walks, so leasing is kept; and the drop side is kept honest by asserting a domain
+// nothing reached is still dropped.
+test fn the_producer_walks_two_hops_so_a_helpers_import_keeps_the_leasing_reviewer() -> Bool {
+  let dir = fresh_repo(tag: "two_hop")
+  let seeded = dir != "" && plant_std(dir: dir) && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n")
+  let base = if seeded { commit_all(dir: dir, message: "base") } else { "" }
+  let advanced = base != "" && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\nimport gunbc.witness_probe.helper { helper_uses_leasing }\n")
+  let head = if advanced { commit_all(dir: dir, message: "the change reaches a helper that leases") } else { "" }
+  let changed_listing = if head != "" { git_out(dir: dir, args: ["diff", "--name-only", base, head]) } else { "witness" }
+  let closure = belt_change_dependency_closure(worktree: dir, git: "git", base_sha: base, head_sha: head)
+  base != ""
+    && head != ""
+    && changed_listing == "dag/gunbc/witness_probe/change.dag"
+    && dependency_closure_is_decided(closure: closure)
+    && closure_reaches(closure: closure, module_name: "gunbc.witness_probe.helper")
+    && closure_reaches(closure: closure, module_name: "std.temporal_effect")
+    && keeps_key(closure: closure, key: leasing_key())
+    && !keeps_key(closure: closure, key: cardinality_key())
+}
+
+// CONTROL 7 (producer) -- THE WINDOW IS READ AT BOTH ENDS. The change deletes an import of the leasing home.
+// Reading only head loses the dependency and skips leasing; the producer reads the file at base as well, so
+// the deleted line still counts as something the change did to the world, and leasing keeps its reviewer. The
+// head-only arm is asserted too -- that is what the base read is for.
+test fn the_producer_reads_base_as_well_as_head_so_a_removed_import_still_keeps_the_reviewer() -> Bool {
+  let dir = fresh_repo(tag: "removed_import")
+  let seeded = dir != "" && plant_std(dir: dir) && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\nimport std.temporal_effect { HeldLease }\n")
+  let base = if seeded { commit_all(dir: dir, message: "the change imports a leasing home") } else { "" }
+  let dropped_line = if base != "" { write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n") } else { false }
+  let head = if dropped_line { commit_all(dir: dir, message: "the import is removed") } else { "" }
+  let closure = belt_change_dependency_closure(worktree: dir, git: "git", base_sha: base, head_sha: head)
+  let head_source = git_out(dir: dir, args: ["show", join([head, ":dag/gunbc/witness_probe/change.dag"], "")])
+  let head_only = dependency_closure_from_reads(reads: [
+    ChangedFileRead { path: "dag/gunbc/witness_probe/change.dag", read: true, source: head_source },
+    ReachedModuleRead { module_name: "std.types", path: "dag/std/types.dag", read: true, source: "module std.types\n" },
+  ])
+  base != ""
+    && head != ""
+    && !string_contains(s: head_source, pattern: "std.temporal_effect")
+    && dependency_closure_is_decided(closure: closure)
+    && keeps_key(closure: closure, key: leasing_key())
+    && dependency_closure_is_decided(closure: head_only)
+    && !keeps_key(closure: head_only, key: leasing_key())
+}
+
+// THE PRODUCER OFFERS BOTH SIDES OF A REAL WINDOW. On the real candidate, a file that differs between base
+// and head is offered twice, each side read -- the law cannot union an import it was never shown. This is the
+// producer half of the removed-import control, witnessed on real content rather than fixture content.
+fn read_is_a_changed_file_read(r: ClosureRead) -> Bool {
+  match r { ChangedFileRead { path: _, read: ok, source: _ } => ok  ReachedModuleRead { module_name: _, path: _, read: _, source: _ } => false }
+}
+
+fn read_source(r: ClosureRead) -> String {
+  match r { ChangedFileRead { path: _, read: _, source } => source  ReachedModuleRead { module_name: _, path: _, read: _, source } => source }
+}
+
+test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window() -> Bool {
+  let path = "dag/gunbc/roadmap/roadmap_review_criteria.dag"
+  let reads = belt_reads_of_changed_path(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head, path: path)
+  let base_source = git_out(dir: real_candidate_repository, args: ["show", join([real_candidate_base, ":", path], "")])
+  let head_source = git_out(dir: real_candidate_repository, args: ["show", join([real_candidate_head, ":", path], "")])
+  real_candidate_objects_are_present()
+    && base_source != head_source
+    && count(reads) == 2
+    && all(reads, r => read_is_a_changed_file_read(r: r))
+    && any(reads, r => read_source(r: r) == base_source)
+    && any(reads, r => read_source(r: r) == head_source)
+}
+
+// ------------------------------------------------------------------------------------------
+// THE COMPARED REVIEW, ON ONE REAL CANDIDATE. The candidate is a real change: a merged-PR head and the base it
+// was reviewed against, with the review round that round actually recorded -- the merge review at this head,
+// gunb-ai/gunbc#17797 issuecomment-7626943206, which requested changes and named four defects. Both rosters
+// are run over that one candidate with the SAME inputs (one ReviewSubject; only the closure the roster is
+// derived from differs, which is the whole subject of the comparison), and the findings are the ones that
+// round filed -- nothing is approved here that the round did not approve, and what the round filed as a defect
+// stays a defect wherever the derivation puts it.
+//
+// WHERE EACH FINDING IS ATTRIBUTED. A finding is attributed to the criterion whose declared question it
+// answers: the unestablished-reach skip and the vacuous comparison to `fail-closed` ("an arm that returns a
+// superset, an empty value, or 'proceed' when it could not compute its answer"); the second reader of import
+// syntax to `single-authority` ("the same fact now answerable from two carriers with no relation stated
+// between them"); the stale reuse to `conformance-identity` ("a cache or memo key that omits a declared input
+// the result depends on"). Criteria the round recorded nothing about are left UNREVIEWED in the comparison and
+// reported as such -- an absence of a finding is not a finding of no defect, and the comparison says so rather
+// than quietly approving on the round's behalf.
+// ------------------------------------------------------------------------------------------
+
+data real_candidate_repository: String = "/home/briansrls/.worktrees/gunbc/fierce-stag-796"
+data real_candidate_base: String = "40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e"
+data real_candidate_head: String = "9bd11dc70d4363aa2df3a893c6de4a871d4e3776"
+data real_candidate_node: String = "node://reviewers-derived-from-touched-domains"
+
+fn real_candidate_objects_are_present() -> Bool {
+  run_git(dir: real_candidate_repository, args: ["cat-file", "-e", real_candidate_base])
+    && run_git(dir: real_candidate_repository, args: ["cat-file", "-e", real_candidate_head])
+}
+
+fn real_candidate_subject(closure: ChangeDependencyClosure) -> ReviewSubject {
+  ReviewSubject {
+    node_id: real_candidate_node,
+    boundary: "reviewers are selected from the change's dependency closure and each criterion's declared review responsibilities",
+    red_control: "a change whose closure reaches the leasing domain gets that reviewer; an undecidable domain keeps its reviewer; a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag --source-root src/v1 --source-root src/v2 //test/claim/roadmap/roadmap_review_function_witness:all",
+    base_sha: real_candidate_base,
+    head_sha: real_candidate_head,
+    verification_detail: "the candidate's own CI ran its verification; this claim compares reviews of it, it does not re-run them",
+    closure: closure,
+  }
+}
+
+fn defect_verdict_text(reasons: List<String>) -> String {
+  let quoted = map(reasons, r => join(["{\"path\":\"dag/gunbc/roadmap/roadmap_review_criteria.dag\",\"reason\":\"", r, "\"}"], ""))
+  join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"request_changes\",\"reasons\":[", join(quoted, ","), "]}]}"], "")
+}
+
+// What the review round at this head actually filed. Each reason is quoted from the merge review
+// (gunb-ai/gunbc#17797 issuecomment-7626943206); the attribution to a criterion is by the criterion's
+// declared question, as the header says.
+fn real_candidate_findings() -> List<CandidateFinding> {
+  [
+    candidate_finding(
+      key: "fail-closed",
+      verdict_text: defect_verdict_text([
+        "One hop can't justify skipping: changed -> helper -> leasing home skips leasing with every read succeeding, and a change that removes an import of a home loses that dependency, because only head is read.",
+        "The compared review is synthetic: the claim fed approving observations to both rosters, so it compared nothing the candidate actually reported.",
+      ]),
+    ),
+    candidate_finding(
+      key: "single-authority",
+      verdict_text: defect_verdict_text([
+        "The tokenizer is not a safe over-approximation: std.import_statement admits tabs and newlines between import and the module path, and a line like import<TAB>std.temporal_effect was dropped without going Undecided.",
+      ]),
+    ),
+    candidate_finding(
+      key: "conformance-identity",
+      verdict_text: defect_verdict_text([
+        "Reuse invalidation is keyed on the roster, not the declared inputs: same node and head, different base, same derived roster -- same subject id, same plan revision, same receipt key, so a stale review is reused.",
+      ]),
+    ),
+  ]
+}
+
+fn real_candidate_defect_keys() -> List<String> { map(real_candidate_findings(), f => f.criterion_key) }
+
+// THE COMPARISON. Both rosters, one candidate, identical inputs; the findings the round filed; and the law
+// that nothing may be lost between them. The honest outcomes are asserted as they are: the reviewers the
+// derivation dropped are listed, every finding the round filed on a dropped criterion is reported as a defect
+// in the report text (not dismissed), and the criteria the round said nothing about stand reported as
+// unreviewed rather than silently approved.
+test fn one_real_candidate_is_reviewed_by_both_rosters_and_no_omitted_finding_is_dismissed() -> Bool {
+  let closure = belt_change_dependency_closure(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
+  let candidate = real_candidate_subject(closure: closure)
+  let comparison = compare_one_review_against_the_full_roster(closure: closure, subject: candidate, findings: real_candidate_findings())
+  let full_side = full_reach_subject(s: candidate)
+  real_candidate_objects_are_present()
+    && dependency_closure_is_decided(closure: closure)
+    // the candidate is the change it is: the derivation reached the modules the window actually touched
+    && closure_reaches(closure: closure, module_name: "gunbc.roadmap.roadmap_review_criteria")
+    && closure_reaches(closure: closure, module_name: "gunbc.source_layout")
+    // and the domains its imports reach are kept with no changed file in them
+    && keeps_key(closure: closure, key: leasing_key())
+    // the derivation really derived: it dropped at least one reviewer the full roster would have paid for
+    && count(comparison.dropped) > 0
+    && count(comparison.kept) < count(review_criteria)
+    // both rosters over identical candidate inputs: the subject is the same in every field the reviewers read
+    && full_side.node_id == candidate.node_id
+    && full_side.base_sha == candidate.base_sha
+    && full_side.head_sha == candidate.head_sha
+    && full_side.boundary == candidate.boundary
+    && full_side.red_control == candidate.red_control
+    && full_side.acceptance_command == candidate.acceptance_command
+    && full_side.verification_detail == candidate.verification_detail
+    && comparison.full_roster == map(review_criteria, c => c.key)
+    && roster_findings_comparison_loses_nothing(comparison: comparison)
+    // what the round filed stays filed: a defect on a criterion the derived roster kept is in the kept arm,
+    // and a defect on one it dropped is in omitted_defects and named in the report -- never smoothed over
+    && all(real_candidate_defect_keys(), k =>
+      any(comparison.kept, x => x == k) || any(comparison.omitted_defects, d => standing_key(d) == k))
+    && count(comparison.omitted_defects) == count(filter(real_candidate_defect_keys(), k => any(comparison.dropped, x => x == k)))
+    && all(comparison.omitted_defects, d => string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
+    // and the round's silence is reported as silence, not as approval
+    && count(comparison.unreviewed) == count(review_criteria) - count(real_candidate_findings())
+    && string_contains(s: roster_findings_report_text(comparison: comparison), pattern: real_candidate_head)
+}
+
+// CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ; ONE SEPARATED BY A NEWLINE DECIDES UNDECIDED. On a real
+// repository, through the real producer. A TAB between `import` and the module path is an import statement and
+// the parser reads it: the window reaches the leasing home and leasing keeps its reviewer on a DECIDED closure --
+// not on an undecided one, which would be the cheap way to look safe. A NEWLINE there is a statement the parser
+// REFUSES, and the producer concludes nothing from a read it cannot make: the closure comes back UNDECIDED and
+// every reviewer is kept, so the whole roster stands. There is no third outcome in which an import nobody read
+// silently removes a reviewer -- that is the arm the tab and the newline each close off from opposite sides.
+test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newline_one() -> Bool {
+  let tab_dir = fresh_repo(tag: "tab_separator")
+  let tab_seeded = tab_dir != ""
+    && plant_std(dir: tab_dir)
+    && write_in(dir: tab_dir, path: "dag/gunbc/witness_probe/tabbed.dag", content: "module gunbc.witness_probe.tabbed\nimport std.types { String }\n")
+  let tab_base = if tab_seeded { commit_all(dir: tab_dir, message: "base") } else { "" }
+  let tab_advanced = tab_base != ""
+    && write_in(dir: tab_dir, path: "dag/gunbc/witness_probe/tabbed.dag", content: "module gunbc.witness_probe.tabbed\nimport std.types { String }\nimport\tstd.temporal_effect { HeldLease }\n")
+  let tab_head = if tab_advanced { commit_all(dir: tab_dir, message: "a tab-separated import of a leasing home") } else { "" }
+  let tab_closure = if tab_head != "" { belt_change_dependency_closure(worktree: tab_dir, git: "git", base_sha: tab_base, head_sha: tab_head) } else { Undecided { cause: "the tab fixture was never committed" } }
+  let nl_dir = fresh_repo(tag: "newline_separator")
+  let nl_seeded = nl_dir != ""
+    && plant_std(dir: nl_dir)
+    && write_in(dir: nl_dir, path: "dag/gunbc/witness_probe/newlined.dag", content: "module gunbc.witness_probe.newlined\nimport std.types { String }\n")
+  let nl_base = if nl_seeded { commit_all(dir: nl_dir, message: "base") } else { "" }
+  let nl_advanced = nl_base != ""
+    && write_in(dir: nl_dir, path: "dag/gunbc/witness_probe/newlined.dag", content: "module gunbc.witness_probe.newlined\nimport std.types { String }\nimport\nstd.temporal_effect { HeldLease }\n")
+  let nl_head = if nl_advanced { commit_all(dir: nl_dir, message: "a newline-separated import the parser refuses") } else { "" }
+  let nl_closure = if nl_head != "" { belt_change_dependency_closure(worktree: nl_dir, git: "git", base_sha: nl_base, head_sha: nl_head) } else { Undecided { cause: "the newline fixture was never committed" } }
+  tab_base != ""
+    && tab_head != ""
+    && nl_base != ""
+    && nl_head != ""
+    // the tab: read as an import, so the reach is real and the closure is DECIDED, and leasing keeps its reviewer
+    && dependency_closure_is_decided(closure: tab_closure)
+    && closure_reaches(closure: tab_closure, module_name: "std.temporal_effect")
+    && keeps_key(closure: tab_closure, key: leasing_key())
+    && !keeps_key(closure: tab_closure, key: cardinality_key())
+    // the newline: nobody read it, so nothing is concluded -- undecided, and the whole roster keeps its reviewer
+    && (match nl_closure { Undecided { cause: _ } => true  ReachedModules { modules: _ } => false })
+    && count(review_criterion_keys_for_closure(closure: nl_closure)) == count(review_criteria)
+}

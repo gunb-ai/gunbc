@@ -1,0 +1,427 @@
+module test.claim.roadmap.roadmap_review_round_wet_witness
+
+// THE REVIEW ROUND, RUN -- not modeled. The hermetic controls in test.claim.roadmap.roadmap_review_function_witness
+// hand the law its plans and observations; these make the belt and the store do it for real: a git repository with
+// three revisions, an attempt-state store under an instance the claim created, verdict FILES WRITTEN BY A SPAWNED
+// PROCESS at the paths the store mints, and every read below the production read. Two things are witnessed that a
+// value-supplied observation cannot witness.
+//
+//   THE REUSE REFUSAL, at the one place reuse is decided. One candidate, TWO change windows over it that select
+//   the SAME roster -- the window's base moved, nothing else did. The review recorded over the first window is the
+//   review already paid for; the second must refuse it. The first window's plan keeps its recorded verdict (reuse
+//   stays a real possibility, not a fiction: `belt_review_call_needs_launch` says nothing has to run), while the
+//   moved window finds NOTHING at its own key, is refused the other window's observation by the join, is denied the
+//   share by std.computation_identity, and is told its reviewer runs. The thing that does this is the plan revision
+//   the review already carried -- whose preimage now includes the declared inputs -- so no new key scheme appears:
+//   same verdict name, same call key, same supersession census, all of them keyed on the identity that moved.
+//
+//   THE COMPARISON, at the same seam. Both rosters -- the derived one and the full one -- are planned and run over
+//   ONE candidate whose inputs are identical in every field a reviewer reads, and a criterion the derivation
+//   omitted gets a changes-requested verdict from the full arm. The derived join cannot see it (it planned no such
+//   call, which is the point of the derivation); the comparison must bring it back, and does: the omitted reviewer's
+//   defect is reported with the reason that reviewer gave, and the report says which arm said it.
+//
+// WHAT THE CLAIM DOES NOT DO. It does not write a verdict, approve a criterion, or invent a finding: the bytes on
+// disk come from a spawned `sh`, and a criterion neither arm reviewed would be reported as unreviewed rather than
+// clean. The subject's prose (boundary, red control, acceptance command) is the fixture node's own text: on a real
+// node those three fields are read from the roadmap authority projection by the plan builder the run kit drives
+// (gunbc.roadmap.roadmap_review_compare_cli, whose `belt_review_plan_from_window` refuses without the projection).
+// Everything the two controls turn on -- the window, the closure, the roster, the revision, the call keys, the
+// verdict paths, the census, the join and the comparison -- is produced by production code over the real fixture.
+
+import std.types { Bool, String, List, NonEmptyStr, FilePath }
+import std.algebra { trim, string_contains, take_prefix }
+import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.optional { Absent, Present }
+import gunbc.worker_lifecycle { WorkerProcessAbsent }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_attempt_state_store { AttemptReviewVerdict, attempt_state_text }
+import gunbc.roadmap.roadmap_review_role { ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable }
+import gunbc.roadmap.roadmap_review_criteria { dependency_closure_is_decided, review_criteria, all_homes_dependency_closure }
+import gunbc.roadmap.roadmap_review_function {
+  ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, ReviewObservationForOtherRevision,
+  review_plan, review_join, review_subject_id, full_reach_subject,
+  CandidateFinding, compare_one_review_against_the_full_roster, roster_findings_report_text, roster_findings_comparison_loses_nothing,
+  standing_key, criterion_standing_text_of, review_reuse_is_permitted, review_reuse_identity,
+}
+import std.computation_identity { identity_permits_share }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_change_dependency_closure, belt_review_receipt_source, belt_review_call_key, belt_review_call_needs_launch, belt_review_observations,
+}
+import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
+import test.claim.roadmap.witness_supplied_instance {
+  WitnessSuppliedPrincipal, witness_supplied_instance, witness_principal_from_texts, witness_unnameable_principal,
+  witness_uid_command, witness_gid_command, witness_effective_user_command, witness_group_name_command,
+  witness_supplied_root_is_refused, witness_supplied_roots_are_off_the_live_host, witness_refused_instance,
+  wet_out, witness_scratch_parent_command,
+}
+
+data witness_node: String = "node-review-round-wet"
+data witness_attempt: String = "a1"
+data witness_round: Int = 1
+data leasing_key: String = "conformance-leasing"
+data defect_path: String = "dag/gunbc/witness_round/change.dag"
+data defect_reason: String = "the change reaches leasing without stating the lease discipline"
+
+// ---------------------------------------------------------------- THE HOST SEAM
+// One argv, no word-splitting: the program and its words go to the host as argv, and a host that cannot answer is
+// a NO, never an exception (the same rule test.claim.roadmap.witness_supplied_instance's own readers follow).
+fn wet_argv(program: String, arguments: List<String>) -> String {
+  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  match read.outcome {
+    ShellSpawnRefused { program: _, cause: _ } => ""
+    ShellExited => trim(s: read.stdout)
+  }
+}
+
+fn wet_argv_ok(program: String, arguments: List<String>) -> Bool {
+  let read = shell.Exec.RunArgvOutcome(program: program, arguments: arguments)
+  match read.outcome {
+    ShellSpawnRefused { program: _, cause: _ } => false
+    ShellExited => read.exit_code == 0
+  }
+}
+
+fn git_in(dir: String, args: List<String>) -> Bool {
+  wet_argv_ok(program: "git", arguments: concat(["-C", dir], args))
+}
+
+fn git_out_in(dir: String, args: List<String>) -> String {
+  wet_argv(program: "git", arguments: concat(["-C", dir], args))
+}
+
+fn parent_of(path: String) -> String {
+  join(take_prefix(xs: split(s: path, delimiter: "/"), n: count(split(s: path, delimiter: "/")) - 1), "/")
+}
+
+fn write_file(path: String, content: String) -> Bool {
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
+    && Filesystem.Write(path: path, content: content).success
+}
+
+fn wet_principal() -> WitnessSuppliedPrincipal {
+  match witness_principal_from_texts(
+    uid_text: wet_out(command: witness_uid_command()),
+    gid_text: wet_out(command: witness_gid_command()),
+    user_text: wet_out(command: witness_effective_user_command()),
+    group_text: wet_out(command: witness_group_name_command()),
+  ) {
+    Present { value: principal } => principal
+    Absent => witness_unnameable_principal()
+  }
+}
+
+// THE CANDIDATE, AS A REPOSITORY, AND THE STORE, AS AN INSTANCE. Three revisions over one head, so two windows
+// share the head and differ only in the base. Both windows' changed files reach the leasing home -- one directly,
+// one through a helper the change starts importing -- so the DERIVED ROSTER IS THE SAME for both windows and the
+// only thing that moves is the window. A fixture whose two windows selected different reviewers would be testing
+// the roster, not the window.
+type RoundFixture {
+  ok: Bool
+  instance: HostDashboardInstance
+  candidate: String
+  base_a: String
+  base_b: String
+  head: String
+}
+
+fn round_fixture(tag: String) -> RoundFixture {
+  let scratch = wet_out(command: witness_scratch_parent_command())
+  let candidate = join([scratch, "/candidate-", tag], "")
+  let repo = join([scratch, "/source-", tag], "")
+  let usable = trim(s: scratch) != ""
+    && wet_argv_ok(program: "test", arguments: ["-d", scratch])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", repo])
+    && wet_argv_ok(program: "mkdir", arguments: ["-p", candidate])
+  let supplied = witness_supplied_instance(scratch_parent: scratch as FilePath, repo: repo as FilePath, principal: wet_principal())
+  let instance = if witness_supplied_root_is_refused(scratch) || witness_supplied_root_is_refused(repo) || !witness_supplied_roots_are_off_the_live_host(instance: supplied) {
+    witness_refused_instance(repo: repo as FilePath)
+  } else {
+    supplied
+  }
+  if !usable || !plant_candidate_fixture(dir: candidate) {
+    RoundFixture { ok: false, instance: instance, candidate: candidate, base_a: "", base_b: "", head: "" }
+  } else {
+    let base_a = git_out_in(dir: candidate, args: ["rev-parse", "HEAD~2"])
+    let base_b = git_out_in(dir: candidate, args: ["rev-parse", "HEAD~1"])
+    let head = git_out_in(dir: candidate, args: ["rev-parse", "HEAD"])
+    RoundFixture {
+      ok: base_a != "" && base_b != "" && head != "" && base_a != base_b && base_b != head,
+      instance: instance,
+      candidate: candidate,
+      base_a: base_a,
+      base_b: base_b,
+      head: head,
+    }
+  }
+}
+
+fn plant_candidate_fixture(dir: String) -> Bool {
+  git_in(dir: dir, args: ["init", "-q"])
+    && git_in(dir: dir, args: ["config", "user.name", "witness"])
+    && git_in(dir: dir, args: ["config", "user.email", "witness@invalid"])
+    && write_file(path: join([dir, "/dag/std/types.dag"], ""), content: "module std.types\n")
+    && write_file(path: join([dir, "/dag/std/temporal_effect.dag"], ""), content: "module std.temporal_effect\nimport std.types { String }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/helper.dag"], ""), content: "module gunbc.witness_round.helper\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\n")
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "the candidate, over window A"])
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\nimport std.types { String }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "a second revision, the base of window B"])
+    && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\nimport gunbc.witness_round.helper { helper_uses_leasing }\n")
+    && git_in(dir: dir, args: ["add", "-A"])
+    && git_in(dir: dir, args: ["commit", "-q", "-m", "the head both windows review"])
+}
+
+// A subject over the fixture's real window, with the closure the PRODUCER read from the real repository. Only the
+// three prose fields are the fixture's own; on a real node the plan builder reads them from the authority
+// projection, which is what the run kit's entry does and this host cannot serve.
+fn subject_over(fixture: RoundFixture, base: String, detail: String) -> ReviewSubject {
+  ReviewSubject {
+    node_id: witness_node,
+    boundary: "the review roster is the change's dependency closure, not the full criteria list",
+    red_control: "a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag --source-root src/v1 --source-root src/v2 //test/claim/roadmap/roadmap_review_round_wet_witness:all",
+    base_sha: base,
+    head_sha: fixture.head,
+    verification_detail: detail,
+    closure: belt_change_dependency_closure(worktree: fixture.candidate, git: "git", base_sha: base, head_sha: fixture.head),
+  }
+}
+
+// ---------------------------------------------------------------- THE VERDICTS, WRITTEN BY A SPAWNED PROCESS
+// The claim does not write the verdict. A process OUTSIDE the claim's own writes puts the bytes at the path the
+// attempt-state store mints for this attempt, head and call key, and every read below is the production read of
+// that file. If a standing is approved, it is approved because a reviewer's artifact on disk said so.
+fn spawn_verdict(instance: HostDashboardInstance, head: String, plan: ReviewPlan, call_key: String, round: Int, verdict: String) -> Bool {
+  let path = attempt_state_text(instance: instance, node_id: witness_node as NonEmptyStr as RoadmapNodeId, attempt_key: witness_attempt, member: AttemptReviewVerdict { head_sha: head, criterion_key: call_key })
+  wet_argv_ok(program: "mkdir", arguments: ["-p", parent_of(path: path)])
+    && wet_argv_ok(program: "sh", arguments: ["-c", "printf %s \"$2\" > \"$1\"", "sh", path, verdict])
+}
+
+fn spawn_verdicts(instance: HostDashboardInstance, head: String, plan: ReviewPlan, round: Int, defect_for: List<String>) -> Bool {
+  all(plan.calls, call =>
+    spawn_verdict(
+      instance: instance,
+      head: head,
+      plan: plan,
+      call_key: belt_review_call_key(plan: plan, call: call, round: round),
+      round: round,
+      verdict: if any(defect_for, k => k == call.id) { defect_verdict_text() } else { approve_verdict_text() },
+    ))
+}
+
+fn approve_verdict_text() -> String {
+  "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"approve\", \"summary\": \"the reviewer read the window and found nothing this criterion owes\", \"reasons\": []}"
+}
+
+fn defect_verdict_text() -> String {
+  join(["{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"request_changes\", \"reasons\": [{\"path\": \"", defect_path, "\", \"reason\": \"", defect_reason, "\"}]}"], "")
+}
+
+fn receipt_is_present(source: ReviewReceiptSource) -> Bool {
+  match source { ReviewReceiptPresent { text: _ } => true  ReviewReceiptAbsent => false  ReviewReceiptUnreadable { detail: _ } => false }
+}
+
+fn receipt_is_absent(source: ReviewReceiptSource) -> Bool {
+  match source { ReviewReceiptPresent { text: _ } => false  ReviewReceiptAbsent => true  ReviewReceiptUnreadable { detail: _ } => false }
+}
+
+fn plan_call_keys(plan: ReviewPlan) -> List<String> { map(plan.calls, c => c.id) }
+
+// The same roster, compared as a SET: a claim that read an ordering as the assertion would pass on a roster that
+// had lost one reviewer and gained another.
+fn same_keys(a: List<String>, b: List<String>) -> Bool {
+  count(a) == count(b) && all(a, k => any(b, x => x == k))
+}
+
+fn observation_for(observations: List<ReviewObservation>, key: String) -> ReviewObservation? {
+  (filter(observations, o => o.call_id == key)).first()
+}
+
+fn joined_keys(join_result: ReviewJoin) -> List<String> {
+  match join_result {
+    ReviewJoinRefused { cause: _ } => []
+    ReviewJoined { standings } => map(standings, s => standing_key(standing: s))
+  }
+}
+
+fn all_approved(join_result: ReviewJoin) -> Bool {
+  match join_result {
+    ReviewJoinRefused { cause: _ } => false
+    ReviewJoined { standings } => count(standings) > 0 && all(standings, s => string_contains(s: criterion_standing_text_of(standing: s), pattern: "approved"))
+  }
+}
+
+fn standing_text_for(join_result: ReviewJoin, key: String) -> String {
+  match join_result {
+    ReviewJoinRefused { cause: _ } => "the join refused"
+    ReviewJoined { standings } =>
+      match (filter(standings, s => standing_key(standing: s) == key)).first() {
+        Present { value: s } => criterion_standing_text_of(standing: s)
+        Absent => "no standing"
+      }
+  }
+}
+
+fn call_of(plan: ReviewPlan, key: String) -> List<ReviewCall> {
+  filter(plan.calls, c => c.id == key)
+}
+
+// CONTROL -- A REUSED REVIEW WITH CHANGED INPUTS IS INVALIDATED, at the round, on the store.
+test fn a_review_recorded_over_one_window_is_refused_when_the_base_moves_though_the_roster_is_unchanged() -> Bool {
+  let fixture = round_fixture(tag: "reuse")
+  let nid = witness_node as NonEmptyStr as RoadmapNodeId
+  let plan_a = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_a, detail: "the review over window A"))
+  let plan_b = review_plan(subject: subject_over(fixture: fixture, base: fixture.base_b, detail: "the review over window B"))
+  let wrote = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: plan_a, round: witness_round, defect_for: [])
+  let a_call = call_of(plan: plan_a, key: leasing_key)
+  let b_call = call_of(plan: plan_b, key: leasing_key)
+  let a_receipt = match a_call.first() {
+    Present { value: c } => belt_review_receipt_source(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, criterion_key: belt_review_call_key(plan: plan_a, call: c, round: witness_round))
+    Absent => ReviewReceiptAbsent
+  }
+  let b_receipt = match b_call.first() {
+    Present { value: c } => belt_review_receipt_source(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, criterion_key: belt_review_call_key(plan: plan_b, call: c, round: witness_round))
+    Absent => ReviewReceiptAbsent
+  }
+  let a_launch = match a_call.first() {
+    Present { value: c } => belt_review_call_needs_launch(instance: fixture.instance, node_id: witness_node, attempt_key: witness_attempt, head: fixture.head, plan: plan_a, call: c, round: witness_round)
+    Absent => true
+  }
+  let b_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: plan_b, round: witness_round)
+  let b_join = review_join(plan: plan_b, observations: b_observations)
+  let a_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: plan_a, round: witness_round)
+  let stale = match observation_for(observations: a_observations, key: leasing_key) { Present { value: o } => [ o ]  Absent => [] }
+  fixture.ok
+    // the leasing reviewer really is in the roster, and the closure really was read from the repository
+    && dependency_closure_is_decided(closure: plan_a.subject.closure)
+    && dependency_closure_is_decided(closure: plan_b.subject.closure)
+    && any(plan_call_keys(plan: plan_a), k => k == leasing_key)
+    && wrote
+    // ONLY the window moved: same candidate, same head, same roster; the revision moved with the base
+    && review_subject_id(s: plan_a.subject) == review_subject_id(s: plan_b.subject)
+    && same_keys(a: plan_call_keys(plan: plan_a), b: plan_call_keys(plan: plan_b))
+    && plan_a.revision != plan_b.revision
+    && review_reuse_is_permitted(plan: plan_a)
+    && review_reuse_is_permitted(plan: plan_b)
+    // reuse is a real possibility, not a fiction: the window's own recorded verdict stands and nothing re-runs
+    && receipt_is_present(source: a_receipt)
+    && !a_launch
+    && all_approved(join_result: review_join(plan: plan_a, observations: a_observations))
+    // and the moved window cannot borrow it: nothing at its own key, no share its identity permits, the join
+    // refuses the other window's observation by revision, and the census sends its reviewer out
+    && receipt_is_absent(source: b_receipt)
+    // the moved window is not clean by borrowing: its own join covers every call it planned, and the leasing
+    // criterion it must review stands unapproved -- nothing was carried from the window that already paid
+    && count(joined_keys(join_result: b_join)) == count(plan_b.calls)
+    && !string_contains(s: standing_text_for(join_result: b_join, key: leasing_key), pattern: "approved")
+    && !identity_permits_share(review_reuse_identity(candidate: plan_a.subject, current: plan_b.subject))
+    && (match review_join(plan: plan_b, observations: stale) {
+         ReviewJoinRefused { cause: ReviewObservationForOtherRevision { call_id: _, expected: _, observed: _ } } => true
+         _ => false
+       })
+}
+
+// CONTROL -- THE COMPARED REVIEW, at the round. Both rosters over one candidate with identical inputs; the
+// reviewer the derivation omitted reports a defect through the full arm; the derived join cannot see it and the
+// comparison must bring it back, with the reviewer's own reason, never dismissed.
+test fn both_rosters_review_the_same_candidate_and_the_omitted_reviewers_defect_is_reported() -> Bool {
+  let fixture = round_fixture(tag: "compare")
+  let nid = witness_node as NonEmptyStr as RoadmapNodeId
+  let subject = subject_over(fixture: fixture, base: fixture.base_a, detail: "the comparison, both arms")
+  let derived = review_plan(subject: subject)
+  let full = review_plan(subject: full_reach_subject(s: subject))
+  let dropped = filter(plan_call_keys(plan: full), k => !any(plan_call_keys(plan: derived), x => x == k))
+  let omitted = match dropped.first() { Present { value: k } => k  Absent => "" }
+  let wrote_derived = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: derived, round: witness_round, defect_for: [])
+  let wrote_full = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: full, round: witness_round, defect_for: [ omitted ])
+  let derived_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: derived, round: witness_round)
+  let full_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: full, round: witness_round)
+  let derived_join = review_join(plan: derived, observations: derived_observations)
+  let full_join = review_join(plan: full, observations: full_observations)
+  let findings = map(full.calls, c =>
+    match observation_for(observations: full_observations, key: c.id) {
+      Present { value: o } => CandidateFinding { criterion_key: c.id, source: o.source, process: o.process }
+      Absent => CandidateFinding { criterion_key: c.id, source: ReviewReceiptAbsent, process: WorkerProcessAbsent }
+    })
+  let comparison = compare_one_review_against_the_full_roster(closure: derived.subject.closure, subject: derived.subject, findings: findings)
+  let report = roster_findings_report_text(comparison: comparison)
+  fixture.ok
+    && wrote_derived
+    && wrote_full
+    && dependency_closure_is_decided(closure: derived.subject.closure)
+    // ONE candidate: every field a reviewer reads is the same in both arms; only the closure differs
+    && full.subject.node_id == derived.subject.node_id
+    && full.subject.base_sha == derived.subject.base_sha
+    && full.subject.head_sha == derived.subject.head_sha
+    && full.subject.verification_detail == derived.subject.verification_detail
+    && full.subject.boundary == derived.subject.boundary
+    && full.subject.red_control == derived.subject.red_control
+    && full.subject.acceptance_command == derived.subject.acceptance_command
+    // the derivation really omitted reviewers, and really kept the one the window reaches
+    && count(plan_call_keys(plan: derived)) < count(plan_call_keys(plan: full))
+    && count(dropped) > 0
+    && any(plan_call_keys(plan: derived), k => k == leasing_key)
+    && count(plan_call_keys(plan: full)) == count(review_criteria)
+    // the derived review alone is clean, and blind: it approved everything it planned and planned no call for
+    // the omitted criterion -- which is exactly why the comparison, not the derived join, has to catch this
+    && all_approved(join_result: derived_join)
+    && same_keys(a: joined_keys(join_result: derived_join), b: plan_call_keys(plan: derived))
+    && !any(joined_keys(join_result: derived_join), k => k == omitted)
+    // the full arm read the verdict file the spawned reviewer wrote, and it said changes requested
+    && string_contains(s: standing_text_for(join_result: full_join, key: omitted), pattern: "changes requested")
+    && string_contains(s: standing_text_for(join_result: full_join, key: omitted), pattern: defect_reason)
+    // the comparison reports it: an omitted defect, named, with the reviewer's own reason; and it loses nothing
+    && count(comparison.omitted_defects) == 1
+    && (match comparison.omitted_defects.first() { Present { value: d } => standing_key(standing: d) == omitted  Absent => false })
+    && string_contains(s: report, pattern: omitted)
+    && string_contains(s: report, pattern: defect_reason)
+    && roster_findings_comparison_loses_nothing(comparison: comparison)
+    // every criterion is accounted for: nothing is left unreviewed by both arms
+    && count(comparison.unreviewed) == 0
+}
+
+// THE COMPARISON DOCUMENT THE ENTRY WRITES, claimed at its renderers.
+// gunbc.roadmap.roadmap_review_compare_cli runs both arms through the round's own launcher on the lab and writes
+// one document; its two renderers are exercised here so the report the operator reads is not a format nobody
+// executed. A changes-requested verdict must appear WITH the reason the reviewer gave (a report that printed the
+// word and dropped the findings would let a comparison hide a defect), and a planned call with no observation must
+// appear as AWAITING -- an absent reviewer is never rendered as silence, and never as approval.
+test fn the_comparison_document_the_entry_writes_names_the_reviewer_and_the_reason_it_gave() -> Bool {
+  let subject = ReviewSubject {
+    node_id: witness_node,
+    boundary: "the review roster is the change's dependency closure, not the full criteria list",
+    red_control: "a reused review with changed inputs is invalidated",
+    acceptance_command: "gunbc test --source-root dag //test/claim/roadmap/roadmap_review_round_wet_witness:all",
+    base_sha: "aaa",
+    head_sha: "bbb",
+    verification_detail: "the renderers only",
+    closure: all_homes_dependency_closure(),
+  }
+  let plan = review_plan(subject: subject)
+  let observations = map(plan.calls, call =>
+    ReviewObservation {
+      call_id: call.id,
+      subject_id: review_subject_id(s: plan.subject),
+      plan_revision: plan.revision,
+      source: if call.id == leasing_key { ReviewReceiptPresent { text: defect_verdict_text() } } else { ReviewReceiptAbsent },
+      process: WorkerProcessAbsent,
+    })
+  let findings = arm_findings(observations: observations, plan: plan)
+  let document = review_join_standings(plan: plan, observations: observations)
+  count(findings) == count(plan.calls)
+    && all(findings, f => f.criterion_key != "")
+    // the leasing reviewer's own words travel into the document
+    && string_contains(s: document, pattern: "changes requested")
+    && string_contains(s: document, pattern: defect_reason)
+    && string_contains(s: document, pattern: leasing_key)
+    // a planned call with no verdict is rendered as awaiting, never as silence and never as approval
+    && string_contains(s: document, pattern: "awaiting")
+    && !string_contains(s: document, pattern: join([leasing_key, ": approved"], ""))
+}

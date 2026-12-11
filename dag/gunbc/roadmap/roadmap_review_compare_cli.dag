@@ -1,0 +1,157 @@
+module gunbc.roadmap.roadmap_review_compare_cli
+
+// THE COMPARISON, RUN. "Compare one review against the full roster's findings" is not answered by a plan: it is
+// answered by TWO REVIEWS of ONE candidate, run through the launch seam the belt itself uses, with every verdict
+// read back from the artifact the reviewer wrote. This entry runs both arms over one change window -- same node,
+// same base, same head, same verification detail, same candidate inputs in every field a reviewer reads -- and
+// writes what the two joins say side by side with the comparison the law in gunbc.roadmap.roadmap_review_function
+// performs over them.
+//
+// WHAT IS REAL HERE. Both plans come from the production plan builder: the derived arm via the window's own
+// dependency closure (the same call the tick makes), the full-roster arm via the fixed closure over every
+// criterion's declared home. Both arms are LAUNCHED by belt_review_round_cohort_for_plan, the round's cohort
+// admission and per-call launcher, so the derived arm really does omit reviewers and the full arm really does
+// spawn them. Every standing is decoded from the verdict file the reviewer left, read through
+// belt_review_receipt_source at the path the attempt-state store mints. This entry writes no verdict, approves
+// nothing and publishes nothing: it launches reviewers, reads what they left, and reports.
+//
+// THE TWO THINGS THE REPORT MUST NOT DO. A reviewer the derivation omitted must have its finding REPORTED, not
+// dismissed -- roster_findings_report_text spells out every changes-requested verdict that landed on a dropped
+// criterion, with the reason the reviewer gave. And a criterion neither arm reviewed is listed as UNREVIEWED,
+// never as clean.
+//
+// HOW TO RUN IT (the lab host, where the reviewer seats and the instance live):
+//   gunbc run --source-root dag --source-root src/v1 --source-root src/v2 \
+//     --entry dag/gunbc/roadmap/roadmap_review_compare_cli.dag \
+//     --function roadmap_review_compare_cli \
+//     --arg repo_root=/srv/gunbc/gunbc \
+//     --arg node_id=node://<the node under review> \
+//     --arg attempt_key=<the attempt key beside that node> \
+//     --arg base_sha=<the review base: the merge-base of the candidate with main> \
+//     --arg head_sha=<the candidate head> \
+//     --arg report_path=/tmp/review-comparison-<head>.txt
+// It exits nonzero with a located reason when the instance, the admitted step, the review round or either plan
+// cannot be read: a comparison over a candidate that was never reviewable is not a comparison.
+//
+// THE OUTPUT (report_path; the document the reviewer's report and the claim both read):
+//   roadmap-review-comparison/v1
+//   candidate: <node> @ <head> (base <base>) round=<n>
+//   candidate inputs identical across arms: yes | NO -- the comparison is void
+//   plan revisions: full=<rev> derived=<rev>
+//   roster (full):    <every criterion key>
+//   roster (derived): <the keys the derivation kept>
+//   dropped by the derivation: <the keys it omitted>
+//   closure (derived): <the closure text the derivation read>
+//   decided: yes | no -- an undecided closure keeps every reviewer, so the comparison is a no-op
+//   launches: full=<n> derived=<m>
+//   standings (full run):    <key>: <standing, findings spelled out>, ...
+//   standings (derived run): <key>: <standing, findings spelled out>, ...
+//   comparison loses nothing: yes | NO
+//   then the roster-findings report: the kept arm's findings, the omitted arm's findings spelled out with the
+//   reviewer's own reasons, and the criteria neither arm reviewed.
+
+import std.types { String, List, Bool, Int }
+import std.types.optional { Optional, Present, Absent }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  dashboard_instance_for_repo_root, DashboardInstanceLookup, DashboardInstanceResolved, DashboardInstanceRootUnknown, HostDashboardInstance,
+}
+import gunbc.roadmap.roadmap_work_gate_read { work_gate_admit_automatic_step, AttemptStepAdmission, AttemptStepAdmitted, AttemptStepWithheld, AdmittedAttemptStep }
+import gunbc.roadmap.roadmap_spawn_mode { work_withheld_text }
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
+import gunbc.roadmap.roadmap_review_criteria { ChangeDependencyClosure, dependency_closure_is_decided, change_dependency_closure_text }
+import gunbc.roadmap.roadmap_review_function {
+  ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join,
+  CandidateFinding, candidate_finding_absent, compare_one_review_against_the_full_roster,
+  RosterFindingsComparison, roster_findings_report_text, roster_findings_comparison_loses_nothing, criterion_standing_text_of,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  BeltReviewPlan, BeltReviewPlanned, BeltReviewPlanRefused, ReviewRoundReading, ReviewRoundRead, ReviewRoundUnreadable,
+  belt_review_plan_from_window, belt_review_plan_for_full_roster_comparison, belt_review_round_cohort_for_plan,
+  belt_review_round_of_head, belt_review_observations,
+}
+
+fn review_join_standings(plan: ReviewPlan, observations: List<ReviewObservation>) -> String {
+  match review_join(plan: plan, observations: observations) {
+    ReviewJoinRefused { cause: _ } => "THE JOIN REFUSED: the observations do not match the plan"
+    ReviewJoined { standings } => join(map(standings, s => criterion_standing_text_of(standing: s)), "\n  ")
+  }
+}
+
+// One arm's findings, read from where the reviewer left them: the receipt source the belt reads, and the
+// process evidence beside it. A call with no observation is a finding of ABSENCE, which stands as awaiting --
+// it is never left out of the comparison, because a comparison may not be made green by leaving findings out.
+fn arm_findings(observations: List<ReviewObservation>, plan: ReviewPlan) -> List<CandidateFinding> {
+  map(plan.calls, call =>
+    match (filter(observations, o => o.call_id == call.id)).first() {
+      Present { value: o } => CandidateFinding { criterion_key: call.id, source: o.source, process: o.process }
+      Absent => candidate_finding_absent(key: call.id)
+    })
+}
+
+fn roadmap_review_compare_cli(
+  repo_root: String,
+  node_id: String,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+  report_path: String,
+) -> ProcessExit {
+  match dashboard_instance_for_repo_root(repo_root: repo_root) {
+    DashboardInstanceRootUnknown { repo_root: w } => exit_failure(reason: join(["roadmap_review_compare_cli: no dashboard instance is rooted at ", w], ""))
+    DashboardInstanceResolved { instance } =>
+      match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        AttemptStepWithheld { withheld } => exit_failure(reason: join(["roadmap_review_compare_cli: withheld, nothing read, launched or written: ", work_withheld_text(w: withheld)], ""))
+        AttemptStepAdmitted { admitted } => {
+          let nid = node_id as RoadmapNodeId
+          let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
+          match belt_review_round_of_head(instance: instance, node_id: nid, attempt_key: attempt_key, head: head_sha) {
+            ReviewRoundUnreadable { detail } => exit_failure(reason: join(["roadmap_review_compare_cli: the review round could not be read: ", detail], ""))
+            ReviewRoundRead { round } =>
+              match belt_review_plan_from_window(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha, verification_detail: "full-vs-derived comparison (roadmap_review_compare_cli)") {
+                BeltReviewPlanRefused { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the derived plan was refused: ", reason], ""))
+                BeltReviewPlanned { plan: derived } =>
+                  match belt_review_plan_for_full_roster_comparison(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha, verification_detail: "full-vs-derived comparison (roadmap_review_compare_cli)") {
+                    BeltReviewPlanRefused { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the full-roster plan was refused: ", reason], ""))
+                    BeltReviewPlanned { plan: full } => {
+                      // BOTH arms through the SAME launcher the tick uses; both joins read back from disk.
+                      let full_launches = belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: full)
+                      let derived_launches = belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: derived)
+                      let full_observations = belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: full, round: round)
+                      let derived_observations = belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: derived, round: round)
+                      let comparison = compare_one_review_against_the_full_roster(
+                        closure: derived.subject.closure,
+                        subject: derived.subject,
+                        findings: concat(arm_findings(observations: full_observations, plan: full), arm_findings(observations: derived_observations, plan: derived)),
+                      )
+                      let identical = full.subject.base_sha == derived.subject.base_sha && full.subject.head_sha == derived.subject.head_sha && full.subject.node_id == derived.subject.node_id && full.subject.verification_detail == derived.subject.verification_detail
+                      let document = join(
+                        [
+                          "roadmap-review-comparison/v1",
+                          join(["candidate: ", node_id, " @ ", head_sha, " (base ", base_sha, ") round=", to_string(value: round)], ""),
+                          join(["candidate inputs identical across arms: ", if identical { "yes" } else { "NO -- the comparison is void" }], ""),
+                          join(["plan revisions: full=", full.revision, " derived=", derived.revision], ""),
+                          join(["roster (full):    ", join(map(full.calls, c => c.id), ", ")], ""),
+                          join(["roster (derived): ", join(map(derived.calls, c => c.id), ", ")], ""),
+                          join(["dropped by the derivation: ", join(comparison.dropped, ", ")], ""),
+                          join(["closure (derived): ", change_dependency_closure_text(closure: derived.subject.closure)], ""),
+                          join(["decided: ", if dependency_closure_is_decided(closure: derived.subject.closure) { "yes" } else { "no -- an undecided closure keeps every reviewer, so the comparison is a no-op" }], ""),
+                          join(["launches: full=", to_string(value: count(full_launches)), " derived=", to_string(value: count(derived_launches))], ""),
+                          join(["standings (full run):", "\n  ", review_join_standings(plan: full, observations: full_observations)], ""),
+                          join(["standings (derived run):", "\n  ", review_join_standings(plan: derived, observations: derived_observations)], ""),
+                          join(["comparison loses nothing: ", if roster_findings_comparison_loses_nothing(comparison: comparison) { "yes" } else { "NO" }], ""),
+                          roster_findings_report_text(comparison: comparison),
+                        ],
+                        "\n",
+                      )
+                      let written = Filesystem.Write(path: report_path, content: document)
+                      if !written.success { exit_failure(reason: join(["roadmap_review_compare_cli: the report could not be written to ", report_path, ": ", written.error], "")) } else { ExitSuccess }
+                    }
+                  }
+              }
+          }
+        }
+      }
+  }
+}

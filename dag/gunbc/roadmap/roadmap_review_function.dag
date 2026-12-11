@@ -2,15 +2,19 @@ module gunbc.roadmap.roadmap_review_function
 
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, review_criteria_for_closure }
+import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, MissingEnforcement, BoundUnmodeled, identity_permits_share }
+import std.algebra { trim, string_contains }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, review_criteria, review_criterion_identity_text, ChangeDependencyClosure, change_dependency_closure_text, review_criteria_for_closure, review_criterion_keys_for_closure, all_homes_dependency_closure }
 import gunbc.roadmap.roadmap_review_role {
-  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, criterion_standing,
+  CriterionReviewEvidence, CriterionStanding, CriterionAwaitingReviewer, CriterionApproved, CriterionChangesRequested, criterion_standing, criterion_standing_text,
+  CriterionCannotJudge, CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning, CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
+  ReviewReceiptPresent, ReviewReceiptAbsent,
   ReviewReceiptSource, ReviewReconciliation, WorkerFeedback,
-  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text,
+  review_brief, review_reconcile_standings, review_feedback_standings, review_feedback_text, review_reason_text,
 }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending, WorkflowSegmentFailed, WorkflowSegmentActive, WorkflowSegmentStopped }
 import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_int, json_array }
-import gunbc.worker_lifecycle { WorkerProcessEvidence }
+import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessAbsent }
 
 // REVIEW IS A FUNCTION, AND PRODUCTION CONSUMES IT: review(subject) = aggregate(plan, observations)
 // where plan = review_plan(subject) and observations are what the belt read back for plan.calls.
@@ -36,16 +40,20 @@ type ReviewSubject {
   head_sha: String
   verification_detail: String
   // THE CHANGE'S DEPENDENCY CLOSURE, a declared input to the review computation
-  // (gunbc.roadmap.roadmap_review_criteria). The reviewer roster is derived from it and each
-  // criterion's declared review responsibilities, not from the full roster and not from only the
-  // changed files. It is not part of review_subject_id (which is node@head, and a change's closure is
-  // a function of its base..head window); it is part of the plan's content, so it is carried by the
-  // plan revision under the existing reuse authority.
+  // (gunbc.roadmap.roadmap_review_criteria): the reviewer roster is derived from it and each criterion's
+  // declared review responsibilities, not from the full roster and not from only the changed files. It is
+  // part of the review's identity, not just of its output -- see review_plan_revision_of: a closure that
+  // spells a different reach is a different review, and a review recorded under another closure is not an
+  // answer to this one.
   closure: ChangeDependencyClosure
 }
 
-// The subject's identity for binding: which node's which head. Everything else in the subject is
-// context the calls read; two plans over the same node and head review the same thing.
+// The subject's identity for BINDING an observation to what it observes: which node's which head. It is
+// deliberately coarser than the review's own identity (review_plan_revision_of) and it stays that way:
+// it answers "is this observation about the thing this plan is about", which is a different question from
+// "is this recorded review the same computation as this one". Confusing the two is how a review of one
+// change window comes to be accepted as the review of another: same node, same head, different base --
+// same subject_id, and until the revision carried the window too, the same everything else.
 fn review_subject_id(s: ReviewSubject) -> String {
   join([s.node_id, "@", s.head_sha], "")
 }
@@ -65,18 +73,105 @@ type ReviewPlan {
   calls: List<ReviewCall>
 }
 
-// THE REVISION IS THE ROSTER'S CONTENT, not a counter: any change to a criterion's key, question or
-// tells changes it, so an observation produced under an older roster cannot be joined to a newer plan
-// by accident, and an attempt whose review began under another revision is explicitly superseded.
-fn review_plan_revision_of(criteria: List<ReviewCriterion>) -> String {
+// THE ONE KEY OF THE REVIEW COMPUTATION, and its preimage is COMPLETE. A revision is the identity a
+// recorded review is reused under: the belt mints every artifact of a call from the plan revision, and
+// an observation, a verdict file and a carried approval are all bound to it. So it must be a function
+// of EVERYTHING the review is a function of, or a stored review of one computation is served for
+// another -- which is the defect this node exists to close, and the general one
+// (docs/conventions.md, keys/hashing: a cache or memo key that omits a declared input the result
+// depends on).
+//
+// The review is a function of TWO things: the DERIVED roster (whose content -- each criterion's key,
+// question and tells -- changes it, so an observation produced under an older roster cannot be joined to
+// a newer plan by accident) and the SUBJECT it is a review of -- the node, its contract fields, the
+// change window's base AND head, and the change's dependency closure. Base is in there because which
+// files changed, and so which domains the change reaches, is a function of the base..head window and
+// nothing else: two reviews of the same head over different bases are different computations even when
+// the derived roster happens to come out the same, and the earlier one must not be reused for the later.
+// The closure is in there because it is a declared input the roster is derived FROM: a closure recomputed
+// to a different reach is a different review even if the roster is unchanged (a wider reach cannot make a
+// review of a narrower one valid).
+//
+// NO NEW KEY SCHEME. One tagged-structural hash under the one tag `roadmap-review-plan-v1`, the same
+// content-hash authority as before (std.content_hash, structural so ordering and spelling are settled by
+// it and not by hand); its preimage was simply incomplete, and completing it is the fix. There is no
+// second key, no counter, no timestamp and no roster-keyed table: the pre-existing reuse paths (the
+// verdict path, the reviewer unit name, the exit-record role token, the metering-roster entry, the
+// observation's plan_revision) all read THIS value as they always did.
+fn review_plan_revision_of(subject: ReviewSubject, criteria: List<ReviewCriterion>) -> String {
   content_hash_tagged_structural(
     tag: "roadmap-review-plan-v1" as NonEmptyStr,
-    payload: content_hash_atom(value: join(map(criteria, c => review_criterion_identity_text(c: c)), "\n") as NonEmptyStr),
+    payload: content_hash_atom(
+      value: join([review_roster_text(criteria), review_declared_inputs_text(subject)], "\n") as NonEmptyStr,
+    ),
   ).digest as String
 }
 
-fn review_plan_revision() -> String {
-  review_plan_revision_of(criteria: review_criteria)
+// The roster half of the preimage: the criteria in plan order, each by its full identity text.
+fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
+  join(map(criteria, c => review_criterion_identity_text(c: c)), "\n")
+}
+
+// The subject half of the preimage: every field the review computation reads, spelled. A field is
+// named as well as valued so no two different subjects can be made to spell the same string by
+// shifting a value across a boundary.
+fn review_declared_inputs_text(s: ReviewSubject) -> String {
+  join(
+    [
+      "node=", s.node_id, "\n",
+      "boundary=", s.boundary, "\n",
+      "red_control=", s.red_control, "\n",
+      "acceptance_command=", s.acceptance_command, "\n",
+      "base=", s.base_sha, "\n",
+      "head=", s.head_sha, "\n",
+      "verification=", s.verification_detail, "\n",
+      "closure=", change_dependency_closure_text(closure: s.closure),
+    ],
+    "",
+  )
+}
+
+// THE IDENTITY GRADE OF A REUSE, on the one computation-identity lattice (std.computation_identity --
+// std.materialization_ladder's materialization_of is the only lawful source of a reuse, so a share is
+// permitted exactly where that lattice says so, and never by an ad-hoc comparison made here).
+//
+// A recorded review may stand for this one only when the two are the SAME COMPUTATION: every declared
+// input equal, hence the same revision. Positively established equality is StructurallyIdentical, and
+// share is permitted. Anything else is IdentityUnknown -- the equality is not established, so the ladder
+// does not authorize the reuse and the reviewer runs again:
+//   - BoundUnmodeled: the preimages differ (a different base, a different closure, a different roster),
+//     so they are not the same computation. Refusing is what invalidation means here; nothing is deleted
+//     and no record is rewritten, the stale review simply stops being an answer to this question.
+//   - MissingEnforcement: the window is not established at all (no node, no base, no head), so the
+//     comparison cannot even be made -- which is also why the belt refuses to reuse in that state rather
+//     than keying a review on the head alone.
+fn review_reuse_identity(candidate: ReviewSubject, current: ReviewSubject) -> ComputationIdentity {
+  if !review_subject_window_is_established(s: current) {
+    IdentityUnknown { cause: MissingEnforcement { detail: "this review's change window is not established (node, base and head must all be named), so no recorded review can be shown to be the same computation" } }
+  } else if !review_subject_window_is_established(s: candidate) {
+    IdentityUnknown { cause: MissingEnforcement { detail: "the recorded review's change window is not established, so it cannot be shown to be the same computation as this one" } }
+  } else if subject_computation_of(s: candidate) == subject_computation_of(s: current) {
+    StructurallyIdentical
+  } else {
+    IdentityUnknown { cause: BoundUnmodeled { detail: "the recorded review and this one differ in a declared input (their plan revisions differ), so they are not the same computation and the recorded review is invalidated for this one" } }
+  }
+}
+
+// The subject as the review computation sees it: the whole declared-input preimage, hashed by the one
+// authority. Two subjects share a computation exactly when their derived rosters and their declared
+// inputs do.
+fn subject_computation_of(s: ReviewSubject) -> String {
+  review_plan_revision_of(subject: s, criteria: review_criteria_for_closure(closure: s.closure))
+}
+
+fn review_subject_window_is_established(s: ReviewSubject) -> Bool {
+  trim(s: s.node_id) != "" && trim(s: s.base_sha) != "" && trim(s: s.head_sha) != ""
+}
+
+// Whether any recorded review may stand in for this plan's. The belt asks this before reusing a
+// verdict or carrying an approval, so an unestablished window spawns rather than reusing.
+fn review_reuse_is_permitted(plan: ReviewPlan) -> Bool {
+  identity_permits_share(review_reuse_identity(candidate: plan.subject, current: plan.subject))
 }
 
 fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> ReviewCall {
@@ -106,7 +201,7 @@ fn criterion_review(criterion: ReviewCriterion, subject: ReviewSubject) -> Revie
 fn review_plan(subject: ReviewSubject) -> ReviewPlan {
   let criteria = review_criteria_for_closure(closure: subject.closure)
   ReviewPlan {
-    revision: review_plan_revision_of(criteria: criteria),
+    revision: review_plan_revision_of(subject: subject, criteria: criteria),
     subject: subject,
     calls: map(criteria, c => criterion_review(criterion: c, subject: subject)),
   }
@@ -264,4 +359,169 @@ fn review_report_json(report: ReviewReport) -> JsonValue {
 
 fn review_report_worker_text(report: ReviewReport) -> String {
   review_feedback_text(f: report.feedback)
+}
+
+// ------------------------------------------------------------------------------------------
+// ONE REVIEW COMPARED AGAINST THE FULL ROSTER'S FINDINGS. The node's handback is a compared review, not
+// a compared roster: the same candidate, reviewed once by the roster the derivation chose and once by the
+// full roster, and the two sets of FINDINGS put beside each other -- because what the derivation costs is
+// invisible in a roster. A dropped reviewer shows up as nothing; its absence looks like a clean review. So
+// this takes the findings one candidate actually received and reports, for each criterion, what the
+// derived roster would have heard and what it would not: the omitted findings, defects among them named
+// as such and rendered, never dismissed as "not this roster's business".
+//
+// BOTH ROSTERS OVER IDENTICAL CANDIDATE INPUTS. The candidate is one ReviewSubject -- node, contract
+// fields, base, head, verification. The only thing that differs between the two plans is the closure input
+// the roster is derived from, which is the entire subject of the comparison; everything the reviewers were
+// asked to look at is the same bytes. That is what makes "the derived roster dropped a reviewer that
+// reported a defect" a statement about the derivation rather than about two different changes.
+// ------------------------------------------------------------------------------------------
+
+// The full-roster arm of the comparison: the SAME candidate, its closure replaced by one that reaches
+// every declared home, so its derived roster is by construction the whole roster. Nothing else moves.
+fn full_reach_subject(s: ReviewSubject) -> ReviewSubject {
+  ReviewSubject {
+    node_id: s.node_id,
+    boundary: s.boundary,
+    red_control: s.red_control,
+    acceptance_command: s.acceptance_command,
+    base_sha: s.base_sha,
+    head_sha: s.head_sha,
+    verification_detail: s.verification_detail,
+    closure: all_homes_dependency_closure(),
+  }
+}
+
+// The candidate's real review findings: the per-criterion evidence the review round actually produced, in
+// the same evidence type the join consumes (a verdict text the reviewer wrote, or the absence of one). Not a
+// stand-in for a verdict: an absent receipt stands as awaiting, and an undecodable one as undecodable, so a
+// comparison cannot be made green by leaving findings out.
+type CandidateFinding {
+  criterion_key: String
+  source: ReviewReceiptSource
+  process: WorkerProcessEvidence
+}
+
+type RosterFindingsComparison {
+  // The candidate both rosters were run over.
+  subject: ReviewSubject
+  // Every key of the full roster, and the partition the derivation produced on this candidate.
+  full_roster: List<String>
+  kept: List<String>
+  dropped: List<String>
+  // What each arm of the comparison heard, by the standing authority (roadmap_review_role decodes the
+  // verdicts; nothing here re-decodes them).
+  kept_findings: List<CriterionStanding>
+  omitted_findings: List<CriterionStanding>
+  // The omitted findings that are defects: changes requested on a criterion the derived roster dropped.
+  // Reporting these is the point of the comparison.
+  omitted_defects: List<CriterionStanding>
+  // Whether the candidate was reviewed at all for each key: a key with no finding in either arm is a gap in
+  // the comparison, not a clean bill of health, and it is said.
+  unreviewed: List<String>
+}
+
+fn candidate_finding(key: String, verdict_text: String) -> CandidateFinding {
+  CandidateFinding { criterion_key: key, source: ReviewReceiptPresent { text: verdict_text }, process: WorkerProcessAbsent }
+}
+
+fn candidate_finding_absent(key: String) -> CandidateFinding {
+  CandidateFinding { criterion_key: key, source: ReviewReceiptAbsent, process: WorkerProcessAbsent }
+}
+
+// THE COMPARISON. `closure` is what the derivation produced for this candidate from its real change
+// window; the full-roster arm is the same subject with every declared home reached. Findings are matched to
+// criteria by key, the same key the plan and the receipts use.
+fn compare_one_review_against_the_full_roster(closure: ChangeDependencyClosure, subject: ReviewSubject, findings: List<CandidateFinding>) -> RosterFindingsComparison {
+  let full_roster = map(review_criteria, c => c.key)
+  let kept = review_criterion_keys_for_closure(closure: closure)
+  let dropped = filter(full_roster, k => !any(kept, x => x == k))
+  let standing_of = map(findings, f => criterion_standing(e: CriterionReviewEvidence { criterion_key: f.criterion_key, source: f.source, process: f.process }))
+  let kept_findings = filter(standing_of, st => any(kept, k => standing_key(st) == k))
+  let omitted_findings = filter(standing_of, st => any(dropped, k => standing_key(st) == k))
+  let omitted_defects = filter(omitted_findings, st => standing_is_defect(standing: st))
+  RosterFindingsComparison {
+    subject: subject,
+    full_roster: full_roster,
+    kept: kept,
+    dropped: dropped,
+    kept_findings: kept_findings,
+    omitted_findings: omitted_findings,
+    omitted_defects: omitted_defects,
+    unreviewed: filter(full_roster, k => !any(standing_of, st => standing_key(st) == k)),
+  }
+}
+
+fn standing_key(standing: CriterionStanding) -> String {
+  match standing {
+    CriterionApproved { key, summary: _ } => key
+    CriterionChangesRequested { key, reasons: _ } => key
+    CriterionCannotJudge { key, reason: _ } => key
+    CriterionUndecodable { key, reason: _ } => key
+    CriterionUnreadable { key, detail: _ } => key
+    CriterionReviewerRunning { key } => key
+    CriterionReviewerExitedWithoutVerdict { key, exit_code: _ } => key
+    CriterionReviewerSignaledWithoutVerdict { key, signal: _ } => key
+    CriterionReviewerUnobserved { key, reason: _ } => key
+    CriterionAwaitingReviewer { key } => key
+  }
+}
+
+// A standing rendered for a REPORT: who judged, what they said, and WHAT THEY FOUND. A report that printed the
+// word and dropped the findings would let a comparison hide a defect behind a bare "changes requested", so the
+// reasons travel with the word.
+fn criterion_standing_text_of(standing: CriterionStanding) -> String {
+  match standing {
+    CriterionChangesRequested { key, reasons } =>
+      join([key, ": changes requested (", to_string(value: count(reasons)), " finding(s): ", join(map(reasons, r => review_reason_text(r: r)), "; "), ")"], "")
+    other => join([standing_key(standing: other), ": ", criterion_standing_text(s: other)], "")
+  }
+}
+
+// A finding is a defect when the reviewer asked for changes. Cannot-judge and undecodable are NOT defects
+// (they are gaps, and they are reported in the arms they stand in), but neither is a defect silently
+// downgraded to "no finding": a changes-requested verdict stays changes requested here, in whichever arm it
+// landed, all the way to the report text.
+fn standing_is_defect(standing: CriterionStanding) -> Bool {
+  match standing {
+    CriterionChangesRequested { key: _, reasons: _ } => true
+    _ => false
+  }
+}
+
+// THE COMPARISON IS NOT ALLOWED TO LOSE A FINDING. Every finding stands under a real roster key; the two
+// arms are disjoint and together cover the findings that were made; every defect a dropped reviewer filed is
+// in omitted_defects and appears in the report text. A claim that ran the comparison against approving
+// findings could satisfy a weaker version of this law by luck; this one is what makes the comparison
+// checkable rather than decorative: hand it a defect on a dropped criterion and the report must say so.
+fn roster_findings_comparison_loses_nothing(comparison: RosterFindingsComparison) -> Bool {
+  let keys_real = all(comparison.kept_findings, st => any(comparison.full_roster, k => standing_key(st) == k))
+    && all(comparison.omitted_findings, st => any(comparison.full_roster, k => standing_key(st) == k))
+  let arms_disjoint = !any(comparison.kept_findings, a => any(comparison.omitted_findings, b => standing_key(a) == standing_key(b)))
+  let defects_reported = all(comparison.omitted_findings, st => !standing_is_defect(standing: st) || any(comparison.omitted_defects, d => standing_key(d) == standing_key(st)))
+    && all(comparison.omitted_defects, d => standing_is_defect(standing: d) && any(comparison.dropped, k => standing_key(d) == k))
+  let report_names_defects = all(comparison.omitted_defects, d => string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
+  let partition = all(comparison.full_roster, k => any(comparison.kept, x => x == k) || any(comparison.dropped, x => x == k))
+    && !any(comparison.kept, k => any(comparison.dropped, d => d == k))
+  keys_real && arms_disjoint && defects_reported && report_names_defects && partition
+}
+
+// The comparison rendered for a human: the kept arm, the omitted arm, and the defects among the omitted
+// spelled out with their reasons. A defect an omitted reviewer filed must be readable here or the
+// comparison has dismissed it.
+fn roster_findings_report_text(comparison: RosterFindingsComparison) -> String {
+  let defect_lines = map(comparison.omitted_defects, d => join(["  OMITTED REVIEWER REPORTED A DEFECT: ", criterion_standing_text(s: d)], ""))
+  join(
+    [
+      join(["Candidate ", comparison.subject.node_id, " @ ", comparison.subject.head_sha, " (base ", comparison.subject.base_sha, ")"], ""),
+      join([" kept (", to_string(count(comparison.kept)), "): ", join(comparison.kept, ", ")], ""),
+      join([" omitted (", to_string(count(comparison.dropped)), "): ", join(comparison.dropped, ", ")], ""),
+      join([" findings kept: ", join(map(comparison.kept_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" findings omitted: ", join(map(comparison.omitted_findings, st => criterion_standing_text(s: st)), "; ")], ""),
+      join([" defects reported by omitted reviewers: ", to_string(count(comparison.omitted_defects))], ""),
+      join(defect_lines, "\n"),
+      join([" not reviewed on this candidate: ", join(comparison.unreviewed, ", ")], ""),
+    ],
+    "\n",
+  )
 }

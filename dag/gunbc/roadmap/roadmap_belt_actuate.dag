@@ -42,9 +42,14 @@ import gunbc.roadmap.roadmap_review_role {
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewReport, review_plan, review_subject_id, review_aggregate, review_report_approved, review_report_absent, review_report_refused,
   ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join, review_join_refusal_text,
+  review_reuse_is_permitted,
 }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, ChangeDependencyClosure, ClosureRead, dependency_closure_from_reads, undecided_dependency_closure }
-import gunbc.source_layout { layout_module_name_for_storage_path }
+import gunbc.roadmap.roadmap_review_criteria {
+  ReviewCriterion, ChangeDependencyClosure, ClosureRead, ChangedFileRead, ReachedModuleRead,
+  dependency_closure_from_reads, undecided_dependency_closure, closure_read_succeeded,
+  modules_owed_a_read, followed_reads, all_homes_dependency_closure,
+}
+import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
 import gunbc.roadmap.roadmap_goal_audit_role { goal_audit_criterion_key, goal_audit_approved, goal_audit_reconcile, goal_audit_brief }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready, attempt_identity_first_standing_for_instance }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_events_projection_argv_at }
@@ -13092,6 +13097,20 @@ fn belt_review_carried_approval(
   review_carried_approval(prior_receipts: priors)
 }
 fn belt_review_call_needs_launch(instance: HostDashboardInstance, node_id: String, attempt_key: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> Bool {
+  // THE REUSE GATE, at the one place reuse is decided. What the plan's identity cannot establish, the belt
+  // does not assume: when the review's own identity is not positively established (std.computation_identity
+  // does not permit the share), no recorded artifact may stand in for this call's verdict -- not a verdict
+  // already on disk and not an approval carried from an earlier round -- and the reviewer runs. This is
+  // where an unestablished change window (no base to review against) would otherwise have been papered over
+  // by reusing whatever sat at the head.
+  if !review_reuse_is_permitted(plan: plan) {
+    true
+  } else {
+    belt_review_call_needs_launch_recorded(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head, plan: plan, call: call, round: round)
+  }
+}
+
+fn belt_review_call_needs_launch_recorded(instance: HostDashboardInstance, node_id: String, attempt_key: String, head: String, plan: ReviewPlan, call: ReviewCall, round: Int) -> Bool {
   let key = belt_review_call_key(plan: plan, call: call, round: round)
   match belt_review_receipt_source(instance: instance, node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key, head_sha: head, criterion_key: key) {
     ReviewReceiptAbsent => match belt_review_process(instance: instance, node_id: node_id, attempt_key: attempt_key, criterion_key: key, head_sha: head) {
@@ -13202,14 +13221,27 @@ type BeltReviewPlan
 
 // THE CHANGE'S DEPENDENCY CLOSURE over its change window (base..head), read on the host. The changed
 // files come from `git diff --name-only`; EVERY changed path is handed to the law, and each path the
-// storage policy maps to a module has its own source read at head with `git show <head>:<path>` so the
-// closure reflects the change and not the checkout (a review base and a head that add an import of,
-// say, std.temporal_effect must reach the leasing domain even when no changed file lives in it).
-// Nothing is filtered out here: a changed path the policy maps to no module (Rust under src/v1, a
-// workflow, a script) is a reach this producer cannot establish, and dropping it from the list would
-// let the closure come back DECIDED and empty and skip every conformance reviewer. The path stays in
-// the list, unread, and the law in gunbc.roadmap.roadmap_review_criteria turns it into Undecided. The
-// path-to-module rule is gunbc.source_layout's, not spelled here; this is only the host reads.
+// storage policy maps to a module has its own source read with `git show <ref>:<path>` so the closure
+// reflects the change and not the checkout -- at BOTH refs of the window, because a file exists only on
+// the side it was added or deleted on, and because an import the change REMOVED is still a dependency the
+// review must cover: the reach is the union over base and head, so removing the line does not remove the
+// domain from what the review has to consider. Nothing is filtered out here: a changed path the policy
+// maps to no module (Rust under src/v1, a workflow, a script) is a reach this producer cannot establish,
+// and dropping it from the list would let the closure come back DECIDED and empty and skip every
+// conformance reviewer. The path stays in the list, unread, and the law in
+// gunbc.roadmap.roadmap_review_criteria turns it into Undecided. The path-to-module rule is
+// gunbc.source_layout's, not spelled here; this is only the host reads.
+//
+// THE WALK IS TRANSITIVE AND THE LAW POLICES ITS COMPLETENESS. The producer keeps reading until
+// modules_owed_a_read comes back empty: every module any source it read imports is itself read at head by
+// name, so a change that touches a helper which imports the leasing home reaches leasing -- and a module
+// the walk could not open (no storage path, an unreadable file) is left OWED, which the law reads as an
+// unestablished reach and answers with the full roster rather than a skip. The belt's diligence is
+// therefore not what makes a drop safe; the law's refusal to conclude from an unfinished walk is. The
+// budget bounds the host reads (a change reaching a wide std fan-out is bounded work, not an unbounded
+// crawl); running out leaves modules owed, which is Undecided -- the safe direction, never a skip.
+data closure_walk_read_budget: Int = 600
+
 fn belt_change_dependency_closure(
   worktree: String,
   git: String,
@@ -13219,23 +13251,148 @@ fn belt_change_dependency_closure(
   match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_diff_name_only_range_args(base: base_sha, head: head_sha)), workdir: worktree) {
     ExecOk { stdout: listing } => {
       let changed_paths = filter(split(s: trim(s: listing), delimiter: "\n"), p => p != "")
-      let reads = map(changed_paths, p =>
-        match layout_module_name_for_storage_path(path: p) {
-          // A module source: read its text, because its imports are what reach other domains.
-          Present { value: _ } =>
-            match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: head_sha, path: p)), workdir: worktree) {
-              ExecOk { stdout: source } => ClosureRead { path: p, read: true, source: source }
-              ExecFailed { program: _, exit_code: _, stderr: _ } => ClosureRead { path: p, read: false, source: "" }
-              ExecRefused { program: _, reason: _ } => ClosureRead { path: p, read: false, source: "" }
-            }
-          // No module: no text to read, and the law will read the path itself as an unestablished reach.
-          Absent => ClosureRead { path: p, read: false, source: "" }
-        })
-      dependency_closure_from_reads(reads: reads)
+      let changed_reads = flat_map(changed_paths, p => belt_reads_of_changed_path(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha, path: p))
+      let walked_reads = belt_closure_walk(worktree: worktree, git: git, head_sha: head_sha, reads: changed_reads, budget: closure_walk_read_budget)
+      dependency_closure_from_reads(reads: walked_reads)
     }
     ExecFailed { program: _, exit_code: _, stderr } => undecided_dependency_closure(cause: join(["git diff --name-only failed: ", stderr], ""))
     ExecRefused { program: _, reason } => undecided_dependency_closure(cause: join(["git diff --name-only refused: ", reason], ""))
   }
+}
+
+// The reads for one changed path: its text at head and at base, each one read that succeeded. A path
+// readable at neither is offered unread, which the law reads as an unestablished reach. A path the policy
+// maps to no module is offered unread at head only -- there is no text that would make its reach
+// established, and the law does not ask for one; it asks only that the path be in the list.
+fn belt_reads_of_changed_path(worktree: String, git: String, base_sha: String, head_sha: String, path: String) -> List<ClosureRead> {
+  let at_head = belt_read_at_ref(worktree: worktree, git: git, ref: head_sha, path: path)
+  let at_base = belt_read_at_ref(worktree: worktree, git: git, ref: base_sha, path: path)
+  let readable = filter([at_head, at_base], r => closure_read_succeeded(read: r))
+  if count(readable) > 0 { readable } else { [ChangedFileRead { path: path, read: false, source: "" }] }
+}
+
+fn belt_read_at_ref(worktree: String, git: String, ref: String, path: String) -> ClosureRead {
+  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: ref, path: path)), workdir: worktree) {
+    ExecOk { stdout: source } => ChangedFileRead { path: path, read: true, source: source }
+    ExecFailed { program: _, exit_code: _, stderr: _ } => ChangedFileRead { path: path, read: false, source: "" }
+    ExecRefused { program: _, reason: _ } => ChangedFileRead { path: path, read: false, source: "" }
+  }
+}
+
+// THE WALK. Each round asks the law which reached modules it still owes a read for and opens exactly
+// those; it stops when the law is satisfied (nothing owed), when anything owed turned out unreadable
+// (the answer is already Undecided, and re-reading a file the repository refused to show changes nothing),
+// or when the read budget is gone (also Undecided, by the same law). Recursion is the fixpoint: no depth
+// limit and no one-hop shortcut.
+fn belt_closure_walk(worktree: String, git: String, head_sha: String, reads: List<ClosureRead>, budget: Int) -> List<ClosureRead> {
+  let followed = followed_reads(reads: reads)
+  let owed = modules_owed_a_read(reads: reads)
+  if budget <= 0 || count(owed) == 0 || any(followed, f => !f.read) {
+    reads
+  } else {
+    belt_closure_walk(
+      worktree: worktree,
+      git: git,
+      head_sha: head_sha,
+      reads: concat(reads, map(owed, m => belt_read_module_at_head(worktree: worktree, git: git, head_sha: head_sha, module_name: m))),
+      budget: budget - count(owed),
+    )
+  }
+}
+
+// One reached module, read at head by the storage policy's own path for it. No path for the module (it is
+// not a module the policy names) is an UNREADABLE reach, not an empty one: the module was named by an
+// import, so something depends on it, and the law must not conclude anything past it.
+fn belt_read_module_at_head(worktree: String, git: String, head_sha: String, module_name: String) -> ClosureRead {
+  match layout_module_storage_path(module: module_name) {
+    Absent => ReachedModuleRead { module_name: module_name, path: join(["<no storage path for module ", module_name, ">"], ""), read: false, source: "" }
+    Present { value: p } => match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: head_sha, path: p)), workdir: worktree) {
+      ExecOk { stdout: source } => ReachedModuleRead { module_name: module_name, path: p, read: true, source: source }
+      ExecFailed { program: _, exit_code: _, stderr: _ } => ReachedModuleRead { module_name: module_name, path: p, read: false, source: "" }
+      ExecRefused { program: _, reason: _ } => ReachedModuleRead { module_name: module_name, path: p, read: false, source: "" }
+    }
+  }
+}
+
+// THE REVIEW PLAN FOR AN EXPLICIT CHANGE WINDOW AND A GIVEN CLOSURE. Split out of
+// belt_review_plan_for_head so the window is a named input rather than something only the head-reading path
+// can supply. The comparison of one review against the full roster (gunbc.roadmap.roadmap_review_compare_cli,
+// test.claim.roadmap.roadmap_review_round_wet_witness) has to run BOTH rosters over ONE candidate: same node,
+// same base, same head, same verification detail, same closure -- only the roster the plan is built from
+// differs. And the base is a DECLARED INPUT of the review (review_plan_revision_of binds it into the plan's
+// identity), so asking for a plan at a different base is asking for a different review, which the reuse gate
+// must then treat as one: that is what makes the reuse control testable at the real consumer instead of only
+// in the law.
+fn belt_review_plan_for_window_with_closure(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  base_sha: String,
+  head_sha: String,
+  verification_detail: String,
+  closure: ChangeDependencyClosure,
+) -> BeltReviewPlan {
+  match belt_lookup_node(node_id: node_id as String) {
+    AuthorityProjectionRefused { detail } => BeltReviewPlanRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
+    NodeMissing => BeltReviewPlanRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
+    NodeFound { node } => {
+      let ticket = line_ticket(item: node.line)
+      BeltReviewPlanned { plan: review_plan(subject: ReviewSubject {
+        node_id: node_id as String,
+        boundary: match ticket { Present { value: t } => t.brief  Absent => "" },
+        red_control: match ticket { Present { value: t } => t.red_control  Absent => "" },
+        acceptance_command: execution_contract_validation_summary(contract: node.execution, environment: instance.execution_environment),
+        base_sha: base_sha,
+        head_sha: head_sha,
+        verification_detail: verification_detail,
+        closure: closure,
+      }) }
+    }
+  }
+}
+
+// THE PRODUCTION PLAN: the window's own closure, read on the host, feeds the derivation. This is the only
+// route by which the roster of a review that GATES a worker is chosen.
+fn belt_review_plan_from_window(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+  verification_detail: String,
+) -> BeltReviewPlan {
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
+  let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
+  belt_review_plan_for_window_with_closure(
+    instance: instance,
+    node_id: node_id,
+    base_sha: base_sha,
+    head_sha: head_sha,
+    verification_detail: verification_detail,
+    closure: belt_change_dependency_closure(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha),
+  )
+}
+
+// THE COMPARISON ARM'S PLAN: the same candidate with every declared home reached, which is the full roster.
+// It exists only to be compared against. Nothing that gates a worker is planned this way, and the closure is
+// not a caller's to choose: it is the fixed full-reach closure over the criteria's own declared homes
+// (roadmap_review_criteria::all_homes_dependency_closure), so this is not a configured roster -- it is the
+// ceiling the derived roster is measured against.
+fn belt_review_plan_for_full_roster_comparison(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  base_sha: String,
+  head_sha: String,
+  verification_detail: String,
+) -> BeltReviewPlan {
+  belt_review_plan_for_window_with_closure(
+    instance: instance,
+    node_id: node_id,
+    base_sha: base_sha,
+    head_sha: head_sha,
+    verification_detail: verification_detail,
+    closure: all_homes_dependency_closure(),
+  )
 }
 
 fn belt_review_plan_for_head(
@@ -13246,31 +13403,18 @@ fn belt_review_plan_for_head(
   verification_detail: String,
 ) -> BeltReviewPlan {
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
-  match belt_lookup_node(node_id: node_id as String) {
-    AuthorityProjectionRefused { detail } => BeltReviewPlanRefused { reason: join(["roadmap authority projection refused: ", detail], "") }
-    NodeMissing => BeltReviewPlanRefused { reason: "the roadmap authority declares no node with this id, so there is no review subject" }
-    NodeFound { node } => {
-      let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
-      match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_merge_base_args(left: instance.dispatch_base_ref as String, right: head_sha)), workdir: worktree) {
-        ExecFailed { program: _, exit_code: _, stderr } => BeltReviewPlanRefused { reason: join(["the review base could not be computed: ", stderr], "") }
-        ExecRefused { program: _, reason } => BeltReviewPlanRefused { reason: reason }
-        ExecOk { stdout: base } => {
-          let ticket = line_ticket(item: node.line)
-          let base_sha = trim(base)
-          let closure = belt_change_dependency_closure(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha)
-          BeltReviewPlanned { plan: review_plan(subject: ReviewSubject {
-            node_id: node_id as String,
-            boundary: match ticket { Present { value: t } => t.brief  Absent => "" },
-            red_control: match ticket { Present { value: t } => t.red_control  Absent => "" },
-            acceptance_command: execution_contract_validation_summary(contract: node.execution, environment: instance.execution_environment),
-            base_sha: base_sha,
-            head_sha: head_sha,
-            verification_detail: verification_detail,
-            closure: closure,
-          }) }
-        }
-      }
-    }
+  let git = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
+  match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_merge_base_args(left: instance.dispatch_base_ref as String, right: head_sha)), workdir: worktree) {
+    ExecFailed { program: _, exit_code: _, stderr } => BeltReviewPlanRefused { reason: join(["the review base could not be computed: ", stderr], "") }
+    ExecRefused { program: _, reason } => BeltReviewPlanRefused { reason: reason }
+    ExecOk { stdout: base } => belt_review_plan_from_window(
+      instance: instance,
+      node_id: node_id,
+      attempt_key: attempt_key,
+      base_sha: trim(base),
+      head_sha: head_sha,
+      verification_detail: verification_detail,
+    )
   }
 }
 
@@ -13339,8 +13483,11 @@ fn belt_review_round_advance(instance: HostDashboardInstance, node_id: RoadmapNo
 }
 
 // THE ACTUATION KEY of a planned call: revision and criterion, so every artifact of a call (verdict,
-// events, scratch, log, unit) is addressed by the plan it was produced under, and a verdict written
-// under an earlier roster is simply not this plan's observation.
+// events, scratch, log, unit) is addressed by the plan it was produced under, and a verdict written under
+// an earlier roster -- or an earlier CHANGE WINDOW, or another dependency closure -- is simply not this
+// plan's observation: the revision rides the key and its preimage is the review's whole declared input
+// (gunbc.roadmap.roadmap_review_function::review_plan_revision_of), so re-pointing the review at a
+// different base moves every one of these names and nothing stale can be found under them.
 // THE REVIEW ROUND rides here, on the single key from which ALL FOUR host artifacts of a call are derived
 // (the verdict path, the reviewer unit name, the exit-record role token, and the metering-roster entry are
 // each keyed on it). At round 0 the key is byte-identical to the pre-round name -- `revision-callid` -- so
@@ -13375,12 +13522,20 @@ fn belt_review_observations(
     // approval it recorded in an earlier round (the same read the census uses, so census and observation
     // agree: a carried criterion is never relaunched and always stands Approved). Anything else -- a verdict
     // this round, or a reviewer that ran/died this round -- keeps its own current-round source.
-    let carried = match source0 {
-      ReviewReceiptAbsent => match process0 {
-        WorkerProcessAbsent => belt_review_carried_approval(instance: instance, node_id: node_id as String, attempt_key: attempt_key, head: head_sha, plan: plan, call: call, round: round)
+    let carried = if !review_reuse_is_permitted(plan: plan) {
+      // The plan's own identity is not established, so an approval recorded under some earlier spell of
+      // this review is not this review's answer (review_reuse_is_permitted: std.computation_identity, and
+      // std.materialization_ladder's rule that only a materialization of the same computation may be
+      // reused). Absent is the honest observation: the reviewer runs, and nothing stale is reported.
+      ReviewReceiptAbsent
+    } else {
+      match source0 {
+        ReviewReceiptAbsent => match process0 {
+          WorkerProcessAbsent => belt_review_carried_approval(instance: instance, node_id: node_id as String, attempt_key: attempt_key, head: head_sha, plan: plan, call: call, round: round)
+          _ => ReviewReceiptAbsent
+        }
         _ => ReviewReceiptAbsent
       }
-      _ => ReviewReceiptAbsent
     }
     ReviewObservation {
       call_id: call.id,
@@ -13638,44 +13793,72 @@ fn belt_review_head_for_instance(instance: HostDashboardInstance, admitted: Admi
         ReviewRoundRead { round } =>
           match belt_review_plan_for_head(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head, verification_detail: verification_detail) {
             BeltReviewPlanRefused { reason } => [ ReviewDeferred { node_id: node_id, criterion: "", reason: reason } ]
-            BeltReviewPlanned { plan } => {
-              // Supersession FIRST (it retires stale-revision receipts), then the cohort is censused from the
-              // calls that actually reach the launcher: no verdict recorded, no reviewer standing. Criteria that
-              // already have a verdict or a running reviewer consume no room and are not candidates.
-              let superseded = belt_review_supersession(instance: instance, node_id: nid, attempt_key: attempt_key, head: head, plan: plan)
-              let candidates = filter(plan.calls, call => belt_review_call_needs_launch(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head, plan: plan, call: call, round: round))
-              // THE ROUND'S SINGLE COHORT ADMISSION (adhoc-cfbbc1c8-885): the slice is read ONCE for the whole
-              // round -- the standing review-role population reserved at their declared figures, the ceiling as
-              // the kernel enforces it -- and the pure gate (slice_bounds belt_user_work_cohort_admission, the
-              // same room model as the obligation gate of #16385) says how many candidates launch now. The
-              // rest WAIT: a later belt sweep censuses again. A full or unreadable slice admits NOTHING -- the
-              // criteria stay pending (no unit, no exit record, no verdict fabricated), which is a WAIT, not
-              // a failure, and cannot trip the #16401 environment-refused route (awaiting != ended).
-              // Zero candidates spends no read. srv1 2026-11-12: 34 unadmitted reviewer units storming a
-              // 192 G slice, 37 slice-level OOM kills, zero verdicts -- this line is why it cannot recur.
-              let admission =
-                if count(candidates) == 0 { BeltCohortRoom { launch: 0, waiting: 0 } }
-                else { belt_review_cohort_admission(declared: instance.belt_reviewer_memory_max, candidates: count(candidates), workdir: worktree) }
-              let admitted_ids = belt_review_admitted_call_ids(candidates: candidates, launch: belt_cohort_launch_count(admission: admission))
-              concat(
-                superseded,
-                map(plan.calls, call => belt_review_call(
-                  instance: instance, admitted: admitted,
-                  node_id: node_id,
-                  attempt_key: attempt_key,
-                  worktree: worktree,
-                  head: head,
-                  plan: plan,
-                  call: call,
-                  round: round,
-                  room: if any(admitted_ids, id => id == call.id) { ReviewLaunchAdmitted } else { ReviewLaunchWaiting { reason: belt_cohort_wait_reason(admission: admission) } },
-                )),
-              )
-            }
+            BeltReviewPlanned { plan } => belt_review_round_cohort_for_plan(
+              instance: instance,
+              admitted: admitted,
+              node_id: node_id,
+              attempt_key: attempt_key,
+              worktree: worktree,
+              head: head,
+              round: round,
+              plan: plan,
+            )
           }
       }
     }
   }
+}
+
+// THE ROUND'S COHORT, for a plan the caller already holds. Extracted verbatim from
+// belt_review_head_for_instance so a plan built for an explicit window -- the derived plan and the
+// full-roster comparison plan -- runs through the SAME launch seam as the production one: supersession
+// first, then the census of the calls that actually reach the launcher, then the round's single cohort
+// admission, then one `belt_review_call` per planned call. A derived review compared against the full roster
+// is only evidence if both sides came through this code path; a second, gentler launcher for the comparison
+// arm would make the comparison decorative.
+fn belt_review_round_cohort_for_plan(
+  instance: HostDashboardInstance,
+  admitted: AdmittedAttemptStep,
+  node_id: String,
+  attempt_key: String,
+  worktree: String,
+  head: String,
+  round: Int,
+  plan: ReviewPlan,
+) -> List<BeltReviewOutcome> {
+  let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  // Supersession FIRST (it retires stale-revision receipts), then the cohort is censused from the
+  // calls that actually reach the launcher: no verdict recorded, no reviewer standing. Criteria that
+  // already have a verdict or a running reviewer consume no room and are not candidates.
+  let superseded = belt_review_supersession(instance: instance, node_id: nid, attempt_key: attempt_key, head: head, plan: plan)
+  let candidates = filter(plan.calls, call => belt_review_call_needs_launch(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head, plan: plan, call: call, round: round))
+  // THE ROUND'S SINGLE COHORT ADMISSION (adhoc-cfbbc1c8-885): the slice is read ONCE for the whole
+  // round -- the standing review-role population reserved at their declared figures, the ceiling as
+  // the kernel enforces it -- and the pure gate (slice_bounds belt_user_work_cohort_admission, the
+  // same room model as the obligation gate of #16385) says how many candidates launch now. The
+  // rest WAIT: a later belt sweep censuses again. A full or unreadable slice admits NOTHING -- the
+  // criteria stay pending (no unit, no exit record, no verdict fabricated), which is a WAIT, not
+  // a failure, and cannot trip the #16401 environment-refused route (awaiting != ended).
+  // Zero candidates spends no read. srv1 2026-11-12: 34 unadmitted reviewer units storming a
+  // 192 G slice, 37 slice-level OOM kills, zero verdicts -- this line is why it cannot recur.
+  let admission =
+    if count(candidates) == 0 { BeltCohortRoom { launch: 0, waiting: 0 } }
+    else { belt_review_cohort_admission(declared: instance.belt_reviewer_memory_max, candidates: count(candidates), workdir: worktree) }
+  let admitted_ids = belt_review_admitted_call_ids(candidates: candidates, launch: belt_cohort_launch_count(admission: admission))
+  concat(
+    superseded,
+    map(plan.calls, call => belt_review_call(
+      instance: instance, admitted: admitted,
+      node_id: node_id,
+      attempt_key: attempt_key,
+      worktree: worktree,
+      head: head,
+      plan: plan,
+      call: call,
+      round: round,
+      room: if any(admitted_ids, id => id == call.id) { ReviewLaunchAdmitted } else { ReviewLaunchWaiting { reason: belt_cohort_wait_reason(admission: admission) } },
+    )),
+  )
 }
 
 // THE REFUSED REVIEW'S STANDING, read on the SAME taxonomy as the refused verification (roadmap_refused_retry
