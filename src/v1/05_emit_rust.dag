@@ -9392,7 +9392,9 @@ fn map_key_retention_call_args(
                   } else {
                     [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call's result is not a keyed collection")]
                   }
-                Absent => [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call carries no resolved result type")]
+                // A call error, an unresolved type variable or a divergent result carries no
+                // decidable instantiation: the disposition stays a located refusal, never a guess.
+                _ => [map_key_retention_unsupplied_refusal(binder: binder, cause: "no parameter carries the binder and the call carries no resolved result type")]
               }
             }
         })
