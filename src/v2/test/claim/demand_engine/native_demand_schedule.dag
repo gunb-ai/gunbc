@@ -8,14 +8,18 @@ import v2.std.demand_engine {
   DemandReady,
   DemandRefused,
   DemandWaiting,
+  demand_engine_dependents,
   demand_engine_entry,
+  demand_engine_has,
   demand_engine_ready_queue,
+  demand_engine_request,
   demand_engine_settle,
+  demand_identity_eq,
   demand_identity_key
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Present }
-import std.algebra { Cons, Empty, length }
+import std.optional { Absent, Present, optional_present }
+import std.algebra { Cons, Empty, contains, length, list_map }
 import v2.std.text { String }
 import v2.compiler.source_root_eval {
   NativeCostPrepare,
@@ -32,6 +36,7 @@ import v2.compiler.source_root_eval {
   native_demand_occurrence_census_contract,
   native_demand_plan,
   native_demand_resolve_identity,
+  native_demand_infer_contract,
   native_demand_cost_class,
   native_demand_observation_rollup,
   native_demand_observation_complete,
@@ -39,7 +44,33 @@ import v2.compiler.source_root_eval {
   NativeDemandRun,
   native_demand_eval_samples,
   NativeDemandTransition,
-  NativeDemandObservationRollup
+  NativeDemandObservationRollup,
+  native_demand_fuel,
+  native_demand_run_empty,
+  native_demand_run_with_engine,
+  native_demand_step_grow,
+  NativeInferValue,
+  NativeLaneModuleRowsDecided,
+  NativeLaneModulePrepared,
+  NativeForeignFactsSubject,
+  NativeResolveValue,
+  NativeLaneModuleResolveRowsDecided,
+  native_demand_execute,
+  native_demand_resolve_contract,
+  native_lane_file_refusal_index,
+  NativeCensusModule,
+  NativeTestContext,
+  native_census_position_table_empty
+}
+import std.process { ExitFailure, ExitSuccess, ProcessExit }
+import v2.std.diagnostic {
+  Diagnostic,
+  NonEmptyDiagnostics,
+  Rejected,
+  Textual,
+  Unavailable,
+  UserInputBoundary,
+  WholeFile
 }
 import std.content_hash { Fnv1a64Structural }
 import std.judgment_contract { identity_structural_component, DeclaredInput }
@@ -549,4 +580,402 @@ test fn preparation_counts_do_not_scale_with_declarations_holds() -> Bool {
     engine: engine
   )
   (r.prepare_refused == 1) && (r.prepare_ok == 0)
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+// THE FOREIGN-FACTS GROWTH: A REFUSAL THAT NAMES A MODULE BECOMES A DEMAND, NOT A VERDICT
+// ═══════════════════════════════════════════════════════════════════════════════════════════
+//
+// The native lane's eval of an identity whose body crosses into ANOTHER module refuses AT the callee
+// reference and names the callee's module in the refusal's typed carrier (v2.compiler.eval
+// eval_callee_body_is_foreign_without_its_facts, #17760). The drain's half of the repair is
+// v2.compiler.source_root_eval's `native_demand_step_grow`: it reads that name -- the row carries it,
+// nothing re-derives it -- takes it up as a demand for that module's preparation through the SAME
+// `native_demand_engine_module_facts` the plan's module step uses, and puts the asking identity back to
+// waiting so the engine re-derives it when the preparation lands. These rows control THAT DECISION at its
+// own interface: what growth adds, and the three states in which it stands down and lets the refusal
+// report -- which is what keeps the provider from becoming a second authority over a module, and from
+// parking a demand behind a judgment that can never answer.
+//
+// WHY THESE ARE GRAPH ROWS AND NOT A DRAIN RUN. Each question is about which demands and edges exist
+// after one growth decision; none is about what a real resolve produces, and running one inside each row
+// would re-execute the front end to answer a question about a key (this file's standing rule,
+// gunbc.design_argument::witness_one_interface). What the drain DOES with a fired growth -- the asking demand
+// going back to waiting rather than settling with the refusal -- is measured on the population it exists
+// for: //v2/test/claim/parse/expression_bodied_fn_decl_parse:all, whose 8 rows move off
+// eval_rejected_foreign_callee_body_without_its_facts only if that re-derivation happens.
+
+fn g_roster(module: String) -> NativeCensusModule {
+  NativeCensusModule { module: module, path: ^probe_path }
+}
+
+// A CONTEXT THE GROWTH CAN READ. It consults ONE field -- `roster`, the ingest's own module list, the
+// single authority on whether a module may be demanded at all (v2.compiler.source_root_eval
+// native_demand_module_path) -- so the other four are the lane's empty values. No resolve is asked for
+// here and none is implied by them.
+fn g_growth_context(modules: List<String>) -> NativeTestContext {
+  NativeTestContext {
+    resolution: Rejected {
+      diagnostics: NonEmptyDiagnostics {
+        head: Diagnostic {
+          reason: ^native_demand_schedule_growth_probe,
+          at: Textual { file: ^probe_path, extent: WholeFile },
+          correction: Unavailable { reason: UserInputBoundary }
+        },
+        tail: []
+      }
+    },
+    file_refusals: [],
+    accepted_file_advisories: [],
+    positions: native_census_position_table_empty(),
+    roster: list_map(xs: modules, f: fn(name) { g_roster(module: name) })
+  }
+}
+
+// THE ASKING DEMAND IS AN IDENTITY'S EVAL DEMAND, because that is the only subject that ever asks: the
+// resolve and infer arms of native_demand_execute carry no demand. Keying it through the lane's own
+// contract keeps the edge these rows assert on a real key rather than a stand-in.
+fn g_growth_asker() -> DemandIdentity {
+  native_demand_eval_identity(module: "p.a", declaration: "h1", compiler: g_compiler())
+}
+
+fn g_facts_of(module: String) -> DemandIdentity {
+  native_demand_infer_identity(module: module, compiler: g_compiler())
+}
+
+fn g_waits_on(engine: DemandEngine<NativeDemandValue>, module: String) -> Bool {
+  contains(
+    xs: demand_engine_dependents(e: engine, id: g_facts_of(module)),
+    item: g_growth_asker(),
+    eq: fn(a, b) { demand_identity_eq(a: a, b: b) }
+  )
+}
+
+// A REFUSAL THAT NAMES AN INGESTED MODULE BECOMES THAT MODULE'S FACTS DEMANDS. Two demands -- resolve
+// and infer, the pair the plan's own module step registers -- bound in the plan, plus ONE EDGE from the
+// demanded infer to the asking identity. The edge is the whole mechanism: readiness is the engine's
+// judgment (v2.std.demand_engine::demand_engine_settle re-derives direct dependents), so the lane neither
+// polls nor keeps its own wait list, and the asking identity is re-admitted by the same rule that admits
+// anything else.
+// THE SEED-ROUTE FACE'S ONE DECISION: a row that does not hold is a failed run, never a printed value
+// with exit 0 (the seed route maps only ProcessExit to an exit code).
+fn g_exit(holds: Bool) -> ProcessExit {
+  if holds { ExitSuccess } else { ExitFailure { code: 1, reason: "a foreign-facts growth control row did not hold" } }
+}
+
+fn a_refusal_naming_an_ingested_module_demands_its_facts_and_waits_on_them_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  let grown = native_demand_step_grow(
+    run: native_demand_run_empty(plan: plan),
+    plan: plan,
+    asking: g_growth_asker(),
+    demand: optional_present(value: "q.b"),
+    context: g_growth_context(["q.b"]),
+    compiler: g_compiler()
+  )
+  grown.fired
+    && demand_engine_has(e: grown.run.engine, id: native_demand_resolve_identity(module: "q.b", compiler: g_compiler()))
+    && demand_engine_has(e: grown.run.engine, id: g_facts_of("q.b"))
+    && length(xs: grown.plan.bindings) == length(xs: plan.bindings) + 2
+    && g_waits_on(engine: grown.run.engine, module: "q.b")
+}
+
+// A NAME THE INGEST DOES NOT CARRY IS NOT A DEMAND. There is no file to read, no resolve subject to
+// name, and no preparation the lane may produce, so the growth adds NOTHING -- neither a demand nor an
+// edge -- and the asking identity's refusal settles and reports. This is also the closed bound the drain
+// is given: a demand can only ever name a module in this roster.
+fn a_refusal_naming_a_module_the_ingest_does_not_carry_grows_nothing_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  let grown = native_demand_step_grow(
+    run: native_demand_run_empty(plan: plan),
+    plan: plan,
+    asking: g_growth_asker(),
+    demand: optional_present(value: "q.absent"),
+    context: g_growth_context(["q.b"]),
+    compiler: g_compiler()
+  )
+  (!grown.fired)
+    && (!demand_engine_has(e: grown.run.engine, id: g_facts_of("q.absent")))
+    && length(xs: grown.plan.bindings) == length(xs: plan.bindings)
+}
+
+// AN ANSWER THAT CARRIES NO TREE IS STILL AN ANSWER. The demanded infer has settled with decided rows
+// rather than a preparation: there is nothing to wait FOR, because waiting cannot change a judgment that
+// has already been made, and (the reason this row is not merely tidiness) a demand is admitted again only
+// when its prerequisites are Available -- so a growth that fired here would fire again on the next
+// admission, and again, until the drain's fuel ran out. Standing down is what makes the growth loop-free.
+fn a_refusal_whose_facts_already_answered_without_a_tree_grows_nothing_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  // THE INFER DEMAND MUST EXIST BEFORE IT CAN ANSWER: a settlement on a key the store does not hold
+  // leaves the store alone (v2.std.demand_engine::demand_engine_settle_entry), so the demand is requested
+  // through the contract's OWN nature first and only then settled -- the state under test is
+  // "answered, and the answer carries no tree", not "never asked".
+  let settled_plan = NativeDemandPlan {
+    engine: demand_engine_settle(
+      e: demand_engine_request(
+        e: plan.engine,
+        id: g_facts_of("q.b"),
+        nature: native_demand_infer_contract(module: "q.b", compiler: g_compiler()).demand_nature
+      ),
+      id: g_facts_of("q.b"),
+      state: DemandAvailable { value: NativeInferValue { preparation: NativeLaneModuleRowsDecided { rows: [] } } }
+    ),
+    bindings: plan.bindings
+  }
+  let grown = native_demand_step_grow(
+    run: native_demand_run_empty(plan: settled_plan),
+    plan: settled_plan,
+    asking: g_growth_asker(),
+    demand: optional_present(value: "q.b"),
+    context: g_growth_context(["q.b"]),
+    compiler: g_compiler()
+  )
+  (!grown.fired) && length(xs: grown.plan.bindings) == length(xs: plan.bindings)
+}
+
+// A REFUSED AUTHORITY REFUSES ITS DEPENDENTS FOREVER. The engine itself says so
+// (v2.std.demand_engine::demand_readiness_from_prerequisites turns a refusing prerequisite into
+// BlockedByRefusedPrerequisite), so parking the asker behind it would hide a refusal the run already holds
+// behind a state the census cannot read. The refusal stands and reports: fail-closed, not parked.
+fn a_refusal_whose_facts_refused_grows_nothing_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  // Requested, then refused -- the same reason as the row above: the state under test is a refusal the
+  // engine HOLDS, not an absence.
+  let settled_plan = NativeDemandPlan {
+    engine: demand_engine_settle(
+      e: demand_engine_request(
+        e: plan.engine,
+        id: g_facts_of("q.b"),
+        nature: native_demand_infer_contract(module: "q.b", compiler: g_compiler()).demand_nature
+      ),
+      id: g_facts_of("q.b"),
+      state: DemandRefused
+    ),
+    bindings: plan.bindings
+  }
+  let grown = native_demand_step_grow(
+    run: native_demand_run_empty(plan: settled_plan),
+    plan: settled_plan,
+    asking: g_growth_asker(),
+    demand: optional_present(value: "q.b"),
+    context: g_growth_context(["q.b"]),
+    compiler: g_compiler()
+  )
+  (!grown.fired) && length(xs: grown.plan.bindings) == length(xs: plan.bindings)
+}
+
+// STILL IN PRODUCTION IS THE ONE STATE WORTH WAITING IN -- AND WAITING COSTS NO SECOND PRODUCTION. The
+// demanded module is already planned, so its infer has a demand and no answer yet: the growth fires on the
+// EDGE alone. Not a binding is added and not one demand is re-requested, because a second answer to the
+// same judgment would be a second authority on what the module means (v2.std.demand_engine
+// demand_engine_request), and the earlier one would still be in the report beside it.
+fn a_refusal_whose_facts_are_still_in_production_adds_the_edge_and_no_second_demand_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  let grown = native_demand_step_grow(
+    run: native_demand_run_empty(plan: plan),
+    plan: plan,
+    asking: g_growth_asker(),
+    demand: optional_present(value: "p.a"),
+    context: g_growth_context(["p.a"]),
+    compiler: g_compiler()
+  )
+  grown.fired
+    && length(xs: grown.plan.bindings) == length(xs: plan.bindings)
+    && g_waits_on(engine: grown.run.engine, module: "p.a")
+}
+
+// THE DRAIN'S FUEL IS THE CLOSED POPULATION, NOT A GUESS. Six demands are planned, three identities can
+// each be put back at most once per module the ingest carries, and each module the ingest carries can ADD
+// a pair of demands (its resolve and its foreign facts) when no identity has asked for it before -- so two
+// ingested modules bound the run at 6 + 3 * (2 + 1) + 2 * 2 + 1 admissions. The row pins the FORM of the
+// bound on the population the drain can actually reach: an identity is counted, a module is counted, and
+// the demands the growth can add are counted. A ceiling below `planned + re-asks + additions` would end
+// the drain with demands still waiting, and a demand that never settles costs its identity its ROW -- the
+// same loss the never-Refused facts arm prevents, arriving through the counter instead of the graph.
+fn the_drain_bound_counts_one_re_ask_per_identity_per_ingested_module_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  native_demand_fuel(plan: plan, roster: [g_roster(module: "p.a"), g_roster(module: "q.b")])
+    == 6 + 3 * (2 + 1) + 2 * 2 + 1
+}
+
+// THE FOREIGN FACTS ARM NEVER SETTLES REFUSED -- THE ROW-LOSS REGRESSION'S KEEPER. Measured on main's
+// route with the first version of the provider: the grown infer settled `Refused` when the demanded
+// module's resolution decided rows, the engine turned that refusing prerequisite into the terminal
+// `BlockedByRefusedPrerequisite` (v2.std.demand_engine::demand_state_stands_over_a_report), and all 8
+// identities of //v2/test/claim/parse/expression_bodied_fn_decl_parse:all moved from `eval_available` to
+// `unsettled` -- NO verdict, worse than the refusal that existed before the provider. So the facts arm's
+// law is the thing under test here, not an implementation detail: a demanded module whose preparation
+// cannot be produced answers with the rows that decided it, and `native_demand_prepared` reads that as
+// Absent, which is what the guard in v2.compiler.eval refuses on, with its own located reason.
+//
+// THE SEED-ROUTE FACE, AS ABOVE: this label's native leg refuses at prepare on main today, so the seed
+// interpreter is the route that executes these rows.
+fn the_foreign_facts_arm_settles_available_when_the_module_refuses_holds_claim() -> Bool {
+  let plan = g_one_module_plan()
+  let engine = demand_engine_settle(
+    e: demand_engine_request(
+      e: plan.engine,
+      id: native_demand_resolve_identity(module: "q.b", compiler: g_compiler()),
+      nature: native_demand_resolve_contract(module: "q.b", compiler: g_compiler()).demand_nature
+    ),
+    id: native_demand_resolve_identity(module: "q.b", compiler: g_compiler()),
+    state: DemandAvailable {
+      value: NativeResolveValue { resolution: NativeLaneModuleResolveRowsDecided { rows: [] } }
+    }
+  )
+  let executed = native_demand_execute(
+    run: native_demand_run_with_engine(run: native_demand_run_empty(plan: plan), engine: engine),
+    subject: NativeForeignFactsSubject {
+      entry: NativeLaneUniverseModule { module: "q.b", path: ^probe_path, declarations: [] }
+    },
+    context: g_growth_context(["q.b"]),
+    refusal_index: native_lane_file_refusal_index(refusals: []),
+    compiler: g_compiler()
+  )
+  match executed.state {
+    DemandAvailable { value: v } =>
+      match v {
+        NativeInferValue { preparation: p } =>
+          match p {
+            // Refused would be the lost-verdict bug; an absent preparation with the deciding rows is the
+            // answer, because the guard reports the refusal itself.
+            NativeLaneModuleRowsDecided { rows: _ } => true
+            NativeLaneModulePrepared { prepared: _ } => false
+          }
+        _ => false
+      }
+    DemandRefused => false
+    _ => false
+  }
+}
+
+// THE DEFENSIVE ARM ANSWERS TOO. With no resolve value at all -- unreachable while the growth edges the
+// facts demand on the module's resolve, but the arm exists -- the facts demand still settles AVAILABLE
+// with no preparation. There is no path from this subject to a refusal, which is the whole property.
+fn the_foreign_facts_arm_settles_available_with_no_resolution_holds_claim() -> Bool {
+  let executed = native_demand_execute(
+    run: native_demand_run_empty(plan: g_one_module_plan()),
+    subject: NativeForeignFactsSubject {
+      entry: NativeLaneUniverseModule { module: "q.b", path: ^probe_path, declarations: [] }
+    },
+    context: g_growth_context(["q.b"]),
+    refusal_index: native_lane_file_refusal_index(refusals: []),
+    compiler: g_compiler()
+  )
+  match executed.state {
+    DemandAvailable { value: _ } => true
+    DemandRefused => false
+    _ => false
+  }
+}
+
+// THE SAME ROW, THREE WAYS. `_claim` decides, `test fn` is the label's row on the native route, and
+// `_exit` is the SEED-ROUTE face: this label's native leg refuses at PREPARE on main today
+// (`namespace_graft_body_dissolved_refused` on dag/std/realization_measurement.dag, measured on the base tree),
+// so the seed interpreter is the route that EXECUTES these rows and native standing is INFERRED, as stated in
+// the PR.
+test fn a_refusal_naming_an_ingested_module_demands_its_facts_and_waits_on_them_holds() -> Bool {
+  a_refusal_naming_an_ingested_module_demands_its_facts_and_waits_on_them_holds_claim()
+}
+
+fn a_refusal_naming_an_ingested_module_demands_its_facts_and_waits_on_them_holds_exit() -> ProcessExit {
+  g_exit(holds: a_refusal_naming_an_ingested_module_demands_its_facts_and_waits_on_them_holds_claim())
+}
+// THE SAME ROW, THREE WAYS. `_claim` decides, `test fn` is the label's row on the native route, and
+// `_exit` is the SEED-ROUTE face: this label's native leg refuses at PREPARE on main today
+// (`namespace_graft_body_dissolved_refused` on dag/std/realization_measurement.dag, measured on the base tree),
+// so the seed interpreter is the route that EXECUTES these rows and native standing is INFERRED, as stated in
+// the PR.
+test fn a_refusal_naming_a_module_the_ingest_does_not_carry_grows_nothing_holds() -> Bool {
+  a_refusal_naming_a_module_the_ingest_does_not_carry_grows_nothing_holds_claim()
+}
+
+fn a_refusal_naming_a_module_the_ingest_does_not_carry_grows_nothing_holds_exit() -> ProcessExit {
+  g_exit(holds: a_refusal_naming_a_module_the_ingest_does_not_carry_grows_nothing_holds_claim())
+}
+// THE SAME ROW, THREE WAYS. `_claim` decides, `test fn` is the label's row on the native route, and
+// `_exit` is the SEED-ROUTE face: this label's native leg refuses at PREPARE on main today
+// (`namespace_graft_body_dissolved_refused` on dag/std/realization_measurement.dag, measured on the base tree),
+// so the seed interpreter is the route that EXECUTES these rows and native standing is INFERRED, as stated in
+// the PR.
+test fn a_refusal_whose_facts_already_answered_without_a_tree_grows_nothing_holds() -> Bool {
+  a_refusal_whose_facts_already_answered_without_a_tree_grows_nothing_holds_claim()
+}
+
+fn a_refusal_whose_facts_already_answered_without_a_tree_grows_nothing_holds_exit() -> ProcessExit {
+  g_exit(holds: a_refusal_whose_facts_already_answered_without_a_tree_grows_nothing_holds_claim())
+}
+// THE SAME ROW, THREE WAYS. `_claim` decides, `test fn` is the label's row on the native route, and
+// `_exit` is the SEED-ROUTE face: this label's native leg refuses at PREPARE on main today
+// (`namespace_graft_body_dissolved_refused` on dag/std/realization_measurement.dag, measured on the base tree),
+// so the seed interpreter is the route that EXECUTES these rows and native standing is INFERRED, as stated in
+// the PR.
+test fn a_refusal_whose_facts_refused_grows_nothing_holds() -> Bool {
+  a_refusal_whose_facts_refused_grows_nothing_holds_claim()
+}
+
+fn a_refusal_whose_facts_refused_grows_nothing_holds_exit() -> ProcessExit {
+  g_exit(holds: a_refusal_whose_facts_refused_grows_nothing_holds_claim())
+}
+// THE SAME ROW, THREE WAYS. `_claim` decides, `test fn` is the label's row on the native route, and
+// `_exit` is the SEED-ROUTE face: this label's native leg refuses at PREPARE on main today
+// (`namespace_graft_body_dissolved_refused` on dag/std/realization_measurement.dag, measured on the base tree),
+// so the seed interpreter is the route that EXECUTES these rows and native standing is INFERRED, as stated in
+// the PR.
+test fn a_refusal_whose_facts_are_still_in_production_adds_the_edge_and_no_second_demand_holds() -> Bool {
+  a_refusal_whose_facts_are_still_in_production_adds_the_edge_and_no_second_demand_holds_claim()
+}
+
+fn a_refusal_whose_facts_are_still_in_production_adds_the_edge_and_no_second_demand_holds_exit() -> ProcessExit {
+  g_exit(holds: a_refusal_whose_facts_are_still_in_production_adds_the_edge_and_no_second_demand_holds_claim())
+}
+// THE SAME ROW, THREE WAYS. `_claim` decides, `test fn` is the label's row on the native route, and
+// `_exit` is the SEED-ROUTE face: this label's native leg refuses at PREPARE on main today
+// (`namespace_graft_body_dissolved_refused` on dag/std/realization_measurement.dag, measured on the base tree),
+// so the seed interpreter is the route that EXECUTES these rows and native standing is INFERRED, as stated in
+// the PR.
+test fn the_drain_bound_counts_one_re_ask_per_identity_per_ingested_module_holds() -> Bool {
+  the_drain_bound_counts_one_re_ask_per_identity_per_ingested_module_holds_claim()
+}
+fn the_drain_bound_counts_one_re_ask_per_identity_per_ingested_module_holds_exit() -> ProcessExit {
+  g_exit(holds: the_drain_bound_counts_one_re_ask_per_identity_per_ingested_module_holds_claim())
+}
+
+
+test fn the_foreign_facts_arm_settles_available_when_the_module_refuses_holds() -> Bool {
+  the_foreign_facts_arm_settles_available_when_the_module_refuses_holds_claim()
+}
+
+fn the_foreign_facts_arm_settles_available_when_the_module_refuses_holds_exit() -> ProcessExit {
+  g_exit(holds: the_foreign_facts_arm_settles_available_when_the_module_refuses_holds_claim())
+}
+
+test fn the_foreign_facts_arm_settles_available_with_no_resolution_holds() -> Bool {
+  the_foreign_facts_arm_settles_available_with_no_resolution_holds_claim()
+}
+
+fn the_foreign_facts_arm_settles_available_with_no_resolution_holds_exit() -> ProcessExit {
+  g_exit(holds: the_foreign_facts_arm_settles_available_with_no_resolution_holds_claim())
+}
+
+// THE EIGHT ROWS AS ONE RUN, so the seed-route leg that executes them can be reported as a single verdict
+// alongside the individual faces.
+fn every_growth_row_holds_claim() -> Bool {
+  a_refusal_naming_an_ingested_module_demands_its_facts_and_waits_on_them_holds_claim() &&
+    a_refusal_naming_a_module_the_ingest_does_not_carry_grows_nothing_holds_claim() &&
+    a_refusal_whose_facts_already_answered_without_a_tree_grows_nothing_holds_claim() &&
+    a_refusal_whose_facts_refused_grows_nothing_holds_claim() &&
+    a_refusal_whose_facts_are_still_in_production_adds_the_edge_and_no_second_demand_holds_claim() &&
+    the_drain_bound_counts_one_re_ask_per_identity_per_ingested_module_holds_claim() &&
+    the_foreign_facts_arm_settles_available_when_the_module_refuses_holds_claim() &&
+    the_foreign_facts_arm_settles_available_with_no_resolution_holds_claim()
+}
+
+test fn every_growth_row_holds() -> Bool {
+  every_growth_row_holds_claim()
+}
+
+fn every_growth_row_holds_exit() -> ProcessExit {
+  g_exit(holds: every_growth_row_holds_claim())
 }

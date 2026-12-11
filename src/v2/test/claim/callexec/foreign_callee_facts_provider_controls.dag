@@ -1,0 +1,937 @@
+module v2.test.claim.callexec.foreign_callee_facts_provider_controls
+
+// THE FOREIGN-MODULE FACTS PROVIDER, AT THE SAME BOUNDARY as the guard it serves
+// (v2.compiler.eval eval_callee_body_tree / eval_callee_body_is_foreign_without_its_facts, and
+// v2.compiler.source_root_eval's demand-on-entry provider `native_demand_eval_foreign_facts`).
+//
+// WHAT THE PROVIDER IS. The guard (#17760) refuses an ordinary callee dispatch whose denotation is a
+// declaration of ANOTHER module, because eval holds one facts table -- the consulted tree's own
+// (v2.compiler.inferred_tree InferredTree carries `root` and `facts`, nothing else) -- and a foreign
+// body's nodes are keyed in a table eval was never handed. The provider is the lane's answer to that
+// refusal, and the ONLY thing allowed to change what a crossing does: eval now takes, as a SUPPLIED
+// argument (`eval_with_foreign_facts`'s `foreign`), one prepared table per foreign module the run has
+// actually entered. The lane builds it from the same demand engine that settles those modules'
+// preparations, keyed by the contract's own identity, so it is not a second registry; a module the run
+// never entered is simply absent from it, and absent is the guard's refusal, unchanged. That is what
+// makes this change a widening of what EVALUATES rather than a change of verdicts: no arm here can
+// turn a refusal into an answer except a preparation the engine produced.
+//
+// WHY THESE ROWS AND NOT ONLY THE LABEL. The lane's growth -- a refusal naming a module becomes a
+// resolve+infer demand, the identity is re-derived once that preparation lands -- is measured on
+// //v2/test/claim/parse/expression_bodied_fn_decl_parse:all, whose 8 rows move off
+// eval_rejected_foreign_callee_body_without_its_facts when the provider supplies program_assembly's
+// preparation; those rows are evidence about the population, not controls. What these rows control is
+// the mechanism, at eval's interface, on supplied trees: that supplied facts answer a foreign call
+// (the RED), that the same call without them still refuses, that facts under a wrong key answer
+// nothing, that a same-module callee never consults the provider, that the host-seam arm is still
+// reached before any of it, and that the refusal's typed carrier is the lane's demand channel. The
+// trees and the graft are the sibling file's shape and for the same reasons
+// (v2.test.claim.callexec.foreign_callee_body_refusal_controls): one question per row, built at the
+// interface the subject sits on, closed by the graft's OWN builders so the module identities are the
+// lane's and not a guess about them.
+//
+// ROUTE. These rows execute on the SEED route (`gunbc run --source-root dag --source-root src/v2
+// --entry src/v2/test/claim/callexec/foreign_callee_facts_provider_controls.dag --function <row>`),
+// where the dag interpreter runs them; native standing is INFERRED from the same source, as in #17726
+// and in the guard's own controls.
+
+import std.algebra { Cons, Empty, PartialFunction }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted }
+import std.process { ExitFailure, ExitSuccess, ProcessExit }
+import std.types { List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.compiler.eval {
+  eval_consulted_tree_module,
+  eval_foreign_facts_absent,
+  eval_with_foreign_facts,
+  EvalForeignFacts,
+  EvalForeignModuleFacts,
+  inputs_root_only
+}
+import v2.compiler.infer { DerivedGrounding, InferredFacts, InferredTree }
+import v2.compiler.namespace_graft {
+  namespace_graft_build_body_conj,
+  namespace_graft_fold_spine,
+  namespace_graft_wrap_module_shell
+}
+import v2.compiler.native_test_vocabulary {
+  NativeRouteMemberRow,
+  NativeRouteTestIdentity,
+  NativeTestPassed,
+  NativeTestRefused,
+  NativeTestStageEval
+}
+import v2.compiler.source_root_eval { native_demand_row_foreign_facts_demand }
+import v2.extdeps.languages.dag { dag_string_literal_node }
+import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
+import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness }
+import v2.std.diagnostic {
+  Accepted,
+  NonEmptyDiagnostics,
+  DeclarerRefused,
+  Diagnostic,
+  Outcome,
+  Rejected,
+  Unavailable,
+  node_locus
+}
+import v2.std.integer { Int, integer_signed_i32_le_bytes_to_int }
+import v2.std.node {
+  Authored,
+  ComputationNode,
+  Conj,
+  Edge,
+  Node,
+  NotADeclaration,
+  Positional,
+  Symbol,
+  Transform,
+  TypeNode,
+  node_same_occurrence,
+  symbol_eq,
+  well_formed
+}
+import v2.std.qualified_name { QualifiedName, declaration_reference_node }
+import v2.std.runtime { RuntimePrimitive, RuntimeValue }
+import v2.std.cardinality { RankingComponent, TerminationProof }
+import v2.std.witness { Holds, StructuralPropertyWitness }
+import v2.test.lens_common.infer_fixture {
+  ClaimParam,
+  claim_callable_arrow,
+  claim_int_literal,
+  claim_minted_atom
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE THREE MODULES. All three names are this file's own, so no other module's roster, seam row or
+// primitive identity can decide a row here -- except in
+// fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm, where the roster IS the point
+// (the callee is the rostered `std.host_text.string_length` seam).
+fn fp_caller_module() -> QualifiedName {
+  [^fp_caller_module]
+}
+
+fn fp_other_module() -> QualifiedName {
+  [^fp_other_module]
+}
+
+fn fp_third_module() -> QualifiedName {
+  [^fp_third_module]
+}
+
+// ONE MINT PER AUTHORED POSITION, in this file's own window (94000..), so no key of another fixture's
+// reading can collide with one of mine (v2.test.claim.callexec.synthetic_facts_key_collision is that
+// hazard's record; the guard's own controls hold 90000..).
+fn fp_mint(n: Int) -> NodeOccurrenceIdentity {
+  OccurrenceMinted { id: OccurrenceId { value: 94000 + n } }
+}
+
+fn fp_int_type() -> Node {
+  claim_minted_atom(identity: ^fp_int, n: 90)
+}
+
+// THE CALLEE'S DECLARATION: `fn fp_callee() -> Int { 7 }`, zero actuals, so no row depends on
+// parameter binding. The node is SHARED between the caller tree (as the reference's denotation) and
+// the callee tree (as its member), because that is the fact under test: the body walked is the
+// declaration's body, and the question is whose table answers its nodes.
+fn fp_declaration() -> Node {
+  claim_callable_arrow(
+    site: 1,
+    params: [],
+    codomain: fp_int_type(),
+    body: claim_int_literal(lexeme: "7", n: 91)
+  )
+}
+
+fn fp_callee_reference(callee_path: QualifiedName) -> Node {
+  declaration_reference_node(qn: callee_path, occurrence_id: fp_mint(n: 21))
+}
+
+fn fp_call_node(reference: Node) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: Cons {
+      head: Edge { label: Positional, target: reference, declaration: NotADeclaration },
+      tail: []
+    },
+    occurrence_id: fp_mint(n: 22)
+  }
+}
+
+fn fp_grafted_root(module: QualifiedName, members: List<Edge>, source_tag: Symbol, n: Int) -> Node {
+  let source = claim_minted_atom(identity: source_tag, n: n)
+  let body = namespace_graft_build_body_conj(edges: members, source: source)
+  let spine = namespace_graft_fold_spine(qn: module, body: body, source: source)
+  namespace_graft_wrap_module_shell(captured: spine, source: source)
+}
+
+// THE SAME MEMBERS UNDER A ROOT THAT NAMES NO MODULE: no identity projection, no spine, no shell. The
+// provider must be inert exactly where the guard is (fp_an_unnamed_tree_under_supplied_facts_stays_inert).
+fn fp_unnamed_root(members: List<Edge>) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: members,
+    occurrence_id: fp_mint(n: 3)
+  }
+}
+
+fn fp_member_edges(callee: Symbol, declaration: Node, call: Node) -> List<Edge> {
+  [
+    Edge { label: Authored { name: callee }, target: declaration, declaration: NotADeclaration },
+    Edge { label: Authored { name: ^fp_supplied_call }, target: call, declaration: NotADeclaration }
+  ]
+}
+
+// THE DENOTATION A NODE CARRIES: the callee's reference answers with the callee's declaration, and a
+// second pair -- the helper's reference and the helper's declaration -- is what makes the foreign body
+// evaluable UNDER THE CALLEE'S TABLE. Absent for every fixture that has no helper.
+fn fp_denotation_of(
+  node: Node,
+  reference: Node,
+  declaration: Node,
+  helper: Optional<FpDenotation>
+) -> Optional<Node> {
+  if node_same_occurrence(a: node, b: reference) {
+    optional_present(value: declaration)
+  } else {
+    match helper {
+      Absent => optional_absent()
+      Present { value: pair } =>
+        if node_same_occurrence(a: node, b: pair.reference) {
+          optional_present(value: pair.declaration)
+        } else {
+          optional_absent()
+        }
+    }
+  }
+}
+
+fn fp_uncovered_hit(node: Node, xs: List<Node>) -> Bool {
+  match xs {
+    Empty => false
+    Cons { head: h, tail: t } => node_same_occurrence(a: node, b: h) || fp_uncovered_hit(node: node, xs: t)
+  }
+}
+
+fn fp_facts_for(
+  node: Node,
+  reference: Node,
+  declaration: Node,
+  helper: Optional<FpDenotation>
+) -> InferredFacts {
+  InferredFacts {
+    grounding: DerivedGrounding {
+      grounding: CanonicalGrounding {
+        node: node,
+        witness: CanonicalGroundingWitness {
+          structural: StructuralPropertyWitness {
+            property: ^constraint_property_being_canonical,
+            evidence: node
+          },
+          closedness: StructuralPropertyWitness {
+            property: ^constraint_property_candidate_set_closedness,
+            evidence: node
+          }
+        }
+      }
+    },
+    descent: Holds {
+      value: TerminationProof {
+        non_increasing: [],
+        strict: RankingComponent { measured: ^fp_rank }
+      }
+    },
+    denotation: fp_denotation_of(node: node, reference: reference, declaration: declaration, helper: helper),
+    type_instances: [],
+    // THE CARRIER, present (v2.compiler.eval eval_declared_carrier_admission is fail-closed on an
+    // Absent carrier; every value these rows carry is an Int, which the runtime stamps with this node).
+    refinement_carrier: optional_present(value: v2.std.integer.integer_int_type_node())
+  }
+}
+
+// THE FACTS TABLE, supplied at infer's interface, and THE ONE HOLE the provider exists to fill. Every
+// well-formed node is covered -- EXCEPT, in the foreign cases, the callee's body literal: those nodes
+// are keyed in the CALLEE's table, which is exactly what the consulted table never held. A row that
+// answers the foreign call therefore answers it through the supplied table or not at all; a table that
+// covered the body on both sides could not tell the two apart.
+fn fp_facts_map(
+  reference: Node,
+  declaration: Node,
+  helper: Optional<FpDenotation>,
+  uncovered: List<Node>
+) -> PartialFunction<Node, InferredFacts> {
+  PartialFunction {
+    lookup: fn(node) {
+      if fp_uncovered_hit(node: node, xs: uncovered) {
+        Absent
+      } else if well_formed(n: node) {
+        Present { value: fp_facts_for(node: node, reference: reference, declaration: declaration, helper: helper) }
+      } else {
+        Absent
+      }
+    }
+  }
+}
+
+// THE CALLEE'S BODY IS NOT A LITERAL -- and that is the whole of the RED's force. A literal is realized
+// from its own lexeme and consults no table, so a body that is ONLY a literal answers the same under the
+// caller's table and under the callee's: the supplied entry would look like it answered when nothing was
+// supplied at all (measured: with `eval_callee_body_tree` forced to ignore the supply, a literal-bodied
+// fixture still answered 7). So the foreign callee's body CALLS a helper that only the callee's module
+// declares, and its body literal is keyed in the callee's table along with the call and the reference.
+// The answer 9 can then arrive through the supplied entry or not at all.
+type FpDenotation {
+  reference: Node
+  declaration: Node
+}
+
+fn fp_helper_declaration() -> Node {
+  claim_callable_arrow(
+    site: 52,
+    params: [],
+    codomain: fp_int_type(),
+    body: claim_int_literal(lexeme: "9", n: 97)
+  )
+}
+
+fn fp_helper_reference() -> Node {
+  declaration_reference_node(qn: [^fp_other_module, ^fp_helper], occurrence_id: fp_mint(n: 23))
+}
+
+fn fp_inner_call(reference: Node) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: Cons {
+      head: Edge { label: Positional, target: reference, declaration: NotADeclaration },
+      tail: []
+    },
+    occurrence_id: fp_mint(n: 24)
+  }
+}
+
+// `fn fp_callee() -> Int { fp_helper() }` -- the crossing's callee, whose body needs the callee module's
+// facts to be evaluated at all.
+fn fp_foreign_declaration() -> Node {
+  claim_callable_arrow(
+    site: 1,
+    params: [],
+    codomain: fp_int_type(),
+    body: fp_inner_call(reference: fp_helper_reference())
+  )
+}
+
+// THE THREE NODES ONLY THE CALLEE'S TABLE KEYS: the body's call, its reference, and the helper's
+// literal. Named once, because the fixture that hides them and the rows that assert they are hidden must
+// name the SAME nodes -- `fp_body_of` walks an arrow's children and lands on the arrow's own source, not
+// on its body (measured: a lookup on it is Present in the caller's table), so it is not the node to pin.
+fn fp_foreign_body_call() -> Node {
+  fp_inner_call(reference: fp_helper_reference())
+}
+
+fn fp_foreign_helper_body() -> Node {
+  claim_int_literal(lexeme: "9", n: 97)
+}
+
+fn fp_foreign_hidden_nodes() -> List<Node> {
+  [fp_foreign_body_call(), fp_helper_reference(), fp_foreign_helper_body()]
+}
+
+fn fp_foreign_helper_pair() -> FpDenotation {
+  FpDenotation { reference: fp_helper_reference(), declaration: fp_helper_declaration() }
+}
+
+type FpCase {
+  tree: InferredTree
+  reference: Node
+  call: Node
+  body: Node
+}
+
+// THE FOREIGN CASE. The caller's table covers everything the crossing is not about, and does NOT cover
+// the callee's body literal.
+fn fp_foreign() -> FpCase {
+  let declaration = fp_foreign_declaration()
+  let reference = fp_callee_reference(callee_path: [^fp_other_module, ^fp_callee])
+  let call = fp_call_node(reference: reference)
+  let members = fp_member_edges(callee: ^fp_callee, declaration: declaration, call: call)
+  FpCase {
+    tree: InferredTree {
+      root: fp_grafted_root(module: fp_caller_module(), members: members, source_tag: ^fp_graft_source, n: 2),
+      facts: fp_facts_map(
+        reference: reference,
+        declaration: declaration,
+        helper: optional_absent(),
+        uncovered: fp_foreign_hidden_nodes()
+      )
+    },
+    reference: reference,
+    call: call,
+    body: fp_body_of(declaration: declaration)
+  }
+}
+
+// THE SAME-MODULE CASE, with a table that covers the body: one difference from the guard controls'
+// same-module row, and it is the provider's -- an entry keyed by the CONSULTED module is supplied,
+// holding a table whose `fp_callee` answers 9. Ordinary admission must answer 7 from the consulted
+// tree and never consult the entry.
+fn fp_same_module_with_entry() -> FpCase {
+  let declaration = fp_declaration()
+  let reference = fp_callee_reference(callee_path: [^fp_caller_module, ^fp_callee])
+  let call = fp_call_node(reference: reference)
+  let members = fp_member_edges(callee: ^fp_callee, declaration: declaration, call: call)
+  FpCase {
+    tree: InferredTree {
+      root: fp_grafted_root(module: fp_caller_module(), members: members, source_tag: ^fp_graft_source, n: 2),
+      facts: fp_facts_map(reference: reference, declaration: declaration, helper: optional_absent(), uncovered: [])
+    },
+    reference: reference,
+    call: call,
+    body: fp_body_of(declaration: declaration)
+  }
+}
+
+// THE UNNAMED CASE, on a total table: identical to the accepted same-module fixture except that the
+// callee path names ANOTHER module and the graft is absent. This is the shape every hand-built
+// callexec tree has; the provider must change nothing about it.
+fn fp_foreign_unnamed() -> FpCase {
+  let declaration = fp_declaration()
+  let reference = fp_callee_reference(callee_path: [^fp_other_module, ^fp_callee])
+  let call = fp_call_node(reference: reference)
+  let members = fp_member_edges(callee: ^fp_callee, declaration: declaration, call: call)
+  FpCase {
+    tree: InferredTree {
+      root: fp_unnamed_root(members: members),
+      facts: fp_facts_map(reference: reference, declaration: declaration, helper: optional_absent(), uncovered: [])
+    },
+    reference: reference,
+    call: call,
+    body: fp_body_of(declaration: declaration)
+  }
+}
+
+// THE SEAM CASE, as the guard's controls build it: the callee is the rostered `std.host_text.string_length`
+// seam called with one host-text actual "abc", and the denotation supplied for the reference is an
+// ordinary Int-bodied arrow ON PURPOSE -- the body the seam arm must never walk.
+fn fp_seam_case() -> FpCase {
+  let seam_path = [^std, ^host_text, ^string_length]
+  let declaration = claim_callable_arrow(
+    site: 31,
+    params: [ClaimParam { name: ^text, type_node: claim_minted_atom(identity: ^fp_host_text, n: 92) }],
+    codomain: fp_int_type(),
+    body: claim_int_literal(lexeme: "7", n: 93)
+  )
+  let reference = declaration_reference_node(qn: seam_path, occurrence_id: fp_mint(n: 34))
+  let actual = dag_string_literal_node(value: "abc", occurrence_id: fp_mint(n: 35))
+  let call = Node {
+    kind: ComputationNode { behavior: Transform },
+    children: Cons {
+      head: Edge { label: Positional, target: reference, declaration: NotADeclaration },
+      tail: [Edge { label: Authored { name: ^text }, target: actual, declaration: NotADeclaration }]
+    },
+    occurrence_id: fp_mint(n: 36)
+  }
+  let members = fp_member_edges(callee: ^string_length, declaration: declaration, call: call)
+  FpCase {
+    tree: InferredTree {
+      root: fp_grafted_root(module: fp_caller_module(), members: members, source_tag: ^fp_graft_source, n: 2),
+      facts: fp_facts_map(reference: reference, declaration: declaration, helper: optional_absent(), uncovered: [])
+    },
+    reference: reference,
+    call: call,
+    body: fp_body_of(declaration: declaration)
+  }
+}
+
+// THE CALLEE'S OWN PREPARATION: `fp_other_module`'s grafted tree, holding the declaration as its
+// member, with a table that covers the body nodes the caller's table withholds. This is what the lane
+// hands eval once the module's preparation has landed.
+fn fp_callee_tree(declaration: Node) -> InferredTree {
+  let members = [
+    Edge { label: Authored { name: ^fp_callee }, target: declaration, declaration: NotADeclaration }
+  ]
+  InferredTree {
+    root: fp_grafted_root(module: fp_other_module(), members: members, source_tag: ^fp_callee_graft_source, n: 94),
+    facts: fp_facts_map(
+      reference: fp_callee_reference(callee_path: [^fp_other_module, ^fp_callee]),
+      declaration: declaration,
+      helper: optional_absent(),
+      uncovered: []
+    )
+  }
+}
+
+// THE CALLEE'S PREPARATION FOR THE FOREIGN CASE: the module's grafted tree carrying BOTH declarations,
+// over a table that keys the three nodes the caller's table withholds and that denotes the helper's
+// reference to the helper's declaration. This is the authority whose absence the guard names.
+fn fp_callee_tree_for_foreign() -> InferredTree {
+  let members = [
+    Edge { label: Authored { name: ^fp_callee }, target: fp_foreign_declaration(), declaration: NotADeclaration },
+    Edge { label: Authored { name: ^fp_helper }, target: fp_helper_declaration(), declaration: NotADeclaration }
+  ]
+  InferredTree {
+    root: fp_grafted_root(module: fp_other_module(), members: members, source_tag: ^fp_callee_graft_source, n: 94),
+    facts: fp_facts_map(
+      reference: fp_callee_reference(callee_path: [^fp_other_module, ^fp_callee]),
+      declaration: fp_foreign_declaration(),
+      helper: optional_present(value: fp_foreign_helper_pair()),
+      uncovered: []
+    )
+  }
+}
+
+// THE ENTRY THE LANE SUPPLIES for one module. Its key is the module identity the crossing names, and
+// its value is that module's preparation -- the same pair `v2.compiler.eval`'s `eval_foreign_facts_lookup`
+// reads.
+fn fp_entry(module: QualifiedName, tree: InferredTree) -> EvalForeignFacts {
+  EvalForeignFacts {
+    entries: Cons { head: EvalForeignModuleFacts { module: module, tree: tree }, tail: [] }
+  }
+}
+
+fn fp_no_facts() -> EvalForeignFacts {
+  eval_foreign_facts_absent()
+}
+
+fn fp_eval_of(subject: FpCase, foreign: EvalForeignFacts) -> Optional<Outcome<RuntimeValue>> {
+  optional_present(
+    value: eval_with_foreign_facts(
+      tree: subject.tree,
+      interpretation: v2_evaluator_interpretation(),
+      inputs: inputs_root_only(root: subject.call),
+      foreign: foreign
+    )
+  )
+}
+
+// THE BODY OF THE SUPPLIED DECLARATION, recovered the way eval recovers it: from the declaration
+// arrow's own children. Kept as a helper so the row that hides it from the caller's table and the row
+// that supplies it name the SAME node.
+fn fp_body_of(declaration: Node) -> Node {
+  match declaration.children {
+    Cons { head: Edge { target: body, declaration: _ }, tail: _ } => body
+    Empty => declaration
+  }
+}
+
+fn fp_head_diagnostic_optional(o: Optional<Outcome<RuntimeValue>>) -> Optional<Diagnostic> {
+  match o {
+    Absent => optional_absent()
+    Present { value: outcome } =>
+      match outcome {
+        Accepted { value: _, diagnostics: _ } => optional_absent()
+        Rejected { diagnostics: ds } => optional_present(value: ds.head)
+      }
+  }
+}
+
+fn fp_refused_with(o: Optional<Outcome<RuntimeValue>>, wanted: Symbol) -> Bool {
+  match fp_head_diagnostic_optional(o: o) {
+    Absent => false
+    Present { value: d } => symbol_eq(a: d.reason, b: wanted)
+  }
+}
+
+fn fp_executes_to(o: Optional<Outcome<RuntimeValue>>, n: Int) -> Bool {
+  match o {
+    Absent => false
+    Present { value: outcome } =>
+      match outcome {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: v, diagnostics: _ } =>
+          match v {
+            RuntimePrimitive { value: p } =>
+              match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+                Accepted { value: magnitude, diagnostics: _ } => magnitude == n
+                Rejected { diagnostics: _ } => false
+              }
+            _ => false
+          }
+      }
+  }
+}
+
+// A REFUSAL OF THE GUARD'S SHAPE, rebuilt as the lane sees it: a row whose verdict is the eval-stage
+// refusal whose carrier names a module. This is the only way the lane learns what to demand, so the
+// carrier's shape is pinned here against the reader below.
+fn fp_refusal_row(declarer: QualifiedName, reason: Symbol) -> NativeRouteMemberRow {
+  let d = Diagnostic {
+    reason: reason,
+    at: node_locus(node: fp_callee_reference(callee_path: [^fp_other_module, ^fp_callee])),
+    correction: Unavailable { reason: DeclarerRefused { declarer: declarer } }
+  }
+  NativeRouteMemberRow {
+    identity: NativeRouteTestIdentity { module: "fp_caller_module", declaration: "fp_supplied_call" },
+    verdict: NativeTestRefused { stage: NativeTestStageEval, diagnostics: NonEmptyDiagnostics { head: d, tail: [] } },
+    module_frontier: optional_absent()
+  }
+}
+
+fn fp_passed_row() -> NativeRouteMemberRow {
+  NativeRouteMemberRow {
+    identity: NativeRouteTestIdentity { module: "fp_caller_module", declaration: "fp_supplied_call" },
+    verdict: NativeTestPassed,
+    module_frontier: optional_absent()
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PREMISES
+// ---------------------------------------------------------------------------
+
+// THE CALLEE'S TREE IS A TREE OF THE CALLEE MODULE, by the same graft-aware authority the guard asks
+// (`eval_consulted_tree_module`). Without this, the RED would be a reading of a private guess about
+// which table the supplied entries name.
+fn fp_the_callee_tree_derives_the_callee_module_claim() -> Bool {
+  match eval_consulted_tree_module(tree: fp_callee_tree(declaration: fp_declaration())) {
+    Present { value: m } => m == fp_other_module()
+    Absent => false
+  }
+}
+
+test fn fp_the_callee_tree_derives_the_callee_module_holds() -> Bool {
+  fp_the_callee_tree_derives_the_callee_module_claim()
+}
+
+// THE CONSULTED TREE IS THE CALLER'S. Pinned beside the row above because the whole distinction the
+// provider turns on is these two derivations differing.
+fn fp_the_caller_tree_derives_the_caller_module_claim() -> Bool {
+  match eval_consulted_tree_module(tree: fp_foreign().tree) {
+    Present { value: m } => m == fp_caller_module()
+    Absent => false
+  }
+}
+
+test fn fp_the_caller_tree_derives_the_caller_module_holds() -> Bool {
+  fp_the_caller_tree_derives_the_caller_module_claim()
+}
+
+// THE TABLE THE CALLER HOLDS DOES NOT ANSWER THE CALLEE'S BODY. If this goes green by accident (a
+// facts map that covers everything on both sides), every accepted row below stops meaning that the
+// SUPPLIED table answered.
+fn fp_the_caller_table_withholds_the_callee_body_claim() -> Bool {
+  let subject = fp_foreign()
+  let table = subject.tree.facts
+  fp_lookup_absent(table: table, node: fp_foreign_body_call())
+    && fp_lookup_absent(table: table, node: fp_helper_reference())
+    && fp_lookup_absent(table: table, node: fp_foreign_helper_body())
+    // AND THE CALLEE'S REFERENCE IS ANSWERED, so the refusal below cannot be an unrelated hole: the
+    // caller decides the crossing exactly as it always did; only the body's authority is missing.
+    && fp_lookup_present(table: table, node: subject.reference)
+}
+
+fn fp_lookup_absent(table: PartialFunction<Node, InferredFacts>, node: Node) -> Bool {
+  match table.lookup(node: node) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn fp_lookup_present(table: PartialFunction<Node, InferredFacts>, node: Node) -> Bool {
+  match table.lookup(node: node) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+test fn fp_the_caller_table_withholds_the_callee_body_holds() -> Bool {
+  fp_the_caller_table_withholds_the_callee_body_claim()
+}
+
+// THE CALLEE'S TABLE DOES ANSWER IT. The other half: the supplied table is the only one that can.
+fn fp_the_callee_table_answers_the_callee_body_claim() -> Bool {
+  let subject = fp_foreign()
+  let table = fp_callee_tree_for_foreign().facts
+  fp_lookup_present(table: table, node: fp_foreign_body_call())
+    && fp_lookup_present(table: table, node: fp_helper_reference())
+    && fp_lookup_present(table: table, node: fp_foreign_helper_body())
+    // THE REFERENCE STILL DENOTES THE CALLEE, in the callee's own table too: the crossing is decided
+    // exactly as before, and only the body's authority changes hands.
+    && match table.lookup(node: subject.reference) {
+      Present { value: facts } =>
+        match facts.denotation {
+          Present { value: denoted } => node_same_occurrence(a: denoted, b: fp_foreign_declaration())
+          Absent => false
+        }
+      Absent => false
+    }
+}
+
+test fn fp_the_callee_table_answers_the_callee_body_holds() -> Bool {
+  fp_the_callee_table_answers_the_callee_body_claim()
+}
+
+// ---------------------------------------------------------------------------
+// THE RED -- the refusal the guard makes is answered by the supplied facts, and by nothing else.
+// ---------------------------------------------------------------------------
+
+// SUPPLIED FACTS ANSWER THE FOREIGN CALL. Same fixture, same crossing, one difference from the guard's
+// RED: the callee module's preparation is supplied. The answer is 9 -- the helper's literal, reached only
+// through the callee's table -- and the consulted table withholds every node on that path (the premise
+// rows above pin both halves). This is the row the guard's controls deliberately did not have: the guard
+// refuses here, and this says the refusal was the lane's missing authority rather than the identity's.
+//
+// IT IS A RED IN BOTH DIRECTIONS, measured with this file's own seed-route faces:
+//   - `eval_callee_body_tree` forced to IGNORE the supply (the supply stays in the signature, so the
+//     guard still admits the call): the row FAILS, because the body is then walked under the caller's
+//     table, which does not key the path -- so the answer really comes from the supplied table.
+//   - the guard conjunct removed, with the supply left in place: the no-facts row and the wrong-key row
+//     FAIL, because nothing refuses an unsupplied foreign body any more -- so the refusal really comes
+//     from the guard.
+fn fp_supplied_facts_answer_the_foreign_call_claim() -> Bool {
+  let subject = fp_foreign()
+  fp_executes_to(
+    o: fp_eval_of(subject: subject, foreign: fp_entry(module: fp_other_module(), tree: fp_callee_tree_for_foreign())),
+    n: 9
+  )
+}
+
+test fn fp_supplied_facts_answer_the_foreign_call_holds() -> Bool {
+  fp_supplied_facts_answer_the_foreign_call_claim()
+}
+
+// THE SAME CALL, WITHOUT THE FACTS, STILL REFUSES -- with the guard's own reason. The only difference
+// between this row and the one above is the entry list, which is what makes the entry the cause.
+fn fp_the_same_call_without_facts_refuses_claim() -> Bool {
+  let subject = fp_foreign()
+  let o = fp_eval_of(subject: subject, foreign: fp_no_facts())
+  fp_refused_with(o: o, wanted: ^eval_rejected_foreign_callee_body_without_its_facts)
+}
+
+test fn fp_the_same_call_without_facts_refuses_holds() -> Bool {
+  fp_the_same_call_without_facts_refuses_claim()
+}
+
+// FACTS UNDER THE WRONG KEY ANSWER NOTHING. An entry exists, its table is the right table, and it is
+// keyed by a module the crossing does not name. The lookup is keyed, not best-effort: the refusal
+// stands, unchanged. This is the row that keeps the provider from being a registry eval can browse.
+fn fp_facts_for_another_module_answer_nothing_claim() -> Bool {
+  let subject = fp_foreign()
+  let o = fp_eval_of(
+    subject: subject,
+    foreign: fp_entry(module: fp_third_module(), tree: fp_callee_tree_for_foreign())
+  )
+  fp_refused_with(o: o, wanted: ^eval_rejected_foreign_callee_body_without_its_facts)
+}
+
+test fn fp_facts_for_another_module_answer_nothing_holds() -> Bool {
+  fp_facts_for_another_module_answer_nothing_claim()
+}
+
+// THE REFUSAL'S CARRIER IS THE LANE'S DEMAND CHANNEL. The guard put the callee's module in a typed
+// carrier (`DeclarerRefused`, std/diagnostic.dag); the lane reads its demand off that carrier rather
+// than re-deriving it from a node, so the two cannot disagree about what was missing. This row says
+// the reader answers with the dotted form the roster and the resolve contract key on.
+fn fp_a_refusal_demands_the_callee_module_claim() -> Bool {
+  match native_demand_row_foreign_facts_demand(
+    row: fp_refusal_row(
+      declarer: fp_other_module(),
+      reason: ^eval_rejected_foreign_callee_body_without_its_facts
+    )
+  ) {
+    Present { value: demanded } => demanded == "fp_other_module"
+    Absent => false
+  }
+}
+
+test fn fp_a_refusal_demands_the_callee_module_holds() -> Bool {
+  fp_a_refusal_demands_the_callee_module_claim()
+}
+
+// THE READER IS A READER, NOT A GUESSER. Three ways a row says nothing is demanded, and each must be
+// answered `Absent` rather than with a plausible module: a refusal under a different reason (the
+// carrier may hold a module, but this refusal is not a crossing), the guard's refusal whose carrier
+// was not filled in, and a row that passed.
+fn fp_a_refusal_for_another_reason_demands_nothing_claim() -> Bool {
+  match native_demand_row_foreign_facts_demand(
+    row: fp_refusal_row(
+      declarer: fp_other_module(),
+      reason: ^eval_rejected_host_seam_without_eval_implementation
+    )
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+test fn fp_a_refusal_for_another_reason_demands_nothing_holds() -> Bool {
+  fp_a_refusal_for_another_reason_demands_nothing_claim()
+}
+
+fn fp_a_passing_row_demands_nothing_claim() -> Bool {
+  match native_demand_row_foreign_facts_demand(row: fp_passed_row()) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+test fn fp_a_passing_row_demands_nothing_holds() -> Bool {
+  fp_a_passing_row_demands_nothing_claim()
+}
+
+// ---------------------------------------------------------------------------
+// ACCEPTED CONTROLS -- what the provider must NOT touch.
+// ---------------------------------------------------------------------------
+
+// A SAME-MODULE CALLEE NEVER CONSULTS THE PROVIDER. The callee path names the CONSULTED module, and an
+// entry keyed by that very module holds a table whose `fp_callee` answers 9. Ordinary admission answers
+// 7 from the consulted tree; the entry is not consulted, because a same-module callee has nothing to
+// look up (v2.compiler.eval's `eval_foreign_callee_body_facts` derives the switch from the SAME
+// foreignness test as the refusal, which is what makes the two unable to disagree). An answer of 9
+// would mean an entry could override the consulted table from the inside.
+fn fp_a_same_module_callee_never_consults_the_provider_claim() -> Bool {
+  let subject = fp_same_module_with_entry()
+  let decoy = InferredTree {
+    root: fp_grafted_root(
+      module: fp_caller_module(),
+      members: [Edge { label: Authored { name: ^fp_callee }, target: fp_decoy_declaration(), declaration: NotADeclaration }],
+      source_tag: ^fp_decoy_graft_source,
+      n: 95
+    ),
+    facts: fp_facts_map(
+      reference: fp_callee_reference(callee_path: [^fp_caller_module, ^fp_callee]),
+      declaration: fp_decoy_declaration(),
+      helper: optional_absent(),
+      uncovered: []
+    )
+  }
+  fp_executes_to(o: fp_eval_of(subject: subject, foreign: fp_entry(module: fp_caller_module(), tree: decoy)), n: 7)
+}
+
+test fn fp_a_same_module_callee_never_consults_the_provider_holds() -> Bool {
+  fp_a_same_module_callee_never_consults_the_provider_claim()
+}
+
+// THE DECOY: a declaration of the consulted module whose body answers 9, used only as entry material.
+fn fp_decoy_declaration() -> Node {
+  claim_callable_arrow(
+    site: 51,
+    params: [],
+    codomain: fp_int_type(),
+    body: claim_int_literal(lexeme: "9", n: 96)
+  )
+}
+
+// THE HOST-SEAM ARM IS STILL REACHED FIRST, UNDER SUPPLIED FACTS. The seam's module differs from the
+// consulted tree's, and an entry is supplied for `std.host_text`, so an implementation that consulted
+// the provider before deciding the call -- or that hoisted the guard above the seam -- would answer
+// differently here. On this route the seam is decided and then refused by the route's own missing eval
+// implementation, `eval_rejected_host_seam_without_eval_implementation`: a refusal INSIDE the seam
+// arm, downstream of the rostered identity check, so reaching it shows the call was decided as a seam
+// and never walked. A bypassed seam arm would walk the Int-bodied denotation and answer 7, and a guard
+// hoisted above the seam would refuse with the foreign reason; no row here accepts either.
+fn fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm_claim() -> Bool {
+  let subject = fp_seam_case()
+  let o = fp_eval_of(
+    subject: subject,
+    foreign: fp_entry(
+      module: [^std, ^host_text],
+      tree: fp_callee_tree(declaration: fp_decoy_declaration())
+    )
+  )
+  fp_refused_with(o: o, wanted: ^eval_rejected_host_seam_without_eval_implementation)
+    && !fp_refused_with(o: o, wanted: ^eval_rejected_foreign_callee_body_without_its_facts)
+}
+
+test fn fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm_holds() -> Bool {
+  fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm_claim()
+}
+
+// THE PROVIDER IS INERT WHERE THE GUARD IS. The same foreign crossing, with no module identity on the
+// root: the guard derives nothing, the ordinary arm walks the body under the consulted table, and the
+// literal answers 7 -- with the facts supplied and without them alike. Supplying an entry cannot create
+// a boundary the tree does not have.
+fn fp_an_unnamed_tree_under_supplied_facts_stays_inert_claim() -> Bool {
+  let subject = fp_foreign_unnamed()
+  let with_facts = fp_eval_of(
+    subject: subject,
+    foreign: fp_entry(module: fp_other_module(), tree: fp_callee_tree(declaration: fp_declaration()))
+  )
+  let without_facts = fp_eval_of(subject: subject, foreign: fp_no_facts())
+  fp_executes_to(o: with_facts, n: 7)
+    && fp_executes_to(o: without_facts, n: 7)
+    && !fp_refused_with(o: with_facts, wanted: ^eval_rejected_foreign_callee_body_without_its_facts)
+}
+
+test fn fp_an_unnamed_tree_under_supplied_facts_stays_inert_holds() -> Bool {
+  fp_an_unnamed_tree_under_supplied_facts_stays_inert_claim()
+}
+
+// ---------------------------------------------------------------------------
+// THE SEED-ROUTE ENTRIES -- one-line faces of the same claims (a run's verdict needs a ProcessExit).
+// ---------------------------------------------------------------------------
+
+fn fp_exit(holds: Bool) -> ProcessExit {
+  if holds { ExitSuccess } else { ExitFailure { code: 1, reason: "a foreign-callee-facts control row did not hold" } }
+}
+
+fn fp_the_callee_tree_derives_the_callee_module_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_the_callee_tree_derives_the_callee_module_claim())
+}
+
+fn fp_the_caller_tree_derives_the_caller_module_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_the_caller_tree_derives_the_caller_module_claim())
+}
+
+fn fp_the_caller_table_withholds_the_callee_body_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_the_caller_table_withholds_the_callee_body_claim())
+}
+
+fn fp_the_callee_table_answers_the_callee_body_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_the_callee_table_answers_the_callee_body_claim())
+}
+
+fn fp_supplied_facts_answer_the_foreign_call_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_supplied_facts_answer_the_foreign_call_claim())
+}
+
+fn fp_the_same_call_without_facts_refuses_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_the_same_call_without_facts_refuses_claim())
+}
+
+fn fp_facts_for_another_module_answer_nothing_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_facts_for_another_module_answer_nothing_claim())
+}
+
+fn fp_a_refusal_demands_the_callee_module_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_a_refusal_demands_the_callee_module_claim())
+}
+
+fn fp_a_refusal_for_another_reason_demands_nothing_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_a_refusal_for_another_reason_demands_nothing_claim())
+}
+
+fn fp_a_passing_row_demands_nothing_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_a_passing_row_demands_nothing_claim())
+}
+
+fn fp_a_same_module_callee_never_consults_the_provider_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_a_same_module_callee_never_consults_the_provider_claim())
+}
+
+fn fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm_claim())
+}
+
+fn fp_an_unnamed_tree_under_supplied_facts_stays_inert_holds_exit() -> ProcessExit {
+  fp_exit(holds: fp_an_unnamed_tree_under_supplied_facts_stays_inert_claim())
+}
+
+fn fp_every_row_holds_exit() -> ProcessExit {
+  fp_exit(
+    holds: fp_the_callee_tree_derives_the_callee_module_claim()
+      && fp_the_caller_tree_derives_the_caller_module_claim()
+      && fp_the_caller_table_withholds_the_callee_body_claim()
+      && fp_the_callee_table_answers_the_callee_body_claim()
+      && fp_supplied_facts_answer_the_foreign_call_claim()
+      && fp_the_same_call_without_facts_refuses_claim()
+      && fp_facts_for_another_module_answer_nothing_claim()
+      && fp_a_refusal_demands_the_callee_module_claim()
+      && fp_a_refusal_for_another_reason_demands_nothing_claim()
+      && fp_a_passing_row_demands_nothing_claim()
+      && fp_a_same_module_callee_never_consults_the_provider_claim()
+      && fp_a_cross_module_host_seam_callee_under_facts_reaches_the_seam_arm_claim()
+      && fp_an_unnamed_tree_under_supplied_facts_stays_inert_claim()
+  )
+}

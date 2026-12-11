@@ -1582,13 +1582,111 @@ fn eval_foreign_callee_body_diagnostic(tree: InferredTree, callee_reference: Nod
   }
 }
 
-// POLARITY NOTE, because the inverted form of this is silent and expensive: PRESENT diagnostic means the
-// callee IS foreign, so this returns true. Read it as "this callee's body is foreign to the consulted
-// table", not as "no problem found".
-fn eval_callee_body_is_foreign_without_its_facts(tree: InferredTree, callee_reference: Node) -> Bool {
+// THE SUPPLIED FACTS, one entry per foreign module eval ENTERS. The lane builds this from the same
+// demand engine that settles those modules' preparations -- it is the provider's materialized answer,
+// not a second table of record: every entry is a prepared module the engine itself produced, keyed by
+// the module identity the crossing names. Its population is the ENTERED set, not the ingest: the lane
+// demands a module's facts only when eval reports a crossing into that module, so a body that is never
+// entered is never resolved, never inferred, and never costs anything.
+//
+// THE ABSENT ENTRY IS NOT A BUG PATH. An entry the lane has not supplied means the same thing to the
+// walk as no entry at all -- the callee's table is missing -- and the refusal stands with its reason and
+// anchor unchanged. That is what makes this change a widening of what EVALUATES rather than a change of
+// verdicts: nothing here can turn a refusal into an answer except a preparation the engine produced.
+type EvalForeignModuleFacts {
+  module: QualifiedName
+  tree: InferredTree
+}
+
+type EvalForeignFacts {
+  entries: List<EvalForeignModuleFacts>
+}
+
+// The value every caller that has no provider passes: hand-built trees, direct claim callers, and the
+// wrapper entries of this file. It is also the value the lane passes before any crossing has been
+// reported, which is deliberate -- both mean the walk holds no foreign table, and neither may evaluate
+// a foreign body.
+fn eval_foreign_facts_absent() -> EvalForeignFacts {
+  EvalForeignFacts { entries: Empty }
+}
+
+fn eval_foreign_facts_lookup(foreign: EvalForeignFacts, module: QualifiedName) -> Optional<InferredTree> {
+  fold_list(
+    xs: foreign.entries,
+    empty: optional_absent(),
+    cons: fn(acc, entry) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if entry.module == module { optional_present(value: entry.tree) } else { optional_absent() }
+      }
+    }
+  )
+}
+
+// THE FOREIGN BODY'S TABLE, and nothing else may decide it. Derived from the SAME foreignness test as
+// the refusal -- `eval_foreign_callee_body_diagnostic` -- so the switch and the refusal cannot disagree:
+// a same-module callee never consults the foreign entries (an entry keyed by the consulted module itself
+// could otherwise replace the consulted tree), and a foreign callee consults them exactly when the
+// refusal would otherwise fire.
+fn eval_foreign_callee_body_facts(
+  foreign: EvalForeignFacts,
+  tree: InferredTree,
+  callee_reference: Node
+) -> Optional<InferredTree> {
   match eval_foreign_callee_body_diagnostic(tree: tree, callee_reference: callee_reference) {
-    Absent => false
-    Present { value: _ } => true
+    Absent => optional_absent()
+    Present { value: _ } =>
+      match eval_callee_body_module(callee_reference: callee_reference) {
+        Absent => optional_absent()
+        Present { value: module_name } => eval_foreign_facts_lookup(foreign: foreign, module: module_name)
+      }
+  }
+}
+
+// The tree a callee's body is evaluated under: the consulted tree, or the callee module's own tree when
+// the callee IS foreign to it and the lane has supplied that preparation.
+fn eval_callee_body_tree(
+  tree: InferredTree,
+  foreign: EvalForeignFacts,
+  callee_reference: Node
+) -> InferredTree {
+  match eval_foreign_callee_body_facts(foreign: foreign, tree: tree, callee_reference: callee_reference) {
+    Present { value: foreign_tree } => foreign_tree
+    Absent => tree
+  }
+}
+
+// POLARITY NOTE, because the inverted form of this is silent and expensive: this returns true when the
+// callee IS foreign to the consulted table AND that table is what the body would have to be evaluated
+// under. Supplied facts for the callee's own module make it false, which is the whole of the widening.
+fn eval_callee_body_is_foreign_without_its_facts(
+  tree: InferredTree,
+  callee_reference: Node,
+  foreign: EvalForeignFacts
+) -> Bool {
+  match eval_foreign_callee_body_facts(foreign: foreign, tree: tree, callee_reference: callee_reference) {
+    Present { value: _ } => false
+    Absent =>
+      match eval_foreign_callee_body_diagnostic(tree: tree, callee_reference: callee_reference) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+// THE MODULE A REFUSAL DEMANDS. The refusal already carries the callee's module in a typed carrier
+// (`NoCorrectionReason::DeclarerRefused`, std/diagnostic.dag), so the lane reads the demanded identity
+// off the refusal instead of re-deriving it from a node: one authority for what was missing, and no text
+// is re-parsed. This refusal produces exactly ONE diagnostic (see the carrier note above), so the head
+// is its whole population; anything else is answered absent rather than guessed at.
+fn eval_foreign_facts_demand(diagnostics: NonEmptyDiagnostics) -> Optional<QualifiedName> {
+  if diagnostics.head.reason == ^eval_rejected_foreign_callee_body_without_its_facts {
+    match diagnostics.head.correction {
+      Unavailable { reason: DeclarerRefused { declarer: declarer } } => optional_present(value: declarer)
+      _ => optional_absent()
+    }
+  } else {
+    optional_absent()
   }
 }
 
@@ -2456,7 +2554,7 @@ fn eval_transform_node(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   match interpreter {
     TransformRuntimeInterpreter { interpreter: transform } =>
@@ -2503,6 +2601,16 @@ fn eval_transform_node(
                       // admission, where the shape-only self-relation guard keeps its surviving force. The three
                       // questions are asked FLAT, in that order, so no arm can be bypassed by an earlier shape test.
                       let seam_decision = eval_callee_host_seam_decision(callee_reference: callee_edge.target)
+                      // THE TABLE THE CALLEE'S BODY IS EVALUATED UNDER: its own module's tree when the
+                      // callee is foreign to the consulted tree AND the lane supplied that preparation
+                      // from the demand engine; the consulted tree otherwise. It is not a fallback --
+                      // a foreign body whose preparation is missing walks no body at all, because the
+                      // guard below refuses it at the callee reference.
+                      let callee_body_tree = eval_callee_body_tree(
+                        tree: tree,
+                        foreign: foreign,
+                        callee_reference: callee_edge.target
+                      )
                       if eval_host_seam_decision_is_ambiguous(decision: seam_decision) {
                         eval_host_seam_ambiguity_refusal(decision: seam_decision, node: node)
                       } else if eval_host_seam_decision_selects_realization(decision: seam_decision) {
@@ -2521,10 +2629,13 @@ fn eval_transform_node(
                         && !callee_is_self_relation
                         // AFTER the host-seam checks (a rostered seam is realized, never walked) and
                         // BEFORE ordinary admission binds parameters and walks the body: a callee whose
-                        // declaration belongs to another module is refused here, at the reference.
+                        // declaration belongs to another module is refused here, at the reference, UNLESS
+                        // that module's own preparation was supplied -- in which case the body below is
+                        // walked under THAT tree, the table its nodes' facts live in.
                         && !eval_callee_body_is_foreign_without_its_facts(
                           tree: tree,
-                          callee_reference: callee_edge.target
+                          callee_reference: callee_edge.target,
+                          foreign: foreign
                         ) {
                         bind_outcome(
                           o: eval_bind_arrow_params(
@@ -2546,65 +2657,65 @@ fn eval_transform_node(
                               RecordConstructBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                               DeclarationReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                               ParameterReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                               LexicalReferenceBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                               ComputationBody { behavior: _ } =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                               FunctionValueBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                               UnsupportedArrowBody =>
                                 eval_runtime_node(
                                   node: body,
-                                  tree: tree,
+                                  tree: callee_body_tree,
                                   interpretation: interpretation,
                                   environment: call_environment,
                                   runtime: runtime,
-                                  effect_io: effect_io
+                                  effect_io: effect_io, foreign: foreign
                                 )
                             }
                           }
@@ -2710,14 +2821,14 @@ fn eval_control_scope(tree: InferredTree, context: EvalContext) -> EvalControlSc
   }
 }
 
-fn eval_control_node(scope: EvalControlScope, node: Node) -> Outcome<RuntimeValue> {
+fn eval_control_node(scope: EvalControlScope, node: Node, foreign: EvalForeignFacts) -> Outcome<RuntimeValue> {
   eval_runtime_node(
     node: node,
     tree: scope.tree,
     interpretation: scope.interpretation,
     environment: scope.environment,
     runtime: scope.runtime,
-    effect_io: scope.effect_io
+    effect_io: scope.effect_io, foreign: foreign
   )
 }
 
@@ -2801,7 +2912,7 @@ fn eval_branch_node_eval(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   match interpreter {
     BranchRuntimeInterpreter { interpreter: _ } =>
@@ -2813,7 +2924,7 @@ fn eval_branch_node_eval(
           interpretation: interpretation,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         ),
         f: fn(chosen) {
           match chosen {
@@ -2824,7 +2935,7 @@ fn eval_branch_node_eval(
                 interpretation: interpretation,
                 environment: environment,
                 runtime: runtime,
-                effect_io: effect_io
+                effect_io: effect_io, foreign: foreign
               )
             // THIS ROW OWES A VALUE: the branch produced none, so it refuses with the fact's own reason
             // rather than handing back a value nobody supplied.
@@ -2857,7 +2968,7 @@ fn eval_branch_node(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   eval_branch_node_eval(
     node: node,
@@ -2866,7 +2977,7 @@ fn eval_branch_node(
     interpreter: interpreter,
     environment: environment,
     runtime: runtime,
-    effect_io: effect_io
+    effect_io: effect_io, foreign: foreign
   )
 }
 
@@ -2912,7 +3023,7 @@ fn eval_bind_node_eval(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   match interpreter {
     ValueRuntimeInterpreter { interpreter: _ } =>
@@ -2942,7 +3053,7 @@ fn eval_bind_node_eval(
                   interpretation: interpretation,
                   environment: environment,
                   runtime: runtime,
-                  effect_io: effect_io
+                  effect_io: effect_io, foreign: foreign
                 ),
                 f: fn(_discarded) {
                   bind_outcome(
@@ -2954,7 +3065,7 @@ fn eval_bind_node_eval(
                         interpretation: interpretation,
                         environment: environment,
                         runtime: runtime,
-                        effect_io: effect_io
+                        effect_io: effect_io, foreign: foreign
                       )
                     }
                   )
@@ -2976,7 +3087,7 @@ fn eval_bind_node_eval(
                       interpretation: interpretation,
                       environment: environment,
                       runtime: runtime,
-                      effect_io: effect_io
+                      effect_io: effect_io, foreign: foreign
                     ),
                     f: fn(bound_value) {
                       bind_outcome(
@@ -2991,7 +3102,7 @@ fn eval_bind_node_eval(
                                 interpretation: interpretation,
                                 environment: bound_environment,
                                 runtime: runtime,
-                                effect_io: effect_io
+                                effect_io: effect_io, foreign: foreign
                               )
                             }
                           )
@@ -3019,7 +3130,7 @@ fn eval_statement_effect(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<Optional<RuntimeValue>> {
   match node.kind {
     ComputationNode { behavior: Branch } =>
@@ -3032,7 +3143,7 @@ fn eval_statement_effect(
             interpretation: interpretation,
             environment: environment,
             runtime: runtime,
-            effect_io: effect_io
+            effect_io: effect_io, foreign: foreign
           )
         Present { value: _ } =>
           match eval_runtime_node(
@@ -3041,7 +3152,7 @@ fn eval_statement_effect(
             interpretation: interpretation,
             environment: environment,
             runtime: runtime,
-            effect_io: effect_io
+            effect_io: effect_io, foreign: foreign
           ) {
             Rejected { diagnostics: r } => Rejected { diagnostics: r }
             Accepted { value: v, diagnostics: d } =>
@@ -3055,7 +3166,7 @@ fn eval_statement_effect(
         interpretation: interpretation,
         environment: environment,
         runtime: runtime,
-        effect_io: effect_io
+        effect_io: effect_io, foreign: foreign
       ) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
         Accepted { value: v, diagnostics: d } =>
@@ -3076,7 +3187,7 @@ fn eval_branch_effect_eval(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<Optional<RuntimeValue>> {
   bind_outcome(
     o: eval_branch_selection(
@@ -3086,7 +3197,7 @@ fn eval_branch_effect_eval(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     ),
     f: fn(chosen) {
       match chosen {
@@ -3097,7 +3208,7 @@ fn eval_branch_effect_eval(
             interpretation: interpretation,
             environment: environment,
             runtime: runtime,
-            effect_io: effect_io
+            effect_io: effect_io, foreign: foreign
           ) {
             Rejected { diagnostics: r } => Rejected { diagnostics: r }
             Accepted { value: v, diagnostics: d } =>
@@ -3120,7 +3231,7 @@ fn eval_branch_selection(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<Optional<Node>> {
   bind_outcome(
     o: eval_branch_condition(node: node),
@@ -3132,7 +3243,7 @@ fn eval_branch_selection(
           interpretation: interpretation,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         ),
         f: fn(condition) {
           eval_control_choose(
@@ -3156,7 +3267,7 @@ fn eval_bind_node(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   eval_bind_node_eval(
     node: node,
@@ -3165,7 +3276,7 @@ fn eval_bind_node(
     interpreter: interpreter,
     environment: environment,
     runtime: runtime,
-    effect_io: effect_io
+    effect_io: effect_io, foreign: foreign
   )
 }
 
@@ -3176,7 +3287,7 @@ fn eval_match_node_eval(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   match interpreter {
     MatchRuntimeInterpreter { interpreter: _ } =>
@@ -3190,7 +3301,7 @@ fn eval_match_node_eval(
               interpretation: interpretation,
               environment: environment,
               runtime: runtime,
-              effect_io: effect_io
+              effect_io: effect_io, foreign: foreign
             ),
             f: fn(scrutinee_value) {
               bind_outcome(
@@ -3203,7 +3314,7 @@ fn eval_match_node_eval(
                     interpretation: interpretation,
                     environment: environment,
                     runtime: runtime,
-                    effect_io: effect_io
+                    effect_io: effect_io, foreign: foreign
                   )
                     // A Match's chooser always selects an arm; an absent answer here would be a chooser
                     // that selected nothing from a scrutinee, and this row owes a value -- it fails closed
@@ -3251,7 +3362,7 @@ fn eval_match_node(
   interpreter: RuntimeBehaviorInterpreter,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   eval_match_node_eval(
     node: node,
@@ -3260,7 +3371,7 @@ fn eval_match_node(
     interpreter: interpreter,
     environment: environment,
     runtime: runtime,
-    effect_io: effect_io
+    effect_io: effect_io, foreign: foreign
   )
 }
 
@@ -3273,7 +3384,7 @@ fn eval_computation_node(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   let dispatch = interpretation_behavior_dispatch(
     interpretation: interpretation,
@@ -3301,7 +3412,7 @@ fn eval_computation_node(
           interpreter: dispatch,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         )
       BranchRuntimeInterpreter { interpreter: _ } =>
         eval_branch_node(
@@ -3313,7 +3424,7 @@ fn eval_computation_node(
           interpreter: dispatch,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         )
       LoopRuntimeInterpreter { interpreter: _ } =>
         eval_loop_node(
@@ -3335,7 +3446,7 @@ fn eval_computation_node(
           interpreter: dispatch,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         )
       MatchRuntimeInterpreter { interpreter: _ } =>
         eval_match_node(
@@ -3347,7 +3458,7 @@ fn eval_computation_node(
           interpreter: dispatch,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         )
     },
     f: fn(value) {
@@ -3363,7 +3474,7 @@ fn eval_interpret_node(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   bind_outcome(
     o: inferred_facts_for_eval(tree: tree, node: node),
@@ -3379,7 +3490,7 @@ fn eval_interpret_node(
             interpretation: interpretation,
             environment: environment,
             runtime: runtime,
-            effect_io: effect_io
+            effect_io: effect_io, foreign: foreign
           )
         TypeNode { connective: _ } =>
           match field_projection_optional(n: node) {
@@ -3408,7 +3519,7 @@ fn eval_constant_member_value(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   let form = classify_arrow_body_form(target: body)
   if !arrow_body_admits_eval_entry(form: form) {
@@ -3416,13 +3527,13 @@ fn eval_constant_member_value(
   } else {
     match form {
       DirectAtomBody => eval_type_node_atom(node: body, interpretation: interpretation, environment: environment)
-      RecordConstructBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-      DeclarationReferenceBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-      ParameterReferenceBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-      LexicalReferenceBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-      FunctionValueBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-      ComputationBody { behavior: _ } => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-      UnsupportedArrowBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
+      RecordConstructBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+      DeclarationReferenceBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+      ParameterReferenceBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+      LexicalReferenceBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+      FunctionValueBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+      ComputationBody { behavior: _ } => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+      UnsupportedArrowBody => eval_runtime_node(node: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
     }
   }
 }
@@ -3611,7 +3722,7 @@ fn eval_fold_init(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   let progress = if count(node.children) == 0 { ReadyToInterpret } else { AwaitingChildren { processed: 0 } }
   EvalFoldState {
@@ -3627,7 +3738,7 @@ fn eval_fold_init(
         interpretation: interpretation,
         environment: environment,
         runtime: runtime,
-        effect_io: effect_io
+        effect_io: effect_io, foreign: foreign
       )
     } else {
       outcome_rejected(
@@ -3643,7 +3754,7 @@ fn eval_fold_control_transfer_state(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   EvalFoldState {
     node: node,
@@ -3656,7 +3767,7 @@ fn eval_fold_control_transfer_state(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     )
   }
 }
@@ -3821,7 +3932,7 @@ fn eval_fold_child_for_edge(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   if eval_fold_is_callee_reference_edge(
     parent: acc.node,
@@ -3851,7 +3962,7 @@ fn eval_fold_child_for_edge(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     )
   }
 }
@@ -3863,7 +3974,7 @@ fn eval_fold_child_edge_step(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   eval_fold_step(
     acc: acc,
@@ -3875,13 +3986,13 @@ fn eval_fold_child_edge_step(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     ),
     tree: tree,
     interpretation: interpretation,
     environment: environment,
     runtime: runtime,
-    effect_io: effect_io
+    effect_io: effect_io, foreign: foreign
   )
 }
 
@@ -3891,12 +4002,12 @@ fn eval_fold_tree(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   match eval_constant_reference_body(tree: tree, node: n) {
     Present { value: body } =>
-      eval_fold_constant_reference_state(node: n, body: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
-    Absent => eval_fold_tree_walk(n: n, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
+      eval_fold_constant_reference_state(node: n, body: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
+    Absent => eval_fold_tree_walk(n: n, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
   }
 }
 
@@ -3912,14 +4023,14 @@ fn eval_fold_constant_reference_state(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   EvalFoldState {
     node: node,
     progress: Interpreted,
     structural: eval_structural_node_for_eval(tree: tree, node: node),
     child_values: Accepted { value: empty_runtime_values(), diagnostics: None },
-    value: eval_constant_member_value(body: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io)
+    value: eval_constant_member_value(body: body, tree: tree, interpretation: interpretation, environment: environment, runtime: runtime, effect_io: effect_io, foreign: foreign)
   }
 }
 
@@ -3938,7 +4049,7 @@ fn eval_fold_tree_walk(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   if eval_runtime_node_is_control_transfer(node: n) {
     eval_fold_control_transfer_state(
@@ -3947,7 +4058,7 @@ fn eval_fold_tree_walk(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     )
   } else {
     fold_list(
@@ -3958,7 +4069,7 @@ fn eval_fold_tree_walk(
         interpretation: interpretation,
         environment: environment,
         runtime: runtime,
-        effect_io: effect_io
+        effect_io: effect_io, foreign: foreign
       ),
       cons: fn(acc, e) {
         eval_fold_child_edge_step(
@@ -3968,7 +4079,7 @@ fn eval_fold_tree_walk(
           interpretation: interpretation,
           environment: environment,
           runtime: runtime,
-          effect_io: effect_io
+          effect_io: effect_io, foreign: foreign
         )
       }
     )
@@ -3984,7 +4095,7 @@ fn eval_maybe_complete_node(
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
   effect_io: EffectIoEvalContext,
-  pending: Outcome<RuntimeValue>
+  pending: Outcome<RuntimeValue>, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   match progress {
     ReadyToInterpret =>
@@ -3995,7 +4106,7 @@ fn eval_maybe_complete_node(
         interpretation: interpretation,
         environment: environment,
         runtime: runtime,
-        effect_io: effect_io
+        effect_io: effect_io, foreign: foreign
       )
     Interpreted => pending
     AwaitingChildren { processed: _ } => pending
@@ -4021,7 +4132,7 @@ fn eval_fold_step(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> EvalFoldState {
   let structural = eval_absorb_structural_child(acc: acc.structural, child: child.structural)
   let next_args = if eval_edge_is_runtime_argument(parent: acc.node, progress: acc.progress, edge: edge) {
@@ -4050,7 +4161,7 @@ fn eval_fold_step(
               environment: environment,
               runtime: runtime,
               effect_io: effect_io,
-              pending: acc.value
+              pending: acc.value, foreign: foreign
             )
           }
         )
@@ -4081,7 +4192,7 @@ fn eval_runtime_control_node(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   bind_outcome(
     o: inferred_facts_for_eval(tree: tree, node: node),
@@ -4110,7 +4221,7 @@ fn eval_runtime_control_node(
               interpreter: dispatch,
               environment: environment,
               runtime: runtime,
-              effect_io: effect_io
+              effect_io: effect_io, foreign: foreign
             )
           ComputationNode { behavior: Loop } =>
             eval_loop_node(
@@ -4130,7 +4241,7 @@ fn eval_runtime_control_node(
               interpreter: dispatch,
               environment: environment,
               runtime: runtime,
-              effect_io: effect_io
+              effect_io: effect_io, foreign: foreign
             )
           ComputationNode { behavior: Match } =>
             eval_match_node_eval(
@@ -4140,7 +4251,7 @@ fn eval_runtime_control_node(
               interpreter: dispatch,
               environment: environment,
               runtime: runtime,
-              effect_io: effect_io
+              effect_io: effect_io, foreign: foreign
             )
           TypeNode { connective: Atom { identity: _ } } =>
             outcome_rejected(d: eval_diagnostic(reason: ^eval_rejected_type_node, node: node))
@@ -4171,7 +4282,7 @@ fn eval_runtime_node_via_data_flow_fold(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   let folded = eval_fold_tree(
     n: node,
@@ -4179,7 +4290,7 @@ fn eval_runtime_node_via_data_flow_fold(
     interpretation: interpretation,
     environment: environment,
     runtime: runtime,
-    effect_io: effect_io
+    effect_io: effect_io, foreign: foreign
   )
   eval_fold_state_value(state: folded)
 }
@@ -4200,7 +4311,7 @@ fn eval_runtime_node(
   interpretation: InterpretationAlgebra,
   environment: EvaluationEnvironment,
   runtime: V4EvaluatorRuntime,
-  effect_io: EffectIoEvalContext
+  effect_io: EffectIoEvalContext, foreign: EvalForeignFacts
 ) -> Outcome<RuntimeValue> {
   if eval_parameter_reference_is_value(node: node) {
     eval_parameter_reference_value(node: node, environment: environment)
@@ -4211,7 +4322,7 @@ fn eval_runtime_node(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     )
   } else {
     eval_runtime_node_via_data_flow_fold(
@@ -4220,7 +4331,7 @@ fn eval_runtime_node(
       interpretation: interpretation,
       environment: environment,
       runtime: runtime,
-      effect_io: effect_io
+      effect_io: effect_io, foreign: foreign
     )
   }
 }
@@ -4274,12 +4385,31 @@ fn eval_with_context(
         interpretation: eval_context_interpretation(context: context),
         environment: empty_evaluation_environment(),
         runtime: eval_runtime(),
-        effect_io: eval_context_effect_io(context: context)
+        effect_io: eval_context_effect_io(context: context), foreign: eval_foreign_facts_absent()
       )
   }
 }
 
 fn eval(tree: InferredTree, interpretation: InterpretationAlgebra, inputs: Inputs) -> Outcome<RuntimeValue> {
+  eval_with_foreign_facts(
+    tree: tree,
+    interpretation: interpretation,
+    inputs: inputs,
+    foreign: eval_foreign_facts_absent()
+  )
+}
+
+// THE ENTRY THAT SUPPLIES FOREIGN FACTS. Same walk, same consulted tree, same interpretation: the only
+// difference is that a callee whose declaration belongs to another module may be evaluated under THAT
+// module's own preparation, when the caller has one to hand. Every other entry point of this file keeps
+// its signature and passes `eval_foreign_facts_absent()` -- for them a foreign callee stays refused at
+// its reference, exactly as before.
+fn eval_with_foreign_facts(
+  tree: InferredTree,
+  interpretation: InterpretationAlgebra,
+  inputs: Inputs,
+  foreign: EvalForeignFacts
+) -> Outcome<RuntimeValue> {
   match eval_ill_formed_input(tree: tree, inputs: inputs) {
     Present { value: bad } => eval_ill_formed_refusal(at: bad)
     Absent =>
@@ -4289,7 +4419,8 @@ fn eval(tree: InferredTree, interpretation: InterpretationAlgebra, inputs: Input
         interpretation: interpretation,
         environment: empty_evaluation_environment(),
         runtime: eval_runtime(),
-        effect_io: EffectIoEvalAbsent
+        effect_io: EffectIoEvalAbsent,
+        foreign: foreign
       )
   }
 }

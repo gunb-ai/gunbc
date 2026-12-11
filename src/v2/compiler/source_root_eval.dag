@@ -69,6 +69,11 @@ import v2.compiler.emit {
 import v2.compiler.eval {
   eval,
   eval_default_interpretation,
+  eval_foreign_facts_absent,
+  eval_foreign_facts_demand,
+  eval_with_foreign_facts,
+  EvalForeignFacts,
+  EvalForeignModuleFacts,
   inputs_root_only,
 }
 import v2.compiler.infer {
@@ -126,7 +131,9 @@ import v2.std.demand_engine {
   DemandAdmission,
   demand_engine_empty,
   demand_engine_entry,
+  demand_engine_has,
   demand_engine_next,
+  demand_engine_reevaluate,
   demand_engine_relate,
   demand_engine_request,
   demand_engine_seal,
@@ -544,6 +551,14 @@ type NativeTestContext {
   file_refusals: FreeMonoid<NativeTestFileRefusal>
   accepted_file_advisories: FreeMonoid<NativeTestFileAdvisories>
   positions: NativeCensusPositionTable
+  // THE INGEST ROSTER: every module the ingest carries, with the compilation unit it was read from. It
+  // is the census roster's own projection of the SAME ingest the fold walks (`native_census_modules`),
+  // kept on the context so a demand raised in the middle of a drain can be answered without a second
+  // registry: it is the one authority for whether a module is ingested at all, and it names the file a
+  // resolve demand for that module must read. Its length is also the CLOSED bound the drain is given --
+  // a demand can only ever name an ingested module, so the number of demands a run can grow is known
+  // before it starts.
+  roster: List<NativeCensusModule>
 }
 
 // `resolved` travels with the inference so a consumer reads the SAME declaration table the frontier was built from
@@ -1349,7 +1364,8 @@ fn native_test_context_finish(
     ),
     file_refusals: state.file_refusals,
     accepted_file_advisories: state.accepted_file_advisories,
-    positions: state.positions
+    positions: state.positions,
+    roster: native_census_modules(ingest: ingest)
   }
 }
 
@@ -1393,7 +1409,8 @@ fn native_test_context_with_resolution(context: NativeTestContext, resolution: O
     resolution: resolution,
     file_refusals: context.file_refusals,
     accepted_file_advisories: context.accepted_file_advisories,
-    positions: context.positions
+    positions: context.positions,
+    roster: context.roster
   }
 }
 
@@ -1562,15 +1579,22 @@ fn native_test_entry_refused(
   }
 }
 
+// THE IDENTITY'S BODY, EVALUATED UNDER GIVEN FOREIGN FACTS. `v2.compiler.eval` takes the foreign
+// module facts as a supplied provider, never as a registry it consults by name; the drain's eval
+// execute supplies what the engine has already produced for the modules whose preparation it entered
+// (a demand-on-entry provider), and the ordinary entry passes none, where a cross-module body is
+// refused at its callee reference (v2.compiler.eval's foreign-callee guard).
 fn native_test_eval_body(
   prepared: NativeTestPreparedModule,
   declaration: Symbol,
-  body: Node
+  body: Node,
+  foreign: EvalForeignFacts
 ) -> NativeTestObservation {
-  match eval(
+  match eval_with_foreign_facts(
     tree: prepared.inferred,
     interpretation: eval_default_interpretation(),
-    inputs: inputs_root_only(root: body)
+    inputs: inputs_root_only(root: body),
+    foreign: foreign
   ) {
     Rejected { diagnostics: d } =>
       native_test_observation_refused(
@@ -1602,6 +1626,17 @@ fn native_test_eval_body(
   }
 }
 
+fn native_test_eval_one(
+  prepared: NativeTestPreparedModule,
+  declaration: Symbol
+) -> NativeTestObservation {
+  native_test_eval_one_with_foreign(
+    prepared: prepared,
+    declaration: declaration,
+    foreign: eval_foreign_facts_absent()
+  )
+}
+
 fn native_test_eval_one_not_arrow(
   prepared: NativeTestPreparedModule,
   declaration: Symbol
@@ -1613,9 +1648,14 @@ fn native_test_eval_one_not_arrow(
   )
 }
 
-fn native_test_eval_one(
+// ONE IDENTITY'S OBSERVATION UNDER GIVEN FOREIGN FACTS. The public `native_test_eval_one` below is
+// the ordinary entry, with no foreign facts supplied -- the guard's own behavior; the `_with_foreign`
+// form is what the drain's eval execute uses, so an identity whose body reaches a foreign callee can
+// be re-derived once that callee's module facts are demanded.
+fn native_test_eval_one_with_foreign(
   prepared: NativeTestPreparedModule,
-  declaration: Symbol
+  declaration: Symbol,
+  foreign: EvalForeignFacts
 ) -> NativeTestObservation {
   match native_test_module_scope_node(root: prepared.inferred.root, module: prepared.module) {
     Rejected { diagnostics: d } =>
@@ -1651,7 +1691,8 @@ fn native_test_eval_one(
                   native_test_eval_body(
                     prepared: prepared,
                     declaration: declaration,
-                    body: body
+                    body: body,
+                    foreign: foreign
                   )
               }
             TypeNode { connective: Atom { identity: _ } } => native_test_eval_one_not_arrow(prepared: prepared, declaration: declaration)
@@ -3284,23 +3325,61 @@ fn native_lane_occurrence_census_lines(c: NativeLaneOccurrenceCensus) -> List<St
   })
 }
 
-// ONE IDENTITY, EVALUATED. The per-declaration grain the profile lane prices: this call and nothing
-// else is what identity_evaluation measures.
-fn native_lane_identity_row(
+// WHAT ONE IDENTITY'S EVALUATION REPORTS BACK TO THE DRAIN: its row, and the ONE module whose module
+// facts its body reached without -- `Absent` for every identity that answered, and for every refusal
+// that is not the foreign-callee crossing. The demand is a REQUEST, not a walk: `v2.compiler.eval`
+// refused AT the callee reference and named the callee's module in the refusal's typed carrier
+// (`DeclarerRefused`, std/diagnostic.dag); registering that module as a demand, and only when the
+// ingest carries it, is the drain's job (`native_demand_step_grow`). Nothing here enters a module
+// nobody asked for, and nothing here turns a refusal into an answer -- only a preparation the engine
+// produced can do that, by supplying the table the walk was missing.
+type NativeLaneIdentityOutcome {
+  row: NativeRouteMemberRow
+  demand: Optional<String>
+}
+
+// ONE IDENTITY, EVALUATED, UNDER THE FOREIGN FACTS THE RUN HOLDS. The row is built by the same
+// constructor the ordinary entry uses, so the widening cannot change what a row MEANS; only the
+// verdict inside it can differ, and only because a callee body that was refused under the caller's
+// table is now evaluated under its own module's.
+fn native_lane_identity_outcome(
   prepared: NativeTestPreparedModule,
   module: String,
-  declaration: String
-) -> NativeRouteMemberRow {
-  let observation = native_test_eval_one(
+  declaration: String,
+  foreign: EvalForeignFacts
+) -> NativeLaneIdentityOutcome {
+  let observation = native_test_eval_one_with_foreign(
     prepared: prepared,
-    declaration: symbol_intern_lexeme(lexeme: declaration)
+    declaration: symbol_intern_lexeme(lexeme: declaration),
+    foreign: foreign
   )
-  native_lane_member_row(
+  let row = native_lane_member_row(
     module: module,
     declaration: declaration,
     verdict: observation.verdict,
     module_frontier: optional_present(value: prepared.frontier)
   )
+  NativeLaneIdentityOutcome {
+    row: row,
+    demand: native_demand_row_foreign_facts_demand(row: row)
+  }
+}
+
+// ONE IDENTITY, EVALUATED, WITH NO FOREIGN FACTS. The per-declaration grain the profile lane prices:
+// this call and nothing else is what identity_evaluation measures. It is the ordinary entry, and it
+// is the guard's own behavior: a cross-module body is refused at its callee reference.
+fn native_lane_identity_row(
+  prepared: NativeTestPreparedModule,
+  module: String,
+  declaration: String
+) -> NativeRouteMemberRow {
+  let outcome = native_lane_identity_outcome(
+    prepared: prepared,
+    module: module,
+    declaration: declaration,
+    foreign: eval_foreign_facts_absent()
+  )
+  outcome.row
 }
 
 // THE WHOLE-TREE CENSUS ROSTER. The universe roster above answers "which modules carry test
@@ -5121,9 +5200,31 @@ type NativeDemandValue
 // does not know what a key means, and it must not -- a scheduler that understood compiler stages
 // would be a second authority on both. This table is that knowledge, held beside the engine rather
 // than inside it.
+// THE FOREIGN FACTS SUBJECT IS THE SAME JUDGMENT AS INFER, EXECUTED UNDER A DIFFERENT LAW.
+//
+// A planned module's infer may REFUSE: a test module whose own preparation decides rows is a fact
+// about that module, and the eval demand behind it is blocked by a refusal that means something.
+// A FOREIGN module's preparation is asked for by a demand whose only purpose is to supply an
+// authority eval was missing, and there a refusal must not be a blocker: `v2.std.demand_engine`
+// turns a refusing prerequisite into `BlockedByRefusedPrerequisite`, which is terminal
+// (`demand_state_stands_over_a_report`), so an identity parked behind it never comes back and its
+// ROW IS LOST -- no verdict at all, which is worse than the typed refusal the run held before this
+// provider existed (measured: the first version settled the grown infer Refused and all 8 identities
+// of //v2/test/claim/parse/expression_bodied_fn_decl_parse:all went from `eval_available` to
+// `unsettled`, "required_native_pass_regressed"). So the grown demand settles AVAILABLE in every
+// arm, carrying either the preparation or the rows that decided it, and `native_demand_prepared`
+// reads the second as Absent -- which is exactly the state the guard in `v2.compiler.eval` refuses
+// on, with its own located reason. Fail-closed by construction: the walk either gets its facts or
+// reports the refusal it would have reported, and never nothing.
+//
+// It is one demand, keyed by the SAME contract identity as the module's infer (`native_demand_prepared`
+// reads the facts through that key), because two keys for one judgment would be two authorities on
+// what the module means. It is a distinct SUBJECT arm because the executor law differs, and the
+// subject is where the lane writes down how a judgment is executed.
 type NativeDemandSubject
   = NativeResolveSubject { entry: NativeLaneUniverseModule }
   | NativeInferSubject { entry: NativeLaneUniverseModule }
+  | NativeForeignFactsSubject { entry: NativeLaneUniverseModule }
   | NativeOccurrenceCensusSubject { entry: NativeLaneUniverseModule }
   | NativeEvalSubject { module: String, declaration: String }
 
@@ -5157,18 +5258,7 @@ fn native_demand_plan_module(
   let infer_id = infer_contract.demand_identity
   let census_id = census_contract.demand_identity
   let with_resolve_infer = NativeDemandPlan {
-    engine: demand_engine_relate(
-      e: demand_engine_request(
-        e: demand_engine_request(e: plan.engine, id: resolve_id, nature: resolve_contract.demand_nature),
-        id: infer_id,
-        nature: infer_contract.demand_nature
-      ),
-      relation: DependencyRelation {
-        prerequisite: resolve_id,
-        dependent: infer_id,
-        kind: DataDependsOn
-      }
-    ),
+    engine: native_demand_engine_module_facts(engine: plan.engine, module: entry.module, compiler: compiler),
     bindings: list_snoc_item(
       xs: list_snoc_item(
         xs: plan.bindings,
@@ -5431,6 +5521,290 @@ fn native_demand_prepared(
   }
 }
 
+// THE FOREIGN FACTS THE RUN CAN SUPPLY: one entry per module whose preparation THIS RUN produced --
+// the plan's population plus whatever the drain has grown, which is exactly "the modules whose
+// preparation the run entered". It is not a table of record and not a second registry: every entry is
+// a value the engine itself holds, keyed by the module identity the crossing names, and read through
+// the contract's OWN identity (`native_demand_infer_identity`), so a supplied entry and a demanded
+// preparation cannot be keyed differently -- the same reason the execute arms read facts through
+// `native_demand_prepared` rather than a parallel index. A module the run never entered is absent
+// here, and absent is the guard's refusal, unchanged (v2.compiler.eval's `eval_foreign_facts_lookup`).
+fn native_demand_eval_foreign_facts(
+  engine: DemandEngine<NativeDemandValue>,
+  context: NativeTestContext,
+  compiler: DeclaredInput
+) -> EvalForeignFacts {
+  EvalForeignFacts {
+    entries: fold_list(
+      xs: context.roster,
+      empty: Empty,
+      cons: fn(acc, entry) {
+        match native_demand_module_inferred_tree(engine: engine, module: entry.module, compiler: compiler) {
+          Absent => acc
+          Present { value: tree } =>
+            Cons {
+              head: EvalForeignModuleFacts {
+                module: qualified_name_from_dotted_string(dotted: entry.module),
+                tree: tree
+              },
+              tail: acc
+            }
+        }
+      }
+    )
+  }
+}
+
+// THE PREPARATION THE ENGINE HOLDS FOR ONE MODULE, if it holds one -- read through
+// `native_demand_prepared`, the lane's own authority for a produced preparation -- projected onto the
+// tree a foreign body is evaluated under. `Absent` covers every state that is not a produced
+// preparation (waiting, running, refused, blocked): none of them is an authority the walk may use.
+// The projection is its own function with a TYPED parameter because the emitter realizes a record's
+// field only where the record's type is written down; reading `.inferred` inside the engine read's
+// nested matches emitted a `panic!("error type cascade")` trap, which the self-host instrument refuses
+// as `EmittedCompilerBuildFailed`.
+fn native_demand_prepared_tree(prepared: NativeTestPreparedModule) -> Optional<InferredTree> {
+  optional_present(value: prepared.inferred)
+}
+
+fn native_demand_module_inferred_tree(
+  engine: DemandEngine<NativeDemandValue>,
+  module: String,
+  compiler: DeclaredInput
+) -> Optional<InferredTree> {
+  match native_demand_prepared(engine: engine, module: module, compiler: compiler) {
+    Absent => optional_absent()
+    Present { value: prepared } => native_demand_prepared_tree(prepared: prepared)
+  }
+}
+
+// THE MODULE A ROW'S REFUSAL DEMANDS, read off the refusal's typed carrier rather than re-derived
+// from a node: `v2.compiler.eval` already named the callee's module when it refused, so this only
+// projects it into the dotted form the roster and the resolve contract key on. A row that passed, or
+// refused for any other reason, demands nothing.
+fn native_demand_row_foreign_facts_demand(row: NativeRouteMemberRow) -> Optional<String> {
+  match row.verdict {
+    NativeTestRefused { stage: _, diagnostics: diagnostics } =>
+      match eval_foreign_facts_demand(diagnostics: diagnostics) {
+        Absent => optional_absent()
+        Present { value: module_name } =>
+          optional_present(value: qualified_name_to_dotted_string(qn: module_name))
+      }
+    NativeTestPassed => optional_absent()
+    NativeTestReturnedFalse => optional_absent()
+    NativeTestReturnedOther => optional_absent()
+  }
+}
+
+// IS THE DEMANDED MODULE SOMETHING THE RUN MAY DEMAND AT ALL? The ingest roster is the one authority:
+// a module the ingest does not carry has no file to read, no resolve subject to name, and no demand
+// the lane may register -- the refusal that asked stands, and reports. This is also what makes the
+// growth CLOSED: a demand can only ever name a module in this roster, whose length is known before
+// the drain starts and is supplied to it as fuel.
+fn native_demand_module_path(context: NativeTestContext, module: String) -> Optional<Symbol> {
+  fold_list(
+    xs: context.roster,
+    empty: optional_absent(),
+    cons: fn(acc, entry) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if entry.module == module { optional_present(value: entry.path) } else { optional_absent() }
+      }
+    }
+  )
+}
+
+// ONE MODULE'S FACTS DEMANDS ON AN ENGINE: one resolve, one infer, and the edge infer needs. The
+// plan's module step and the drain's growth BOTH go through here, so a grown module's demands are
+// identical in shape to a planned one's -- the same contracts, the same identities, the same edge --
+// and a grown fact and a planned fact are not two kinds of fact.
+fn native_demand_engine_module_facts(
+  engine: DemandEngine<NativeDemandValue>,
+  module: String,
+  compiler: DeclaredInput
+) -> DemandEngine<NativeDemandValue> {
+  let resolve_contract = native_demand_resolve_contract(module: module, compiler: compiler)
+  let infer_contract = native_demand_infer_contract(module: module, compiler: compiler)
+  demand_engine_relate(
+    e: demand_engine_request(
+      e: demand_engine_request(
+        e: engine,
+        id: resolve_contract.demand_identity,
+        nature: resolve_contract.demand_nature
+      ),
+      id: infer_contract.demand_identity,
+      nature: infer_contract.demand_nature
+    ),
+    relation: DependencyRelation {
+      prerequisite: resolve_contract.demand_identity,
+      dependent: infer_contract.demand_identity,
+      kind: DataDependsOn
+    }
+  )
+}
+
+// THE RUN AND THE PLAN AFTER ONE STEP'S DEMAND. They move together because the drain ADMITS from
+// `run.engine` but BINDS through `plan`: a demand registered in only one of them is either admissible
+// and anonymous, or bound and unreachable.
+type NativeDemandGrowth {
+  run: NativeDemandRun
+  plan: NativeDemandPlan
+  // WHETHER THE DEMAND WAS TAKEN UP. When it was, the asking demand is put back to waiting instead of
+  // settled with the refusal that asked, because that refusal was the run's own missing authority
+  // rather than a fact about the identity. When it was not, the refusal is the answer and it is
+  // reported exactly as it was before this provider existed.
+  fired: Bool
+}
+
+// WILL THIS MODULE'S INFER DEMAND STILL PRODUCE A PREPARATION? A demand may be parked only on an
+// authority that CAN still arrive: one that is absent (and is about to be registered), or one still in
+// production -- waiting, ready, or in flight. Every other state is a dead end for the asker. An
+// AVAILABLE infer has already answered, and the reader above found no tree in that answer, so waiting
+// cannot improve it; a REFUSED or BLOCKED infer refuses its dependents forever
+// (v2.std.demand_engine::demand_readiness_from_prerequisites turns a refusing prerequisite into
+// BlockedByRefusedPrerequisite). Standing down is therefore both the fail-closed answer -- the refusal
+// the run already holds is the honest report, and it is the one the census reads -- and what makes the
+// growth LOOP-FREE: a parked demand is admitted again only when its prerequisites are Available, so a
+// second ask for the same module could only arrive from a state that can never fire the growth, and each
+// identity can be put back at most once per module it asks for.
+fn native_demand_infer_can_still_produce(
+  engine: DemandEngine<NativeDemandValue>,
+  module: String,
+  compiler: DeclaredInput
+) -> Bool {
+  match demand_engine_entry(e: engine, id: native_demand_infer_identity(module: module, compiler: compiler)) {
+    Absent => true
+    Present { value: entry } =>
+      match entry.state {
+        DemandWaiting => true
+        DemandReady => true
+        DemandLeasePending => true
+        DemandRunning => true
+        DemandSuspended => true
+        DemandCommitPending => true
+        DemandAvailable { value: _ } => false
+        DemandRefused => false
+        DemandBlocked { cause: _ } => false
+      }
+  }
+}
+
+// TAKE UP THE MODULE AN EXECUTED IDENTITY ASKED FOR.
+//
+// IT ONLY EVER ADDS. A module's demands, once present, are never RE-REQUESTED: requesting an existing
+// entry is the engine's path for a SECOND PRODUCTION of a fresh effect
+// (v2.std.demand_engine::demand_engine_request), and this is not one -- a second answer to the same
+// judgment would be a second authority on what the module means, and the earlier answer would still be
+// in the report beside it. What growth adds instead is the EDGE the run was missing: the asking demand
+// becomes a dependent of the demanded module's infer demand, which is exactly how the lane already keys
+// a subject's eval demand on its own module's preparation (native_demand_plan). Readiness is then the
+// engine's, not this function's: the asking demand is re-derived by the ordinary settle when that
+// preparation lands, and runs through the ordinary execute arm.
+//
+// THREE ANSWERS, IN ORDER.
+//   The tree is already there -> nothing is missing; the refusal was not this provider's to answer, so
+//     it settles and reports unchanged. This is also what makes the growth LOOP-FREE: a demand can only
+//     be admitted again once its prerequisites are Available, so it cannot ask for the same module twice.
+//   The infer demand cannot still produce -> no authority can arrive (see
+//     native_demand_infer_can_still_produce); the refusal settles and reports unchanged, fail-closed
+//     rather than parked behind a judgment that has already answered or refused.
+//   Otherwise -> take it up: register the module's demands if they are absent (through the SAME
+//     `native_demand_engine_module_facts` the plan's module step uses, so a grown fact and a planned fact
+//     are one kind of fact), add the infer -> asking edge, and fire.
+//
+// IT DOES NOT RE-DERIVE ANYTHING ITSELF. New demands wait like any others; the drain's ordinary select
+// step runs them through the ordinary execute arms and settles them through the ordinary settle. The one
+// whole-population pass (`demand_engine_reevaluate`, the engine's own sanctioned door for a GRAPH CHANGE,
+// which is what registering demands and adding edges is) is taken by the caller, after the asking demand
+// is put back to waiting.
+fn native_demand_step_grow(
+  run: NativeDemandRun,
+  plan: NativeDemandPlan,
+  asking: DemandIdentity,
+  demand: Optional<String>,
+  context: NativeTestContext,
+  compiler: DeclaredInput
+) -> NativeDemandGrowth {
+  match demand {
+    Absent => NativeDemandGrowth { run: run, plan: plan, fired: false }
+    Present { value: module } =>
+      match native_demand_module_path(context: context, module: module) {
+        Absent => NativeDemandGrowth { run: run, plan: plan, fired: false }
+        Present { value: path } =>
+          match native_demand_module_inferred_tree(engine: run.engine, module: module, compiler: compiler) {
+            Present { value: _ } => NativeDemandGrowth { run: run, plan: plan, fired: false }
+            Absent =>
+              if !native_demand_infer_can_still_produce(
+                engine: run.engine,
+                module: module,
+                compiler: compiler
+              ) {
+                NativeDemandGrowth { run: run, plan: plan, fired: false }
+              } else {
+                let infer_id = native_demand_infer_identity(module: module, compiler: compiler)
+                let edge = DependencyRelation {
+                  prerequisite: infer_id,
+                  dependent: asking,
+                  kind: DataDependsOn
+                }
+                let entry = NativeLaneUniverseModule { module: module, path: path, declarations: [] }
+                // `declarations` is EMPTY because a foreign callee is not a universe member: the
+                // universe derivation (`native_lane_universe_module_for_source`) admits a module only
+                // by the TEST identities its pattern matches, and a compiler module carries none. The
+                // entry exists to name (module, path) to the resolve and infer producers; the
+                // declaration list is used only to ATTRIBUTE refusal rows per declaration, so a foreign
+                // module's refusal carries no rows. Measured consequence, and the next stop: when that
+                // resolve refuses -- which it does on the N7 label today, in ~160 ms, before its body
+                // is walked -- the reason has no row to travel in, so the transition prints
+                // `resolve_refused` with no `first=` text. Naming that reason is a follow-up, not this
+                // change; what this change guarantees is that the refusal cannot swallow the asking
+                // identity's row (`NativeForeignFactsSubject`).
+                let grown_engine = demand_engine_relate(
+                  e: if demand_engine_has(e: run.engine, id: infer_id) {
+                    run.engine
+                  } else {
+                    native_demand_engine_module_facts(engine: run.engine, module: module, compiler: compiler)
+                  },
+                  relation: edge
+                )
+                let grown_plan_engine = demand_engine_relate(
+                  e: if demand_engine_has(e: plan.engine, id: infer_id) {
+                    plan.engine
+                  } else {
+                    native_demand_engine_module_facts(engine: plan.engine, module: module, compiler: compiler)
+                  },
+                  relation: edge
+                )
+                let grown_bindings = if demand_engine_has(e: run.engine, id: infer_id) {
+                  plan.bindings
+                } else {
+                  list_snoc_item(
+                    xs: list_snoc_item(
+                      xs: plan.bindings,
+                      item: NativeDemandBinding {
+                        identity: native_demand_resolve_identity(module: module, compiler: compiler),
+                        subject: NativeResolveSubject { entry: entry }
+                      }
+                    ),
+                    item: NativeDemandBinding {
+                      identity: infer_id,
+                      // The SAME key as the module's infer, executed under the never-Refused law. See
+                      // `NativeForeignFactsSubject`: one key is one judgment; the subject is the law.
+                      subject: NativeForeignFactsSubject { entry: entry }
+                    }
+                  )
+                }
+                NativeDemandGrowth {
+                  run: native_demand_run_with_engine(run: run, engine: grown_engine),
+                  plan: NativeDemandPlan { engine: grown_plan_engine, bindings: grown_bindings },
+                  fired: true
+                }
+              }
+          }
+      }
+  }
+}
+
 // THE THREE PRODUCERS ARE CALLED HERE EXACTLY AS THE DISPLACED LOOP CALLED THEM. Same functions,
 // same arguments, same order. That is what makes "verdicts preserved" a structural claim rather
 // than an empirical hope.
@@ -5456,6 +5830,7 @@ fn native_demand_execute(
         state: DemandAvailable {
           value: NativeResolveValue { resolution: step.resolution }
         },
+        demand: optional_absent(),
         context: step.context
       }
     NativeInferSubject { entry: entry } =>
@@ -5478,6 +5853,39 @@ fn native_demand_execute(
               NativeLaneModuleResolveRowsDecided { rows: _ } => DemandRefused
             }
         },
+        demand: optional_absent(),
+        context: context
+      }
+    // THE FOREIGN FACTS ARM SETTLES AVAILABLE IN EVERY ARM -- see `NativeForeignFactsSubject`. The
+    // resolve value it reads is the module's OWN resolve demand's value (the growth edges this demand
+    // on that one), so the resolve keeps its own exclusive cost row and no work is done twice. The
+    // Absent arm is defensive -- the edge makes it unreachable today -- and it still answers with a
+    // settled value rather than with a refusal that would silently cost an identity its row.
+    NativeForeignFactsSubject { entry: entry } =>
+      NativeDemandExecuteResult {
+        state: DemandAvailable {
+          value: NativeInferValue {
+            preparation: match native_demand_resolved_tree(
+              engine: run.engine,
+              module: entry.module,
+              compiler: compiler
+            ) {
+              Absent => NativeLaneModuleRowsDecided { rows: [] }
+              Present { value: resolution } =>
+                match resolution {
+                  NativeLaneModuleResolved { resolved: resolved } =>
+                    native_lane_module_inference(
+                      entry: entry,
+                      resolved: resolved,
+                      positions: context.positions
+                    )
+                  NativeLaneModuleContextRowsDecided { rows: rows } => NativeLaneModuleRowsDecided { rows: rows }
+                  NativeLaneModuleResolveRowsDecided { rows: rows } => NativeLaneModuleRowsDecided { rows: rows }
+                }
+            }
+          }
+        },
+        demand: optional_absent(),
         context: context
       }
     NativeOccurrenceCensusSubject { entry: entry } =>
@@ -5496,24 +5904,30 @@ fn native_demand_execute(
               NativeLaneModuleResolveRowsDecided { rows: _ } => DemandRefused
             }
         },
+        demand: optional_absent(),
         context: context
       }
     NativeEvalSubject { module: module, declaration: declaration } =>
-      NativeDemandExecuteResult {
-        state: match native_demand_prepared(engine: run.engine, module: module, compiler: compiler) {
-          Absent => DemandRefused
-          Present { value: prepared } =>
-            DemandAvailable {
-              value: NativeEvalValue {
-                row: native_lane_identity_row(
-                  prepared: prepared,
-                  module: module,
-                  declaration: declaration
-                )
+      match native_demand_prepared(engine: run.engine, module: module, compiler: compiler) {
+        Absent => NativeDemandExecuteResult {
+          state: DemandRefused,
+          demand: optional_absent(),
+          context: context
+        }
+        Present { value: prepared } =>
+          match native_lane_identity_outcome(
+            prepared: prepared,
+            module: module,
+            declaration: declaration,
+            foreign: native_demand_eval_foreign_facts(engine: run.engine, context: context, compiler: compiler)
+          ) {
+            NativeLaneIdentityOutcome { row: row, demand: demand } =>
+              NativeDemandExecuteResult {
+                state: DemandAvailable { value: NativeEvalValue { row: row } },
+                demand: demand,
+                context: context
               }
-            }
-        },
-        context: context
+          }
       }
   }
 }
@@ -5527,9 +5941,15 @@ fn native_demand_execute(
 // next out of a hand-written loop and into the engine, and nothing else. Multi-seat realization is
 // a later cut against this same drain.
 //
-// THE FUEL IS THE POPULATION, NOT A GUESS. Every admission settles exactly one demand and a settled
-// demand is never re-admitted, so the number of admissions is bounded by the number of entries;
-// the bound is supplied rather than discovered because the substrate requires it (gunbc.design_argument::closed_grounded_substrate).
+// THE FUEL IS THE POPULATION, NOT A GUESS. Every admission either SETTLES one demand -- and a settled
+// demand is never re-admitted -- or puts one back to waiting because the drain took up a module the run
+// had to ask for (native_demand_step_grow). The second kind is bounded too, and by the same closed
+// population: only an identity's demand can ask (the resolve and infer arms demand nothing), a demand can
+// ask at most once for a given module (it is admitted again only when that module's preparation is
+// Available, and an Available preparation never fires the growth), and it can only ask for a module the
+// ingest carries. So admissions are at most the entries plus one re-ask per demanded module per identity,
+// and the bound is supplied rather than discovered because the substrate requires it
+// (gunbc.design_argument::closed_grounded_substrate).
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // TWO GRAINS, ONE IMPLEMENTATION
 // ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -5602,7 +6022,7 @@ fn native_demand_step(
 ) -> NativeDemandStepResult {
   let lookup_started = observed_thread_cpu_nanos("native-demand-binding-lookup-start")
   match native_demand_binding(plan: plan, id: identity) {
-    Absent => NativeDemandStepResult { run: run, context: context }
+    Absent => NativeDemandStepResult { run: run, plan: plan, context: context }
     Present { value: subject } =>
       let lookup_finished = observed_thread_cpu_nanos("native-demand-binding-lookup-finish")
       let started = observed_thread_cpu_nanos("native-demand-step-start")
@@ -5615,11 +6035,36 @@ fn native_demand_step(
       )
       let finished = observed_thread_cpu_nanos("native-demand-step-finish")
       let elapsed = elapsed_observation(start: started, finish: finished)
+      // THE REFUSAL THAT ASKED FOR A MODULE IS NOT A REPORT. When an identity refused because a foreign
+      // callee's table is missing, and the ingest carries that module, the run has not learned that the
+      // identity refuses -- it has learned that IT holds no authority to ask. So that refusal does not
+      // settle, no row is collected from it, and the demand goes back to waiting: the identity is
+      // re-derived by the SAME execute arm once the module's preparation lands, and the row the report
+      // carries is the answer derived WITH the facts. When the growth cannot happen -- the module is not
+      // in the ingest, or its demands already exist -- the refusal settles and reports exactly as it did
+      // before this provider existed. An identity never disappears from the report either way.
+      let grown = native_demand_step_grow(
+        run: run,
+        plan: plan,
+        asking: identity,
+        demand: executed.demand,
+        context: context,
+        compiler: compiler
+      )
+      let landing_state = if grown.fired { DemandWaiting } else { executed.state }
       let settle_started = observed_thread_cpu_nanos("native-demand-settle-start")
-      let settled_engine = demand_engine_settle(e: run.engine, id: identity, state: executed.state)
-      let collected_rows = native_demand_collect_rows(rows: run.rows, settled: executed.state)
+      // The one whole-population pass rides the growth, never an ordinary step: the engine's law is
+      // that a completion re-derives its DIRECT dependents, and a graph change is the only thing that
+      // legitimately asks for more than that (v2.std.demand_engine::demand_engine_reevaluate).
+      let settled_engine = if grown.fired {
+        demand_engine_reevaluate(e: demand_engine_settle(e: grown.run.engine, id: identity, state: landing_state))
+      } else {
+        demand_engine_settle(e: grown.run.engine, id: identity, state: landing_state)
+      }
+      let collected_rows = native_demand_collect_rows(rows: grown.run.rows, settled: landing_state)
       let settle_finished = observed_thread_cpu_nanos("native-demand-settle-finish")
       NativeDemandStepResult {
+        plan: grown.plan,
         run: NativeDemandRun {
           engine: settled_engine,
           transitions: list_snoc_item(
@@ -5655,7 +6100,7 @@ fn native_demand_drain(
   fuel: Int
 ) -> NativeDemandStepResult {
   if fuel <= 0 {
-    NativeDemandStepResult { run: run, context: context }
+    NativeDemandStepResult { run: run, plan: plan, context: context }
   } else {
     let select_started = observed_thread_cpu_nanos("native-demand-select-start")
     let admission = native_demand_next(run: run, seats: 1)
@@ -5665,7 +6110,8 @@ fn native_demand_drain(
       nanos: native_demand_bookkeeping_nanos(start: select_started, finish: select_finished)
     )
     match admission {
-      DemandNotAdmitted { cause: _ } => NativeDemandStepResult { run: selected, context: context }
+      DemandNotAdmitted { cause: _ } =>
+        NativeDemandStepResult { run: selected, plan: plan, context: context }
       DemandAdmitted { identity: identity } =>
         let stepped = native_demand_step(
           run: selected,
@@ -5677,7 +6123,7 @@ fn native_demand_drain(
         )
         native_demand_drain(
           run: stepped.run,
-          plan: plan,
+          plan: stepped.plan,
           context: stepped.context,
           refusal_index: refusal_index,
           compiler: compiler,
@@ -5697,6 +6143,10 @@ fn native_demand_stage_label(plan: NativeDemandPlan, identity: DemandIdentity) -
       match subject {
         NativeResolveSubject { entry: _ } => "resolve"
         NativeInferSubject { entry: _ } => "infer"
+        // The foreign facts demand performs the module's inference, so its span belongs to the same
+        // exclusive row a planned infer's does; the module's resolve is its OWN demand with its own
+        // row, which is why the facts demand rides that value instead of resolving again.
+        NativeForeignFactsSubject { entry: _ } => "infer"
         NativeOccurrenceCensusSubject { entry: _ } => "occurrence_census"
         NativeEvalSubject { module: _, declaration: _ } => "eval"
       }
@@ -6075,6 +6525,49 @@ fn native_demand_unclassified_transitions(run: NativeDemandRun) -> Int {
 
 fn native_demand_run_empty(plan: NativeDemandPlan) -> NativeDemandRun {
   NativeDemandRun { engine: plan.engine, transitions: [], rows: [], scheduling_nanos: 0 }
+}
+
+// THE DRAIN'S BOUND: every planned demand settles once, plus one re-ask per demanded module per
+// identity, plus the pair of demands (resolve and foreign facts) a demanded module can ADD when no
+// identity has asked for it before. Only an identity's demand can re-ask -- the resolve, infer,
+// foreign-facts and census arms of native_demand_execute demand nothing -- so the identities are
+// counted here and the roster supplies both the modules a re-ask may name and the modules whose
+// demands may be added. The bound is generous by construction and costs nothing when it is not
+// reached: the drain stops the moment the engine admits nothing, so a large fuel is a ceiling, not
+// a workload. It is checked, not decorative: a ceiling below `planned + re-asks + additions` would
+// end the drain with demands still waiting, which loses verdicts -- the same failure the
+// never-Refused facts arm exists to prevent, arriving through the counter instead of the graph.
+fn native_demand_fuel(plan: NativeDemandPlan, roster: List<NativeCensusModule>) -> Int {
+  let identities = length(
+    xs: filter(
+      xs: plan.bindings,
+      predicate: fn(binding) {
+        match binding.subject {
+          NativeResolveSubject { entry: _ } => false
+          NativeInferSubject { entry: _ } => false
+          NativeForeignFactsSubject { entry: _ } => false
+          NativeOccurrenceCensusSubject { entry: _ } => false
+          NativeEvalSubject { module: _, declaration: _ } => true
+        }
+      }
+    )
+  )
+  native_demand_plan_size(plan: plan)
+    + identities * (length(xs: roster) + 1)
+    + 2 * length(xs: roster)
+    + 1
+}
+
+// THE RUN WITH ITS ENGINE REPLACED. The drain's growth adds demands to the engine the drain admits
+// from; every other field of the run -- the rows collected so far, the transitions, the bookkeeping --
+// is the same run, and saying so in one named helper keeps a growth from silently resetting one.
+fn native_demand_run_with_engine(run: NativeDemandRun, engine: DemandEngine<NativeDemandValue>) -> NativeDemandRun {
+  NativeDemandRun {
+    engine: engine,
+    transitions: run.transitions,
+    rows: run.rows,
+    scheduling_nanos: run.scheduling_nanos
+  }
 }
 
 fn native_demand_run_with_scheduling_nanos(run: NativeDemandRun, nanos: Int) -> NativeDemandRun {
@@ -7071,6 +7564,9 @@ data non_fold_residue_frontier: List<FrontierRow> = [
 
 type NativeDemandStepResult {
   run: NativeDemandRun
+  // THE PLAN AFTER THIS STEP. It is usually the plan that came in; it grows when an executed
+  // identity asked for a module the ingest carries (see `native_demand_step_grow`).
+  plan: NativeDemandPlan
   context: NativeTestContext
 }
 
@@ -7083,6 +7579,13 @@ type NativeDemandStepResult {
 // module re-derive the same index (gunbc.design_argument::minimize_redundancy step 1: carry the produced value first).
 type NativeDemandExecuteResult {
   state: DemandState<NativeDemandValue>
+  // THE MODULE ONE EXECUTION ASKED FOR AND DID NOT HAVE. An eval whose body reaches a foreign
+  // declaration whose module facts are not produced refuses AT the callee reference in
+  // v2.compiler.eval and names that module in the refusal; this field is that name, carried to the
+  // drain so it can register the demand. It is a request, not a walk: nothing here decides to enter
+  // a module the ingest does not carry. Every other stage has no such need, and says so by being
+  // absent.
+  demand: Optional<String>
   context: NativeTestContext
 }
 
@@ -7118,6 +7621,6 @@ fn native_demand_schedule_universe_step(
     context: context,
     refusal_index: refusal_index,
     compiler: compiler,
-    fuel: native_demand_plan_size(plan: plan) + 1
+    fuel: native_demand_fuel(plan: plan, roster: context.roster)
   )
 }
