@@ -47,7 +47,9 @@ use crate::v1_compiler_infer_method::NonDeclarationBinding::{
 pub use crate::v1_compiler_infer_method::{
     bare_call_non_declaration_binding, infer_builtin_call_type, NonDeclarationBinding,
 };
-pub use crate::v1_compiler_infer_resolve::{expand_nominal_alias_rhs, fn_type_param_names};
+pub use crate::v1_compiler_infer_resolve::{
+    expand_nominal_alias_rhs, fn_type_param_names, reference_with_declaration,
+};
 pub use crate::v1_compiler_infer_service::{
     check_service_method_call_node, OpEntry, ServiceMethodResult,
 };
@@ -797,7 +799,11 @@ pub fn census_declaration_bound_formals(
             .cloned()
             {
                 __result.push({
-                    let declared_type = crate::v1_std_core::param_node_type_expr(p.clone());
+                    let declared_type =
+                        crate::v1_compiler_infer_resolve::reference_with_declaration(
+                            crate::v1_std_core::param_node_type_expr(p.clone()),
+                            declaration_env.clone(),
+                        );
                     Rc::new(ResolvedFormal {
                         parameter_identity: crate::v1_std_core::param_node_name_at(
                             p.clone(),

@@ -38718,7 +38718,7 @@ v1_rt::rc_map_insert(acc.clone(), name.clone(), Rc::new(ResolvedFuncSig {
     params: sig.params.clone(),
     resolved_formals: Rc::new(ResolvedFormals::DeclarationBoundFormals {
     formals: Rc::new({ let mut __result = Vec::new(); for p in Rc::new({ let mut __result = Vec::new(); for p in sig.params.clone().iter().cloned() { if !param_is_generic_decl(p.clone(), env.source_indices.clone()) { __result.push(p); } } __result }).iter().cloned() { __result.push({
-                let declared_type = crate::v1_std_core::param_node_type_expr(p.clone());
+                let declared_type = crate::v1_compiler_infer_resolve::reference_with_declaration(crate::v1_std_core::param_node_type_expr(p.clone()), env.clone());
 Rc::new(ResolvedFormal {
     parameter_identity: crate::v1_std_core::param_node_name_at(p.clone(), env.source_indices.clone()),
     declared_type: declared_type.clone(),
@@ -42187,24 +42187,50 @@ pub fn nullary_discriminant_param_type(
                     Some(p) => Some(crate::v1_std_core::param_node_type_expr(p.clone())),
                 }
             } else {
-                match (*call_target_for_direct_call(
-                    equality_synthesis_scope(env.clone(), module_name),
-                    crate::v1_std_core::authored_name_at(env.source_indices.clone(), f.clone()),
-                ))
-                .clone()
                 {
-                    CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => {
-                        match nullary_resolved_formal_type(s.clone()) {
-                            Some(te) => Some(te.clone()),
-                            std::option::Option::None => match s.params.clone().first().cloned() {
-                                std::option::Option::None => std::option::Option::None,
-                                Some(p) => {
-                                    Some(crate::v1_std_core::param_node_type_expr(p.clone()))
+                    let fname =
+                        crate::v1_std_core::authored_name_at(env.source_indices.clone(), f.clone());
+                    match (*call_target_for_direct_call(
+                        equality_synthesis_scope(env.clone(), module_name),
+                        fname.clone(),
+                    ))
+                    .clone()
+                    {
+                        CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => {
+                            match nullary_resolved_formal_type(s.clone()) {
+                                Some(te) => Some(te.clone()),
+                                std::option::Option::None => {
+                                    match s.params.clone().first().cloned() {
+                                        std::option::Option::None => std::option::Option::None,
+                                        Some(p) => Some(crate::v1_std_core::param_node_type_expr(
+                                            p.clone(),
+                                        )),
+                                    }
                                 }
-                            },
+                            }
                         }
+                        _ => match (*crate::v1_compiler_infer_lookup::func_sig_from_global_bare(
+                            env.clone(),
+                            fname.clone(),
+                        ))
+                        .clone()
+                        {
+                            FuncSigLookup::FuncSigResolved { sig: s, .. } => {
+                                match nullary_resolved_formal_type(s.clone()) {
+                                    Some(te) => Some(te.clone()),
+                                    std::option::Option::None => {
+                                        match s.params.clone().first().cloned() {
+                                            std::option::Option::None => std::option::Option::None,
+                                            Some(p) => Some(
+                                                crate::v1_std_core::param_node_type_expr(p.clone()),
+                                            ),
+                                        }
+                                    }
+                                }
+                            }
+                            _ => std::option::Option::None,
+                        },
                     }
-                    _ => std::option::Option::None,
                 }
             }
         }
