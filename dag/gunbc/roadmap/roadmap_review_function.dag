@@ -107,6 +107,15 @@ fn review_plan_revision_of(subject: ReviewSubject, criteria: List<ReviewCriterio
   ).digest as String
 }
 
+// The revision carried by a report that has no subject to observe (pending/refused): the full
+// declared roster alone, so it still names what the review owed before any input existed to change.
+fn review_plan_revision() -> String {
+  content_hash_tagged_structural(
+    tag: "roadmap-review-plan-v1" as NonEmptyStr,
+    payload: content_hash_atom(value: review_roster_text(criteria: review_criteria)),
+  ).digest as String
+}
+
 // The roster half of the preimage: the criteria in plan order, each by its full identity text.
 fn review_roster_text(criteria: List<ReviewCriterion>) -> String {
   join(map(criteria, c => review_criterion_identity_text(c: c)), "\n")

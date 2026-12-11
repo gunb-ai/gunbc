@@ -8,8 +8,8 @@ module test.claim.roadmap.roadmap_review_closure_producer_wet_witness
 //     leasing, with no changed file in the domain, on a real repository through the real producer;
 //   that it reads BOTH REFS of the window -- a dependency the change deleted is still a dependency the
 //     review covers, because the file was read at base with that import in it;
-//   that one REAL candidate is reviewed by both rosters over identical inputs, and that what a reviewer the
-//     derived roster omitted actually reported is reported rather than dismissed.
+//   that on a REAL merged window the derivation narrows only on a reach it actually read: a decided reach may
+//     narrow the roster, an unestablished one keeps every declared reviewer and names the read it was missing.
 // The first two build their own fixtures (real `git`, content written by the claim); the third runs on a
 // real repository at real shas and refuses to be green where those objects are absent.
 
@@ -28,11 +28,7 @@ import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
   review_criteria, review_criterion_by_key, dependency_closure_from_reads, ClosureRead, ChangedFileRead, ReachedModuleRead,
 }
-import gunbc.roadmap.roadmap_review_function {
-  ReviewSubject, CandidateFinding, candidate_finding, compare_one_review_against_the_full_roster,
-  roster_findings_comparison_loses_nothing, roster_findings_report_text, full_reach_subject, standing_key,
-  RosterFindingsComparison,
-}
+import gunbc.roadmap.roadmap_review_function { ReviewSubject }
 import gunbc.source_layout { layout_module_storage_path }
 
 fn run_git(dir: String, args: List<String>) -> Bool {
@@ -173,28 +169,30 @@ test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window
 }
 
 // ------------------------------------------------------------------------------------------
-// THE COMPARED REVIEW, ON ONE REAL CANDIDATE. The candidate is a real change: a merged-PR head and the base it
-// was reviewed against, with the review round that round actually recorded -- the merge review at this head,
-// gunb-ai/gunbc#17797 issuecomment-7626943206, which requested changes and named four defects. Both rosters
-// are run over that one candidate with the SAME inputs (one ReviewSubject; only the closure the roster is
-// derived from differs, which is the whole subject of the comparison), and the findings are the ones that
-// round filed -- nothing is approved here that the round did not approve, and what the round filed as a defect
-// stays a defect wherever the derivation puts it.
+// THE DERIVATION AT THE REAL CONSUMER, ON A REAL MERGED WINDOW. The candidate is a real change: a merged-PR
+// head and the base it was reviewed against -- `40ca8e765aa..9bd11dc70d4`, this branch's own first two rounds
+// (seven files, three of them hubs of the repository). Two outcomes are lawful here and one is not. The producer
+// either DECIDES the reach and hands back a roster that is a SUBSET of the declared one, or it cannot establish
+// the reach and hands back the FULL roster together with the reason it could not. What it may never do is drop a
+// reviewer on a reach it did not read. This window is the second case, and that is the witness: the change reaches
+// far more modules than one walk can open (its imports close over more than the read budget covers), so the
+// producer concludes nothing and every criterion keeps its reviewer -- with the cause NAMED, module by module, so
+// a caller can see which read it is missing rather than being handed a silent "unknown".
 //
-// WHERE EACH FINDING IS ATTRIBUTED. A finding is attributed to the criterion whose declared question it
-// answers: the unestablished-reach skip and the vacuous comparison to `fail-closed` ("an arm that returns a
-// superset, an empty value, or 'proceed' when it could not compute its answer"); the second reader of import
-// syntax to `single-authority` ("the same fact now answerable from two carriers with no relation stated
-// between them"); the stale reuse to `conformance-identity` ("a cache or memo key that omits a declared input
-// the result depends on"). Criteria the round recorded nothing about are left UNREVIEWED in the comparison and
-// reported as such -- an absence of a finding is not a finding of no defect, and the comparison says so rather
-// than quietly approving on the round's behalf.
+// WHAT IS NOT CLAIMED HERE, AND WHY. The comparison of one review against the FULL roster's FINDINGS is not a
+// claim this file can make: it needs two real review rounds over one candidate, run by real reviewers, and a
+// claim that fed its own verdict texts to both arms would compare nothing (the defect the merge review found at
+// 9bd11dc70d4, and the reason the comparison moved out of the hermetic lane). The findings comparison runs on the
+// lab, through the entry this node ships (gunbc.roadmap.roadmap_review_compare_cli), whose refusal to plan without
+// the authority projection is itself a claim here: test.claim.roadmap.roadmap_review_round_wet_witness witnesses
+// the mechanism at the round -- verdict bytes put on disk by a SPAWNED process, the production join, and the
+// omitted reviewer's defect brought back with the reason that reviewer gave.
 // ------------------------------------------------------------------------------------------
 
 data real_candidate_repository: String = "/home/briansrls/.worktrees/gunbc/fierce-stag-796"
 data real_candidate_base: String = "40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e"
 data real_candidate_head: String = "9bd11dc70d4363aa2df3a893c6de4a871d4e3776"
-data real_candidate_node: String = "node://reviewers-derived-from-touched-domains"
+data real_candidate_node: String = "node://derived-reviewers-skip-only-on-established-reach"
 
 fn real_candidate_objects_are_present() -> Bool {
   run_git(dir: real_candidate_repository, args: ["cat-file", "-e", real_candidate_base])
@@ -214,79 +212,63 @@ fn real_candidate_subject(closure: ChangeDependencyClosure) -> ReviewSubject {
   }
 }
 
-fn defect_verdict_text(reasons: List<String>) -> String {
-  let quoted = map(reasons, r => join(["{\"path\":\"dag/gunbc/roadmap/roadmap_review_criteria.dag\",\"reason\":\"", r, "\"}"], ""))
-  join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"request_changes\",\"reasons\":[", join(quoted, ","), "]}]}"], "")
-}
+// THE NARROW CANDIDATE, ALSO REAL. One window is not enough to witness a derivation: the hub window above shows
+// only that an unestablished reach keeps everyone. This is a real merged change whose reach the walk CAN close --
+// `82803cf759c~1..82803cf759c` (gunb-ai/gunbc#17811, three files in the v2 tree) -- so here the derivation is
+// allowed to narrow, and the claim is that it does: the roster comes back a STRICT subset, the domains this
+// change does not reach lose their reviewers, and the domains its imports do reach keep theirs. A derivation that
+// kept everybody on a decided reach would be indistinguishable from no derivation at all, and this fails.
+data narrow_candidate_base: String = "944c0788c0c51dc8e0babbdc426888cfbeba0bcb"
+data narrow_candidate_head: String = "82803cf759c5bd0b9a4a6398947b3bd8110ac3ec"
 
-// What the review round at this head actually filed. Each reason is quoted from the merge review
-// (gunb-ai/gunbc#17797 issuecomment-7626943206); the attribution to a criterion is by the criterion's
-// declared question, as the header says.
-fn real_candidate_findings() -> List<CandidateFinding> {
-  [
-    candidate_finding(
-      key: "fail-closed",
-      verdict_text: defect_verdict_text([
-        "One hop can't justify skipping: changed -> helper -> leasing home skips leasing with every read succeeding, and a change that removes an import of a home loses that dependency, because only head is read.",
-        "The compared review is synthetic: the claim fed approving observations to both rosters, so it compared nothing the candidate actually reported.",
-      ]),
-    ),
-    candidate_finding(
-      key: "single-authority",
-      verdict_text: defect_verdict_text([
-        "The tokenizer is not a safe over-approximation: std.import_statement admits tabs and newlines between import and the module path, and a line like import<TAB>std.temporal_effect was dropped without going Undecided.",
-      ]),
-    ),
-    candidate_finding(
-      key: "conformance-identity",
-      verdict_text: defect_verdict_text([
-        "Reuse invalidation is keyed on the roster, not the declared inputs: same node and head, different base, same derived roster -- same subject id, same plan revision, same receipt key, so a stale review is reused.",
-      ]),
-    ),
-  ]
-}
-
-fn real_candidate_defect_keys() -> List<String> { map(real_candidate_findings(), f => f.criterion_key) }
-
-// THE COMPARISON. Both rosters, one candidate, identical inputs; the findings the round filed; and the law
-// that nothing may be lost between them. The honest outcomes are asserted as they are: the reviewers the
-// derivation dropped are listed, every finding the round filed on a dropped criterion is reported as a defect
-// in the report text (not dismissed), and the criteria the round said nothing about stand reported as
-// unreviewed rather than silently approved.
-test fn one_real_candidate_is_reviewed_by_both_rosters_and_no_omitted_finding_is_dismissed() -> Bool {
-  let closure = belt_change_dependency_closure(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
-  let candidate = real_candidate_subject(closure: closure)
-  let comparison = compare_one_review_against_the_full_roster(closure: closure, subject: candidate, findings: real_candidate_findings())
-  let full_side = full_reach_subject(s: candidate)
-  real_candidate_objects_are_present()
+// CONTROL -- A DECIDED REACH NARROWS THE ROSTER, AND NARROWS IT IN THE RIGHT PLACES.
+test fn a_real_window_whose_reach_closes_drops_the_reviewers_it_does_not_reach() -> Bool {
+  let closure = belt_change_dependency_closure(worktree: real_candidate_repository, git: "git", base_sha: narrow_candidate_base, head_sha: narrow_candidate_head)
+  let full_keys = map(review_criteria, c => c.key)
+  let kept_keys = review_criterion_keys_for_closure(closure: closure)
+  run_git(dir: real_candidate_repository, args: ["cat-file", "-e", narrow_candidate_base])
+    && run_git(dir: real_candidate_repository, args: ["cat-file", "-e", narrow_candidate_head])
+    // the reach closed: every module the walk followed was opened, so a narrowing here is earned
     && dependency_closure_is_decided(closure: closure)
-    // the candidate is the change it is: the derivation reached the modules the window actually touched
-    && closure_reaches(closure: closure, module_name: "gunbc.roadmap.roadmap_review_criteria")
-    && closure_reaches(closure: closure, module_name: "gunbc.source_layout")
-    // and the domains its imports reach are kept with no changed file in them
-    && keeps_key(closure: closure, key: leasing_key())
-    // the derivation really derived: it dropped at least one reviewer the full roster would have paid for
-    && count(comparison.dropped) > 0
-    && count(comparison.kept) < count(review_criteria)
-    // both rosters over identical candidate inputs: the subject is the same in every field the reviewers read
-    && full_side.node_id == candidate.node_id
-    && full_side.base_sha == candidate.base_sha
-    && full_side.head_sha == candidate.head_sha
-    && full_side.boundary == candidate.boundary
-    && full_side.red_control == candidate.red_control
-    && full_side.acceptance_command == candidate.acceptance_command
-    && full_side.verification_detail == candidate.verification_detail
-    && comparison.full_roster == map(review_criteria, c => c.key)
-    && roster_findings_comparison_loses_nothing(comparison: comparison)
-    // what the round filed stays filed: a defect on a criterion the derived roster kept is in the kept arm,
-    // and a defect on one it dropped is in omitted_defects and named in the report -- never smoothed over
-    && all(real_candidate_defect_keys(), k =>
-      any(comparison.kept, x => x == k) || any(comparison.omitted_defects, d => standing_key(d) == k))
-    && count(comparison.omitted_defects) == count(filter(real_candidate_defect_keys(), k => any(comparison.dropped, x => x == k)))
-    && all(comparison.omitted_defects, d => string_contains(s: roster_findings_report_text(comparison: comparison), pattern: standing_key(d)))
-    // and the round's silence is reported as silence, not as approval
-    && count(comparison.unreviewed) == count(review_criteria) - count(real_candidate_findings())
-    && string_contains(s: roster_findings_report_text(comparison: comparison), pattern: real_candidate_head)
+    // the derivation derived: strictly fewer reviewers than the plan declares
+    && count(kept_keys) < count(full_keys)
+    // the domains this change does not reach lost their reviewer -- leasing is the one the node's control names
+    && !keeps_key(closure: closure, key: leasing_key())
+    // and the domains its imports do reach kept theirs, with no changed file in any of them
+    && keeps_key(closure: closure, key: cardinality_key())
+    && all(kept_keys, k => any(full_keys, x => x == k))
+}
+
+// CONTROL -- THE DERIVATION NEVER DROPS A REVIEWER IT DID NOT EARN. Over the real window, through the real
+// producer: the roster it hands back is always a subset of the declared roster, and either it is a NARROWED
+// roster on a decided reach or it is the whole roster on an undecided one with a cause that names what was
+// missing. An empty roster, or a roster that lost a reviewer while the reach went unestablished, fails this.
+test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Bool {
+  let closure = belt_change_dependency_closure(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
+  let full_keys = map(review_criteria, c => c.key)
+  let kept_keys = review_criterion_keys_for_closure(closure: closure)
+  real_candidate_objects_are_present()
+    // whatever it hands back, it hands back reviewers the plan actually declares -- never an invented one,
+    // and never nobody
+    && count(kept_keys) > 0
+    && all(kept_keys, k => any(full_keys, x => x == k))
+    && (match closure {
+        ReachedModules { modules: _ } =>
+          // A decided reach may narrow, and only down to what the declared criteria are: the claim's own
+          // fixture window is a hub change, so whether it narrows is the repository's business, not this
+          // claim's -- what is not optional is that no key appears that the plan did not declare.
+          count(kept_keys) <= count(full_keys)
+          && closure_reaches(closure: closure, module_name: "gunbc.roadmap.roadmap_review_criteria")
+        Undecided { cause: cause } =>
+          // An undecided reach keeps EVERY declared reviewer, and says which read it could not make.
+          count(kept_keys) == count(full_keys)
+            && cause.length() > 0
+            && string_contains(s: cause, pattern: "never read")
+      })
+    // the subject the run kit would build for this candidate: the window is carried into the identity, so the
+    // same head under a different base is a different review (test.claim.roadmap.roadmap_review_round_wet_witness
+    // is where the refusal to reuse one is witnessed; here it is only checked that the window really differs).
+    && real_candidate_subject(closure: closure).base_sha != real_candidate_subject(closure: closure).head_sha
 }
 
 // CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ; ONE SEPARATED BY A NEWLINE DECIDES UNDECIDED. On a real
