@@ -77,6 +77,54 @@ fn layout_module_storage_path(module: String) -> Optional<String> {
   }
 }
 
+// THE PATH-TO-NAME MAPPING: the INVERSE of the rule above, written beside it and validated against
+// it rather than re-spelled. A path names exactly the module whose storage path is that path -- a
+// candidate name is accepted only when layout_module_storage_path sends it straight back to this
+// path -- so the tree directories and the namespace elision are read from the same rows the forward
+// rule reads and can never drift from them. A path no module maps to (a Rust crate file under
+// src/v1, a workflow, a script, a fixture: `src/v1`, `fixtures/` and `test/` are outside the
+// governed roots by design, as their note below says) names NO module and comes back Absent. A
+// consumer must treat that Absent as a fact it did not establish, not as an empty reach: the caller
+// deciding who reviews a change reads it as "this change touches something no module names, so its
+// reach is unknown" and keeps every reviewer (gunbc.design_argument::fail_closed).
+fn layout_module_name_for_storage_path(path: String) -> Optional<String> {
+  if !ends_with(s: path, suffix: ".dag") {
+    Absent
+  } else {
+    let stem = substring(s: path, start: 0, end: string_length(s: path) - string_length(s: ".dag"))
+    let rests = flat_map(layout_governed_roots(), d => match strip_storage_dir(stem: stem, dir: d) {
+      Present { value: rest } => [rest]
+      Absent => []
+    })
+    // Each stem spells one name per namespace row (the elided rows re-enter through their namespace)
+    // plus the plain dotted spelling; the forward rule below is what actually decides.
+    let candidates = flat_map(rests, rest => concat([dotted_of(rest)], map(layout_namespace_roots(), r => concat(r.namespace, concat(".", dotted_of(rest))))))
+    let agreeing = filter(candidates, n => match layout_module_storage_path(module: n) {
+      Present { value: p } => p == path
+      Absent => false
+    })
+    match agreeing.first() {
+      Present { value: n } => Present { value: n }
+      Absent => Absent
+    }
+  }
+}
+
+// The storage directory of a tree, with its trailing separator, stripped from a path stem.
+fn strip_storage_dir(stem: String, dir: String) -> Optional<String> {
+  let prefix = concat(dir, "/")
+  if starts_with(s: stem, prefix: prefix) {
+    Present { value: substring(s: stem, start: string_length(s: prefix), end: string_length(s: stem)) }
+  } else {
+    Absent
+  }
+}
+
+// A relative storage path under a tree is the module name with every separator read as a dot.
+fn dotted_of(relative: String) -> String {
+  replace(s: relative, from: "/", to: ".")
+}
+
 // THE GOVERNED ROOTS, written down: the layout check enumerates exactly these two tree
 // directories. src/v1 (the seed's own Rust crate and its mirrors), fixtures/ and test/ are outside
 // by design -- they hold no module the storage rule names, and a malformed non-module byte string

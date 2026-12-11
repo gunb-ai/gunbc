@@ -43,7 +43,8 @@ import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewReport, review_plan, review_subject_id, review_aggregate, review_report_approved, review_report_absent, review_report_refused,
   ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join, review_join_refusal_text,
 }
-import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, ChangeDependencyClosure, ClosureRead, dependency_closure_from_reads, undecided_dependency_closure, path_is_dag_module_source }
+import gunbc.roadmap.roadmap_review_criteria { ReviewCriterion, ChangeDependencyClosure, ClosureRead, dependency_closure_from_reads, undecided_dependency_closure }
+import gunbc.source_layout { layout_module_name_for_storage_path }
 import gunbc.roadmap.roadmap_goal_audit_role { goal_audit_criterion_key, goal_audit_approved, goal_audit_reconcile, goal_audit_brief }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_store, AttemptIdentityStoreReady, AttemptIdentityStoreUnready, attempt_identity_first_standing_for_instance }
 import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_events_projection_argv_at }
@@ -13200,13 +13201,15 @@ type BeltReviewPlan
   | BeltReviewPlanRefused { reason: String }
 
 // THE CHANGE'S DEPENDENCY CLOSURE over its change window (base..head), read on the host. The changed
-// files come from `git diff --name-only`; each changed .dag module's own source is read at head with
-// `git show <head>:<path>` so the closure reflects the change and not the checkout (a review base and a
-// head that add an import of, say, std.temporal_effect must reach the leasing domain even when no
-// changed file lives in it). When the listing or any file read fails the closure is Undecided and the
-// derivation keeps every reviewer -- the belt never drops a reviewer for a reachability it could not
-// establish. The pure spelling of the closure (which path names a module, which tokens are imports) is
-// in gunbc.roadmap.roadmap_review_criteria; this is only the host reads that feed it.
+// files come from `git diff --name-only`; EVERY changed path is handed to the law, and each path the
+// storage policy maps to a module has its own source read at head with `git show <head>:<path>` so the
+// closure reflects the change and not the checkout (a review base and a head that add an import of,
+// say, std.temporal_effect must reach the leasing domain even when no changed file lives in it).
+// Nothing is filtered out here: a changed path the policy maps to no module (Rust under src/v1, a
+// workflow, a script) is a reach this producer cannot establish, and dropping it from the list would
+// let the closure come back DECIDED and empty and skip every conformance reviewer. The path stays in
+// the list, unread, and the law in gunbc.roadmap.roadmap_review_criteria turns it into Undecided. The
+// path-to-module rule is gunbc.source_layout's, not spelled here; this is only the host reads.
 fn belt_change_dependency_closure(
   worktree: String,
   git: String,
@@ -13216,12 +13219,17 @@ fn belt_change_dependency_closure(
   match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_diff_name_only_range_args(base: base_sha, head: head_sha)), workdir: worktree) {
     ExecOk { stdout: listing } => {
       let changed_paths = filter(split(s: trim(s: listing), delimiter: "\n"), p => p != "")
-      let dag_paths = filter(changed_paths, p => path_is_dag_module_source(path: p))
-      let reads = map(dag_paths, p =>
-        match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: head_sha, path: p)), workdir: worktree) {
-          ExecOk { stdout: source } => ClosureRead { path: p, read: true, source: source }
-          ExecFailed { program: _, exit_code: _, stderr: _ } => ClosureRead { path: p, read: false, source: "" }
-          ExecRefused { program: _, reason: _ } => ClosureRead { path: p, read: false, source: "" }
+      let reads = map(changed_paths, p =>
+        match layout_module_name_for_storage_path(path: p) {
+          // A module source: read its text, because its imports are what reach other domains.
+          Present { value: _ } =>
+            match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: head_sha, path: p)), workdir: worktree) {
+              ExecOk { stdout: source } => ClosureRead { path: p, read: true, source: source }
+              ExecFailed { program: _, exit_code: _, stderr: _ } => ClosureRead { path: p, read: false, source: "" }
+              ExecRefused { program: _, reason: _ } => ClosureRead { path: p, read: false, source: "" }
+            }
+          // No module: no text to read, and the law will read the path itself as an unestablished reach.
+          Absent => ClosureRead { path: p, read: false, source: "" }
         })
       dependency_closure_from_reads(reads: reads)
     }

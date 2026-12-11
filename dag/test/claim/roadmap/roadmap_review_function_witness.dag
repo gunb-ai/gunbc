@@ -6,9 +6,10 @@ import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, CriterionSelection, ReachedHome, KeptUndecidable, SkippedUnreached, derive_criterion, derive_reviewers, selection_keeps_reviewer,
   review_criteria_for_closure, review_criterion_keys_for_closure, derived_roster_is_between_the_defect_floor_and_the_full_ceiling,
   compare_review_against_full_roster, full_roster_comparison_partitions_the_roster,
-  undecided_dependency_closure, module_name_for_dag_path, path_is_dag_module_source, imported_module_names_from_source,
+  undecided_dependency_closure, imported_module_names_from_source,
   dependency_closure_from_reads, ClosureRead, is_dotted_module_token,
 }
+import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
 import std.optional { Absent, Optional, Present }
 import gunbc.roadmap.roadmap_review_role { ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptSource }
 import gunbc.roadmap.roadmap_review_function {
@@ -362,18 +363,31 @@ test fn closure_producer_fails_closed_on_an_unreadable_read() -> Bool {
 }
 
 fn names_module(path: String, expected: String) -> Bool {
-  match module_name_for_dag_path(path: path) { Present { value: m } => m == expected  Absent => false }
+  match layout_module_name_for_storage_path(path: path) { Present { value: m } => m == expected  Absent => false }
 }
 
 fn names_no_module(path: String) -> Bool {
-  match module_name_for_dag_path(path: path) { Absent => true  Present { value: _ } => false }
+  match layout_module_name_for_storage_path(path: path) { Absent => true  Present { value: _ } => false }
 }
 
+// The storage policy's own mapping, consumed (not re-spelled) by the closure producer: it names a
+// module in EITHER governed tree -- including the v2 tree, whose namespace is elided -- and names none
+// for a path outside them, which the producer reads as an unestablished reach, not an empty one.
 test fn module_and_import_spellings_name_the_reached_modules() -> Bool {
   names_module(path: "dag/std/temporal_effect.dag", expected: "std.temporal_effect")
-    && names_no_module(path: "src/v2/lens/module_graph.dag")                             // not under dag/ -> names no home module
-    && names_no_module(path: "dag/README.md")                                            // not a .dag -> names none
-    && path_is_dag_module_source(path: "dag/gunbc/auth/access_request.dag")
+    && names_module(path: "dag/gunbc/auth/access_request.dag", expected: "gunbc.auth.access_request")
+    // src/v2 is a governed tree whose namespace is elided: this is v2.std.node, a declared home of
+    // conformance-identity. Under the old hand-spelled dag/ rule it named nothing.
+    && names_module(path: "src/v2/std/node.dag", expected: "v2.std.node")
+    // outside the governed roots, and a non-module byte string: no module named.
+    && names_no_module(path: "src/v1/stage0/src/cli_run/entry_resolve.rs")
+    && names_no_module(path: "dag/README.md")
+    && names_no_module(path: ".github/workflows/ci.yml")
+    // the mapping is the inverse of the forward rule, so a name round-trips through it
+    && (match layout_module_storage_path(module: "v2.std.node") {
+          Present { value: p } => names_module(path: p, expected: "v2.std.node")
+          Absent => false
+        })
     && any(imported_module_names_from_source(source: "import std.temporal_effect { HeldLease }\nfn f() -> Bool { true }\nimport std.decision { Decide }"), m => m == "std.temporal_effect")
     && any(imported_module_names_from_source(source: "import std.temporal_effect { HeldLease }\nfn f() -> Bool { true }\nimport std.decision { Decide }"), m => m == "std.decision")
     && !any(imported_module_names_from_source(source: "import std.temporal_effect { HeldLease }"), m => m == "HeldLease")  // an imported symbol, not a dotted module, is not a reached module
@@ -381,3 +395,61 @@ test fn module_and_import_spellings_name_the_reached_modules() -> Bool {
     && !is_dotted_module_token(token: "std")
     && !is_dotted_module_token(token: "{")
 }
+
+// CONTROL 4 (the fail-open the manager named): a change whose files are NOT modules at all -- Rust
+// under src/v1, a workflow -- must NOT read as "reaches nothing". The import reading cannot see a
+// compiler change, so the closure is Undecided and EVERY conformance reviewer is kept: the derived
+// roster equals the full roster. RED on b8ad040: those paths were filtered out of the read list, the
+// closure came back ReachedModules { [] } -- decided -- and every conformance reviewer was skipped.
+test fn control4_a_change_outside_the_module_trees_keeps_the_whole_conformance_roster() -> Bool {
+  let reads = [
+    ClosureRead { path: "src/v1/stage0/src/cli_run/entry_resolve.rs", read: false, source: "" },
+    ClosureRead { path: ".github/workflows/ci.yml", read: false, source: "" },
+  ]
+  let closure = dependency_closure_from_reads(reads: reads)
+  let keys = plan_call_keys(plan: review_plan(subject: subject_with_closure(closure: closure)))
+  let conformance_keys = filter(map(review_criteria, c => c.key), k => starts_with(s: k, prefix: "conformance-"))
+  (
+    match closure { Undecided { cause: _ } => true  ReachedModules { modules: _ } => false }
+    // every conformance domain is still called -- nothing was dropped for a reach never established
+    && all(conformance_keys, k => any(keys, x => x == k))
+    && same_string_set(a: keys, b: plan_call_keys(plan: review_plan(subject: subject_with_closure(closure: full_reach_closure()))))
+  )
+}
+
+// CONTROL 4b: an empty change window is an unestablished reach too -- Undecided, full roster -- never
+// a decided empty reach that empties the roster.
+test fn control4b_an_empty_change_window_is_undecided_not_empty() -> Bool {
+  let closure = dependency_closure_from_reads(reads: [])
+  let keys = plan_call_keys(plan: review_plan(subject: subject_with_closure(closure: closure)))
+  (
+    match closure { Undecided { cause: _ } => true  ReachedModules { modules: _ } => false }
+    && count(keys) == count(review_criteria)
+  )
+}
+
+// CONTROL 5 (the src/v2 invisibility the manager named): a change to a v2 home module reaches its own
+// domain. src/v2/std/node.dag is v2.std.node, a declared home of conformance-identity (its Hash family
+// and structural identity group). RED on b8ad040: the dag/-only mapping named no module for that path,
+// so conformance-identity was dropped for a change to one of its own homes.
+test fn control5_a_change_to_a_v2_home_module_reaches_its_own_domain() -> Bool {
+  let reads = [ClosureRead { path: "src/v2/std/node.dag", read: true, source: "module v2.std.node\nimport std.types { String }\n" }]
+  let closure = dependency_closure_from_reads(reads: reads)
+  let keys = plan_call_keys(plan: review_plan(subject: subject_with_closure(closure: closure)))
+  (
+    match closure {
+      ReachedModules { modules } => any(modules, m => m == "v2.std.node")
+      Undecided { cause: _ } => false
+    }
+    // the domain whose home was edited IS spawned...
+    && any(keys, k => k == "conformance-identity")
+    // ...and the domain whose homes nothing reached is still dropped, so this is a derivation, not
+    // the full roster wearing a derivation.
+    && !any(keys, k => k == "conformance-cardinality-absence")
+    && (match review_criterion_by_key(key: "conformance-identity") {
+          Present { value: c } => any(map(c.homes, h => h.module_path as String), hm => hm == "v2.std.node")
+          Absent => false
+        })
+  )
+}
+

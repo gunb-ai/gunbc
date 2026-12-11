@@ -6,6 +6,7 @@ import std.syllogism { Proposition }
 import std.optional { Absent, Optional, Present }
 import std.decl_ref { DeclarationRef, declaration_ref_display_key }
 import gunbc.design_argument { design_propositions, design_rows, DesignRow, PropositionReview, DefectReview, ConformanceReview, PropositionReviewDisposition, ReviewableOnChange, NotReviewableOnChange, ReviewAnswerAlgebra, YesIsADefect, ConformanceThreeValued, ConformanceDomain, conformance_domain_homes }
+import gunbc.source_layout { layout_module_name_for_storage_path }
 
 // ONE CRITERION PER DESIGN PROPOSITION, ONE REVIEWER PER CRITERION. A review that asks "is this
 // change good" is one judgment over every concern at once, and its verdict cannot say which concern
@@ -194,12 +195,25 @@ fn review_criteria_homes_match_their_algebra() -> Bool {
 //
 // Every change used to get the whole roster -- 13 to 19 reviewers, most with nothing to say,
 // paid on every attempt. The full roster is the ceiling, not the plan. A change REACHES a
-// criterion through its dependency closure (the modules it pulls in through its imports, the
-// same closure v2.lens.module_graph walks for any other reachability question), and a criterion
-// declares its review responsibilities as homes (the conformance domains' DeclarationRefs,
+// criterion through its dependency closure -- and the relation computed here is EXPLICITLY ONE HOP:
+// the changed modules themselves, plus the modules THEY import directly. It is not the transitive
+// closure `v2.lens.module_graph` walks; nothing here follows an import of an import.
+//
+// WHY ONE HOP IS THE RIGHT RELATION FOR "TOUCHES THE DOMAIN" IN THIS SLICE. A module's own obligations
+// are reviewed where that module lives: if a change edits a helper that leases, the helper's leasing is
+// reviewed with the helper, and the caller's diff -- which only names the helper in an `import` line --
+// adds no leasing obligation of its own. So "the changed file or its direct imports is a declared home"
+// is the positive fact a drop needs. The direction this under-approximates is a change that reaches a
+// home only through a second hop (it edits A, A imports leasing's module, the edit itself needs no
+// leasing review); the direction it over-approximates is an import that is declared and unused, which
+// keeps a reviewer that did not need to run. Only the first is dangerous, and it is bounded: the
+// transitive closure through the existing module graph is the owed follow-up (named in this PR), and
+// until it lands a reviewer the transitive closure would have kept is kept anyway by (b) below, since
+// a change touching anything no module maps to is Undecided rather than empty.
+// A criterion declares its review responsibilities as homes (the conformance domains' DeclarationRefs,
 // gunbc.design_argument::conformance). Reviewer selection follows the closure against the declared
-// responsibilities: a criterion whose homes the closure reaches is asked; one whose homes the
-// closure provably does not reach is skipped; a criterion the derivation cannot decide -- because
+// responsibilities: a criterion whose homes the closure reaches is asked; one whose homes the one-hop
+// closure does not reach is skipped; a criterion the derivation cannot decide -- because
 // it declares no homes at all, or because the closure itself could not be computed -- KEEPS its
 // reviewer. Skipping is the thing that needs a positive fact (declared homes, a decided closure,
 // neither reached); an absence of evidence never skips, it keeps (fail_closed).
@@ -352,31 +366,24 @@ fn full_roster_comparison_partitions_the_roster(closure: ChangeDependencyClosure
 // one it would drop; it can only keep too many.
 // ------------------------------------------------------------------------------------------
 
-// The dotted module name a repository path spells, for a .dag module under the `dag/` source root.
-// A conformance home is always a dotted module path (gunbc.design_argument::conformance: std.*,
-// gunbc.*, extdeps.*), all authored under dag/, so only a dag/ .dag path can name a home module; any
-// other path names none and reaches nothing. "all" replacements are safe here: neither "dag/" nor
-// ".dag" appears anywhere but the prefix and the suffix of such a path.
-fn module_name_for_dag_path(path: String) -> Optional<String> {
-  if starts_with(s: path, prefix: "dag/") && ends_with(s: path, suffix: ".dag") {
-    let stripped = replace(s: replace(s: path, from: "dag/", to: ""), from: ".dag", to: "")
-    if stripped == "" { Absent } else { Present { value: replace(s: stripped, from: "/", to: ".") } }
-  } else {
-    Absent
-  }
-}
-
-fn path_is_dag_module_source(path: String) -> Bool {
-  match module_name_for_dag_path(path: path) {
-    Present { value: _ } => true
-    Absent => false
-  }
-}
+// THE PATH-TO-MODULE NAME IS NOT SPELLED HERE. The repository's storage policy owns it
+// (gunbc.source_layout::layout_module_name_for_storage_path, the inverse of the one name-to-path rule
+// `layout_module_storage_path`), and it covers every governed tree -- `dag/` AND `src/v2`, whose
+// namespace is elided so `v2.std.node` lives at `src/v2/std/node.dag`. A conformance home is a dotted
+// module path (gunbc.design_argument::conformance: std.*, gunbc.*, extdeps.*, v2.*), so the closure
+// must be able to name a module in any tree a home can live in; spelling a `dag/` prefix rule here
+// would silently read a change to a home module in another tree as reaching nothing and drop that
+// home's reviewer. A path no module maps to (Rust under `src/v1`, a workflow, a script) is handled by
+// the producer below as an UNESTABLISHED reach, never as an empty one.
 
 // The dotted names a .dag source's `import` lines carry, over-approximated. Every whitespace token
 // after an `import` keyword is collected (the leading `import` word itself and any punctuation are
 // filtered out), so a spelling the producer cannot fully read still contributes its dotted names
 // rather than losing an import. This only ever ADDS reached modules -- the safe direction above.
+// IT IS A SECOND READER OF IMPORT SYNTAX, tolerated for this slice only because it can err in the
+// safe direction: the authority for what an import statement is is std.import_statement
+// (import_statement_keyword, strip_one_import_statement and their parse causes), and the owed follow-up
+// is to consume that parse here instead of re-tokenizing the line.
 fn imported_module_names_from_source(source: String) -> List<String> {
   let lines = filter(split(s: source, delimiter: "\n"), l => starts_with(s: trim(s: l), prefix: "import "))
   flat_map(lines, l =>
@@ -395,13 +402,22 @@ fn strip_trailing_import_punctuation(token: String) -> String {
   if ends_with(s: token, suffix: ",") { replace(s: token, from: ",", to: "") } else { token }
 }
 
-// THE PRODUCER'S DECISION FROM THE PARTS THE BELT READS. Given the changed .dag file paths (from
-// git diff --name-only over the change window) and, for each, that file's source text read at head,
-// build the closure. If ANY read failed -- any path whose text could not be read -- the closure is
-// Undecided and every reviewer is kept: the belt never reports a reached set it could not fully
-// establish, because a partial reached set would let it drop a reviewer for a domain the change in
-// fact reaches. Otherwise the reached modules are the union of the changed files' own module names
-// (so a change to a home module itself reaches its domain) and every dotted import target.
+// THE PRODUCER'S DECISION FROM THE PARTS THE BELT READS. Given EVERY changed path (from
+// `git diff --name-only` over the change window) and, for each path that is a module source, that
+// file's source text read at head, build the closure.
+//
+// THREE WAYS THIS FAILS CLOSED to Undecided -- each one a reach the producer could not establish, so
+// every reviewer is kept rather than dropped:
+//   (a) the change window lists NO changed file at all: nothing was established about what it reaches;
+//   (b) any changed path is one the storage policy maps to no module (a Rust file under `src/v1`, a
+//       workflow, a script, a fixture). Such a file can change the behaviour a conformance domain
+//       governs -- the compiler's own keying code is Rust -- and the import reading cannot see it, so
+//       reading it as "reached nothing" would drop every conformance reviewer on the strength of a
+//       fact never established. It is not an empty reach; it is an unknown one;
+//   (c) any module file's text could not be read at head: its imports are unknown.
+//
+// Otherwise the reached modules are the union of the changed files' own module names (so a change to
+// a home module itself reaches its domain, in any governed tree) and every dotted import target.
 type ClosureRead {
   path: String
   read: Bool
@@ -409,19 +425,37 @@ type ClosureRead {
 }
 
 fn dependency_closure_from_reads(reads: List<ClosureRead>) -> ChangeDependencyClosure {
-  let unreadable = filter(reads, r => !r.read)
-  if count(unreadable) > 0 {
-    let first_cause = match unreadable.first() {
-      Present { value: r } => join(["the change file ", r.path, " could not be read at head"], "")
-      Absent => "a change file could not be read at head"
-    }
-    Undecided { cause: first_cause }
+  if count(reads) == 0 {
+    Undecided { cause: "the change window listed no changed file, so nothing was established about what the change reaches" }
   } else {
-    let own_names = flat_map(reads, r => match module_name_for_dag_path(path: r.path) {
-      Present { value: m } => [m]
-      Absent => []
+    let unmapped = filter(reads, r => match layout_module_name_for_storage_path(path: r.path) {
+      Present { value: _ } => false
+      Absent => true
     })
-    let imported = flat_map(reads, r => imported_module_names_from_source(source: r.source))
-    ReachedModules { modules: distinct_strings(xs: concat(own_names, imported)) }
+    // A path the policy maps to a module whose text never arrived: its imports are unknown.
+    let unreadable = filter(reads, r => !r.read && match layout_module_name_for_storage_path(path: r.path) {
+      Present { value: _ } => true
+      Absent => false
+    })
+    if count(unmapped) > 0 {
+      let cause = match unmapped.first() {
+        Present { value: r } => join(["the changed file ", r.path, " is no module the storage policy names, so what it reaches is not established"], "")
+        Absent => "a changed file is no module the storage policy names"
+      }
+      Undecided { cause: cause }
+    } else if count(unreadable) > 0 {
+      let first_cause = match unreadable.first() {
+        Present { value: r } => join(["the change file ", r.path, " could not be read at head"], "")
+        Absent => "a change file could not be read at head"
+      }
+      Undecided { cause: first_cause }
+    } else {
+      let own_names = flat_map(reads, r => match layout_module_name_for_storage_path(path: r.path) {
+        Present { value: m } => [m]
+        Absent => []
+      })
+      let imported = flat_map(reads, r => imported_module_names_from_source(source: r.source))
+      ReachedModules { modules: distinct_strings(xs: concat(own_names, imported)) }
+    }
   }
 }
