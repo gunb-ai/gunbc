@@ -17797,8 +17797,10 @@ fn allocation_keyed_memo_key(
     // generic constructions of the same declaration at different instantiations are DIFFERENT
     // computations and must never share a served value (an established empty map carried from the
     // first realization into the second is exactly the failure this closes). When this call
-    // pushed a key-retention frame, its substituted-node pointers join the key; calls with no
-    // frame keep today's key unchanged.
+    // pushed a key-retention frame, the STRUCTURAL DIGESTS of its substituted nodes join the
+    // key (a 16-hex digest per binder pair -- nothing structural is retained per entry, which
+    // is what keeps a production wet run inside its memory bound); calls with no frame keep
+    // today's key unchanged.
     ids.extend(key_retention_instantiation_ids(fn_node));
     Some((fid, ids))
 }
@@ -17854,7 +17856,7 @@ mod key_retention_memo_identity_tests {
     use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind, Node};
 
     use super::{key_retention_instantiation_ids, KEY_RETENTION_FRAMES};
-    use crate::v1_compiler_infer::key_retention_node_identity;
+    use crate::v1_compiler_infer::key_retention_node_hash;
 
     fn tnode(name: &str, children: Vec<Rc<Node>>) -> Rc<Node> {
         let mut n = (*make_expr_error_node(
@@ -17887,8 +17889,8 @@ mod key_retention_memo_identity_tests {
             "fixtures must be distinct allocations"
         );
         assert_eq!(
-            key_retention_node_identity(a),
-            key_retention_node_identity(b),
+            key_retention_node_hash(a).digest,
+            key_retention_node_hash(b).digest,
             "one instantiation rendered twice must serve from one memo entry"
         );
     }
@@ -17902,8 +17904,8 @@ mod key_retention_memo_identity_tests {
         let fwd = tnode("Col", vec![leaf("Edge"), leaf("String")]);
         let swapped = tnode("Col", vec![leaf("String"), leaf("Edge")]);
         assert_ne!(
-            key_retention_node_identity(fwd),
-            key_retention_node_identity(swapped),
+            key_retention_node_hash(fwd).digest,
+            key_retention_node_hash(swapped).digest,
             "an order-significant permutation must not share a memo entry"
         );
     }

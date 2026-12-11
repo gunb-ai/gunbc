@@ -5730,67 +5730,85 @@ pub struct KeyRetentionInstantiationEntry {
 pub fn key_retention_instantiation_identity(
     entries: Rc<Vec<Rc<KeyRetentionInstantiationEntry>>>,
 ) -> String {
-    Rc::new({
-        let mut __keyed: Vec<_> = Rc::new({
-            let mut __result = Vec::new();
-            for e in entries.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    e.binder.clone(),
-                    v1_rt::concat("".to_string(), key_retention_node_identity(e.node.clone())),
-                ));
-            }
-            __result
+    {
+        let folded = Rc::new({
+            let mut __keyed: Vec<_> = entries
+                .iter()
+                .cloned()
+                .map(|__e: Rc<KeyRetentionInstantiationEntry>| {
+                    let __k =
+                        (|e: Rc<KeyRetentionInstantiationEntry>| e.binder.clone())(__e.clone());
+                    (__k, __e)
+                })
+                .collect();
+            __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
+            __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
         })
         .iter()
         .cloned()
-        .map(|__e: String| {
-            let __k = (|s: String| s.clone())(__e.clone());
-            (__k, __e)
-        })
-        .collect();
-        __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
-        __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
-    })
-    .join(&"".to_string())
+        .fold(
+            crate::std_content_hash::content_hash_atom(
+                "v1_key_retention_instantiation_v0".to_string(),
+            ),
+            |acc: Rc<Fnv1a64Structural>, e: Rc<KeyRetentionInstantiationEntry>| {
+                crate::std_content_hash::content_hash_combine_structural(
+                    crate::std_content_hash::content_hash_combine_structural(
+                        acc,
+                        crate::std_content_hash::content_hash_atom(e.binder.clone()),
+                    ),
+                    key_retention_node_hash(e.node.clone()),
+                )
+            },
+        );
+        folded.digest.clone()
+    }
 }
 
-pub fn key_retention_node_identity(n: Rc<Node>) -> String {
+pub fn key_retention_node_hash(n: Rc<Node>) -> Rc<Fnv1a64Structural> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        let children = Rc::new({
-            let mut __result = Vec::new();
-            for c in n.children.clone().iter().cloned() {
-                __result.push(key_retention_node_identity(c.clone()));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let params = Rc::new({
-            let mut __result = Vec::new();
-            for p in n.params.clone().iter().cloned() {
-                __result.push(key_retention_node_identity(p.clone()));
-            }
-            __result
-        })
-        .join(&"".to_string());
-        let ident_str = match n.ident.clone() {
-            Some(v) => (v.clone()).to_string(),
-            std::option::Option::None => "-".to_string(),
-        };
-        v1_rt::concat(
-            n.name.clone(),
-            v1_rt::concat(
-                "".to_string(),
-                v1_rt::concat(
-                    ident_str.clone(),
-                    v1_rt::concat(
-                        "".to_string(),
-                        v1_rt::concat(
-                            children.clone(),
-                            v1_rt::concat("".to_string(), params.clone()),
-                        ),
-                    ),
+        let kind_base = crate::std_content_hash::content_hash_combine_structural(
+            crate::std_content_hash::content_hash_atom("v1_key_retention_node_v0".to_string()),
+            crate::std_content_hash::content_hash_atom(n.name.clone()),
+        );
+        let with_ident = match n.ident.clone() {
+            Some(v) => crate::std_content_hash::content_hash_combine_structural(
+                kind_base.clone(),
+                crate::std_content_hash::content_hash_atom((v.clone()).to_string()),
+            ),
+            std::option::Option::None => crate::std_content_hash::content_hash_combine_structural(
+                kind_base.clone(),
+                crate::std_content_hash::content_hash_atom(
+                    "v1_key_retention_absent_ident".to_string(),
                 ),
             ),
+        };
+        let children_folded = n.children.clone().iter().cloned().fold(
+            crate::std_content_hash::content_hash_combine_structural(
+                with_ident,
+                crate::std_content_hash::content_hash_atom(
+                    "v1_key_retention_children_begin".to_string(),
+                ),
+            ),
+            |acc: Rc<Fnv1a64Structural>, c: Rc<Node>| {
+                crate::std_content_hash::content_hash_combine_structural(
+                    acc,
+                    key_retention_node_hash(c.clone()),
+                )
+            },
+        );
+        n.params.clone().iter().cloned().fold(
+            crate::std_content_hash::content_hash_combine_structural(
+                children_folded,
+                crate::std_content_hash::content_hash_atom(
+                    "v1_key_retention_params_begin".to_string(),
+                ),
+            ),
+            |acc: Rc<Fnv1a64Structural>, p: Rc<Node>| {
+                crate::std_content_hash::content_hash_combine_structural(
+                    acc,
+                    key_retention_node_hash(p.clone()),
+                )
+            },
         )
     })
 }

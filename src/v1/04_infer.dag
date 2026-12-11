@@ -10,6 +10,8 @@ import std.types { SourceSpan, NonEmptyStr, container_param_name, container_temp
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
+  content_hash_atom,
+  content_hash_combine_structural,
   content_hash_validate_lower_hex_length,
 }
 import extdeps.container.oci.digest { oci_other_digest_algorithm, oci_other_digest_encoded }
@@ -4103,23 +4105,56 @@ type KeyRetentionInstantiationEntry {
   node: Node
 }
 
+// THE MEMO KEY FOLDS THE DECLARED STRUCTURAL-HASH FAMILY (std.content_hash, the same
+// combinators v2.std.node's `content_hash` is built from): an Fnv1a64Structural fold with NO
+// structural string allocation and NOTHING but a 16-hex digest retained per memo key -- the
+// earlier string restatement allocated the whole AST grain per probe (a production wet run
+// OOMed in 24 GiB before this moved to the declared fold). Bucket-and-settle over the declared
+// `content_hash` + `node_equal_ignoring_provenance` pair (the #17676 roster pattern) is not
+// available on this path: that pair is authored v2, interpreted, and the memo key fold runs
+// below module scope where those declarations are not resolved -- interpreting it per probe is
+// the cost the memo exists to remove. So this stays the ONE checker-exported instantiation
+// authority (manager ruling 2026-12-11), composed ONLY from the declared combinators, never a
+// hand-rolled mixing function.
 fn key_retention_instantiation_identity(entries: List<KeyRetentionInstantiationEntry>) -> String {
-  entries
-    |> map(e => concat(e.binder, concat("\u{1f}", key_retention_node_identity(n: e.node))))
-    |> sort_by(s => s)
-    |> join(separator: "\u{1e}")
+  let folded = entries
+    |> sort_by(e => e.binder)
+    |> fold(
+      init: content_hash_atom(value: ^v1_key_retention_instantiation_v0),
+      f: (acc, e) =>
+        content_hash_combine_structural(
+          left: content_hash_combine_structural(left: acc, right: content_hash_atom(value: e.binder as NonEmptyStr)),
+          right: key_retention_node_hash(n: e.node)
+        )
+    )
+  folded.digest as String
 }
 
-// The identity string of one substituted type node: the provenance-free grain documented at
-// `key_retention_instantiation_identity`, composed with separators no authored spelling contains.
-fn key_retention_node_identity(n: Node) -> String {
-  let children = n.children |> map(c => key_retention_node_identity(n: c)) |> join(separator: "\u{1d}")
-  let params = n.params |> map(p => key_retention_node_identity(n: p)) |> join(separator: "\u{1d}")
-  let ident_str = match n.ident {
-    Present { value: v } => to_string(value: v)
-    Absent => "-"
+// The provenance-free grain documented at `key_retention_instantiation_identity`: name, ident,
+// ORDERED children, ORDERED params -- each step a declared combine. ORDER IS SIGNIFICANT: the
+// fold is positional, so a permutation of ordered children -- which the bare occurrence
+// content_hash does NOT separate (its step fold sorts labelled children; the #17676 collision
+// witness) -- lands on a different digest here, as `node_equal_ignoring_provenance` demands.
+// THE BINDER NAME RIDES BESIDE ITS SUBSTITUTED NODE -- the ASSOCIATION, never an unordered
+// set: {K: Int, V: String} and {K: String, V: Int} fold differently. Entries are put in binder
+// order so the digest is independent of record enumeration order, never of content.
+fn key_retention_node_hash(n: Node) -> Fnv1a64Structural {
+  let kind_base = content_hash_combine_structural(
+    left: content_hash_atom(value: ^v1_key_retention_node_v0),
+    right: content_hash_atom(value: n.name as NonEmptyStr)
+  )
+  let with_ident = match n.ident {
+    Present { value: v } => content_hash_combine_structural(left: kind_base, right: content_hash_atom(value: to_string(value: v) as NonEmptyStr))
+    Absent => content_hash_combine_structural(left: kind_base, right: content_hash_atom(value: ^v1_key_retention_absent_ident))
   }
-  concat(n.name, concat("\u{1c}", concat(ident_str, concat("\u{1c}", concat(children, concat("\u{1c}", params))))))
+  let children_folded = n.children |> fold(
+    init: content_hash_combine_structural(left: with_ident, right: content_hash_atom(value: ^v1_key_retention_children_begin)),
+    f: (acc, c) => content_hash_combine_structural(left: acc, right: key_retention_node_hash(n: c))
+  )
+  n.params |> fold(
+    init: content_hash_combine_structural(left: children_folded, right: content_hash_atom(value: ^v1_key_retention_params_begin)),
+    f: (acc, p) => content_hash_combine_structural(left: acc, right: key_retention_node_hash(n: p))
+  )
 }
 
 // THE DERIVED CALLEE EDGES, KEYED BY THE DECLARATION THAT CAN EXECUTE THEM. Same trigger as the closure
