@@ -1012,27 +1012,75 @@ fn namespace_graft_group_members(group: List<Edge>) -> List<Edge> {
 // the collector provably cannot collect. If it still reports all-reached, the design's mechanism is
 // wrong and I stop. Runs on the tree the verdict is taken from (normalize passes the graft the
 // body-LOWERED tree), so no pipeline-stage artifact.
-fn namespace_graft_probe_subtree_has_unit_identity(n: Node, unit_ids: List<Symbol>) -> Bool {
-  let here = match parse_production_emitted_identity_optional(node: n) {
+fn namespace_graft_probe_bool(b: Bool) -> String {
+  if b { "true" } else { "false" }
+}
+
+fn namespace_graft_probe_node_has_unit_identity(n: Node, unit_ids: List<Symbol>) -> Bool {
+  match parse_production_emitted_identity_optional(node: n) {
     Present { value: id } => namespace_graft_id_is_top_level_item_unit(id: id, unit_ids: unit_ids)
     Absent => false
   }
-  if here {
-    true
-  } else {
-    fold(n.children, init: false, f: fn(found, e) {
-      found || namespace_graft_probe_subtree_has_unit_identity(n: e.target, unit_ids: unit_ids)
-    })
-  }
 }
 
-fn namespace_graft_probe_some_shell_unreached(root: Node) -> Bool {
-  let working = namespace_graft_unwrap_module_working_root(root: root)
-  let unit_ids = namespace_graft_top_level_item_alternative_emitted_ids(productions: dag_grammar_root().productions)
-  let shells = namespace_graft_collect_top_level_item_shells(node: working)
-  fold(shells, init: false, f: fn(any_unreached, shell) {
-    any_unreached || !namespace_graft_probe_subtree_has_unit_identity(n: shell, unit_ids: unit_ids)
+fn namespace_graft_probe_shell_label(n: Node) -> String {
+  let named = fold(n.edges, init: "", f: fn(acc, e) {
+    if str_is_empty(acc) {
+      if symbol_equals(e.name, ^dag_surface_top_level_item_marker) { "" } else { namespace_graft_atom_text_of(e.target) }
+    } else {
+      acc
+    }
   })
+  let kind = str_join(",", namespace_graft_node_identity_projection_list(node: n))
+  let a1 = str_concat("ROW[", named)
+  let a2 = str_concat(a1, "|kind=")
+  str_concat(a2, kind)
+}
+
+fn namespace_graft_probe_kept_by_flattening(flattened: List<Edge>, shell: Node) -> Bool {
+  fold(flattened, init: false, f: fn(hit, e) {
+    hit || node_equal_ignoring_provenance(a: e.source, b: shell)
+  })
+}
+
+// Walks the SAME root the unit collector walks, with the SAME stop rule: once a node
+// carries one of the eight alternative identities the collector takes that node and does
+// not descend. So `reached` here means reached by the real collector, not merely present.
+fn namespace_graft_probe_describe(
+  n: Node,
+  unit_ids: List<Symbol>,
+  flattened: List<Edge>,
+  under_collected: Bool
+) -> String {
+  let here = if namespace_graft_is_top_level_item_shell(node: n) {
+    let label = namespace_graft_probe_shell_label(n)
+    let r1 = str_concat(label, "|reached=")
+    let r2 = str_concat(r1, namespace_graft_probe_bool(!under_collected))
+    let r3 = str_concat(r2, "|kept=")
+    let r4 = str_concat(r3, namespace_graft_probe_bool(namespace_graft_probe_kept_by_flattening(flattened, n)))
+    str_concat(r4, "] ; ")
+  } else {
+    ""
+  }
+  let deeper = under_collected || namespace_graft_probe_node_has_unit_identity(n, unit_ids)
+  fold(n.children, init: here, f: fn(acc, e) {
+    str_concat(
+      acc,
+      namespace_graft_probe_describe(
+        n: e.target,
+        unit_ids: unit_ids,
+        flattened: flattened,
+        under_collected: deeper
+      )
+    )
+  })
+}
+
+fn namespace_graft_probe_partition_report(body: Node) -> String {
+  let unit_ids = namespace_graft_top_level_item_alternative_emitted_ids(productions: dag_grammar_root().productions)
+  let edges = namespace_graft_collect_body_edges_from_node(node: body, unit_ids: unit_ids)
+  let flattened = namespace_graft_flattened_member_edges(edges: edges)
+  namespace_graft_probe_describe(n: body, unit_ids: unit_ids, flattened: flattened, under_collected: false)
 }
 
 fn module_header_containment_graft(root: Node) -> Outcome<Node> {
@@ -1046,9 +1094,13 @@ fn module_header_containment_graft(root: Node) -> Outcome<Node> {
     })
   } else if !namespace_graft_is_graft_candidate(root: root) {
     outcome_accepted(value: root)
-  } else if namespace_graft_body_for_graft(root: root).loss && namespace_graft_probe_some_shell_unreached(root: root) {
+  } else if namespace_graft_body_for_graft(root: root).loss {
     outcome_rejected(Diagnostic {
-      reason: ^namespace_graft_probe_shell_unreached,
+      reason: str_to_symbol(
+        lexeme: namespace_graft_probe_partition_report(
+          body: namespace_graft_unwrap_module_working_root(root: root)
+        )
+      ),
       at: node_locus(node: root),
       correction: Unavailable { reason: ExternalContractUnknown }
     })
