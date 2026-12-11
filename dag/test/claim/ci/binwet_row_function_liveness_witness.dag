@@ -1,0 +1,193 @@
+module test.claim.ci.binwet_row_function_liveness_witness
+
+// RESTORED (layer 0 repair of #17517 / 3839fd3e9b7): gunbc.plans.interpreter_back_doors, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read. This file's three identities were deleted
+// with the whole-corpus declaration census `v2.std.decl_index.decl_facts(pool_roots:)` they called.
+// No host reader and no corpus scan returns here, and none is approximated.
+//
+// Restored in THIS change, BY NAME: `decoy_pairs_are_not_declarations` -- the manager's red from
+// review 85702. Its subject is ONE named fixture, not a corpus: the two decoy spellings and the
+// positive control all live in dag/test/fixture/binwet_row_liveness_decoys.dag (restored byte-for-byte
+// from the deletion parent a4b33b084ce4a138bdeeb7589b341e7963f73a09), so the observation comes from the
+// KEYED READ (v2.compiler.module_file_read.home_module_read) of that one home.
+//
+// Held for its own change, in this same file: `every_binwet_row_names_an_existing_function` and
+// `the_binwet_roster_join_reads_real_inputs`. Their population is the declared roster
+// `gunbc.ci.ci_layer_roots.bin_witness_wet_entries` -- a closed universe with its own authority, so it
+// is bounded, not a whole-root scan -- but its rows are PATH-keyed while the keyed read is NAME-keyed,
+// and there is no DECLARED derivation from a path to a module name: the layout law runs name -> path
+// (v2.compiler.source_authority module_file over v2.cli.repository_layout
+// repository_path_of_module_file), and the only path-side rule, repository_module_file_of_path, yields
+// a file and not a name. That gap is in front of the manager; it is not worked around here by slicing
+// the path into a name. When those two return, this module keeps at most one keyed read of any home --
+// which is why the decoy claim, whose subject is one file, is the identity that reads it now.
+//
+// THE MEANING CARRIED OVER UNCHANGED (review 85702, gunbc.design_argument::fail_closed): a name that
+// occurs only in a COMMENT or a STRING LITERAL of a file is not a declaration, so a join that compares
+// text accepts rows for functions that do not exist. The original enforced that against a parsed census
+// of the whole corpus; here the parsed bindings of the ONE read home play that role, and the fixture's
+// positive control `bw_decoy_real_fn` proves the home was really read -- an unread home carries no
+// bindings at all, so the two refusals cannot be vacuous on a wrong name.
+
+import std.types { Bool, List, String }
+import std.algebra { contains, fold_list, length, list_snoc_item }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.integer { int_to_decimal_string }
+import std.realization_schedule { ExecutionWitnessKind, ScheduleWitnessEntry }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.text { string_eq }
+import v2.std.node { symbol_lexeme }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
+import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE ONE NAMED SUBJECT, in both of its spellings. The pair is not an assumption and not a string
+// operation: the claim demands that the DECLARED derivation turn `decoy_fixture_home` into exactly
+// `decoy_fixture_path`, so a row keyed by that path and a home read by that name are one home by the
+// layout law. The path literal is the deleted original's own `decoy_fixture_path`.
+data decoy_fixture_home: String = "test.fixture.binwet_row_liveness_decoys"
+
+data decoy_fixture_path: String = "dag/test/fixture/binwet_row_liveness_decoys.dag"
+
+data bw_real_fn_name: String = "bw_decoy_real_fn"
+
+data bw_decoy_comment_name: String = "bw_decoy_only_in_comment"
+
+data bw_decoy_string_name: String = "bw_decoy_only_in_string"
+
+// THE SYNTHETIC ROWS, verbatim from the deleted original: the same typed carriers the roster holds, so
+// a decoy that were ever accepted would fail the way a real roster row would.
+fn decoy_rows() -> List<ScheduleWitnessEntry> {
+  [
+    ScheduleWitnessEntry { entry: decoy_fixture_path, function: bw_decoy_comment_name, kind: ExecutionWitnessKind },
+    ScheduleWitnessEntry { entry: decoy_fixture_path, function: bw_decoy_string_name, kind: ExecutionWitnessKind }
+  ]
+}
+
+// THE ONE SHARED PREDICATE, consumed by both claims. It answers one question about one population: does
+// this row name a function that the population carries by identity? The inhabitance claim runs it on
+// names ACQUIRED from the keyed read; the supplied twin runs the very same function on supplied name
+// lists, which is what pins it -- a predicate that refused everything would also make the live claim
+// green.
+fn row_names_a_parsed_function(names: List<String>, row: ScheduleWitnessEntry) -> Bool {
+  contains(xs: names, item: row.function, eq: string_eq)
+}
+
+fn binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
+  fold_list(
+    xs: bindings,
+    empty: [],
+    cons: fn(acc, b) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: b.name)) }
+  )
+}
+
+// WHAT ONE KEYED READ OF THE FIXTURE HOME ESTABLISHES. Every arm is carried out so the claim can be
+// fail-closed: an unread home, or a home whose name the layout law will not turn into the row's path,
+// refuses rather than answering absence.
+type DecoyHomeReading {
+  read: Bool
+  cause: String
+  names: List<String>
+  derived: Bool
+  derived_path: String
+}
+
+// THE ONE KEYED READ of this module: the fixture home, opened once, inside the inhabitance claim.
+fn acquired_decoy_home() -> DecoyHomeReading {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => DecoyHomeReading {
+      read: false, cause: "the prepared grammar was refused", names: [], derived: false, derived_path: ""
+    }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: decoy_fixture_home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: _, file: _, cause: c } => DecoyHomeReading {
+          read: false, cause: c, names: [], derived: false, derived_path: ""
+        }
+        HomeModuleParsed { home: _, file: _, root: r, imported: _, bindings: _ } =>
+          match module_file(layout: repository_storage_layout(), name: decoy_fixture_home) {
+            ModuleNameUnderivable { name: _, cause: _ } => DecoyHomeReading {
+              read: true, cause: "", names: [], derived: false, derived_path: ""
+            }
+            ModuleFileDerived { file: f } => DecoyHomeReading {
+              read: true,
+              cause: "",
+              names: binding_names(bindings: module_root_declaration_bindings(root: r)),
+              derived: true,
+              derived_path: repository_path_of_module_file(file: f)
+            }
+          }
+      }
+  }
+}
+
+// THE INHABITANCE CLAIM, restored BY NAME. The decoy rows -- names that appear in the fixture only
+// inside a comment and inside a string literal -- must NOT be named by any parsed binding of the read
+// home, while the positive control MUST be, and the layout law must derive the rows' path from the
+// read's name. One read of one home; no second read of it anywhere in this module.
+test fn decoy_pairs_are_not_declarations() -> ProcessExit {
+  let got = acquired_decoy_home()
+  let accepted = filter(decoy_rows(), row => row_names_a_parsed_function(names: got.names, row: row))
+  let accepted_count = length(xs: accepted)
+  let control_present = contains(xs: got.names, item: bw_real_fn_name, eq: string_eq)
+  let path_agrees = got.derived && got.derived_path == decoy_fixture_path
+  if got.read && path_agrees && accepted_count == 0 && control_present {
+    ExitSuccess
+  } else {
+    let read_text = if got.read { "yes" } else { concat("NO -- ", got.cause) }
+    let control_text = if control_present { "indexed" } else { "NO -- not among the read's bindings, so the refusals are vacuous" }
+    let path_text = if path_agrees { decoy_fixture_path } else {
+      if got.derived { concat("NO -- derives ", concat(got.derived_path, ", not ", decoy_fixture_path)) }
+      else { concat("NO -- the layout law derives no file from ", decoy_fixture_home) }
+    }
+    ExitFailure {
+      code: 1,
+      reason: concat(
+        "the parsed-identity join accepted ",
+        concat(int_to_decimal_string(value: accepted_count),
+        concat(" decoy rows (comment/string-literal fn spellings) of 2; read of ", decoy_fixture_home,
+        concat(": ", read_text, concat("; positive control ", concat(bw_real_fn_name, concat(": ", control_text,
+        concat("; layout derivation ", decoy_fixture_home, concat(" -> ", path_text))))))))
+      )
+    }
+  }
+}
+
+// THE SUPPLIED TWIN, named as new and credited to no deleted identity: the same
+// `row_names_a_parsed_function` over name lists shaped like the read's output. It pins the predicate in
+// both directions -- it must accept a name the population carries and refuse names it does not -- so the
+// live claim's two refusals cannot come from a predicate that answers false whatever it is given. No
+// keyed read here: the population is supplied, and the live half of this identity runs inside the claim
+// above on the acquired names.
+fn supplied_fixture_shaped_names() -> List<String> {
+  [bw_real_fn_name, "decoy_string_literal"]
+}
+
+fn supplied_real_row() -> ScheduleWitnessEntry {
+  ScheduleWitnessEntry { entry: decoy_fixture_path, function: bw_real_fn_name, kind: ExecutionWitnessKind }
+}
+
+test fn the_parsed_name_join_accepts_a_carried_name_and_refuses_an_absent_one() -> ProcessExit {
+  let names = supplied_fixture_shaped_names()
+  let rows = decoy_rows()
+  let real_row_accepted = row_names_a_parsed_function(names: names, row: supplied_real_row())
+  let decoys_accepted = filter(rows, row => row_names_a_parsed_function(names: names, row: row))
+  let from_empty = filter(rows, row => row_names_a_parsed_function(names: [], row: row))
+  if real_row_accepted && length(xs: decoys_accepted) == 0 && length(xs: from_empty) == 0 {
+    ExitSuccess
+  } else {
+    ExitFailure {
+      code: 1,
+      reason: concat(
+        "the supplied join is not sensitive: real name accepted ",
+        concat(if real_row_accepted { "yes" } else { "NO" },
+        concat("; decoys accepted ", int_to_decimal_string(value: length(xs: decoys_accepted)),
+        concat(" of 2; accepted from an empty population ", int_to_decimal_string(value: length(xs: from_empty)))))
+      )
+    }
+  }
+}

@@ -1,0 +1,115 @@
+module gunbc.integration_concern.bare_count_refuses_on_the_native_resolver_outside_std_algebra
+
+// One row of the integration-concern register. The roster derives the row from this file
+// (module gunbc.integration_concern.roster); there is no list to append to.
+
+// Recorded by lane sunny-eagle-345 (gunbc.plans.interpreter_back_doors, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read), per parent directive msg_9a64692b, as the
+// record of ONE CLASS rather than of one site. The class: a list tally authored as a BARE `count(xs)`
+// resolves on the interpreter route and refuses on the native resolver, anywhere outside
+// `std.algebra`.
+//
+// THE TWO SITES SEEN, AND NOTHING ELSE. Both were met while restoring the checks layer 0 deleted, and
+// they are the only two this row speaks for: no corpus scan was run to look for more, and no further
+// site was repaired leaf by leaf. (1) `src/v2/lens/no_dual_representation_test/scan.dag:250`, inside
+// `fn argument_value_read(n: Node) -> FirstArgRead`: `count(n.children)`, with the file's
+// `std.algebra` import list carrying `length` and not `count`. That spelling is not layer-0 collateral:
+// at the deletion parent `a4b33b084ce4a138bdeeb7589b341e7963f73a09` (measured by this lane: `if
+// count(n.children) == 1 {` sits inside `fn argument_value_read` at that revision), so #17517 neither
+// introduced it nor removed it -- what #17517 did to this file was drop a name from its
+// `v2.std.fn_index` import. The deletion parent shows the class's other half: the spelling lived in a
+// tree that compiled and whose consuming witness ran on the seed (interpreter) route. This lane did not
+// re-run the tree at that revision, so the interpreter half is RECORDED there and MEASURED only as the
+// refusal's counterpart below.
+// (2) `src/v2/test/claim/enforcement/skeleton_call_route_fixture.dag:11`, inside
+// `fn skeleton_call_route_fixture_caller() -> Int`: `count(skeleton_call_route_fixture_rows)`, a
+// witness-owned fixture this item restored.
+//
+// WHY IT IS A CAPABILITY GAP AND NOT A FORK. There is one meaning (the length of a list) and one
+// declared home for it (`std.algebra.length`, which is DECLARED as `xs |> count` at
+// `dag/std/algebra.dag:1571` -- so `count` is a name the declaring module itself uses). Two routes
+// answer the same expression differently: the interpreter resolves the bare builtin name, the native
+// resolver reports it unbound at prepare. Nothing here is a second authority; what is missing is the
+// native resolver's answer to a name the other route already answers.
+//
+// WHAT THE REFUSAL LOOKS LIKE, VERBATIM, at `6444f2fc57dccb97b55834ba72946f6bd10c99a1` (one line of
+// the demand transition, and one of the ten per-claim lines it reddened -- the whole witness module
+// refused at prepare because its claims consume the refused declarer):
+//
+//   [native-demand-transition] 6#demand21#native_module_resolve6#digest18#fnv1a64-structural
+//   16#dad2fb8007fe82b31#111#tested_tree4#text40#6444f2fc57dccb97b55834ba72946f6bd10c99a1
+//   resolve_refused first=resolve_reason_unbound_symbol @
+//   v2:lens/no_dual_representation_test/scan.dag bytes 7351..7356 "count" prepare 49989726480
+//
+//   [native-verdict] v2.test.claim.enforcement.skeleton_call_route_witness
+//   .the_real_skeleton_call_walk_names_the_callee_without_refusal refused at prepare
+//   cause=resolve_reason_declarer_refused chain: resolve_reason_unbound_symbol @
+//   v2:lens/no_dual_representation_test/scan.dag bytes 7351..7356 "count" ->
+//   resolve_reason_unbound_symbol @ <node occurrence #109847 "count"> ->
+//   resolve_reason_declarer_refused @ <node occurrence #1701 "argument_value_read">
+//
+// The reason carries the spelling and the file but no instruction: it does not name the declared home
+// an authoring module must use instead, which is why an author cannot find `std.algebra.length` from
+// the refusal alone. Both sites in this row were bound to that declared `length` (`xs |> count`, so the
+// same function on that list); no local shim was added and `count` was not declared anywhere.
+
+import std.algebra { FreeSemigroup }
+import std.content_hash { Sha256Digest, Sha256DigestHex }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesArtifact, CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+// The lane's own refusal lines, kept as one artifact beside the two verdict lines quoted above.
+data count_class_refusal_artifact: Sha256Digest = Sha256Digest {
+  hex: "ec8cd86adb2a9967c17ac814d2ee1df2af05eb74df59cdf6aebb4456f706252b" as Sha256DigestHex,
+}
+
+data bare_count_refuses_on_the_native_resolver_outside_std_algebra: IntegrationConcern = IntegrationConcern {
+  identity: "bare_count_refuses_on_the_native_resolver_outside_std_algebra",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "std.algebra", decl_name: "length"),
+    requirement: "a name the interpreter route resolves resolves on the native resolver too, at every site that may be authored. A bare `count(xs)` resolves inside `std.algebra` -- which declares `length` as `xs |> count` -- and refuses outside it, so a lens or witness that spells a list tally `count(xs)` compiles on the interpreter route and refuses natively at prepare with `resolve_reason_unbound_symbol`. Either the native resolver answers the interpreter's builtin names, or it refuses with a reason that names the builtin AND the declared home to use instead, so the authoring rule is stated where the refusal happens",
+    standing: RequirementUnestablished {
+      decided_by: "the owner of native name resolution (`v2.compiler.eval`'s denotation/callee lookup); routed for this item by keen-otter-775 (Interpreter Cleanup)",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.lens.no_dual_representation_test", decl_name: "argument_value_read"),
+    tail: [
+      decl_ref(module_path: "v2.test.claim.enforcement.skeleton_call_route_fixture", decl_name: "skeleton_call_route_fixture_caller"),
+      decl_ref(module_path: "std.algebra", decl_name: "length"),
+    ],
+  },
+  question: "Which authority owns the interpreter's builtin names on the native route? Does the native resolver resolve `count` wherever the interpreter does, or only inside `std.algebra`, where `length` is declared `xs |> count`? If only there, what is the declared spelling an authoring module must use for a list tally, and does the refusal say so -- today it names the spelling and the file, and leaves the replacement to be found by hand.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "a4b33b084ce4a138bdeeb7589b341e7963f73a09",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.lens.no_dual_representation_test", decl_name: "argument_value_read") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "length") }],
+      },
+      account: "the class already existed before layer 0: measured at this revision, `src/v2/lens/no_dual_representation_test/scan.dag:250` carries `if count(n.children) == 1 {` inside `fn argument_value_read`, with the file's `std.algebra` import list carrying `length` and not `count`. `std.algebra` itself declares `length` over `count`, so the bare name is legal in that one home and nowhere else. The tree at this revision compiled and its consuming witness ran on the seed (interpreter) route -- RECORDED, not re-run by this lane. No native run is claimed at this revision: what this sighting records is that the class predates layer 0 and lives on the interpreter side of the seam",
+    },
+    tail: [
+      ConcernSighting {
+        revision: "6444f2fc57dccb97b55834ba72946f6bd10c99a1",
+        evidence: FreeSemigroup {
+          head: CitesArtifact {
+            label: "the native lane's own refusal for the class at 6444f2fc57d: one `native-demand-transition` resolve_refused line plus the two `native-verdict ... refused at prepare` lines for the restored skeleton claims",
+            sha256: count_class_refusal_artifact,
+          },
+          tail: [CitesDeclaration { declaration: decl_ref(module_path: "v2.lens.no_dual_representation_test", decl_name: "argument_value_read") }],
+        },
+        account: "the same site refused natively: `resolve_refused first=resolve_reason_unbound_symbol @ v2:lens/no_dual_representation_test/scan.dag bytes 7351..7356 \"count\"`, cascading to `resolve_reason_declarer_refused @ <node occurrence #1701 \"argument_value_read\">` and reddening all ten claims of `v2.test.claim.enforcement.skeleton_call_route_witness` at prepare -- two of them identities this node is restoring, which is why the class had to be recorded rather than silently worked around",
+      },
+      ConcernSighting {
+        revision: "6444f2fc57dccb97b55834ba72946f6bd10c99a1",
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.test.claim.enforcement.skeleton_call_route_fixture", decl_name: "skeleton_call_route_fixture_caller") },
+          tail: [CitesDeclaration { declaration: decl_ref(module_path: "std.algebra", decl_name: "length") }],
+        },
+        account: "the second site of the class, in the witness-owned fixture this node restored: `fn skeleton_call_route_fixture_caller() -> Int = count(skeleton_call_route_fixture_rows)`. Its tally was bound to the declared `std.algebra.length` (declared `xs |> count`, so the same function on that list); the fixture changed one spelling and no local shim was authored. SEEING: this lane saw the refusal at the scan.dag site first and the resolver stops at its first refusal, so this site was met only after the first was bound -- the lane's own line for it is quoted in the restoring change's record",
+      },
+    ],
+  },
+  disposition: Open,
+}
