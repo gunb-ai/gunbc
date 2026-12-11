@@ -4016,7 +4016,7 @@ struct CrossClaimPureMemo {
     /// on process-global pointer identity, and equality no longer depends on which frame
     /// interned a spelling. Serving the stored `Value` is therefore the SAME value the walk
     /// used to rebuild per consuming frame, at O(1) instead of O(size).
-    map: std::collections::HashMap<(usize, u64), Vec<CrossClaimEntry>>,
+    map: std::collections::HashMap<(usize, u64, Vec<usize>), Vec<CrossClaimEntry>>,
     /// THE SERVED-INSTANCE REGISTRY: the root of every value this tier serves, mapped to the
     /// content digest computed once, at publication, from its portable form. A served value is
     /// handed out by `Rc` clone and retained here for the tier's lifetime, so its root pointer
@@ -4788,7 +4788,14 @@ fn try_cross_claim_pure_memo(
         None => args,
     };
     let args_hash = cross_claim_args_hash(ctx, args)?;
-    let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
+    // The instantiation is part of the served computation's identity (DP-M6 #17729 amendment 3):
+    // two zero-arg calls of the same generic producer at different instantiations must never
+    // share an entry; calls without a key-retention frame keep today's key (empty ids).
+    let memo_key = (
+        Rc::as_ptr(fn_node) as usize,
+        args_hash,
+        key_retention_instantiation_ids(fn_node),
+    );
     // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
     // is verified by the digest of the served instance it is, or by its full portable form.
     let probes = cross_claim_arg_probes(ctx, args)?;
@@ -4925,7 +4932,11 @@ fn store_cross_claim_pure_memo(
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
-    let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
+    let memo_key = (
+        Rc::as_ptr(fn_node) as usize,
+        args_hash,
+        key_retention_instantiation_ids(fn_node),
+    );
     let Some(portable_args) = portable_args_from_ctx(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotPortable;
     };
@@ -7577,6 +7588,12 @@ const EVAL_RECOMPUTE_KEY_CAP: usize = 4_000_000;
 struct EvalRecomputeKey {
     fn_ptr: usize,
     args: Vec<EvalRecomputeArgKey>,
+    // THE INSTANTIATION IS PART OF THE CALL'S IDENTITY (DP-M6 #17729 amendment 3): two zero-arg
+    // calls of the same generic declaration at different instantiations are different
+    // computations; their substituted-node identities join the key so an established empty map
+    // is never served across realizations. Empty (an unchanged key) for every call without a
+    // recorded key-retention frame.
+    instantiation: Vec<usize>,
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]
@@ -8970,6 +8987,12 @@ pub struct InterpContext {
     // alive by field_binding_names_keepalive; see field_binding_name_cached.
     field_binding_names: std::cell::RefCell<HashMap<usize, Rc<FieldBindingName>>>,
     field_binding_names_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
+    // THE CALL-SITE KEY-RETENTION DEMAND CACHE (DP-M6 #17729): per-declaration results of the one
+    // checker walker `v1_key_retention_demand_for_fn`, memoized per fn_node pointer with the
+    // keepalive discipline of `param_name_cache`. The frame stack itself is a thread-local
+    // (`KEY_RETENTION_FRAMES`, the `CALL_DEPTH` discipline) beside `push_key_retention_frame`.
+    key_retention_demand_cache: std::cell::RefCell<HashMap<usize, Rc<Vec<String>>>>,
+    key_retention_demand_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     // Same chokepoint, ExprVar arm: eval_var rebuilt the name String from its span
     // (expr_var_name_at) and re-interned it (ctx.sym) per read. The interned Symbol is memoized
     // per ExprVar node pointer, kept alive via var_sym_cache_keepalive as param_name_cache above;
@@ -9430,6 +9453,8 @@ impl InterpContext {
             coproduct_wire_contract_index: std::cell::RefCell::new(None),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
+            key_retention_demand_cache: std::cell::RefCell::new(HashMap::new()),
+            key_retention_demand_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
             match_arm_facts_keepalive: std::cell::RefCell::new(Vec::new()),
             field_binding_names: std::cell::RefCell::new(HashMap::new()),
@@ -15163,6 +15188,13 @@ fn eval_call_unshared(
         }
     }
 
+    // THE CALL-SITE HANDOFF (DP-M6 #17729): when the callee's recorded demand names key binders,
+    // its instantiation is recorded HERE -- the one place that has the call node, the callee and
+    // the evaluated arguments together -- and the entry lives for the whole body evaluation that
+    // follows (witness dispatch, allocation memo, pure memo and direct call alike), popping on
+    // every exit through its guard.
+    let _key_retention_frame = push_key_retention_frame(ctx, node, &fn_node, &args);
+
     if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
         return result;
     }
@@ -15194,21 +15226,221 @@ fn eval_call_unshared(
 /// execute neither declared authority, and the boundary exists to consume evidence where an
 /// authority can run. `empty_map` is absent because it receives no map: construction evidence
 /// comes from the operation that first touches the map.
+/// THE MAP-KEY OPERATION SPELLINGS, CONSUMED FROM THE CHECKER. The roster lives in
+/// `v1.compiler.infer` (`is_map_key_operation_spelling` in `src/v1/04_infer.dag`), the same one
+/// the demand walker and the emitted write sites read -- no route keeps a second list
+/// (`gunbc.design_argument::single_authority`).
 fn is_map_key_operation_spelling(name: &str) -> bool {
-    matches!(
-        name,
-        "map_insert"
-            | "map_insert_primitive_delegate"
-            | "map_lookup"
-            | "map_lookup_primitive_delegate"
-            | "map_contains_key"
-            | "map_has"
-            | "map_merge"
-            | "insert"
-            | "lookup"
-            | "map_get"
-            | "contains"
-    )
+    crate::v1_compiler_infer::is_map_key_operation_spelling(name.to_string())
+}
+
+/// THE DEMAND SIDE of the call-site handoff: the callee's binders that supply a map-key
+/// operation's key position. THE ONE WALKER is the checker's (`v1_key_retention_demand_for_fn` in
+/// `v1.compiler.infer`) -- the emitted def site parameterizes its hidden disposition parameters on
+/// the same function over the same typed tree, so "the frame carries dispositions" means the same
+/// thing on both routes (`gunbc.design_argument::single_authority`). Memoized per fn_node pointer
+/// with the keepalive discipline of `cached_param_facts`.
+fn key_retention_demand_for_call(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<Vec<String>> {
+    let key = Rc::as_ptr(fn_node) as usize;
+    if let Some(hit) = ctx.key_retention_demand_cache.borrow().get(&key) {
+        return hit.clone();
+    }
+    let demand = Rc::new(match fn_node.body.clone() {
+        Some(body) => crate::v1_compiler_infer::v1_key_retention_demand_for_fn(
+            body,
+            crate::v1_std_core::item_generic_param_names(fn_node.clone(), ctx.si()),
+            ctx.si(),
+        ),
+        None => Vec::new(),
+    });
+    ctx.key_retention_demand_keepalive
+        .borrow_mut()
+        .push(fn_node.clone());
+    ctx.key_retention_demand_cache
+        .borrow_mut()
+        .insert(key, demand.clone());
+    demand
+}
+
+/// THE RECORDING SIDE of the call-site handoff (DP-M6 #17729). A call entering a declaration
+/// whose body demands key dispositions records, per demanded binder, the instantiated type node
+/// THE CALL SITE supplied -- read through the checker's own formal-to-argument correspondence
+/// (the resolved call plan's `declared_type`/`matched_argument_index`, falling back to the typed
+/// declaration's value parameters by label-then-position, the same correspondence
+/// `bind_call_arguments` enforces). The entry exists exactly when the emitted route appends
+/// hidden `KeyRetention` parameters for this callee; both routes decide the relation from this
+/// one recorded instantiation. A binder-named actual resolves through the ENCLOSING entry before
+/// being stored (generic-to-generic forwarding keeps the binder -> substitution association).
+/// Returns `None` -- and pushes nothing -- for every call the emitted route leaves alone.
+fn push_key_retention_frame(
+    ctx: &InterpContext,
+    call_node: &Rc<Node>,
+    fn_node: &Rc<Node>,
+    args: &[(Option<String>, Value)],
+) -> Option<KeyRetentionFrameGuard> {
+    let demand = key_retention_demand_for_call(ctx, fn_node);
+    if demand.is_empty() {
+        return None;
+    }
+    let plan: Vec<crate::v1_std_core::ResolvedCallFormal> =
+        match recorded_call_semantics(call_node).as_deref() {
+            Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+                application_plan,
+                ..
+            }) => application_plan.iter().cloned().collect(),
+            _ => Vec::new(),
+        };
+    let arg_nodes: Vec<Rc<Node>> = call_node.children.iter().cloned().collect();
+    let value_param_names: Vec<String> = fn_node
+        .params
+        .iter()
+        .filter_map(|p| match p.children.first() {
+            Some(type_expr) => {
+                let pname = crate::v1_std_core::authored_name_at(ctx.si(), p.clone());
+                let tname = crate::v1_std_core::authored_name_at(ctx.si(), type_expr.clone());
+                if tname != pname {
+                    Some(pname)
+                } else {
+                    None
+                }
+            }
+            None => None,
+        })
+        .collect();
+    let resolve = |node: &Rc<Node>| -> Option<Rc<Node>> {
+        let inner = if node.children.is_empty() {
+            node.clone()
+        } else {
+            crate::v1_std_core::arg_value(node.clone())
+        };
+        match inner.inferred.as_deref() {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: ty, .. }) => Some(ty.clone()),
+            _ => None,
+        }
+    };
+    let mut record: HashMap<String, Rc<Node>> = HashMap::new();
+    for binder in demand.iter() {
+        let mut candidate: Option<Rc<Node>> = None;
+        if let Some(step) = plan
+            .iter()
+            .find(|step| type_node_mentions_binder(&step.formal.declared_type, binder))
+        {
+            if let Some(idx) = step.matched_argument_index.as_ref() {
+                let idx = *idx as usize;
+                candidate = arg_nodes.get(idx).and_then(resolve);
+            }
+        } else if let Some(p) = fn_node.params.iter().find(|p| match p.children.first() {
+            Some(type_expr) => type_node_mentions_binder(type_expr, binder),
+            None => false,
+        }) {
+            let pname = crate::v1_std_core::authored_name_at(ctx.si(), p.clone());
+            if !value_param_names.iter().any(|n| n == &pname) {
+                continue;
+            }
+            let named = args
+                .iter()
+                .position(|(label, _)| label.as_deref() == Some(pname.as_str()));
+            let node = match named {
+                Some(i) => arg_nodes.get(i).and_then(resolve),
+                None => {
+                    let positional_idx = value_param_names
+                        .iter()
+                        .position(|n| n == &pname)
+                        .unwrap_or(usize::MAX);
+                    let mut seen = 0usize;
+                    let mut found: Option<Rc<Node>> = None;
+                    for (child_index, (label, _)) in args.iter().enumerate() {
+                        if label.is_none() {
+                            if seen == positional_idx {
+                                found = arg_nodes.get(child_index).and_then(resolve);
+                                break;
+                            }
+                            seen += 1;
+                        }
+                    }
+                    found
+                }
+            };
+            candidate = node;
+        }
+        if let Some(ty) = candidate {
+            let resolved = resolve_frame_binder(ctx, &ty, binder);
+            if let Some(node) = resolved {
+                record.insert(binder.clone(), node);
+            }
+        }
+    }
+    if record.is_empty() {
+        return None;
+    }
+    let fn_ptr = Rc::as_ptr(fn_node) as usize;
+    KEY_RETENTION_FRAMES.with(|stack| {
+        stack.borrow_mut().push((fn_ptr, Rc::new(record)));
+    });
+    Some(KeyRetentionFrameGuard)
+}
+
+/// RAII pop for the key-retention stack (the `CrossClaimFillGuard` idiom): the entry lives for
+/// exactly the callee's body evaluation, on every path out. The stack is a thread-local in the
+/// CALL_DEPTH discipline -- entries exist only while the recording call's body is evaluating on
+/// this thread, and guards nest by construction, so pop-last is the only legal pop.
+struct KeyRetentionFrameGuard;
+
+thread_local! {
+    static KEY_RETENTION_FRAMES: std::cell::RefCell<Vec<(usize, Rc<HashMap<String, Rc<Node>>>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+impl Drop for KeyRetentionFrameGuard {
+    fn drop(&mut self) {
+        KEY_RETENTION_FRAMES.with(|stack| {
+            if stack.borrow_mut().pop().is_none() {
+                // Unbalanced pop: a guard outlived the nesting discipline. Loud, not silent.
+                panic!("key_retention_frames popped out of order");
+            }
+        });
+    }
+}
+
+/// Does this type node mention the binder anywhere on its spine? A binder reference in the typed
+/// tree carries the authored binder spelling as its name (the same reading the emitted
+/// `map_key_retention_binder` uses on a keyed collection's key child).
+fn type_node_mentions_binder(node: &Rc<Node>, binder: &str) -> bool {
+    node.name == binder
+        || node
+            .children
+            .iter()
+            .any(|child| type_node_mentions_binder(child, binder))
+}
+
+/// Resolve a still-binder-named type through the frame stack (nearest frame first): if `ty` is a
+/// keyed collection whose key child names `binder` and a frame records a substituted node for that
+/// binder, follow the record (a record entry that still names a binder follows the OUTER frames,
+/// bounded to keep a self-referential record from looping). `None` means no frame answers -- the
+/// key stays unjudged, which is today's standing, never a guessed relation.
+fn resolve_frame_binder(ty: &Rc<Node>, binder: &str) -> Option<Rc<Node>> {
+    resolve_frame_binder_depth(ty, binder, 0)
+}
+
+fn resolve_frame_binder_depth(ty: &Rc<Node>, binder: &str, depth: u32) -> Option<Rc<Node>> {
+    if depth > 8 {
+        return None;
+    }
+    let key_child = ty.children.first()?;
+    let frames = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().clone());
+    for (_owner, record) in frames.iter().rev() {
+        if let Some(node) = record.get(binder) {
+            if node.name == binder && std::ptr::eq(node.as_ref(), ty.as_ref()) {
+                continue; // self-referential entry: keep looking outward
+            }
+            if node.name == binder {
+                // The record still names a binder: follow it through the OUTER frames.
+                return resolve_frame_binder_depth(node, binder, depth + 1);
+            }
+            return Some(node.clone());
+        }
+    }
+    None
 }
 
 /// THE OPERATION BOUNDARY for key types the checker establishes on the operation's own
@@ -15251,30 +15483,60 @@ fn establish_at_operation_boundary(
             }
         }
         // (2) binder->substitution handoff: a key type still naming a generic binder resolves
-        // through the callee frame's instantiation before it reaches the judgment (next commit).
+        // through the callee frame's recorded instantiation (pushed by the call that entered this
+        // frame) BEFORE it reaches the judgment -- the interpreted reading of the emitted hidden
+        // KeyRetention parameter, decided from the same recorded evidence. A binder no frame
+        // answers stays UNJUDGED (today's standing, never a guessed relation); a judgment that
+        // REFUSES the carrier refuses the operation, located -- the interpreter's earliest point
+        // of contact with the key, mirroring the emitted route's emission-time refusal as closely
+        // as an interpreter can (there is no emission to fail before the op runs).
         if let Some(ty) = type_node {
             if !crate::v1_compiler_infer_types::node_is_keyed_collection(ty.clone(), ctx.si()) {
                 continue;
             }
-            let ev = crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), ctx.si());
-            // ADMITTED offers only. A STRUCTURAL offer at an operation would POSITIVELY establish
-            // a kernel-keyed map the declared positions never reached, and unbound-vs-Structural
-            // is a real difference in `same_establishment_as` (memo verification, union gates):
-            // the legacy population's standing is UNJUDGED and stays that way here -- adoption is
-            // a declared position's decision, never an operation's (`gunbc.design_argument::single_authority`).
-            if !matches!(
-                &*ev,
-                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. }
+            let mut ev =
+                crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), ctx.si());
+            if matches!(
+                &ev,
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder
             ) {
-                continue;
+                if let Some(key_child) = ty.children.first() {
+                    if let Some(resolved) = resolve_frame_binder(&ty, key_child.name.as_str()) {
+                        ev = crate::v1_compiler_infer::map_key_realization_evidence(
+                            resolved,
+                            ctx.si(),
+                        );
+                    }
+                }
             }
-            carrier.try_establish(
-                ev,
-                &format!(
-                    "operation boundary {name}{}",
-                    primitive.map_or(String::new(), |p| format!(" (primitive {p})"))
-                ),
-            )?;
+            match &ev {
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
+                    ..
+                } => {
+                    carrier.try_establish(
+                        ev,
+                        &format!(
+                            "operation boundary {name}{}",
+                            primitive.map_or(String::new(), |p| format!(" (primitive {p})"))
+                        ),
+                    )?;
+                }
+                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused {
+                    carrier: refused_carrier,
+                    reason,
+                    ..
+                } => {
+                    return Err(InterpError::TypeError {
+                        msg: format!(
+                            "map {name}: the checker refuses key realization for carrier {refused_carrier} ({reason}); the operation is refused, not answered by a relation the source never stated"
+                        ),
+                    });
+                }
+                // Structural offers stay DROPPED at an operation (establishment is a declared
+                // position's decision -- adoption here would fork unbound-vs-Structural memo and
+                // union gates); NoOpinion and an unanswered binder carry no opinion.
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -16545,6 +16807,7 @@ fn eval_recompute_key(
     Some(EvalRecomputeKey {
         fn_ptr: Rc::as_ptr(fn_node) as usize,
         args: keys,
+        instantiation: key_retention_instantiation_ids(fn_node),
     })
 }
 
@@ -17527,7 +17790,36 @@ fn allocation_keyed_memo_key(
     for (_, v) in args {
         ids.push(value_rc_identity(v)?);
     }
+    // THE INSTANTIATION IS PART OF THE CALL'S IDENTITY (DP-M6 #17729 amendment 3): two zero-arg
+    // generic constructions of the same declaration at different instantiations are DIFFERENT
+    // computations and must never share a served value (an established empty map carried from the
+    // first realization into the second is exactly the failure this closes). When this call
+    // pushed a key-retention frame, its substituted-node pointers join the key; calls with no
+    // frame keep today's key unchanged.
+    ids.extend(key_retention_instantiation_ids(fn_node));
     Some((fid, ids))
+}
+
+/// The substituted-node identities of THIS call's key-retention frame (the frame pushed by the
+/// call to `fn_node`, which is the top of the stack exactly when this call recorded one). Sorted
+/// so equal records hash equal regardless of binder enumeration order; empty for every call the
+/// emitted route leaves alone.
+fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<usize> {
+    let fn_ptr = Rc::as_ptr(fn_node) as usize;
+    KEY_RETENTION_FRAMES.with(|stack| {
+        let frames = stack.borrow();
+        match frames.last() {
+            Some((owner, record)) if *owner == fn_ptr => {
+                let mut ids: Vec<usize> = record
+                    .values()
+                    .map(|node| Rc::as_ptr(node) as usize)
+                    .collect();
+                ids.sort_unstable();
+                ids
+            }
+            _ => Vec::new(),
+        }
+    })
 }
 fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<usize>)) -> Option<Value> {
     ctx.allocation_keyed_memo.borrow().map.get(key).cloned()

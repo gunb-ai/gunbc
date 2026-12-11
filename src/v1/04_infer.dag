@@ -3975,6 +3975,104 @@ fn map_key_evidence_from_key_type(key_child: Node) -> MapKeyRealizationEvidence 
   }
 }
 
+// THE MAP-KEY OPERATION SPELLINGS (DP-M6 #17729, one authority). These are the operations whose
+// map argument carries the key whose realization a frame must decide: writes ride the retention
+// disposition (Admitted -> representative-preserving insert, Ordinary -> today's insert), reads ride
+// the carrier's realized Eq/Hash. Enumeration/observation spellings are deliberately absent --
+// they transport an already-realized map and decide nothing. The interpreted operation boundary and
+// the emitted def/call sites all read THIS roster; no route keeps a second list
+// (gunbc.design_argument::single_authority).
+fn is_map_key_operation_spelling(name: String) -> Bool {
+  name == "map_insert"
+    || name == "map_insert_primitive_delegate"
+    || name == "map_lookup"
+    || name == "map_lookup_primitive_delegate"
+    || name == "map_contains_key"
+    || name == "map_has"
+    || name == "map_merge"
+    || name == "insert"
+    || name == "lookup"
+    || name == "map_get"
+    || name == "contains"
+}
+
+// THE BINDER OF A KEYED COLLECTION'S KEY POSITION when it is one of the frame's binders. The
+// judgment's binder arm just fired, so the key IS a type parameter; the typed tree carries the
+// authored binder spelling as the key child's name.
+fn map_key_retention_binder(map_type_node: Node, retention_names: List<String>) -> String? {
+  if (retention_names |> count) == 0 { return Absent }
+  match map_type_node.children |> first {
+    Absent => Absent
+    Present { value: key_child } =>
+      if retention_names |> any(nm => nm == key_child.name) { Present { value: key_child.name } } else { Absent }
+  }
+}
+
+// THE KEY-RETENTION DEMAND OF A DECLARATION (DP-M6 #17729, narrowed ruling B): the frame's binders
+// that supply a map-key operation's key position somewhere in its body. This is THE RECORDED BINDER
+// EVIDENCE both routes key on -- the emitter's def site parameterizes a generic frame exactly on
+// this list, the call site appends hidden dispositions exactly for this list, and the interpreted
+// call site records an instantiation exactly when it is non-empty. Deriving the def-site decision
+// from anything else (a declaration-shape filter, per-call argument presence) reintroduces the
+// def/call asymmetry that refused to compile `empty_map<K, V>()`: a declared `Map<K, V>` parameter
+// with no keyed operation anywhere in the body supplies no binder evidence and gets no parameter,
+// on every route, because nothing inside can ask for a disposition.
+fn v1_key_retention_demand_for_fn(
+  body: Node,
+  generic_param_names: List<String>,
+  source_indices: Map<String, NewlineIndex>
+) -> List<String> {
+  if (generic_param_names |> count) == 0 { return [] }
+  let spelling = match body.expr_data {
+    // A call's spelling: the resolved primitive identity when the call semantics carries one (the
+    // authored name can be an alias), else the call's own name; a method call's name is its method.
+    ExprCall { call_semantics: cs, descent_evidence: _ } =>
+      match cs {
+        Present { value: ResolvedDirectCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ }, application_plan: _ } } => pn
+        Present { value: PlainCallSemantics { target: RuntimePrimitiveCall { primitive_name: pn, projected_from: _ } } } => pn
+        _ => body.name
+      }
+    ExprMethodCall { method_semantics: _ } => body.name
+    _ => ""
+  }
+  let here = if !is_map_key_operation_spelling(name: spelling) { [] } else {
+    body.children |> fold(init: [], f: (acc, child) =>
+      let found = match child.inferred {
+        Present { value: Resolved { node: ty } } =>
+          match map_key_realization_evidence(map_type_node: ty, source_indices: source_indices) {
+            MapKeyEvidenceGenericBinder => match map_key_retention_binder(map_type_node: ty, retention_names: generic_param_names) {
+              Present { value: binder } => [binder]
+              Absent => []
+            }
+            _ => []
+          }
+        _ => []
+      }
+      v1_union_string_names(base: acc, extra: found))
+  }
+  body.children |> fold(init: here, f: (acc, child) =>
+    v1_union_string_names(
+      base: acc,
+      extra: v1_key_retention_demand_for_fn(
+        body: child,
+        generic_param_names: generic_param_names,
+        source_indices: source_indices
+      )))
+}
+
+// Does this declared type mention the frame's binder anywhere in its spine? The binder reference in
+// the typed tree carries the authored binder spelling as its name (the same reading
+// `map_key_retention_binder` uses on a keyed collection's key child), so a name walk is the
+// spelling-level question spelled correctly.
+fn map_key_type_node_mentions_binder(n: Node, binder: String) -> Bool {
+  n.name == binder || n.children |> any(c => map_key_type_node_mentions_binder(n: c, binder: binder))
+}
+
+fn v1_union_string_names(base: List<String>, extra: List<String>) -> List<String> {
+  extra |> fold(init: base, f: (acc, n) =>
+    if acc |> any(x => x == n) { acc } else { concat(acc, [n]) })
+}
+
 // THE DERIVED CALLEE EDGES, KEYED BY THE DECLARATION THAT CAN EXECUTE THEM. Same trigger as the closure
 // demand above -- a keyed collection whose key type the ONE judgment answers Admitted -- and the same two
 // declaration identities, but a different question: the closure asks what this run must LOAD, this asks what
