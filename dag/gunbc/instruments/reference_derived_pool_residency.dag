@@ -61,7 +61,7 @@ module gunbc.instruments.reference_derived_pool_residency
 // RUN, one process per leg (the grain suffix is the corpus; full is the authored pair):
 //   gunbc run --source-root dag --source-root src/v2 \
 //     --entry dag/gunbc/instruments/reference_derived_pool_residency.dag --function producer_full
-//   ... --function parse_full | trees_full | index_full | host_route | read_check | sentinel
+//   ... --function parse_full | trees_full | index_full | host_route_entry | read_check | sentinel
 
 
 // THE SUBJECT'S CORPUS, fixed here rather than passed in. An instrument whose subject can drift
@@ -834,27 +834,16 @@ fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.len
 // syntax population. Its own process, so its peak is its own. Its digest is over the UNION the native
 // route produces (import facts plus reference-derived facts), so it is NOT expected to equal the
 // producer leg's reference-only digest; compare like with like.
-fn host_route() -> std.process.ProcessExit {
-  let edges = v2.lens.module_graph.dependency_resolution_facts_live(
-    pool_roots: full_roots,
-    importer_roots: full_roots,
-    exclude_substrings: residency_exclude
-  )
-  let _edges_line = mark(field: "host_edges", value: to_string(value: std.algebra.length(xs: edges)))
-  let _digest_line = mark(field: "host_edge_digest", value: edge_projection_digest(edges: edges))
-  let _peak = mark_peak(stage: "host_route")
-  std.process.ExitSuccess
-}
-
 // THE APPROVED LEAF'S CALL SITE (operator via stern-ant-257 msg_186b6811; blocking ask
-// msg_81900f49): the host door - the SAME full population host_route answers (full_roots pool and
+// msg_81900f49): the host door - the SAME full population the deleted host_route answered (full_roots pool and
 // importers, residency_exclude) - routed through the ENTRY-MODE FILL the producer already has
 // (declared_facts_closing_import_modules -> located_over -> reference_derived_context_for_items ->
 // fold_outcome, the exact route entry_mode_check certifies at closing scale), instead of the
 // dependency door that died at ~81369 host edges and 7.65 GB without ever printing a digest.
 // PRODUCER GUARD: a FullNodeMode index refuses the leg (the seal entry_mode_check enforces, lifted
 // to the door), so a Node-riding projection cannot be reported as bounded. The old host_route above
-// stays byte-identical as the BEFORE twin: the pair is the accepted/RED control at production scale.
+// dependency door is DELETED from this head (manager msg_d38feb5c, delete-first): the BEFORE twin
+// lives where it is measured - the 59cb tree and binary, whose host_route this door replaces.
 fn host_route_entry() -> std.process.ProcessExit {
   let _tag = mark(field: "leg", value: "host_route_entry")
   let importers = filter(
