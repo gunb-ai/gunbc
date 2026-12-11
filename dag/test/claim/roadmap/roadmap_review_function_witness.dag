@@ -50,6 +50,22 @@ test fn the_roster_is_derived_with_unique_identities_and_a_content_revision() ->
     && review_plan_revision().length() == 16
 }
 
+// THE HOW-TO-WORK CRITERION CARRIES THE TRANSACTIONAL TELLS (node how-to-work-names-contributor-ownership).
+// The review roster is derived from gunbc.design_argument (one criterion per review part), so editing the
+// how_to_work row's tells -- and no other row -- is what makes the roster carry them. RED on main: none of
+// these three tells is on the criterion yet. GREEN once gunbc.design_argument::how_to_work gains them. The
+// upstream-fix tell consumes gunbc.design_argument::earliest_unjustified_boundary by symbol rather than
+// restating that claim, so its very presence carries the citation the roster owes.
+test fn the_how_to_work_criterion_carries_the_transactional_tells() -> Bool {
+  match review_criterion_by_key(key: "how-to-work") {
+    Present { value: c } =>
+      any(c.tells, t => string_contains(s: t, pattern: "brief forced through against evidence the change itself contains"))
+        && any(c.tells, t => string_contains(s: t, pattern: "repair chosen by one number on one axis"))
+        && any(c.tells, t => string_contains(s: t, pattern: "gunbc.design_argument::earliest_unjustified_boundary"))
+    Absent => false
+  }
+}
+
 // THE MAP: one call per criterion, each brief names only its own criterion and carries no verdict path
 // (that is the realization's), and the plan is bound to its subject and revision.
 test fn the_plan_hands_each_call_only_its_own_question() -> Bool {
