@@ -2,7 +2,7 @@ module gunbc.github_app_acquisition
 
 import extdeps.github.auth { github_rest }
 import std.types { NonEmptyStr, String, Bool, List, Int, Secret }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain, proven_not_sent }
 import std.resources { Network }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.human_intervention {
@@ -1060,15 +1060,18 @@ fn census_app_not_acquired_classification(
 // / incomplete) is the domain answer carried BESIDE it. A 404 on the conversion is ANSWERED, not a
 // non-send -- GitHub answered THIS POST with "the code is not a live code".
 //
-// WHICH REFUSAL ARMS A MUTATION CAN ACTUALLY REACH: classify_rest_refusal folds a mutation's transport
-// refusal AND its undecodable body into RestExchangeCommitAmbiguous; a mutation's only Unreached comes
-// from a credential refusal. Every one of those is a request whose commit we could NOT read, so all of
-// them settle to Uncertain, NOT to a proven non-dispatch: unlike an etag-fenced delete, this POST has no
-// fence and the manifest code is spend-once, so there is nothing for may_resend to license. A mutation
-// whose outcome we could not read may have created the App and issued the only private key it will ever
-// have, so it demands a read of the account's Apps before anything else -- which is what every route into
-// this arm says. Registering a NEW code is the domain's own retry obligation; it never comes from the
-// carrier's resend rule (gunbc.design_argument::guarantee_ladder).
+// WHICH REFUSAL ARMS A MUTATION CAN ACTUALLY REACH, AND WHAT EACH ESTABLISHES ABOUT TRANSMISSION. Delivery
+// standing is a FACT about whether the request left and was answered, not a retry policy; "this POST has no
+// fence, so block a replay" is not a reason to call a delivery Uncertain. classify_rest_refusal (extdeps.transports.rest)
+// folds a mutation's transport refusal AND its undecodable body into RestExchangeCommitAmbiguous -- a request we
+// sent or attempted and whose commit we could NOT read, which is the honest Uncertain (it may have created the App
+// and issued the only private key it will ever have, so it demands a read of the account's Apps before anything else).
+// A mutation's ONLY RestExchangeUnreached comes from RestCredentialRefused (extdeps.transports.rest::classify_rest_refusal),
+// i.e. the request was refused before it left this process -- a proven non-dispatch, so it maps to ProvenNotSent. For
+// THIS call the arm is also unreachable in production: github.AppManifests.ConvertManifestCode carries no credential
+// (instruments/github_app_acquire.dag exchange_census_app_code), so it can never produce RestCredentialRefused; the
+// arm is given its honest mapping anyway rather than a manufactured uncertainty. Registering a NEW code is the domain's
+// own retry obligation; it never comes from the carrier's resend rule (gunbc.design_argument::guarantee_ladder).
 type CensusAppExchangeAnswer
   = ExchangeIssued { issuance: GitHubAppCredentialIssuance }
   | ExchangeCodeNotLive { body: String }
@@ -1108,7 +1111,7 @@ fn classify_census_app_exchange(
         RestExchangeCommitAmbiguous { detail: detail } =>
           exchange_outcome_unknown(detail: detail as String)
         RestExchangeUnreached { cause: cause } =>
-          exchange_outcome_unknown(detail: cause as String)
+          proven_not_sent(cause: cause)
         RestExchangeUndecodable { status: _, cause: cause } =>
           exchange_outcome_unknown(detail: cause as String)
       }

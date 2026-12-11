@@ -1,7 +1,7 @@
 module gunbc.auth.approval_apns_publish
 
-import std.access { access_refusal_reason }
 import std.types { NonEmptyStr, String, Int, List, Bool, Unit, EpochSecs }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
 import std.optional { Absent, Present }
 import std.algebra { trim, length }
 import std.decl_ref { decl_ref }
@@ -56,7 +56,7 @@ import gunbc.auth.approval_device_redemption {
   ApprovalDeviceStore, approval_device_store, ApprovalDeviceStoreReady, ApprovalDeviceStoreUnready,
   observe_device_windowed_slot, commit_device_windowed_slot, list_google_enrolments, GoogleEnrolmentsListed, GoogleEnrolmentListingRefused,
   observe_push_registration, PushRegistrationAbsent, PushRegistrationStored, PushRegistrationUnreadable,
-  PushProviderOutcome, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid, PushProviderUnreached, PushProviderNotSent, PushProviderUndecodable,
+  PushDeliveryAnswer, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid,
   push_outcome_of_apns,
 }
 
@@ -559,15 +559,21 @@ fn send_apns(r: ApnsRequest, token: JwtCompactSerialization) -> ApnsSendOutcome 
 }
 
 // ── The fan-out ──────────────────────────────────────────────────────────────────────────────
-type DevicePushOutcome
-  = DevicePushSent { enrollment_id: NonEmptyStr, outcome: PushProviderOutcome }
-  | DevicePushNotSent { enrollment_id: NonEmptyStr, detail: NonEmptyStr }
+// EACH ATTEMPTED PUSH carries its delivery standing on the shared carrier (std.delivery); the provider's
+// answered reply rides beside it in PushDeliveryAnswer. A per-device LOCAL refusal -- the request could not
+// even be built -- is a PRECONDITION beside the carrier, NOT a delivery state: nothing was attempted, so it
+// is neither answered nor a non-send. retryable stays a domain fact beside the carrier; whether a still
+// Uncertain push may be re-sent is this module's declared collapse-id policy (re-sends collapse by collapse
+// id), never a carrier resend rule -- this migration changes the delivery STANDING only.
+type DevicePushResult
+  = DevicePushDelivered { enrollment_id: NonEmptyStr, delivery: Delivery<PushDeliveryAnswer, NonEmptyStr> }
+  | DevicePushPreconditionRefused { enrollment_id: NonEmptyStr, detail: NonEmptyStr }
 
 // NO RECIPIENT IS ITS OWN ARM, apart from a failure to attempt: the first device to enrol has no
 // other device to tell, which the new-device notice must be able to say without refusing the
 // enrolment, while an approval filing reads the same arm as "nobody was woken".
 type DeviceNotification
-  = DeviceNotificationAttempted { outcomes: List<DevicePushOutcome>, unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
+  = DeviceNotificationAttempted { outcomes: List<DevicePushResult>, unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
   | DeviceNotificationNoRecipient { unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
   | DeviceNotificationNotAttempted { detail: String }
 
@@ -583,8 +589,8 @@ fn notify_devices(targets: DevicePushTargets, sender: ApnsSender, notice: Device
           ApnsSenderReady { token: token } =>
             DeviceNotificationAttempted {
               outcomes: map(ts, t => match approval_push_request(registration: t.registration, notice: notice) {
-                ApprovalPushRequestRefused { detail: d } => DevicePushNotSent { enrollment_id: t.enrollment_id, detail: d }
-                ApprovalPushRequestReady { request: r } => DevicePushSent { enrollment_id: t.enrollment_id, outcome: push_outcome_of_apns(o: send_apns(r: r, token: token)) }
+                ApprovalPushRequestRefused { detail: d } => DevicePushPreconditionRefused { enrollment_id: t.enrollment_id, detail: d }
+                ApprovalPushRequestReady { request: r } => DevicePushDelivered { enrollment_id: t.enrollment_id, delivery: push_outcome_of_apns(o: send_apns(r: r, token: token)) }
               }),
               unregistered: un,
               unreadable: ur,
@@ -594,30 +600,22 @@ fn notify_devices(targets: DevicePushTargets, sender: ApnsSender, notice: Device
   }
 }
 
-fn device_push_outcome_accepted(o: DevicePushOutcome) -> Bool {
+fn device_push_outcome_accepted(o: DevicePushResult) -> Bool {
   match o {
-    DevicePushSent { enrollment_id: _, outcome: p } => match p {
-      PushProviderAccepted { provider: _, receipt: _ } => true
-      PushProviderRefused { provider: _, status: _, detail: _, retryable: _ } => false
-      PushRegistrationInvalid { provider: _, detail: _ } => false
-      PushProviderUnreached { provider: _, cause: _ } => false
-      PushProviderUndecodable { provider: _, status: _, cause: _ } => false
-      PushProviderNotSent { provider: _, refusal: _ } => false
-    }
-    DevicePushNotSent { enrollment_id: _, detail: _ } => false
+    DevicePushDelivered { enrollment_id: _, delivery: Answered { answer: PushProviderAccepted { provider: _, receipt: _ }, running: _ } } => true
+    _ => false
   }
 }
 
-fn device_push_outcome_sentence(o: DevicePushOutcome) -> String {
+fn device_push_outcome_sentence(o: DevicePushResult) -> String {
   match o {
-    DevicePushNotSent { enrollment_id: e, detail: d } => join([e as String, ": not sent: ", d as String], "")
-    DevicePushSent { enrollment_id: e, outcome: p } => join([e as String, ": ", match p {
-      PushProviderAccepted { provider: _, receipt: r } => join(["accepted (apns-id ", r as String, ")"], "")
-      PushProviderRefused { provider: _, status: s, detail: d, retryable: r } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
-      PushRegistrationInvalid { provider: _, detail: d } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
-      PushProviderUnreached { provider: _, cause: c } => concat("APNs unreached: ", c)
-      PushProviderUndecodable { provider: _, status: s, cause: c } => join(["APNs answer undecodable (", to_string(s), "): ", c], "")
-      PushProviderNotSent { provider: _, refusal: r } => concat("not sent, the credential was refused before dispatch: ", access_refusal_reason(refusal: r))
+    DevicePushPreconditionRefused { enrollment_id: e, detail: d } => join([e as String, ": not attempted: ", d as String], "")
+    DevicePushDelivered { enrollment_id: e, delivery: dl } => join([e as String, ": ", match dl {
+      Answered { answer: PushProviderAccepted { provider: _, receipt: r }, running: _ } => join(["accepted (apns-id ", r as String, ")"], "")
+      Answered { answer: PushProviderRefused { provider: _, status: s, detail: d, retryable: r }, running: _ } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
+      Answered { answer: PushRegistrationInvalid { provider: _, detail: d }, running: _ } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
+      Uncertain { cause: c } => concat("delivery uncertain (the push may or may not have landed): ", c as String)
+      ProvenNotSent { cause: c } => concat("not sent: ", c as String)
     }], "")
   }
 }

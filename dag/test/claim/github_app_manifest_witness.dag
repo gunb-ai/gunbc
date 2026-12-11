@@ -34,6 +34,7 @@ import extdeps.transports.rest {
   RestStatusRefused,
   RestTransportRefused,
   RestBodyUndecodable,
+  rest_credential_absent,
 }
 import extdeps.github.app {
   GitHubAppId,
@@ -1596,6 +1597,22 @@ test fn w_an_undecodable_conversion_body_warns_that_the_key_was_in_it() -> Bool 
     Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
     Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
     ProvenNotSent { cause: _ } => false
+  }
+}
+
+// A MUTATION REFUSED BEFORE IT LEFT THIS PROCESS IS A PROVEN NON-DISPATCH, NOT AN UNKNOWN. Under RestMutationExchange
+// the ONLY RestExchangeUnreached comes from RestCredentialRefused (extdeps.transports.rest::classify_rest_refusal): the
+// request never left, so nothing was created and the App was not made. The standing is a FACT about transmission, not a
+// retry licence -- registering a new code is the domain's own obligation, never may_resend on this delivery. (For THIS
+// call the arm is also unreachable in production: github.AppManifests.ConvertManifestCode carries no credential; the
+// classifier's honest mapping is exercised here rather than replaced by an uncertainty manufactured to block a replay.)
+test fn w_a_credential_refusal_before_dispatch_is_a_proven_non_dispatch() -> Bool {
+  match classify_census_app_exchange(
+    outcome: RestRefused { refusal: rest_credential_absent(evidence: "GITHUB_APP_PRIVATE_KEY" as NonEmptyStr, profile: "test", action: "convert the manifest code") },
+  ) {
+    ProvenNotSent { cause: _ } => true
+    Answered { answer: _, running: _ } => false
+    Uncertain { cause: _ } => false
   }
 }
 

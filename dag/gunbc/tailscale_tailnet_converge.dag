@@ -20,6 +20,7 @@ module gunbc.tailscale_tailnet_converge
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain }
+import extdeps.transports.rest { mutation_status_is_commit_ambiguous }
 import std.optional { Absent, Present }
 import std.unicode.scalar { ascii_lowercase }
 import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
@@ -341,7 +342,12 @@ fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String)
     TailscalePolicyFileOk => settled_by_answer(answer: TailnetPolicyWriteAccepted)
     TailscalePolicyFilePreconditionFailed => settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
     TailscalePolicyFileInvalid => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr })
-    TailscalePolicyFileOtherStatus { status: st } => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
+    TailscalePolicyFileOtherStatus { status: st } =>
+      if mutation_status_is_commit_ambiguous(status: st) {
+        uncertain(cause: join(["the tailnet answered ", to_string(st as Int), " (a server-error status), which does not establish that the write did not land: ", body], "") as NonEmptyStr)
+      } else {
+        settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
+      }
     TailscalePolicyFileNoStatus => uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr)
   }
 }
