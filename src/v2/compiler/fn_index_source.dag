@@ -58,7 +58,7 @@ import v2.std.fn_index { FnArrowDecl, FnArrowParam }
 import v2.std.grammar { node_atom_identity_optional }
 import v2.std.text { string_contains_char, string_head, string_join }
 import v2.std.member_declaration_kind { DeclaredDataMember, DeclaredFnMember, DeclaredMember }
-import v2.std.node { ArrowBodyEdge, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { ArrowBodyEdge, Edge, NodeKind, Transform, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
 
 // ---- what the producer refuses -----------------------------------------------------------------------------------------------
 //
@@ -280,6 +280,15 @@ fn edge_rebranded(e: Edge, target: Node) -> Edge {
 }
 
 fn is_body_marker_edge(e: Edge) -> Bool { edge_is_core(e: e, marker: ArrowBodyEdge) }
+
+// RED CONTROL: a named call is spelled as a bare conjunction, the pre-#10282 marshal spelling that
+// `application_head_read` answers `NotApplicationHead` for.
+fn skeleton_kind(node: Node) -> NodeKind {
+  match node.kind {
+    ComputationNode { behavior: Transform } => TypeNode { connective: Conj }
+    _ => node.kind
+  }
+}
 
 // The name an `Authored` label carries, or nothing: the binder lookup below reads a parameter's binder by the
 // name the parse authored, and only the compiler's own label reading decides what a name is.
@@ -536,7 +545,7 @@ fn own_reaches(node: Node) -> List<Symbol> {
 
 fn skeleton_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>) -> FnSkeleton {
   match edges {
-    Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
+    Empty => FnSkeleton { node: node_synthetic(kind: skeleton_kind(node: node), children: kept), reaches: reaches }
     Cons { head: e, tail: rest } =>
       let child = skeleton_walk(node: edge_target(e: e))
       skeleton_children(
