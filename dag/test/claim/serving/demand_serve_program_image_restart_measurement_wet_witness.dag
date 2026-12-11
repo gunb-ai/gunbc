@@ -203,6 +203,41 @@ type WPair {
   staged: Bool
   fill_answer: String
   restart_answer: String
+  receipted: Bool
+}
+
+// THE HANDBACK RECORD. The claim route reports VERDICTS, not measurements: a HELD claim prints its
+// verdict and nothing of what it measured, and the staging is removed on the way out. The claim route
+// has no print effect either -- the modeled effects are the filesystem, the shell exec and the
+// environment (Filesystem.Read/Write/List, shell.Exec.RunArgvOutcome, shell.Env.Get), none of them a
+// line on stdout -- so the honest form of "the witness reports what it measured" is this: the rows each
+// arm printed are written beside the build output, under target/, before the staging is removed, and
+// every claim requires the write to have happened. The rows are VERBATIM -- nothing is summarised that
+// the arms did not print -- and the two sums are named as the witness's own, which is exactly what the
+// cost claim orders. The run's operator quotes these files in the handback; no plan carrier takes them
+// (gunbc.design_argument::plans_are_intentions).
+fn w_receipt(label: String, fill: WChild, restart: WChild) -> Bool {
+  let path = concat(git.Inspect.Toplevel().path, "/target/demand-serve-measure.", label, ".receipt")
+  let rows = concat(
+    concat(w_arm_rows(arm: "fill", stderr: fill.stderr), w_arm_rows(arm: "restart", stderr: restart.stderr)),
+    [
+      concat("fill exit=", to_string(value: fill.code)),
+      concat("restart exit=", to_string(value: restart.code)),
+      concat("fill recorded_pre_entry_ms_sum=", to_string(value: w_recorded_pre_entry_ms(stderr: fill.stderr))),
+      concat("restart recorded_pre_entry_ms_sum=", to_string(value: w_recorded_pre_entry_ms(stderr: restart.stderr))),
+    ],
+  )
+  Filesystem.Write(path: path as FilePath, content: w_join(rows: rows)).success
+}
+
+fn w_arm_rows(arm: String, stderr: String) -> List<String> {
+  stderr.split(sep: "\n")
+    |> filter(l => string_contains(s: l, pattern: "[pre-entry]"))
+    |> fold(init: [], f: (acc, l) => concat(acc, [concat(arm, " ", l)]))
+}
+
+fn w_join(rows: List<String>) -> String {
+  fold(rows, init: "", f: (acc, r) => if acc == "" { r } else { concat(acc, "\n", r) })
 }
 
 fn w_pair(label: String) -> WPair {
@@ -224,6 +259,7 @@ fn w_pair(label: String) -> WPair {
       staged: false,
       fill_answer: "",
       restart_answer: "",
+      receipted: false,
     }
   } else {
     let fill = w_run(bin: bin, args: w_measure_args(dir: dir, answer_path: fill_answer_path))
@@ -233,6 +269,8 @@ fn w_pair(label: String) -> WPair {
     let fill_answer = if fill.code == 0 { Filesystem.Read(path: fill_answer_path as FilePath).content } else { "" }
     let restart_answer =
       if restart.code == 0 { Filesystem.Read(path: restart_answer_path as FilePath).content } else { "" }
+    // The record is written while the arms' bytes are in hand, before the staging is removed.
+    let receipted = w_receipt(label: label, fill: fill, restart: restart)
     let cleaned = w_cleanup(dirs: [dir, bins])
     WPair {
       fill: fill,
@@ -240,6 +278,7 @@ fn w_pair(label: String) -> WPair {
       staged: cleaned,
       fill_answer: fill_answer,
       restart_answer: restart_answer,
+      receipted: receipted,
     }
   }
 }
@@ -252,6 +291,7 @@ fn w_pair(label: String) -> WPair {
 test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
   let p = w_pair(label: "phases")
   p.staged
+    && p.receipted
     && p.fill.code == p.restart.code
     && p.fill.code == 0
     && string_contains(s: p.fill.stderr, pattern: "[resolved-program] committed entry key=")
@@ -276,6 +316,7 @@ test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_star
   let fresh_cpu_ms = w_number(stderr: p.fill.stderr, key: "user_ms=")
   let restart_cpu_ms = w_number(stderr: p.restart.stderr, key: "user_ms=")
   p.staged
+    && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
     && fresh_ms > 0
@@ -297,6 +338,7 @@ test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
   let fresh_rss = w_number(stderr: p.fill.stderr, key: "max_rss_kib=")
   let restart_rss = w_number(stderr: p.restart.stderr, key: "max_rss_kib=")
   p.staged
+    && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
     && fresh_rss > 0
@@ -312,6 +354,7 @@ test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
 test fn both_arms_answer_the_same_call() -> Bool {
   let p = w_pair(label: "answer")
   p.staged
+    && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
     && p.fill_answer == p.restart_answer
