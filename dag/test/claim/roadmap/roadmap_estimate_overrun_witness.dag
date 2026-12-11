@@ -28,10 +28,11 @@ module test.claim.roadmap.roadmap_estimate_overrun_witness
 
 import std.types { Bool, Int, String }
 import std.algebra { string_contains }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
+import std.optional { Present, Absent, optional_present, optional_absent }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
 import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_nodes }
-import gunbc.design_ruling { estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
+import gunbc.design_ruling { DesignRuling, design_rulings, estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
+import std.decl_ref { declaration_ref_display_key }
 import gunbc.roadmap.roadmap_effort_estimate {
   OverrunFactor, OverrunDimension, UnestimatedCause, UnmeasuredCause, DimensionAnswer, NodeOverrunReading,
   MergedPullRequestNamingNode, AnswerMeasured, AnswerUnmeasured, AnswerAbsent,
@@ -41,8 +42,8 @@ import gunbc.roadmap.roadmap_effort_estimate {
   d, estimate_overrun_policy_read, overrun_factor_holds, overrun_factor_text, overrun_dimension_word,
   unmeasured_cause_word, unestimated_cause_word, dimension_crossed,
   estimate_overrun_policy_is_well_formed, node_overrun_reading, merged_pr_naming, node_overrun_reading_holds,
-  OverrunPolicyStanding, CitedFromRuling, ProposedByAuthor, estimate_overrun_policy_standing,
-  estimate_overrun_policy_ruling_cited, estimate_overrun_policy_standing_text,
+  CitedFromRuling, estimate_overrun_policy_standing,
+  estimate_overrun_policy_ruling_reference, estimate_overrun_policy_standing_text,
   estimate_overrun, estimate_overrun_at, overrun_owes_replan, overrun_is_within, overrun_is_unestimated,
   overrun_is_overrun, overrun_crossed_dimensions, overrun_unmeasured_dimensions, overrun_factor_read_at,
   overrun_unestimated_cause, overrun_plan, dimension_answer,
@@ -438,16 +439,35 @@ test fn a_malformed_policy_factor_measures_nothing() -> Bool {
 // than a string a reader has to trust.
 test fn the_declared_ratio_is_cited_from_a_ruling_that_names_its_own_options() -> Bool {
   let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
-  let cited = estimate_overrun_policy_ruling_cited()
-  match cited {
-    Absent => false
-    Present { value: name } =>
-      string_contains(s: name, pattern: ruling.reference.decl_name)
-        && string_contains(s: estimate_overrun_policy_standing_text(), pattern: "cited-from-ruling")
-        && string_contains(s: ruling.provenance, pattern: "2x the plan")
-        && string_contains(s: ruling.provenance, pattern: "3x the plan")
-        && string_contains(s: ruling.provenance, pattern: "2/1")
-        && ruling.decided == "2026-12-11"
+  let cited = declaration_ref_display_key(ref: estimate_overrun_policy_ruling_reference())
+  string_contains(s: cited, pattern: ruling.reference.decl_name)
+    && string_contains(s: estimate_overrun_policy_standing_text(), pattern: "cited-from-ruling")
+    && string_contains(s: ruling.provenance, pattern: "2x the plan")
+    && string_contains(s: ruling.provenance, pattern: "3x the plan")
+    && string_contains(s: ruling.provenance, pattern: "2/1")
+    && ruling.decided == "2026-12-11"
+}
+
+// THE CITATION IS THE ROW, NOT A STRING THAT REMEMBERS ITS NAME. The standing's reference is the cited row's own
+// `reference` field, obtained through an import: rename or delete the ruling and this module stops compiling, so
+// nothing here can keep asserting a citation to a row that is gone. The reader agrees with the matched field, the
+// text is RENDERED from the reference rather than restated beside it, and the row is on the roster the citation
+// resolver and the ruling view read -- a policy pointing at an unrostered ruling would cite a row nothing lists.
+fn design_rulings_hold(ruling: DesignRuling) -> Bool {
+  let key = declaration_ref_display_key(ref: ruling.reference)
+  any(design_rulings(), r => declaration_ref_display_key(ref: r.reference) == key)
+}
+
+test fn the_policy_cites_the_ruling_row_and_not_a_string_that_remembers_it() -> Bool {
+  let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
+  match estimate_overrun_policy_standing {
+    CitedFromRuling { ruling: cited } =>
+      declaration_ref_display_key(ref: cited) == declaration_ref_display_key(ref: ruling.reference)
+        && declaration_ref_display_key(ref: estimate_overrun_policy_ruling_reference())
+          == declaration_ref_display_key(ref: cited)
+        && estimate_overrun_policy_standing_text()
+          == concat("cited-from-ruling: ", declaration_ref_display_key(ref: cited))
+        && design_rulings_hold(ruling: ruling)
   }
 }
 
@@ -461,32 +481,6 @@ test fn the_cited_ruling_records_that_it_was_approved_by_default() -> Bool {
     && string_contains(s: ruling.provenance, pattern: "the operator has not spoken on the ratio")
     && string_contains(s: ruling.provenance, pattern: "15-minute window")
     && string_contains(s: ruling.provenance, pattern: "overturned")
-}
-
-// A standing has two arms and they must not blur: a ratio somebody proposed is never reported as cited, so a
-// future edit that drops the ruling leaves a hole this witness falls into instead of a section that keeps
-// claiming a citation. Fixture, not a policy: the production standing is the cited arm above.
-fn proposed_standing_fixture() -> OverrunPolicyStanding {
-  ProposedByAuthor {
-    note: "fixture: an author's guess at a ratio",
-    ruling_owed: "fixture: the ruling this proposal would need",
-  }
-}
-
-fn standing_reports_a_ruling(standing: OverrunPolicyStanding) -> Optional<String> {
-  match standing {
-    CitedFromRuling { ruling: ruling } => optional_present(value: ruling)
-    ProposedByAuthor { note: _, ruling_owed: _ } => optional_absent()
-  }
-}
-
-test fn a_proposed_standing_is_never_reported_as_cited() -> Bool {
-  let proposed = standing_reports_a_ruling(standing: proposed_standing_fixture())
-  let cited = standing_reports_a_ruling(standing: estimate_overrun_policy_standing)
-  match proposed {
-    Absent => match cited { Present { value: _ } => true  Absent => false }
-    Present { value: _ } => false
-  }
 }
 
 // THE LABEL DOES NOT BLIND THE MEASUREMENT. The ruling gates stage 1's raising of an escalation, not the answer:

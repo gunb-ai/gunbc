@@ -13,6 +13,8 @@ import gunbc.roadmap.roadmap_decomposition {
   decomposition_for, stages_leaf_days, stages_leaf_count, Priced, Unpriced, Counted, Uncounted,
 }
 import gunbc.roadmap.roadmap_schedule_calendar { working_days_between, days_between, date_text }
+import std.decl_ref { DeclarationRef, declaration_ref_display_key }
+import gunbc.design_ruling { estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
 
 // THE CLOCK IS THE ESTIMATE, NOT THE MILESTONE (gunbc.design_ruling::effort_estimates_are_public_and_live_in_gunbc,
 // operator 2026-11-17, reversing the private-only placement; the shape is the operator's own from the private
@@ -1790,43 +1792,46 @@ type OverrunFactor {
 // row with the question, the two options put (2x the plan, 3x the plan), the ratio decided and the date, and its
 // own provenance says what this section must not paper over: the default was taken when no operator answer came
 // back inside the escalation's window, so 2x is a decision the process made, NOT the operator's own words, and it
-// stands open to being overturned by one operator sentence. Citation is by import, so if that row is renamed or
-// deleted this module stops compiling rather than citing a memory; and the standing is a declaration, not a
-// comment, so `test.claim.roadmap.roadmap_estimate_overrun_witness` can hold what the policy cites, what the cited
-// row says about its own approval, and that a factor still measuring is not a factor still waiting.
+// stands open to being overturned by one operator sentence. The citation is the ruling row ITSELF, imported and
+// carried by its own declaration reference, so renaming or deleting that row stops this module from compiling
+// rather than leaving a string that remembers a name it once had; and the standing is a value, not a comment, so
+// `test.claim.roadmap.roadmap_estimate_overrun_witness` can hold what the policy cites, what the cited row says
+// about its own approval, and that a factor still measuring is not a factor still waiting.
 data estimate_overrun_policy: OverrunFactor = OverrunFactor { numerator: 2, denominator: 1 }
 
-// WHERE A DECLARED RATIO COMES FROM. Two arms, so a value with no ruling behind it cannot read as ruled and a
-// ruling cannot be quietly downgraded back into an author's guess. `ruling` is the ruling row's own name -- an
-// obligation with a name, not an apology.
-type OverrunPolicyStanding
-  = CitedFromRuling { ruling: String }
-  | ProposedByAuthor { note: String, ruling_owed: String }
+// WHERE A DECLARED RATIO COMES FROM. One arm, because it is the only standing a policy row in this module is
+// allowed to carry: a ratio nobody has ruled on is not a policy row here, it is a policy row that is missing, and
+// the second arm this type once had -- an author's proposal with a `ruling_owed` note -- was a state nothing
+// constructed and nothing read, which is a decoration, not a refusal. `ruling` is a `DeclarationRef` taken from
+// the cited row's own `reference`, so the citation resolves or the build stops.
+type OverrunPolicyStanding = CitedFromRuling { ruling: DeclarationRef }
 
-// THE STANDING OF THE ROW ABOVE, as it stands today: cited from the ruling that decided 2x. This node's stage 1
-// (escalations-route-to-the-replan) reads the standing before turning a crossing into an escalation, because a
-// crossing decided on a default is worth raising but not worth enforcing silently; the measurement reads nothing,
-// because measuring at a ratio someone has already chosen commits no one to defending it.
+// THE STANDING OF THE ROW ABOVE, as it stands today: cited from the ruling that decided 2x, by way of that row's
+// own declaration reference -- the row is imported, so this binding is the compiler's check, not this module's
+// memory. This node's stage 1 (escalations-route-to-the-replan) reads the standing before turning a crossing into
+// an escalation, because a crossing decided on a default is worth raising but not worth enforcing silently; the
+// measurement reads nothing, because measuring at a ratio someone has already chosen commits no one to defending
+// it.
 data estimate_overrun_policy_standing: OverrunPolicyStanding = CitedFromRuling {
-  ruling: "gunbc.design_ruling::estimate_overrun_factor_is_twice_the_plan_2026_12_11",
+  ruling: estimate_overrun_factor_is_twice_the_plan_2026_12_11.reference,
 }
 
-// THE RULING THE RATIO IS CITED FROM, or nothing while it is still an author's proposal. A consumer that would
-// enforce the ratio reads this before it enforces anything.
-fn estimate_overrun_policy_ruling_cited() -> Optional<String> {
+// THE RULING THE RATIO IS CITED FROM, as the declaration it is. A consumer that would enforce the ratio reads
+// this before it enforces anything, and resolves the reference rather than trusting a name.
+fn estimate_overrun_policy_ruling_reference() -> DeclarationRef {
   match estimate_overrun_policy_standing {
-    CitedFromRuling { ruling: ruling } => optional_present(value: ruling)
-    ProposedByAuthor { note: _, ruling_owed: _ } => optional_absent()
+    CitedFromRuling { ruling: ruling } => ruling
   }
 }
 
 // THE STANDING AS IT READS, for a consumer that has to say why its verdict is only as firm as the decision behind
-// it. The default-approved provenance lives in the ruling row; this text never claims more than the citation.
+// it. The default-approved provenance lives in the ruling row; this text never claims more than the citation, and
+// it renders the reference rather than restating it.
 fn estimate_overrun_policy_standing_text() -> String {
-  match estimate_overrun_policy_standing {
-    CitedFromRuling { ruling: ruling } => join(["cited-from-ruling: ", ruling], "")
-    ProposedByAuthor { note: note, ruling_owed: _ } => join(["proposed-default: ", note], "")
-  }
+  join(
+    ["cited-from-ruling: ", declaration_ref_display_key(estimate_overrun_policy_ruling_reference())],
+    "",
+  )
 }
 
 // THE ONE READ. Every production answer in this section comes through `estimate_overrun`, which reads the factor
