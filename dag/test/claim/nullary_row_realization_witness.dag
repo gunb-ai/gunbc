@@ -26,6 +26,8 @@ import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.languages.rust.capabilities { RustCapability }
+import test.claim.nullary_identity_b { NullaryIdentitySum }
+import test.claim.nullary_identity_owner { nullary_identity_disc }
 
 // THE NULLARY REALIZATION ROW, OBSERVED WHERE ITS TWO HALVES ARE OBSERVABLE.
 //
@@ -728,28 +730,41 @@ test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
 }
 
 // OWNER SCOPE, NOT CALLER SCOPE (side-chat round 4, ruling msg_3b3fbebf (d)). The discriminant
-// function is declared in probe_nullary_identity_owner, whose OWN declared import binds
-// NullaryIdentitySum to probe_nullary_identity_a (arms IdentityAlpha | IdentityBeta). The CALLER
-// module binds the same spelling, via its OWN import, to probe_nullary_identity_b (arms
-// IdentityGamma | IdentityDelta). The synthesized item must carry the OWNER's arms -- each spelled
-// from the resolved declaration, never from the caller's import scope. The hermetic fixture is the
-// ONLY honest carrier: an executed witness cannot import both same-spelled sums (the import would
-// be ambiguous by design), and the caller's scope must legitimately hold neither owner's
-// constructors. So the synthesis half is read WHERE IT LIVES -- the caller's emitted Rust. A
-// producer that resolved the formal in the caller's (or any shared bare) scope emits B's arms;
-// the -r6 probe mutates exactly that and flips exactly this row to DID-NOT-HOLD.
-data nullary_identity_caller_source: String = "module nullary_identity_probe\nimport std.types { List }\nimport v2.std.node { Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport test.claim.nullary_identity_b { NullaryIdentitySum }\nimport test.claim.nullary_identity_owner { nullary_identity_disc }\nfn owners_arms() -> Outcome<List<NullaryIdentitySum>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc)\n}\n"
-
-test data witness_nullary_row_identifies_the_owners_import_not_the_callers: CompileFixtureRow =
-  row_with_emitted_text(
-    single_module_fixture(inline_fixture_module(nullary_identity_caller_source)),
-    "src/nullary_identity_probe.rs",
-    [
-      "NullaryIdentitySum::IdentityAlpha",
-      "NullaryIdentitySum::IdentityBeta"
-    ],
-    [
-      "NullaryIdentitySum::IdentityGamma",
-      "NullaryIdentitySum::IdentityDelta"
-    ]
-  )
+// function is declared in test.claim.nullary_identity_owner, whose OWN declared import binds
+// NullaryIdentitySum to nullary_identity_a (arms IdentityAlpha | IdentityBeta). THIS module -- the
+// caller -- binds the same spelling, via its OWN import, to nullary_identity_b (arms IdentityGamma
+// | IdentityDelta). The producer stamps the formal's identity from the OWNER's declared scope
+// (census owner-import rows), so the synthesized list carries A's arms. The caller's scope cannot
+// produce these values by name: it binds the spelling to B, and A's constructors are not bound
+// here at all -- the owner fn's body likewise names no constructor (it reads the value's own
+// discriminant), so nothing in the caller's closure depends on A's spellings except the identity
+// the producer conserved. The -r6 probe, which drops the census stamp and restores the reader's
+// caller-scope name repair, resolves the formal to B and flips EXACTLY this claim to
+// DID-NOT-HOLD (count holds at 2; the arm lexemes become Gamma/Delta).
+test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 2
+        && fold(
+          ["IdentityAlpha", "IdentityBeta"],
+          init: true,
+          f: (acc, arm) =>
+            acc
+              && discriminant_listed(
+                sym: symbol_intern_lexeme(lexeme: arm),
+                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
+              )
+        )
+        && fold(
+          ["IdentityGamma", "IdentityDelta"],
+          init: true,
+          f: (acc, arm) =>
+            acc
+              && !discriminant_listed(
+                sym: symbol_intern_lexeme(lexeme: arm),
+                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
+              )
+        )
+    Rejected { diagnostics: _ } => false
+  }
+}
