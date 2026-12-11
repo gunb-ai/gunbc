@@ -110,8 +110,9 @@ fn report_changes_requested_verdict(path: String, reason: String) -> String {
   ], "")
 }
 
-fn report_member_written(
+fn report_member_written_at(
   instance: HostDashboardInstance,
+  node: String,
   key: String,
   member: AttemptStateMember,
   content: String,
@@ -119,7 +120,7 @@ fn report_member_written(
   report_written(
     attempt_state_write_at(
       instance: instance,
-      node: report_node,
+      node: node,
       attempt_key: key,
       member: member,
       content: content,
@@ -127,45 +128,65 @@ fn report_member_written(
   )
 }
 
-fn report_directory_made(instance: HostDashboardInstance, key: String, directory: AttemptStateDirectory) -> Bool {
+fn report_member_written(
+  instance: HostDashboardInstance,
+  key: String,
+  member: AttemptStateMember,
+  content: String,
+) -> Bool {
+  report_member_written_at(instance: instance, node: report_node, key: key, member: member, content: content)
+}
+
+fn report_directory_made_at(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  directory: AttemptStateDirectory,
+) -> Bool {
   shell.Mkdir.Parents(
     path: attempt_state_provision_directory(
-      provision: attempt_state_provision(instance: instance, node: report_node, attempt_key: key),
+      provision: attempt_state_provision(instance: instance, node: node, attempt_key: key),
       directory: directory,
     ) as FilePath
   ).success
 }
 
-// THE LAB'S OWN RECORDS for one published attempt, written through the store's own writes so the names,
-// directories and bytes are exactly what the lab's attempt leaves behind.
-fn report_records_written(instance: HostDashboardInstance, key: String) -> Bool {
+fn report_directory_made(instance: HostDashboardInstance, key: String, directory: AttemptStateDirectory) -> Bool {
+  report_directory_made_at(instance: instance, node: report_node, key: key, directory: directory)
+}
+
+fn report_records_written_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
   let commit_record = serialize_json(v: belt_commit_outcome_receipt_json(r: belt_commit_outcome_receipt(
-    o: CommitRecorded { node_id: report_node, message: "the attempt's change" },
+    o: CommitRecorded { node_id: node, message: "the attempt's change" },
     attempt_key: key,
     settled_head: Present { value: report_head },
   )))
-  report_directory_made(instance: instance, key: key, directory: AttemptDirectoryAudit)
-    && report_member_written(
+  report_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryAudit)
+    && report_member_written_at(
       instance: instance,
+      node: node,
       key: key,
       member: AttemptCommitOutcomeLast,
       content: commit_record,
     )
-    && report_member_written(
+    && report_member_written_at(
       instance: instance,
+      node: node,
       key: key,
       member: AttemptAuditVerdict { head_sha: report_head },
       content: report_approve_verdict(summary: "the change meets its criteria"),
     )
-    && report_directory_made(instance: instance, key: key, directory: AttemptDirectoryReview)
-    && report_member_written(
+    && report_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryReview)
+    && report_member_written_at(
       instance: instance,
+      node: node,
       key: key,
       member: AttemptReviewVerdict { head_sha: report_head, criterion_key: report_criterion_approved },
       content: report_approve_verdict(summary: "the criteria the node declares are met"),
     )
-    && report_member_written(
+    && report_member_written_at(
       instance: instance,
+      node: node,
       key: key,
       member: AttemptReviewVerdict { head_sha: report_head, criterion_key: report_criterion_refused },
       content: report_changes_requested_verdict(
@@ -173,21 +194,32 @@ fn report_records_written(instance: HostDashboardInstance, key: String) -> Bool 
         reason: "the report does not read the records",
       ),
     )
-    && report_directory_made(instance: instance, key: key, directory: AttemptDirectoryPublication)
-    && report_member_written(
+    && report_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryPublication)
+    && report_member_written_at(
       instance: instance,
+      node: node,
       key: key,
       member: AttemptPublicationReceipt { head_sha: report_head },
       content: "{\"schema\": \"roadmap-publication-receipt/v1\"}",
     )
 }
 
+// THE LAB'S OWN RECORDS for one published attempt, written through the store's own writes so the names,
+// directories and bytes are exactly what the lab's attempt leaves behind.
+fn report_records_written(instance: HostDashboardInstance, key: String) -> Bool {
+  report_records_written_at(instance: instance, node: report_node, key: key)
+}
+
 // An attempt that ran and provisioned its directory but recorded nothing: no commit outcome, no audit
 // directory, no review directory, no publication directory.
-fn report_empty_attempt_made(instance: HostDashboardInstance, key: String) -> Bool {
+fn report_empty_attempt_made_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
   shell.Mkdir.Parents(
-    path: attempt_state_provision(instance: instance, node: report_node, attempt_key: key).directory as FilePath
+    path: attempt_state_provision(instance: instance, node: node, attempt_key: key).directory as FilePath
   ).success
+}
+
+fn report_empty_attempt_made(instance: HostDashboardInstance, key: String) -> Bool {
+  report_empty_attempt_made_at(instance: instance, node: report_node, key: key)
 }
 
 fn report_served_json(instance: HostDashboardInstance, key: String) -> String {
@@ -262,6 +294,51 @@ test fn attempts_report_reads_an_unrecorded_outcome_as_unrecorded() -> Bool {
       && !string_contains(s: j, pattern: "approved")
       && !string_contains(s: j, pattern: "published")
       && !string_contains(s: j, pattern: report_head)
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
+
+// THE GATHER IS LOAD-BEARING. The route's own fold (served_observation_attempts_surface_for_instance) asks
+// the store for every listed attempt and hands the rows to the projection; this drives the SAME projection
+// twice over ONE attempt that recorded everything -- once with the rows the gather produces, once with the
+// rows it would produce if that ask were deleted. Recorded becomes unreadable, never a plausible value and
+// never the same words the recorded attempt got: a report that filled the four standings from the branch
+// name could pass both halves, and that is exactly the bug this leaf closes. The route-level claims of these
+// same three standings live in dag/test/claim/dispatch_attempt_report_surface_witness.dag, which drives the
+// serving function itself.
+test fn attempts_report_without_the_gather_reads_unreadable_never_a_constant() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = report_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_records_written(instance: instance, key: report_recorded_key) {
+    false
+  } else {
+    let attempt = report_ref(key: report_recorded_key)
+    let gathered = belt_attempts_observed_json(
+      a: AttemptsObserved { attempts: [attempt] },
+      slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+      outcomes: belt_attempt_outcome_rows_for_instance(instance: instance, attempts: [attempt]),
+    )
+    let ungathered = belt_attempts_observed_json(
+      a: AttemptsObserved { attempts: [attempt] },
+      slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+      outcomes: [],
+    )
+    let gathered_ok = string_contains(s: gathered, pattern: "\"change_standing\": \"recorded\"")
+      && string_contains(s: gathered, pattern: "\"audit_standing\": \"recorded\"")
+      && string_contains(s: gathered, pattern: "\"review_standing\": \"recorded\"")
+      && string_contains(s: gathered, pattern: "\"publication_standing\": \"recorded\"")
+    let ungathered_ok = string_contains(s: ungathered, pattern: "\"change_standing\": \"unreadable\"")
+      && string_contains(s: ungathered, pattern: "\"audit_standing\": \"unreadable\"")
+      && string_contains(s: ungathered, pattern: "\"review_standing\": \"unreadable\"")
+      && string_contains(s: ungathered, pattern: "\"publication_standing\": \"unreadable\"")
+      && string_contains(s: ungathered, pattern: "no per-attempt outcome records were gathered for this attempt")
+      && !string_contains(s: ungathered, pattern: ": \"recorded\"")
+      && !string_contains(s: ungathered, pattern: "change produced")
+      && !string_contains(s: ungathered, pattern: report_head)
+    gathered_ok && ungathered_ok
   }
   let cleaned = shell.Remove.RecursiveForce(path: stage.path)
   observed && cleaned.success

@@ -1,0 +1,342 @@
+module test.claim.dispatch_attempt_report_surface_witness
+
+// THE ATTEMPT REPORT AT THE ROUTE THAT SERVES IT.
+//
+// WHAT THIS PROVES. gunbc.roadmap.roadmap_served_observation served_observation_attempts_surface_for_instance
+// is the function the attempts route answers with: it lists the attempt branches with git, then GATHERS each
+// listed attempt's records from the lab's per-attempt store and hands them to the projection. This module
+// drives THAT function over a real repository, a real branch and a real attempt-state directory, so the
+// gather inside it is load-bearing at the consumer: delete the gather (pass the projection []) and every
+// claim here goes red -- the four outcome standings fall to unreadable, "no per-attempt outcome records were
+// gathered for this attempt" -- while the report's own helpers still look healthy in isolation, which is
+// exactly the failure a helper-level test cannot see.
+//
+// THE THREE STANDINGS, TOLD APART AT THE ROUTE. An attempt whose records are the lab's own reads recorded
+// with the words those records carry; an attempt that provisioned its directory and recorded nothing reads
+// unrecorded with the reason each absence was established; an attempt whose audit verdict is present but is
+// not the document the audit writes reads unreadable, NOT unrecorded -- a corrupt record never passes as a
+// quiet attempt, and the review lane beside it, which really does hold nothing, stays unrecorded.
+//
+// WHY WET, AND WHY IT IS HEAVY. The route lists branches by running git in the instance's repository, and
+// it reads the lab's records through the attempt-state store, so the claim builds both for real in a
+// temporary root. Its dependency closure is the served route's own (the page, standings and authority
+// modules ride along), which is larger than the report reader's alone; see the receipt in the PR thread for
+// what the bounded container can build.
+//
+// LOCAL RECIPE.
+//   gunbc test --wet \
+//     --source-root dag --source-root src/v1 --source-root src/v2 \
+//     //test/claim/dispatch_attempt_report_surface_witness:all
+// Each claim makes its stage with mktemp -d, writes records only through attempt_state_write_at, and removes
+// the stage before it answers.
+
+import std.types { Bool, FilePath, String }
+import std.optional { Present }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.shell
+import extdeps.languages.json.emit { serialize_json }
+import extdeps.filesystem.filesystem_io { FilesystemWriteOutcome, FilesystemWritten, FilesystemWriteRefused }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, srv1_dashboard_lab_id,
+}
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_branch_name, host_exec_argv }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_served_observation { served_observation_attempts_surface_for_instance }
+import gunbc.roadmap.roadmap_attempt_state_store {
+  AttemptAuditVerdict, AttemptCommitOutcomeLast, AttemptDirectoryAudit, AttemptDirectoryPublication,
+  AttemptDirectoryReview, AttemptPublicationReceipt, AttemptReviewVerdict,
+  attempt_state_provision, attempt_state_provision_directory, attempt_state_write_at,
+  AttemptStateMember, AttemptStateDirectory,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_exec, ExecOk, ExecFailed, ExecRefused,
+  belt_commit_outcome_receipt, belt_commit_outcome_receipt_json, BeltCommitOutcome, CommitRecorded,
+}
+import gunbc.roadmap.roadmap_review_role { review_verdict_schema }
+import std.string { string_contains }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data surface_head: String = "0123456789abcdef0123456789abcdef01234567"
+data surface_criterion_approved: String = "criteria-met"
+data surface_criterion_refused: String = "tests-run"
+
+fn surface_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "attempt-report-surface"),
+    instance_id: srv1_dashboard_lab_id,
+    layout: srv1_host_layout(),
+    root: root,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18199,
+    source_anchor_ref: "HEAD" as NonEmptyStr,
+    actuation: DashboardActuating {},
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn surface_written(o: FilesystemWriteOutcome) -> Bool {
+  match o {
+    FilesystemWritten { path: _ } => true
+    FilesystemWriteRefused { path: _, error: _ } => false
+  }
+}
+
+fn surface_approve_verdict(summary: String) -> String {
+  join([
+    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"approve\", \"summary\": \"", summary, "\"}",
+  ], "")
+}
+
+fn surface_changes_requested_verdict(path: String, reason: String) -> String {
+  join([
+    "{\"schema\": \"", review_verdict_schema, "\", \"verdict\": \"request_changes\", \"reasons\": [",
+    "{\"path\": \"", path, "\", \"reason\": \"", reason, "\"}]}",
+  ], "")
+}
+
+fn surface_member_written_at(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  member: AttemptStateMember,
+  content: String,
+) -> Bool {
+  surface_written(
+    attempt_state_write_at(
+      instance: instance,
+      node: node,
+      attempt_key: key,
+      member: member,
+      content: content,
+    )
+  )
+}
+
+fn surface_directory_made_at(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  directory: AttemptStateDirectory,
+) -> Bool {
+  shell.Mkdir.Parents(
+    path: attempt_state_provision_directory(
+      provision: attempt_state_provision(instance: instance, node: node, attempt_key: key),
+      directory: directory,
+    ) as FilePath
+  ).success
+}
+
+fn surface_empty_attempt_made_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  shell.Mkdir.Parents(
+    path: attempt_state_provision(instance: instance, node: node, attempt_key: key).directory as FilePath
+  ).success
+}
+
+// THE LAB'S OWN RECORDS, written through the store's own writes so the names, directories and bytes are
+// what a published attempt leaves behind: the commit step's outcome record at the head it settled, the
+// post-work goal audit verdict, two review verdicts of which one requested changes, and the publication
+// receipt.
+fn surface_records_written_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  let commit_record = serialize_json(v: belt_commit_outcome_receipt_json(r: belt_commit_outcome_receipt(
+    o: CommitRecorded { node_id: node, message: "the attempt's change" },
+    attempt_key: key,
+    settled_head: Present { value: surface_head },
+  )))
+  surface_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryAudit)
+    && surface_member_written_at(
+      instance: instance, node: node, key: key, member: AttemptCommitOutcomeLast, content: commit_record,
+    )
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptAuditVerdict { head_sha: surface_head },
+      content: surface_approve_verdict(summary: "the change meets its criteria"),
+    )
+    && surface_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryReview)
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptReviewVerdict { head_sha: surface_head, criterion_key: surface_criterion_approved },
+      content: surface_approve_verdict(summary: "the criteria the node declares are met"),
+    )
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptReviewVerdict { head_sha: surface_head, criterion_key: surface_criterion_refused },
+      content: surface_changes_requested_verdict(
+        path: "dag/gunbc/roadmap/roadmap_belt_actuate.dag",
+        reason: "the report does not read the records",
+      ),
+    )
+    && surface_directory_made_at(instance: instance, node: node, key: key, directory: AttemptDirectoryPublication)
+    && surface_member_written_at(
+      instance: instance,
+      node: node,
+      key: key,
+      member: AttemptPublicationReceipt { head_sha: surface_head },
+      content: "{\"schema\": \"roadmap-publication-receipt/v1\"}",
+    )
+}
+
+data surface_recorded_node: String = "attempt-surface-recorded"
+data surface_recorded_key: String = "aabbccddeeff0011"
+data surface_unrecorded_node: String = "attempt-surface-empty"
+data surface_unrecorded_key: String = "1122334455667788"
+data surface_unreadable_node: String = "attempt-surface-corrupt"
+data surface_unreadable_key: String = "99aabbccddeeff00"
+
+// git runs in the instance's own repo root, through the belt's own exec (the same authority the route
+// uses to list the branches). A bare repository with one empty commit is enough: the route only reads
+// ref names, and the attempt's records come from the attempt-state store, not the repository.
+fn report_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: instance.repo_root) {
+    ExecOk { stdout: _ } => true
+    ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    ExecRefused { program: _, reason: _ } => false
+  }
+}
+
+fn report_repo_seeded(instance: HostDashboardInstance) -> Bool {
+  shell.Mkdir.Parents(path: instance.repo_root as FilePath).success
+    && report_git(instance: instance, args: ["init", "-q"])
+    && report_git(
+      instance: instance,
+      args: ["-c", "user.email=lab@invalid", "-c", "user.name=lab", "-c", "commit.gpgsign=false",
+             "commit", "-q", "--allow-empty", "-m", "the surface seed"],
+    )
+}
+
+fn report_branch_made(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  report_git(
+    instance: instance,
+    args: ["branch", dispatch_branch_name(node_id: node as NonEmptyStr as RoadmapNodeId, attempt_key: key)],
+  )
+}
+
+// THE SURFACE, AT THE ROUTE. An attempt the branch listing can see and whose records are the lab's own:
+// the body the route serves names all four standings as recorded, with the words those records carry.
+// Remove the gather from served_observation_attempts_surface_for_instance and this goes RED -- the four
+// standings fall to unreadable ("no per-attempt outcome records were gathered"), because the report can
+// no longer tell anything about an attempt it was never shown the records of.
+test fn attempts_served_surface_carries_each_attempt_recorded_outcome() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = surface_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_repo_seeded(instance: instance) {
+    false
+  } else if !report_branch_made(instance: instance, node: surface_recorded_node, key: surface_recorded_key) {
+    false
+  } else if !surface_records_written_at(instance: instance, node: surface_recorded_node, key: surface_recorded_key) {
+    false
+  } else {
+    let surface = served_observation_attempts_surface_for_instance(instance: instance)
+    string_contains(s: surface.body, pattern: surface_recorded_key)
+      && string_contains(s: surface.body, pattern: "\"change_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "change produced")
+      && string_contains(s: surface.body, pattern: "\"audit_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "approved")
+      && string_contains(s: surface.body, pattern: "the change meets its criteria")
+      && string_contains(s: surface.body, pattern: "\"review_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "changes_requested")
+      && string_contains(s: surface.body, pattern: surface_criterion_refused)
+      && string_contains(s: surface.body, pattern: "\"publication_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "published")
+      && !string_contains(s: surface.body, pattern: "\"change_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"change_standing\": \"unreadable\"")
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"unreadable\"")
+      && !string_contains(s: surface.body, pattern: "\"review_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"review_standing\": \"unreadable\"")
+      && !string_contains(s: surface.body, pattern: "\"publication_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"publication_standing\": \"unreadable\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
+
+// THE SURFACE, NOTHING RECORDED. The route sees the branch and the attempt recorded nothing: the body
+// reads all four standings unrecorded, each with the reason its absence was established, and claims no
+// verdict, no change and no publication. Same route, same shape as the claim above -- the difference in
+// what the dashboard shows is entirely the records, which is what a constant cannot survive.
+test fn attempts_served_surface_reads_an_unrecorded_outcome_as_unrecorded() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = surface_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_repo_seeded(instance: instance) {
+    false
+  } else if !report_branch_made(instance: instance, node: surface_unrecorded_node, key: surface_unrecorded_key) {
+    false
+  } else if !surface_empty_attempt_made_at(
+    instance: instance,
+    node: surface_unrecorded_node,
+    key: surface_unrecorded_key,
+  ) {
+    false
+  } else {
+    let surface = served_observation_attempts_surface_for_instance(instance: instance)
+    string_contains(s: surface.body, pattern: surface_unrecorded_key)
+      && string_contains(s: surface.body, pattern: "\"change_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "the commit step wrote no outcome record")
+      && string_contains(s: surface.body, pattern: "\"audit_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "no audit verdict is recorded for this attempt")
+      && string_contains(s: surface.body, pattern: "\"review_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "no review verdict is recorded for this attempt")
+      && string_contains(s: surface.body, pattern: "\"publication_standing\": \"unrecorded\"")
+      && string_contains(s: surface.body, pattern: "the attempt recorded no publication directory")
+      && !string_contains(s: surface.body, pattern: ": \"recorded\"")
+      && !string_contains(s: surface.body, pattern: ": \"unreadable\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
+
+// THE SURFACE, A RECORD THAT CANNOT BE READ. An unrecorded outcome and an unreadable one are different
+// facts and must never collapse: here the attempt's audit verdict member is present but is not the
+// document the audit writes, so the audit standing reads unreadable with the store's own reason in the
+// detail -- NOT unrecorded, which would let a corrupt record pass as a quiet attempt. The review lane,
+// which really does have no records, stays unrecorded beside it: the two words are chosen per lane, from
+// what that lane's records actually did.
+test fn attempts_served_surface_reads_an_unreadable_record_as_unreadable() -> Bool {
+  let stage = shell.Mktemp.Dir()
+  let instance = surface_instance(root: stage.path as String)
+  let observed = if !stage.success {
+    false
+  } else if !report_repo_seeded(instance: instance) {
+    false
+  } else if !report_branch_made(instance: instance, node: surface_unreadable_node, key: surface_unreadable_key) {
+    false
+  } else if !surface_directory_made_at(
+    instance: instance,
+    node: surface_unreadable_node,
+    key: surface_unreadable_key,
+    directory: AttemptDirectoryAudit,
+  ) {
+    false
+  } else if !surface_member_written_at(
+    instance: instance,
+    node: surface_unreadable_node,
+    key: surface_unreadable_key,
+    member: AttemptAuditVerdict { head_sha: surface_head },
+    content: "{ this is not the document the audit writes",
+  ) {
+    false
+  } else {
+    let surface = served_observation_attempts_surface_for_instance(instance: instance)
+    string_contains(s: surface.body, pattern: surface_unreadable_key)
+      && string_contains(s: surface.body, pattern: "\"audit_standing\": \"unreadable\"")
+      && string_contains(s: surface.body, pattern: join([surface_head, ".json"], ""))
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"unrecorded\"")
+      && !string_contains(s: surface.body, pattern: "\"audit_standing\": \"recorded\"")
+      && string_contains(s: surface.body, pattern: "\"review_standing\": \"unrecorded\"")
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: stage.path)
+  observed && cleaned.success
+}
