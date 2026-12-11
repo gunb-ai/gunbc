@@ -211,11 +211,23 @@ test fn one_wrapped_structured_argument_is_unreadable() -> Bool {
 // cause)`); `concat` is declared nowhere -- `grep -rn "^fn concat(" dag/ src/` is empty -- and both
 // `concat` and `count` DO have free-call arms in the generated dispatch
 // (src/v1/stage0/src/v1_interpreter_dispatch_generated.rs:102-103), so this is not a missing arm: the
-// name is unbound when the resolver walks a FOREIGN module's body under the claim's table. It is one
-// class with `count` at src/v2/lens/no_dual_representation_test/scan.dag:250, recorded as
-// gunbc.integration_concern.bare_count_refuses_on_the_native_resolver_outside_std_algebra, and the
-// crossing itself is the open row
-// gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign_callee_body.
+// name is unbound when the resolver walks a FOREIGN module's body under the claim's table. The class --
+// a bare free-call builtin name (no `.dag` declaration, host free-call arm) that the interpreter route
+// resolves and native resolve leaves unbound while walking a module body that is not the claim's own --
+// is recorded as gunbc.integration_concern.bare_free_call_builtin_name_refuses_at_native_resolve, with
+// its three measured sites: `count` at
+// src/v2/lens/no_dual_representation_test/scan.dag:250, this `concat`, and `concat` at
+// src/v2/lens/determinism.dag bytes 13868..13874. That third site is the decisive one: it belongs to the
+// OTHER known native consumer of the keyed read, the pre-existing
+// v2.test.claim.enforcement.determinism_transitive_witness identity `determinism_live_intra_holds`,
+// which refuses at prepare the same way (measured at
+// d032fb551ddfd94d070203a9f2b282f5bb58cefa; that file is untouched by this change --
+// `git diff --stat origin/main -- src/v2/lens/determinism.dag` is empty -- so its refusal is main's
+// condition, not this change's). So the keyed read has no consumer that obtains a native verdict today,
+// and this refusal is not particular to this witness. The eval-side row
+// gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign_callee_body is cited there
+// as a SUSPECTED relation (both are foreign-body crossings; that one bites at eval, this at resolve),
+// not as the same defect.
 //
 // Consequences, stated rather than papered over. (1) Neither identity is verified: no verdict was
 // obtained and the lane's own qualification refused (`positive_population_empty,
@@ -226,8 +238,10 @@ test fn one_wrapped_structured_argument_is_unreadable() -> Bool {
 // skeleton was imported to manufacture a verdict. (4) The fixture keeps its deleted original's spelling
 // `count(skeleton_call_route_fixture_rows)`: the lane never reached that site (its prepare stopped at the
 // read above), so this change did not re-spell it. (5) Restoration trigger: once a bare builtin name
-// resolves on the native resolver across the module crossing -- the capability the two register rows
-// name -- both claims run unchanged, and this comment is replaced by their verdicts and costs.
+// resolves on the native resolver across the module crossing -- the capability
+// gunbc.integration_concern.bare_free_call_builtin_name_refuses_at_native_resolve names (or the roadmap
+// node it is routed to, once that row has one) -- both claims run unchanged, and this comment is
+// replaced by their verdicts and costs.
 
 data skeleton_route_fixture_home: String = "v2.test.claim.enforcement.skeleton_call_route_fixture"
 
