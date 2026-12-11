@@ -58,7 +58,7 @@ import v2.std.fn_index { FnArrowDecl, FnArrowParam }
 import v2.std.grammar { node_atom_identity_optional }
 import v2.std.text { string_contains_char, string_head, string_join }
 import v2.std.member_declaration_kind { DeclaredDataMember, DeclaredFnMember, DeclaredMember }
-import v2.std.node { ArrowBodyEdge, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { ArrowBodyEdge, Edge, NodeKind, Transform, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
 
 // ---- what the producer refuses -----------------------------------------------------------------------------------------------
 //
@@ -694,7 +694,16 @@ fn positional_to(target: Node) -> Edge {
 }
 
 fn skeleton_walk_shape(node: Node) -> FnSkeleton {
-  skeleton_children(node: node, edges: node.children, kept: [], reaches: own_reaches(node: node))
+  skeleton_children(node: shape_as_conj(node: node), edges: node.children, kept: [], reaches: own_reaches(node: node))
+}
+
+// RED CONTROL: a named call is spelled as a bare conjunction, the pre-#10282 marshal spelling that
+// `application_head_read` answers `NotApplicationHead` for.
+fn shape_as_conj(node: Node) -> Node {
+  match node.kind {
+    ComputationNode { behavior: Transform } => Node { kind: TypeNode { connective: Conj }, children: node.children, occurrence_id: node.occurrence_id }
+    _ => node
+  }
 }
 
 // What a node reaches by itself: its own atom identity, read by the compiler's own atom reader
