@@ -62,15 +62,13 @@ test fn w_shared_type_consistency_guard_allows_consistent_leaf() -> Bool {
 data homonym_std_source: String = "module probe.homonym.std_value_ops\nimport std.decl_ref \{ DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref \}\nimport std.types \{ Bool, Int, List, String \}\n\nfn build() -> DeclarationRef \{ decl_ref(module_path: \"m\", decl_name: \"d\") \}\nfn build_variant() -> DeclarationRef \{ decl_field_ref(module_path: \"m\", decl_name: \"d\", field_name: \"f\") \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    WholeDeclaration => true\n    NamedField \{ field_name: _ \} => false\n    TypeParameter \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
 data homonym_foreign_source: String = "module fx.homonym.foreign_value_ops\nimport std.types \{ Bool, Int, List, String \}\n\ntype ForeignField = Whole | Named \{ name: String \}\ntype DeclarationRef \{\n  module_path: String\n  decl_name: String\n  field: ForeignField\n\}\n\nfn build() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Whole \} \}\nfn build_variant() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Named \{ name: \"f\" \} \} \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    Whole => true\n    Named \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
 
-test fn w_homonym_std_value_ops_emit_shared() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_std_source, "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
-}
-test fn w_homonym_foreign_value_ops_emit_own_representation() -> Bool {
+test data w_homonym_std_value_ops_emit_shared: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_std_source)), "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
   // MARKING-AGREES cell (manager msg_88fb0df5): the foreign DeclarationRef's own summary is marked
   // (its ForeignField enum field is a non-unit disjunction), agreeing with std's marked DeclarationRef,
   // so it renders IDENTICALLY to the std arm -- its OWN pub struct, at the SAME Rc answer -- and builds.
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_source, "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
-}
+test data w_homonym_foreign_value_ops_emit_own_representation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_source)), "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
 
 // MARKING-DIFFERS cell (manager msg_88fb0df5): a foreign, constant, all-scalar record literally named
 // DeclarationRef beside the imported (marked) std.decl_ref.DeclarationRef. One declarer marked, one
@@ -88,9 +86,8 @@ test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
 // declarer -- no disagreement exists -- renders bare (its own representation) and builds.
 data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Int \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\nfn read_local(r: DeclarationRef) -> Int \{ r.count \}\n"
 
-test fn w_homonym_marking_agrees_bare_renders_bare() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_only_const_source, "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
-}
+test data w_homonym_marking_agrees_bare_renders_bare: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_foreign_only_const_source)), "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
 
 // THE BARE-VS-DOTTED RETURN PAIR (the 1856 analog at unit scope). A fn whose
 // return is a marked shared std type (SourceSpan) spelled bare vs by full path
@@ -100,12 +97,10 @@ test fn w_homonym_marking_agrees_bare_renders_bare() -> Bool {
 data rcpair_bare_source: String = "module fx_rcpair_bare\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
 data rcpair_dotted_source: String = "module fx_rcpair_dotted\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->std.decl_ref.DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
 
-test fn w_rcpair_bare_emits_shared_return() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_bare_source, "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
-}
-test fn w_rcpair_dotted_emits_shared_return_identically() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_dotted_source, "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
-}
+test data w_rcpair_bare_emits_shared_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_bare_source)), "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
+test data w_rcpair_dotted_emits_shared_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(rcpair_dotted_source)), "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
 
 // THE PARTIALFUNCTION PAIR (node://adhoc-2340aeea-457, the gate-1c952465 E0282 shape): the same
 // program with an APPLIED-GENERIC return -- the shared std.algebra.PartialFunction declaration, so
@@ -118,12 +113,10 @@ test fn w_rcpair_dotted_emits_shared_return_identically() -> Bool {
 data pfpair_bare_source: String = "module fx_pfpair_bare\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
 data pfpair_dotted_source: String = "module fx_pfpair_dotted\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> std.algebra.PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
 
-test fn w_pfpair_bare_emits_shared_applied_return() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_bare_source, "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
-}
-test fn w_pfpair_dotted_emits_shared_applied_return_identically() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_dotted_source, "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
-}
+test data w_pfpair_bare_emits_shared_applied_return: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_bare_source)), "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
+test data w_pfpair_dotted_emits_shared_applied_return_identically: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(pfpair_dotted_source)), "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
 
 // THE CONTAINER PAIR (node://adhoc-2340aeea-457, first slice): the same program spelled BARE and
 // with EVERY container head by FULL PATH -- std.types.List/Map/Set each at a field, a parameter and a
@@ -147,12 +140,10 @@ fn container_pair_include_list() -> List<String> {
   ]
 }
 
-test fn w_container_pair_bare_emits_container_lowering() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_bare_source, "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
-}
-test fn w_container_pair_dotted_emits_the_same_lowering() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_dotted_source, "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
-}
+test data w_container_pair_bare_emits_container_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_bare_source)), "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
+test data w_container_pair_dotted_emits_the_same_lowering: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(container_pair_dotted_source)), "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
 
 // THE ALIAS-HOMONYM PAIR (manager ask-3, gate d7e2d39eca7). The corpus truth: dag/std/integer.dag declares
 // the transparent aliases `type NonNegativeInt = Nat` and `type PositiveInt = Nat where gt_zero` while
@@ -192,19 +183,18 @@ test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
 // fx_aliashom_run.rs:40/41/42 under the main binary 1393d2555eb7: main is wrong at alias sites, so it is
 // not the parity bar there). The container return keeps its Rc (container population); the Consumer
 // record itself stays Rc-wrapped (its field_type_map names the alias spellings, so it is not constant).
-test fn w_aliashom_alias_sites_render_target_answer() -> Bool {
   // Executed on the final head (binary sha256 739c9d6a8edb...): alias reference sites render the ALIAS
   // NAME, which the emitted crate defines as pub type PositiveInt = i64 / pub type NonNegativeInt = i64
   // at std_integer.rs:177/179 -- the target answer through the declaration. What must NOT appear is the
   // leaf-key wrap: Rc<PositiveInt>, Rc<NonNegativeInt> (main's defect, cargo E0308 x3 at
   // fx_aliashom_run.rs:40/41/42 on binary 1393d2555eb7). The value-flow build+run (7 -> 14, exit 0) is
   // the executed half of condition-1, recorded in the PR; this cell is the shape half.
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(aliashom_consumer_source, "src/fx_aliashom_consumer.rs", [
+test data w_aliashom_alias_sites_render_target_answer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(aliashom_consumer_source)), "src/fx_aliashom_consumer.rs", [
     "pub count: PositiveInt,",
     "pub plain: NonNegativeInt,",
     "pub fn use_alias(c: Rc<Consumer>, n: NonNegativeInt) -> Rc<Vec<i64>>"
   ], ["Rc<PositiveInt>", "Rc<NonNegativeInt>", "pub count: Rc<i64>", "pub plain: Rc<i64>", "n: Rc<i64>"])
-}
 
 // THE QUALIFIED OPTIONAL CONSTRUCTION PAIR (manager msg_4ca0940c, msg_cc08a51f):
 // a Present/Absent construction spelled bare and by full path lowers to the SAME
@@ -214,12 +204,11 @@ test fn w_aliashom_alias_sites_render_target_answer() -> Bool {
 // form) runs here for the first time.
 data optqual_source: String = "module fx.redctrl.optqual\nimport std.types \{ Int \}\nimport std.optional \{ Optional, Present, Absent \}\n\nfn mk_bare(x: Int) -> Optional<Int> \{\n  Present \{ value: x \}\n\}\n\nfn mk_qualified(x: Int) -> Optional<Int> \{\n  std.optional.Present \{ value: x \}\n\}\n\nfn mk_absent_bare() -> Optional<Int> \{\n  Absent\n\}\n\nfn mk_absent_qualified() -> Optional<Int> \{\n  std.optional.Absent\n\}\n"
 
-test fn w_optqual_present_bare_and_dotted_emit_some() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(optqual_source, "src/fx_redctrl_optqual.rs", [
+test data w_optqual_present_bare_and_dotted_emit_some: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(optqual_source)), "src/fx_redctrl_optqual.rs", [
     "Some(x.clone())",
     "std::option::Option::None"
   ], ["Optional::Present", "Optional::Absent"])
-}
 
 // THE FOREIGN-HOMONYM VARIANT CONTROL (manager msg_21fcdd15): a foreign coproduct whose
 // variants are LITERALLY named Present and Absent, constructed by full path, never rides
@@ -242,9 +231,8 @@ test fn w_foreign_variant_homonym_is_refused_before_lowering() -> Bool {
 //     it does not own.
 data foreign_opt_own_source: String = "module fx.redctrl.foreign_opt2\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = FxAbsent | FxPresent \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxPresent \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxAbsent\n\}\n"
 
-test fn w_foreign_variant_own_constructor_emits() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(foreign_opt_own_source, "src/fx_redctrl_foreign_opt2.rs", [
+test data w_foreign_variant_own_constructor_emits: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(foreign_opt_own_source)), "src/fx_redctrl_foreign_opt2.rs", [
     "Maybe::FxPresent",
     "Maybe::FxAbsent"
   ], ["Some(", "Option::None"])
-}
