@@ -4,9 +4,10 @@ module gunbc.integration_concern.estimate_derivation_sizing_lane_rows_are_red_on
 // is the witness that keeps an estimate from contradicting the tree it sits in, and five of its rows -- the four
 // that speak about a FINDINGS item whose population was never probed, and the live-read cleanliness row that reads
 // them -- answer DID-NOT-HOLD on a clean checkout of main, with no change of mine anywhere in the tree. Measured
-// 2026-12-11 with /cargo-target/release/gunbc (sha256:3e875d09968c1d973969ad751ecd3846aeb4cc2ddc491076c7d627c409075b55):
-// "30 claim(s): 25 held, 5 did not hold, 0 unobserved" at the head of #17796 AND the identical five at the tree of
-// main alone, so the failures are main's and not that branch's. They were found by accident, while checking that
+// 2026-12-11 with /cargo-target/release/gunbc (sha256:3e875d09968c1d973969ad751ecd3846aeb4cc2ddc491076c7d627c409075b55,
+// accepted as fresh against that checkout's build slice): "30 claim(s): 25 held, 5 did not hold, 0 unobserved" at the
+// head of gunbc#17796 AND the identical five at the tree of main alone (40ca8e765aa, and once before at c7ec125a6c6),
+// so the failures are main's and not that branch's. They were found by accident, while checking that
 // this neighbour of a carrier had not been disturbed by the estimate-overrun projection landing beside it. What
 // makes it a concern and not just a red test is the shape of it: the rows that fail are exactly the ones that
 // refuse to price an item nobody probed, which is the failure mode the sizing lane exists to make visible. If they
@@ -40,7 +41,7 @@ data estimate_derivation_sizing_lane_rows_are_red_on_main: IntegrationConcern = 
   question: "Are these five rows stale against a deliberate change in how a findings item is sized, or does estimate_answer no longer answer an unprobed findings item the way the rows state -- and whichever it is, does the sizing lane still refuse to price an unmeasured family? Decided by reading estimate_answer against the row criteria, not by re-greening the rows.",
   sightings: FreeSemigroup {
     head: ConcernSighting {
-      revision: "c7ec125a6c6d98a8825c9ff3f649c0c856f98045",
+      revision: "40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e",
       evidence: FreeSemigroup {
         head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.roadmap.roadmap_estimate_derivation_witness", decl_name: "an_unprobed_findings_item_is_listed_as_unsized") },
         tail: [
@@ -50,7 +51,7 @@ data estimate_derivation_sizing_lane_rows_are_red_on_main: IntegrationConcern = 
           CitesDeclaration { declaration: decl_ref(module_path: "test.claim.roadmap.roadmap_estimate_derivation_witness", decl_name: "the_live_reads_are_clean_while_the_sizing_lane_is_open") },
         ],
       },
-      account: "gunbc test --source-root dag --source-root src/v1 --source-root src/v2 //test/claim/roadmap/roadmap_estimate_derivation_witness:all at c7ec125a6c6 (main, this file's tree only) and again at the head of https://github.com/gunb-ai/gunbc/pull/17796 both report 30 claim(s): 25 held, 5 did not hold, 0 unobserved -- the same five names, verified by diffing the two failing-name lists (empty diff). The five: an_unprobed_findings_item_is_listed_as_unsized, an_unprobed_findings_item_names_its_family_and_probe, a_declared_population_item_still_prices_members_times_days, a_prerequisite_never_makes_a_price_a_contradiction, the_live_reads_are_clean_while_the_sizing_lane_is_open. Full claim-route output: https://github.com/gunb-ai/gunbc/pull/17796#issuecomment-7624339283 (section 4). Found while running the carrier's neighbours for that PR; nothing in that PR touched roadmap_estimate_derivation. No claim here says the rows are right -- the standing above says that is still undecided.",
+      account: "gunbc test --source-root dag --source-root src/v1 --source-root src/v2 //test/claim/roadmap/roadmap_estimate_derivation_witness:all at 40ca8e765aa (main, this file's tree only) and again at the head of https://github.com/gunb-ai/gunbc/pull/17796 both report 30 claim(s): 25 held, 5 did not hold, 0 unobserved -- the same five names, verified by diffing the two failing-name lists (empty diff). The five: an_unprobed_findings_item_is_listed_as_unsized, an_unprobed_findings_item_names_its_family_and_probe, a_declared_population_item_still_prices_members_times_days, a_prerequisite_never_makes_a_price_a_contradiction, the_live_reads_are_clean_while_the_sizing_lane_is_open. Full claim-route output: the comment "Claim runs (evidence) -- FINAL (rework)" on https://github.com/gunb-ai/gunbc/pull/17796, section 4 (the base run at 40ca8e765aa) and section 3 (the same module at the PR head). Found while running the carrier's neighbours for that PR; nothing in that PR touched roadmap_estimate_derivation. No claim here says the rows are right -- the standing above says that is still undecided.",
     },
     tail: [],
   },
