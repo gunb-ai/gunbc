@@ -14546,8 +14546,23 @@ pub fn load_entry_for_functions(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
+                let load_started = std::time::Instant::now();
+                let closure_files = record.source_indices.len();
                 let ctx =
                     make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
+                // THE RESTART'S OWN PRE-ENTRY RECEIPT (this node's control 2: the restart starts the
+                // stored product WITHOUT resolve or typing, WITH the pre-entry receipt showing it).
+                // The miss path reports below; a hit that returned silently left the restart with no
+                // receipt at all -- an operator could not tell a reuse from a run that never started.
+                // The load carries its OWN phase name: recording the zeroed closure_* rows, or
+                // borrowing `resolve_entry_graph_inclusive`, would report a load as a resolve. The
+                // two phase names a claim reads for "it resolved anyway" stay absent here, which is
+                // the fact the receipt is asked to show.
+                report_reuse_pre_entry_phases(
+                    load_started.elapsed(),
+                    source_roots,
+                    Some(closure_files),
+                );
                 return Ok((record.graph, ctx));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
@@ -14695,6 +14710,33 @@ fn report_pre_entry_phases(
     for line in take_lines() {
         eprintln!("{line}");
     }
+    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+}
+
+/// THE REUSE ARM'S PRE-ENTRY RECEIPT: the same shape as the resolve arm's -- its phase lines, its
+/// populations, its CPU and peak-RSS at the sampling point -- with ONE phase of its own,
+/// `stored_program_load`: the time to read the stored product and hand its graph to the evaluator.
+/// Nothing else is recorded, because nothing else happened: no closure stage ran, no demand layout
+/// was acquired, no typecheck computed. The names a restart must NOT carry (`resolve_entry_graph_
+/// inclusive`, `closure_typecheck`) are absent by construction, not by erasure.
+fn report_reuse_pre_entry_phases(
+    load_inclusive: std::time::Duration,
+    source_roots: &[String],
+    closure_files: Option<usize>,
+) {
+    use pre_entry_phase::{record, take_lines, PhaseScale};
+    record("stored_program_load", PhaseScale::Closure, load_inclusive);
+    for line in take_lines() {
+        eprintln!("{line}");
+    }
+    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+}
+
+/// THE TAIL EVERY PRE-ENTRY RECEIPT CARRIES, shared by the resolve arm and the reuse arm so the two
+/// arms of one comparison differ only in the phases they record: the populations (the indexed pool,
+/// the demand-acquired set, the resolved graph's source-index size) and the process's own CPU and
+/// peak RSS at this sampling point (getrusage RUSAGE_SELF -- a peak, not a resting size).
+fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: Option<usize>) {
     // POPULATIONS beside the times: `pool_modules` is the whole-tree indexed pool
     // (or `refused` when that index was never built — demand-acquired `gunbc run`
     // does not walk it). `demand_acquired_modules` is the layout-closure set.
