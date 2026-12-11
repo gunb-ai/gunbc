@@ -41470,6 +41470,22 @@ pub fn compiler_realized_synthesized_items(
             __result
         });
         let rows = v1_rt::concat(equality_rows.clone(), compiler_realization_rows());
+        let withheld_carriers = Rc::new({
+            let mut __result = Vec::new();
+            if ((scope.program_source_closure.clone().len() as i64) == 0) {
+                for row in rows.iter().cloned() {
+                    match (*row.clone()).clone() {
+                        RealizeRow::ArgumentFreeRow { key } => {
+                            if (key.module_path.clone() == scope.module_name.clone()) {
+                                __result.push(key.clone());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            __result
+        });
         let outcomes = Rc::new({
             let mut __result = Vec::new();
             for row in rows.iter().cloned() {
@@ -41536,7 +41552,51 @@ pub fn compiler_realized_synthesized_items(
             }
             __result
         });
-        v1_rt::concat(kept.clone(), synthesized_items.clone())
+        let refusal_items = Rc::new({
+            let mut __result = Vec::new();
+            for key in withheld_carriers.iter().cloned() {
+                __result.extend(
+                    (*refusal_carrier_declaration(module_name.clone(), key.decl_name.clone()))
+                        .iter()
+                        .cloned(),
+                );
+            }
+            __result
+        });
+        let replaced_refusal_names = Rc::new({
+            let mut __result = Vec::new();
+            for key in withheld_carriers.iter().cloned() {
+                __result.push(key.decl_name.clone());
+            }
+            __result
+        });
+        let kept_all = v1_rt::concat(kept.clone(), synthesized_items.clone());
+        let kept_all = v1_rt::concat(
+            {
+                let mut __result = Vec::new();
+                for item in kept_all.iter().cloned() {
+                    if !{
+                        let mut __found = false;
+                        for n in replaced_refusal_names.iter().cloned() {
+                            if (crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                item.clone(),
+                            ) == n.clone())
+                            {
+                                __found = true;
+                                break;
+                            }
+                        }
+                        __found
+                    } {
+                        __result.push(item);
+                    }
+                }
+                __result
+            },
+            refusal_items.clone(),
+        );
+        kept_all
     }
 }
 
@@ -41634,6 +41694,66 @@ pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> R
                 }
             }
         }
+    }
+}
+
+pub fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Rc<Vec<Rc<Node>>> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let list_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_ty = list_build.ty.clone();
+        let args = Rc::new({
+            let mut __result = Vec::new();
+            __result.push(crate::v1_std_core::make_expr_node(
+                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                Rc::new(ExprData::ExprLiteral {
+                    value: Rc::new(LiteralValue::LitStr {
+                        value: v1_rt::concat(
+                            "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER:".to_string(),
+                            module_name.clone(),
+                        ),
+                    }),
+                }),
+                Rc::new(vec![]),
+                Some(Rc::new(InferredNode::Resolved {
+                    node: string_type(),
+                })),
+                sp.clone(),
+            ));
+            __result
+        });
+        let target = Rc::new(ExprData::ExprRef {
+            name: v1_rt::concat(
+                "v2.compiler.module_file_read::read_module_source_text".to_string(),
+                "".to_string(),
+            ),
+            type_args: Rc::new(vec![]),
+        });
+        let call = crate::v1_std_core::make_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            target.clone(),
+            args.clone(),
+            Some(Rc::new(InferredNode::Resolved {
+                node: list_ty.clone(),
+            })),
+            sp.clone(),
+        );
+        let body = elaborated_expr_node(
+            "<running-program-closure-refused>".to_string(),
+            target,
+            args,
+            list_ty.clone(),
+            sp.clone(),
+        );
+        let _ = call;
+        Rc::new(vec![equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )])
     }
 }
 
