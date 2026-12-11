@@ -2,8 +2,17 @@ module test.claim.machine_intake.machine_intake_bmc_secure_state_forged_probe_wi
 
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  single_module_fixture,
+  rows_all,
+  row_count,
+  selector_classes,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -20,64 +29,123 @@ data forged_probe_source: String = "module probe_bmc_secure_state_forged\n\nimpo
 
 data harness_control_source: String = "module probe_bmc_secure_state_harness_control\nimport gunbc.machine_intake.bmc_secure { BmcSecurePhaseReceipt, bmc_secure_phase_receipt_evidence }\nimport gunbc.machine_intake.receipt { EvidenceRef }\nimport std.types { List }\nfn evidence_of(r: BmcSecurePhaseReceipt) -> List<EvidenceRef> { bmc_secure_phase_receipt_evidence(receipt: r) }\n"
 
-fn probe() -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(forged_probe_source)
-}
-
-fn blocking_count_for_class_and_subject(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows
-        |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
-        |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
-
-fn blocking_count_for_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      rows |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-  }
-}
 
 
 
-test fn the_harness_runs_and_a_clean_source_emits_none_of_the_wall_classes() -> Bool {
-  let c = compile_dag_diagnostic_census(harness_control_source)
-  blocking_count_for_class(c: c, wanted: "SoleConstructorViolation") == 0
-    && blocking_count_for_class(c: c, wanted: "ConstructorCallAdmissionRefused") == 0
-    && blocking_count_for_class(c: c, wanted: "DeclaredTypeNotInhabited") == 0
+
+
+
+
+
+test fn the_harness_runs_and_a_clean_source_emits_none_of_the_wall_classes() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(harness_control_source)),
+      selector_classes(["SoleConstructorViolation"], severity_blocking()),
+      cmp_eq(),
+      0
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(harness_control_source)),
+      selector_classes(["ConstructorCallAdmissionRefused"], severity_blocking()),
+      cmp_eq(),
+      0
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(harness_control_source)),
+      selector_classes(["DeclaredTypeNotInhabited"], severity_blocking()),
+      cmp_eq(),
+      0
+    )
+  ])
 }
 
 // Every carrier of the phase is unwritable outside its module: the observer instant, the observation,
 // the stored and fetched generations, the plan, the application receipt and the phase receipt.
-test fn every_sealed_carrier_of_the_phase_refuses_a_foreign_literal() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "ObserverClockInstant") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "BmcAccountStateObservation") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "ManagedCredentialGenerationStored") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "ManagedCredentialGenerationFetched") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "BmcAccountActionPlan") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "BmcAccountApplication") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "BmcSecurePhaseReceipt") >= 1
+test fn every_sealed_carrier_of_the_phase_refuses_a_foreign_literal() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "ObserverClockInstant", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "BmcAccountStateObservation", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "ManagedCredentialGenerationStored", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "ManagedCredentialGenerationFetched", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "BmcAccountActionPlan", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "BmcAccountApplication", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "BmcSecurePhaseReceipt", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
 
 // The modeled observer clock, and the witness's fixture-citation route helper, refuse a caller they
 // do not admit.
-test fn the_modeled_observer_clock_refuses_an_outside_caller() -> Bool {
-  blocking_count_for_class_and_subject(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "observer_clock_modeled") >= 1
-    && blocking_count_for_class_and_subject(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "cited_lab_route_managed_user") >= 1
+test fn the_modeled_observer_clock_refuses_an_outside_caller() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "observer_clock_modeled", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "cited_lab_route_managed_user", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
 
 // THE FIELD ROUTE. A controller reading placed in an ordering FIELD is the route the compiler defect
 // leaves open (gunbc.recurring_failure_mode record_field_admits_a_distinct_product_value), so every
 // record carrying an observer instant is sealed and the literal refuses at the seal.
-test fn a_controller_clock_reading_in_an_ordering_field_refuses_at_the_seal() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "ObservedReading") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "ObservedPublishedAccount") >= 1
+test fn a_controller_clock_reading_in_an_ordering_field_refuses_at_the_seal() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "ObservedReading", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "ObservedPublishedAccount", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
 
 // A controller's own clock reading cannot be passed as the observation's read floor, the ordering
@@ -92,51 +160,135 @@ test fn a_controller_clock_reading_in_an_ordering_field_refuses_at_the_seal() ->
 // own modeled observer schedule, and the live read is bmc_secure_state_live_read_frontier. The wall is
 // therefore construction-level (who may mint), where it was an argument-type refusal before, and that
 // argument-type refusal is no longer emitted because the call no longer reaches argument judgement.
-test fn a_controller_clock_reading_cannot_be_the_read_floor() -> Bool {
-  blocking_count_for_class_and_subject(c: probe(), wanted: "ConstructorCallAdmissionRefused", subject: "observed_bmc_account_state") >= 1
+test fn a_controller_clock_reading_cannot_be_the_read_floor() -> CompileFixtureRow {
+  row_count(
+    single_module_fixture(inline_fixture_module(forged_probe_source)),
+    selector_located("ConstructorCallAdmissionRefused", "observed_bmc_account_state", severity_blocking()),
+    cmp_at_least(),
+    1
+    )
 }
 
 // THE PROJECTION IS NOT A CONSTRUCTOR PROXY (side-chat review of 8960bbe511). An outside call to
 // project_managed_administrator_readback -- the function that returns the sealed readback -- refuses at
 // its admission, as does an outside call to the observation's own mint.
-test fn the_readback_projection_and_the_observation_mint_refuse_an_outside_caller() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "project_managed_administrator_readback") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "observed_bmc_account_state") >= 1
+test fn the_readback_projection_and_the_observation_mint_refuse_an_outside_caller() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "project_managed_administrator_readback", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "observed_bmc_account_state", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
 
 // THE DRY REALIZATION'S MINTS ARE NOT CONSTRUCTOR PROXIES (follow-up to #13242). An outside call turning
 // a number into a sealed observer instant, a reading or a published-account reading, or reaching the dry
 // read or the dry apply with a chosen schedule, refuses at the function's admission. The seed does not
 // refuse a record at an EpochMs formal (gunbc#13385), so these admissions are the wall.
-test fn the_dry_realization_mints_refuse_an_outside_caller() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "dry_bmc_account_instant") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "observed_reading") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "observed_published_account") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "dry_read_bmc_account_state") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "dry_apply_bmc_account_plan") >= 1
+test fn the_dry_realization_mints_refuse_an_outside_caller() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "dry_bmc_account_instant", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "observed_reading", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "observed_published_account", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "dry_read_bmc_account_state", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "dry_apply_bmc_account_plan", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
 
 // THE READ HELPERS ARE NOT CONSTRUCTOR PROXIES EITHER (side-chat review of 99ade6b1d5). An outside call
 // through each wrapper that returns a sealed observation or reading -- the witness's read, read_with,
 // read_in and secured_read, and the dry realization's dry_probe and dry_published_lan_probes -- refuses
 // at that wrapper's own admission, not only at the mints beneath it.
-test fn the_read_helpers_refuse_an_outside_caller() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "read") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "read_with") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "read_in") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "secured_read") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "dry_probe") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "dry_published_lan_probes") >= 1
+test fn the_read_helpers_refuse_an_outside_caller() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "read", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "read_with", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "read_in", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "secured_read", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "dry_probe", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "dry_published_lan_probes", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
 
 // THE DERIVED RETIREMENT IS A SEAL TOO (review of gunbc#15317, P2). A retirement written as a literal outside
 // gunbc.machine_intake.bmc_secure refuses at its seal, and an outside call to derive_shared_store_retirement
 // -- which would let a caller choose the served surfaces and skip the dry read -- refuses at its admission.
-test fn the_derived_retirement_refuses_a_foreign_literal_and_an_outside_derivation() -> Bool {
-  let c = probe()
-  blocking_count_for_class_and_subject(c: c, wanted: "SoleConstructorViolation", subject: "SharedStoreRetirement") >= 1
-    && blocking_count_for_class_and_subject(c: c, wanted: "ConstructorCallAdmissionRefused", subject: "derive_shared_store_retirement") >= 1
+test fn the_derived_retirement_refuses_a_foreign_literal_and_an_outside_derivation() -> CompileFixtureRow {
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("SoleConstructorViolation", "SharedStoreRetirement", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(forged_probe_source)),
+      selector_located("ConstructorCallAdmissionRefused", "derive_shared_store_retirement", severity_blocking()),
+      cmp_at_least(),
+      1
+    )
+  ])
 }
