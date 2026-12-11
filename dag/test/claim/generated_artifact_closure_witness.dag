@@ -5,10 +5,13 @@ import std.algebra { FreeMonoid, contains }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.text { string_eq }
 import v2.lens.module_graph {
+  KeyedImportFoldComplete,
+  KeyedImportFoldRefused,
   ModuleDeclarationFact,
   ModuleDependencyEdge,
   dependency_closure,
-  import_closure_live
+  import_closure_live,
+  no_paths
 }
 import gunbc.generated_artifact {
   generated_artifact_closure_excludes_forbidden,
@@ -71,10 +74,15 @@ test fn an_entry_that_imports_only_the_registry_rows_is_admitted() -> Bool {
 // returned nothing, or that stopped at the entry, would pass the exclusion vacuously; the os_install
 // conjunction is what stops it.
 test fn the_real_registry_closure_excludes_the_renderer_and_the_admission_chain() -> Bool {
-  let closure = import_closure_live(
+  let closure = match import_closure_live(
     entry_path: "dag/gunbc/generated_artifact.dag",
     pool_roots: []
-  )
+  ) {
+    // A refused fold is not a closure to grade (P1-3c fail-closed): this claim's entry is a
+    // real program whose modules all answer the keyed door, so Refused is this claim's red.
+    KeyedImportFoldRefused { module: _, cause: _ } => no_paths
+    KeyedImportFoldComplete { paths: p } => p
+  }
   generated_artifact_closure_excludes_forbidden(closure: closure)
     && !contains(xs: closure, item: "dag/gunbc/generated_artifact_merge_driver.dag", eq: string_eq)
     && contains(xs: closure, item: "dag/gunbc/os_install.dag", eq: string_eq)

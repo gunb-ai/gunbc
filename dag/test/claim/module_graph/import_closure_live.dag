@@ -2,13 +2,18 @@ module test.claim.module_graph.import_closure_live
 
 import std.algebra { FreeMonoid, contains, fold_list, for_all, list_snoc_item }
 import v2.lens.module_graph {
+  KeyedImportFoldComplete,
+  KeyedImportFoldRefused,
   ModuleDeclarationFact,
   ModuleDependencyEdge,
   build_dependency_adjacency,
   dependency_closure_over_adjacency,
   import_closure_live,
-  no_paths
+  no_paths,
+  running_program_source_closure
 }
+import test.claim.module_graph.closure_chain_root { root_pair }
+import test.claim.module_graph.reference_only_consumer { consumed_tag }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -40,6 +45,10 @@ data chain_leaf: String = "dag/test/claim/module_graph/closure_chain_leaf.dag"
 data chain_closure: FreeMonoid<String> = [chain_root, chain_mid_a, chain_mid_b, chain_leaf]
 
 data bogus_never_imported: String = "dag/test/claim/module_graph/__closure_chain_bogus__.dag"
+data reference_only_consumer_path: String = "dag/test/claim/module_graph/reference_only_consumer.dag"
+data reference_only_provider_path: String = "dag/test/claim/module_graph/reference_only_provider.dag"
+data disagree_consumer: String = "dag/test/claim/module_graph/disagree_consumer.dag"
+data disagree_provider_module: String = "test.claim.module_graph.disagree_provider"
 
 fn string_eq(a: String, b: String) -> Bool {
   a == b
@@ -87,10 +96,60 @@ fn chain_with_bogus() -> FreeMonoid<String> {
 // native_route_refuses_a_demanded_kernel_callable_intrinsic_the_host_binds -- this module now
 // imports its fold helpers from std.algebra so callees resolve).
 test fn the_live_keyed_join_equals_the_declared_golden() -> Bool {
-  let derived = import_closure_live(entry_path: chain_root, pool_roots: [])
-  set_equal(xs: derived, ys: chain_closure)
-    && set_equal(xs: derived, ys: chain_without_member()) == false
-    && set_equal(xs: derived, ys: chain_with_bogus()) == false
+  match import_closure_live(entry_path: chain_root, pool_roots: []) {
+    // A REFUSED fold is not a closure: the claim that once passed on a silently-truncated
+    // list now refuses to grade one (P1-3c). The controlled chain answers Complete; anything
+    // else is this claim's red.
+    KeyedImportFoldRefused { module: _, cause: _ } => false
+    KeyedImportFoldComplete { paths: derived } =>
+      set_equal(xs: derived, ys: chain_closure)
+        && set_equal(xs: derived, ys: chain_without_member()) == false
+        && set_equal(xs: derived, ys: chain_with_bogus()) == false
+  }
+}
+
+// THE FOLD REFUSES A MISMATCHED MODULE (P1-3c). disagree_consumer imports the file at the
+// path the name `disagree_provider` derives, and that file's header declares a DIFFERENT
+// module. The keyed door answers ModuleFileDisagrees; the fold must stop and name the
+// module -- it used to mark the file visited, drop its edges and hand back a
+// successful-looking list missing everything behind the mismatch.
+test fn the_live_keyed_fold_refuses_a_module_that_disagrees() -> Bool {
+  match import_closure_live(entry_path: disagree_consumer, pool_roots: []) {
+    KeyedImportFoldRefused { module: m, cause: _ } => m == disagree_provider_module
+    KeyedImportFoldComplete { paths: _ } => false
+  }
+}
+
+// THE PRODUCER ITSELF, AGAINST A DECLARED POPULATION, ON THE CONTROLLED FIXTURE (P1-3a/b).
+// This entry CONTAINS the seam call, so the compiled-in list the compiler hands the
+// realization pass IS this run's admitted closure. The expectation is authored, not read
+// off the producer: the chain's four paths (the import half) and the consumer's path
+// arrive through import declarations; the provider's path arrives ONLY through the
+// reference demand of the consumer's parse -- the second edge source the import-only fold
+// above cannot see. Losing that source drops the provider path and turns THIS claim red by
+// name. The producer's list additionally contains this entry's own doors (module_graph and
+// its imports); that surplus is this program's truth, not the chain's, and the claim says
+// nothing about it -- the differential's positive half is the declared population's
+// presence, and no path outside the program can appear because admission is the only door.
+fn producer_lists_declared() -> Bool {
+  let produced = running_program_source_closure()
+  contains(xs: produced, item: chain_root, eq: string_eq)
+    && contains(xs: produced, item: chain_mid_a, eq: string_eq)
+    && contains(xs: produced, item: chain_mid_b, eq: string_eq)
+    && contains(xs: produced, item: chain_leaf, eq: string_eq)
+    && contains(xs: produced, item: reference_only_consumer_path, eq: string_eq)
+    && contains(xs: produced, item: reference_only_provider_path, eq: string_eq)
+    && !contains(xs: produced, item: bogus_never_imported, eq: string_eq)
+}
+
+test fn the_compiled_in_producer_lists_the_declared_population() -> Bool {
+  // The fixture bindings resolve AND evaluate through the very edges this claim grades:
+  // root_pair through the chain's imports, consumed_tag through the consumer's bare
+  // qualified reference (no import). If either edge source were missing from the loader,
+  // this entry would not resolve, let alone answer here.
+  root_pair == "leaf"
+    && consumed_tag == "reference-only"
+    && producer_lists_declared()
 }
 
 // THE SUPPLIED JOIN RESULT (witness_one): the chain's adjacency as DATA -- the same two shapes the

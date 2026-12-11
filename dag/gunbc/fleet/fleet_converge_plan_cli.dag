@@ -59,7 +59,7 @@ import std.types { String, List, Bool, NonEmptyStr, Int, GitRef }
 import std.integer { int_to_decimal_string }
 import std.durable_compare_and_set { cas_generation_count }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.algebra { trim, length }
+import std.algebra { trim, length, fold_list }
 import std.content_hash { serialize_content_hash }
 import extdeps.filesystem.filesystem_io {
   Filesystem,
@@ -258,6 +258,7 @@ import gunbc.fleet.fleet_converge_receipt {
   ReceiptWritten, ReceiptWriteRefused,
   read_fleet_converge_plan_receipt_at, FleetConvergePlanReceiptDecoded, FleetConvergePlanReceiptUnreadable,
   fleet_converge_plan_receipt_identity_hex,
+  fleet_converge_plan_receipt_closure_identity_suffix,
   admit_apply_plan_binding, PlanBindingAdmitted, plan_binding_admission_text,
   PlanBindingRunIdMismatch, PlanBindingHashMismatch, PlanBindingRevisionMismatch, PlanBindingRepositoryMismatch,
 }
@@ -1916,5 +1917,107 @@ fn descending_plan_reuse_verdict(dispatch_tip: String, plan_revision: String) ->
         plan_revision: plan_revision,
         plan_receipt: plan_receipt,
       )
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE P1-2 RECEIPT-PARITY MEASUREMENT SURFACE
+// (gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+// manager msg_f2535636 P1-2). Two things, one purpose: the source closure handed to a
+// plan receipt must survive the REAL receipt construction and identity route, ordered,
+// on either side of the consumer switch. The companion probe commit puts the same text
+// onto the base tree (red-control/
+// running-program-closure-is-compiler-generated-receipt-base), with exactly one
+// recorded substitution: where this probe reads the compiler-supplied
+// `running_program_source_closure()`, the base leg reads the closure the production
+// consumer used at that revision, `import_closure_live(entry_path:, pool_roots:)`.
+// Everything else -- entry, binding fields, receipt construction, the identity route --
+// is letter-identical on both trees, so what is compared is not a verdict but the
+// produced closure, its recorded order and the serialized identity material, from the
+// same source. NOTHING HERE DEPLOYS: no environment is read, no lease
+// is contacted, no artifact is written -- the receipt is constructed, its identity route
+// is executed, and the answer is returned as data.
+// ────────────────────────────────────────────────────────────────────────────
+
+fn p2_parity_contains(xs: List<String>, item: String) -> Bool {
+  fold_list(
+    xs: xs,
+    empty: false,
+    cons: fn(acc, x) { acc || x == item }
+  )
+}
+
+fn p2_receipt_parity_binding() -> ActionsRunBinding {
+  // Constant binding fields: the identity hex must be comparable ACROSS the two trees,
+  // so the probe binds nothing from the environment.
+  ActionsRunBinding {
+    repository: "gunb-ai/gunbc",
+    workflow_ref: "parity-probe",
+    run_id: "running-program-closure-parity",
+    run_revision: "parity-probe",
+    execution_revision: "parity-probe"
+  }
+}
+
+fn p2_receipt_parity_closure(paths: List<String>, entry_path: String) -> FleetConvergePlanReceipt {
+  FleetConvergePlanReceipt {
+    run: p2_receipt_parity_binding(),
+    observed_host: "parity-probe",
+    scope_wire: "parity-probe",
+    member_set_fingerprint_hex: "parity-probe",
+    plan_artifact_hash: "parity-probe",
+    observed_baseline_hex: "parity-probe",
+    prior_generation: 0,
+    planned_generation: 1,
+    lease_key: "parity-probe",
+    lease_resource_fingerprint: "parity-probe",
+    lease_owner_fingerprint: "parity-probe",
+    lease_generation: 0,
+    apply_terminal: FullyApplied,
+    source_closure: Present { value: FleetConvergePlanSourceClosure {
+      paths: paths,
+      entry_path: entry_path,
+      pool_roots: fleet_converge_plan_cli_pool_roots,
+    } },
+  }
+}
+
+fn p2_receipt_parity_probe_text() -> String {
+  let paths = running_program_source_closure()
+  let entry_path = match fleet_converge_plan_cli_entry {
+    Absent => "ABSENT-ENTRY"
+    Present { value: p } => p
+  }
+  let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
+  join([
+    "CLOSURE|", join(paths, ","), "\n",
+    "SUFFIX|", fleet_converge_plan_receipt_closure_identity_suffix(r: r), "\n",
+    "IDENTITY|", fleet_converge_plan_receipt_identity_hex(r: r), "\n"
+  ], "")
+}
+
+// THE MEASUREMENT RUN (compiled route): `gunbc run --source-root dag --source-root src/v2
+// --entry dag/gunbc/fleet/fleet_converge_plan_cli.dag --function p2_receipt_parity_probe_text`.
+// The emitted stdout is the before/after
+// artifact; the claim below is the same entry's interpreter-route leg.
+test fn fleet_converge_plan_cli_p2_receipt_parity_probe() -> Bool {
+  let paths = running_program_source_closure()
+  let entry_path = match fleet_converge_plan_cli_entry {
+    Absent => ""
+    Present { value: p } => p
+  }
+  if length(xs: paths) == 0 || entry_path == "" {
+    false
+  } else {
+    let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
+    // The ordered path list survives the record, and the suffix is the recorded ORDER
+    // rendered by the real route -- entry, roots, closure, in that fixed order, each
+    // list comma-joined in recorded order. A re-sort changes the suffix, and this claim
+    // is where a re-sort would show up.
+    fleet_converge_plan_receipt_closure_identity_suffix(r: r)
+      == join(["|closure_entry=", entry_path,
+               "|closure_roots=", join(fleet_converge_plan_cli_pool_roots, ","),
+               "|closure=", join(paths, ",")], "")
+      && p2_parity_contains(xs: paths, item: entry_path)
   }
 }

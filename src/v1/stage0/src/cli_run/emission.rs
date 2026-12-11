@@ -141,26 +141,15 @@ pub(super) fn prepare(
     }) {
         return stopped("root-admission", cause);
     }
-    // THE LOADER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE (manager ruling 2026-12-07: host-handed
-    // program data, threaded into the realization pass for the ArgumentFreeRow key; never a tree read
-    // at synthesis). Entry-subject compiles know their entry and pool roots; every other subject hands
-    // [] and the row refuses, leaving the authored seam declaration -- inert, honest, never fabricated.
-    let options = {
-        let base = v1_compiler_compile::default_compile_pipeline_options();
-        match &request.subject {
-            super::CompileSubject::Entry(entry_path) => {
-                Rc::new(v1_compiler_compile::CompilePipelineOptions {
-                    program_source_closure: Rc::new(
-                        crate::cli_run::program_source_closure(entry_path, source_roots, &[])
-                            .into_iter()
-                            .collect::<im::Vector<String>>(),
-                    ),
-                    ..(*base).clone()
-                })
-            }
-            _ => base,
-        }
-    };
+    // THE COMPILER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE (node
+    // gunbc.plans.interpreter_back_doors::running-program-closure-is-compiler-generated,
+    // manager P1-1 ruling): the entry subject's compile goes through the demand
+    // acquisition, and `settle_with` hands the admitted layout closure to every
+    // round -- this route never derives it beside the loader. The PrimaryRoot
+    // subject compiles outside an acquisition and keeps the default []; the
+    // subject row then refuses, leaving no carrier -- an honest refusal, never
+    // a fabricated closure.
+    let options = v1_compiler_compile::default_compile_pipeline_options();
     let (sources, resolved) = match &request.subject {
         CompileSubject::Entry(entry_path) => {
             // The entry is a FILE, so it is anchored against the workspace root directly rather
