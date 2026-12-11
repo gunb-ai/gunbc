@@ -1409,3 +1409,303 @@ fn type_summary_with_key(summary: TypeSummary, key: String) -> TypeSummary {
 }
 
 data emit_dependency_registration_dissolve_on_note: DissolutionCondition = unbound_dissolution(description: "dissolve-on (FreeMonoid pass 2026-07-20): collect emitted cross-module type/path refs during emit into one authority; derive (a) use-lines via build_shared_types + reference_derived_use_line_plan and (b) closure pub-mod membership via emit_lib_rs_from_paths from that set. Instance-patch interim: closure projections (v1.compiler.closure_stub_v2_std_text_rust and closure_stub_v2_std_integer_rust) when refs exist but the real v2.std.text or v2.std.integer module is absent from narrow typed.modules — projections are NOT parallel modeling authorities (see each stub module dissolve_on_note); they dissolve when the ref set includes the real module in the closure.")
+
+// ---------------------------------------------------------------------------
+// THE SHARED/Rc REFERENCE DECISION AND ITS THREE MACHINE-SCALAR ASKS.
+// Moved from v1.compiler.emit_rust here (manager ruling msg_5cc409a9 point 1) so the decision
+// sits with SharedTypes and both the v1 renderer (v1.compiler.emit) and the Rust emitter
+// (v1.compiler.emit_rust) reach it as an UPSTREAM call -- no downward edge from this module to
+// either. One mint, one predicate, three entrances of the ONE realization authority
+// (v1.compiler.coercion.realization_host_numeric_spelling); the v1.compiler.emit_rust copies are
+// thin delegating wrappers. The predicate refuses the shared layer for machine scalars and for
+// aliases (manager rulings msg_aaa66f6e / msg_c3fa0cb3 / msg_02a7f0bb); rendering stays with the
+// ordinary realization path.
+// ---------------------------------------------------------------------------
+// A NUMERIC machine scalar is never raised to a reference layer -- see
+// rust_carrier_realizes_as_machine_scalar. This is the applied-TYPE-ARGUMENT half of the same
+// decision: the arm below has already resolved the carrier to a scalar spelling, and the
+// shared-wrap rule then re-decides it from the leaf NAME's shared_types membership, producing
+// `Rc<i64>` in argument position (`Measure<Q, S, Rc<i64>>`) while the parameter position of the
+// same declaration renders bare. That asymmetry is worse than either uniform answer: it yields
+// `Rc<i64> * i64`, an operator refusal that neither position produces alone.
+//
+// Scope is the same as the parameter-side guard and deliberately no wider: only the numeric
+// authority suppresses the wrap. rust_scalar_checkpoint_reference_base also answers for
+// lookup_checkpoint rows that are NOT machine scalars (String is the live one), and those may
+// legitimately be shared, so widening this to every checkpoint row is a separate cut.
+// type_reference_decl_file reads the DECLARING module off the reference's resolved inference, and
+// falls back to the reference's own file when no inference is bound -- which is every type
+// argument inside a record FIELD's type expression (field type exprs are not inferred). At that
+// position `Nat` in `Measure<Time, S, Nat>` therefore answered dag/std/realization_schedule.dag,
+// not dag/std/nat.dag, so the native-alias row could not fire and the argument rendered as the
+// shared carrier `Rc<Nat>` while every signature rendered it `i64` (E0308 x8 across std_measure,
+// std_realization_schedule, std_cache_interface, std_realization_measurement; E0369 x1). The
+// binding is still decidable from the env: the reference's leaf name resolves to one declaration
+// in the referencing module's scope. Accepted only when that declaration IS named by the leaf,
+// so an alias's right-hand side node can never stand in for the alias.
+// A node that IS its own declaration carries its provenance on its own span, and the env
+// bare-leaf lookup must not pre-empt it. Inference substitutes the RESOLVED declaration into a
+// data annotation's type-argument position, so `BooleanAlgebra<v2.std.logic.Bool>` reaches the
+// emitter with the arg BEING the `type Bool = True | False` declaration itself -- Disj
+// connective, True/False children, ident_span in src/v2/std/logic.dag, no Resolved wrapper
+// (measured on the XL-N probe closure; the python.rs:328 / typescript.rs:177 E0308 pair on the
+// self-host compile-phase frontier). The bare-leaf arm re-resolves that leaf in the REFERENCING
+// module's scope, where post-#9813 a kernel-shadowed spelling answers the KERNEL declaration
+// (lookup_type_by_name "Bool" binds the kernel Bool), so the structural enum rendered as host
+// `bool` against a value of BooleanAlgebra<Bool>. The connective is the discriminator: a
+// reference node is a bare name (NoConnective), while a node carrying Conj/Disj structure IS
+// the declaration, and type_reference_provenance's own-span fallback (v1.compiler.core
+// declaration_provenance_of) already answers that shape correctly -- CorpusDeclared on the
+// span's own file, which structural_declaration_modules_for then matches.
+fn type_reference_provenance_in_env(n: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeDeclarationProvenance {
+  match n.inferred {
+    Present { value: Resolved { node: _ } } => v1.std.core.type_reference_provenance(n: n)
+    _ =>
+      let node_is_own_declaration = n.connective == Conj || n.connective == Disj
+      if node_is_own_declaration {
+        v1.std.core.type_reference_provenance(n: n)
+      } else {
+      let leaf = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+      if leaf == "" { v1.std.core.type_reference_provenance(n: n) }
+      else {
+        match v1.compiler.infer_env.lookup_type_by_name(env: env, name: leaf) {
+          Present { value: decl } =>
+            if authored_name_at(source_indices: source_indices, node: decl) == leaf {
+              v1.std.core.declaration_provenance_of(item: decl)
+            } else { v1.std.core.type_reference_provenance(n: n) }
+          Absent => v1.std.core.type_reference_provenance(n: n)
+        }
+      }
+      }
+  }
+}
+// The env-consulting mint: same decision, taken from the provenance this module can recover when
+// inference did not resolve the reference. THE SAME IDENTITY GATE as coercion's type_reference_realization
+// and declaration_realization entrances (side-chat P2 on 4ce92866998: this is the third identity-bearing
+// entrance; ungated, an env-resolved reference to a non-home kernel-spelled declaration still took the
+// bare-name row). No carried identity keeps the bare-name table answer -- same Absent arm as those gates.
+fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeRealizationDecision {
+  let resolved = match n.inferred {
+    Present { value: Resolved { node: rt } } => rt
+    // CompilerError / TypeVariable / Divergent carry no resolved node: same fallback as Absent.
+    _ => match v1.compiler.infer_env.lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
+  }
+  let identity_ok = match resolved.declaration {
+    Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+    Absent => true
+  }
+  if !identity_ok && v1.compiler.coercion.target_has_checkpoint_row(target: Rust, name: dag_name) {
+    v1.compiler.coercion.home_gate_refused_decision()
+  } else {
+    v1.compiler.coercion.type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
+  }
+}
+// A carrier that realizes as a MACHINE SCALAR is a value, and a value is never raised to a
+// reference layer. `Rc<i64>` is not a sharing decision, it is a category error: every arithmetic
+// and comparison operator refuses on it, which is why one wrong decision produces many sites.
+//
+// WHAT THE GUARDED RULE DECIDES FROM, and why neither fact is about the carrier: membership by
+// LEAF NAME against shared_types, guarded by rust_type_is_rc_wrapped, which is a string PREFIX
+// test for "Rc<" against the already-rendered text. So the same carrier reached by two spellings
+// is decided twice, and the prefix guard cannot see a layer through an alias.
+//
+// MEASURED on the emitted 05_eval closure at the Root B base, where `Nat` realizes natively as
+// i64: 172 scalar-wrap spellings -- 12 literal `Rc<i64>` and 160 `Rc<Nat>`. Those are ONE category
+// error in two spellings, and both appear on a single emitted line, e.g.
+//   measure_scale_fraction_floor<Q, S>(m: Rc<Measure<Q, S, Rc<i64>>>, num: Rc<Nat>, ...)
+// the type argument rendering the primitive and the parameter rendering the alias. One wrap
+// decision reached by two rendering paths, not two defects. (An earlier census of this population
+// said 12: it grepped the rendered primitive form and silently missed the alias form -- the same
+// spelling-for-type substitution this guard exists to stop.)
+//
+// Before Root B the identical defect wore a different surface: `Nat` was
+// `Rc<CommutativeSemiring<Magnitude>>`, the use site rendered the spelling `Nat` (which does not
+// begin with "Rc<", so the prefix guard read it as unwrapped) and raised a second layer to
+// `Rc<Rc<CommutativeSemiring<Magnitude>>>`. One position-blind rule, two representations, both
+// wrong -- so the repair belongs on the carrier's realization, not on either rendering.
+//
+// The verdict comes from the SINGLE existing authority (rust_seed_host_numeric_alias, via the
+// declaring file) rather than from inspecting rendered text, so no second wrap roster is authored.
+// Scope, stated rather than implied: this closes the NUMERIC scalar case, which is the whole of
+// the measured Rc<primitive> population. It deliberately does NOT consult lookup_checkpoint, whose
+// rows include non-scalar carriers such as String that may legitimately be shared; widening there
+// is a separate cut with its own evidence.
+//
+// RUNG (gunbc.design_argument::guarantee_ladder): MITIGATABLE, not structural, and the ceiling is inherited rather than novel.
+// rust_seed_host_numeric_alias keys on a NAME plus a declaring-file check, not on resolved
+// declaration identity -- the same ceiling checkpoint_table_bypasses_identity_note records for the
+// neighbouring table. So this makes the numeric-scalar wrap not happen; it does not make a wrapped
+// scalar unwritable. The next rung is the modeled layer transition wrap_decision.dag already
+// names, at which point an agreeing flow is DERIVED rather than guarded.
+fn rust_carrier_realizes_as_machine_scalar(n: Node, type_name: String) -> Bool {
+  match v1.compiler.coercion.realization_host_numeric_spelling(decision: v1.compiler.coercion.type_reference_realization(n: n, dag_name: type_name, target: Rust)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+// THE SAME AUTHORITY AT ITS DECLARATION ENTRANCE. realization_host_numeric_spelling answered at the
+// REFERENCE entrance (above) reads the provenance a reference node carries; a DECLARATION node
+// carries its declaring fact instead (std.coercion declaration_provenance_of of the item), which is
+// what provenance_realizes_natively consults (numeric_realization_declaring_modules: the answer is
+// taken from WHO DECLARES). MEASURED: binary 2d6dc660730323fe asked the by-declaration machine
+// question at the reference entrance and all 90 Rc<i64> lines survived -- the provenance of a
+// declaration node answers no there. So a question about what a DECLARATION realizes as is asked at
+// declaration_realization, the entrance v1.compiler.coercion declares for declaration sites; a
+// question about what a REFERENCE realizes as is asked at the site reader. One authority
+// (v1.compiler.coercion), three entrances, each fed the fact its position holds. A foreign
+// declaration whose leaf merely names a checkpoint row is refused by this entrance's own gate
+// (target_has_checkpoint_row && !kernel_spelling_holds_home -> Unrealized): the homonym control
+// stands.
+fn declaration_realizes_as_machine_scalar(decl: Node, dag_name: String) -> Bool {
+  match v1.compiler.coercion.realization_host_numeric_spelling(decision: declaration_realization(item: decl, dag_name: dag_name, target: Rust, declaring_module: "")) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+// THE MACHINE-SCALAR ANSWER AS THE ORDINARY RENDER PATH SEES IT. The decision must refuse the
+// shared layer exactly where the ordinary path renders a host scalar -- so this asks the SAME
+// question the render arms ask: v1.compiler.coercion.provenance_host_numeric_alias of the
+// reference's OWN provenance (type_reference_provenance_in_env, the reader those arms consult; the
+// same native-roster authority realization_host_numeric_spelling reports, reached through the
+// decision arm at coercion type_realization_decision line ~318). NOT type_reference_realization_in_env:
+// that reader carries an identity_ok gate keyed on kernel_spelling_holds_home, which DISAGREES
+// with the provenance minter's resolved_node_is_kernel_identity (mint OR home) on the v2.std.integer
+// Int alias. MEASURED (binary b5da1cf62fbff843, source_root_eval closure, 21+ sites, all shape
+// leaf=Int inner=i64 route=TypeDeclResolved(v2.std.integer.Int) rep=false idsh=false): the render
+// authority answered host-numeric (rendersays=true) while the gated reader answered no (envsays=false),
+// and exactly those sites emitted Rc<i64> (96 vs main 0). One declaration, one question, one answer:
+// the sharing decision and the rendering consult the SAME reader. A foreign homonym fails the
+// provenance gate (no stamp, non-native declaring file) and keeps its own marking -- the homonym
+// control. Never a hand-keyed spelling list.
+fn decision_realizes_as_machine_scalar_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  match v1.compiler.coercion.provenance_host_numeric_alias(name: dag_name, p: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+fn rust_fn_sig_leaf_name(source_indices: Map<String, NewlineIndex>, n: Node) -> String {
+  qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+}
+// THE MACHINE-SCALAR EXCLUSION LIVES AT THE DECISION (manager ruling msg_c3fa0cb3 point 1, which
+// supersedes the head placement removed by msg_aaa66f6e now that the executed survivor shows the
+// ANSWER itself wrong: Validation<Rc<i64>> at v2_std_refinement.rs:104 and Fn(Rc<i64>) at
+// std_integer_width_construction.rs; by-node ask at the fn head measured 90 vs main 0 at binary
+// 0071a31c0ddd). ONE authority -- v1.compiler.coercion.realization_host_numeric_spelling -- asked
+// through its declared entrances at the positions a reference can be seen from: the by-NODE
+// reference entrance (rust_carrier_realizes_as_machine_scalar -> type_reference_realization, the
+// reader main's own leaf-keyed wrap sites consulted -- the stamped provenance a reference node
+// carries, the protection the leak sites proved irreplaceable), the SITE reader
+// type_reference_realization_in_env at the head (the answer the ordinary render path uses for the
+// position -- the author's name carries no stamped decision at other sites), and the RESOLVED
+// DECLARATION entrance declaration_realizes_as_machine_scalar in the TypeDeclResolved arms (the
+// declaring fact, which reaches the native row through provenance_realizes_natively); the walk
+// asks the same three per step. Never a hand-keyed spelling list. Rendering
+// stays with the ordinary realization path (msg_aaa66f6e): the decision only selects Rc-or-not.
+// IS THIS DECLARATION THE HOST OPTION? The kernel optional mint stands for exactly one declaration
+// (gunbc.structural_realization_bindings kernel_mint_declaration_rows, read through
+// std.literal_elaboration kernel_mint_declaration_for -- the same reading 05_emit_rust's
+// declaration_owns_host_option performs for construction and pattern lowering). The host Option is a
+// TARGET TEMPLATE, not a crate-defined carrier: no Rc ever wraps it (the sharing need lives in its
+// payload), and no enum is emitted for it. A coproduct some other module declares named Optional is
+// NOT this declaration and keeps its own marking -- the homonym control, by identity, no name list.
+// MEASURED without this arm (binary 739c9d6a8edb, source_root_eval closure): 103 Rc<Option<...>>
+// returns appear on head against main's 0 -- the applied-generic signature arm asked the marking of
+// std.optional.Optional, which is marked shared as a non-constant coproduct, though the emitter lowers
+// it to the host Option and its value sites emit Some/None bare.
+fn reference_declaration_owns_host_option(identity: String) -> Bool {
+  match std.literal_elaboration.kernel_mint_declaration_for(rows: kernel_mint_declaration_rows, minted_name: gunbc.structural_realization_bindings.kernel_optional_mint_name) {
+    std.literal_elaboration.KernelMintDeclarationFound { declaration: bound } => identity == concat(bound.module_path, ".", bound.decl_name)
+    std.literal_elaboration.KernelMintDeclarationAbsent => false
+    std.literal_elaboration.KernelMintDeclarationAmbiguous { row_count: _ } => false
+  }
+}
+
+fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
+  // THE MACHINE-SCALAR REFUSAL, ASKED AT EVERY POSITION THE ONE AUTHORITY (v1.compiler.coercion,
+  // realization_host_numeric_spelling) DECLARES, because main's own protection at the leaf-keyed
+  // wrap sites was the by-NODE ask (rust_carrier_is_at_shared_layer's conjunct, read from the
+  // reference node's STAMPED provenance) -- MEASURED: the 90-site Rc<i64> leak (binaries
+  // 0071a31c0ddd / 2d6dc660730323fe / ae54eda4cb632752) sat exactly on paths where the env reader
+  // answers no (no stamped decision in scope) and the declaration entrance answers no (its
+  // provenance arm does not reach the native row from that node), while main's by-node ask
+  // answered machine and refused the wrap. Each reader answers the fact its position holds; none
+  // is redundant. A foreign declaration fails all three (no stamp, non-native provenance, refused
+  // by declaration_realization's non-home gate), so it keeps its own marking -- the homonym control.
+  if rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) || decision_realizes_as_machine_scalar_in_env(n: n, dag_name: leaf, env: env, source_indices: source_indices) {
+    false
+  } else {
+  // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
+  // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
+  // census counts are exact for this decision by construction. TypeDeclResolved -> the declaration's OWN
+  // answer when it owns a representation (identity_shared; a full-path head and the bare spelling of the
+  // same declaration agree; a foreign homonym is answered by its own declaration), and the leaf's answer
+  // when it is a transparent alias (no summary: no value site to disagree with -- see the arm comment).
+  // LeafAmbiguous / KernelSpellingUndecided / NotDeclared -> the residual leaf_shared (a reader gap, not
+  // a language ambiguity). env and family are retained for call-shape stability and census attribution;
+  // the routed resolver needs no caller env.
+  match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
+    // A resolved declaration that owns no representation -- a transparent alias (type X = T): no summary,
+    // no constructor, no value site -- answers through its TARGET (manager condition-1 ruling): an alias's
+    // representation IS its target's. Executed evidence: the alias-beside-record fixture whose Consumer
+    // CONSTRUCTS the alias-typed fields (count: 41, plain: 1) does NOT cargo-build under the leaf answer
+    // (E0308 x3, expected Rc<i64> found integer, fx_aliashom_run.rs:40/41/42, main binary 1393d2555eb7):
+    // main's own emitted shapes are wrong at those sites, so main is not the parity bar there. The target
+    // answer recurses (alias chains end at a summary-owning declaration or at an undeclared/kernel spelling
+    // read by its leaf), bounded by depth. A summary-owning declaration answers for ITSELF. The gate
+    // RED on 82656214b0f (unmapped 'Int' at stage0/src/std_algebra.rs:233, std_list.rs:50,
+    // v2_compiler_parse.rs:3967) was NOT this arm's answer: it was the render arm of
+    // render_rust_decl_type printing the Dag name instead of realizing (manager ruling msg_aaa66f6e;
+    // fixed at the render site -- decision selects Rc-or-not, the ordinary realization renders).
+    TypeDeclResolved { identity: identity, decl: decl } =>
+      // THE MACHINE-SCALAR QUESTION ASKED OF THE DECLARATION THE REFERENCE NAMES, AT THE
+      // AUTHORITY'S DECLARATION ENTRANCE (manager ruling msg_c3fa0cb3 option (a), placed by
+      // measurement): v1.compiler.coercion takes the realization decision for a declaration at
+      // declaration_realization (its provenance is the declaring fact, which the native-realization
+      // roster reads); the reference entrance answers no there -- MEASURED binary 2d6dc660730323fe,
+      // all 90 Rc<i64> survived with the by-decl question at the reference entrance; binary
+      // 0071a31c0ddd, all 90 survived asking the authored name at the fn head. std's Int/Nat answer
+      // machine through dag/std/{integer,nat}.dag's declaring provenance and are NOT shared; a
+      // FOREIGN declaration outside those homes fails provenance_realizes_natively and is refused
+      // by declaration_realization's own non-home gate -- the homonym control survives.
+      if declaration_realizes_as_machine_scalar(decl: decl, dag_name: leaf) {
+        false
+      } else if qualified_last_segment(name: identity) != leaf {
+        // THE CARRIED DECLARATION NAMES A DIFFERENT DECLARATION THAN THE AUTHORED NAME RENDERS:
+        // a carried-reference route unfolded the written alias name into its TARGET (executed,
+        // fx_str on binary 78cc353878: fam=shared_with_optional leaf=String nname=String
+        // route=RouteCarriedDeclaration id=std.algebra.FreeMonoid rep=true idsh=true -- asking the
+        // target's marking emitted Rc<String> over pub type String = Rc<Vec<i64>>, the E0308
+        // double-wrap of the 87947d75ee1 gate class). The site renders the ALIAS NAME, whose RHS
+        // already embodies the target's representation (the arm below), so the wrap is not offered:
+        // one mint, asked of what the NAME denotes at this site. When the authored name IS the
+        // declaration's own leaf (bare spelling, full-path head, foreign homonym) the marking
+        // answers, unchanged.
+        false
+      } else if reference_declaration_owns_host_option(identity: identity) {
+        false
+      } else if set_contains(shared_types.representation_keys, identity) {
+        set_contains(shared_types.identity_shared, identity)
+      } else {
+        // A resolved declaration that owns NO representation -- a transparent alias (type X = T):
+        // no summary, no constructor, no value site of its own. The wrap is NEVER offered here:
+        // the alias NAME already denotes its target's representation, because the alias RHS is
+        // rendered through the ordinary realization WITH the target's sharing baked in (executed:
+        // pub type String = Rc<Vec<i64>>, pub type PositiveInt = i64 -- std_algebra::is_empty
+        // takes Rc<FreeMonoid<T>>, FreeMonoid<T> = Vec<T>, and main's own v2_std_text renders the
+        // String-typed positions BARE over that alias; head 0e0d97bbfd8's walk-to-target marking
+        // answer wrapped Rc<String> and broke those very sites, the E0308 double-wrap class of the
+        // gate message on 87947d75ee1). Asking the TARGET'S marking and asking the NAME are two
+        // different questions; the mark belongs to the target's own spelling sites, never applied
+        // a second time through the alias name. This is neither the leaf's answer (rejected as a
+        // by-spelling key in msg_7cc7883552b) nor the target's marking: it is the one mint reading
+        // of what the alias NAME denotes. Manager condition-1 (alias follows its target): PositiveInt's
+        // target is a machine scalar -> bare, executed cargo-build row is the discriminator; the
+        // String row is the v2_std_text parity line.
+        false
+      }
+    TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
+    TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
+    TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, leaf)
+  }
+  }
+}

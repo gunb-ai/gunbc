@@ -521,7 +521,7 @@ fn render_rust_type_without_applied_binding(n: Node, shared_types: v1.compiler.i
           ),
           target: Rust
         )
-        render_rust_shared_type_with_optional(n: n, type_name: tn, rendered: base, shared_types: shared_types)
+        render_rust_shared_type_with_optional(n: n, type_name: tn, rendered: base, shared_types: shared_types, source_indices: source_indices, env: emit_info.fn_type_env)
       Absent => render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
     }
   } else if node_is_element_collection(n: n, source_indices: source_indices) {
@@ -531,7 +531,7 @@ fn render_rust_type_without_applied_binding(n: Node, shared_types: v1.compiler.i
         let inner_str = render_rust_type(n: elem_node, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
         let tn = authored_name_at(source_indices: source_indices, node: n)
         let base = emit_container(name: tn, inner: inner_str, target: Rust)
-        render_rust_shared_type_with_optional(n: n, type_name: tn, rendered: base, shared_types: shared_types)
+        render_rust_shared_type_with_optional(n: n, type_name: tn, rendered: base, shared_types: shared_types, source_indices: source_indices, env: emit_info.fn_type_env)
       Absent => render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
     }
   } else {
@@ -546,7 +546,7 @@ fn render_rust_type_without_applied_binding(n: Node, shared_types: v1.compiler.i
         Absent => render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
       }
     } else {
-      match realization_host_numeric_spelling(decision: type_reference_realization_in_env(n: n, dag_name: qualified_last_segment(name: tn), env: emit_info.fn_type_env, source_indices: source_indices)) {
+      match realization_host_numeric_spelling(decision: v1.compiler.infer_emit_info.type_reference_realization_in_env(n: n, dag_name: qualified_last_segment(name: tn), env: emit_info.fn_type_env, source_indices: source_indices)) {
         Present { value: host } => rust_carrier_optional_wrap(n: n, rendered: host)
         Absent => render_rust_leaf_type_by_declaration(n: n, tn: tn, shared_types: shared_types, source_indices: source_indices, env: emit_info.fn_type_env)
       }
@@ -960,93 +960,14 @@ fn rust_scalar_checkpoint_spelling(decision: TypeRealizationDecision, grounding:
 
 data rust_checkpoint_scalar_phantom_params_note: String = "Construction wall for E0109 (type arguments are not allowed on builtin type i64). A checkpoint scalar (lookup_checkpoint / rust_seed_host_numeric_alias — Int, Nat, i64, etc.) has arity 0 in Rust; DAG phantom params from GroupCompletion<Nat> or Compose<Int, MachineWidth<>> must not surface as i64<T>. Root fix: refuse phantom arg emission at the type-node renderer when the leaf is a checkpoint scalar and children > 0 — not a post-hoc string strip on the rendered output (gunbc.design_argument::fail_closed: widening instead of refusing)."
 
-// A NUMERIC machine scalar is never raised to a reference layer -- see
-// rust_carrier_realizes_as_machine_scalar. This is the applied-TYPE-ARGUMENT half of the same
-// decision: the arm below has already resolved the carrier to a scalar spelling, and the
-// shared-wrap rule then re-decides it from the leaf NAME's shared_types membership, producing
-// `Rc<i64>` in argument position (`Measure<Q, S, Rc<i64>>`) while the parameter position of the
-// same declaration renders bare. That asymmetry is worse than either uniform answer: it yields
-// `Rc<i64> * i64`, an operator refusal that neither position produces alone.
-//
-// Scope is the same as the parameter-side guard and deliberately no wider: only the numeric
-// authority suppresses the wrap. rust_scalar_checkpoint_reference_base also answers for
-// lookup_checkpoint rows that are NOT machine scalars (String is the live one), and those may
-// legitimately be shared, so widening this to every checkpoint row is a separate cut.
-// type_reference_decl_file reads the DECLARING module off the reference's resolved inference, and
-// falls back to the reference's own file when no inference is bound -- which is every type
-// argument inside a record FIELD's type expression (field type exprs are not inferred). At that
-// position `Nat` in `Measure<Time, S, Nat>` therefore answered dag/std/realization_schedule.dag,
-// not dag/std/nat.dag, so the native-alias row could not fire and the argument rendered as the
-// shared carrier `Rc<Nat>` while every signature rendered it `i64` (E0308 x8 across std_measure,
-// std_realization_schedule, std_cache_interface, std_realization_measurement; E0369 x1). The
-// binding is still decidable from the env: the reference's leaf name resolves to one declaration
-// in the referencing module's scope. Accepted only when that declaration IS named by the leaf,
-// so an alias's right-hand side node can never stand in for the alias.
-// A node that IS its own declaration carries its provenance on its own span, and the env
-// bare-leaf lookup must not pre-empt it. Inference substitutes the RESOLVED declaration into a
-// data annotation's type-argument position, so `BooleanAlgebra<v2.std.logic.Bool>` reaches the
-// emitter with the arg BEING the `type Bool = True | False` declaration itself -- Disj
-// connective, True/False children, ident_span in src/v2/std/logic.dag, no Resolved wrapper
-// (measured on the XL-N probe closure; the python.rs:328 / typescript.rs:177 E0308 pair on the
-// self-host compile-phase frontier). The bare-leaf arm re-resolves that leaf in the REFERENCING
-// module's scope, where post-#9813 a kernel-shadowed spelling answers the KERNEL declaration
-// (lookup_type_by_name "Bool" binds the kernel Bool), so the structural enum rendered as host
-// `bool` against a value of BooleanAlgebra<Bool>. The connective is the discriminator: a
-// reference node is a bare name (NoConnective), while a node carrying Conj/Disj structure IS
-// the declaration, and type_reference_provenance's own-span fallback (v1.compiler.core
-// declaration_provenance_of) already answers that shape correctly -- CorpusDeclared on the
-// span's own file, which structural_declaration_modules_for then matches.
-fn type_reference_provenance_in_env(n: Node, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeDeclarationProvenance {
-  match n.inferred {
-    Present { value: Resolved { node: _ } } => type_reference_provenance(n: n)
-    _ =>
-      let node_is_own_declaration = n.connective == Conj || n.connective == Disj
-      if node_is_own_declaration {
-        type_reference_provenance(n: n)
-      } else {
-      let leaf = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
-      if leaf == "" { type_reference_provenance(n: n) }
-      else {
-        match lookup_type_by_name(env: env, name: leaf) {
-          Present { value: decl } =>
-            if authored_name_at(source_indices: source_indices, node: decl) == leaf {
-              declaration_provenance_of(item: decl)
-            } else { type_reference_provenance(n: n) }
-          Absent => type_reference_provenance(n: n)
-        }
-      }
-      }
-  }
-}
 
-// The env-consulting mint: same decision, taken from the provenance this module can recover when
-// inference did not resolve the reference. THE SAME IDENTITY GATE as coercion's type_reference_realization
-// and declaration_realization entrances (side-chat P2 on 4ce92866998: this is the third identity-bearing
-// entrance; ungated, an env-resolved reference to a non-home kernel-spelled declaration still took the
-// bare-name row). No carried identity keeps the bare-name table answer -- same Absent arm as those gates.
-fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeRealizationDecision {
-  let resolved = match n.inferred {
-    Present { value: Resolved { node: rt } } => rt
-    // CompilerError / TypeVariable / Divergent carry no resolved node: same fallback as Absent.
-    _ => match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
-  }
-  let identity_ok = match resolved.declaration {
-    Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
-    Absent => true
-  }
-  if !identity_ok && v1.compiler.coercion.target_has_checkpoint_row(target: Rust, name: dag_name) {
-    std.coercion.Unrealized
-  } else {
-    type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
-  }
-}
 
 fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv) -> String? {
   if n.children |> count == 0 { none }
   else {
-    let leaf = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+    let leaf = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
     if is_container_type(name: leaf) { return none }
-    let decision = type_reference_realization_in_env(n: n, dag_name: leaf, env: env, source_indices: source_indices)
+    let decision = v1.compiler.infer_emit_info.type_reference_realization_in_env(n: n, dag_name: leaf, env: env, source_indices: source_indices)
     match rust_exact_reference_spelling(n: n, source_indices: source_indices, env: env) {
       Present { value: exact } => Present { value: exact }
       Absent =>
@@ -1109,7 +1030,7 @@ fn rust_exact_reference_spelling(n: Node, source_indices: Map<String, NewlineInd
 fn rust_reference_checkpoint_spelling_at(n: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String? {
   match rust_exact_reference_spelling(n: n, source_indices: source_indices, env: env) {
     Present { value: exact } => Present { value: exact }
-    Absent => rust_scalar_checkpoint_reference_base(decision: type_reference_realization_in_env(n: n, dag_name: rust_fn_sig_leaf_name(source_indices: source_indices, n: n), env: env, source_indices: source_indices))
+    Absent => rust_scalar_checkpoint_reference_base(decision: v1.compiler.infer_emit_info.type_reference_realization_in_env(n: n, dag_name: v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n), env: env, source_indices: source_indices))
   }
 }
 
@@ -1842,7 +1763,7 @@ fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_t
   if is_host_diagnostics_carrier_type(n: n, source_indices: source_indices) {
     return render_rust_diagnostics_carrier_applied(shared_types: shared_types)
   }
-  let base_name = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+  let base_name = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
   if n.children |> count == 0 {
 
     match rust_seed_host_container_base_of_head(n: n, name: base_name, source_indices: source_indices) {
@@ -1860,7 +1781,7 @@ fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_t
         Present { value: host } => host
         Absent => rust_qualified_type_reference_spelling(n: n, rendered: rust_applied_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust)), source_indices: source_indices, env: env)
       }
-      render_rust_shared_type_if_needed(type_name: base_name, rendered: bare, shared_types: shared_types)
+      rust_shared_wrap_for_reference(n: n, leaf: base_name, inner: bare, shared_types: shared_types, source_indices: source_indices, env: env, family: "applied_type_closed_alias")
       }
       ClosedAliasHasParams => render_rust_applied_nonpeeling_type(n: n, base_name: base_name, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
       ClosedAliasBindingAbsent => render_rust_applied_nonpeeling_type(n: n, base_name: base_name, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
@@ -1916,71 +1837,49 @@ fn render_rust_applied_nonpeeling_type(n: Node, base_name: String, generic_param
   }
 }
 
+// SCOPE OF THIS LEAF-SET READER: after the one-predicate cut (manager ruling msg_c3fa0cb3 point 2)
+// this answers only the two SYNTHETIC carrier strings (diagnostics carrier, text carrier) that carry
+// no reference node -- there is no reference to ask. Every position that holds a reference node asks
+// the one decision (reference_is_shared_type) through rust_shared_wrap_for_reference.
 fn render_rust_shared_type_if_needed(type_name: String, rendered: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
   if set_contains(shared_types.leaf_shared, type_name) && !rust_type_is_rc_wrapped(type_name: rendered) {
     wrap_shared_type(target: Rust, inner: rendered)
   } else { rendered }
 }
 
-// A carrier that realizes as a MACHINE SCALAR is a value, and a value is never raised to a
-// reference layer. `Rc<i64>` is not a sharing decision, it is a category error: every arithmetic
-// and comparison operator refuses on it, which is why one wrong decision produces many sites.
-//
-// WHAT THE GUARDED RULE DECIDES FROM, and why neither fact is about the carrier: membership by
-// LEAF NAME against shared_types, guarded by rust_type_is_rc_wrapped, which is a string PREFIX
-// test for "Rc<" against the already-rendered text. So the same carrier reached by two spellings
-// is decided twice, and the prefix guard cannot see a layer through an alias.
-//
-// MEASURED on the emitted 05_eval closure at the Root B base, where `Nat` realizes natively as
-// i64: 172 scalar-wrap spellings -- 12 literal `Rc<i64>` and 160 `Rc<Nat>`. Those are ONE category
-// error in two spellings, and both appear on a single emitted line, e.g.
-//   measure_scale_fraction_floor<Q, S>(m: Rc<Measure<Q, S, Rc<i64>>>, num: Rc<Nat>, ...)
-// the type argument rendering the primitive and the parameter rendering the alias. One wrap
-// decision reached by two rendering paths, not two defects. (An earlier census of this population
-// said 12: it grepped the rendered primitive form and silently missed the alias form -- the same
-// spelling-for-type substitution this guard exists to stop.)
-//
-// Before Root B the identical defect wore a different surface: `Nat` was
-// `Rc<CommutativeSemiring<Magnitude>>`, the use site rendered the spelling `Nat` (which does not
-// begin with "Rc<", so the prefix guard read it as unwrapped) and raised a second layer to
-// `Rc<Rc<CommutativeSemiring<Magnitude>>>`. One position-blind rule, two representations, both
-// wrong -- so the repair belongs on the carrier's realization, not on either rendering.
-//
-// The verdict comes from the SINGLE existing authority (rust_seed_host_numeric_alias, via the
-// declaring file) rather than from inspecting rendered text, so no second wrap roster is authored.
-// Scope, stated rather than implied: this closes the NUMERIC scalar case, which is the whole of
-// the measured Rc<primitive> population. It deliberately does NOT consult lookup_checkpoint, whose
-// rows include non-scalar carriers such as String that may legitimately be shared; widening there
-// is a separate cut with its own evidence.
-//
-// RUNG (gunbc.design_argument::guarantee_ladder): MITIGATABLE, not structural, and the ceiling is inherited rather than novel.
-// rust_seed_host_numeric_alias keys on a NAME plus a declaring-file check, not on resolved
-// declaration identity -- the same ceiling checkpoint_table_bypasses_identity_note records for the
-// neighbouring table. So this makes the numeric-scalar wrap not happen; it does not make a wrapped
-// scalar unwritable. The next rung is the modeled layer transition wrap_decision.dag already
-// names, at which point an agreeing flow is DERIVED rather than guarded.
-fn rust_carrier_realizes_as_machine_scalar(n: Node, type_name: String) -> Bool {
-  match realization_host_numeric_spelling(decision: type_reference_realization(n: n, dag_name: type_name, target: Rust)) {
-    Present { value: _ } => true
-    Absent => false
+
+
+// THE ONE WRAP DECISION (manager ruling msg_c3fa0cb3 point 2: root generalization of the four
+// conjuncts that had been copied at five sites). Every emitter site that may raise a type
+// reference to the shared Rc layer calls THIS: it asks the sharing answer (reference_is_shared_type
+// -- routed identity, alias target walk, residual leaf only at a reader gap) and refuses the layer
+// when the reference is not shared, when the rendered inner is already an Rc carrier, or when the
+// reference realizes as a MACHINE SCALAR through the pre-existing realization authority
+// (v1.compiler.coercion realization_host_numeric_spelling, asked at both its declared entrances --
+// the site reader for the reference position, declaration_realization for the resolved declaration;
+// the same authority the checkpoint-scalar render arms consult -- not a hand-keyed name list; the
+// string-spelling predicate added at 0e0d97bbfd8 is deleted per msg_c3fa0cb3 point 1 as a second
+// authority and a by-spelling binder).
+fn rust_shared_wrap_for_reference(n: Node, leaf: String, inner: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> String {
+  // THE WRAP DECISION'S LEAF KEY IS THE LEAF, NORMALIZED AT THE ONE PREDICATE'S DOOR
+  // (node://adhoc-2340aeea-457). Callers that held this call site before the migration passed the
+  // AUTHORED string (rust_fn_sig_leaf_name hands back the resolved-qualified name, so a full-path
+  // head arrives as "std.algebra.PartialFunction"), and the predicate's carried-identity comparison
+  // -- qualified_last_segment(identity) vs the passed key -- then refused EVERY dotted head out of
+  // the identity arm (measured, probe binary 15e047b94c75: zero predicate consults matched the
+  // bare leaf at the qualified return; the head rendered bare over an Rc::new body, the
+  // gate-1c952465 E0282 class). Normalizing HERE, at the single wrap decision every position
+  // already calls (manager ruling msg_c3fa0cb3 point 2: one predicate, all sites), keeps the bare
+  // population byte-identical (leaf == qualified_last_segment(leaf)) and decides dotted heads on
+  // the declaration they NAME. Nothing else about the decision changes.
+  let leaf_key = qualified_last_segment(name: leaf)
+  if v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: leaf_key, shared_types: shared_types, source_indices: source_indices, env: env, family: family) && !rust_type_is_rc_wrapped(type_name: inner) {
+    wrap_shared_type(target: Rust, inner: inner)
+  } else {
+    inner
   }
 }
 
-// THE SAME EXCLUSION READ OFF THE REALIZATION ITSELF. rust_carrier_realizes_as_machine_scalar asks
-// the realization authority by DAG NAME; an alias declaration (std.integer.PositiveInt = Nat) carries
-// no row of its own, so by-name the alias is invisible and its reference took an Rc over the very i64
-// the ordinary path rendered (MEASURED, source_root_eval closure, binary beceadc05b2b: Validation<Rc<i64>>
-// at v2_std_refinement.rs positive_int_validation, Fn(Rc<i64>) at std_integer_width_construction.rs).
-// A value site is never raised to a reference layer no matter which spelling reached it, so the wrap
-// decision ALSO refuses when the already-rendered ordinary realization is a machine scalar type. The
-// key here is the RENDERED Rust realization (the output of the ordinary path the ruling directs us to
-// render through), not an authored Dag name.
-fn rust_realized_type_is_machine_scalar(rendered: String) -> Bool {
-  rendered == "i64" || rendered == "u64" || rendered == "u8" || rendered == "i8"
-    || rendered == "u16" || rendered == "u32" || rendered == "i16" || rendered == "i32"
-    || rendered == "usize" || rendered == "isize" || rendered == "bool" || rendered == "char"
-    || rendered == "f32" || rendered == "f64"
-}
 
 // THE CARRIER'S REFERENCE LAYER, ASKED OF THE CARRIER.
 //
@@ -2036,25 +1935,24 @@ fn rust_realized_type_is_machine_scalar(rendered: String) -> Bool {
 // edit rather than inside it. This function is deliberately Bool-projected rather than a v1-local
 // copy of TargetReferenceLayer, so that when the model becomes reachable there is one authority to
 // route to and no second layer enum to merge away first.
-fn rust_carrier_is_at_shared_layer(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> Bool {
-  let leaf = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+fn rust_carrier_is_at_shared_layer(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: v1.compiler.infer_emit_info.SharedTypes, env: TypeEnv, family: String) -> Bool {
+  let leaf = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
   leaf != ""
-    && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf)
     && n.return_cardinality != CardOptional
-    && set_contains(shared_types.leaf_shared, leaf)
+    && v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: env, family: family)
 }
 
-fn render_rust_shared_type_with_optional(n: Node, type_name: String, rendered: String, shared_types: v1.compiler.infer_emit_info.SharedTypes) -> String {
-  if rust_carrier_realizes_as_machine_scalar(n: n, type_name: type_name) {
+fn render_rust_shared_type_with_optional(n: Node, type_name: String, rendered: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  if v1.compiler.infer_emit_info.rust_carrier_realizes_as_machine_scalar(n: n, type_name: type_name) {
     return rust_carrier_optional_wrap(n: n, rendered: rendered)
   }
-  rust_carrier_optional_wrap(n: n, rendered: render_rust_shared_type_if_needed(type_name: type_name, rendered: rendered, shared_types: shared_types))
+  rust_carrier_optional_wrap(n: n, rendered: rust_shared_wrap_for_reference(n: n, leaf: type_name, inner: rendered, shared_types: shared_types, source_indices: source_indices, env: env, family: "shared_with_optional"))
 }
 
 fn render_rust_applied_type_shared(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let rendered = render_rust_applied_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
-  let type_name = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
-  render_rust_shared_type_with_optional(n: n, type_name: type_name, rendered: rendered, shared_types: shared_types)
+  let type_name = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+  render_rust_shared_type_with_optional(n: n, type_name: type_name, rendered: rendered, shared_types: shared_types, source_indices: source_indices, env: env)
 }
 
 // THE APPLIED-GENERIC FN-SIGNATURE WRAP IS MADE ON THE RESOLVED DECLARATION, NOT THE AUTHORED
@@ -2069,14 +1967,14 @@ fn render_rust_applied_type_shared(n: Node, generic_param_names: List<String>, s
 // NotDeclared residual reads leaf_shared -- the population PR5/6 owns). The machine-scalar guard
 // keeps reading the authored name, exactly as the site did before.
 fn render_rust_shared_type_with_optional_on_declaration(n: Node, leaf: String, type_name: String, rendered: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
-  if rust_carrier_realizes_as_machine_scalar(n: n, type_name: type_name) {
+  if v1.compiler.infer_emit_info.rust_carrier_realizes_as_machine_scalar(n: n, type_name: type_name) {
     return rust_carrier_optional_wrap(n: n, rendered: rendered)
   }
-  if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type_applied") && !rust_type_is_rc_wrapped(type_name: rendered) {
-    rust_carrier_optional_wrap(n: n, rendered: wrap_shared_type(target: Rust, inner: rendered))
-  } else {
-    rust_carrier_optional_wrap(n: n, rendered: rendered)
-  }
+  // THE WRAP DECISION IS THE ONE PREDICATE (manager ruling msg_c3fa0cb3 point 2). The machine
+  // early-return above is a cheap pre-answered NO (same authority, the stamped reference
+  // entrance) -- it skips the decision, it does not duplicate it; when it does not fire, the
+  // predicate below decides Rc-or-not exactly as at every other raised layer.
+  rust_carrier_optional_wrap(n: n, rendered: rust_shared_wrap_for_reference(n: n, leaf: leaf, inner: rendered, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type_applied"))
 }
 
 fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
@@ -2090,10 +1988,10 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
   if is_host_diagnostics_carrier_type(n: n, source_indices: source_indices) {
     return render_rust_diagnostics_carrier_applied(shared_types: shared_types)
   }
-  let name = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+  let name = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
   let exact_leaf = if n.connective == NoConnective && n.children |> count == 0 && !(generic_param_names |> any(g => g == name)) { rust_exact_reference_spelling(n: n, source_indices: source_indices, env: env) } else { none }
   let bare_native_alias = if n.connective == NoConnective && n.children |> count == 0 && !(generic_param_names |> any(g => g == name)) {
-    realization_host_numeric_spelling(decision: type_reference_realization_in_env(n: n, dag_name: name, env: env, source_indices: source_indices))
+    realization_host_numeric_spelling(decision: v1.compiler.infer_emit_info.type_reference_realization_in_env(n: n, dag_name: name, env: env, source_indices: source_indices))
   } else { none }
   match exact_leaf {
     Present { value: exact } => rust_carrier_optional_wrap(n: n, rendered: exact)
@@ -2104,25 +2002,32 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
     rust_carrier_optional_wrap(n: n, rendered: bare_native_alias.value)
   } else if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
-  } else if n.connective == NoConnective && n.children |> count == 0 && reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: name) {
+  } else if n.connective == NoConnective && n.children |> count == 0 && v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type") {
     // THE SHARING DECISION SELECTS Rc-OR-NOT AROUND THE ORDINARY REALIZATION; IT NEVER REPLACES IT
     // (manager ruling msg_aaa66f6e on the gate RED: this arm printed rust_render_type_leaf_name --
     // the Dag name verbatim -- where the ordinary renderer realizes Int as i64; the emitted shapes
     // were '-> Int' and 'occurrences: Int'). The inner type renders through the SAME path the
-    // non-shared fall-through uses below (kernel/realization mapping included); Rc is added only for
-    // a shared reference that is not already an Rc carrier.
-    let ordinary = render_rust_type(n: n, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info_with_fn_type_context(emit_info: empty_emit_graph_info(), generic_param_names: [], env: env))
-    if rust_realized_type_is_machine_scalar(rendered: ordinary) || rust_type_is_rc_wrapped(type_name: ordinary) {
-      rust_carrier_optional_wrap(n: n, rendered: ordinary)
-    } else {
-      rust_carrier_optional_wrap(n: n, rendered: wrap_shared_type(target: Rust, inner: ordinary))
-    }
+    // non-shared fall-through uses below (kernel/realization mapping included); the Rc layer is
+    // chosen by the ONE wrap predicate, rust_shared_wrap_for_reference (manager ruling msg_c3fa0cb3
+    // point 2: one predicate that every wrap site calls, no copied conjuncts).
+    // THE ONE ORDER, HERE TOO (node://adhoc-2340aeea-457, ruling msg_ce9c0cf7 generalized): a
+    // generic-argument reference like Outcome<Node?> reaches this arm with the Option minted by the
+    // recursive ordinary render, so asking the predicate about the WHOLE optional reference raised
+    // Rc around the host Option -- executed on build2 73b656666036: five 'Rc<Option<Rc<...>>>'
+    // signatures (v2_compiler_target_serialize.rs:333/401/405/925, v2_compiler_translate.rs:174)
+    // against main's zero, self-host E0308 at v2_compiler_translate.rs:888 (expected Rc<Node>,
+    // found Rc<Option<Rc<Node>>>). Like every well-ordered arm: decide the PAYLOAD's layer (the
+    // cardinality stripped at the node), mint the Option afterwards through the same
+    // rust_carrier_optional_wrap that arms shared_with_optional/decl_type_applied use.
+    let payload_n = if n.return_cardinality == CardOptional { v1.std.core.with_required_cardinality(n: n) } else { n }
+    let ordinary = render_rust_type(n: payload_n, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info_with_fn_type_context(emit_info: empty_emit_graph_info(), generic_param_names: [], env: env))
+    rust_carrier_optional_wrap(n: n, rendered: rust_shared_wrap_for_reference(n: payload_n, leaf: name, inner: ordinary, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type"))
   } else if n.connective == NoConnective && n.children |> count > 0 {
     match rust_render_checkpoint_scalar_bare(n: n, source_indices: source_indices, shared_types: shared_types, env: env) {
-      Present { value: scalar } => render_rust_shared_type_with_optional(n: n, type_name: rust_fn_sig_leaf_name(source_indices: source_indices, n: n), rendered: scalar, shared_types: shared_types)
+      Present { value: scalar } => render_rust_shared_type_with_optional(n: n, type_name: v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n), rendered: scalar, shared_types: shared_types, source_indices: source_indices, env: env)
       Absent =>
     if !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) {
-      render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
+      render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types, source_indices: source_indices, env: env)
     } else {
     let base = rust_qualified_type_reference_spelling(n: n, rendered: rust_applied_type_base(name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust)), source_indices: source_indices, env: env)
     let peel = is_parametric_opaque_type_by_name(env: env, type_name: name)
@@ -2244,7 +2149,7 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   if type_node_has_value_variant_arg(n: n, generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, source_indices: source_indices) {
     return render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   }
-  let name = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
+  let name = v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
   let exact_leaf = if n.connective == NoConnective && n.children |> count == 0 && !(generic_param_names |> any(g => g == name)) { rust_exact_reference_spelling(n: n, source_indices: source_indices, env: env) } else { none }
   match exact_leaf {
     Present { value: exact } => rust_carrier_optional_wrap(n: n, rendered: exact)
@@ -2252,7 +2157,7 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
   } else if n.connective == NoConnective && n.children |> count == 0 && name != "" && name != "String" && !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) && rust_fn_sig_preserves_authored_alias_leaf(n: n, env: env, name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust)) {
-    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
+    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types, source_indices: source_indices, env: env)
   // THE SAME ASK, FN-SIGNATURE SIDE. This arm renders the AUTHORED base name with its arguments, which
   // is what a canonical-spelled carrier application at a parameter or return position got: the field
   // renderer lowered `FinitePowerSet<Int>` to the target's `Rc<BTreeSet<i64>>` while this one emitted the
@@ -2261,7 +2166,7 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   // through `is_container_type`; the carrier's own spelling is out only once the arm below's predicate is
   // asked here too.
   } else if n.connective == NoConnective && n.children |> count > 0 && !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) && !node_is_element_collection(n: n, source_indices: source_indices) {
-    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
+    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types, source_indices: source_indices, env: env)
   } else if generic_param_names |> count > 0 {
     render_rust_decl_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   } else {
@@ -2307,9 +2212,6 @@ fn alias_rhs_container_arg(arg: Node, source_indices: Map<String, NewlineIndex>)
   }
 }
 
-fn rust_fn_sig_leaf_name(source_indices: Map<String, NewlineIndex>, n: Node) -> String {
-  qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
-}
 
 fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let authored = authored_name_at(source_indices: source_indices, node: n)
@@ -2333,9 +2235,38 @@ fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: v1.co
   let nominal = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: Rust), dag_name: tn)
   let spelled = rust_qualified_type_reference_spelling(n: n, rendered: nominal, source_indices: source_indices, env: env)
   if n.connective != NoConnective || spelled == nominal || n.children |> count > 0 {
-    render_node_type(n: n, target: Rust, shared_types: shared_types, source_indices: source_indices)
+    // THIS ARM RENDERED WITHOUT EVER CONSULTING THE WRAP DECISION (node://adhoc-2340aeea-457;
+    // executed census on binary f2446fc8638dae4...: the dotted full-path fixture consulted
+    // reference_is_shared_type ZERO times while the bare fixture answered
+    // route=RouteCarriedDeclaration id=std.algebra.PartialFunction rep=true idsh=true -> Rc; the
+    // full-path head rendered BARE over an Rc::new body, the gate-1c952465 E0282 class). The INNER
+    // renders through the ordinary render_node_type path UNCHANGED -- the sharing decision only
+    // selects Rc-or-not around it and never replaces the realization (manager ruling msg_aaa66f6e)
+    // -- and the wrap is the ONE predicate asked of the declaration the reference NAMES (manager
+    // ruling msg_c3fa0cb3 point 2; manager correction msg_02a7f0bb: no spelling or shape gate here,
+    // the decision is keyed on the resolved declaration for every node reaching this arm). A node
+    // with no readable declaration falls to the predicate's residual exactly as at every other
+    // raised layer; a foreign homonym is answered by ITS declaration, never the std one. Nodes
+    // reaching this arm whose output the predicate changes are reported by the head-vs-main parity
+    // rows before any narrowing.
+    // THE TWO-STEP ORDER, THE ONE ORDER (manager ruling msg_ce9c0cf7). An optional-shaped reference
+    // composes two steps -- decide the payload's layer, then mint the Option from the node's own
+    // cardinality -- and every well-ordered arm (shared_with_optional, decl_type, and render_node_type's
+    // own optional arm, which recurses through v1.std.core.with_required_cardinality) performs them in
+    // THAT order. This arm had the Option rendered into the inner BEFORE the predicate saw it (the probe
+    // saw fam=leaf_type_by_declaration leaf=Mode inner=Option<Rc<Mode>>, binary 6fcb6f876b46), so the
+    // predicate was asked about a value it does not judge and either wrapped the whole host Option
+    // (103 Rc<Option<...>> lines against main's 0) or needed a target-text guard beside it (tried and
+    // rejected: a second string-shape read at the decision, and the whole-node cardinality key REDDENED
+    // the self-host build -- binary 6cd8bedabbe6, 17 E0308, kept twin -- because payload-layer sites
+    // mint the Option AFTER the predicate). Now: render the PAYLOAD (the cardinality stripped at the
+    // node, the same primitive render_node_type itself consumes), ask the ONE predicate of the payload
+    // reference, then mint the Option through rust_carrier_optional_wrap exactly as at every other arm.
+    let payload_n = if n.return_cardinality == CardOptional { v1.std.core.with_required_cardinality(n: n) } else { n }
+    let inner = render_node_type(n: payload_n, target: Rust, shared_types: shared_types, source_indices: source_indices)
+    rust_carrier_optional_wrap(n: n, rendered: rust_shared_wrap_for_reference(n: payload_n, leaf: qualified_last_segment(name: tn), inner: inner, shared_types: shared_types, source_indices: source_indices, env: env, family: "leaf_type_by_declaration"))
   } else {
-    render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: spelled, shared_types: shared_types)
+    render_rust_shared_type_with_optional(n: n, type_name: qualified_last_segment(name: tn), rendered: spelled, shared_types: shared_types, source_indices: source_indices, env: env)
   }
 }
 
@@ -2415,7 +2346,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
             Present { value: scalar } => scalar
             Absent => {
               let rendered = rust_qualified_type_reference_spelling(n: n, rendered: rust_render_type_leaf_name(n: n, name: leaf, env: scope.type_env), source_indices: source_indices, env: scope.type_env)
-              render_rust_shared_type_if_needed(type_name: leaf, rendered: rendered, shared_types: shared_types)
+              rust_shared_wrap_for_reference(n: n, leaf: leaf, inner: rendered, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "alias_rhs_leaf")
             }
           }
         }
@@ -2443,11 +2374,11 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     }
     match closed_alias_peel_verdict(env: scope.type_env, n: n) {
       ClosedAliasPeelZeroParam =>
-        if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: base) && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
+        rust_shared_wrap_for_reference(n: n, leaf: leaf, inner: base, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic")
       ClosedAliasBindingAbsent =>
         match alias_decl_arity_verdict(type_name: leaf, def_mod_filename: def_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, env: scope.type_env) {
           AliasDeclArityZeroParam =>
-            if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: base) && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
+            rust_shared_wrap_for_reference(n: n, leaf: leaf, inner: base, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic")
           AliasDeclArityHasParams => {
     let peel = is_parametric_opaque_type_base(type_name: leaf, def_mod_filename: def_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
     let arg_list = n.children |> map(arg =>
@@ -2459,11 +2390,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     )
     let args = arg_list |> join(separator: ", ")
     let applied_ty = rust_alias_rhs_applied_container_or_base(n: n, leaf: leaf, base: base, arg_list: arg_list, source_indices: source_indices)
-    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: applied_ty) && !rust_type_is_rc_wrapped(type_name: applied_ty) {
-      wrap_shared_type(target: Rust, inner: applied_ty)
-    } else {
-      applied_ty
-    }
+    rust_shared_wrap_for_reference(n: n, leaf: leaf, inner: applied_ty, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic")
           }
           AliasDeclArityAbsent => alias_decl_arity_refusal_expr(type_name: leaf)
         }
@@ -2478,11 +2405,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     )
     let args = arg_list |> join(separator: ", ")
     let applied_ty = rust_alias_rhs_applied_container_or_base(n: n, leaf: leaf, base: base, arg_list: arg_list, source_indices: source_indices)
-    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf) && !rust_realized_type_is_machine_scalar(rendered: applied_ty) && !rust_type_is_rc_wrapped(type_name: applied_ty) {
-      wrap_shared_type(target: Rust, inner: applied_ty)
-    } else {
-      applied_ty
-    }
+    rust_shared_wrap_for_reference(n: n, leaf: leaf, inner: applied_ty, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic")
       }
     }
   } else {
@@ -4144,6 +4067,24 @@ fn shared_type_declaration_is_marked_shared(module_path: String, name: String, e
 // (by reference_is_shared_type) with the leaf's answer, which is exactly the answer the shared leaf
 // already gives. Counting it as an unmarked declarer refused a pair that BUILDS on main; the filter
 // leaves the mint-drift class (a record/coproduct identity missing from identity_shared) firing.
+// WHAT A SINGLE DECLARER IS ACTUALLY SERVED at its leaf, under the emitter's two rendering
+// routes (the guard's comparison unit, manager msg_88fb0df5 pair + msg_1a09ae38 alias ruling).
+// A declarer that OWNS a representation is answered by the identity arm -- its own marking in
+// identity_shared. A declarer with NO representation (a transparent alias: no summary, no
+// constructor, no value site) is answered by the RESIDUAL leaf arm -- leaf_with_containers under
+// its leaf -- which is exactly main's by-spelling answer at those sites (accepted manager
+// ruling: an alias site keeps the leaf answer for this PR; the series-end debt is that an alias
+// should answer its TARGET's representation, recorded in the PR body). One declarer, one answer:
+// the guard refuses only when TWO declarers of one leaf are served DIFFERENT answers, which is
+// the only shape where the same spelling can render Rc at one site and bare at another.
+fn shared_declarer_serves_shared(declarer: String, leaf: String, representation_keys: Set<String>, identity_shared_pop: Set<String>, leaf_with_containers: Set<String>) -> Bool {
+  if set_contains(representation_keys, declarer) {
+    set_contains(identity_shared_pop, declarer)
+  } else {
+    set_contains(leaf_with_containers, leaf)
+  }
+}
+
 fn shared_leaf_route_divergent(type_summaries: TypeSummaryIndex, leaf: String, keys: List<String>, identity_shared: Set<String>, type_decl_items: TypeDeclIndex, recursive_type_set: Set<String>, target_needs_sharing: Bool, representation_keys: Set<String>) -> Bool {
   let identities = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
   if identities |> count == 0 {
@@ -4173,37 +4114,32 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   )
 
   // Identity arm: the declaration identity (TypeSummaryIndex's own key) of every declaration the ONE
-  // marking rule marks shared, read per-declaration, NOT gated by shared_by_every_declarer. A
-  // full-path head and the bare spelling of the same resolved declaration take this same answer; a
-  // foreign homonym is answered by its own declaration, not std's.
-  // THE COLLECTIONS THE OLD FORCED-COLLECTION LEAF SET SHARED, NOW KEYED BY IDENTITY. The residual
-  // arm below inserts the LEAF to_pascal(key) for each collection spelling; a reference that the routed
-  // resolver resolves to a DECLARATION (not a spelling) must find the same answer under that
-  // declaration's identity. The collection spellings lower to algebra carriers that live in std.algebra,
-  // not std.types: std.types.List = std.algebra.FreeMonoid, Set = FinitePowerSet, Map =
-  // FinitelySupportedFunction, plus std.algebra.PointwisePower and the FreeMonoid carrier itself. So the
-  // identity arm must carry, for each collection spelling, the identity of BOTH the spelling's own
-  // declaration and the carrier its std.types roster row names -- read through type_summaries so each
-  // identity uses the declaration's real owner module. (The earlier hardcode of owner "std.types" for
-  // every key put std.types.FreeMonoid in the set while the alias right-hand side FreeMonoid<Char>
-  // resolved to std.algebra.FreeMonoid, so the Rc answer was missed and the emitted std_algebra call
-  // sites took an unwrapped Vec -- the 16 x E0308 class in v2_std_text.rs / v2_std_cross_tree_import_model.rs.)
-  // container_template_algebra is std.types' existing roster face (spelling -> carrier), already
-  // imported: no new by-spelling binder is minted here.
-  let forced_collection_names = collection_keys |> fold(init: empty_set(), f: (acc, key) =>
-    let pascal = to_pascal(name: key)
-    let with_self = set_insert(acc, pascal)
-    match container_template_algebra(name: pascal) {
-      Present { value: carrier } => set_insert(with_self, carrier)
-      Absent => with_self
-    })
+  // marking rule (maybe_mark_shared_type) marks shared, read PER DECLARATION, plus the forced
+  // collection carriers keyed by DECLARATION IDENTITY through gunbc.rust_source_type_bindings
+  // forced_algebra_carrier_declarations (the kernel_spelling_rows precedent: membership decided from
+  // (module_path, decl_name), never from an authored spelling). A full-path head and the bare spelling
+  // of the same resolved declaration take this same answer; a foreign homonym is answered by its OWN
+  // declaration, not std's. WHY the carriers are not already carried by the marking rule: FreeMonoid
+  // is a grounded-coproduct native alias (maybe_mark_shared_type's first early-out), so the rule that
+  // decides marking from a declaration's own shape declines it -- the sharing is the algebra backing's
+  // (the Rc-forced Vec realization), which is exactly the population the FreeMonoid gate-break ruling
+  // authorized "every declaration the old forced-collection leaf set made shared, keyed by identity".
+  // The executed leak this replaces: the old branch tested summary.name (the LEAF) against the roster
+  // spelling set, so a FOREIGN record named List -- a constant (all-scalar) record the marking rule
+  // does not mark -- entered identity_shared because its NAME matched, its field rendering
+  // Rc<List<String>> over its own elems: i64 (the msg_7cc7883552b shape). The std.types spellings
+  // List/Map/Set need no entry: transparent aliases own no summary, their references answer through
+  // the alias arm and their right-hand sides render the carriers with the sharing baked in. The
+  // residual leaf set keeps the forced collection spellings for BARE spellings (PR5/6's lane); a
+  // foreign homonym whose own answer diverges from the leaf answer the residual serves is REFUSED,
+  // located, by the (1b) guard -- never silently shared.
   // ONE pass over type_summary_values (build_shared_types runs per policy unit, so a second scan here
-  // doubled the per-unit cost and blew up emit): a declaration's identity enters identity_shared when
-  // EITHER the ONE marking rule marks its leaf shared, OR its name is a forced collection spelling or
-  // one of their algebra carriers (read through type_summaries for the real owner module).
+  // doubled the per-unit cost and blew up emit).
+  let forced_carrier_keys = gunbc.rust_source_type_bindings.forced_algebra_carrier_declarations()
+    |> map(d => v1.compiler.infer_emit_info.type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
   let identity_with_containers = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
     if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name)
-      || set_contains(forced_collection_names, summary.name) {
+      || (forced_carrier_keys |> any(key => key == summary.key)) {
       set_insert(acc, summary.key)
     } else { acc }
   )
@@ -4243,104 +4179,19 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // already serves as shared.
   let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
     let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
-    let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-    let any_unmarked = keys |> any(key => !type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    let ids = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
+    let declarers = ids |> fold(init: keys, f: (acc2, id) => if acc2 |> any(k => k == id) { acc2 } else { concat(acc2, [id]) })
+    let any_served_shared = declarers |> any(d => shared_declarer_serves_shared(declarer: d, leaf: leaf, representation_keys: representation_keys, identity_shared_pop: identity_with_containers, leaf_with_containers: leaf_with_containers))
+    let any_served_bare = declarers |> any(d => !shared_declarer_serves_shared(declarer: d, leaf: leaf, representation_keys: representation_keys, identity_shared_pop: identity_with_containers, leaf_with_containers: leaf_with_containers))
     let route_divergent = set_contains(leaf_with_containers, leaf) && shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing, representation_keys: representation_keys)
-    if (any_marked && any_unmarked) || route_divergent { concat(acc, [leaf]) } else { acc }
+    if (any_served_shared && any_served_bare) || route_divergent { concat(acc, [leaf]) } else { acc }
   )
 
   v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys }
 }
 
-// THE SHARED/Rc DECISION, MADE ONCE, ON THE DECLARATION THE REFERENCE NAMES.
-//
-// A type reference that carries a resolved declaration (type_reference_declaration_ref: the node's
-// own declaration stamp, then the resolved/inferred node's, then a scoped/global-unique binding)
-// takes the shared answer of THAT declaration, read through the carrier's identity_shared set. So a
-// full-path head std.algebra.PartialFunction<Node, InferredFacts> and the bare spelling of the same
-// resolved declaration make the SAME Rc decision, and a FOREIGN homonym fx.PartialFunction referenced
-// by its full path is answered by fx's declaration, NOT std's -- even when its leaf is in a
-// multi-declarer family. Only when NO declaration is readable at this site (a reader gap, not a
-// language ambiguity) does the reference fall to the spelling-keyed residual (leaf_shared); it never
-// overrides an identity that IS readable. `family` tags the census (arm + position) at the call site.
-// THE ALIAS TARGET WALK (manager condition-1 ruling): a reference whose resolved declaration owns no
-// representation answers through its TARGET. The target is the alias declaration's resolved right-hand
-// side (v1.compiler.infer_types.resolved_type, the same reader the alias RHS renderer uses). A target
-// that resolves to a summary-owning declaration answers by identity_shared; a chained alias recurses;
-// anything else (kernel spelling, undeclared, binder) answers by the residual leaf_shared on the target's
-// leaf. Bounded at depth 8: alias cycles are refused upstream; the bound makes the walk total by
-// construction rather than by that reading.
-fn alias_target_is_shared_type(target: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String, depth: Int) -> Bool {
-  let target_leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: target))
-  if depth >= 8 {
-    set_contains(shared_types.leaf_shared, target_leaf)
-  } else {
-    match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: target, source_indices: source_indices).resolution {
-      TypeDeclResolved { identity: identity, decl: inner_decl } =>
-        if set_contains(shared_types.representation_keys, identity) {
-          set_contains(shared_types.identity_shared, identity)
-        } else {
-          alias_target_is_shared_type(
-            target: resolved_type(n: inner_decl),
-            shared_types: shared_types,
-            source_indices: source_indices,
-            env: env,
-            family: family,
-            depth: depth + 1
-          )
-        }
-      TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
-      TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
-      TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, target_leaf)
-    }
-  }
-}
 
-// MACHINE gate REMOVED per manager ruling msg_aaa66f6e (gate on 82656214b0f, RED 1): the sharing
-// ANSWER is decided here; rendering belongs to the ordinary realization path. The unmapped-Int
-// emission was the render arm of render_rust_decl_type printing rust_render_type_leaf_name instead
-// of realizing -- fixed there (delegate to render_rust_type, wrap Rc only when shared), not here.
-fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
-  // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
-  // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
-  // census counts are exact for this decision by construction. TypeDeclResolved -> the declaration's OWN
-  // answer when it owns a representation (identity_shared; a full-path head and the bare spelling of the
-  // same declaration agree; a foreign homonym is answered by its own declaration), and the leaf's answer
-  // when it is a transparent alias (no summary: no value site to disagree with -- see the arm comment).
-  // LeafAmbiguous / KernelSpellingUndecided / NotDeclared -> the residual leaf_shared (a reader gap, not
-  // a language ambiguity). env and family are retained for call-shape stability and census attribution;
-  // the routed resolver needs no caller env.
-  match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
-    // A resolved declaration that owns no representation -- a transparent alias (type X = T): no summary,
-    // no constructor, no value site -- answers through its TARGET (manager condition-1 ruling): an alias's
-    // representation IS its target's. Executed evidence: the alias-beside-record fixture whose Consumer
-    // CONSTRUCTS the alias-typed fields (count: 41, plain: 1) does NOT cargo-build under the leaf answer
-    // (E0308 x3, expected Rc<i64> found integer, fx_aliashom_run.rs:40/41/42, main binary 1393d2555eb7):
-    // main's own emitted shapes are wrong at those sites, so main is not the parity bar there. The target
-    // answer recurses (alias chains end at a summary-owning declaration or at an undeclared/kernel spelling
-    // read by its leaf), bounded by depth. A summary-owning declaration answers for ITSELF. The gate
-    // RED on 82656214b0f (unmapped 'Int' at stage0/src/std_algebra.rs:233, std_list.rs:50,
-    // v2_compiler_parse.rs:3967) was NOT this arm's answer: it was the render arm of
-    // render_rust_decl_type printing the Dag name instead of realizing (manager ruling msg_aaa66f6e;
-    // fixed at the render site -- decision selects Rc-or-not, the ordinary realization renders).
-    TypeDeclResolved { identity: identity, decl: decl } =>
-      if set_contains(shared_types.representation_keys, identity) {
-        set_contains(shared_types.identity_shared, identity)
-      } else {
-        alias_target_is_shared_type(
-          target: resolved_type(n: decl),
-          shared_types: shared_types,
-          source_indices: source_indices,
-          env: env,
-          family: family,
-          depth: 0
-        )
-      }
-    TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
-    TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
-    TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, leaf)
-  }
-}
+
 
 type OwnershipProofEntry {
   name: String
@@ -9369,7 +9220,7 @@ fn type_has_fn_fields(name: String, emit_info: EmitGraphInfo) -> Bool {
 // what the emitted DECLARATION derives, and a declaration with arrow fields is a record of
 // `Rc<dyn Fn>` whatever its uses lower to.
 fn type_node_realizes_fn_field_record(n: Node, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> Bool {
-  !node_is_keyed_collection(n: n, source_indices: source_indices) && type_has_fn_fields(name: rust_fn_sig_leaf_name(source_indices: source_indices, n: n), emit_info: emit_info)
+  !node_is_keyed_collection(n: n, source_indices: source_indices) && type_has_fn_fields(name: v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: n), emit_info: emit_info)
 }
 
 fn struct_needs_serde(name: String, emit_info: EmitGraphInfo) -> Bool {
@@ -9503,12 +9354,12 @@ fn render_rust_field_type_with_applied_binding(field: Node, generic_param_names:
 // transition that predicate names.
 
 fn rust_field_carrier_final_type(rt_field: Node, ty: String, recursive_types: Set<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
-  let native_scalar = realization_host_numeric_spelling(decision: type_reference_realization_in_env(n: rt_field, dag_name: rust_fn_sig_leaf_name(source_indices: source_indices, n: rt_field), env: env, source_indices: source_indices))
+  let native_scalar = realization_host_numeric_spelling(decision: v1.compiler.infer_emit_info.type_reference_realization_in_env(n: rt_field, dag_name: v1.compiler.infer_emit_info.rust_fn_sig_leaf_name(source_indices: source_indices, n: rt_field), env: env, source_indices: source_indices))
   if needs_box_wrapping(n: rt_field, recursive_types: recursive_types, shared_types: shared_types, source_indices: source_indices) {
     concat("Box<", ty, ">")
   } else if native_scalar != none {
     ty
-  } else if rust_carrier_is_at_shared_layer(n: rt_field, source_indices: source_indices, shared_types: shared_types) && !rust_type_is_rc_wrapped(type_name: ty) {
+  } else if rust_carrier_is_at_shared_layer(n: rt_field, source_indices: source_indices, shared_types: shared_types, env: env, family: "field_carrier") && !rust_type_is_rc_wrapped(type_name: ty) {
     wrap_shared_type(target: Rust, inner: ty)
   } else { ty }
 }
@@ -9525,7 +9376,7 @@ fn emit_struct_field_from_child(struct_name: String, child: Node, generic_param_
           let base = coerce_primitive_type(decision: type_reference_realization(n: rt_child, dag_name: rt_child_name, target: Rust), dag_name: rt_child_name)
           let param_names = resolved.params |> map(p => to_pascal(name: generic_param_name_at(n: p, source_indices: env.source_indices)))
           let with_params = concat(base, "<", param_names |> join(separator: ", "), ">")
-          render_rust_shared_type_if_needed(type_name: rt_child_name, rendered: with_params, shared_types: shared_types)
+          rust_shared_wrap_for_reference(n: rt_child, leaf: rt_child_name, inner: with_params, shared_types: shared_types, source_indices: env.source_indices, env: env, family: "struct_field_params")
         } else {
           render_rust_type(n: rt_child, shared_types: shared_types, source_indices: env.source_indices, emit_info: emit_info)
         }
@@ -12435,7 +12286,7 @@ fn analyze_rc_match(scrutinee: Node, arms: List<Node>, scrut_type: String, share
   }
   let scrutinee_is_rc_wrapped = match scrutinee.inferred {
     Present { value: Resolved { node: rt } } =>
-      rust_carrier_is_at_shared_layer(n: rt, source_indices: source_indices, shared_types: shared_types)
+      rust_carrier_is_at_shared_layer(n: rt, source_indices: source_indices, shared_types: shared_types, env: emit_info.fn_type_env, family: "rc_match_scrutinee")
     _ => false
   }
   let arms_want_option = arm_analyses |> any(a => a.matches_option_rc_variant)
@@ -12444,7 +12295,7 @@ fn analyze_rc_match(scrutinee: Node, arms: List<Node>, scrut_type: String, share
     Present { value: Resolved { node: rt } } =>
       is_optional_like_parent_name(name: authored_name_at(source_indices: source_indices, node: rt))
         && rt.return_cardinality != CardOptional
-        && rust_carrier_is_at_shared_layer(n: rt, source_indices: source_indices, shared_types: shared_types)
+        && rust_carrier_is_at_shared_layer(n: rt, source_indices: source_indices, shared_types: shared_types, env: emit_info.fn_type_env, family: "rc_match_scrutinee")
     _ => false
   }
 
@@ -17732,9 +17583,21 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         }
         return concat("{ let mut __cons_v = (*", tail_val, ").clone(); __cons_v.insert(0, ", head_val, "); __cons_v }")
       }
-      let optional_variant = is_optional_variant_name(name: variant_surface_name) && (is_optional_parent(parent_enum: bare_parent_enum) || is_optional_parent(parent_enum: effective_parent) || resolved_type.return_cardinality == CardOptional)
+      // The host-option variant test reads the variant's IDENTITY, not its authored spelling: a
+      // qualified construction head (std.optional.Present { value: v }) is the same declaration the
+      // bare spelling names, and both take the Some(x)/None route. OWNERSHIP FIRST (manager
+      // msg_21fcdd15): the leaf only names the variant WITHIN an owned Option -- a dotted head is
+      // adopted only through is_optional_parent, whose dotted branch asks the declaration the name
+      // carries (declaration_owns_host_option / rust_host_option_carrier_declarations). A foreign
+      // Maybe.Present by full path fails ownership and emits its OWN constructor; the cardinality
+      // disjunct stays on the BARE population (inferred optional contexts, PR5/6's lane), never on a
+      // dotted head. No by-spelling binder: the leaf is read through qualified_last_segment and the
+      // admission is the same identity readers the pattern path uses.
+      let variant_leaf = qualified_last_segment(name: variant_surface_name)
+      let dotted_variant_head = variant_leaf != variant_surface_name
+      let optional_variant = is_optional_variant_name(name: variant_leaf) && (is_optional_parent(parent_enum: bare_parent_enum) || is_optional_parent(parent_enum: effective_parent) || (!dotted_variant_head && resolved_type.return_cardinality == CardOptional))
       let rust_tn = if optional_variant {
-        rust_optional_variant_spelling(name: variant_surface_name)
+        rust_optional_variant_spelling(name: variant_leaf)
       } else { tn }
       let ctor_verdict = if optional_variant {
         WitnessCtorPathResolved { path: rust_tn }
@@ -17745,7 +17608,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         WitnessCtorPathResolved { path: p } => p
         WitnessCtorPathUnresolved { reason: r } => return rust_witness_ctor_refusal_expr(reason: r)
       }
-      if optional_variant && is_some_like_variant_name(name: variant_surface_name) && fields |> count == 1 {
+      if optional_variant && is_some_like_variant_name(name: variant_leaf) && fields |> count == 1 {
         match fields |> first {
           Present { value: f } =>
             let inner = emit_typed_expr(texpr: field_init_node_value(n: f), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -21035,10 +20898,10 @@ fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<Strin
     }
   } else { raw_ty_str }
   let fn_name = to_snake(name: name)
-  let needs_rc = rust_carrier_is_at_shared_layer(n: type_node, source_indices: scope.type_env.source_indices, shared_types: shared_types)
+  let needs_rc = rust_carrier_is_at_shared_layer(n: type_node, source_indices: scope.type_env.source_indices, shared_types: shared_types, env: scope.type_env, family: "data_def")
 
   let ty_str = if preserves_declared_brand {
-    render_rust_shared_type_with_optional(n: type_node, type_name: ann_name, rendered: ty_str, shared_types: shared_types)
+    render_rust_shared_type_with_optional(n: type_node, type_name: ann_name, rendered: ty_str, shared_types: shared_types, source_indices: scope.type_env.source_indices, env: scope.type_env)
   } else if needs_rc && !rust_type_is_rc_wrapped(type_name: ty_str) {
     wrap_shared_type(target: Rust, inner: ty_str)
   } else {
@@ -21065,7 +20928,7 @@ fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<Strin
 fn value_inferred_type_is_rc_wrapped(value: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, scope: InferScope, emit_info: EmitGraphInfo) -> Bool {
   match value.inferred {
     Present { value: Resolved { node: rt } } =>
-      rust_carrier_is_at_shared_layer(n: rt, source_indices: scope.type_env.source_indices, shared_types: shared_types)
+      rust_carrier_is_at_shared_layer(n: rt, source_indices: scope.type_env.source_indices, shared_types: shared_types, env: scope.type_env, family: "data_def_body")
     _ => false
   }
 }

@@ -193,9 +193,58 @@ test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
 // not the parity bar there). The container return keeps its Rc (container population); the Consumer
 // record itself stays Rc-wrapped (its field_type_map names the alias spellings, so it is not constant).
 test fn w_aliashom_alias_sites_render_target_answer() -> Bool {
+  // Executed on the final head (binary sha256 739c9d6a8edb...): alias reference sites render the ALIAS
+  // NAME, which the emitted crate defines as pub type PositiveInt = i64 / pub type NonNegativeInt = i64
+  // at std_integer.rs:177/179 -- the target answer through the declaration. What must NOT appear is the
+  // leaf-key wrap: Rc<PositiveInt>, Rc<NonNegativeInt> (main's defect, cargo E0308 x3 at
+  // fx_aliashom_run.rs:40/41/42 on binary 1393d2555eb7). The value-flow build+run (7 -> 14, exit 0) is
+  // the executed half of condition-1, recorded in the PR; this cell is the shape half.
   gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(aliashom_consumer_source, "src/fx_aliashom_consumer.rs", [
-    "pub count: i64,",
-    "pub plain: i64,",
-    "pub fn use_alias(c: Rc<Consumer>, n: i64) -> Rc<Vec<i64>>"
-  ], [])
+    "pub count: PositiveInt,",
+    "pub plain: NonNegativeInt,",
+    "pub fn use_alias(c: Rc<Consumer>, n: NonNegativeInt) -> Rc<Vec<i64>>"
+  ], ["Rc<PositiveInt>", "Rc<NonNegativeInt>", "pub count: Rc<i64>", "pub plain: Rc<i64>", "n: Rc<i64>"])
+}
+
+// THE QUALIFIED OPTIONAL CONSTRUCTION PAIR (manager msg_4ca0940c, msg_cc08a51f):
+// a Present/Absent construction spelled bare and by full path lowers to the SAME
+// Rust Option realization -- the mapping keys on the declaration identity
+// (std.optional::Present/Absent), so the authored spelling cannot fork it. The
+// unexercised emitter route (no stage0 module on main constructs the qualified
+// form) runs here for the first time.
+data optqual_source: String = "module fx.redctrl.optqual\nimport std.types \{ Int \}\nimport std.optional \{ Optional, Present, Absent \}\n\nfn mk_bare(x: Int) -> Optional<Int> \{\n  Present \{ value: x \}\n\}\n\nfn mk_qualified(x: Int) -> Optional<Int> \{\n  std.optional.Present \{ value: x \}\n\}\n\nfn mk_absent_bare() -> Optional<Int> \{\n  Absent\n\}\n\nfn mk_absent_qualified() -> Optional<Int> \{\n  std.optional.Absent\n\}\n"
+
+test fn w_optqual_present_bare_and_dotted_emit_some() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(optqual_source, "src/fx_redctrl_optqual.rs", [
+    "Some(x.clone())",
+    "std::option::Option::None"
+  ], ["Optional::Present", "Optional::Absent"])
+}
+
+// THE FOREIGN-HOMONYM VARIANT CONTROL (manager msg_21fcdd15): a foreign coproduct whose
+// variants are LITERALLY named Present and Absent, constructed by full path, never rides
+// the Option mapping. Two half-cells:
+// (a) REFUSED BEFORE LOWERING, located: global variant-name uniqueness (the closure already
+//     declares Present/Absent under std.optional) refuses the foreign declaration at emit, so
+//     a leaf-first construction regression cannot reach Some(x) through a same-named variant
+//     today. If variant-name uniqueness is ever relaxed, this cell must be re-pointed at the
+//     construction arm itself.
+data foreign_opt_clash_source: String = "module fx.redctrl.foreign_opt\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = Absent | Present \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Present \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt.Absent\n\}\n"
+
+test fn w_foreign_variant_homonym_is_refused_before_lowering() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(foreign_opt_clash_source)
+  (blocking_rows_at(census, "VariantCollision", "Present") |> count) >= 1
+    && (blocking_rows_at(census, "VariantCollision", "Absent") |> count) >= 1
+}
+
+// (b) TWIN: the non-colliding foreign coproduct, constructed by full path, emits its OWN
+//     constructors -- never Some/None. The leaf cannot name the Option mapping for a variant
+//     it does not own.
+data foreign_opt_own_source: String = "module fx.redctrl.foreign_opt2\nimport std.types \{ Int \}\nimport std.optional \{ Optional \}\n\ntype Maybe<T> = FxAbsent | FxPresent \{ value: T \}\n\nfn mk_foreign_qualified(x: Int) -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxPresent \{ value: x \}\n\}\n\nfn mk_foreign_absent() -> Maybe<Int> \{\n  fx.redctrl.foreign_opt2.FxAbsent\n\}\n"
+
+test fn w_foreign_variant_own_constructor_emits() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(foreign_opt_own_source, "src/fx_redctrl_foreign_opt2.rs", [
+    "Maybe::FxPresent",
+    "Maybe::FxAbsent"
+  ], ["Some(", "Option::None"])
 }

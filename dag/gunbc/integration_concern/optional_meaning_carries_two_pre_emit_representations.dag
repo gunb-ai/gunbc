@@ -1,0 +1,64 @@
+module gunbc.integration_concern.optional_meaning_carries_two_pre_emit_representations
+
+// One row of the integration-concern register.
+// Its authorities are the sealed region optional_meaning_carries_two_pre_emit_representations_authorities
+// in module gunbc.integration_concern (the seal forbids building a DistinctAuthorities value outside
+// that module). The roster derives the row from this file (module gunbc.integration_concern.roster);
+// there is no list to append to.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.guarantee_stall { climbs_when }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, SuspectedFork, Triaged, optional_meaning_carries_two_pre_emit_representations_authorities }
+import std.types { CommitSha }
+
+// ONE MEANING, TWO REPRESENTATIONS BEFORE EMIT: AN OPTIONAL T. The sugar `T?` reaches the emitter as a
+// reference to the PAYLOAD declaration carrying its OWN return_cardinality = CardOptional; the dotted
+// `std.optional.Optional<T>` reaches it as a GENERIC APPLICATION of the std.optional.Optional
+// declaration. Both mean "an optional T", and every consumer of either -- typing, the Some/None value
+// sites, and the emitter's single wrap decision -- must reconcile the two routes for one meaning.
+// Observed, not reasoned (instrumented throwaway emitter, probe binary 55815f5d087d, PR #17663's
+// redctrl fixture): at the sugar the wrap predicate consults arrive as leaf=<payload leaf> with the
+// inner already rendered as Option<Rc<payload>>, while the dotted form arrives as leaf=std.optional.Optional
+// with the Option spelled from the resolved head. Before the reconciliation the emitter consumed the two
+// shapes differently and the sugar route adopted the payload's sharing answer for the WHOLE Option
+// (Rc<Option<Rc<Mode>>> against main's Option<Rc<Mode>>, 103 lines in the source_root_eval closure).
+// The retained execution is the byte-identical pair (row Q of PR #17663's node battery on the gate
+// build2 binary, RED twin recorded on the kept pre-fix binary 6fcb6f876b46dd74a9a7bd9d510d82443954271bf4a1ceccdca13c308f8ab346):
+// `Mode?` and `std.optional.Optional<Mode>` emit byte-identical Rust at a field, a parameter and a
+// return. Until the fork is reconciled the emitter keeps two refusal guards at the ONE wrap decision --
+// the inner-carrier guard (an inner that already spells the target's host Option is a template, not a
+// crate-defined carrier, and is never Rc-wrapped -- the guard reads the rendered realization, the same
+// kind of read the pre-existing rust_type_is_rc_wrapped guard performs there) and the mint-identity arm
+// (msg_ce9c0cf7: the two-step ORDER -- decide the payload's layer, then mint the Option -- now holds at
+// every arm that reaches the predicate, leaf_type_by_declaration and the fn-signature generic-argument
+// arm included, so no inner-carrier guard survives; the row stands for the reconciliation it replaces)
+// (a reference resolved to the declaration the kernel optional mint names). The semantic home is the cardinality / absence domain, v2.std.optional_layers, which
+// already reads and rebuilds an optional layer on a type node from one representation.
+data optional_meaning_carries_two_pre_emit_representations: IntegrationConcern = IntegrationConcern {
+  identity: "optional_meaning_carries_two_pre_emit_representations",
+  kind: SuspectedFork {
+    authorities: optional_meaning_carries_two_pre_emit_representations_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_shared_wrap_for_reference"),
+    tail: [decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_carrier_optional_wrap")],
+  },
+  question: "Which representation is THE representation of an optional T between parse and emit: the payload reference carrying return_cardinality = CardOptional, or the generic application of std.optional.Optional whose head resolves to the minted declaration? Today both exist before emit and every consumer reconciles them itself -- the wrap decision needs two refusal arms to give one answer, and the value sites, typing and the emitter's Option minting each read only one of the two. Either the lowering normalizes the sugar to the application (with a stated story for what cardinality composition then means, since List<Mode>? composes the cardinality with a head and Optional<Mode>? composes both), or one reader owns the reconciliation and the consumers all go through it.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "0e0d97bbfd8480eabe2de054bc219f3ccfa1145a" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_shared_wrap_for_reference") },
+        tail: [CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_carrier_optional_wrap") }],
+      },
+      account: "Found while closing the head-vs-main parity rows of PR #17663 (node emitted-container-heads-take-full-paths): the question-mark sugar adopted the payload declaration's Rc answer for the whole Option at the leaf_type_by_declaration arm, 103 Rc<Option<...>> lines against main's 0, signatures Rc-wrapped over bodies that match Some/None bare. The pair Mode? / std.optional.Optional<Mode> on the same fixture is retained as the executing witness (byte-identical module after the fix, RED on the pre-fix binary). The same order defect at the generic-argument arm (Outcome<Node?>) was measured the same way on build2 73b656666036: five Rc<Option<Rc<...>>> signatures against main's zero and a self-host E0308 (v2_compiler_translate.rs:888), fixed by the same one order at that arm. Not a regression introduced by the PR: the two shapes predate it; the PR's new consult at the arm exposed the fork by consuming both routes. Not fixed here -- reconciling it rewrites the node shape that typing and value-site elaboration read, which is the cardinality / absence domain's decision, not the emitter's.",
+    },
+    tail: [],
+  },
+  disposition: Triaged {
+    home: ExistingHome { model: decl_ref(module_path: "v2.std.optional_layers", decl_name: "type_node_occupancy_read") },
+    preserve: [],
+    next: climbs_when(capability: "one reader in v2.std.optional_layers owns the reconciliation of the optional-cardinality reference and the std.optional.Optional application, and the emitter's wrap decision asks IT instead of ordering the two steps arm by arm"),
+  },
+}

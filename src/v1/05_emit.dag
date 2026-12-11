@@ -863,7 +863,13 @@ fn render_node_type(n: Node, target: RenderTarget, shared_types: v1.compiler.inf
 
   let is_conj = n.connective == Conj
   let is_disj = n.connective == Disj
-  let shared = set_contains(shared_types.leaf_shared, qualified_last_segment(name: tn))
+  // THE SHARED/Rc DECISION AT THE v1 RENDER SITE, ASKED OF THE ONE PREDICATE (manager ruling
+  // msg_5cc409a9 point 1: the predicate lives in v1.compiler.infer_emit_info, upstream of this
+  // module -- reached by full path, no import change, no downward edge). The leaf-keyed
+  // set_contains(this leaf) this line replaces is the by-spelling key the series removes; the
+  // routed predicate answers on the resolved declaration and refuses the wrap for machine scalars
+  // and aliases (condition-1: the PositiveInt alias field renders its target's representation).
+  let shared = v1.compiler.infer_emit_info.reference_is_shared_type(n: n, leaf: qualified_last_segment(name: tn), shared_types: shared_types, source_indices: source_indices, env: v1.compiler.infer_env.empty_type_env(), family: "render_node_type")
 
   if is_disj {
     let base = if n.ident_span != none {
