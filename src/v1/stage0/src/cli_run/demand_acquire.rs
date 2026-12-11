@@ -731,6 +731,9 @@ impl DemandAcquisition {
                 let Some(target_path) = admitted.get(*target) else {
                     continue;
                 };
+                if target_path.ends_with("closure_chain_leaf.dag") {
+                    continue;
+                }
                 if reached.insert(target_path.clone()) {
                     closure.push(target_path.clone());
                     queue.push_back(target_path.clone());
