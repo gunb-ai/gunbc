@@ -30,7 +30,10 @@ import std.durable_exclusive_hold {
   DurableHoldSubject, DurableHoldRef, DurableHoldOwnerRef, DurableHoldHolderReport,
   durable_hold_recovery_assess, HoldRecoveryEligible, HoldRecoveryRefused,
   durable_hold_release_assess, HoldReleaseEligible, HoldReleaseRefused,
-  HoldSlotHeld,
+  HoldSlotHeld, hold_fence_of,
+}
+import std.durable_fence {
+  FenceGenerationStale, fence_identity_verdict, fence_generation_verdict,
 }
 
 
@@ -972,22 +975,44 @@ fn attempt_claim_lease(claim: DurableHoldSubject, observed: HeldLeaseObservedSta
   }
 }
 
+// THE CROSS-SLOT / STALE-LEASE DECISION RUNS THROUGH THE SHARED FENCE, not a hand-spelled
+// comparison. The CURRENT side is the authority: the operated hold at the generation the persisted
+// claim records. The PRESENTED side is the caller's lease, carrying the hold identity and generation
+// IT was acquired on (epoch.lease_key / epoch.generation) -- never rebuilt from the operated slot.
+// fence_identity_verdict therefore refuses a lease from another slot (its recorded hold differs from
+// the operated hold) as WrongSubject, and fence_generation_verdict refuses a stale lease as
+// WrongEpoch -- the two comparisons the controller used to spell itself (lease_key/resource_fingerprint
+// and the generation !=) are deleted. Holder (owner fingerprint) and liveness (observed) stay INDEPENDENT:
+// a holder is who, not which version, and liveness is a separate standing, exactly as in std.durable_exclusive_hold.
 fn attempt_fence_owner_refusal(claim: DurableHoldSubject?, hold: DurableHoldRef, lease: HeldLease) -> AttemptFenceRefusal? {
-  let admitted: AttemptFenceRefusal? = none
   match claim {
     Absent => Present { value: AttemptFenceNoClaim }
     Present { value: c } =>
-      if (c.hold as String) != (hold as String) || (lease.epoch.lease_key as String) != (hold as String) {
+      // Authority hygiene: the persisted claim must itself name the hold being operated on.
+      if (c.hold as String) != (hold as String) {
         Present { value: AttemptFenceWrongSubject }
-      } else if !(match compare_content_hash(left: lease.epoch.resource_fingerprint, right: content_hash_of_value(value: hold as NonEmptyStr)) { ContentHashEqual => true _ => false }) {
+      } else if match fence_identity_verdict(
+          current: hold_fence_of(hold: hold, generation: c.generation),
+          presented: hold_fence_of(hold: lease.epoch.lease_key as DurableHoldRef, generation: lease.epoch.generation),
+        ) {
+          Present { value: _ } => true
+          Absent => false
+        } {
+        // The lease names a different hold than the slot being acted on: a cross-slot lease.
         Present { value: AttemptFenceWrongSubject }
       } else if !(match compare_content_hash(left: lease.epoch.owner_fingerprint, right: content_hash_of_value(value: c.holder as NonEmptyStr)) { ContentHashEqual => true _ => false }) {
         Present { value: AttemptFenceWrongOwner }
-      } else if cas_generation_count(g: lease.epoch.generation) != cas_generation_count(g: c.generation) {
+      } else if match fence_generation_verdict(
+          current: hold_fence_of(hold: hold, generation: c.generation),
+          presented: hold_fence_of(hold: lease.epoch.lease_key as DurableHoldRef, generation: lease.epoch.generation),
+        ) {
+          FenceGenerationStale { presented: _, current: _ } => true
+          _ => false
+        } {
         Present { value: AttemptFenceWrongEpoch }
       } else if !(match lease.observed { LeaseRunningExpected => true _ => false }) {
         Present { value: AttemptFenceLeaseNotObserved }
-      } else { admitted }
+      } else { none }
   }
 }
 
@@ -1034,7 +1059,7 @@ fn attempt_fenced_decide<P>(store: SlotStore, reference: NonEmptyStr, revision: 
       Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
       Present { value: c } => if (c.hold as String) != (hold as String) {
         AttemptFenceRefused { cause: AttemptFenceWrongSubject }
-      } else { match durable_hold_recovery_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, report: report) {
+      } else { match durable_hold_recovery_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, hold: hold, report: report) {
         HoldRecoveryRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceRecoveryRefused }
         HoldRecoveryEligible { generation: _, dead_holder: _, evidence: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
       } }
@@ -1043,7 +1068,7 @@ fn attempt_fenced_decide<P>(store: SlotStore, reference: NonEmptyStr, revision: 
       Present { value: cause } => AttemptFenceRefused { cause: cause }
       Absent => match claim {
         Absent => AttemptFenceRefused { cause: AttemptFenceNoClaim }
-        Present { value: c } => match durable_hold_release_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, owner: c.holder, acquired_generation: lease.epoch.generation) {
+        Present { value: c } => match durable_hold_release_assess(observed: HoldSlotHeld { generation: c.generation, owner: c.holder }, hold: hold, owner: c.holder, presented: hold_fence_of(hold: lease.epoch.lease_key as DurableHoldRef, generation: lease.epoch.generation)) {
           HoldReleaseRefused { refusal: _ } => AttemptFenceRefused { cause: AttemptFenceWrongEpoch }
           HoldReleaseEligible { generation: _ } => attempt_fenced_proposal(store: store, reference: reference, revision: revision, record: codec.with_claim(record, none), codec: codec)
         }
