@@ -42,18 +42,30 @@ impl IgnoreReason {
 
 pub fn ignore_reason_label(r: Rc<IgnoreReason>) -> String {
     match (*r.clone()).clone() {
-        IgnoreReason::RegenerableFromSource => "regenerable from committed source".to_string(),
-        IgnoreReason::LocalCacheState => "local cache; not project state".to_string(),
-        IgnoreReason::PerDeveloperState => "per-developer state; not shared".to_string(),
-        IgnoreReason::HostOsMetadata => "host OS metadata; not project state".to_string(),
-        IgnoreReason::SessionRuntimeState => {
+        crate::std_workspace_artifact::IgnoreReason::RegenerableFromSource => {
+            "regenerable from committed source".to_string()
+        }
+        crate::std_workspace_artifact::IgnoreReason::LocalCacheState => {
+            "local cache; not project state".to_string()
+        }
+        crate::std_workspace_artifact::IgnoreReason::PerDeveloperState => {
+            "per-developer state; not shared".to_string()
+        }
+        crate::std_workspace_artifact::IgnoreReason::HostOsMetadata => {
+            "host OS metadata; not project state".to_string()
+        }
+        crate::std_workspace_artifact::IgnoreReason::SessionRuntimeState => {
             "session/runtime state; not source-of-truth".to_string()
         }
-        IgnoreReason::MayContainSecrets => "may contain secrets; never committed".to_string(),
-        IgnoreReason::OutsideSubstrate => "outside the committed substrate".to_string(),
-        IgnoreReason::SupersededAuthority { canonical: c, .. } => {
-            v1_rt::concat("superseded; canonical home: ".to_string(), c.clone())
+        crate::std_workspace_artifact::IgnoreReason::MayContainSecrets => {
+            "may contain secrets; never committed".to_string()
         }
+        crate::std_workspace_artifact::IgnoreReason::OutsideSubstrate => {
+            "outside the committed substrate".to_string()
+        }
+        crate::std_workspace_artifact::IgnoreReason::SupersededAuthority {
+            canonical: c, ..
+        } => v1_rt::concat("superseded; canonical home: ".to_string(), c.clone()),
     }
 }
 
@@ -93,7 +105,7 @@ pub struct WorkspaceFootprint {
 
 pub fn footprint_display(p: Rc<FootprintProvenance>) -> String {
     match (*p.clone()).clone() {
-        FootprintProvenance::CitedUpstream {
+        crate::std_workspace_artifact::FootprintProvenance::CitedUpstream {
             display: d,
             upstream: u,
             ..
@@ -104,7 +116,7 @@ pub fn footprint_display(p: Rc<FootprintProvenance>) -> String {
                 v1_rt::concat(u.clone(), "]".to_string()),
             ),
         ),
-        FootprintProvenance::RepoTool {
+        crate::std_workspace_artifact::FootprintProvenance::RepoTool {
             display: d,
             owner_module: m,
             ..

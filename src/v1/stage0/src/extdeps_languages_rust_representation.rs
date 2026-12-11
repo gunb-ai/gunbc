@@ -49,15 +49,33 @@ pub enum RustRepresentation {
 
 pub fn rust_representation_slug(representation: RustRepresentation) -> String {
     match representation.clone() {
-        RustRepresentation::RustStdString => "rust_std_string".to_string(),
-        RustRepresentation::RustSymbolNewtype => "rust_symbol_newtype".to_string(),
-        RustRepresentation::RustInternedSymbol => "rust_interned_symbol".to_string(),
-        RustRepresentation::RustI64 => "rust_i64".to_string(),
-        RustRepresentation::RustF64 => "rust_f64".to_string(),
-        RustRepresentation::RustBool => "rust_bool".to_string(),
-        RustRepresentation::RustUnit => "rust_unit".to_string(),
-        RustRepresentation::RustVecU8 => "rust_vec_u8".to_string(),
-        RustRepresentation::RustSerdeJsonValue => "rust_serde_json_value".to_string(),
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustStdString => {
+            "rust_std_string".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustSymbolNewtype => {
+            "rust_symbol_newtype".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustInternedSymbol => {
+            "rust_interned_symbol".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustI64 => {
+            "rust_i64".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustF64 => {
+            "rust_f64".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustBool => {
+            "rust_bool".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustUnit => {
+            "rust_unit".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustVecU8 => {
+            "rust_vec_u8".to_string()
+        }
+        crate::extdeps_languages_rust_representation::RustRepresentation::RustSerdeJsonValue => {
+            "rust_serde_json_value".to_string()
+        }
     }
 }
 

@@ -1,0 +1,17 @@
+module fixtures.sk11_regression.fx_txt_bare_use
+
+import v2.std.text { String }
+
+// The specimen of the restoration capability: a type reference written as a BARE IMPORTED name.
+// The match is the drift-watch pattern (emit_orchestration.dag a94f6344279:193-197): qualified
+// std.algebra arms over the structural text, no wildcard -- the two arms cover the coproduct.
+// BEFORE the restoration the b2 gate refuses these arms ("variant 'std.algebra.Empty' not found
+// in type 'String'"): the gate reads the subject by spelling, and a bare-imported reference
+// carries no recorded declaration identity. AFTER, the resolver has recorded (v2.std.text,
+// String) on the reference and the same code accepts.
+fn fx_txt_bare_ok(s: String) -> Bool {
+  match s {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: _, tail: _ } => true
+  }
+}

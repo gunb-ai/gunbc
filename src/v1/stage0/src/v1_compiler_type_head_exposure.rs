@@ -49,19 +49,20 @@ pub fn type_declaration_identity_key(decl_file: String, declared_name: String) -
 
 pub fn type_head_exposure_is_kernel_scalar(exposure: Rc<TypeHeadExposure>) -> bool {
     match (*exposure.clone()).clone() {
-        TypeHeadExposure::ExposedTypeHead {
+        crate::v1_compiler_type_head_exposure::TypeHeadExposure::ExposedTypeHead {
             view: ref __rc_view,
             ..
         } if matches!(
             __rc_view.as_ref(),
-            TypeHeadView::KernelScalarHead {
+            crate::v1_compiler_type_head_exposure::TypeHeadView::KernelScalarHead {
                 type_identity: _,
                 ..
             }
         ) =>
         {
-            let TypeHeadView::KernelScalarHead {
-                type_identity: _, ..
+            let crate::v1_compiler_type_head_exposure::TypeHeadView::KernelScalarHead {
+                type_identity: _,
+                ..
             } = __rc_view.as_ref()
             else {
                 unreachable!()
@@ -74,19 +75,20 @@ pub fn type_head_exposure_is_kernel_scalar(exposure: Rc<TypeHeadExposure>) -> bo
 
 pub fn type_head_exposure_is_product(exposure: Rc<TypeHeadExposure>) -> bool {
     match (*exposure.clone()).clone() {
-        TypeHeadExposure::ExposedTypeHead {
+        crate::v1_compiler_type_head_exposure::TypeHeadExposure::ExposedTypeHead {
             view: ref __rc_view,
             ..
         } if matches!(
             __rc_view.as_ref(),
-            TypeHeadView::ProductHead {
+            crate::v1_compiler_type_head_exposure::TypeHeadView::ProductHead {
                 type_identity: _,
                 ..
             }
         ) =>
         {
-            let TypeHeadView::ProductHead {
-                type_identity: _, ..
+            let crate::v1_compiler_type_head_exposure::TypeHeadView::ProductHead {
+                type_identity: _,
+                ..
             } = __rc_view.as_ref()
             else {
                 unreachable!()
@@ -99,19 +101,20 @@ pub fn type_head_exposure_is_product(exposure: Rc<TypeHeadExposure>) -> bool {
 
 pub fn type_head_exposure_is_coproduct(exposure: Rc<TypeHeadExposure>) -> bool {
     match (*exposure.clone()).clone() {
-        TypeHeadExposure::ExposedTypeHead {
+        crate::v1_compiler_type_head_exposure::TypeHeadExposure::ExposedTypeHead {
             view: ref __rc_view,
             ..
         } if matches!(
             __rc_view.as_ref(),
-            TypeHeadView::CoproductHead {
+            crate::v1_compiler_type_head_exposure::TypeHeadView::CoproductHead {
                 type_identity: _,
                 ..
             }
         ) =>
         {
-            let TypeHeadView::CoproductHead {
-                type_identity: _, ..
+            let crate::v1_compiler_type_head_exposure::TypeHeadView::CoproductHead {
+                type_identity: _,
+                ..
             } = __rc_view.as_ref()
             else {
                 unreachable!()

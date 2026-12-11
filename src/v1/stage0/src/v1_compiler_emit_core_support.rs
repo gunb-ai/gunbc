@@ -532,14 +532,14 @@ pub fn test_function_name(projection: Rc<TestProjection>, target: RenderTarget) 
     {
         let conventions = crate::v1_compiler_languages::test_conventions_for_target(target);
         let formatted = match conventions.name_style.clone() {
-            TestNameStyle::SnakeCaseTestNames => v1_rt::concat(
+            crate::v1_compiler_languages::TestNameStyle::SnakeCaseTestNames => v1_rt::concat(
                 v1_rt::concat(
                     to_snake(sanitize_service_name(projection.service_name.clone())),
                     "_".to_string(),
                 ),
                 to_snake(projection.operation_name.clone()),
             ),
-            TestNameStyle::PascalCaseTestNames => v1_rt::concat(
+            crate::v1_compiler_languages::TestNameStyle::PascalCaseTestNames => v1_rt::concat(
                 to_pascal(sanitize_service_name(projection.service_name.clone())),
                 to_pascal(projection.operation_name.clone()),
             ),

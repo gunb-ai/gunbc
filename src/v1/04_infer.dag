@@ -907,12 +907,23 @@ fn variant_parent_identity_of(owner: Node?, scope: InferScope) -> VariantParentI
   match owner {
     Absent => VariantParentUnrecovered { cause: "no owning coproduct declaration was found for the variant" as NonEmptyStr }
     Present { value: o } =>
-      match type_reference_declaration(n: o, source_indices: scope.type_env.source_indices, env: scope.type_env) {
-        Present { value: od } => VariantParentIdentified { key: VariantParentDeclaration { declaration: od.declaration } }
+      match o.declaration {
+        // THE CARRIER IS CONSULTED FIRST, by the same rule scrutinee_is_std_optional_identity states:
+        // a node that reaches this seam with its declaration recorded owes that identity to every
+        // reader; the span-matching derivation below remains for raw authored nodes that carry none.
+        // A qualified callable result (v1.compiler.infer_lookup census_qualified_return_type) and the
+        // discharged qualified projection (v1.compiler.infer_env lookup_qualified_module_projection)
+        // both arrive with the carrier; asking them the span question instead made emit lower their
+        // arms by spelling (measured: the emitted kernel-optional arm poison and E0433 bare-arm class).
+        Present { value: d } => VariantParentIdentified { key: VariantParentDeclaration { declaration: d } }
         Absent =>
-          match declaration_provenance_of(item: o) {
-            KernelMinted { minted_name: m } => kernel_mint_parent_identity(minted_name: m)
-            _ => VariantParentUnrecovered { cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)" as NonEmptyStr }
+          match type_reference_declaration(n: o, source_indices: scope.type_env.source_indices, env: scope.type_env) {
+            Present { value: od } => VariantParentIdentified { key: VariantParentDeclaration { declaration: od.declaration } }
+            Absent =>
+              match declaration_provenance_of(item: o) {
+                KernelMinted { minted_name: m } => kernel_mint_parent_identity(minted_name: m)
+                _ => VariantParentUnrecovered { cause: "the owning coproduct is neither an identified corpus declaration nor a kernel type (alias or unresolved)" as NonEmptyStr }
+              }
           }
       }
   }
@@ -9891,7 +9902,12 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
         PatternResolved { node: resolved_scrut_node } =>
           let scrutinee_name = authored_name_at(source_indices: scope.type_env.source_indices, node: resolved_scrut_node)
           let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional && scrutinee_name != "Optional"
-          let optional_coproduct_subject = scrutinee_name == "Optional" && (variant_name == "Present" || variant_name == "Absent")
+          // THE SUBJECT QUESTION IS IDENTITY, NOT SPELLING. The bare `== "Optional"` arm is the kernel
+          // mint as it appears unqualified; a qualified subject (a std.optional.Optional reached by
+          // full path, e.g. the carrier stamped on a qualified callable result) is the SAME coproduct
+          // and must answer the same way — scrutinee_is_std_optional_identity asks the carrier first,
+          // then the declaring derivation. A lookalike with no carrier and no declaring row still fails.
+          let optional_coproduct_subject = (scrutinee_name == "Optional" || v1.compiler.infer_patterns.scrutinee_is_std_optional_identity(n: resolved_scrut_node, env: scope.type_env)) && (variant_name == "Present" || variant_name == "Absent")
           let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
           let qualified_optional_constructor = optional_cardinality_subject && qualified_constructor_is_std_optional(variant_name: variant_name, env: scope.type_env)
           if ((optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent")) || qualified_optional_constructor {
@@ -10810,7 +10826,8 @@ fn qualified_value_projection(texpr: Node, scope: InferScope, span: SourceSpan, 
                 n: raw_value_type,
                 owner_module_path: qualified_all_but_last(name: spine.dotted),
                 env: scope.type_env,
-                excluded: empty_map()
+                excluded: empty_map(),
+                keep_existing_occurrence: false
               )
               let value_type = qualified_function_value_type(decl: decl, declared: declared_type, expected: expected)
               Present { value: ok_infer(texpr: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
@@ -12215,7 +12232,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               // consults the same global_bare map and will return that function NODE as a
               // type (Named(exit_failure)), so the call is typed as the name instead of the
               // return (ProcessExit vs Named(exit_failure) at srv3_boot_once_cd).
-              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target)
+              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target, typed_arg_nodes: typed_arg_nodes, scope: scope)
               let global_bare_callable = match type_match {
                 Present { value: _ } => none
                 Absent => match call_target {
@@ -18669,11 +18686,51 @@ type SigParamSplit {
 // IdentityResolved is census-Present with FuncSigUnresolved (OtherItem: bodiless,
 // zero params, no inferred result, no type_annotation). That node is not a type;
 // lookup_type_by_name would still steal it as Named.
-fn type_match_for_direct_call_target(type_env: TypeEnv, func_name: String, call_target: CallTargetOutcome) -> Node? {
+
+// THE RESULT TYPE OF A QUALIFIED DIRECT CALL IS READ FROM THE SELECTED DECLARATION SIG, not
+// from a name search. The fallback this arm replaces, lookup_type_by_name(env, func_name),
+// consulted the CALLER's visibility for the full path, so a qualified call's result type bound
+// only when the same name was ALSO imported by spelling (F1 on main 36a21bc555b: with
+// `import std.algebra { list_head }` the match subject typed, without it the arms refused at
+// located lines while the call itself resolved -- the leak #17423 forbids). A qualified
+// name whose owner is a census module now answers from the sig qualified_owner_callable_candidates
+// selected; the sig's return is instantiated over the call's actuals exactly as the census
+// borrowed route does (borrowed_callable_call_type), so the qualified spelling and a borrowed
+// census call cannot drift. BARE names keep their existing route unchanged (lookup_type_by_name
+// below); the census-borrowed IdentityResolved case keeps its own route there.
+fn type_match_for_direct_call_target(
+  type_env: TypeEnv,
+  func_name: String,
+  call_target: CallTargetOutcome,
+  typed_arg_nodes: List<Node>,
+  scope: InferScope
+) -> Node? {
   match call_target {
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => none
+    DeclaredCallableResolved { sig: s, declared: _ } =>
+      if declared_module_owner(index: type_env.symbol_index, name: func_name) != none {
+        Present { value: borrowed_callable_sig_call_type(s: s, typed_args: typed_arg_nodes, scope: scope) }
+      } else {
+        lookup_type_by_name(env: type_env, name: func_name)
+      }
     _ => lookup_type_by_name(env: type_env, name: func_name)
   }
+}
+
+// The sig is what the decision selected; borrowed_callable_call_type consumes a declaration
+// NODE. A sig carries exactly the node material that function reads -- params (with declared
+// type expressions) and the recorded return -- so it is packed into a carrier node and handed
+// over unchanged rather than a second instantiation authority being minted beside it.
+fn borrowed_callable_sig_call_type(s: ResolvedFuncSig, typed_args: List<Node>, scope: InferScope) -> Node {
+  let carrier = Node {
+    ident: Absent,
+    occurrence_identity: OccurrenceSynthetic, name: s.name, span: no_span(), ident_span: Absent, children: [],
+    connective: NoConnective, params: s.params, inferred: Present { value: Resolved { node: s.inferred } },
+    return_cardinality: Required,
+    uses: [], body: none, transport: none, properties: [],
+    type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: ModuleItemTypeDeclaration, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+  }
+  borrowed_callable_call_type(gnode: carrier, typed_args: typed_args, scope: scope)
 }
 
 // DISSOLVED body_shadow_aware_func_sig, WHICH LAUNDERED A SHADOW INTO "NO SIGNATURE".
@@ -20199,9 +20256,29 @@ fn census_binding_is_borrowable_fn_sig(binding: TypeBinding, source_indices: Map
 fn census_qualify_sig_return_binding(binding: TypeBinding, module_path: String, census: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> TypeBinding {
   let node = binding.resolved
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: [], source_indices: source_indices)
+  // THE IDENTITY IS RECORDED WHERE IT IS RESOLVED. This upgrade reads the borrowed signature's
+  // return in a synthetic env at the OWNER's containment position -- the position whose bindings
+  // answer the owner's own spellings. The declaration the reading selects is recorded on the node
+  // here, at its source, so downstream readers (the qualified callable arm's result type, the
+  // pattern subject's identity gate) consume a recorded identity instead of re-deriving it through
+  // any caller-side visibility. A node that already carries an identity is never re-marked; a
+  // reading that declines leaves the node exactly as before -- no verdict is invented.
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map(), keep_existing_occurrence: false)
+  let branded = match qualified {
+    Present { value: Resolved { node: qn } } =>
+      if qn.declaration != none {
+        qualified
+      } else {
+        match declaration_ref_of_declaration_node(decl: qn, source_indices: source_indices, env: env) {
+          Present { value: d } => Present { value: Resolved { node: node_with_declaration(n: qn, declaration: d) } }
+          Absent => qualified
+        }
+      }
+    _ => qualified
+  }
   TypeBinding {
     name: binding.name,
-    resolved: node_with_inferred(n: node, inferred: qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: empty_map())),
+    resolved: node_with_inferred(n: node, inferred: branded),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -20215,9 +20292,22 @@ fn census_upgrade_sig_binding(binding: TypeBinding, module_path: String, census:
         let ret_result = resolve_node(n: raw_ret, env: env, module_name: module_path)
         if (ret_result.diagnostics |> count) == 0 {
           let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
+          // THE IDENTITY IS RECORDED WHERE IT IS RESOLVED (same ruling as the qualify arm): the
+          // resolve above ran in the owner's containment position; the declaration it selected is
+          // recorded here so readers consume a recorded identity, never re-derive one through a
+          // caller-side visibility. Already-carried nodes are never re-marked; a declining
+          // reading leaves the node untouched.
+          let branded = match preserved.declaration {
+            Present { value: _ } => preserved
+            Absent =>
+              match declaration_ref_of_declaration_node(decl: raw_ret, source_indices: source_indices, env: env) {
+                Present { value: d } => node_with_declaration(n: preserved, declaration: d)
+                Absent => preserved
+              }
+          }
           TypeBinding {
             name: binding.name,
-            resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: preserved } }),
+            resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: branded } }),
             provenance: binding.provenance, alias_rhs: binding.alias_rhs
           }
         } else { binding }
@@ -20269,7 +20359,7 @@ fn census_upgrade_type_decl_binding(binding: TypeBinding, module_path: String, c
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: param_names, source_indices: source_indices)
   TypeBinding {
     name: binding.name,
-    resolved: qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded),
+    resolved: qualify_decl_reference_positions(n: node, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -20282,9 +20372,27 @@ fn census_qualify_leaf_binding(binding: TypeBinding, module_path: String, census
     f: (acc, nm) => map_insert(acc, nm, true)
   )
   let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: [], source_indices: source_indices)
+  // THE IDENTITY IS RECORDED WHERE IT IS RESOLVED (same ruling as the sig arms): a leaf binding's
+  // inferred is a TYPE node; when the qualification named a declared type, the declaration the
+  // owner-position reading selects is recorded here, at its source, so downstream readers consume
+  // a recorded identity instead of re-deriving one through a caller-side visibility. Carried nodes
+  // are never re-marked; a reading that declines leaves the node exactly as before.
+  let qualified = qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded, keep_existing_occurrence: false)
+  let branded = match qualified {
+    Present { value: Resolved { node: qn } } =>
+      if qn.declaration != none {
+        qualified
+      } else {
+        match declaration_ref_of_declaration_node(decl: qn, source_indices: source_indices, env: env) {
+          Present { value: d } => Present { value: Resolved { node: node_with_declaration(n: qn, declaration: d) } }
+          Absent => qualified
+        }
+      }
+    _ => qualified
+  }
   TypeBinding {
     name: binding.name,
-    resolved: node_with_inferred(n: node, inferred: qualify_borrowed_inferred(inferred: node.inferred, owner_module_path: module_path, env: env, excluded: excluded)),
+    resolved: node_with_inferred(n: node, inferred: branded),
     provenance: binding.provenance, alias_rhs: binding.alias_rhs
   }
 }
@@ -21413,7 +21521,7 @@ fn service_census_registry(env: TypeEnv) -> Map<String, List<OpEntry>> {
           OpEntry {
             name: authored_name_at(source_indices: env.source_indices, node: c),
             outputs: inferred_to_outputs(
-              inferred: qualify_borrowed_inferred(inferred: c.inferred, owner_module_path: sentry.module_path, env: env, excluded: empty_map()),
+              inferred: qualify_borrowed_inferred(inferred: c.inferred, owner_module_path: sentry.module_path, env: env, excluded: empty_map(), keep_existing_occurrence: false),
               span: c.span,
               source_indices: env.source_indices
             ),

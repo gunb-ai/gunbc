@@ -21,3 +21,14 @@ fn compute(k: Int) -> Outcome<Int> {
 type Holder { go: fn(Int) -> Outcome<Int> }
 
 fn get_fn(h: Holder) -> fn(Int) -> Outcome<Int> { h.go }
+
+// ARROW-DECLARATION CONTROL door (fx_arrow_result): an arrow-TYPED parameter position. A
+// full-path call to get_fn must bind its ARROW result type here (declared-type match against
+// this parameter). Kept additive and constant-bodied: the control judges the result-type
+// BINDING only, never an application (applied callable results hit the documented earlier
+// walls in fx_gen_fn_use).
+fn boundary_door(f: fn(Int) -> Outcome<Int>) -> Int { 0 }
+
+// P2 CONTROL door (added for #17701 side-chat round): a qualified NON-callable declaration
+// (a record TYPE with compatible actuals) for the callable-boundary control.
+type Sk11Box { v: Int }

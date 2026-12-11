@@ -92,12 +92,16 @@ pub fn rust_bool_variant_rows(
 pub fn rust_bool_kernel_variant_rows() -> Rc<Vec<Rc<SourceVariantTargetValue<RustRepresentation>>>>
 {
     match (*crate::std_kernel_type_name::kernel_type_name("Bool".to_string())).clone() {
-        KernelTypeNameAdmission::KernelTypeNameAdmitted { kernel_name: k, .. } => {
-            rust_bool_variant_rows(Rc::new(VariantParentKey::VariantParentKernelType {
-                kernel_name: k.clone(),
-            }))
-        }
-        KernelTypeNameAdmission::NotAKernelTypeName { name: _, .. } => Rc::new(vec![]),
+        crate::std_kernel_type_name::KernelTypeNameAdmission::KernelTypeNameAdmitted {
+            kernel_name: k,
+            ..
+        } => rust_bool_variant_rows(Rc::new(VariantParentKey::VariantParentKernelType {
+            kernel_name: k.clone(),
+        })),
+        crate::std_kernel_type_name::KernelTypeNameAdmission::NotAKernelTypeName {
+            name: _,
+            ..
+        } => Rc::new(vec![]),
     }
 }
 

@@ -326,9 +326,9 @@ pub fn parsed_source_extent_of(
     node: Rc<Node>,
 ) -> Option<Rc<SourceSpan>> {
     match (*node.occurrence_identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-            v1_rt::lookup(&extents.recorded.clone(), id.clone())
-        }
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => v1_rt::lookup(&extents.recorded.clone(), id.clone()),
         _ => std::option::Option::None,
     }
 }
@@ -538,13 +538,15 @@ pub fn mint_parsed_node_identity(
                 allocated.id.clone(),
             ),
             ctx: match (*at.clone()).clone() {
-                ParsedExtentAt::ConsumedWindow { from, to, .. } => parse_context_record_window(
-                    advanced.clone(),
-                    allocated.id.clone(),
-                    from.clone(),
-                    to.clone(),
-                ),
-                ParsedExtentAt::FromToken { start, to, .. } => {
+                crate::v1_compiler_parse::ParsedExtentAt::ConsumedWindow { from, to, .. } => {
+                    parse_context_record_window(
+                        advanced.clone(),
+                        allocated.id.clone(),
+                        from.clone(),
+                        to.clone(),
+                    )
+                }
+                crate::v1_compiler_parse::ParsedExtentAt::FromToken { start, to, .. } => {
                     match token_extent_from(start.clone(), to.clone()) {
                         std::option::Option::None => advanced.clone(),
                         Some(extent) => parse_context_record_extent(
@@ -554,12 +556,14 @@ pub fn mint_parsed_node_identity(
                         ),
                     }
                 }
-                ParsedExtentAt::AtToken { span: span, .. } => parse_context_record_extent(
-                    advanced.clone(),
-                    allocated.id.clone(),
-                    span.clone(),
-                ),
-                ParsedExtentAt::CompletedLater => advanced.clone(),
+                crate::v1_compiler_parse::ParsedExtentAt::AtToken { span: span, .. } => {
+                    parse_context_record_extent(
+                        advanced.clone(),
+                        allocated.id.clone(),
+                        span.clone(),
+                    )
+                }
+                crate::v1_compiler_parse::ParsedExtentAt::CompletedLater => advanced.clone(),
             },
         })
     }
@@ -671,14 +675,12 @@ pub fn parse_context_record_node_from(
     to: Rc<TokenStream>,
 ) -> Rc<ParseContext> {
     match (*node.occurrence_identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-            match token_extent_from(start, to) {
-                std::option::Option::None => ctx.clone(),
-                Some(extent) => {
-                    parse_context_record_extent(ctx.clone(), id.clone(), extent.clone())
-                }
-            }
-        }
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => match token_extent_from(start, to) {
+            std::option::Option::None => ctx.clone(),
+            Some(extent) => parse_context_record_extent(ctx.clone(), id.clone(), extent.clone()),
+        },
         _ => ctx.clone(),
     }
 }
@@ -690,14 +692,12 @@ pub fn parse_context_extend_node_extent(
     to: Rc<TokenStream>,
 ) -> Rc<ParseContext> {
     match (*node.occurrence_identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-            match token_window_extent(from, to) {
-                std::option::Option::None => ctx.clone(),
-                Some(extent) => {
-                    parse_context_record_extent(ctx.clone(), id.clone(), extent.clone())
-                }
-            }
-        }
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => match token_window_extent(from, to) {
+            std::option::Option::None => ctx.clone(),
+            Some(extent) => parse_context_record_extent(ctx.clone(), id.clone(), extent.clone()),
+        },
         _ => ctx.clone(),
     }
 }
@@ -709,9 +709,9 @@ pub fn parse_context_record_node_window(
     to: Rc<TokenStream>,
 ) -> Rc<ParseContext> {
     match (*node.occurrence_identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-            parse_context_record_window(ctx, id.clone(), from, to)
-        }
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => parse_context_record_window(ctx, id.clone(), from, to),
         _ => ctx.clone(),
     }
 }
@@ -724,27 +724,27 @@ pub fn parse_context_record_erased_scope(
     to: Rc<TokenStream>,
 ) -> Rc<ParseContext> {
     match (*enclosed.occurrence_identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-            match token_window_extent(from, to) {
-                std::option::Option::None => ctx.clone(),
-                Some(extent) => parse_context_with_source_extents(
-                    ctx.clone(),
-                    Rc::new(ParseSourceExtentState {
-                        recorded: ctx.source_extents.recorded.clone(),
-                        published: ctx.source_extents.published.clone(),
-                        erased_scopes: v1_rt::rc_list_push(
-                            ctx.source_extents.erased_scopes.clone(),
-                            Rc::new(RecordedErasedScope {
-                                kind: kind.clone(),
-                                extent: extent.clone(),
-                                enclosed: id.clone(),
-                            }),
-                        ),
-                        absorbed: ctx.source_extents.absorbed.clone(),
-                    }),
-                ),
-            }
-        }
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => match token_window_extent(from, to) {
+            std::option::Option::None => ctx.clone(),
+            Some(extent) => parse_context_with_source_extents(
+                ctx.clone(),
+                Rc::new(ParseSourceExtentState {
+                    recorded: ctx.source_extents.recorded.clone(),
+                    published: ctx.source_extents.published.clone(),
+                    erased_scopes: v1_rt::rc_list_push(
+                        ctx.source_extents.erased_scopes.clone(),
+                        Rc::new(RecordedErasedScope {
+                            kind: kind.clone(),
+                            extent: extent.clone(),
+                            enclosed: id.clone(),
+                        }),
+                    ),
+                    absorbed: ctx.source_extents.absorbed.clone(),
+                }),
+            ),
+        },
         _ => ctx.clone(),
     }
 }
@@ -755,21 +755,21 @@ pub fn parse_context_record_absorbed(
     into: Rc<NodeOccurrenceIdentity>,
 ) -> Rc<ParseContext> {
     match (*into.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: to, .. } => {
-            parse_context_with_source_extents(
-                ctx.clone(),
-                Rc::new(ParseSourceExtentState {
-                    recorded: ctx.source_extents.recorded.clone(),
-                    published: ctx.source_extents.published.clone(),
-                    erased_scopes: ctx.source_extents.erased_scopes.clone(),
-                    absorbed: absorbed_subtree_into(
-                        ctx.source_extents.absorbed.clone(),
-                        absorbed,
-                        to.clone(),
-                    ),
-                }),
-            )
-        }
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: to, ..
+        } => parse_context_with_source_extents(
+            ctx.clone(),
+            Rc::new(ParseSourceExtentState {
+                recorded: ctx.source_extents.recorded.clone(),
+                published: ctx.source_extents.published.clone(),
+                erased_scopes: ctx.source_extents.erased_scopes.clone(),
+                absorbed: absorbed_subtree_into(
+                    ctx.source_extents.absorbed.clone(),
+                    absorbed,
+                    to.clone(),
+                ),
+            }),
+        ),
         _ => ctx.clone(),
     }
 }
@@ -781,9 +781,10 @@ pub fn absorbed_subtree_into(
 ) -> Rc<HashMap<OccurrenceId, OccurrenceId>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let with_self = match (*node.occurrence_identity.clone()).clone() {
-            NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-                v1_rt::rc_map_insert(acc.clone(), id.clone(), into.clone())
-            }
+            crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+                id: id,
+                ..
+            } => v1_rt::rc_map_insert(acc.clone(), id.clone(), into.clone()),
             _ => acc.clone(),
         };
         let with_lists = v1_rt::concat(
@@ -807,19 +808,21 @@ pub fn absorbed_subtree_into(
         let with_annotation =
             absorbed_optional_node_into(with_transport, node.type_annotation.clone(), into.clone());
         let with_inferred = match node.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved { node: n, .. }) => {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: n, .. }) => {
                 absorbed_subtree_into(with_annotation.clone(), n.clone(), into.clone())
             }
-            Some(InferredNode::CompilerError { .. }) => with_annotation.clone(),
-            Some(InferredNode::TypeVariable { id: _, .. }) => with_annotation.clone(),
-            Some(InferredNode::Divergent) => with_annotation.clone(),
+            Some(crate::v1_std_core::InferredNode::CompilerError { .. }) => with_annotation.clone(),
+            Some(crate::v1_std_core::InferredNode::TypeVariable { id: _, .. }) => {
+                with_annotation.clone()
+            }
+            Some(crate::v1_std_core::InferredNode::Divergent) => with_annotation.clone(),
             std::option::Option::None => with_annotation.clone(),
         };
         match node.match_pattern.clone().as_deref().cloned() {
-            Some(MatchPattern::Bind { declaration: d, .. }) => {
+            Some(crate::v1_std_core::MatchPattern::Bind { declaration: d, .. }) => {
                 absorbed_subtree_into(with_inferred, d.clone(), into.clone())
             }
-            Some(MatchPattern::VariantPattern {
+            Some(crate::v1_std_core::MatchPattern::VariantPattern {
                 field_bindings: bindings,
                 ..
             }) => bindings.iter().cloned().fold(
@@ -828,8 +831,10 @@ pub fn absorbed_subtree_into(
                     absorbed_subtree_into(m, c.clone(), into.clone())
                 },
             ),
-            Some(MatchPattern::LitPattern { value: _, .. }) => with_inferred.clone(),
-            Some(MatchPattern::Wildcard) => with_inferred.clone(),
+            Some(crate::v1_std_core::MatchPattern::LitPattern { value: _, .. }) => {
+                with_inferred.clone()
+            }
+            Some(crate::v1_std_core::MatchPattern::Wildcard) => with_inferred.clone(),
             std::option::Option::None => with_inferred.clone(),
         }
     })
@@ -1414,14 +1419,14 @@ pub fn mint_parsed_string_part_nodes(
                     let part = parsed.part.clone();
                     let minted = mint_parsed_node_identity(ctx.clone(), parsed.at.clone());
                     let node = match (*part.clone()).clone() {
-                        StringPart::Text { value: text, .. } => {
+                        crate::v1_std_core::StringPart::Text { value: text, .. } => {
                             crate::v1_std_core::make_text_part_node(
                                 minted.identity.clone(),
                                 text.clone(),
                                 span.clone(),
                             )
                         }
-                        StringPart::Interpolation { expr: expr, .. } => {
+                        crate::v1_std_core::StringPart::Interpolation { expr: expr, .. } => {
                             crate::v1_std_core::make_interp_part_node(
                                 minted.identity.clone(),
                                 expr.clone(),
@@ -1966,7 +1971,7 @@ pub fn parse_string_literal_value(tokens: Rc<TokenStream>) -> Rc<StringLitResult
         let tok = token_stream_first(tokens.clone());
         match tok.clone() {
             Some(t) => match t.shape.clone() {
-                TokenShape::ShLitStr => Rc::new(StringLitResult {
+                crate::v1_std_core::TokenShape::ShLitStr => Rc::new(StringLitResult {
                     value: t.text.clone(),
                     tokens: token_stream_advance(tokens.clone(), 1),
                     err: std::option::Option::None,
@@ -1997,7 +2002,7 @@ pub fn parse_int_literal_value(tokens: Rc<TokenStream>) -> Rc<IntLitResult> {
         let tok = token_stream_first(tokens.clone());
         match tok.clone() {
             Some(t) => match t.shape.clone() {
-                TokenShape::ShLitInt => {
+                crate::v1_std_core::TokenShape::ShLitInt => {
                     let n_opt = v1_rt::parse_int(t.text.clone());
                     match n_opt.clone() {
                         Some(n) => Rc::new(IntLitResult {
@@ -2045,161 +2050,161 @@ pub fn parse_int_literal_value(tokens: Rc<TokenStream>) -> Rc<IntLitResult> {
 
 pub fn is_ident_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShIdent => true,
+        crate::v1_std_core::TokenShape::ShIdent => true,
         _ => false,
     }
 }
 
 pub fn is_lit_str_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShLitStr => true,
+        crate::v1_std_core::TokenShape::ShLitStr => true,
         _ => false,
     }
 }
 
 pub fn is_newline_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShNewline => true,
+        crate::v1_std_core::TokenShape::ShNewline => true,
         _ => false,
     }
 }
 
 pub fn is_eof_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShEof => true,
+        crate::v1_std_core::TokenShape::ShEof => true,
         _ => false,
     }
 }
 
 pub fn is_keyword_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShKeyword => true,
+        crate::v1_std_core::TokenShape::ShKeyword => true,
         _ => false,
     }
 }
 
 pub fn is_lbrace_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShLBrace => true,
+        crate::v1_std_core::TokenShape::ShLBrace => true,
         _ => false,
     }
 }
 
 pub fn is_rbrace_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShRBrace => true,
+        crate::v1_std_core::TokenShape::ShRBrace => true,
         _ => false,
     }
 }
 
 pub fn is_lparen_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShLParen => true,
+        crate::v1_std_core::TokenShape::ShLParen => true,
         _ => false,
     }
 }
 
 pub fn is_rparen_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShRParen => true,
+        crate::v1_std_core::TokenShape::ShRParen => true,
         _ => false,
     }
 }
 
 pub fn is_lbracket_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShLBracket => true,
+        crate::v1_std_core::TokenShape::ShLBracket => true,
         _ => false,
     }
 }
 
 pub fn is_rbracket_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShRBracket => true,
+        crate::v1_std_core::TokenShape::ShRBracket => true,
         _ => false,
     }
 }
 
 pub fn is_lt_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShLt => true,
+        crate::v1_std_core::TokenShape::ShLt => true,
         _ => false,
     }
 }
 
 pub fn is_gt_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShGt => true,
+        crate::v1_std_core::TokenShape::ShGt => true,
         _ => false,
     }
 }
 
 pub fn is_fat_arrow_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShFatArrow => true,
+        crate::v1_std_core::TokenShape::ShFatArrow => true,
         _ => false,
     }
 }
 
 pub fn is_arrow_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShArrow => true,
+        crate::v1_std_core::TokenShape::ShArrow => true,
         _ => false,
     }
 }
 
 pub fn is_colon_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShColon => true,
+        crate::v1_std_core::TokenShape::ShColon => true,
         _ => false,
     }
 }
 
 pub fn is_comma_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShComma => true,
+        crate::v1_std_core::TokenShape::ShComma => true,
         _ => false,
     }
 }
 
 pub fn is_dot_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShDot => true,
+        crate::v1_std_core::TokenShape::ShDot => true,
         _ => false,
     }
 }
 
 pub fn is_dot_dot_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShDotDot => true,
+        crate::v1_std_core::TokenShape::ShDotDot => true,
         _ => false,
     }
 }
 
 pub fn is_eq_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShEq => true,
+        crate::v1_std_core::TokenShape::ShEq => true,
         _ => false,
     }
 }
 
 pub fn is_question_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShQuestion => true,
+        crate::v1_std_core::TokenShape::ShQuestion => true,
         _ => false,
     }
 }
 
 pub fn is_pipe_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShPipe => true,
+        crate::v1_std_core::TokenShape::ShPipe => true,
         _ => false,
     }
 }
 
 pub fn is_pipe_arrow_shape(shape: TokenShape) -> bool {
     match shape.clone() {
-        TokenShape::ShPipeArrow => true,
+        crate::v1_std_core::TokenShape::ShPipeArrow => true,
         _ => false,
     }
 }
@@ -2255,14 +2260,14 @@ pub fn leads_with_test_marker(tokens: Rc<TokenStream>) -> bool {
 pub fn test_marker_admits_form(form: Option<Rc<ItemForm>>) -> bool {
     match form.clone() {
         Some(f) => match f.body_kind.clone() {
-            BodyKind::ExprBody => true,
-            BodyKind::ValueBody => true,
-            BodyKind::BlockBody => false,
-            BodyKind::TypeBody => false,
-            BodyKind::NoBody => false,
-            BodyKind::ServiceBody => false,
-            BodyKind::ResourceBody => false,
-            BodyKind::AliasBody => false,
+            crate::std_syntax::BodyKind::ExprBody => true,
+            crate::std_syntax::BodyKind::ValueBody => true,
+            crate::std_syntax::BodyKind::BlockBody => false,
+            crate::std_syntax::BodyKind::TypeBody => false,
+            crate::std_syntax::BodyKind::NoBody => false,
+            crate::std_syntax::BodyKind::ServiceBody => false,
+            crate::std_syntax::BodyKind::ResourceBody => false,
+            crate::std_syntax::BodyKind::AliasBody => false,
         },
         std::option::Option::None => false,
     }
@@ -2505,49 +2510,49 @@ pub fn reserved_keyword_pattern_binder_error(text: String, span: Rc<SourceSpan>)
 
 pub fn shape_display_name(shape: TokenShape) -> String {
     match shape.clone() {
-        TokenShape::ShKeyword => "keyword".to_string(),
-        TokenShape::ShLBrace => "LBrace".to_string(),
-        TokenShape::ShRBrace => "RBrace".to_string(),
-        TokenShape::ShLParen => "LParen".to_string(),
-        TokenShape::ShRParen => "RParen".to_string(),
-        TokenShape::ShLBracket => "LBracket".to_string(),
-        TokenShape::ShRBracket => "RBracket".to_string(),
-        TokenShape::ShLt => "Lt".to_string(),
-        TokenShape::ShGt => "Gt".to_string(),
-        TokenShape::ShLe => "Le".to_string(),
-        TokenShape::ShGe => "Ge".to_string(),
-        TokenShape::ShFatArrow => "FatArrow".to_string(),
-        TokenShape::ShArrow => "Arrow".to_string(),
-        TokenShape::ShColon => "Colon".to_string(),
-        TokenShape::ShComma => "Comma".to_string(),
-        TokenShape::ShDot => "Dot".to_string(),
-        TokenShape::ShDotDot => "DotDot".to_string(),
-        TokenShape::ShEq => "Eq".to_string(),
-        TokenShape::ShEqEq => "EqEq".to_string(),
-        TokenShape::ShNe => "Ne".to_string(),
-        TokenShape::ShPlus => "Plus".to_string(),
-        TokenShape::ShMinus => "Minus".to_string(),
-        TokenShape::ShStar => "Star".to_string(),
-        TokenShape::ShSlash => "Slash".to_string(),
-        TokenShape::ShPercent => "Percent".to_string(),
-        TokenShape::ShBang => "Bang".to_string(),
-        TokenShape::ShAnd => "And".to_string(),
-        TokenShape::ShOr => "Or".to_string(),
-        TokenShape::ShQuestion => "Question".to_string(),
-        TokenShape::ShNullCoalesce => "NullCoalesce".to_string(),
-        TokenShape::ShCaret => "Caret".to_string(),
-        TokenShape::ShPipe => "Pipe".to_string(),
-        TokenShape::ShPipeArrow => "PipeArrow".to_string(),
-        TokenShape::ShLitStr => "LitStr".to_string(),
-        TokenShape::ShLitInt => "LitInt".to_string(),
-        TokenShape::ShLitFloat => "LitFloat".to_string(),
-        TokenShape::ShIdent => "Ident".to_string(),
-        TokenShape::ShStrBegin => "StrBegin".to_string(),
-        TokenShape::ShStrMid => "StrMid".to_string(),
-        TokenShape::ShStrEnd => "StrEnd".to_string(),
-        TokenShape::ShNewline => "Newline".to_string(),
-        TokenShape::ShEof => "Eof".to_string(),
-        TokenShape::ShUnknown => "Unknown".to_string(),
+        crate::v1_std_core::TokenShape::ShKeyword => "keyword".to_string(),
+        crate::v1_std_core::TokenShape::ShLBrace => "LBrace".to_string(),
+        crate::v1_std_core::TokenShape::ShRBrace => "RBrace".to_string(),
+        crate::v1_std_core::TokenShape::ShLParen => "LParen".to_string(),
+        crate::v1_std_core::TokenShape::ShRParen => "RParen".to_string(),
+        crate::v1_std_core::TokenShape::ShLBracket => "LBracket".to_string(),
+        crate::v1_std_core::TokenShape::ShRBracket => "RBracket".to_string(),
+        crate::v1_std_core::TokenShape::ShLt => "Lt".to_string(),
+        crate::v1_std_core::TokenShape::ShGt => "Gt".to_string(),
+        crate::v1_std_core::TokenShape::ShLe => "Le".to_string(),
+        crate::v1_std_core::TokenShape::ShGe => "Ge".to_string(),
+        crate::v1_std_core::TokenShape::ShFatArrow => "FatArrow".to_string(),
+        crate::v1_std_core::TokenShape::ShArrow => "Arrow".to_string(),
+        crate::v1_std_core::TokenShape::ShColon => "Colon".to_string(),
+        crate::v1_std_core::TokenShape::ShComma => "Comma".to_string(),
+        crate::v1_std_core::TokenShape::ShDot => "Dot".to_string(),
+        crate::v1_std_core::TokenShape::ShDotDot => "DotDot".to_string(),
+        crate::v1_std_core::TokenShape::ShEq => "Eq".to_string(),
+        crate::v1_std_core::TokenShape::ShEqEq => "EqEq".to_string(),
+        crate::v1_std_core::TokenShape::ShNe => "Ne".to_string(),
+        crate::v1_std_core::TokenShape::ShPlus => "Plus".to_string(),
+        crate::v1_std_core::TokenShape::ShMinus => "Minus".to_string(),
+        crate::v1_std_core::TokenShape::ShStar => "Star".to_string(),
+        crate::v1_std_core::TokenShape::ShSlash => "Slash".to_string(),
+        crate::v1_std_core::TokenShape::ShPercent => "Percent".to_string(),
+        crate::v1_std_core::TokenShape::ShBang => "Bang".to_string(),
+        crate::v1_std_core::TokenShape::ShAnd => "And".to_string(),
+        crate::v1_std_core::TokenShape::ShOr => "Or".to_string(),
+        crate::v1_std_core::TokenShape::ShQuestion => "Question".to_string(),
+        crate::v1_std_core::TokenShape::ShNullCoalesce => "NullCoalesce".to_string(),
+        crate::v1_std_core::TokenShape::ShCaret => "Caret".to_string(),
+        crate::v1_std_core::TokenShape::ShPipe => "Pipe".to_string(),
+        crate::v1_std_core::TokenShape::ShPipeArrow => "PipeArrow".to_string(),
+        crate::v1_std_core::TokenShape::ShLitStr => "LitStr".to_string(),
+        crate::v1_std_core::TokenShape::ShLitInt => "LitInt".to_string(),
+        crate::v1_std_core::TokenShape::ShLitFloat => "LitFloat".to_string(),
+        crate::v1_std_core::TokenShape::ShIdent => "Ident".to_string(),
+        crate::v1_std_core::TokenShape::ShStrBegin => "StrBegin".to_string(),
+        crate::v1_std_core::TokenShape::ShStrMid => "StrMid".to_string(),
+        crate::v1_std_core::TokenShape::ShStrEnd => "StrEnd".to_string(),
+        crate::v1_std_core::TokenShape::ShNewline => "Newline".to_string(),
+        crate::v1_std_core::TokenShape::ShEof => "Eof".to_string(),
+        crate::v1_std_core::TokenShape::ShUnknown => "Unknown".to_string(),
     }
 }
 
@@ -2564,50 +2569,66 @@ pub fn token_display_name(token: Rc<Token>) -> String {
 
 pub fn expected_token_name(expected: Rc<ExpectedToken>) -> String {
     match (*expected.clone()).clone() {
-        ExpectedToken::ExpectKeyword { text: kw, .. } => v1_rt::concat(
+        crate::v1_compiler_parse::ExpectedToken::ExpectKeyword { text: kw, .. } => v1_rt::concat(
             "keyword '".to_string(),
             v1_rt::concat(kw.clone(), "'".to_string()),
         ),
-        ExpectedToken::ExpectLBrace => "LBrace".to_string(),
-        ExpectedToken::ExpectRBrace => "RBrace".to_string(),
-        ExpectedToken::ExpectLParen => "LParen".to_string(),
-        ExpectedToken::ExpectRParen => "RParen".to_string(),
-        ExpectedToken::ExpectLBracket => "LBracket".to_string(),
-        ExpectedToken::ExpectRBracket => "RBracket".to_string(),
-        ExpectedToken::ExpectLt => "Lt".to_string(),
-        ExpectedToken::ExpectGt => "Gt".to_string(),
-        ExpectedToken::ExpectFatArrow => "FatArrow".to_string(),
-        ExpectedToken::ExpectArrow => "Arrow".to_string(),
-        ExpectedToken::ExpectColon => "Colon".to_string(),
-        ExpectedToken::ExpectComma => "Comma".to_string(),
-        ExpectedToken::ExpectDot => "Dot".to_string(),
-        ExpectedToken::ExpectEq => "Eq".to_string(),
-        ExpectedToken::ExpectQuestion => "Question".to_string(),
-        ExpectedToken::ExpectPipe => "Pipe".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectLBrace => "LBrace".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectRBrace => "RBrace".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectLParen => "LParen".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectRParen => "RParen".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectLBracket => "LBracket".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectRBracket => "RBracket".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectLt => "Lt".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectGt => "Gt".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectFatArrow => "FatArrow".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectArrow => "Arrow".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectColon => "Colon".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectComma => "Comma".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectDot => "Dot".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectEq => "Eq".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectQuestion => "Question".to_string(),
+        crate::v1_compiler_parse::ExpectedToken::ExpectPipe => "Pipe".to_string(),
     }
 }
 
 pub fn token_matches_expected(token: Rc<Token>, expected: Rc<ExpectedToken>) -> bool {
     match (*expected.clone()).clone() {
-        ExpectedToken::ExpectKeyword { text: kw, .. } => {
+        crate::v1_compiler_parse::ExpectedToken::ExpectKeyword { text: kw, .. } => {
             (is_keyword_shape(token.shape.clone()) && (token.text.clone() == kw.clone()))
         }
-        ExpectedToken::ExpectLBrace => is_lbrace_shape(token.shape.clone()),
-        ExpectedToken::ExpectRBrace => is_rbrace_shape(token.shape.clone()),
-        ExpectedToken::ExpectLParen => is_lparen_shape(token.shape.clone()),
-        ExpectedToken::ExpectRParen => is_rparen_shape(token.shape.clone()),
-        ExpectedToken::ExpectLBracket => is_lbracket_shape(token.shape.clone()),
-        ExpectedToken::ExpectRBracket => is_rbracket_shape(token.shape.clone()),
-        ExpectedToken::ExpectLt => is_lt_shape(token.shape.clone()),
-        ExpectedToken::ExpectGt => is_gt_shape(token.shape.clone()),
-        ExpectedToken::ExpectFatArrow => is_fat_arrow_shape(token.shape.clone()),
-        ExpectedToken::ExpectArrow => is_arrow_shape(token.shape.clone()),
-        ExpectedToken::ExpectColon => is_colon_shape(token.shape.clone()),
-        ExpectedToken::ExpectComma => is_comma_shape(token.shape.clone()),
-        ExpectedToken::ExpectDot => is_dot_shape(token.shape.clone()),
-        ExpectedToken::ExpectEq => is_eq_shape(token.shape.clone()),
-        ExpectedToken::ExpectQuestion => is_question_shape(token.shape.clone()),
-        ExpectedToken::ExpectPipe => is_pipe_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectLBrace => {
+            is_lbrace_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectRBrace => {
+            is_rbrace_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectLParen => {
+            is_lparen_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectRParen => {
+            is_rparen_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectLBracket => {
+            is_lbracket_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectRBracket => {
+            is_rbracket_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectLt => is_lt_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectGt => is_gt_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectFatArrow => {
+            is_fat_arrow_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectArrow => is_arrow_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectColon => is_colon_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectComma => is_comma_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectDot => is_dot_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectEq => is_eq_shape(token.shape.clone()),
+        crate::v1_compiler_parse::ExpectedToken::ExpectQuestion => {
+            is_question_shape(token.shape.clone())
+        }
+        crate::v1_compiler_parse::ExpectedToken::ExpectPipe => is_pipe_shape(token.shape.clone()),
     }
 }
 
@@ -2656,7 +2677,7 @@ pub fn expect_ident(tokens: Rc<TokenStream>) -> Rc<NameResult> {
             std::option::Option::None => std::option::Option::None,
         };
         match sh.clone() {
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let n = tok.clone().unwrap().text.clone();
                 let span = tok.clone().unwrap().span.clone();
                 Rc::new(NameResult {
@@ -2693,7 +2714,7 @@ pub fn expect_name(tokens: Rc<TokenStream>, env: Rc<ParseEnvironment>) -> Rc<Nam
             std::option::Option::None => std::option::Option::None,
         };
         match sh.clone() {
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let n = tok.clone().unwrap().text.clone();
                 let span = tok.clone().unwrap().span.clone();
                 Rc::new(NameResult {
@@ -2987,18 +3008,20 @@ pub fn parser_result_base_var(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprFieldAccess { .. } => match expr.children.clone().first().cloned() {
-            Some(base) => match (*base.expr_data.clone()).clone() {
-                ExprData::ExprVar {
-                    binding_kind: _, ..
-                } => Some(crate::v1_std_core::expr_var_name_at(
-                    base.clone(),
-                    source_indices,
-                )),
-                _ => std::option::Option::None,
-            },
-            std::option::Option::None => std::option::Option::None,
-        },
+        crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
+            match expr.children.clone().first().cloned() {
+                Some(base) => match (*base.expr_data.clone()).clone() {
+                    crate::v1_std_core::ExprData::ExprVar {
+                        binding_kind: _, ..
+                    } => Some(crate::v1_std_core::expr_var_name_at(
+                        base.clone(),
+                        source_indices,
+                    )),
+                    _ => std::option::Option::None,
+                },
+                std::option::Option::None => std::option::Option::None,
+            }
+        }
         _ => std::option::Option::None,
     }
 }
@@ -3054,7 +3077,7 @@ pub fn parser_progress_flag_var(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<String> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprFieldAccess { .. } => {
+        crate::v1_std_core::ExprData::ExprFieldAccess { .. } => {
             let field =
                 crate::v1_std_core::field_access_field_at(expr.clone(), source_indices.clone());
             if ((field.clone() == "consumed".to_string())
@@ -3090,25 +3113,17 @@ pub fn parser_passthrough_state_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Option<Rc<Node>> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprCall { .. } => match parser_helper_identity(
-            crate::v1_std_core::expr_call_func_at(expr.clone(), source_indices.clone()),
-        ) {
-            Some(ParserHelperIdentity::ParserHelperSkipNewlines) => {
-                parser_helper_state_arg_expr(expr.clone(), source_indices.clone())
-            }
-            Some(ParserHelperIdentity::ParserHelperSkipContinuationNewlines) => {
-                parser_helper_state_arg_expr(expr.clone(), source_indices.clone())
-            }
-            Some(ParserHelperIdentity::ParserHelperWith) => {
-                match expr.children.clone().first().cloned() {
-                    Some(base_arg) => Some(crate::v1_std_core::arg_value(base_arg.clone())),
-                    std::option::Option::None => std::option::Option::None,
-                }
-            }
-            std::option::Option::None => std::option::Option::None,
-        },
-        _ => std::option::Option::None,
-    }
+    crate::v1_std_core::ExprData::ExprCall { .. } => match parser_helper_identity(crate::v1_std_core::expr_call_func_at(expr.clone(), source_indices.clone())) {
+    Some(crate::v1_compiler_parse::ParserHelperIdentity::ParserHelperSkipNewlines) => parser_helper_state_arg_expr(expr.clone(), source_indices.clone()),
+    Some(crate::v1_compiler_parse::ParserHelperIdentity::ParserHelperSkipContinuationNewlines) => parser_helper_state_arg_expr(expr.clone(), source_indices.clone()),
+    Some(crate::v1_compiler_parse::ParserHelperIdentity::ParserHelperWith) => match expr.children.clone().first().cloned() {
+    Some(base_arg) => Some(crate::v1_std_core::arg_value(base_arg.clone())),
+    std::option::Option::None => std::option::Option::None,
+},
+    std::option::Option::None => std::option::Option::None,
+},
+    _ => std::option::Option::None,
+}
 }
 
 pub fn parser_result_witness(
@@ -3116,7 +3131,7 @@ pub fn parser_result_witness(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<ParserResultWitness> {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprCall { .. } => {
+        crate::v1_std_core::ExprData::ExprCall { .. } => {
             match crate::v1_std_core::expr_call_func_at(expr.clone(), source_indices) {
                 ref __s if __s == "advance" => Rc::new(ParserResultWitness::ParserWitnessAdvance),
                 ref __s if __s == "expect" => Rc::new(ParserResultWitness::ParserWitnessExpect),
@@ -3219,7 +3234,7 @@ pub fn parse_type_angle_arg(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
         };
         let span = token_span(tok.clone());
         match sh.clone() {
-            Some(TokenShape::ShLitInt) => {
+            Some(crate::v1_std_core::TokenShape::ShLitInt) => {
                 let r = parse_int_literal_value(tokens.clone());
                 if has_err(r.err.clone()) {
                     Rc::new(TypeResult {
@@ -3265,7 +3280,7 @@ pub fn is_conj_with_children(n: Rc<Node>) -> bool {
 
 pub fn child_inferred_or_empty(ch: Rc<Node>) -> Rc<Node> {
     match ch.inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: rt, .. }) => rt.clone(),
+        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => rt.clone(),
         _ => error_type(),
     }
 }
@@ -3280,7 +3295,7 @@ pub fn node_inferred_to_outputs(
                 let mut __all = true;
                 for ch in rt.children.clone().iter().cloned() {
                     if !(match ch.inferred.clone().as_deref().cloned() {
-                        Some(InferredNode::Resolved { node: _, .. }) => true,
+                        Some(crate::v1_std_core::InferredNode::Resolved { node: _, .. }) => true,
                         _ => false,
                     }) {
                         __all = false;
@@ -3359,7 +3374,7 @@ pub fn parse_dotted_ident_rest(
             #[allow(unused_mut)]
             let mut env = __tco_loop_env;
             match (*eat(tokens, Rc::new(ExpectedToken::ExpectDot))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     let r = expect_name(__ec.clone(), env.clone());
                     if has_err(r.err.clone()) {
                         return r;
@@ -3382,7 +3397,7 @@ pub fn parse_dotted_ident_rest(
                         continue;
                     }
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(NameResult {
                         name: acc.clone(),
                         span: span.clone(),
@@ -3432,7 +3447,9 @@ pub fn occurrence_allocator_after_identity(
     identity: Rc<NodeOccurrenceIdentity>,
 ) -> OccurrenceIdAllocator {
     match (*identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => {
             if (alloc.next_id.clone() <= id.value.clone()) {
                 OccurrenceIdAllocator {
                     next_id: v1_rt::int_add(id.value.clone(), 1),
@@ -3441,7 +3458,9 @@ pub fn occurrence_allocator_after_identity(
                 alloc
             }
         }
-        NodeOccurrenceIdentity::OccurrenceProjected { id, .. } => {
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceProjected {
+            id, ..
+        } => {
             if (alloc.next_id.clone() <= id.value.clone()) {
                 OccurrenceIdAllocator {
                     next_id: v1_rt::int_add(id.value.clone(), 1),
@@ -3450,8 +3469,11 @@ pub fn occurrence_allocator_after_identity(
                 alloc
             }
         }
-        NodeOccurrenceIdentity::OccurrencePending { caused_by: _, .. } => alloc,
-        NodeOccurrenceIdentity::OccurrenceSynthetic => alloc,
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrencePending {
+            caused_by: _,
+            ..
+        } => alloc,
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => alloc,
     }
 }
 
@@ -3482,12 +3504,12 @@ pub fn occurrence_allocator_after_inferred_node(
     inferred: Option<Rc<InferredNode>>,
 ) -> OccurrenceIdAllocator {
     match inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: node, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: node, .. }) => {
             occurrence_allocator_after_node(alloc, node.clone())
         }
-        Some(InferredNode::CompilerError { .. }) => alloc.clone(),
-        Some(InferredNode::TypeVariable { id: _, .. }) => alloc.clone(),
-        Some(InferredNode::Divergent) => alloc.clone(),
+        Some(crate::v1_std_core::InferredNode::CompilerError { .. }) => alloc.clone(),
+        Some(crate::v1_std_core::InferredNode::TypeVariable { id: _, .. }) => alloc.clone(),
+        Some(crate::v1_std_core::InferredNode::Divergent) => alloc.clone(),
         std::option::Option::None => alloc.clone(),
     }
 }
@@ -3497,16 +3519,16 @@ pub fn occurrence_allocator_after_match_pattern(
     pattern: Option<Rc<MatchPattern>>,
 ) -> OccurrenceIdAllocator {
     match pattern.clone().as_deref().cloned() {
-        Some(MatchPattern::Bind {
+        Some(crate::v1_std_core::MatchPattern::Bind {
             declaration: declaration,
             ..
         }) => occurrence_allocator_after_node(alloc.clone(), declaration.clone()),
-        Some(MatchPattern::VariantPattern {
+        Some(crate::v1_std_core::MatchPattern::VariantPattern {
             field_bindings: bindings,
             ..
         }) => occurrence_allocator_after_node_list(alloc.clone(), bindings.clone()),
-        Some(MatchPattern::LitPattern { value: _, .. }) => alloc.clone(),
-        Some(MatchPattern::Wildcard) => alloc.clone(),
+        Some(crate::v1_std_core::MatchPattern::LitPattern { value: _, .. }) => alloc.clone(),
+        Some(crate::v1_std_core::MatchPattern::Wildcard) => alloc.clone(),
         std::option::Option::None => alloc.clone(),
     }
 }
@@ -3632,7 +3654,7 @@ pub fn stamp_parsed_pattern(
     ctx: Rc<ParseContext>,
 ) -> Rc<ParsedPatternStampResult> {
     match pattern.clone().as_deref().cloned() {
-        Some(MatchPattern::Bind {
+        Some(crate::v1_std_core::MatchPattern::Bind {
             declaration: declaration,
             ..
         }) => {
@@ -3652,7 +3674,7 @@ pub fn stamp_parsed_pattern(
                 err: stamped.err.clone(),
             })
         }
-        Some(MatchPattern::VariantPattern {
+        Some(crate::v1_std_core::MatchPattern::VariantPattern {
             name,
             parent_enum,
             field_bindings,
@@ -3678,14 +3700,16 @@ pub fn stamp_parsed_pattern(
                 err: stamped.err.clone(),
             })
         }
-        Some(MatchPattern::LitPattern { value: value, .. }) => Rc::new(ParsedPatternStampResult {
-            pattern: Some(Rc::new(MatchPattern::LitPattern {
-                value: value.clone(),
-            })),
-            ctx: ctx.clone(),
-            err: std::option::Option::None,
-        }),
-        Some(MatchPattern::Wildcard) => Rc::new(ParsedPatternStampResult {
+        Some(crate::v1_std_core::MatchPattern::LitPattern { value: value, .. }) => {
+            Rc::new(ParsedPatternStampResult {
+                pattern: Some(Rc::new(MatchPattern::LitPattern {
+                    value: value.clone(),
+                })),
+                ctx: ctx.clone(),
+                err: std::option::Option::None,
+            })
+        }
+        Some(crate::v1_std_core::MatchPattern::Wildcard) => Rc::new(ParsedPatternStampResult {
             pattern: Some(Rc::new(MatchPattern::Wildcard)),
             ctx: ctx.clone(),
             err: std::option::Option::None,
@@ -3704,7 +3728,7 @@ pub fn stamp_parsed_inferred(
     ctx: Rc<ParseContext>,
 ) -> Rc<ParsedOptionalNodeStampResult> {
     match inferred.clone().as_deref().cloned() {
-        Some(InferredNode::Resolved { node: node, .. }) => {
+        Some(crate::v1_std_core::InferredNode::Resolved { node: node, .. }) => {
             let stamped = stamp_parsed_node(
                 node.clone(),
                 ancestors,
@@ -3732,46 +3756,50 @@ pub fn parsed_occurrence_role_for_node(
     requested: Rc<ParsedOccurrenceRole>,
 ) -> Rc<ParsedOccurrenceRole> {
     match (*requested.clone()).clone() {
-        ParsedOccurrenceRole::ParsedOccurrenceUnclassified => match (*node.expr_data.clone())
-            .clone()
-        {
-            ExprData::ExprLet => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
-                category: OccurrenceCategory::LexicalValueOccurrence,
-            }),
-            ExprData::ExprVar {
-                binding_kind: _, ..
-            } => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
-                category: OccurrenceCategory::LexicalValueOccurrence,
-            }),
-            ExprData::ExprFieldAccess { summary: _, .. } => {
-                Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
-                    category: OccurrenceCategory::FieldOccurrence,
-                })
-            }
-            ExprData::ExprMethodCall {
-                method_semantics: _,
-                ..
-            } => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
-                category: OccurrenceCategory::MethodOccurrence,
-            }),
-            ExprData::ExprCall { .. } => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
-                category: OccurrenceCategory::CallableOccurrence,
-            }),
-            ExprData::NoExprData => match node.body.clone() {
-                Some(_) => match node.type_annotation.clone() {
-                    std::option::Option::None => {
-                        Rc::new(ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
-                            category: OccurrenceCategory::CallableOccurrence,
-                        })
-                    }
-                    Some(_) => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
-                },
-                std::option::Option::None => {
-                    Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
+        crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceUnclassified => {
+            match (*node.expr_data.clone()).clone() {
+                crate::v1_std_core::ExprData::ExprLet => {
+                    Rc::new(ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
+                        category: OccurrenceCategory::LexicalValueOccurrence,
+                    })
                 }
-            },
-            _ => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
-        },
+                crate::v1_std_core::ExprData::ExprVar {
+                    binding_kind: _, ..
+                } => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
+                    category: OccurrenceCategory::LexicalValueOccurrence,
+                }),
+                crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+                    Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
+                        category: OccurrenceCategory::FieldOccurrence,
+                    })
+                }
+                crate::v1_std_core::ExprData::ExprMethodCall {
+                    method_semantics: _,
+                    ..
+                } => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
+                    category: OccurrenceCategory::MethodOccurrence,
+                }),
+                crate::v1_std_core::ExprData::ExprCall { .. } => {
+                    Rc::new(ParsedOccurrenceRole::ParsedOccurrenceReference {
+                        category: OccurrenceCategory::CallableOccurrence,
+                    })
+                }
+                crate::v1_std_core::ExprData::NoExprData => match node.body.clone() {
+                    Some(_) => match node.type_annotation.clone() {
+                        std::option::Option::None => {
+                            Rc::new(ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
+                                category: OccurrenceCategory::CallableOccurrence,
+                            })
+                        }
+                        Some(_) => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
+                    },
+                    std::option::Option::None => {
+                        Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
+                    }
+                },
+                _ => Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
+            }
+        }
         _ => requested.clone(),
     }
 }
@@ -3784,8 +3812,9 @@ pub fn parse_context_record_occurrence(
     diagnostic_span: Rc<SourceSpan>,
 ) -> Rc<ParseContext> {
     match (*role.clone()).clone() {
-        ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
-            category: category, ..
+        crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
+            category: category,
+            ..
         } => parse_context_with_occurrence_state(
             ctx.clone(),
             ctx.occurrence_allocator.clone(),
@@ -3802,8 +3831,9 @@ pub fn parse_context_record_occurrence(
             )),
             ctx.reference_occurrences.clone(),
         ),
-        ParsedOccurrenceRole::ParsedOccurrenceReference {
-            category: category, ..
+        crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceReference {
+            category: category,
+            ..
         } => parse_context_with_occurrence_state(
             ctx.clone(),
             ctx.occurrence_allocator.clone(),
@@ -3819,7 +3849,7 @@ pub fn parse_context_record_occurrence(
                 }),
             )),
         ),
-        ParsedOccurrenceRole::ParsedOccurrenceUnclassified => ctx.clone(),
+        crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceUnclassified => ctx.clone(),
     }
 }
 
@@ -3869,27 +3899,27 @@ pub fn stamp_parsed_node_list_with_head_role(
 
 pub fn parsed_module_item_role(node: Rc<Node>) -> Rc<ParsedOccurrenceRole> {
     match node.module_item_kind.clone() {
-        ParsedModuleItemKind::ModuleItemTypeDeclaration => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemTypeDeclaration => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
                 category: OccurrenceCategory::TypeOccurrence,
             })
         }
-        ParsedModuleItemKind::ModuleItemFunction => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
         }
-        ParsedModuleItemKind::ModuleItemDataValue => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
         }
-        ParsedModuleItemKind::ModuleItemService => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemService => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
         }
-        ParsedModuleItemKind::ModuleItemResource => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemResource => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
         }
-        ParsedModuleItemKind::ModuleItemUnrecognized => {
+        crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
         }
-        ParsedModuleItemKind::NotAModuleItem => {
+        crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => {
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified)
         }
     }
@@ -3908,12 +3938,12 @@ pub fn stamp_parsed_module_items(
         acc.clone()
     } else {
         match node.module_item_kind.clone() {
-    ParsedModuleItemKind::ModuleItemUnrecognized => Rc::new(ParsedNodeListStampResult {
+    crate::v1_std_core::ParsedModuleItemKind::ModuleItemUnrecognized => Rc::new(ParsedNodeListStampResult {
     nodes: acc.nodes.clone(),
     ctx: acc.ctx.clone(),
     err: Some(parse_error("module item form carries no item kind, so its occurrence category cannot be decided; the type bucket is not a default".to_string(), node.span.clone())),
 }),
-    ParsedModuleItemKind::NotAModuleItem => Rc::new(ParsedNodeListStampResult {
+    crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem => Rc::new(ParsedNodeListStampResult {
     nodes: acc.nodes.clone(),
     ctx: acc.ctx.clone(),
     err: Some(parse_error("node in module-item position was not constructed by an item constructor, so it carries no item kind; the type bucket is not a default".to_string(), node.span.clone())),
@@ -3937,7 +3967,7 @@ pub fn stamp_parsed_node_children(
     role: Rc<ParsedOccurrenceRole>,
 ) -> Rc<ParsedNodeListStampResult> {
     match (*node.expr_data.clone()).clone() {
-        ExprData::ExprCall { .. } => stamp_parsed_node_list_with_head_role(
+        crate::v1_std_core::ExprData::ExprCall { .. } => stamp_parsed_node_list_with_head_role(
             node.children.clone(),
             ancestors.clone(),
             ctx.clone(),
@@ -3946,13 +3976,13 @@ pub fn stamp_parsed_node_children(
             }),
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
         ),
-        ExprData::ExprLet => stamp_parsed_node_list(
+        crate::v1_std_core::ExprData::ExprLet => stamp_parsed_node_list(
             node.children.clone(),
             ancestors.clone(),
             ctx.clone(),
             Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
         ),
-        ExprData::ExprLambda => stamp_parsed_node_list_with_head_role(
+        crate::v1_std_core::ExprData::ExprLambda => stamp_parsed_node_list_with_head_role(
             node.children.clone(),
             ancestors.clone(),
             ctx.clone(),
@@ -3962,8 +3992,8 @@ pub fn stamp_parsed_node_children(
             }),
         ),
         _ => match (*role.clone()).clone() {
-            ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
-                category: OccurrenceCategory::LexicalValueOccurrence,
+            crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
+                category: crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence,
                 ..
             } => stamp_parsed_node_list_with_head_role(
                 node.children.clone(),
@@ -3974,8 +4004,9 @@ pub fn stamp_parsed_node_children(
                 }),
                 Rc::new(ParsedOccurrenceRole::ParsedOccurrenceUnclassified),
             ),
-            ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
-                category: OccurrenceCategory::NamespaceSegmentOccurrence,
+            crate::v1_compiler_parse::ParsedOccurrenceRole::ParsedOccurrenceDeclaration {
+                category:
+                    crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence,
                 ..
             } => stamp_parsed_module_items(node.children.clone(), ancestors.clone(), ctx.clone()),
             _ => stamp_parsed_node_list(
@@ -3995,11 +4026,18 @@ pub fn stamp_parsed_node(
     role: Rc<ParsedOccurrenceRole>,
 ) -> Rc<ParsedNodeStampResult> {
     {
-        let occurrence = match (*node.occurrence_identity.clone()).clone() {
-            NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => Some(id.clone()),
-            NodeOccurrenceIdentity::OccurrenceSynthetic => std::option::Option::None,
-            NodeOccurrenceIdentity::OccurrenceProjected { .. } => {
-                return Rc::new(ParsedNodeStampResult {
+        let occurrence =
+            match (*node.occurrence_identity.clone()).clone() {
+                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+                    id: id,
+                    ..
+                } => Some(id.clone()),
+                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
+                    std::option::Option::None
+                }
+                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceProjected {
+                    ..
+                } => return Rc::new(ParsedNodeStampResult {
                     node: node.clone(),
                     ctx: ctx.clone(),
                     err: Some(parse_error(
@@ -4007,10 +4045,11 @@ pub fn stamp_parsed_node(
                             .to_string(),
                         node.span.clone(),
                     )),
-                })
-            }
-            NodeOccurrenceIdentity::OccurrencePending { caused_by: _, .. } => {
-                return Rc::new(ParsedNodeStampResult {
+                }),
+                crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrencePending {
+                    caused_by: _,
+                    ..
+                } => return Rc::new(ParsedNodeStampResult {
                     node: node.clone(),
                     ctx: ctx.clone(),
                     err: Some(parse_error(
@@ -4018,9 +4057,8 @@ pub fn stamp_parsed_node(
                             .to_string(),
                         node.span.clone(),
                     )),
-                })
-            }
-        };
+                }),
+            };
         let effective_role = parsed_occurrence_role_for_node(node.clone(), role);
         let indexed_ctx = match occurrence.clone() {
             Some(id) => {
@@ -4722,7 +4760,7 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
         let mod_path_span = r.span.clone();
         let tokens = r.tokens.clone();
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r = parse_import_names(__ec.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ImportResult {
@@ -4778,7 +4816,7 @@ pub fn parse_import(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Import
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let tokens = skip_newlines(tokens.clone());
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
@@ -4864,8 +4902,12 @@ pub fn parse_import_names_acc(
                 tokens = skip_newlines(r.tokens.clone());
                 let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -5145,7 +5187,7 @@ pub fn parse_item_by_form(
         }
         let tokens = r.tokens.clone();
         match form.body_kind.clone() {
-            BodyKind::TypeBody => {
+            crate::std_syntax::BodyKind::TypeBody => {
                 let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
@@ -5157,7 +5199,7 @@ pub fn parse_item_by_form(
                 }
                 parse_type_body_from_prefix(prefix.clone(), start_span.clone())
             }
-            BodyKind::ExprBody => {
+            crate::std_syntax::BodyKind::ExprBody => {
                 let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
@@ -5169,7 +5211,7 @@ pub fn parse_item_by_form(
                 }
                 parse_fn_body_from_prefix(prefix.clone(), start_span.clone())
             }
-            BodyKind::BlockBody => {
+            crate::std_syntax::BodyKind::BlockBody => {
                 let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
@@ -5181,19 +5223,19 @@ pub fn parse_item_by_form(
                 }
                 parse_block_body_from_prefix(prefix.clone(), start_span.clone())
             }
-            BodyKind::ServiceBody => {
+            crate::std_syntax::BodyKind::ServiceBody => {
                 parse_service_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
             }
-            BodyKind::ResourceBody => {
+            crate::std_syntax::BodyKind::ResourceBody => {
                 parse_resource_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
             }
-            BodyKind::ValueBody => {
+            crate::std_syntax::BodyKind::ValueBody => {
                 parse_data_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
             }
-            BodyKind::AliasBody => {
+            crate::std_syntax::BodyKind::AliasBody => {
                 parse_alias_after_kw(tokens.clone(), ctx.clone(), start_span.clone())
             }
-            BodyKind::NoBody => {
+            crate::std_syntax::BodyKind::NoBody => {
                 let prefix = parse_item_prefix(tokens.clone(), ctx.clone(), form.clone());
                 if has_err(prefix.err.clone()) {
                     return Rc::new(ItemResult {
@@ -5496,7 +5538,7 @@ pub fn parse_type_after_kw(
         });
         let tokens = type_body_tokens_after_modifiers(tokens.clone());
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r = parse_field_list(skip_newlines(__ec.clone()), ctx.clone());
                 let named_dummy = Rc::new(Node {
                     ident: std::option::Option::None,
@@ -5592,9 +5634,9 @@ pub fn parse_type_after_kw(
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                         let tokens = skip_newlines(__ec.clone());
                         parse_type_body_after_eq(
                             tokens.clone(),
@@ -5607,7 +5649,7 @@ pub fn parse_type_after_kw(
                             sole_at.clone(),
                         )
                     }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                         let type_mint = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::AtToken {
@@ -5707,7 +5749,7 @@ pub fn parse_type_body_from_prefix(
         });
         let tokens = type_body_tokens_after_modifiers(raw_tokens.clone());
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r = parse_field_list(skip_newlines(__ec.clone()), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ItemResult {
@@ -5779,9 +5821,9 @@ pub fn parse_type_body_from_prefix(
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                         let tokens = skip_newlines(__ec.clone());
                         parse_type_body_after_eq(
                             tokens.clone(),
@@ -5794,7 +5836,7 @@ pub fn parse_type_body_from_prefix(
                             sole_at.clone(),
                         )
                     }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                         let type_mint = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::AtToken {
@@ -5956,7 +5998,7 @@ pub fn parse_type_body_after_eq(
             expr_data: Rc::new(ExprData::NoExprData),
         });
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
-            EatResult::EatConsumed { tokens: __lead, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __lead, .. } => {
                 let tokens = skip_newlines(__lead.clone());
                 let rid = expect_ident(tokens.clone());
                 if has_err(rid.err.clone()) {
@@ -6048,7 +6090,7 @@ pub fn parse_type_body_after_eq(
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: _, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
                 if tok_is_ident(token_stream_first(tokens.clone())) {
                     {
                         let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
@@ -6284,7 +6326,7 @@ pub fn try_where_clause(
 ) -> Rc<TypeResult> {
     if tok_is_keyword(token_stream_first(tokens.clone()), "where".to_string()) {
         match (*advance(tokens.clone())).clone() {
-            AdvanceResult::AdvanceOk { tokens: rest, .. } => {
+            crate::v1_compiler_parse::AdvanceResult::AdvanceOk { tokens: rest, .. } => {
                 let r = parse_predicates(rest.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(TypeResult {
@@ -6363,7 +6405,7 @@ pub fn try_where_clause(
                     err: std::option::Option::None,
                 })
             }
-            AdvanceResult::AdvanceEof => Rc::new(TypeResult {
+            crate::v1_compiler_parse::AdvanceResult::AdvanceEof => Rc::new(TypeResult {
                 type_expr: base_te.clone(),
                 tokens: tokens.clone(),
                 ctx: ctx.clone(),
@@ -6409,7 +6451,7 @@ pub fn parse_predicates_acc(
             acc = v1_rt::rc_list_push(acc.clone(), r.predicate.clone());
             ctx = parse_context_after_node(r.ctx.clone(), r.predicate.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = skip_newlines(__ec.clone());
                     let __tco_1 = ctx;
                     let __tco_2 = acc;
@@ -6418,7 +6460,7 @@ pub fn parse_predicates_acc(
                     __tco_loop_acc = __tco_2;
                     continue;
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(PredsResult {
                         predicates: acc.clone(),
                         tokens: r.tokens.clone(),
@@ -6462,7 +6504,7 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
         let pred_name = r.name.clone();
         let tokens = r.tokens.clone();
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let tokens = __ec.clone();
                 match pred_name.clone().as_str() {
                     "pattern" => {
@@ -6801,66 +6843,68 @@ pub fn parse_single_predicate(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) ->
                     }),
                 }
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => match pred_name.clone().as_str() {
-                "string_non_empty" => parsed_predicate_result(
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: tokens.clone(),
-                    }),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: tokens.clone(),
-                    }),
-                    tokens.clone(),
-                    ctx.clone(),
-                    |value_identity, predicate_identity| {
-                        crate::v1_std_core::make_field_init_node(
-                            predicate_identity,
-                            "string_non_empty".to_string(),
-                            crate::v1_std_core::make_expr_node(
-                                value_identity,
-                                Rc::new(ExprData::ExprLiteral {
-                                    value: Rc::new(LiteralValue::LitBool { value: true }),
-                                }),
-                                Rc::new(vec![]),
-                                std::option::Option::None,
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
+                match pred_name.clone().as_str() {
+                    "string_non_empty" => parsed_predicate_result(
+                        Rc::new(ParsedExtentAt::ConsumedWindow {
+                            from: entry.clone(),
+                            to: tokens.clone(),
+                        }),
+                        Rc::new(ParsedExtentAt::ConsumedWindow {
+                            from: entry.clone(),
+                            to: tokens.clone(),
+                        }),
+                        tokens.clone(),
+                        ctx.clone(),
+                        |value_identity, predicate_identity| {
+                            crate::v1_std_core::make_field_init_node(
+                                predicate_identity,
+                                "string_non_empty".to_string(),
+                                crate::v1_std_core::make_expr_node(
+                                    value_identity,
+                                    Rc::new(ExprData::ExprLiteral {
+                                        value: Rc::new(LiteralValue::LitBool { value: true }),
+                                    }),
+                                    Rc::new(vec![]),
+                                    std::option::Option::None,
+                                    zero_span.clone(),
+                                ),
                                 zero_span.clone(),
-                            ),
-                            zero_span.clone(),
-                            zero_span.clone(),
-                        )
-                    },
-                ),
-                _ => parsed_predicate_result(
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: tokens.clone(),
-                    }),
-                    Rc::new(ParsedExtentAt::ConsumedWindow {
-                        from: entry.clone(),
-                        to: tokens.clone(),
-                    }),
-                    tokens.clone(),
-                    ctx.clone(),
-                    |value_identity, predicate_identity| {
-                        crate::v1_std_core::make_field_init_node(
-                            predicate_identity,
-                            pred_name.clone(),
-                            crate::v1_std_core::make_expr_node(
-                                value_identity,
-                                Rc::new(ExprData::ExprLiteral {
-                                    value: Rc::new(LiteralValue::LitBool { value: true }),
-                                }),
-                                Rc::new(vec![]),
-                                std::option::Option::None,
                                 zero_span.clone(),
-                            ),
-                            zero_span.clone(),
-                            zero_span.clone(),
-                        )
-                    },
-                ),
-            },
+                            )
+                        },
+                    ),
+                    _ => parsed_predicate_result(
+                        Rc::new(ParsedExtentAt::ConsumedWindow {
+                            from: entry.clone(),
+                            to: tokens.clone(),
+                        }),
+                        Rc::new(ParsedExtentAt::ConsumedWindow {
+                            from: entry.clone(),
+                            to: tokens.clone(),
+                        }),
+                        tokens.clone(),
+                        ctx.clone(),
+                        |value_identity, predicate_identity| {
+                            crate::v1_std_core::make_field_init_node(
+                                predicate_identity,
+                                pred_name.clone(),
+                                crate::v1_std_core::make_expr_node(
+                                    value_identity,
+                                    Rc::new(ExprData::ExprLiteral {
+                                        value: Rc::new(LiteralValue::LitBool { value: true }),
+                                    }),
+                                    Rc::new(vec![]),
+                                    std::option::Option::None,
+                                    zero_span.clone(),
+                                ),
+                                zero_span.clone(),
+                                zero_span.clone(),
+                            )
+                        },
+                    ),
+                }
+            }
         }
     }
 }
@@ -6878,7 +6922,7 @@ pub fn parse_named_int_args(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
             });
         }
         match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r2 = parse_single_named_int(skip_newlines(__ec.clone()), r.ctx.clone());
                 if has_err(r2.err.clone()) {
                     return Rc::new(RangeArgsResult {
@@ -6915,7 +6959,7 @@ pub fn parse_named_int_args(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let min_val = if (r.arg_name.clone() == "min".to_string()) {
                     Some(r.arg_value.clone())
                 } else {
@@ -7015,13 +7059,13 @@ pub fn parse_positional_variant_type_fields(
             });
         }
         match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-    EatResult::EatConsumed { token: comma_tok, tokens: __ec, .. } => Rc::new(FieldsResult {
+    crate::v1_compiler_parse::EatResult::EatConsumed { token: comma_tok, tokens: __ec, .. } => Rc::new(FieldsResult {
     fields: Rc::new(vec![]),
     tokens: __ec.clone(),
     ctx: r.ctx.clone(),
     err: Some(parse_error("positional variant payload accepts a single type only (comma-separated fields not supported yet)".to_string(), token_span(Some(comma_tok.clone())))),
 }),
-    EatResult::EatUnchanged { tokens: __eu, .. } => {
+    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
             let minted = mint_parsed_node_identity(r.ctx.clone(), Rc::new(ParsedExtentAt::ConsumedWindow {
     from: tokens.clone(),
     to: r.tokens.clone(),
@@ -7047,7 +7091,7 @@ pub fn parse_variant_fields(
     {
         let start_span = token_span(token_stream_first(tokens.clone()));
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r = parse_field_list(skip_newlines(__ec.clone()), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(VariantResult {
@@ -7100,9 +7144,9 @@ pub fn parse_variant_fields(
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLParen))).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                         let r = parse_positional_variant_type_fields(__ec.clone(), ctx.clone());
                         if has_err(r.err.clone()) {
                             return Rc::new(VariantResult {
@@ -7154,7 +7198,7 @@ pub fn parse_variant_fields(
                             err: std::option::Option::None,
                         })
                     }
-                    EatResult::EatUnchanged { tokens: __eu2, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu2, .. } => {
                         let minted = mint_parsed_node_identity(
                             ctx.clone(),
                             Rc::new(ParsedExtentAt::AtToken {
@@ -7196,7 +7240,7 @@ pub fn parse_more_variants_acc(
             let mut acc = __tco_loop_acc;
             tokens = skip_newlines(tokens.clone());
             match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectPipe))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     tokens = skip_newlines(__ec.clone());
                     let r = expect_ident(tokens.clone());
                     if has_err(r.err.clone()) {
@@ -7231,7 +7275,7 @@ pub fn parse_more_variants_acc(
                         continue;
                     }
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(VariantsResult {
                         variants: acc.clone(),
                         tokens: tokens.clone(),
@@ -7254,7 +7298,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
         };
         let span = token_span(tok.clone());
         match sh.clone() {
-            Some(TokenShape::ShLBrace) => {
+            Some(crate::v1_std_core::TokenShape::ShLBrace) => {
                 let r = parse_field_list(
                     skip_newlines(token_stream_advance(tokens.clone(), 1)),
                     ctx.clone(),
@@ -7330,7 +7374,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                     err: std::option::Option::None,
                 })
             }
-            Some(TokenShape::ShKeyword) => {
+            Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                 if (tok.clone().unwrap().text.clone() == "fn".to_string()) {
                     parse_callable_type_expr(
                         token_stream_advance(tokens.clone(), 1),
@@ -7353,7 +7397,7 @@ pub fn parse_type_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Typ
                     })
                 }
             }
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(TypeResult {
@@ -7534,7 +7578,7 @@ pub fn parse_callable_param_types(
             );
             acc = v1_rt::rc_list_push(acc.clone(), param.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     tokens = skip_newlines(__ec.clone());
                     if tok_is_rparen(token_stream_first(tokens.clone())) {
                         break Rc::new(ParamsResult {
@@ -7555,7 +7599,7 @@ pub fn parse_callable_param_types(
                         }
                     }
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ParamsResult {
                         params: acc.clone(),
                         tokens: r.tokens.clone(),
@@ -7581,7 +7625,7 @@ pub fn finish_type_expr_from_name(
             start_span.clone(),
         );
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLt))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r = parse_type_angle_arg(__ec.clone(), ctx.clone());
                 if has_err(r.err.clone()) {
                     return r;
@@ -7644,7 +7688,7 @@ pub fn finish_type_expr_from_name(
                     start_span.clone(),
                 )
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted =
                     mint_parsed_node_identity(ctx.clone(), Rc::new(ParsedExtentAt::CompletedLater));
                 let te = leaf_type_node(
@@ -7675,7 +7719,7 @@ pub fn parse_optional_type_params(
     ctx: Rc<ParseContext>,
 ) -> Rc<TypeParamsResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLt))).clone() {
-        EatResult::EatConsumed { tokens: __ec, .. } => {
+        crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
             let params_result =
                 collect_type_param_names(__ec.clone(), ctx.clone(), Rc::new(vec![]));
             let r = expect(
@@ -7688,11 +7732,13 @@ pub fn parse_optional_type_params(
                 ctx: params_result.ctx.clone(),
             })
         }
-        EatResult::EatUnchanged { tokens: __eu, .. } => Rc::new(TypeParamsResult {
-            params: Rc::new(vec![]),
-            tokens: tokens.clone(),
-            ctx: ctx.clone(),
-        }),
+        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
+            Rc::new(TypeParamsResult {
+                params: Rc::new(vec![]),
+                tokens: tokens.clone(),
+                ctx: ctx.clone(),
+            })
+        }
     }
 }
 
@@ -7743,7 +7789,7 @@ pub fn collect_type_param_names(
                 ))
                 .clone()
                 {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                         let __tco_0 = __ec.clone();
                         let __tco_1 = param_mint.ctx.clone();
                         let __tco_2 = next_params.clone();
@@ -7752,7 +7798,7 @@ pub fn collect_type_param_names(
                         __tco_loop_params = __tco_2;
                         continue;
                     }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                         break Rc::new(TypeParamsResult {
                             params: next_params.clone(),
                             tokens: kind_result.tokens.clone(),
@@ -7783,7 +7829,7 @@ pub fn parse_optional_type_param_kind(
     ctx: Rc<ParseContext>,
 ) -> Rc<TypeParamKindResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
-        EatResult::EatConsumed { tokens: __ec, .. } => {
+        crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
             let r = expect_ident(__ec.clone());
             let kind_mint = mint_parsed_node_identity(
                 ctx.clone(),
@@ -7801,11 +7847,13 @@ pub fn parse_optional_type_param_kind(
                 ctx: kind_mint.ctx.clone(),
             })
         }
-        EatResult::EatUnchanged { tokens: __eu, .. } => Rc::new(TypeParamKindResult {
-            kind: std::option::Option::None,
-            tokens: tokens.clone(),
-            ctx: ctx.clone(),
-        }),
+        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
+            Rc::new(TypeParamKindResult {
+                kind: std::option::Option::None,
+                tokens: tokens.clone(),
+                ctx: ctx.clone(),
+            })
+        }
     }
 }
 
@@ -7870,7 +7918,7 @@ pub fn collect_type_args(
             #[allow(unused_mut)]
             let mut args = __tco_loop_args;
             match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     let r = parse_type_angle_arg(__ec.clone(), ctx.clone());
                     if has_err(r.err.clone()) {
                         return Rc::new(TypeArgsResult {
@@ -7890,7 +7938,7 @@ pub fn collect_type_args(
                         continue;
                     }
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(TypeArgsResult {
                         args: args.clone(),
                         tokens: tokens.clone(),
@@ -7910,7 +7958,7 @@ pub fn maybe_optional(
     start_span: Rc<SourceSpan>,
 ) -> Rc<TypeResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectQuestion))).clone() {
-        EatResult::EatConsumed { tokens: __ec, .. } => {
+        crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
             let ctx = parse_context_record_node_from(
                 ctx.clone(),
                 te.clone(),
@@ -7948,17 +7996,19 @@ pub fn maybe_optional(
                 err: std::option::Option::None,
             })
         }
-        EatResult::EatUnchanged { tokens: __eu, .. } => Rc::new(TypeResult {
-            type_expr: te.clone(),
-            tokens: tokens.clone(),
-            ctx: parse_context_record_node_from(
-                ctx.clone(),
-                te.clone(),
-                start_span.clone(),
-                tokens.clone(),
-            ),
-            err: std::option::Option::None,
-        }),
+        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
+            Rc::new(TypeResult {
+                type_expr: te.clone(),
+                tokens: tokens.clone(),
+                ctx: parse_context_record_node_from(
+                    ctx.clone(),
+                    te.clone(),
+                    start_span.clone(),
+                    tokens.clone(),
+                ),
+                err: std::option::Option::None,
+            })
+        }
     }
 }
 
@@ -8005,8 +8055,12 @@ pub fn parse_field_list_acc(
                     tokens = r.tokens.clone();
                     let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                     tokens = skip_newlines(match (*e.clone()).clone() {
-                        EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                        EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
+                        crate::v1_compiler_parse::EatResult::EatConsumed {
+                            tokens: __ec, ..
+                        } => __ec.clone(),
+                        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                            tokens.clone()
+                        }
                     });
                     {
                         let __tco_0 = tokens;
@@ -8101,7 +8155,7 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
         let tokens = from_r.tokens.clone();
         let ctx = from_r.ctx.clone();
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r4 = parse_expr(__ec.clone(), ctx.clone());
                 if has_err(r4.err.clone()) {
                     return Rc::new(FieldResult {
@@ -8135,7 +8189,7 @@ pub fn parse_field(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<FieldRe
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -8175,7 +8229,7 @@ pub fn parse_optional_from_key(
             std::option::Option::None => std::option::Option::None,
         };
         match sh.clone() {
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 if (tok.clone().unwrap().text.clone() == "from".to_string()) {
                     {
                         let tok2 = token_stream_first(token_stream_advance(tokens.clone(), 1));
@@ -8184,7 +8238,7 @@ pub fn parse_optional_from_key(
                             std::option::Option::None => std::option::Option::None,
                         };
                         match sh2.clone() {
-                            Some(TokenShape::ShLitStr) => {
+                            Some(crate::v1_std_core::TokenShape::ShLitStr) => {
                                 let key = tok2.clone().unwrap().text.clone();
                                 let value_mint = mint_parsed_node_identity(
                                     ctx.clone(),
@@ -8651,7 +8705,7 @@ pub fn parse_uses_list_acc(
             acc = v1_rt::rc_list_push(acc.clone(), r.resource_use.clone());
             ctx = parse_context_after_node(r.ctx.clone(), r.resource_use.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = __ec.clone();
                     let __tco_1 = ctx;
                     let __tco_2 = acc;
@@ -8660,7 +8714,7 @@ pub fn parse_uses_list_acc(
                     __tco_loop_acc = __tco_2;
                     continue;
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(UsesResult {
                         uses: acc.clone(),
                         tokens: r.tokens.clone(),
@@ -8718,7 +8772,7 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
             });
         }
         match (*eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectLParen))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let ar = parse_resource_config_args(__ec.clone(), r3.ctx.clone());
                 if has_err(ar.err.clone()) {
                     return Rc::new(ResUseResult {
@@ -8788,7 +8842,7 @@ pub fn parse_uses_entry(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Re
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
                     r3.ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -8896,7 +8950,7 @@ pub fn parse_resource_config_acc(
             );
             acc = v1_rt::rc_list_push(acc.clone(), fi.clone());
             match (*eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = skip_newlines(__ec.clone());
                     let __tco_1 = minted.ctx.clone();
                     let __tco_2 = acc;
@@ -8905,7 +8959,7 @@ pub fn parse_resource_config_acc(
                     __tco_loop_acc = __tco_2;
                     continue;
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ResConfigResult {
                         fields: acc.clone(),
                         tokens: r3.tokens.clone(),
@@ -8920,7 +8974,7 @@ pub fn parse_resource_config_acc(
 
 pub fn parse_optional_inferred(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<OptRetResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectArrow))).clone() {
-        EatResult::EatConsumed { tokens: __ec, .. } => {
+        crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
             let r = parse_type_expr(__ec.clone(), ctx.clone());
             if has_err(r.err.clone()) {
                 return Rc::new(OptRetResult {
@@ -8939,12 +8993,14 @@ pub fn parse_optional_inferred(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -
                 err: std::option::Option::None,
             })
         }
-        EatResult::EatUnchanged { tokens: __eu, .. } => Rc::new(OptRetResult {
-            inferred: std::option::Option::None,
-            tokens: tokens.clone(),
-            ctx: ctx.clone(),
-            err: std::option::Option::None,
-        }),
+        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
+            Rc::new(OptRetResult {
+                inferred: std::option::Option::None,
+                tokens: tokens.clone(),
+                ctx: ctx.clone(),
+                err: std::option::Option::None,
+            })
+        }
     }
 }
 
@@ -9223,7 +9279,7 @@ pub fn parse_service_entries(
                 };
                 let span = token_span(tok.clone());
                 match sh.clone() {
-                    Some(TokenShape::ShIdent) => {
+                    Some(crate::v1_std_core::TokenShape::ShIdent) => {
                         let id = tok.clone().unwrap().text.clone();
                         if (id.clone() == "config".to_string()) {
                             let r = expect(
@@ -9324,7 +9380,7 @@ pub fn parse_service_entries(
                             }
                         }
                     }
-                    Some(TokenShape::ShKeyword) => {
+                    Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                         let kw_text = tok.clone().unwrap().text.clone();
                         if (kw_text.clone() == "operation".to_string()) {
                             let r = parse_operation_def(tokens.clone(), ctx.clone());
@@ -9526,8 +9582,12 @@ pub fn parse_config_fields(
                 ctx = r3.ctx.clone();
                 let e = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        tokens.clone()
+                    }
                 };
                 match fname.clone().as_str() {
                     "endpoint" => {
@@ -9649,7 +9709,7 @@ pub fn parse_transport_binding(
             std::option::Option::None => std::option::Option::None,
         };
         match sh.clone() {
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 if (tok_text.clone() == "rest".to_string()) {
                     {
                         let r = expect(
@@ -9943,8 +10003,12 @@ pub fn parse_rest_fields(
                 }
                 let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        r3.tokens.clone()
+                    }
                 };
                 ctx = r3.ctx.clone();
                 if (fname.clone() == transport_url_key()) {
@@ -10087,7 +10151,7 @@ pub fn parse_rest_fields(
                                     } else {
                                         if (fname.clone() == transport_headers_key()) {
                                             let h = match (*r3.expr.expr_data.clone()).clone() {
-    ExprData::ExprRecordLit { .. } => r3.expr.children.clone(),
+    crate::v1_std_core::ExprData::ExprRecordLit { .. } => r3.expr.children.clone(),
     _ => return Rc::new(TransportResult {
     transport: dummy.clone(),
     tokens: tokens.clone(),
@@ -10306,8 +10370,12 @@ pub fn parse_shell_fields(
                     }
                     let e = eat(r5.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                     tokens = match (*e.clone()).clone() {
-                        EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                        EatResult::EatUnchanged { tokens: _, .. } => r5.tokens.clone(),
+                        crate::v1_compiler_parse::EatResult::EatConsumed {
+                            tokens: __ec, ..
+                        } => __ec.clone(),
+                        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                            r5.tokens.clone()
+                        }
                     };
                     {
                         let __tco_0 = tokens;
@@ -10349,8 +10417,13 @@ pub fn parse_shell_fields(
                         }
                         let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                         tokens = match (*e.clone()).clone() {
-                            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                            EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
+                            crate::v1_compiler_parse::EatResult::EatConsumed {
+                                tokens: __ec,
+                                ..
+                            } => __ec.clone(),
+                            crate::v1_compiler_parse::EatResult::EatUnchanged {
+                                tokens: _, ..
+                            } => r3.tokens.clone(),
                         };
                         if (fname.clone() == transport_stdin_key()) {
                             {
@@ -10390,9 +10463,9 @@ pub fn parse_shell_fields(
                             let hd = token_stream_first(r2.tokens.clone());
                             let bare_literal = match hd.clone() {
                                 Some(t) => match t.shape.clone() {
-                                    TokenShape::ShLitInt => true,
-                                    TokenShape::ShLitFloat => true,
-                                    TokenShape::ShLitStr => true,
+                                    crate::v1_std_core::TokenShape::ShLitInt => true,
+                                    crate::v1_std_core::TokenShape::ShLitFloat => true,
+                                    crate::v1_std_core::TokenShape::ShLitStr => true,
                                     _ => false,
                                 },
                                 std::option::Option::None => false,
@@ -10416,8 +10489,14 @@ pub fn parse_shell_fields(
                             }
                             let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                             tokens = match (*e.clone()).clone() {
-                                EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                                EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
+                                crate::v1_compiler_parse::EatResult::EatConsumed {
+                                    tokens: __ec,
+                                    ..
+                                } => __ec.clone(),
+                                crate::v1_compiler_parse::EatResult::EatUnchanged {
+                                    tokens: _,
+                                    ..
+                                } => r3.tokens.clone(),
                             };
                             {
                                 let __tco_0 = tokens;
@@ -10544,8 +10623,12 @@ pub fn parse_file_fields(
                 }
                 let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        r3.tokens.clone()
+                    }
                 };
                 if ((fname.clone() == "path".to_string())
                     || (fname.clone() == transport_path_key()))
@@ -10731,7 +10814,7 @@ pub fn parse_operation_v2_inline(
         let tokens = ret.tokens.clone();
         let ctx = ret.ctx.clone();
         let outputs = match ret.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::Resolved { node: rt, .. }) => {
+            Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
                 node_inferred_to_outputs(rt.clone(), ctx.source_indices.clone())
             }
             _ => Rc::new(vec![]),
@@ -10936,7 +11019,7 @@ pub fn parse_op_body_entries(
                     std::option::Option::None => std::option::Option::None,
                 };
                 match sh.clone() {
-                    Some(TokenShape::ShKeyword) => {
+                    Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                         let kw_text = tok.clone().unwrap().text.clone();
                         if (kw_text.clone() == "input".to_string()) {
                             let r = expect(
@@ -11199,7 +11282,7 @@ pub fn parse_op_body_entries(
                             }
                         }
                     }
-                    Some(TokenShape::ShIdent) => {
+                    Some(crate::v1_std_core::TokenShape::ShIdent) => {
                         let id = tok.clone().unwrap().text.clone();
                         if (id.clone() == "transport".to_string()) {
                             let r = parse_transport_binding(
@@ -11591,12 +11674,12 @@ pub fn status_expr_to_str(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     match (*expr.expr_data.clone()).clone() {
-        ExprData::ExprLiteral { value: v, .. } => match (*v.clone()).clone() {
-            LiteralValue::LitInt { value: n, .. } => int_to_string(n.clone()),
-            LiteralValue::LitStr { value: s, .. } => s.clone(),
+        crate::v1_std_core::ExprData::ExprLiteral { value: v, .. } => match (*v.clone()).clone() {
+            crate::std_syntax::LiteralValue::LitInt { value: n, .. } => int_to_string(n.clone()),
+            crate::std_syntax::LiteralValue::LitStr { value: s, .. } => s.clone(),
             _ => "_".to_string(),
         },
-        ExprData::ExprVar {
+        crate::v1_std_core::ExprData::ExprVar {
             binding_kind: _, ..
         } => crate::v1_std_core::expr_var_name_at(expr.clone(), source_indices),
         _ => "_".to_string(),
@@ -11820,7 +11903,9 @@ pub fn parse_exit_entries_acc(
                     std::option::Option::None => std::option::Option::None,
                 };
                 let desc_tokens = match desc_sh.clone() {
-                    Some(TokenShape::ShLitStr) => token_stream_advance(r3.tokens.clone(), 1),
+                    Some(crate::v1_std_core::TokenShape::ShLitStr) => {
+                        token_stream_advance(r3.tokens.clone(), 1)
+                    }
                     _ => r3.tokens.clone(),
                 };
                 let code_str = status_expr_to_str(code, ctx.source_indices.clone());
@@ -11841,8 +11926,12 @@ pub fn parse_exit_entries_acc(
                 );
                 let e = eat(desc_tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => desc_tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        desc_tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -12088,11 +12177,16 @@ pub fn operation_requires_declaration(
 
 pub fn requires_word_is(member: Rc<Node>, word: String) -> bool {
     match (*member.expr_data.clone()).clone() {
-        ExprData::ExprLiteral {
+        crate::v1_std_core::ExprData::ExprLiteral {
             value: ref __rc_value,
             ..
-        } if matches!(__rc_value.as_ref(), LiteralValue::LitStr { value: _, .. }) => {
-            let LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref() else {
+        } if matches!(
+            __rc_value.as_ref(),
+            crate::std_syntax::LiteralValue::LitStr { value: _, .. }
+        ) =>
+        {
+            let crate::std_syntax::LiteralValue::LitStr { value: s, .. } = __rc_value.as_ref()
+            else {
                 unreachable!()
             };
             (s.clone() == word.clone())
@@ -12202,7 +12296,7 @@ pub fn parse_status_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
         };
         let span = token_span(tok.clone());
         match sh.clone() {
-            Some(TokenShape::ShLitInt) => {
+            Some(crate::v1_std_core::TokenShape::ShLitInt) => {
                 let n_opt = v1_rt::parse_int(tok.clone().unwrap().text.clone());
                 let n = match n_opt.clone() {
                     Some(v) => v.clone(),
@@ -12289,7 +12383,7 @@ pub fn parse_status_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> R
                     ),
                 }
             }
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let id = tok.clone().unwrap().text.clone();
                 parsed_expr_result(
                     entry.clone(),
@@ -12483,8 +12577,12 @@ pub fn parse_response_entries_acc(
                 );
                 let e = eat(r3.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => r3.tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        r3.tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -12661,7 +12759,9 @@ pub fn parse_mock_response_entries_acc(
                     std::option::Option::None => std::option::Option::None,
                 };
                 let desc_tokens = match desc_sh.clone() {
-                    Some(TokenShape::ShLitStr) => token_stream_advance(r3.tokens.clone(), 1),
+                    Some(crate::v1_std_core::TokenShape::ShLitStr) => {
+                        token_stream_advance(r3.tokens.clone(), 1)
+                    }
                     _ => r3.tokens.clone(),
                 };
                 let status_str = status_expr_to_str(status, ctx.source_indices.clone());
@@ -12682,8 +12782,12 @@ pub fn parse_mock_response_entries_acc(
                 );
                 let e = eat(desc_tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => desc_tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        desc_tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -12917,7 +13021,7 @@ pub fn parse_resource_entries(
                     std::option::Option::None => std::option::Option::None,
                 };
                 match sh.clone() {
-                    Some(TokenShape::ShKeyword) => {
+                    Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                         let kw_text = tok_keyword_text(tok.clone());
                         if (kw_text.clone() == "capability".to_string()) {
                             let r = parse_capability(tokens.clone(), ctx.clone());
@@ -13036,7 +13140,7 @@ pub fn parse_resource_entries(
                             }
                         }
                     }
-                    Some(TokenShape::ShIdent) => {
+                    Some(crate::v1_std_core::TokenShape::ShIdent) => {
                         if peek_is_colon_after_ident(tokens.clone()) {
                             let r = expect_ident(tokens.clone());
                             if has_err(r.err.clone()) {
@@ -13138,7 +13242,7 @@ pub fn skip_until_rbrace(tokens: Rc<TokenStream>) -> Rc<UnitResult> {
                     std::option::Option::None => std::option::Option::None,
                 };
                 match sh.clone() {
-                    Some(TokenShape::ShLBrace) => {
+                    Some(crate::v1_std_core::TokenShape::ShLBrace) => {
                         let inner = skip_until_rbrace(token_stream_advance(tokens.clone(), 1));
                         let r = expect(inner.tokens.clone(), Rc::new(ExpectedToken::ExpectRBrace));
                         if has_err(r.err.clone()) {
@@ -13293,7 +13397,7 @@ pub fn parse_capability(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ca
                         });
                     }
                     let outputs = match ret.inferred.clone().as_deref().cloned() {
-                        Some(InferredNode::Resolved { node: rt, .. }) => {
+                        Some(crate::v1_std_core::InferredNode::Resolved { node: rt, .. }) => {
                             node_inferred_to_outputs(rt.clone(), ret.ctx.source_indices.clone())
                         }
                         _ => Rc::new(vec![]),
@@ -13874,7 +13978,7 @@ pub fn parse_param_list_acc(
             acc = v1_rt::rc_list_push(acc.clone(), r.param.clone());
             ctx = r.ctx.clone();
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     tokens = skip_newlines(__ec.clone());
                     if tok_is_rparen(token_stream_first(tokens.clone())) {
                         break Rc::new(ParamsResult {
@@ -13895,7 +13999,7 @@ pub fn parse_param_list_acc(
                         }
                     }
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ParamsResult {
                         params: acc.clone(),
                         tokens: r.tokens.clone(),
@@ -13972,7 +14076,7 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
         let tokens = wr.tokens.clone();
         let ctx = wr.ctx.clone();
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectEq))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let r4 = parse_expr(__ec.clone(), ctx.clone());
                 if has_err(r4.err.clone()) {
                     return Rc::new(ParamResult {
@@ -14004,7 +14108,7 @@ pub fn parse_param(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ParamRe
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let minted = mint_parsed_node_identity(
                     ctx.clone(),
                     Rc::new(ParsedExtentAt::ConsumedWindow {
@@ -14473,7 +14577,7 @@ pub fn parse_stmt(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResu
             std::option::Option::None => std::option::Option::None,
         };
         match sh.clone() {
-            Some(TokenShape::ShKeyword) => {
+            Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                 let kw_text = tok_keyword_text(tok.clone());
                 if (kw_text.clone() == "let".to_string()) {
                     parse_let(tokens.clone(), ctx.clone())
@@ -14489,7 +14593,7 @@ pub fn parse_stmt(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResu
                     }
                 }
             }
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 if (peek_text_is(tokens.clone(), "node".to_string())
                     && peek_is_node_decl(tokens.clone(), ctx.env.clone()))
                 {
@@ -14652,8 +14756,8 @@ pub fn parse_node_decl(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Exp
         }
         let e_colon = eat(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectColon));
         let tokens = match (*e_colon.clone()).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-            EatResult::EatUnchanged { tokens: _, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
                 let r2 = expect(cr.tokens.clone(), Rc::new(ExpectedToken::ExpectEq));
                 if has_err(r2.err.clone()) {
                     return Rc::new(ExprResult {
@@ -14882,7 +14986,7 @@ pub fn parse_expr_loop(
                                     });
                                 } else {
                                     match (*advance(tokens.clone())).clone() {
-                                        AdvanceResult::AdvanceOk {
+                                        crate::v1_compiler_parse::AdvanceResult::AdvanceOk {
                                             token: op_tok,
                                             tokens: rest,
                                             ..
@@ -15024,7 +15128,7 @@ pub fn parse_expr_loop(
                                                 }
                                             }
                                         }
-                                        AdvanceResult::AdvanceEof => {
+                                        crate::v1_compiler_parse::AdvanceResult::AdvanceEof => {
                                             break Rc::new(ExprResult {
                                                 expr: lhs.clone(),
                                                 tokens: tokens.clone(),
@@ -15321,7 +15425,7 @@ pub fn parse_prefix(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprRe
             std::option::Option::None => "".to_string(),
         };
         match sh.clone() {
-            Some(TokenShape::ShBang) => match find_prefix_binding_power(
+            Some(crate::v1_std_core::TokenShape::ShBang) => match find_prefix_binding_power(
                 ctx.env.syntax_spec.prefix_operators.clone(),
                 text.clone(),
             ) {
@@ -15353,7 +15457,7 @@ pub fn parse_prefix(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprRe
                     })
                 }
             },
-            Some(TokenShape::ShMinus) => match find_prefix_binding_power(
+            Some(crate::v1_std_core::TokenShape::ShMinus) => match find_prefix_binding_power(
                 ctx.env.syntax_spec.prefix_operators.clone(),
                 text.clone(),
             ) {
@@ -15401,7 +15505,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
             std::option::Option::None => std::option::Option::None,
         };
         match next_shape.clone() {
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let spelling = next.clone().unwrap().text.clone();
                 let end_span = token_span(next.clone());
                 let lit_span = crate::v1_std_core::make_file_span(
@@ -15428,7 +15532,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     },
                 )
             }
-            Some(TokenShape::ShLParen) => {
+            Some(crate::v1_std_core::TokenShape::ShLParen) => {
                 let r = parse_expr(token_stream_advance(after_caret.clone(), 1), ctx.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(ExprResult {
@@ -15527,7 +15631,7 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
         };
         let span = token_span(tok.clone());
         match sh.clone() {
-            Some(TokenShape::ShKeyword) => {
+            Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                 let kw_text = tok.clone().unwrap().text.clone();
                 let lit_val = v1_rt::lookup(
                     &ctx.env.syntax_spec.keyword_literals.clone(),
@@ -15591,7 +15695,7 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
                     }
                 }
             }
-            Some(TokenShape::ShLitInt) => {
+            Some(crate::v1_std_core::TokenShape::ShLitInt) => {
                 let n_opt = v1_rt::parse_int(tok.clone().unwrap().text.clone());
                 let n = match n_opt.clone() {
                     Some(v) => v.clone(),
@@ -15633,7 +15737,7 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
                     },
                 )
             }
-            Some(TokenShape::ShLitFloat) => {
+            Some(crate::v1_std_core::TokenShape::ShLitFloat) => {
                 let f = tok.clone().unwrap().text.clone();
                 parsed_expr_result(
                     entry.clone(),
@@ -15652,7 +15756,7 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
                     },
                 )
             }
-            Some(TokenShape::ShLitStr) => {
+            Some(crate::v1_std_core::TokenShape::ShLitStr) => {
                 let s = tok.clone().unwrap().text.clone();
                 parsed_expr_result(
                     entry.clone(),
@@ -15671,15 +15775,25 @@ pub fn parse_primary(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprR
                     },
                 )
             }
-            Some(TokenShape::ShStrBegin) => parse_string_interp(tokens.clone(), ctx.clone()),
-            Some(TokenShape::ShCaret) => parse_caret_expr(tokens.clone(), ctx.clone()),
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShStrBegin) => {
+                parse_string_interp(tokens.clone(), ctx.clone())
+            }
+            Some(crate::v1_std_core::TokenShape::ShCaret) => {
+                parse_caret_expr(tokens.clone(), ctx.clone())
+            }
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let n = tok.clone().unwrap().text.clone();
                 parse_ident_expr(tokens.clone(), ctx.clone(), n.clone())
             }
-            Some(TokenShape::ShLParen) => parse_paren_expr(tokens.clone(), ctx.clone()),
-            Some(TokenShape::ShLBracket) => parse_list_literal(tokens.clone(), ctx.clone()),
-            Some(TokenShape::ShLBrace) => parse_brace_expr(tokens.clone(), ctx.clone()),
+            Some(crate::v1_std_core::TokenShape::ShLParen) => {
+                parse_paren_expr(tokens.clone(), ctx.clone())
+            }
+            Some(crate::v1_std_core::TokenShape::ShLBracket) => {
+                parse_list_literal(tokens.clone(), ctx.clone())
+            }
+            Some(crate::v1_std_core::TokenShape::ShLBrace) => {
+                parse_brace_expr(tokens.clone(), ctx.clone())
+            }
             _ => {
                 let tag = match sh.clone() {
                     Some(shape) => shape_display_name(shape.clone()),
@@ -15993,7 +16107,7 @@ pub fn try_postfix(
         };
         let span = token_span(tok.clone());
         match sh.clone() {
-            Some(TokenShape::ShLParen) => {
+            Some(crate::v1_std_core::TokenShape::ShLParen) => {
                 if !declared_postfix_gate_admits(
                     ctx.env.syntax_spec.postfix_operators.clone(),
                     "(".to_string(),
@@ -16046,7 +16160,7 @@ pub fn try_postfix(
                     }
                 }
             }
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 if (tok.clone().unwrap().text.clone() == "as".to_string()) {
                     if !declared_postfix_gate_admits(
                         ctx.env.syntax_spec.postfix_operators.clone(),
@@ -16127,7 +16241,7 @@ pub fn try_postfix(
                     }
                 }
             }
-            Some(TokenShape::ShLBracket) => {
+            Some(crate::v1_std_core::TokenShape::ShLBracket) => {
                 if !declared_postfix_gate_admits(
                     ctx.env.syntax_spec.postfix_operators.clone(),
                     "[".to_string(),
@@ -16178,60 +16292,22 @@ pub fn try_postfix(
                     }
                 }
             }
-            Some(TokenShape::ShLBrace) => match (*lhs.expr_data.clone()).clone() {
-                ExprData::ExprVar {
-                    binding_kind: _, ..
-                } => {
-                    let n = crate::v1_std_core::expr_var_name_at(
-                        lhs.clone(),
-                        ctx.source_indices.clone(),
-                    );
-                    if (is_uppercase_start(n.clone())
-                        && !declared_postfix_gate_admits(
-                            ctx.env.syntax_spec.postfix_operators.clone(),
-                            "{".to_string(),
-                            min_bp.clone(),
-                        ))
-                    {
-                        Rc::new(PostfixResult {
-                            expr: lhs.clone(),
-                            changed: false,
-                            tokens: tokens.clone(),
-                            ctx: ctx.clone(),
-                            err: std::option::Option::None,
-                        })
-                    } else {
-                        if is_uppercase_start(n.clone()) {
-                            {
-                                let r = parse_record_literal(
-                                    tokens.clone(),
-                                    ctx.clone(),
-                                    n.clone(),
-                                    lhs.span.clone(),
-                                    lhs_from.clone(),
-                                );
-                                if has_err(r.err.clone()) {
-                                    return Rc::new(PostfixResult {
-                                        expr: lhs.clone(),
-                                        changed: false,
-                                        tokens: r.tokens.clone(),
-                                        ctx: r.ctx.clone(),
-                                        err: r.err.clone(),
-                                    });
-                                }
-                                Rc::new(PostfixResult {
-                                    expr: r.expr.clone(),
-                                    changed: true,
-                                    tokens: r.tokens.clone(),
-                                    ctx: parse_context_record_absorbed(
-                                        r.ctx.clone(),
-                                        lhs.clone(),
-                                        r.expr.occurrence_identity.clone(),
-                                    ),
-                                    err: std::option::Option::None,
-                                })
-                            }
-                        } else {
+            Some(crate::v1_std_core::TokenShape::ShLBrace) => {
+                match (*lhs.expr_data.clone()).clone() {
+                    crate::v1_std_core::ExprData::ExprVar {
+                        binding_kind: _, ..
+                    } => {
+                        let n = crate::v1_std_core::expr_var_name_at(
+                            lhs.clone(),
+                            ctx.source_indices.clone(),
+                        );
+                        if (is_uppercase_start(n.clone())
+                            && !declared_postfix_gate_admits(
+                                ctx.env.syntax_spec.postfix_operators.clone(),
+                                "{".to_string(),
+                                min_bp.clone(),
+                            ))
+                        {
                             Rc::new(PostfixResult {
                                 expr: lhs.clone(),
                                 changed: false,
@@ -16239,41 +16315,14 @@ pub fn try_postfix(
                                 ctx: ctx.clone(),
                                 err: std::option::Option::None,
                             })
-                        }
-                    }
-                }
-                ExprData::ExprFieldAccess { summary: _, .. } => {
-                    let last_seg = crate::v1_std_core::field_access_field_at(
-                        lhs.clone(),
-                        ctx.source_indices.clone(),
-                    );
-                    if (is_uppercase_start(last_seg.clone())
-                        && !declared_postfix_gate_admits(
-                            ctx.env.syntax_spec.postfix_operators.clone(),
-                            "{".to_string(),
-                            min_bp.clone(),
-                        ))
-                    {
-                        Rc::new(PostfixResult {
-                            expr: lhs.clone(),
-                            changed: false,
-                            tokens: tokens.clone(),
-                            ctx: ctx.clone(),
-                            err: std::option::Option::None,
-                        })
-                    } else {
-                        if is_uppercase_start(last_seg.clone()) {
-                            match crate::v1_std_core::field_access_spine(
-                                lhs.clone(),
-                                ctx.source_indices.clone(),
-                            ) {
-                                Some(spine) => {
-                                    let r = parse_record_literal_named(
+                        } else {
+                            if is_uppercase_start(n.clone()) {
+                                {
+                                    let r = parse_record_literal(
                                         tokens.clone(),
                                         ctx.clone(),
-                                        spine.dotted.clone(),
-                                        field_access_chain_span(lhs.clone()),
-                                        crate::v1_std_core::kernel_span(spine.dotted.clone()),
+                                        n.clone(),
+                                        lhs.span.clone(),
                                         lhs_from.clone(),
                                     );
                                     if has_err(r.err.clone()) {
@@ -16297,15 +16346,29 @@ pub fn try_postfix(
                                         err: std::option::Option::None,
                                     })
                                 }
-                                std::option::Option::None => Rc::new(PostfixResult {
+                            } else {
+                                Rc::new(PostfixResult {
                                     expr: lhs.clone(),
                                     changed: false,
                                     tokens: tokens.clone(),
                                     ctx: ctx.clone(),
                                     err: std::option::Option::None,
-                                }),
+                                })
                             }
-                        } else {
+                        }
+                    }
+                    crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+                        let last_seg = crate::v1_std_core::field_access_field_at(
+                            lhs.clone(),
+                            ctx.source_indices.clone(),
+                        );
+                        if (is_uppercase_start(last_seg.clone())
+                            && !declared_postfix_gate_admits(
+                                ctx.env.syntax_spec.postfix_operators.clone(),
+                                "{".to_string(),
+                                min_bp.clone(),
+                            ))
+                        {
                             Rc::new(PostfixResult {
                                 expr: lhs.clone(),
                                 changed: false,
@@ -16313,17 +16376,70 @@ pub fn try_postfix(
                                 ctx: ctx.clone(),
                                 err: std::option::Option::None,
                             })
+                        } else {
+                            if is_uppercase_start(last_seg.clone()) {
+                                match crate::v1_std_core::field_access_spine(
+                                    lhs.clone(),
+                                    ctx.source_indices.clone(),
+                                ) {
+                                    Some(spine) => {
+                                        let r = parse_record_literal_named(
+                                            tokens.clone(),
+                                            ctx.clone(),
+                                            spine.dotted.clone(),
+                                            field_access_chain_span(lhs.clone()),
+                                            crate::v1_std_core::kernel_span(spine.dotted.clone()),
+                                            lhs_from.clone(),
+                                        );
+                                        if has_err(r.err.clone()) {
+                                            return Rc::new(PostfixResult {
+                                                expr: lhs.clone(),
+                                                changed: false,
+                                                tokens: r.tokens.clone(),
+                                                ctx: r.ctx.clone(),
+                                                err: r.err.clone(),
+                                            });
+                                        }
+                                        Rc::new(PostfixResult {
+                                            expr: r.expr.clone(),
+                                            changed: true,
+                                            tokens: r.tokens.clone(),
+                                            ctx: parse_context_record_absorbed(
+                                                r.ctx.clone(),
+                                                lhs.clone(),
+                                                r.expr.occurrence_identity.clone(),
+                                            ),
+                                            err: std::option::Option::None,
+                                        })
+                                    }
+                                    std::option::Option::None => Rc::new(PostfixResult {
+                                        expr: lhs.clone(),
+                                        changed: false,
+                                        tokens: tokens.clone(),
+                                        ctx: ctx.clone(),
+                                        err: std::option::Option::None,
+                                    }),
+                                }
+                            } else {
+                                Rc::new(PostfixResult {
+                                    expr: lhs.clone(),
+                                    changed: false,
+                                    tokens: tokens.clone(),
+                                    ctx: ctx.clone(),
+                                    err: std::option::Option::None,
+                                })
+                            }
                         }
                     }
+                    _ => Rc::new(PostfixResult {
+                        expr: lhs.clone(),
+                        changed: false,
+                        tokens: tokens.clone(),
+                        ctx: ctx.clone(),
+                        err: std::option::Option::None,
+                    }),
                 }
-                _ => Rc::new(PostfixResult {
-                    expr: lhs.clone(),
-                    changed: false,
-                    tokens: tokens.clone(),
-                    ctx: ctx.clone(),
-                    err: std::option::Option::None,
-                }),
-            },
+            }
             _ => Rc::new(PostfixResult {
                 expr: lhs.clone(),
                 changed: false,
@@ -16361,7 +16477,7 @@ pub fn parse_constraint_annotations(
     ctx: Rc<ParseContext>,
 ) -> Rc<ConstraintsResult> {
     match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBracket))).clone() {
-        EatResult::EatConsumed { tokens: __ec, .. } => {
+        crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
             let r = parse_constraint_list(__ec.clone(), ctx.clone(), Rc::new(vec![]));
             if has_err(r.err.clone()) {
                 return r;
@@ -16382,12 +16498,14 @@ pub fn parse_constraint_annotations(
                 err: std::option::Option::None,
             })
         }
-        EatResult::EatUnchanged { tokens: __eu, .. } => Rc::new(ConstraintsResult {
-            constraints: Rc::new(vec![]),
-            tokens: tokens.clone(),
-            ctx: ctx.clone(),
-            err: std::option::Option::None,
-        }),
+        crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
+            Rc::new(ConstraintsResult {
+                constraints: Rc::new(vec![]),
+                tokens: tokens.clone(),
+                ctx: ctx.clone(),
+                err: std::option::Option::None,
+            })
+        }
     }
 }
 
@@ -16448,7 +16566,7 @@ pub fn parse_constraint_list(
             );
             acc = v1_rt::rc_list_push(acc.clone(), fi.clone());
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     let __tco_0 = __ec.clone();
                     let __tco_1 = minted.ctx.clone();
                     let __tco_2 = acc;
@@ -16457,7 +16575,7 @@ pub fn parse_constraint_list(
                     __tco_loop_acc = __tco_2;
                     continue;
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ConstraintsResult {
                         constraints: acc.clone(),
                         tokens: r.tokens.clone(),
@@ -16494,7 +16612,7 @@ pub fn make_call_expr(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
     match (*lhs.expr_data.clone()).clone() {
-        ExprData::ExprVar {
+        crate::v1_std_core::ExprData::ExprVar {
             binding_kind: _, ..
         } => crate::v1_std_core::make_named_expr_node(
             occurrence_identity.clone(),
@@ -16508,20 +16626,22 @@ pub fn make_call_expr(
             lhs.span.clone(),
             crate::v1_std_core::node_name_span(lhs.clone()),
         ),
-        ExprData::ExprFieldAccess { summary: _, .. } => crate::v1_std_core::make_named_expr_node(
-            occurrence_identity.clone(),
-            crate::v1_std_core::field_access_field_at(lhs.clone(), source_indices.clone()),
-            Rc::new(ExprData::ExprMethodCall {
-                method_semantics: std::option::Option::None,
-            }),
-            v1_rt::concat(
-                Rc::new(vec![lhs.children.clone().first().cloned().clone().unwrap()]),
-                args.clone(),
-            ),
-            std::option::Option::None,
-            lhs.span.clone(),
-            crate::v1_std_core::node_name_span(lhs.clone()),
-        ),
+        crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
+            crate::v1_std_core::make_named_expr_node(
+                occurrence_identity.clone(),
+                crate::v1_std_core::field_access_field_at(lhs.clone(), source_indices.clone()),
+                Rc::new(ExprData::ExprMethodCall {
+                    method_semantics: std::option::Option::None,
+                }),
+                v1_rt::concat(
+                    Rc::new(vec![lhs.children.clone().first().cloned().clone().unwrap()]),
+                    args.clone(),
+                ),
+                std::option::Option::None,
+                lhs.span.clone(),
+                crate::v1_std_core::node_name_span(lhs.clone()),
+            )
+        }
         _ => crate::v1_std_core::make_named_expr_node(
             occurrence_identity.clone(),
             "<expr>".to_string(),
@@ -16710,7 +16830,7 @@ pub fn parse_arg_list_acc(
             acc = v1_rt::rc_list_push(acc.clone(), r.arg.clone());
             ctx = r.ctx.clone();
             match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma))).clone() {
-                EatResult::EatConsumed { tokens: __ec, .. } => {
+                crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                     tokens = skip_newlines(__ec.clone());
                     if tok_is_rparen(token_stream_first(tokens.clone())) {
                         break Rc::new(ArgsResult {
@@ -16731,7 +16851,7 @@ pub fn parse_arg_list_acc(
                         }
                     }
                 }
-                EatResult::EatUnchanged { tokens: __eu, .. } => {
+                crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                     break Rc::new(ArgsResult {
                         args: acc.clone(),
                         tokens: r.tokens.clone(),
@@ -17203,7 +17323,7 @@ pub fn parse_expr_loop_no_brace(
                                     });
                                 } else {
                                     match (*advance(tokens.clone())).clone() {
-                                        AdvanceResult::AdvanceOk {
+                                        crate::v1_compiler_parse::AdvanceResult::AdvanceOk {
                                             token: op_tok,
                                             tokens: rest,
                                             ..
@@ -17345,7 +17465,7 @@ pub fn parse_expr_loop_no_brace(
                                                 }
                                             }
                                         }
-                                        AdvanceResult::AdvanceEof => {
+                                        crate::v1_compiler_parse::AdvanceResult::AdvanceEof => {
                                             break Rc::new(ExprResult {
                                                 expr: lhs.clone(),
                                                 tokens: tokens.clone(),
@@ -17411,8 +17531,12 @@ pub fn parse_match_arms_acc(
                 }
                 let e = eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => r.tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        r.tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -17677,7 +17801,7 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
         };
         let span = token_span(tok.clone());
         match sh.clone() {
-            Some(TokenShape::ShIdent) => {
+            Some(crate::v1_std_core::TokenShape::ShIdent) => {
                 let r = parse_dotted_ident(tokens.clone(), ctx.env.clone());
                 if has_err(r.err.clone()) {
                     return Rc::new(PatternResult {
@@ -17724,7 +17848,7 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
                     }
                 }
             }
-            Some(TokenShape::ShKeyword) => {
+            Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                 let kw_text = tok.clone().unwrap().text.clone();
                 let lit_val = v1_rt::lookup(
                     &ctx.env.syntax_spec.keyword_literals.clone(),
@@ -17776,7 +17900,7 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
                     }
                 }
             }
-            Some(TokenShape::ShLitInt) => {
+            Some(crate::v1_std_core::TokenShape::ShLitInt) => {
                 let n_opt = v1_rt::parse_int(tok.clone().unwrap().text.clone());
                 let n = match n_opt.clone() {
                     Some(v) => v.clone(),
@@ -17808,7 +17932,7 @@ pub fn parse_pattern(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Patte
                     err: std::option::Option::None,
                 })
             }
-            Some(TokenShape::ShLitStr) => {
+            Some(crate::v1_std_core::TokenShape::ShLitStr) => {
                 let s = tok.clone().unwrap().text.clone();
                 Rc::new(PatternResult {
                     pattern: Rc::new(MatchPattern::LitPattern {
@@ -18021,7 +18145,7 @@ pub fn parse_variant_bindings_brace_acc(
                 let field_name_span = r.span.clone();
                 tokens = r.tokens.clone();
                 match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                         let r2 = parse_pattern(__ec.clone(), ctx.clone());
                         if has_err(r2.err.clone()) {
                             return Rc::new(BindingsResult {
@@ -18033,8 +18157,13 @@ pub fn parse_variant_bindings_brace_acc(
                         }
                         let e2 = eat(r2.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                         tokens = skip_newlines(match (*e2.clone()).clone() {
-                            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                            EatResult::EatUnchanged { tokens: _, .. } => r2.tokens.clone(),
+                            crate::v1_compiler_parse::EatResult::EatConsumed {
+                                tokens: __ec,
+                                ..
+                            } => __ec.clone(),
+                            crate::v1_compiler_parse::EatResult::EatUnchanged {
+                                tokens: _, ..
+                            } => r2.tokens.clone(),
                         });
                         let minted = mint_parsed_node_identity(
                             r2.ctx.clone(),
@@ -18060,7 +18189,7 @@ pub fn parse_variant_bindings_brace_acc(
                             continue;
                         }
                     }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                         if !keyword_may_bind_as_pattern_name(field_name.clone(), ctx.env.clone()) {
                             return Rc::new(BindingsResult {
                                 field_bindings: Rc::new(vec![]),
@@ -18074,8 +18203,13 @@ pub fn parse_variant_bindings_brace_acc(
                         }
                         let e2 = eat(tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                         tokens = skip_newlines(match (*e2.clone()).clone() {
-                            EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                            EatResult::EatUnchanged { tokens: _, .. } => tokens.clone(),
+                            crate::v1_compiler_parse::EatResult::EatConsumed {
+                                tokens: __ec,
+                                ..
+                            } => __ec.clone(),
+                            crate::v1_compiler_parse::EatResult::EatUnchanged {
+                                tokens: _, ..
+                            } => tokens.clone(),
                         });
                         let declaration_mint = mint_parsed_node_identity(
                             ctx.clone(),
@@ -18174,7 +18308,7 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
         ))
         .clone()
         {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let tokens = skip_newlines(__ec.clone());
                 if tok_is_keyword(token_stream_first(tokens.clone()), "if".to_string()) {
                     {
@@ -18238,7 +18372,7 @@ pub fn parse_if(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResult
                     }
                 }
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 parsed_expr_result(entry.clone(), tokens.clone(), ctx.clone(), |identity| {
                     crate::v1_std_core::make_expr_node(
                         identity,
@@ -18297,7 +18431,7 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
         let name = r.name.clone();
         let name_span = r.span.clone();
         match (*eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectColon))).clone() {
-            EatResult::EatConsumed { tokens: __ec, .. } => {
+            crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                 let tr = parse_type_expr(__ec.clone(), ctx.clone());
                 if has_err(tr.err.clone()) {
                     return Rc::new(ExprResult {
@@ -18359,7 +18493,7 @@ pub fn parse_let(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
                     err: std::option::Option::None,
                 })
             }
-            EatResult::EatUnchanged { tokens: __eu, .. } => {
+            crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                 let r2 = expect(__eu.clone(), Rc::new(ExpectedToken::ExpectEq));
                 if has_err(r2.err.clone()) {
                     return Rc::new(ExprResult {
@@ -18520,7 +18654,7 @@ pub fn parse_for(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<ExprResul
 pub fn field_access_chain_span(texpr: Rc<Node>) -> Rc<SourceSpan> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprFieldAccess { summary: _, .. } => {
+            crate::v1_std_core::ExprData::ExprFieldAccess { summary: _, .. } => {
                 let base_span =
                     field_access_chain_span(crate::v1_std_core::field_access_base(texpr.clone()));
                 let chain_end = match texpr.ident_span.clone() {
@@ -18680,8 +18814,12 @@ pub fn parse_field_init_list_acc(
                 }
                 let e = eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => r.tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        r.tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -18722,11 +18860,11 @@ pub fn duplicate_field_init_message(
 
 pub fn field_init_position(ctx: Rc<ParseContext>, span: Rc<SourceSpan>) -> String {
     match (*crate::v1_std_core::locate_span(span, ctx.source_indices.clone())).clone() {
-        SpanLocation::Located { at: at, .. } => v1_rt::concat(
+        crate::v1_std_core::SpanLocation::Located { at: at, .. } => v1_rt::concat(
             v1_rt::concat(int_to_string(at.start_line.clone()), ":".to_string()),
             int_to_string(at.start_col.clone()),
         ),
-        SpanLocation::Unlocated { cause: cause, .. } => {
+        crate::v1_std_core::SpanLocation::Unlocated { cause: cause, .. } => {
             crate::v1_std_core::unlocated_cause_phrase(cause.clone())
         }
     }
@@ -19005,8 +19143,12 @@ pub fn parse_expr_list_until_acc(
                 }
                 let e = eat(r.tokens.clone(), Rc::new(ExpectedToken::ExpectComma));
                 tokens = skip_newlines(match (*e.clone()).clone() {
-                    EatResult::EatConsumed { tokens: __ec, .. } => __ec.clone(),
-                    EatResult::EatUnchanged { tokens: _, .. } => r.tokens.clone(),
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
+                        __ec.clone()
+                    }
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: _, .. } => {
+                        r.tokens.clone()
+                    }
                 });
                 {
                     let __tco_0 = tokens;
@@ -19378,7 +19520,7 @@ pub fn collect_lambda_idents(
                 ))
                 .clone()
                 {
-                    EatResult::EatConsumed { tokens: __ec, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatConsumed { tokens: __ec, .. } => {
                         let __tco_0 = __ec.clone();
                         let __tco_1 = minted.ctx.clone();
                         let __tco_2 = new_acc.clone();
@@ -19387,7 +19529,7 @@ pub fn collect_lambda_idents(
                         __tco_loop_acc = __tco_2;
                         continue;
                     }
-                    EatResult::EatUnchanged { tokens: __eu, .. } => {
+                    crate::v1_compiler_parse::EatResult::EatUnchanged { tokens: __eu, .. } => {
                         break Rc::new(IdentCollectResult {
                             success: true,
                             params: new_acc.clone(),
@@ -19414,7 +19556,7 @@ pub fn interp_body_error_message(err: Option<Rc<ErrorNode>>) -> String {
     {
         let inner = match err.clone() {
             Some(e) => match (*e.diagnostic.clone()).clone() {
-                CompilerDiagnostic::ParseError { message: m, .. } => {
+                crate::v1_std_core::CompilerDiagnostic::ParseError { message: m, .. } => {
                     v1_rt::concat(m.clone(), " — ".to_string())
                 }
                 _ => "".to_string(),
@@ -19434,7 +19576,7 @@ pub fn parse_string_interp(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc
             std::option::Option::None => std::option::Option::None,
         };
         match sh.clone() {
-            Some(TokenShape::ShStrBegin) => {
+            Some(crate::v1_std_core::TokenShape::ShStrBegin) => {
                 let prefix = tok.clone().unwrap().text.clone();
                 let parts_init = if (v1_rt::string_length(&prefix) > 0) {
                     Rc::new(vec![Rc::new(ParsedStringPart {
@@ -19521,7 +19663,7 @@ pub fn parse_interp_parts(
                 std::option::Option::None => std::option::Option::None,
             };
             match interp_sh.clone() {
-                Some(TokenShape::ShStrMid) => {
+                Some(crate::v1_std_core::TokenShape::ShStrMid) => {
                     let mid = interp_tok.clone().unwrap().text.clone();
                     let mid_parts = if (v1_rt::string_length(&mid) > 0) {
                         v1_rt::rc_list_push(
@@ -19550,7 +19692,7 @@ pub fn parse_interp_parts(
                         continue;
                     }
                 }
-                Some(TokenShape::ShStrEnd) => {
+                Some(crate::v1_std_core::TokenShape::ShStrEnd) => {
                     let suffix = interp_tok.clone().unwrap().text.clone();
                     let final_parts = if (v1_rt::string_length(&suffix) > 0) {
                         v1_rt::rc_list_push(
@@ -19597,24 +19739,21 @@ pub fn parse_interp_parts(
                                 let mut __result = Vec::new();
                                 for p in new_parts.iter().cloned() {
                                     __result.push(match (*p.part.clone()).clone() {
-                                        StringPart::Text { value: v, .. } => {
-                                            crate::v1_std_core::make_text_part_node(
-                                                Rc::new(
-                                                    NodeOccurrenceIdentity::OccurrenceSynthetic,
-                                                ),
-                                                v.clone(),
-                                                span.clone(),
-                                            )
-                                        }
-                                        StringPart::Interpolation { expr: e, .. } => {
-                                            crate::v1_std_core::make_interp_part_node(
-                                                Rc::new(
-                                                    NodeOccurrenceIdentity::OccurrenceSynthetic,
-                                                ),
-                                                e.clone(),
-                                                span.clone(),
-                                            )
-                                        }
+                                        crate::v1_std_core::StringPart::Text {
+                                            value: v, ..
+                                        } => crate::v1_std_core::make_text_part_node(
+                                            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                            v.clone(),
+                                            span.clone(),
+                                        ),
+                                        crate::v1_std_core::StringPart::Interpolation {
+                                            expr: e,
+                                            ..
+                                        } => crate::v1_std_core::make_interp_part_node(
+                                            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                            e.clone(),
+                                            span.clone(),
+                                        ),
                                     });
                                 }
                                 __result
@@ -19666,7 +19805,7 @@ pub fn parse_brace_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     std::option::Option::None => std::option::Option::None,
                 };
                 match sh.clone() {
-                    Some(TokenShape::ShKeyword) => {
+                    Some(crate::v1_std_core::TokenShape::ShKeyword) => {
                         let brace_kw = tok_keyword_text(tok.clone());
                         if ((brace_kw.clone() == "let".to_string())
                             || (brace_kw.clone() == "return".to_string()))

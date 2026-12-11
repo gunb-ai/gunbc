@@ -2188,9 +2188,15 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
   // fabricates a rendering and never selects a path. Routing stays main's conservative map gate, which
   // only ever chooses the NOMINAL path for a claimed spelling (the collapse itself is per-file, in the
   // leaf renderer) -- so the renderings that move are exactly the `()` ones.
+  // The two guard arms carry THE UNIT EXPRESSION, not an empty block. With the parent of these
+  // arms now emitted from the recorded declaration identity (a long qualified path), an empty
+  // block body reached the formatter as braces around an indented blank line, and rustfmt refused
+  // the file (error[internal] "left behind trailing whitespace") -- the stage0 regen could not
+  // normalize its own output. `()` is the same unit fact the corpus already uses elsewhere
+  // (`_ => ()` in this file) and the committed corpus already emits `=> (),`.
   match type_node_unit_variant_ownership(n: n, generic_param_names: generic_param_names, env: env, source_indices: source_indices) {
-    TypeNodeHasUnitVariantArgument => {}
-    TypeNodeHasNoUnitVariantArgument => {}
+    TypeNodeHasUnitVariantArgument => ()
+    TypeNodeHasNoUnitVariantArgument => ()
     TypeNodeUnitVariantOwnershipUndecided { cause_tag: cause_tag } =>
       return type_leaf_ownership_refusal_type(cause_tag: cause_tag, name: type_leaf_name_for_collapse(n: n, source_indices: source_indices), module_path: env.module_path)
   }
@@ -11938,10 +11944,21 @@ fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_iden
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
+  let identity_parent_path = match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
   let qualified = if optional_variant {
     rust_name
   } else {
-    rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    match identity_parent_path {
+      Present { value: pp } => concat(pp, "::", rust_name)
+      Absent => rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    }
   }
   if optional_variant && is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
     match field_bindings |> first {
@@ -12218,10 +12235,21 @@ fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, pa
   let rust_name = if optional_variant {
     rust_optional_variant_spelling(name: bare_name)
   } else { bare_name }
+  let identity_parent_path = match parent_identity {
+    VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } =>
+      match d.field {
+        WholeDeclaration => Present { value: concat("crate::", module_to_filename(name: d.module_path as String), "::", (d.decl_name as String)) }
+        _ => Absent
+      }
+    _ => Absent
+  }
   let qualified = if optional_variant {
     rust_name
   } else {
-    rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    match identity_parent_path {
+      Present { value: pp } => concat(pp, "::", rust_name)
+      Absent => rust_variant_path_opt(rust_name: rust_name, resolved_parent: resolved_parent)
+    }
   }
   if optional_variant && is_some_like_variant_name(name: bare_name) && field_bindings |> count == 1 {
     match field_bindings |> first {
@@ -18228,9 +18256,19 @@ fn emitted_map_rendering_refusal(site: String) -> String {
 }
 
 fn emit_typed_block(stmts: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+  // AN EMPTY BLOCK RENDERS AS THE ONE-LINE UNIT BLOCK, never as braces around an indented blank line.
+  // The multi-line shape put a whitespace-only line in the emitted file (measured: the qualified
+  // `crate::v1_compiler_emit_rust::TypeNodeUnitVariantOwnership::*` arms after the identity-parent
+  // change made the arm pattern long enough that rustfmt refused the file -- error[internal] "left
+  // behind trailing whitespace" -- so the stage0 regen could not format its own output). rustfmt's
+  // own answer to the blank-line shape was `{}`; emitting it directly removes the dependency on
+  // the formatter to launder the emitter's own whitespace.
+  if stmts |> count == 0 { return "{}" }
   let state = emit_rust_block_stmts(
     remaining: stmts, text: [], scope: scope, registry: registry, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
-  concat("{\n", make_indent(level: depth + 1),(state.text |> join(separator: "\n")), "\n}")
+  let joined = state.text |> join(separator: "\n")
+  if joined == "" { return "{}" }
+  concat("{\n", make_indent(level: depth + 1), joined, "\n}")
 }
 
 fn emit_tco_init_block_stmts(remaining: List<Node>, text: List<String>,

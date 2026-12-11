@@ -22,11 +22,11 @@ use std::rc::Rc;
 
 pub fn stage0_partition_row_is_module_bearing_package(row: Rc<GeneratedPartitionCrateRow>) -> bool {
     match row.kind.clone() {
-        GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => false,
-        GeneratedPartitionCrateKind::GeneratedFacadeCrate => false,
-        GeneratedPartitionCrateKind::GeneratedFoundationCrate => true,
-        GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => true,
-    }
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => false,
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => false,
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => true,
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => true,
+}
 }
 
 pub fn stage0_partition_module_bearing_package_names() -> Rc<Vec<String>> {
@@ -67,15 +67,11 @@ pub fn partition_package_dependency_names_over(
     rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<Vec<String>> {
     match row.kind.clone() {
-        GeneratedPartitionCrateKind::GeneratedFoundationCrate => Rc::new(vec![]),
-        GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => row.reexport_packages.clone(),
-        GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => {
-            partition_module_bearing_package_names_over(rows.clone())
-        }
-        GeneratedPartitionCrateKind::GeneratedFacadeCrate => {
-            partition_module_bearing_package_names_over(rows.clone())
-        }
-    }
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFoundationCrate => Rc::new(vec![]),
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => row.reexport_packages.clone(),
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => partition_module_bearing_package_names_over(rows.clone()),
+    crate::gunbc_stage0_stage0_crate_partition_generated::GeneratedPartitionCrateKind::GeneratedFacadeCrate => partition_module_bearing_package_names_over(rows.clone()),
+}
 }
 
 pub fn stage0_host_shell_package_name() -> String {

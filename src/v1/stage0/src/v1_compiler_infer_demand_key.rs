@@ -36,38 +36,41 @@ pub fn demand_key_row_of_call(
     cs: Option<Rc<CallSemantics>>,
 ) -> Rc<Vec<Rc<DemandKeyRow>>> {
     match cs.clone().as_deref().cloned() {
-        Some(CallSemantics::ResolvedDirectCallSemantics { target, .. }) => match (*target.clone())
-            .clone()
-        {
-            CallTargetIdentity::SourceDeclarationCall {
-                owner_module_path: owner,
-                decl_name: decl,
-                ..
-            } => {
-                if ((texpr.children.clone().len() as i64) > 0) {
-                    Rc::new(vec![])
-                } else {
-                    Rc::new(vec![Rc::new(DemandKeyRow {
-                        call: texpr.clone(),
-                        target: crate::v1_std_core::call_semantics_target(cs.clone()),
-                        key: v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat("c".to_string(), demand_key_segment(owner.clone())),
-                                demand_key_segment(decl.clone()),
+        Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics { target, .. }) => {
+            match (*target.clone()).clone() {
+                crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall {
+                    owner_module_path: owner,
+                    decl_name: decl,
+                    ..
+                } => {
+                    if ((texpr.children.clone().len() as i64) > 0) {
+                        Rc::new(vec![])
+                    } else {
+                        Rc::new(vec![Rc::new(DemandKeyRow {
+                            call: texpr.clone(),
+                            target: crate::v1_std_core::call_semantics_target(cs.clone()),
+                            key: v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        "c".to_string(),
+                                        demand_key_segment(owner.clone()),
+                                    ),
+                                    demand_key_segment(decl.clone()),
+                                ),
+                                "()".to_string(),
                             ),
-                            "()".to_string(),
-                        ),
-                        callees: Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
-                            DeclaredCallableIdentity {
-                                owner_module_path: owner.clone(),
-                                decl_name: decl.clone(),
-                            },
-                        ))]),
-                    })])
+                            callees: Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
+                                DeclaredCallableIdentity {
+                                    owner_module_path: owner.clone(),
+                                    decl_name: decl.clone(),
+                                },
+                            ))]),
+                        })])
+                    }
                 }
+                _ => Rc::new(vec![]),
             }
-            _ => Rc::new(vec![]),
-        },
+        }
         _ => Rc::new(vec![]),
     }
 }
@@ -75,7 +78,7 @@ pub fn demand_key_row_of_call(
 pub fn demand_key_rows_of(texpr: Rc<Node>) -> Rc<Vec<Rc<DemandKeyRow>>> {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
         let here = match (*texpr.expr_data.clone()).clone() {
-            ExprData::ExprCall {
+            crate::v1_std_core::ExprData::ExprCall {
                 call_semantics: cs, ..
             } => demand_key_row_of_call(texpr.clone(), cs.clone()),
             _ => Rc::new(vec![]),

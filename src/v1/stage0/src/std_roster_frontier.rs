@@ -93,7 +93,9 @@ pub fn frontier_rows_for_decls(
 pub fn frontier_row_well_formed(row: Rc<FrontierRow>) -> bool {
     ((!(row.reason.clone() == "".to_string())
         && match (*row.dissolution.clone()).clone() {
-            DissolutionCondition::BoundDissolution { trigger: t, .. } => {
+            crate::std_dissolution::DissolutionCondition::BoundDissolution {
+                trigger: t, ..
+            } => {
                 (!(crate::std_dissolution::dissolution_trigger_ref(t.clone())
                     .module_path
                     .clone()
@@ -103,13 +105,16 @@ pub fn frontier_row_well_formed(row: Rc<FrontierRow>) -> bool {
                         .clone()
                         == "".to_string()))
             }
-            DissolutionCondition::UnboundDissolution { description: d, .. } => {
-                !(d.clone() == "".to_string())
-            }
+            crate::std_dissolution::DissolutionCondition::UnboundDissolution {
+                description: d,
+                ..
+            } => !(d.clone() == "".to_string()),
         })
         && match (*row.subject.clone()).clone() {
-            FrontierSubject::PathSubject { path: p, .. } => !(p.clone() == "".to_string()),
-            FrontierSubject::DeclSubject { ref_: r, .. } => {
+            crate::std_roster_frontier::FrontierSubject::PathSubject { path: p, .. } => {
+                !(p.clone() == "".to_string())
+            }
+            crate::std_roster_frontier::FrontierSubject::DeclSubject { ref_: r, .. } => {
                 (!(r.module_path.clone() == "".to_string())
                     && !(r.decl_name.clone() == "".to_string()))
             }
@@ -130,8 +135,8 @@ pub fn frontier_subject_eq(a: Rc<FrontierSubject>, b: Rc<FrontierSubject>) -> bo
 
 pub fn frontier_subject_key(subject: Rc<FrontierSubject>) -> String {
     match (*subject.clone()).clone() {
-        FrontierSubject::PathSubject { path: p, .. } => p.clone(),
-        FrontierSubject::DeclSubject { ref_: r, .. } => {
+        crate::std_roster_frontier::FrontierSubject::PathSubject { path: p, .. } => p.clone(),
+        crate::std_roster_frontier::FrontierSubject::DeclSubject { ref_: r, .. } => {
             crate::std_decl_ref::declaration_ref_display_key(r.clone())
         }
     }
@@ -204,24 +209,30 @@ pub fn fold_frontier_expiry(
                 row.dissolution.clone(),
                 present_decls.clone(),
             ) {
-                DissolutionStatus::DissolutionUnbound => FrontierExpiryReport {
-                    unbound_count: v1_rt::int_add(acc.unbound_count.clone(), 1),
-                    pending_count: acc.pending_count.clone(),
-                    fired_still_present_count: acc.fired_still_present_count.clone(),
-                },
-                DissolutionStatus::DissolutionPending => FrontierExpiryReport {
-                    unbound_count: acc.unbound_count.clone(),
-                    pending_count: v1_rt::int_add(acc.pending_count.clone(), 1),
-                    fired_still_present_count: acc.fired_still_present_count.clone(),
-                },
-                DissolutionStatus::DissolutionFired => FrontierExpiryReport {
-                    unbound_count: acc.unbound_count.clone(),
-                    pending_count: acc.pending_count.clone(),
-                    fired_still_present_count: v1_rt::int_add(
-                        acc.fired_still_present_count.clone(),
-                        1,
-                    ),
-                },
+                crate::std_dissolution::DissolutionStatus::DissolutionUnbound => {
+                    FrontierExpiryReport {
+                        unbound_count: v1_rt::int_add(acc.unbound_count.clone(), 1),
+                        pending_count: acc.pending_count.clone(),
+                        fired_still_present_count: acc.fired_still_present_count.clone(),
+                    }
+                }
+                crate::std_dissolution::DissolutionStatus::DissolutionPending => {
+                    FrontierExpiryReport {
+                        unbound_count: acc.unbound_count.clone(),
+                        pending_count: v1_rt::int_add(acc.pending_count.clone(), 1),
+                        fired_still_present_count: acc.fired_still_present_count.clone(),
+                    }
+                }
+                crate::std_dissolution::DissolutionStatus::DissolutionFired => {
+                    FrontierExpiryReport {
+                        unbound_count: acc.unbound_count.clone(),
+                        pending_count: acc.pending_count.clone(),
+                        fired_still_present_count: v1_rt::int_add(
+                            acc.fired_still_present_count.clone(),
+                            1,
+                        ),
+                    }
+                }
             }
         },
     )

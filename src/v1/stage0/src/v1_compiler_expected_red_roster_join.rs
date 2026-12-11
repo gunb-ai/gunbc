@@ -120,193 +120,93 @@ pub struct VerdictClassification {
 
 pub fn effect_refusal_mode(ground: EffectRefusalGround) -> EffectRefusalMode {
     match ground.clone() {
-        EffectRefusalGround::UnpublishedMockCase => EffectRefusalMode::RefusedUnderHermetic,
-        EffectRefusalGround::NoMockResponse => EffectRefusalMode::RefusedUnderHermetic,
-        EffectRefusalGround::FilesystemRemoval => EffectRefusalMode::RefusedUnderHermetic,
-        EffectRefusalGround::FrameNotRealizableUnderMode => EffectRefusalMode::RefusedUnderWet,
-    }
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::UnpublishedMockCase => EffectRefusalMode::RefusedUnderHermetic,
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::NoMockResponse => EffectRefusalMode::RefusedUnderHermetic,
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::FilesystemRemoval => EffectRefusalMode::RefusedUnderHermetic,
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::FrameNotRealizableUnderMode => EffectRefusalMode::RefusedUnderWet,
+}
 }
 
 pub fn effect_refusal_ground_label(ground: EffectRefusalGround) -> String {
     match ground.clone() {
-        EffectRefusalGround::UnpublishedMockCase => {
-            "no published mock case for a corpus-governed service".to_string()
-        }
-        EffectRefusalGround::NoMockResponse => "operation declares no mock_response".to_string(),
-        EffectRefusalGround::FilesystemRemoval => {
-            "filesystem removal has no mock arm; only a wet route can run it".to_string()
-        }
-        EffectRefusalGround::FrameNotRealizableUnderMode => {
-            "a modeled witness frame is admitted only under Hermetic execution".to_string()
-        }
-    }
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::UnpublishedMockCase => "no published mock case for a corpus-governed service".to_string(),
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::NoMockResponse => "operation declares no mock_response".to_string(),
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::FilesystemRemoval => "filesystem removal has no mock arm; only a wet route can run it".to_string(),
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalGround::FrameNotRealizableUnderMode => "a modeled witness frame is admitted only under Hermetic execution".to_string(),
+}
 }
 
 pub fn effect_refusal_mode_label(mode: EffectRefusalMode) -> String {
     match mode.clone() {
-        EffectRefusalMode::RefusedUnderHermetic => "hermetic route has no arm for".to_string(),
-        EffectRefusalMode::RefusedUnderWet => "wet run cannot realize".to_string(),
+        crate::v1_compiler_expected_red_roster_join::EffectRefusalMode::RefusedUnderHermetic => {
+            "hermetic route has no arm for".to_string()
+        }
+        crate::v1_compiler_expected_red_roster_join::EffectRefusalMode::RefusedUnderWet => {
+            "wet run cannot realize".to_string()
+        }
     }
 }
 
 pub fn effect_refusal_remedy(mode: EffectRefusalMode) -> String {
     match mode.clone() {
-    EffectRefusalMode::RefusedUnderHermetic => "re-run with --wet".to_string(),
-    EffectRefusalMode::RefusedUnderWet => "re-run under Hermetic execution (`gunbc test --hermetic <label>`, or `gunbc --dry-run run`)".to_string(),
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalMode::RefusedUnderHermetic => "re-run with --wet".to_string(),
+    crate::v1_compiler_expected_red_roster_join::EffectRefusalMode::RefusedUnderWet => "re-run under Hermetic execution (`gunbc test --hermetic <label>`, or `gunbc --dry-run run`)".to_string(),
 }
 }
 
 pub fn classify_verdict(verdict: Rc<WitnessEvalVerdict>) -> Rc<VerdictClassification> {
     match (*verdict.clone()).clone() {
-        WitnessEvalVerdict::Passed => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::NowPasses),
-            detail: "witness returned Bool(true)".to_string(),
-        }),
-        WitnessEvalVerdict::BoolFalse => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
-            detail: "witness returned Bool(false)".to_string(),
-        }),
-        WitnessEvalVerdict::NotBool { got: got, .. } => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
-            detail: v1_rt::concat(
-                v1_rt::concat("witness answered ".to_string(), got.clone()),
-                ", not a Bool".to_string(),
-            ),
-        }),
-        WitnessEvalVerdict::RuntimeError {
-            message: message, ..
-        } => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
-            detail: message.clone(),
-        }),
-        WitnessEvalVerdict::HostToolUnresolved { name, probed, .. } => {
-            Rc::new(VerdictClassification {
-                disposition: Rc::new(ExpectedRedJoinDisposition::NotEvaluated {
-                    reason: "host_tool_unresolved".to_string(),
-                }),
-                detail: v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat("host tool unresolved: ".to_string(), name.clone()),
-                            " (probed: ".to_string(),
-                        ),
-                        probed.clone().join(&", ".to_string()),
-                    ),
-                    ")".to_string(),
-                ),
-            })
-        }
-        WitnessEvalVerdict::HostEffectRefused {
-            operation, ground, ..
-        } => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::NotEvaluated {
-                reason: "host_effect_refused".to_string(),
-            }),
-            detail: v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                effect_refusal_mode_label(effect_refusal_mode(ground.clone())),
-                                " ".to_string(),
-                            ),
-                            operation.clone(),
-                        ),
-                        " (".to_string(),
-                    ),
-                    effect_refusal_ground_label(ground.clone()),
-                ),
-                ") — the witness never reached its subject, so this is a route gap, not a verdict"
-                    .to_string(),
-            ),
-        }),
-        WitnessEvalVerdict::BudgetExceeded {
-            elapsed_ms,
-            budget_ms,
-            kind,
-            completion: BudgetVerdictCompletion::Interrupted,
-            ..
-        } => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::NotEvaluated {
-                reason: "budget_refused".to_string(),
-            }),
-            detail: v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        v1_rt::concat("exceeded ".to_string(), kind.clone()),
-                                        " budget ".to_string(),
-                                    ),
-                                    crate::v1_compiler_emit_core_support::to_string(
-                                        budget_ms.clone(),
-                                    ),
-                                ),
-                                "ms; cost=UNMEASURED — interrupted before ".to_string(),
-                            ),
-                            "any verdict, so the cost is above the ".to_string(),
-                        ),
-                        "budget with no upper bound. interrupt_point=".to_string(),
-                    ),
-                    crate::v1_compiler_emit_core_support::to_string(elapsed_ms.clone()),
-                ),
-                "ms is a property of the ceiling, not of this row".to_string(),
-            ),
-        }),
-        WitnessEvalVerdict::BudgetExceeded {
-            elapsed_ms,
-            budget_ms,
-            kind,
-            completion: BudgetVerdictCompletion::CompletedOverBudget,
-            ..
-        } => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::NowPasses),
-            detail: v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        v1_rt::concat(
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "passed then exceeded ".to_string(),
-                                        kind.clone(),
-                                    ),
-                                    " budget ".to_string(),
-                                ),
-                                crate::v1_compiler_emit_core_support::to_string(budget_ms.clone()),
-                            ),
-                            "ms; cost=".to_string(),
-                        ),
-                        crate::v1_compiler_emit_core_support::to_string(elapsed_ms.clone()),
-                    ),
-                    "ms EXACT — ran to completion. Stale roster ".to_string(),
-                ),
-                "row: prune enrollment, cost debt is separate".to_string(),
-            ),
-        }),
-        WitnessEvalVerdict::ExitFailure { code, reason, .. } => Rc::new(VerdictClassification {
-            disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
-            detail: v1_rt::concat(
-                v1_rt::concat(
-                    v1_rt::concat(
-                        "exit ".to_string(),
-                        crate::v1_compiler_emit_core_support::to_string(code.clone()),
-                    ),
-                    ": ".to_string(),
-                ),
-                reason.clone(),
-            ),
-        }),
-    }
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::Passed => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::NowPasses),
+    detail: "witness returned Bool(true)".to_string(),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::BoolFalse => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
+    detail: "witness returned Bool(false)".to_string(),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::NotBool { got: got, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
+    detail: v1_rt::concat(v1_rt::concat("witness answered ".to_string(), got.clone()), ", not a Bool".to_string()),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::RuntimeError { message: message, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
+    detail: message.clone(),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::HostToolUnresolved { name, probed, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::NotEvaluated {
+    reason: "host_tool_unresolved".to_string(),
+}),
+    detail: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("host tool unresolved: ".to_string(), name.clone()), " (probed: ".to_string()), probed.clone().join(&", ".to_string())), ")".to_string()),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::HostEffectRefused { operation, ground, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::NotEvaluated {
+    reason: "host_effect_refused".to_string(),
+}),
+    detail: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(effect_refusal_mode_label(effect_refusal_mode(ground.clone())), " ".to_string()), operation.clone()), " (".to_string()), effect_refusal_ground_label(ground.clone())), ") — the witness never reached its subject, so this is a route gap, not a verdict".to_string()),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::BudgetExceeded { elapsed_ms, budget_ms, kind, completion: crate::v1_compiler_expected_red_roster_join::BudgetVerdictCompletion::Interrupted, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::NotEvaluated {
+    reason: "budget_refused".to_string(),
+}),
+    detail: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("exceeded ".to_string(), kind.clone()), " budget ".to_string()), crate::v1_compiler_emit_core_support::to_string(budget_ms.clone())), "ms; cost=UNMEASURED — interrupted before ".to_string()), "any verdict, so the cost is above the ".to_string()), "budget with no upper bound. interrupt_point=".to_string()), crate::v1_compiler_emit_core_support::to_string(elapsed_ms.clone())), "ms is a property of the ceiling, not of this row".to_string()),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::BudgetExceeded { elapsed_ms, budget_ms, kind, completion: crate::v1_compiler_expected_red_roster_join::BudgetVerdictCompletion::CompletedOverBudget, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::NowPasses),
+    detail: v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("passed then exceeded ".to_string(), kind.clone()), " budget ".to_string()), crate::v1_compiler_emit_core_support::to_string(budget_ms.clone())), "ms; cost=".to_string()), crate::v1_compiler_emit_core_support::to_string(elapsed_ms.clone())), "ms EXACT — ran to completion. Stale roster ".to_string()), "row: prune enrollment, cost debt is separate".to_string()),
+}),
+    crate::v1_compiler_expected_red_roster_join::WitnessEvalVerdict::ExitFailure { code, reason, .. } => Rc::new(VerdictClassification {
+    disposition: Rc::new(ExpectedRedJoinDisposition::StillRed),
+    detail: v1_rt::concat(v1_rt::concat(v1_rt::concat("exit ".to_string(), crate::v1_compiler_emit_core_support::to_string(code.clone())), ": ".to_string()), reason.clone()),
+}),
+}
 }
 
 pub fn is_not_observed(disposition: Rc<ExpectedRedJoinDisposition>) -> bool {
     match (*disposition.clone()).clone() {
-        ExpectedRedJoinDisposition::NotEvaluated { reason: reason, .. } => {
-            (reason.clone() == "not_observed".to_string())
-        }
+        crate::v1_compiler_expected_red_roster_join::ExpectedRedJoinDisposition::NotEvaluated {
+            reason: reason,
+            ..
+        } => (reason.clone() == "not_observed".to_string()),
         _ => false,
     }
 }

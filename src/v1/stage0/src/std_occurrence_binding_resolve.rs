@@ -75,89 +75,103 @@ pub fn occurrence_category_binding_verdict(
     declaration: OccurrenceCategory,
 ) -> Rc<OccurrenceCategoryBindingVerdict> {
     match reference.clone() {
-        OccurrenceCategory::TypeOccurrence => match declaration.clone() {
-            OccurrenceCategory::TypeOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
-        OccurrenceCategory::LexicalValueOccurrence => match declaration.clone() {
-            OccurrenceCategory::LexicalValueOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            OccurrenceCategory::CallableOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            OccurrenceCategory::ConstructorOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
-        OccurrenceCategory::CallableOccurrence => match declaration.clone() {
-            OccurrenceCategory::CallableOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
-        OccurrenceCategory::ConstructorOccurrence => match declaration.clone() {
-            OccurrenceCategory::ConstructorOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
-        OccurrenceCategory::FieldOccurrence => match declaration.clone() {
-            OccurrenceCategory::FieldOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => {
+            match declaration.clone() {
+                crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => {
+                    Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
+                }
+                _ => Rc::new(
+                    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
+                        reference: reference.clone(),
+                        declaration: declaration.clone(),
+                    },
+                ),
             }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
-        OccurrenceCategory::MethodOccurrence => match declaration.clone() {
-            OccurrenceCategory::MethodOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
-            }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
-        OccurrenceCategory::NamespaceSegmentOccurrence => match declaration.clone() {
-            OccurrenceCategory::NamespaceSegmentOccurrence => {
-                Rc::new(OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible)
-            }
-            _ => Rc::new(
-                OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible {
-                    reference: reference.clone(),
-                    declaration: declaration.clone(),
-                },
-            ),
-        },
+        }
     }
 }
 
@@ -247,12 +261,12 @@ pub fn binding_candidates_from_supplied_declarations(
     Some(declaration) => {
         let seen_candidate_ids = v1_rt::rc_map_insert(build.seen_candidate_ids.clone(), candidate_occurrence.value.clone(), candidate_occurrence.clone());
 match (*occurrence_category_binding_verdict(reference.category.clone(), declaration.category.clone())).clone() {
-    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible => Rc::new(OccurrenceCandidatePopulationBuild {
+    crate::std_occurrence_binding_resolve::OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingAdmissible => Rc::new(OccurrenceCandidatePopulationBuild {
     candidates: v1_rt::concat(build.candidates.clone(), Rc::new(vec![binding_candidate_from_declaration(declaration.clone())])),
     seen_candidate_ids: seen_candidate_ids.clone(),
     refusal: std::option::Option::None,
 }),
-    OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible { .. } => Rc::new(OccurrenceCandidatePopulationBuild {
+    crate::std_occurrence_binding_resolve::OccurrenceCategoryBindingVerdict::OccurrenceCategoryBindingInadmissible { .. } => Rc::new(OccurrenceCandidatePopulationBuild {
     candidates: build.candidates.clone(),
     seen_candidate_ids: seen_candidate_ids.clone(),
     refusal: std::option::Option::None,
@@ -362,20 +376,9 @@ pub fn resolve_reference_occurrence_binding(
     supplied_candidates: Rc<Vec<OccurrenceId>>,
 ) -> Rc<OccurrenceReferenceBindingOutcome> {
     match (*crate::std_occurrence_identity::occurrence_transport_validate(transport)).clone() {
-        OccurrenceTransportValidation::OccurrenceTransportRefused {
-            refusal: refusal, ..
-        } => Rc::new(
-            OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused {
-                refusal: refusal.clone(),
-            },
-        ),
-        OccurrenceTransportValidation::OccurrenceTransportValidated {
-            transport: validated,
-            ..
-        } => resolve_reference_occurrence_binding_validated(
-            validated.clone(),
-            occurrence,
-            supplied_candidates,
-        ),
-    }
+    crate::std_occurrence_identity::OccurrenceTransportValidation::OccurrenceTransportRefused { refusal: refusal, .. } => Rc::new(OccurrenceReferenceBindingOutcome::OccurrenceReferenceBindingTransportRefused {
+    refusal: refusal.clone(),
+}),
+    crate::std_occurrence_identity::OccurrenceTransportValidation::OccurrenceTransportValidated { transport: validated, .. } => resolve_reference_occurrence_binding_validated(validated.clone(), occurrence, supplied_candidates),
+}
 }

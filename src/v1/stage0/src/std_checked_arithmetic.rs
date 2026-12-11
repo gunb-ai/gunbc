@@ -50,20 +50,34 @@ pub struct IntegerOverflow {
 pub fn integer_overflow_text(cause: Rc<IntegerOverflow>) -> String {
     {
         let operation = match cause.operation.clone() {
-            IntegerArithmeticOperation::IntegerAdd => "addition".to_string(),
-            IntegerArithmeticOperation::IntegerSubtract => "subtraction".to_string(),
-            IntegerArithmeticOperation::IntegerMultiply => "multiplication".to_string(),
-            IntegerArithmeticOperation::IntegerNegate => "negation".to_string(),
+            crate::std_checked_arithmetic::IntegerArithmeticOperation::IntegerAdd => {
+                "addition".to_string()
+            }
+            crate::std_checked_arithmetic::IntegerArithmeticOperation::IntegerSubtract => {
+                "subtraction".to_string()
+            }
+            crate::std_checked_arithmetic::IntegerArithmeticOperation::IntegerMultiply => {
+                "multiplication".to_string()
+            }
+            crate::std_checked_arithmetic::IntegerArithmeticOperation::IntegerNegate => {
+                "negation".to_string()
+            }
         };
         match (*cause.operands.clone()).clone() {
-            CheckedIntOperands::UnaryOperand { value: v, .. } => v1_rt::concat(
+            crate::std_checked_arithmetic::CheckedIntOperands::UnaryOperand {
+                value: v, ..
+            } => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(operation.clone(), " of ".to_string()),
                     (v.clone()).to_string(),
                 ),
                 " overflows Int".to_string(),
             ),
-            CheckedIntOperands::BinaryOperands { lhs: l, rhs: r, .. } => v1_rt::concat(
+            crate::std_checked_arithmetic::CheckedIntOperands::BinaryOperands {
+                lhs: l,
+                rhs: r,
+                ..
+            } => v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
@@ -282,8 +296,12 @@ pub fn checked_int_multiply(a: i64, b: i64) -> Rc<CheckedInt> {
 
 pub fn checked_int_optional(r: Rc<CheckedInt>) -> Option<i64> {
     match (*r.clone()).clone() {
-        CheckedInt::CheckedIntReady { value: v, .. } => Some(v.clone()),
-        CheckedInt::CheckedIntOverflow { cause: _, .. } => std::option::Option::None,
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: v, .. } => {
+            Some(v.clone())
+        }
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: _, .. } => {
+            std::option::Option::None
+        }
     }
 }
 
@@ -314,8 +332,12 @@ pub fn checked_int_to_nat(n: i64) -> Option<Nat> {
         std::option::Option::None
     } else {
         match (*checked_int_magnitude(n.clone())).clone() {
-            CheckedNat::CheckedNatOverflow { cause: _, .. } => std::option::Option::None,
-            CheckedNat::CheckedNatReady { value: v, .. } => Some(v.clone()),
+            crate::std_checked_arithmetic::CheckedNat::CheckedNatOverflow { cause: _, .. } => {
+                std::option::Option::None
+            }
+            crate::std_checked_arithmetic::CheckedNat::CheckedNatReady { value: v, .. } => {
+                Some(v.clone())
+            }
         }
     }
 }
@@ -330,33 +352,37 @@ pub fn nat_magnitude(a: i64) -> Nat {
 
 pub fn checked_add_results(a: Rc<CheckedInt>, b: Rc<CheckedInt>) -> Rc<CheckedInt> {
     match (*a.clone()).clone() {
-        CheckedInt::CheckedIntOverflow { cause: c, .. } => {
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: c, .. } => {
             Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
         }
-        CheckedInt::CheckedIntReady { value: av, .. } => match (*b.clone()).clone() {
-            CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: av, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                    cause: c, ..
+                } => Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() }),
+                crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                    value: bv, ..
+                } => checked_int_add(av.clone(), bv.clone()),
             }
-            CheckedInt::CheckedIntReady { value: bv, .. } => {
-                checked_int_add(av.clone(), bv.clone())
-            }
-        },
+        }
     }
 }
 
 pub fn checked_subtract_results(a: Rc<CheckedInt>, b: Rc<CheckedInt>) -> Rc<CheckedInt> {
     match (*a.clone()).clone() {
-        CheckedInt::CheckedIntOverflow { cause: c, .. } => {
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow { cause: c, .. } => {
             Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
         }
-        CheckedInt::CheckedIntReady { value: av, .. } => match (*b.clone()).clone() {
-            CheckedInt::CheckedIntOverflow { cause: c, .. } => {
-                Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() })
+        crate::std_checked_arithmetic::CheckedInt::CheckedIntReady { value: av, .. } => {
+            match (*b.clone()).clone() {
+                crate::std_checked_arithmetic::CheckedInt::CheckedIntOverflow {
+                    cause: c, ..
+                } => Rc::new(CheckedInt::CheckedIntOverflow { cause: c.clone() }),
+                crate::std_checked_arithmetic::CheckedInt::CheckedIntReady {
+                    value: bv, ..
+                } => checked_int_subtract(av.clone(), bv.clone()),
             }
-            CheckedInt::CheckedIntReady { value: bv, .. } => {
-                checked_int_subtract(av.clone(), bv.clone())
-            }
-        },
+        }
     }
 }
 

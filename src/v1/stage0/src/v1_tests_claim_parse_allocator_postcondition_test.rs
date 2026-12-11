@@ -305,13 +305,23 @@ pub fn folds_transport_identity_matches_predeletion_golden() -> bool {
 
 pub fn category_string(c: OccurrenceCategory) -> String {
     match c.clone() {
-        OccurrenceCategory::LexicalValueOccurrence => "lexical_value".to_string(),
-        OccurrenceCategory::TypeOccurrence => "type".to_string(),
-        OccurrenceCategory::CallableOccurrence => "callable".to_string(),
-        OccurrenceCategory::ConstructorOccurrence => "constructor".to_string(),
-        OccurrenceCategory::NamespaceSegmentOccurrence => "namespace_segment".to_string(),
-        OccurrenceCategory::FieldOccurrence => "field".to_string(),
-        OccurrenceCategory::MethodOccurrence => "method".to_string(),
+        crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => {
+            "lexical_value".to_string()
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => "type".to_string(),
+        crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => {
+            "callable".to_string()
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => {
+            "constructor".to_string()
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => {
+            "namespace_segment".to_string()
+        }
+        crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => "field".to_string(),
+        crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => {
+            "method".to_string()
+        }
     }
 }
 

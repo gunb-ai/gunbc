@@ -76,43 +76,47 @@ impl IdempotencyEvidence {
 
 pub fn is_idempotent_effect(shape: Rc<EffectShape<Rc<KeySource>>>) -> bool {
     match (*shape.clone()).clone() {
-        EffectShape::ReadEffect => true,
-        EffectShape::UpsertEffect { .. } => true,
-        EffectShape::DeleteEffect { .. } => true,
-        EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
-            CreateCause::CreateIfAbsent {
-                key_source: key_source,
-                ..
-            } => true,
-            CreateCause::PostAlways => false,
-            CreateCause::KeylessFallback { method: method, .. } => false,
-        },
-        EffectShape::AppendEffect => false,
-        EffectShape::ExecuteEffect => false,
+        crate::std_effects::EffectShape::ReadEffect => true,
+        crate::std_effects::EffectShape::UpsertEffect { .. } => true,
+        crate::std_effects::EffectShape::DeleteEffect { .. } => true,
+        crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => {
+            match (*cause.clone()).clone() {
+                crate::std_effects::CreateCause::CreateIfAbsent {
+                    key_source: key_source,
+                    ..
+                } => true,
+                crate::std_effects::CreateCause::PostAlways => false,
+                crate::std_effects::CreateCause::KeylessFallback { method: method, .. } => false,
+            }
+        }
+        crate::std_effects::EffectShape::AppendEffect => false,
+        crate::std_effects::EffectShape::ExecuteEffect => false,
     }
 }
 
 pub fn create_effect_is_dedupable(shape: Rc<EffectShape<Rc<KeySource>>>) -> bool {
     match (*shape.clone()).clone() {
-        EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
-            CreateCause::CreateIfAbsent {
-                key_source: key_source,
-                ..
-            } => true,
-            CreateCause::PostAlways => false,
-            CreateCause::KeylessFallback { method: method, .. } => false,
-        },
-        EffectShape::ReadEffect => false,
-        EffectShape::UpsertEffect {
+        crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => {
+            match (*cause.clone()).clone() {
+                crate::std_effects::CreateCause::CreateIfAbsent {
+                    key_source: key_source,
+                    ..
+                } => true,
+                crate::std_effects::CreateCause::PostAlways => false,
+                crate::std_effects::CreateCause::KeylessFallback { method: method, .. } => false,
+            }
+        }
+        crate::std_effects::EffectShape::ReadEffect => false,
+        crate::std_effects::EffectShape::UpsertEffect {
             key_source: key_source,
             ..
         } => false,
-        EffectShape::DeleteEffect {
+        crate::std_effects::EffectShape::DeleteEffect {
             key_source: key_source,
             ..
         } => false,
-        EffectShape::AppendEffect => false,
-        EffectShape::ExecuteEffect => false,
+        crate::std_effects::EffectShape::AppendEffect => false,
+        crate::std_effects::EffectShape::ExecuteEffect => false,
     }
 }
 
@@ -121,43 +125,51 @@ pub fn create_double_init_collapsible(
     b: Rc<EffectShape<Rc<KeySource>>>,
 ) -> bool {
     match (*a.clone()).clone() {
-        EffectShape::CreateEffect { cause: cause_a, .. } => match (*cause_a.clone()).clone() {
-            CreateCause::CreateIfAbsent { key_source: ka, .. } => match (*b.clone()).clone() {
-                EffectShape::CreateEffect { cause: cause_b, .. } => {
-                    match (*cause_b.clone()).clone() {
-                        CreateCause::CreateIfAbsent { key_source: kb, .. } => {
-                            (ka.clone() == kb.clone())
-                        }
-                        CreateCause::PostAlways => false,
-                        CreateCause::KeylessFallback { method: method, .. } => false,
+        crate::std_effects::EffectShape::CreateEffect { cause: cause_a, .. } => {
+            match (*cause_a.clone()).clone() {
+                crate::std_effects::CreateCause::CreateIfAbsent { key_source: ka, .. } => {
+                    match (*b.clone()).clone() {
+                        crate::std_effects::EffectShape::CreateEffect {
+                            cause: cause_b, ..
+                        } => match (*cause_b.clone()).clone() {
+                            crate::std_effects::CreateCause::CreateIfAbsent {
+                                key_source: kb,
+                                ..
+                            } => (ka.clone() == kb.clone()),
+                            crate::std_effects::CreateCause::PostAlways => false,
+                            crate::std_effects::CreateCause::KeylessFallback {
+                                method: method,
+                                ..
+                            } => false,
+                        },
+                        crate::std_effects::EffectShape::ReadEffect => false,
+                        crate::std_effects::EffectShape::UpsertEffect {
+                            key_source: key_source,
+                            ..
+                        } => false,
+                        crate::std_effects::EffectShape::DeleteEffect {
+                            key_source: key_source,
+                            ..
+                        } => false,
+                        crate::std_effects::EffectShape::AppendEffect => false,
+                        crate::std_effects::EffectShape::ExecuteEffect => false,
                     }
                 }
-                EffectShape::ReadEffect => false,
-                EffectShape::UpsertEffect {
-                    key_source: key_source,
-                    ..
-                } => false,
-                EffectShape::DeleteEffect {
-                    key_source: key_source,
-                    ..
-                } => false,
-                EffectShape::AppendEffect => false,
-                EffectShape::ExecuteEffect => false,
-            },
-            CreateCause::PostAlways => false,
-            CreateCause::KeylessFallback { method: method, .. } => false,
-        },
-        EffectShape::ReadEffect => false,
-        EffectShape::UpsertEffect {
+                crate::std_effects::CreateCause::PostAlways => false,
+                crate::std_effects::CreateCause::KeylessFallback { method: method, .. } => false,
+            }
+        }
+        crate::std_effects::EffectShape::ReadEffect => false,
+        crate::std_effects::EffectShape::UpsertEffect {
             key_source: key_source,
             ..
         } => false,
-        EffectShape::DeleteEffect {
+        crate::std_effects::EffectShape::DeleteEffect {
             key_source: key_source,
             ..
         } => false,
-        EffectShape::AppendEffect => false,
-        EffectShape::ExecuteEffect => false,
+        crate::std_effects::EffectShape::AppendEffect => false,
+        crate::std_effects::EffectShape::ExecuteEffect => false,
     }
 }
 
@@ -190,23 +202,27 @@ pub fn compose_effects(effects: Rc<Vec<Rc<OperationEffect>>>) -> Rc<CompositionV
     effects.iter().cloned().fold(
         Rc::new(CompositionVerdict::IdempotentComposition),
         |acc: Rc<CompositionVerdict>, e: Rc<OperationEffect>| match (*acc.clone()).clone() {
-            CompositionVerdict::BrokenBy {
+            crate::std_effects::CompositionVerdict::BrokenBy {
                 first_breaker: breaker,
                 ..
             } => acc.clone(),
-            CompositionVerdict::IdempotentComposition => match (*e.evidence.clone()).clone() {
-                IdempotencyEvidence::NonIdempotent { shape, reason, .. } => {
-                    Rc::new(CompositionVerdict::BrokenBy {
+            crate::std_effects::CompositionVerdict::IdempotentComposition => {
+                match (*e.evidence.clone()).clone() {
+                    crate::std_effects::IdempotencyEvidence::NonIdempotent {
+                        shape,
+                        reason,
+                        ..
+                    } => Rc::new(CompositionVerdict::BrokenBy {
                         first_breaker: e.clone(),
-                    })
+                    }),
+                    crate::std_effects::IdempotencyEvidence::LatticeEffect {
+                        shape: shape, ..
+                    } => Rc::new(CompositionVerdict::IdempotentComposition),
+                    crate::std_effects::IdempotencyEvidence::IdentityEffect => {
+                        Rc::new(CompositionVerdict::IdempotentComposition)
+                    }
                 }
-                IdempotencyEvidence::LatticeEffect { shape: shape, .. } => {
-                    Rc::new(CompositionVerdict::IdempotentComposition)
-                }
-                IdempotencyEvidence::IdentityEffect => {
-                    Rc::new(CompositionVerdict::IdempotentComposition)
-                }
-            },
+            }
         },
     )
 }
@@ -257,66 +273,84 @@ impl MethodEffectShape {
 
 pub fn derive_effect_shape(method: HttpMethod, path: Rc<PathTemplate>) -> Rc<MethodEffectShape> {
     match method.clone() {
-        HttpMethod::GET => Rc::new(MethodEffectShape::MethodShaped {
-            shape: Rc::new(EffectShape::ReadEffect),
-        }),
-        HttpMethod::HEAD => Rc::new(MethodEffectShape::MethodShaped {
-            shape: Rc::new(EffectShape::ReadEffect),
-        }),
-        HttpMethod::OPTIONS => Rc::new(MethodEffectShape::MethodShaped {
-            shape: Rc::new(EffectShape::ReadEffect),
-        }),
-        HttpMethod::TRACE => Rc::new(MethodEffectShape::MethodShaped {
-            shape: Rc::new(EffectShape::ReadEffect),
-        }),
-        HttpMethod::CONNECT => Rc::new(MethodEffectShape::MethodHasNoEffectShape),
-        HttpMethod::POST => Rc::new(MethodEffectShape::MethodShaped {
-            shape: Rc::new(EffectShape::CreateEffect {
-                cause: Rc::new(CreateCause::PostAlways),
-            }),
-        }),
-        HttpMethod::DELETE => match crate::extdeps_uri_path::last_path_param(path.clone()) {
-            Some(p) => Rc::new(MethodEffectShape::MethodShaped {
-                shape: Rc::new(EffectShape::DeleteEffect {
-                    key_source: Rc::new(KeySource::PathParam { param: p.clone() }),
-                }),
-            }),
-            std::option::Option::None => Rc::new(MethodEffectShape::MethodShaped {
+        crate::extdeps_ietf_http_semantics::HttpMethod::GET => {
+            Rc::new(MethodEffectShape::MethodShaped {
+                shape: Rc::new(EffectShape::ReadEffect),
+            })
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::HEAD => {
+            Rc::new(MethodEffectShape::MethodShaped {
+                shape: Rc::new(EffectShape::ReadEffect),
+            })
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::OPTIONS => {
+            Rc::new(MethodEffectShape::MethodShaped {
+                shape: Rc::new(EffectShape::ReadEffect),
+            })
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::TRACE => {
+            Rc::new(MethodEffectShape::MethodShaped {
+                shape: Rc::new(EffectShape::ReadEffect),
+            })
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::CONNECT => {
+            Rc::new(MethodEffectShape::MethodHasNoEffectShape)
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::POST => {
+            Rc::new(MethodEffectShape::MethodShaped {
                 shape: Rc::new(EffectShape::CreateEffect {
-                    cause: Rc::new(CreateCause::KeylessFallback {
-                        method: HttpMethod::DELETE,
+                    cause: Rc::new(CreateCause::PostAlways),
+                }),
+            })
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::DELETE => {
+            match crate::extdeps_uri_path::last_path_param(path.clone()) {
+                Some(p) => Rc::new(MethodEffectShape::MethodShaped {
+                    shape: Rc::new(EffectShape::DeleteEffect {
+                        key_source: Rc::new(KeySource::PathParam { param: p.clone() }),
                     }),
                 }),
-            }),
-        },
-        HttpMethod::PUT => match crate::extdeps_uri_path::last_path_param(path.clone()) {
-            Some(p) => Rc::new(MethodEffectShape::MethodShaped {
-                shape: Rc::new(EffectShape::UpsertEffect {
-                    key_source: Rc::new(KeySource::PathParam { param: p.clone() }),
-                }),
-            }),
-            std::option::Option::None => Rc::new(MethodEffectShape::MethodShaped {
-                shape: Rc::new(EffectShape::CreateEffect {
-                    cause: Rc::new(CreateCause::KeylessFallback {
-                        method: HttpMethod::PUT,
+                std::option::Option::None => Rc::new(MethodEffectShape::MethodShaped {
+                    shape: Rc::new(EffectShape::CreateEffect {
+                        cause: Rc::new(CreateCause::KeylessFallback {
+                            method: HttpMethod::DELETE,
+                        }),
                     }),
                 }),
-            }),
-        },
-        HttpMethod::PATCH => match crate::extdeps_uri_path::last_path_param(path.clone()) {
-            Some(p) => Rc::new(MethodEffectShape::MethodShaped {
-                shape: Rc::new(EffectShape::UpsertEffect {
-                    key_source: Rc::new(KeySource::PathParam { param: p.clone() }),
-                }),
-            }),
-            std::option::Option::None => Rc::new(MethodEffectShape::MethodShaped {
-                shape: Rc::new(EffectShape::CreateEffect {
-                    cause: Rc::new(CreateCause::KeylessFallback {
-                        method: HttpMethod::PATCH,
+            }
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::PUT => {
+            match crate::extdeps_uri_path::last_path_param(path.clone()) {
+                Some(p) => Rc::new(MethodEffectShape::MethodShaped {
+                    shape: Rc::new(EffectShape::UpsertEffect {
+                        key_source: Rc::new(KeySource::PathParam { param: p.clone() }),
                     }),
                 }),
-            }),
-        },
+                std::option::Option::None => Rc::new(MethodEffectShape::MethodShaped {
+                    shape: Rc::new(EffectShape::CreateEffect {
+                        cause: Rc::new(CreateCause::KeylessFallback {
+                            method: HttpMethod::PUT,
+                        }),
+                    }),
+                }),
+            }
+        }
+        crate::extdeps_ietf_http_semantics::HttpMethod::PATCH => {
+            match crate::extdeps_uri_path::last_path_param(path.clone()) {
+                Some(p) => Rc::new(MethodEffectShape::MethodShaped {
+                    shape: Rc::new(EffectShape::UpsertEffect {
+                        key_source: Rc::new(KeySource::PathParam { param: p.clone() }),
+                    }),
+                }),
+                std::option::Option::None => Rc::new(MethodEffectShape::MethodShaped {
+                    shape: Rc::new(EffectShape::CreateEffect {
+                        cause: Rc::new(CreateCause::KeylessFallback {
+                            method: HttpMethod::PATCH,
+                        }),
+                    }),
+                }),
+            }
+        }
     }
 }
 
@@ -326,7 +360,7 @@ pub fn derive_op_effect(
     path: Rc<PathTemplate>,
 ) -> Rc<DeriveOpEffectResult> {
     match (*derive_effect_shape(method.clone(), path.clone())).clone() {
-        MethodEffectShape::MethodShaped { shape: shape, .. } => {
+        crate::std_effects::MethodEffectShape::MethodShaped { shape: shape, .. } => {
             Rc::new(DeriveOpEffectResult::DerivedEffect {
                 effect: Rc::new(DerivedOpEffect {
                     operation_name: operation_name.clone(),
@@ -336,7 +370,7 @@ pub fn derive_op_effect(
                 }),
             })
         }
-        MethodEffectShape::MethodHasNoEffectShape => {
+        crate::std_effects::MethodEffectShape::MethodHasNoEffectShape => {
             Rc::new(DeriveOpEffectResult::MethodHasNoOperationEffect {
                 operation_name: operation_name.clone(),
                 method: method.clone(),
@@ -392,81 +426,99 @@ pub fn check_modifier_vs_derivation(
         } else {
             if (declared_idempotent.clone() && !derived_idempotent.clone()) {
                 match (*op.shape.clone()).clone() {
-    EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
-    CreateCause::PostAlways => Rc::new(ModifierAgreement::DerivationUnknown {
+    crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
+    crate::std_effects::CreateCause::PostAlways => Rc::new(ModifierAgreement::DerivationUnknown {
     reason: "POST with no path key derives CreateEffect; idempotency may be spec-declared".to_string(),
 }),
-    CreateCause::KeylessFallback { method: method, .. } => Rc::new(ModifierAgreement::DerivationUnknown {
+    crate::std_effects::CreateCause::KeylessFallback { method: method, .. } => Rc::new(ModifierAgreement::DerivationUnknown {
     reason: "keyless PUT/PATCH/DELETE derives CreateEffect; idempotency may be method-derived".to_string(),
 }),
-    CreateCause::CreateIfAbsent { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::CreateCause::CreateIfAbsent { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
     reason: "derivation says non-idempotent but modifier declares idempotent".to_string(),
 }),
 },
-    EffectShape::ReadEffect => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::EffectShape::ReadEffect => Rc::new(ModifierAgreement::Disagrees {
     reason: "derivation says non-idempotent but modifier declares idempotent".to_string(),
 }),
-    EffectShape::UpsertEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::EffectShape::UpsertEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
     reason: "derivation says non-idempotent but modifier declares idempotent".to_string(),
 }),
-    EffectShape::DeleteEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::EffectShape::DeleteEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
     reason: "derivation says non-idempotent but modifier declares idempotent".to_string(),
 }),
-    EffectShape::AppendEffect => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::EffectShape::AppendEffect => Rc::new(ModifierAgreement::Disagrees {
     reason: "derivation says non-idempotent but modifier declares idempotent".to_string(),
 }),
-    EffectShape::ExecuteEffect => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::EffectShape::ExecuteEffect => Rc::new(ModifierAgreement::Disagrees {
     reason: "derivation says non-idempotent but modifier declares idempotent".to_string(),
 }),
 }
             } else {
                 if (!declared_idempotent.clone() && derived_idempotent.clone()) {
                     match (*op.shape.clone()).clone() {
-    EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
-    CreateCause::CreateIfAbsent { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
+    crate::std_effects::EffectShape::CreateEffect { cause: cause, .. } => match (*cause.clone()).clone() {
+    crate::std_effects::CreateCause::CreateIfAbsent { key_source: key_source, .. } => Rc::new(ModifierAgreement::Disagrees {
     reason: "create-if-absent has proven identity but modifier declares non-idempotent".to_string(),
 }),
-    CreateCause::PostAlways => Rc::new(ModifierAgreement::Agrees),
-    CreateCause::KeylessFallback { method: method, .. } => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::CreateCause::PostAlways => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::CreateCause::KeylessFallback { method: method, .. } => Rc::new(ModifierAgreement::Agrees),
 },
-    EffectShape::ReadEffect => Rc::new(ModifierAgreement::Agrees),
-    EffectShape::UpsertEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Agrees),
-    EffectShape::DeleteEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Agrees),
-    EffectShape::AppendEffect => Rc::new(ModifierAgreement::Agrees),
-    EffectShape::ExecuteEffect => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::EffectShape::ReadEffect => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::EffectShape::UpsertEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::EffectShape::DeleteEffect { key_source: key_source, .. } => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::EffectShape::AppendEffect => Rc::new(ModifierAgreement::Agrees),
+    crate::std_effects::EffectShape::ExecuteEffect => Rc::new(ModifierAgreement::Agrees),
 }
                 } else {
                     if (!declared_idempotent.clone() && declared_readonly.clone()) {
                         match op.method.clone() {
-                            HttpMethod::GET => Rc::new(ModifierAgreement::Agrees),
-                            HttpMethod::HEAD => Rc::new(ModifierAgreement::Agrees),
-                            HttpMethod::OPTIONS => Rc::new(ModifierAgreement::Agrees),
-                            HttpMethod::TRACE => Rc::new(ModifierAgreement::Agrees),
-                            HttpMethod::POST => Rc::new(ModifierAgreement::Disagrees {
-                                reason:
-                                    "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
-                                        .to_string(),
-                            }),
-                            HttpMethod::PUT => Rc::new(ModifierAgreement::Disagrees {
-                                reason:
-                                    "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
-                                        .to_string(),
-                            }),
-                            HttpMethod::DELETE => Rc::new(ModifierAgreement::Disagrees {
-                                reason:
-                                    "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
-                                        .to_string(),
-                            }),
-                            HttpMethod::CONNECT => Rc::new(ModifierAgreement::Disagrees {
-                                reason:
-                                    "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
-                                        .to_string(),
-                            }),
-                            HttpMethod::PATCH => Rc::new(ModifierAgreement::Disagrees {
-                                reason:
-                                    "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
-                                        .to_string(),
-                            }),
+                            crate::extdeps_ietf_http_semantics::HttpMethod::GET => {
+                                Rc::new(ModifierAgreement::Agrees)
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::HEAD => {
+                                Rc::new(ModifierAgreement::Agrees)
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::OPTIONS => {
+                                Rc::new(ModifierAgreement::Agrees)
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::TRACE => {
+                                Rc::new(ModifierAgreement::Agrees)
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::POST => {
+                                Rc::new(ModifierAgreement::Disagrees {
+                                    reason:
+                                        "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
+                                            .to_string(),
+                                })
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::PUT => {
+                                Rc::new(ModifierAgreement::Disagrees {
+                                    reason:
+                                        "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
+                                            .to_string(),
+                                })
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::DELETE => {
+                                Rc::new(ModifierAgreement::Disagrees {
+                                    reason:
+                                        "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
+                                            .to_string(),
+                                })
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::CONNECT => {
+                                Rc::new(ModifierAgreement::Disagrees {
+                                    reason:
+                                        "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
+                                            .to_string(),
+                                })
+                            }
+                            crate::extdeps_ietf_http_semantics::HttpMethod::PATCH => {
+                                Rc::new(ModifierAgreement::Disagrees {
+                                    reason:
+                                        "readonly declared but method is not GET/HEAD/OPTIONS/TRACE"
+                                            .to_string(),
+                                })
+                            }
                         }
                     } else {
                         Rc::new(ModifierAgreement::Agrees)

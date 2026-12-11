@@ -63,20 +63,26 @@ pub fn scalar_of_code_point(cp: i64) -> Rc<Result<i64, Rc<NotUnicodeScalar>>> {
 
 pub fn not_unicode_scalar_code_point(n: Rc<NotUnicodeScalar>) -> i64 {
     match (*n.clone()).clone() {
-        NotUnicodeScalar::SurrogateCodePoint { code_point: cp, .. } => cp.clone(),
-        NotUnicodeScalar::CodePointOutOfRange { code_point: cp, .. } => cp.clone(),
+        crate::std_unicode_scalar::NotUnicodeScalar::SurrogateCodePoint {
+            code_point: cp, ..
+        } => cp.clone(),
+        crate::std_unicode_scalar::NotUnicodeScalar::CodePointOutOfRange {
+            code_point: cp, ..
+        } => cp.clone(),
     }
 }
 
 pub fn from_code_point(cp: i64) -> Rc<Result<String, Rc<NotUnicodeScalar>>> {
     match (*scalar_of_code_point(cp)).clone() {
-        Result::Ok { value: c, .. } => Rc::new(Result::Ok {
+        crate::std_error_primitives::Result::Ok { value: c, .. } => Rc::new(Result::Ok {
             value: crate::std_coercion::unicode_scalar_fold(crate::std_algebra::list_snoc_item(
                 Rc::new(vec![]),
                 c.clone(),
             )),
         }),
-        Result::Err { value: n, .. } => Rc::new(Result::Err { value: n.clone() }),
+        crate::std_error_primitives::Result::Err { value: n, .. } => {
+            Rc::new(Result::Err { value: n.clone() })
+        }
     }
 }
 

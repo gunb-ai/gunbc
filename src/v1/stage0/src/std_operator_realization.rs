@@ -116,17 +116,19 @@ pub enum HostRealizationReason {
 
 pub fn provenance_label(p: Rc<TypeDeclarationProvenance>) -> String {
     match (*p.clone()).clone() {
-        TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => v1_rt::concat(
-            v1_rt::concat("declared in `".to_string(), f.clone()),
-            "`".to_string(),
-        ),
-        TypeDeclarationProvenance::KernelMinted {
+        crate::std_coercion::TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
+            v1_rt::concat(
+                v1_rt::concat("declared in `".to_string(), f.clone()),
+                "`".to_string(),
+            )
+        }
+        crate::std_coercion::TypeDeclarationProvenance::KernelMinted {
             minted_name: nm, ..
         } => v1_rt::concat(
             v1_rt::concat("kernel-minted `".to_string(), nm.clone()),
             "`".to_string(),
         ),
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => {
+        crate::std_coercion::TypeDeclarationProvenance::DeclarationIdentityAbsent => {
             "no declaration identity".to_string()
         }
     }
@@ -209,47 +211,47 @@ impl OrderingTest {
 
 pub fn ordering_test_for(op: BinOp) -> Option<Rc<OrderingTest>> {
     match op.clone() {
-        BinOp::Lt => Some(Rc::new(OrderingTest::OrderingIs {
+        crate::std_syntax::BinOp::Lt => Some(Rc::new(OrderingTest::OrderingIs {
             variant: "Less".to_string(),
         })),
-        BinOp::Gt => Some(Rc::new(OrderingTest::OrderingIs {
+        crate::std_syntax::BinOp::Gt => Some(Rc::new(OrderingTest::OrderingIs {
             variant: "Greater".to_string(),
         })),
-        BinOp::Le => Some(Rc::new(OrderingTest::OrderingIsNot {
+        crate::std_syntax::BinOp::Le => Some(Rc::new(OrderingTest::OrderingIsNot {
             variant: "Greater".to_string(),
         })),
-        BinOp::Ge => Some(Rc::new(OrderingTest::OrderingIsNot {
+        crate::std_syntax::BinOp::Ge => Some(Rc::new(OrderingTest::OrderingIsNot {
             variant: "Less".to_string(),
         })),
-        BinOp::Add => std::option::Option::None,
-        BinOp::Sub => std::option::Option::None,
-        BinOp::Mul => std::option::Option::None,
-        BinOp::Div => std::option::Option::None,
-        BinOp::Mod => std::option::Option::None,
-        BinOp::Eq => std::option::Option::None,
-        BinOp::Ne => std::option::Option::None,
-        BinOp::And => std::option::Option::None,
-        BinOp::Or => std::option::Option::None,
-        BinOp::NullCoalesce => std::option::Option::None,
+        crate::std_syntax::BinOp::Add => std::option::Option::None,
+        crate::std_syntax::BinOp::Sub => std::option::Option::None,
+        crate::std_syntax::BinOp::Mul => std::option::Option::None,
+        crate::std_syntax::BinOp::Div => std::option::Option::None,
+        crate::std_syntax::BinOp::Mod => std::option::Option::None,
+        crate::std_syntax::BinOp::Eq => std::option::Option::None,
+        crate::std_syntax::BinOp::Ne => std::option::Option::None,
+        crate::std_syntax::BinOp::And => std::option::Option::None,
+        crate::std_syntax::BinOp::Or => std::option::Option::None,
+        crate::std_syntax::BinOp::NullCoalesce => std::option::Option::None,
     }
 }
 
 pub fn binop_label(op: BinOp) -> String {
     match op.clone() {
-        BinOp::Add => "+".to_string(),
-        BinOp::Sub => "-".to_string(),
-        BinOp::Mul => "*".to_string(),
-        BinOp::Div => "/".to_string(),
-        BinOp::Mod => "%".to_string(),
-        BinOp::Eq => "==".to_string(),
-        BinOp::Ne => "!=".to_string(),
-        BinOp::Lt => "<".to_string(),
-        BinOp::Gt => ">".to_string(),
-        BinOp::Le => "<=".to_string(),
-        BinOp::Ge => ">=".to_string(),
-        BinOp::And => "&&".to_string(),
-        BinOp::Or => "||".to_string(),
-        BinOp::NullCoalesce => "??".to_string(),
+        crate::std_syntax::BinOp::Add => "+".to_string(),
+        crate::std_syntax::BinOp::Sub => "-".to_string(),
+        crate::std_syntax::BinOp::Mul => "*".to_string(),
+        crate::std_syntax::BinOp::Div => "/".to_string(),
+        crate::std_syntax::BinOp::Mod => "%".to_string(),
+        crate::std_syntax::BinOp::Eq => "==".to_string(),
+        crate::std_syntax::BinOp::Ne => "!=".to_string(),
+        crate::std_syntax::BinOp::Lt => "<".to_string(),
+        crate::std_syntax::BinOp::Gt => ">".to_string(),
+        crate::std_syntax::BinOp::Le => "<=".to_string(),
+        crate::std_syntax::BinOp::Ge => ">=".to_string(),
+        crate::std_syntax::BinOp::And => "&&".to_string(),
+        crate::std_syntax::BinOp::Or => "||".to_string(),
+        crate::std_syntax::BinOp::NullCoalesce => "??".to_string(),
     }
 }
 
@@ -276,20 +278,26 @@ impl OperandDemand {
 
 pub fn operand_demand(op: BinOp) -> Rc<OperandDemand> {
     match op.clone() {
-        BinOp::And => Rc::new(OperandDemand::DemandsRightOnlyWhenLeftIs { deciding: true }),
-        BinOp::Or => Rc::new(OperandDemand::DemandsRightOnlyWhenLeftIs { deciding: false }),
-        BinOp::Add => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Sub => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Mul => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Div => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Mod => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Eq => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Ne => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Lt => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Gt => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Le => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::Ge => Rc::new(OperandDemand::DemandsBothOperands),
-        BinOp::NullCoalesce => Rc::new(OperandDemand::DemandsRightOnlyWhenLeftIsAbsent),
+        crate::std_syntax::BinOp::And => {
+            Rc::new(OperandDemand::DemandsRightOnlyWhenLeftIs { deciding: true })
+        }
+        crate::std_syntax::BinOp::Or => {
+            Rc::new(OperandDemand::DemandsRightOnlyWhenLeftIs { deciding: false })
+        }
+        crate::std_syntax::BinOp::Add => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Sub => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Mul => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Div => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Mod => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Eq => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Ne => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Lt => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Gt => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Le => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::Ge => Rc::new(OperandDemand::DemandsBothOperands),
+        crate::std_syntax::BinOp::NullCoalesce => {
+            Rc::new(OperandDemand::DemandsRightOnlyWhenLeftIsAbsent)
+        }
     }
 }
 
@@ -329,9 +337,9 @@ pub enum OperatorRealization {
 
 pub fn operator_realization_refusal_message(cause: Rc<OperatorRealizationRefusal>) -> String {
     match (*cause.clone()).clone() {
-    OperatorRealizationRefusal::NoStructuralOperationDeclared { declaration: d, operator: o, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: host operator `".to_string(), binop_label(o.clone())), "` on structural operand ".to_string()), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " -- the declaration has no host realization and declares no operation for this operator; spell the operation as a call to the declared structural operation".to_string()),
-    OperatorRealizationRefusal::StructuralOrderingDuplicated { declaration: d, row_count: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: structural ordering for ".to_string(), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " has more than one declared comparison (gunbc.structural_realization_bindings authoring defect)".to_string()),
-    OperatorRealizationRefusal::OperandIdentityUnavailableAt { operator: o, facts: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: host operator `".to_string(), binop_label(o.clone())), "` on an operand whose declaration could not be read".to_string()), " (authored `".to_string()), f.authored_name.clone()), "`, connective ".to_string()), f.connective.clone()), ", children ".to_string()), crate::std_integer::int_to_decimal_string(f.child_count.clone())), ", resolved ".to_string()), if f.resolved.clone() {
+    crate::std_operator_realization::OperatorRealizationRefusal::NoStructuralOperationDeclared { declaration: d, operator: o, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: host operator `".to_string(), binop_label(o.clone())), "` on structural operand ".to_string()), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " -- the declaration has no host realization and declares no operation for this operator; spell the operation as a call to the declared structural operation".to_string()),
+    crate::std_operator_realization::OperatorRealizationRefusal::StructuralOrderingDuplicated { declaration: d, row_count: n, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: structural ordering for ".to_string(), d.module_path.clone()), ".".to_string()), d.decl_name.clone()), " has more than one declared comparison (gunbc.structural_realization_bindings authoring defect)".to_string()),
+    crate::std_operator_realization::OperatorRealizationRefusal::OperandIdentityUnavailableAt { operator: o, facts: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("operator realization: host operator `".to_string(), binop_label(o.clone())), "` on an operand whose declaration could not be read".to_string()), " (authored `".to_string()), f.authored_name.clone()), "`, connective ".to_string()), f.connective.clone()), ", children ".to_string()), crate::std_integer::int_to_decimal_string(f.child_count.clone())), ", resolved ".to_string()), if f.resolved.clone() {
         "yes".to_string()
     } else {
         "no".to_string()
@@ -345,98 +353,125 @@ pub fn operator_realization_for(
     ordering_rows: Rc<Vec<Rc<StructuralOrderingBinding>>>,
 ) -> Rc<OperatorRealization> {
     match (*operand.clone()).clone() {
-        OperandRealization::HostNumericOperand => Rc::new(OperatorRealization::HostOperator),
-        OperandRealization::HostRealizedOperand { reason: _, .. } => {
+        crate::std_operator_realization::OperandRealization::HostNumericOperand => {
             Rc::new(OperatorRealization::HostOperator)
         }
-        OperandRealization::OperandIdentityUnavailable { facts: f, .. } => match op.clone() {
-            BinOp::Eq => Rc::new(OperatorRealization::HostOperator),
-            BinOp::Ne => Rc::new(OperatorRealization::HostOperator),
-            BinOp::And => Rc::new(OperatorRealization::HostOperator),
-            BinOp::Or => Rc::new(OperatorRealization::HostOperator),
-            BinOp::NullCoalesce => Rc::new(OperatorRealization::HostOperator),
-            BinOp::Lt => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Gt => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Le => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Ge => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Add => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Sub => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Mul => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Div => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
-            BinOp::Mod => Rc::new(OperatorRealization::OperatorRealizationRefused {
-                cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
-                    operator: op.clone(),
-                    facts: f.clone(),
-                }),
-            }),
+        crate::std_operator_realization::OperandRealization::HostRealizedOperand {
+            reason: _,
+            ..
+        } => Rc::new(OperatorRealization::HostOperator),
+        crate::std_operator_realization::OperandRealization::OperandIdentityUnavailable {
+            facts: f,
+            ..
+        } => match op.clone() {
+            crate::std_syntax::BinOp::Eq => Rc::new(OperatorRealization::HostOperator),
+            crate::std_syntax::BinOp::Ne => Rc::new(OperatorRealization::HostOperator),
+            crate::std_syntax::BinOp::And => Rc::new(OperatorRealization::HostOperator),
+            crate::std_syntax::BinOp::Or => Rc::new(OperatorRealization::HostOperator),
+            crate::std_syntax::BinOp::NullCoalesce => Rc::new(OperatorRealization::HostOperator),
+            crate::std_syntax::BinOp::Lt => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Gt => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Le => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Ge => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Add => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Sub => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Mul => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Div => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
+            crate::std_syntax::BinOp::Mod => {
+                Rc::new(OperatorRealization::OperatorRealizationRefused {
+                    cause: Rc::new(OperatorRealizationRefusal::OperandIdentityUnavailableAt {
+                        operator: op.clone(),
+                        facts: f.clone(),
+                    }),
+                })
+            }
         },
-        OperandRealization::StructuralOperand { declaration: d, .. } => match op.clone() {
-            BinOp::Eq => Rc::new(OperatorRealization::StructuralEquality {
+        crate::std_operator_realization::OperandRealization::StructuralOperand {
+            declaration: d,
+            ..
+        } => match op.clone() {
+            crate::std_syntax::BinOp::Eq => Rc::new(OperatorRealization::StructuralEquality {
                 declaration: d.clone(),
             }),
-            BinOp::Ne => Rc::new(OperatorRealization::StructuralEquality {
+            crate::std_syntax::BinOp::Ne => Rc::new(OperatorRealization::StructuralEquality {
                 declaration: d.clone(),
             }),
-            BinOp::Lt => {
+            crate::std_syntax::BinOp::Lt => {
                 structural_ordering_realization(op.clone(), d.clone(), ordering_rows.clone())
             }
-            BinOp::Gt => {
+            crate::std_syntax::BinOp::Gt => {
                 structural_ordering_realization(op.clone(), d.clone(), ordering_rows.clone())
             }
-            BinOp::Le => {
+            crate::std_syntax::BinOp::Le => {
                 structural_ordering_realization(op.clone(), d.clone(), ordering_rows.clone())
             }
-            BinOp::Ge => {
+            crate::std_syntax::BinOp::Ge => {
                 structural_ordering_realization(op.clone(), d.clone(), ordering_rows.clone())
             }
-            BinOp::And => structural_arithmetic_refusal(op.clone(), d.clone()),
-            BinOp::Or => structural_arithmetic_refusal(op.clone(), d.clone()),
-            BinOp::NullCoalesce => Rc::new(OperatorRealization::HostOperator),
-            BinOp::Add => structural_arithmetic_refusal(op.clone(), d.clone()),
-            BinOp::Sub => structural_arithmetic_refusal(op.clone(), d.clone()),
-            BinOp::Mul => structural_arithmetic_refusal(op.clone(), d.clone()),
-            BinOp::Div => structural_arithmetic_refusal(op.clone(), d.clone()),
-            BinOp::Mod => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::And => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::Or => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::NullCoalesce => Rc::new(OperatorRealization::HostOperator),
+            crate::std_syntax::BinOp::Add => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::Sub => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::Mul => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::Div => structural_arithmetic_refusal(op.clone(), d.clone()),
+            crate::std_syntax::BinOp::Mod => structural_arithmetic_refusal(op.clone(), d.clone()),
         },
     }
 }
@@ -459,30 +494,22 @@ pub fn structural_ordering_realization(
     ordering_rows: Rc<Vec<Rc<StructuralOrderingBinding>>>,
 ) -> Rc<OperatorRealization> {
     match ordering_test_for(op.clone()) {
-        std::option::Option::None => structural_arithmetic_refusal(op.clone(), declaration.clone()),
-        Some(test) => {
-            match (*structural_ordering_for(ordering_rows, declaration.clone())).clone() {
-                StructuralOrderingLookup::StructuralOrderingFound { row: row, .. } => {
-                    Rc::new(OperatorRealization::StructuralComparison {
-                        declaration: declaration.clone(),
-                        binding: row.clone(),
-                        test: test.clone(),
-                    })
-                }
-                StructuralOrderingLookup::StructuralOrderingAbsent => {
-                    structural_arithmetic_refusal(op.clone(), declaration.clone())
-                }
-                StructuralOrderingLookup::StructuralOrderingAmbiguous { row_count: n, .. } => {
-                    Rc::new(OperatorRealization::OperatorRealizationRefused {
-                        cause: Rc::new(OperatorRealizationRefusal::StructuralOrderingDuplicated {
-                            declaration: declaration.clone(),
-                            row_count: n.clone(),
-                        }),
-                    })
-                }
-            }
-        }
-    }
+    std::option::Option::None => structural_arithmetic_refusal(op.clone(), declaration.clone()),
+    Some(test) => match (*structural_ordering_for(ordering_rows, declaration.clone())).clone() {
+    crate::std_operator_realization::StructuralOrderingLookup::StructuralOrderingFound { row: row, .. } => Rc::new(OperatorRealization::StructuralComparison {
+    declaration: declaration.clone(),
+    binding: row.clone(),
+    test: test.clone(),
+}),
+    crate::std_operator_realization::StructuralOrderingLookup::StructuralOrderingAbsent => structural_arithmetic_refusal(op.clone(), declaration.clone()),
+    crate::std_operator_realization::StructuralOrderingLookup::StructuralOrderingAmbiguous { row_count: n, .. } => Rc::new(OperatorRealization::OperatorRealizationRefused {
+    cause: Rc::new(OperatorRealizationRefusal::StructuralOrderingDuplicated {
+    declaration: declaration.clone(),
+    row_count: n.clone(),
+}),
+}),
+},
+}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

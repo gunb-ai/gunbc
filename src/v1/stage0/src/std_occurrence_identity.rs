@@ -107,29 +107,29 @@ pub fn occurrence_category_module_scope_exposure_verdict(
     category: OccurrenceCategory,
 ) -> Rc<OccurrenceCategoryModuleScopeExposureVerdict> {
     match category.clone() {
-        OccurrenceCategory::CallableOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeExposed,
         ),
-        OccurrenceCategory::TypeOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeExposed,
         ),
-        OccurrenceCategory::ConstructorOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeExposed,
         ),
-        OccurrenceCategory::NamespaceSegmentOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeExposed,
         ),
-        OccurrenceCategory::LexicalValueOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeNotExposed {
                 category: category.clone(),
             },
         ),
-        OccurrenceCategory::FieldOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeNotExposed {
                 category: category.clone(),
             },
         ),
-        OccurrenceCategory::MethodOccurrence => Rc::new(
+        crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => Rc::new(
             OccurrenceCategoryModuleScopeExposureVerdict::OccurrenceCategoryModuleScopeNotExposed {
                 category: category.clone(),
             },
@@ -156,17 +156,17 @@ pub fn occurrence_category_clause_e_dependency_inducing_verdict(
     category: OccurrenceCategory,
 ) -> Rc<OccurrenceCategoryClauseEDependencyInducingVerdict> {
     match category.clone() {
-    OccurrenceCategory::LexicalValueOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
-    OccurrenceCategory::CallableOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
-    OccurrenceCategory::ConstructorOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
-    OccurrenceCategory::NamespaceSegmentOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
-    OccurrenceCategory::TypeOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing {
+    crate::std_occurrence_identity::OccurrenceCategory::LexicalValueOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
+    crate::std_occurrence_identity::OccurrenceCategory::CallableOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
+    crate::std_occurrence_identity::OccurrenceCategory::ConstructorOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
+    crate::std_occurrence_identity::OccurrenceCategory::NamespaceSegmentOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyInducing),
+    crate::std_occurrence_identity::OccurrenceCategory::TypeOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing {
     category: category.clone(),
 }),
-    OccurrenceCategory::FieldOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing {
+    crate::std_occurrence_identity::OccurrenceCategory::FieldOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing {
     category: category.clone(),
 }),
-    OccurrenceCategory::MethodOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing {
+    crate::std_occurrence_identity::OccurrenceCategory::MethodOccurrence => Rc::new(OccurrenceCategoryClauseEDependencyInducingVerdict::OccurrenceCategoryClauseEDependencyNotInducing {
     category: category.clone(),
 }),
 }
@@ -264,9 +264,9 @@ pub fn bind_positional_slot_in_arity(ordinal: i64, arity: i64) -> Option<BindSlo
 
 pub fn bind_slot_sees_binder(slot: BindSlot) -> bool {
     match slot.clone() {
-        BindSlot::BindBinderSlot => false,
-        BindSlot::BindValueSlot => false,
-        BindSlot::BindBodySlot => true,
+        crate::std_occurrence_identity::BindSlot::BindBinderSlot => false,
+        crate::std_occurrence_identity::BindSlot::BindValueSlot => false,
+        crate::std_occurrence_identity::BindSlot::BindBodySlot => true,
     }
 }
 
@@ -422,15 +422,20 @@ pub enum NodeOccurrenceIdentity {
 
 pub fn authored_occurrence_of(identity: Rc<NodeOccurrenceIdentity>) -> Option<OccurrenceId> {
     match (*identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => Some(id.clone()),
-        NodeOccurrenceIdentity::OccurrenceProjected { caused_by, .. } => {
-            Some(caused_by.occurrence.clone())
-        }
-        NodeOccurrenceIdentity::OccurrencePending {
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => Some(id.clone()),
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceProjected {
+            caused_by,
+            ..
+        } => Some(caused_by.occurrence.clone()),
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrencePending {
             caused_by: caused_by,
             ..
         } => Some(caused_by.clone()),
-        NodeOccurrenceIdentity::OccurrenceSynthetic => std::option::Option::None,
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => {
+            std::option::Option::None
+        }
     }
 }
 
@@ -551,15 +556,15 @@ pub fn occurrence_identity_in_image_of(
     source: OccurrenceId,
 ) -> bool {
     match (*identity.clone()).clone() {
-        NodeOccurrenceIdentity::OccurrenceSynthetic => false,
-        NodeOccurrenceIdentity::OccurrenceMinted { id: id, .. } => {
-            (id.value.clone() == source.value.clone())
-        }
-        NodeOccurrenceIdentity::OccurrencePending {
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic => false,
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceMinted {
+            id: id, ..
+        } => (id.value.clone() == source.value.clone()),
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrencePending {
             caused_by: caused_by,
             ..
         } => (caused_by.value.clone() == source.value.clone()),
-        NodeOccurrenceIdentity::OccurrenceProjected { .. } => false,
+        crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceProjected { .. } => false,
     }
 }
 
@@ -962,13 +967,9 @@ pub fn occurrence_transport_refusal(
     transport: Rc<OccurrenceTransport>,
 ) -> Option<Rc<OccurrenceTransportRefusal>> {
     match (*occurrence_transport_validate(transport)).clone() {
-        OccurrenceTransportValidation::OccurrenceTransportRefused {
-            refusal: refusal, ..
-        } => Some(refusal.clone()),
-        OccurrenceTransportValidation::OccurrenceTransportValidated { transport: _, .. } => {
-            std::option::Option::None
-        }
-    }
+    crate::std_occurrence_identity::OccurrenceTransportValidation::OccurrenceTransportRefused { refusal: refusal, .. } => Some(refusal.clone()),
+    crate::std_occurrence_identity::OccurrenceTransportValidation::OccurrenceTransportValidated { transport: _, .. } => std::option::Option::None,
+}
 }
 
 pub fn authored_token_ordinal_typed_bridge_dissolve_on() -> Rc<DissolutionCondition> {
