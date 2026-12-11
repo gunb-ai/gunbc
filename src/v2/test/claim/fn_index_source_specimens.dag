@@ -1,0 +1,51 @@
+module v2.test.claim.fn_index_source_specimens
+
+import std.algebra { Cons, Empty }
+import std.types { List }
+
+// THE SPECIMENS FOR THE ONE PRODUCER (`v2.compiler.fn_index_source`). This module carries NO
+// `live_tree_disposition` row: it is not a claim, it is the SUBJECT a claim reads by key. Every shape the
+// producer's parameter rule and call representation are judged against lives here, in .dag source, so the
+// fact under judgment is what a real module AUTHORS -- not a value a witness hand-built.
+//
+// ELIGIBILITY AND LIVENESS ARE DIFFERENT QUESTIONS, AND THESE SPECIMENS KEEP THEM APART (side-chat at the
+// approval of PR #17771, binding): `declared_and_dead` has a value parameter the body never mentions. It is
+// ELIGIBLE -- a declared value parameter of the arrow, so it belongs in `FnArrowDecl.params` -- and it is
+// UNLIVE -- the skeleton must not be seen to reach it. An implementation that dropped it from `params` would
+// make the dead-wire lens read a wire that was never declared, i.e. green with nothing judged.
+
+fn fn_index_source_specimen_declared_and_dead(used: Bool, unused: Bool) -> Bool {
+  used
+}
+
+// The underscore prefix is the language's own "deliberately unused" mark: `_dropped` is NOT eligible, so it
+// must not appear in `params` at all -- a different answer from the specimen above, and the two must not be
+// conflated.
+fn fn_index_source_specimen_underscore(kept: Bool, _dropped: Bool) -> Bool {
+  kept
+}
+
+// A type parameter is not eligible either: it rides the Arrow's separate TypeParams edge, off the declared
+// domain order. `items` is the one eligible parameter here.
+fn fn_index_source_specimen_type_param<Element>(items: List<Element>) -> Bool {
+  match items {
+    Empty => true
+    Cons { head: _, tail: _ } => true
+  }
+}
+
+// A NAMED CALL, so the real skeleton must carry the carrier the compiler's lowering produces: a
+// `ComputationNode { behavior: Transform }` with the callee identity leaf first, which is what
+// `v2.std.compilers.body_lowering.application_head_read` reads. A skeleton that spelled this call as a bare
+// Conj would be refused by that reader -- the call-representation red control plants exactly that.
+fn fn_index_source_specimen_call(target: Bool) -> Bool {
+  fn_index_source_specimen_declared_and_dead(used: target, unused: false)
+}
+
+// A `let` whose binder the rest of the body never mentions drops its OWN VALUE from the skeleton, which is
+// what makes the parameter that value alone fed a dead wire. Compare the corpus's inert-let probe, where the
+// underscore binder force-keeps the value and the parameter stays live.
+fn fn_index_source_specimen_dead_let(seed: Bool) -> Bool {
+  let dead = fn_index_source_specimen_underscore(kept: seed, _dropped: false)
+  true
+}

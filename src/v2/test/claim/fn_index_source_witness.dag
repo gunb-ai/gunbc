@@ -1,0 +1,242 @@
+module v2.test.claim.fn_index_source_witness
+
+import std.algebra { Cons, Empty, fold_list, length, list_snoc_item }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.optional { Absent, Optional, Present }
+import std.types { List, String }
+import v2.compiler.fn_index_source { FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, FnIndexSourceRefusal, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_source, fn_index_source_of_home_read, fn_index_source_read }
+import v2.compiler.module_file_read { home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.lens.wiring_liveness { FnArrowDecl, wiring_fn_dead_wires }
+import v2.std.compilers.body_lowering { ApplicationHeadFound, ApplicationHeadRefused, AtomHead, NotApplicationHead, application_head_read }
+import v2.std.node { Node, Symbol, symbol_lexeme }
+
+
+// THE PRODUCER'S OWN WITNESS ROW: what the one declared `FnArrowDecl` producer
+// (`v2.compiler.fn_index_source`) answers for real .dag source, judged over real modules read by key.
+//
+// WHY THESE ROWS EXIST AND A HAND-BUILT FIXTURE CANNOT REPLACE THEM. Before this node the carrier was filled
+// by the interpreter's marshal, and after that marshal was deleted nothing produced it at all: every
+// skeleton-folding lens was judged only against `FnArrowDecl` values a witness had built by hand, which is
+// green whatever the compiler emits. These rows put the compiler's own lowered output under the lens's own
+// reading, over the two questions the node closes -- which parameter a declared arrow HAS (eligibility), and
+// which parameter its SKELETON is seen to reach (liveness) -- plus the call representation the lens reads a
+// callee from. The whole-file liveness corpus, with its dead-let/inert-let discrimination, is
+// `v2.test.lens_wiring_liveness.wiring_liveness_corpus wiring_liveness_corpus_witnesses`; the durable red
+// controls for all three behaviours are named in this node's handback.
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data fn_index_source_specimens_home: String = "v2.test.claim.fn_index_source_specimens"
+
+// ---- the subject, through the real route -------------------------------------------------------------------------------------
+
+// The keyed read admits the specimen module; the one producer projects the tree that admission normalized.
+// Nothing here projects a skeleton for itself: a witness that did would judge the lens against its own guess.
+fn fn_index_source_subject() -> FnIndexDecls {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      fn_arrow_decls_of_source(
+        source: fn_index_source_of_home_read(
+          read: home_module_read(home: fn_index_source_specimens_home, prepared: prepared, lex: dag_prepared_lex())
+        )
+      )
+    Rejected { diagnostics: _ } =>
+      FnIndexDeclRefused {
+        refusal: FnIndexSourceUnreadRefusal { home: fn_index_source_specimens_home, file: "src/v2/test/claim/fn_index_source_specimens.dag", cause: "the dag grammar could not be prepared" }
+      }
+  }
+}
+
+fn fn_index_source_declared(decls: List<FnArrowDecl>, name: String) -> Optional<FnArrowDecl> {
+  declared_from(decls: decls, name: name)
+}
+
+// The first declaration named `name`, by the walk over the monoid -- no unbound collection head stands
+// between a witness row and the declaration it judges.
+fn declared_from(decls: List<FnArrowDecl>, name: String) -> Optional<FnArrowDecl> {
+  match decls {
+    Empty => Absent
+    Cons { head: d, tail: rest } =>
+      if d.name == name { Present { value: d } } else { declared_from(decls: rest, name: name) }
+  }
+}
+
+fn param_names(decl: FnArrowDecl) -> List<String> {
+  fold_list(
+    xs: decl.params,
+    empty: [],
+    cons: fn(acc, p) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: p.name)) }
+  )
+}
+
+fn dead_wire_names(decl: FnArrowDecl) -> List<String> {
+  fold_list(
+    xs: wiring_fn_dead_wires(decl: decl),
+    empty: [],
+    cons: fn(acc, w) { list_snoc_item(xs: acc, item: symbol_lexeme(sym: w.param)) }
+  )
+}
+
+fn has_name(names: List<String>, wanted: String) -> Bool {
+  match names {
+    Empty => false
+    Cons { head: h, tail: rest } => if h == wanted { true } else { has_name(names: rest, wanted: wanted) }
+  }
+}
+
+// ---- ELIGIBILITY: what `params` holds, decided by the compiler's declared signature ------------------
+
+// An ELIGIBLE BUT UNUSED value parameter is still a declared parameter: it must be in `params`, and it is the
+// wire the dead-wire lens exists to report. Dropping it from `params` -- the conflation this node closes --
+// makes the second clause unsatisfiable, so both halves are asserted together and the red control that drops
+// dead parameters from `params` goes red on the first, not the second.
+test fn an_eligible_but_unused_parameter_is_declared_and_reported_dead() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_declared_and_dead") {
+    Present { value: decl } =>
+      let names = param_names(decl: decl)
+      has_name(names: names, wanted: "used")
+        && has_name(names: names, wanted: "unused")
+        && (length(xs: names) == 2)
+        && (length(xs: dead_wire_names(decl: decl)) == 1)
+        && has_name(names: dead_wire_names(decl: decl), wanted: "unused")
+    Absent => false
+  }
+}
+
+// An `'_'`-prefixed parameter is not eligible at all: the underscore prefix is the language's own
+// "deliberately unused" mark, so the parameter never enters `params` and no wire is reported for it. Note the
+// contrast with the row above -- NOT eligible and UNLIVE are different answers, and the producer keeps them
+// apart.
+test fn an_underscore_prefixed_parameter_is_not_eligible() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_underscore") {
+    Present { value: decl } =>
+      let names = param_names(decl: decl)
+      (length(xs: names) == 1)
+        && has_name(names: names, wanted: "kept")
+        && !has_name(names: names, wanted: "_dropped")
+        && (length(xs: dead_wire_names(decl: decl)) == 0)
+    Absent => false
+  }
+}
+
+// A TYPE parameter is not eligible either: `body_lower_callable_arrow` hangs type parameters on the Arrow's
+// separate TypeParams edge, off the declared domain order, so the one eligible parameter of this specimen is
+// its value parameter.
+test fn a_type_parameter_is_not_eligible() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_type_param") {
+    Present { value: decl } =>
+      let names = param_names(decl: decl)
+      (length(xs: names) == 1)
+        && has_name(names: names, wanted: "items")
+        && !has_name(names: names, wanted: "Element")
+    Absent => false
+  }
+}
+
+// ---- LIVENESS: what the skeleton is seen to reach ----------------------------------------------------------------------------
+
+// A `let` whose binder the rest of the body never mentions drops its OWN VALUE, so the parameter that value
+// alone fed is a dead wire -- exactly the marshal's `marshal_stmt_sequence`, preserved rather than
+// re-guessed. Its counterpart (the underscore-bound inert let, force-kept and therefore live) is the corpus's
+// `wiring_corpus_probe_inert_let`, and the pair is the discrimination the node's red control turns red.
+test fn a_dead_let_drops_its_value_from_the_skeleton_only() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_dead_let") {
+    Present { value: decl } =>
+      let names = param_names(decl: decl)
+      (length(xs: names) == 1)
+        && has_name(names: names, wanted: "seed")
+        && (length(xs: dead_wire_names(decl: decl)) == 1)
+        && has_name(names: dead_wire_names(decl: decl), wanted: "seed")
+    Absent => false
+  }
+}
+
+// ---- THE CALL REPRESENTATION -------------------------------------------------------------------------------------------------
+
+// A named call in a real skeleton is the carrier the compiler's own lowering produces: a Transform with the
+// callee identity leaf first, readable through `application_head_read`. The red control for this row spells
+// the same call as a bare Conj, which `application_head_read` answers NotApplicationHead for, and the row
+// goes red: the representation is under judgment, not just the answer.
+test fn a_named_call_in_the_real_skeleton_is_readable_through_application_head_read() -> Bool {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: "fn_index_source_specimen_call") {
+    Present { value: decl } => skeleton_reads_the_declared_callee(node: decl.output)
+    Absent => false
+  }
+}
+
+fn fn_index_source_declared_of_subject() -> List<FnArrowDecl> {
+  match fn_index_source_subject() {
+    FnIndexDeclsRead { decls: decls } => decls
+    FnIndexDeclRefused { refusal: _ } => []
+  }
+}
+
+fn skeleton_reads_the_declared_callee(node: Node) -> Bool {
+  match application_head_read(site: node) {
+    ApplicationHeadFound { head: _, head_identity: AtomHead { identity: id }, operands: _ } =>
+      symbol_lexeme(sym: id) == "fn_index_source_specimen_declared_and_dead"
+    _ => any_child_reads_the_declared_callee(children: node.children)
+  }
+}
+
+fn any_child_reads_the_declared_callee(children: List<Edge>) -> Bool {
+  fold_list(
+    xs: children,
+    empty: false,
+    cons: fn(acc, e) { acc || skeleton_reads_the_declared_callee(node: e.target) }
+  )
+}
+
+// ---- THE LOWERING REFUSAL ----------------------------------------------------------------------------------------------------
+
+// A body the lowering cannot lower yields a TYPED REFUSAL and never a skeleton: the refusal is a value that
+// names the module, the file and the cause, and no declaration is produced for the fn. The texts are planted
+// through the producer's text seam, which admits them through the keyed read's own seam -- the same admission
+// that admits a real module decides them. The red control for this row replaces the refusal arms with
+// skeleton-yielding arms and the row goes red.
+data refusal_probe_home: String = "fn_index_source_lowering_refusal_specimen"
+
+data refusal_probe_file: String = "src/v2/test/claim/fn_index_source_lowering_refusal_specimen.dag"
+
+fn refusal_probe_empty_body_text() -> String {
+  "module fn_index_source_lowering_refusal_specimen;\n\nfn refusal_probe_unlowerable() -> Bool { }\n"
+}
+
+fn refusal_probe_absent_body_text() -> String {
+  "module fn_index_source_lowering_refusal_specimen;\n\nfn refusal_probe_unlowerable() -> Bool\n"
+}
+
+fn refusal_probe_readied(text: String) -> FnIndexDecls {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      fn_arrow_decls_of_source(
+        source: fn_index_source_read(home: refusal_probe_home, file: refusal_probe_file, text: text, prepared: prepared, lex: dag_prepared_lex())
+      )
+    Rejected { diagnostics: _ } =>
+      FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: refusal_probe_home, file: refusal_probe_file, cause: "the dag grammar could not be prepared" } }
+  }
+}
+
+fn refusal_probe_never_yields_a_skeleton(text: String) -> Bool {
+  match refusal_probe_readied(text: text) {
+    FnIndexDeclsRead { decls: decls } => false
+    FnIndexDeclRefused { refusal: _ } => true
+  }
+}
+
+test fn a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton() -> Bool {
+  refusal_probe_never_yields_a_skeleton(text: refusal_probe_empty_body_text())
+    && refusal_probe_never_yields_a_skeleton(text: refusal_probe_absent_body_text())
+}
+
+// A REFUSED MODULE is also never an empty pass: the producer answers with its cause carried, so "this module
+// declares no functions" (a fact) and "this module was not read" (the absence of one) cannot be confused.
+test fn an_unread_module_is_a_carried_refusal_not_an_empty_index() -> Bool {
+  match fn_arrow_decls_of_source(
+    source: FnIndexSourceUnread { home: refusal_probe_home, file: refusal_probe_file, cause: "planted" }
+  ) {
+    FnIndexDeclsRead { decls: _ } => false
+    FnIndexDeclRefused { refusal: _ } => true
+  }
+}

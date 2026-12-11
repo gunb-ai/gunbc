@@ -66,7 +66,13 @@ import v2.compiler.module_header {
 // filesystem error, or the tokenize/parse/normalize reason, or the module the file headed itself as), so a consumer
 // can report WHY it refused and WHERE, not only THAT it did (v2.std.node_reflection resolve_type_node_in).
 type HomeModuleRead
-  = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding> }
+  = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding>, tree: NormalizedTree }
+  // `tree` is THE NORMALIZED TREE the admission itself produced -- the compiler's lowered output
+  // (v2.compiler.normalized_tree), not a re-read of anything: `root` above is `tree.root`, `imported` is
+  // `tree.import_bindings`. It rides here because lowering erases facts the parse still holds (which member
+  // was a `data` declaration, which `fn` was authored `test`), and a consumer that must classify a member by
+  // what was authored -- the ONE fn-index producer, v2.compiler.fn_index_source -- has to be handed the tree
+  // that was admitted, never a tree it re-derives for itself (a second reading is a second authority).
   // `file` is the file the read refused, EXPLICITLY OPTIONAL: `Absent` means the home's name derived no file
   // at all (a `ModuleNameUnderivable`), so the read has no file to name and a consumer must not stand a dotted
   // module name in for a file (v2.std.diagnostic's locus contract treats a module name at a Textual file locus
@@ -129,7 +135,7 @@ fn home_module_text_read(home: String, file: String, text: String, prepared: Pre
               match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
                 Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("normalize ", file, ": ", refusal_reasons_text(d)) }
                 Accepted { value: scoped, diagnostics: _ } =>
-                  HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
+                  HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) , tree: scoped.tree }
               }
           }
       }

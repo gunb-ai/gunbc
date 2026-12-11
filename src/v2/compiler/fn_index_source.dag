@@ -1,0 +1,612 @@
+module v2.compiler.fn_index_source
+
+// ONE fn-index producer, on the compiler side of the wall.
+//
+// THE CARRIER STAYS WHERE IT LIVES. `FnArrowDecl` and `FnArrowParam` are home in `v2.std.fn_index`, a leaf
+// std module the lenses consume them from; a producer placed beside them would be an upward
+// `std -> compiler` import, which this node forbids. So the carrier's home is unchanged and the producer is
+// HERE -- `v2.compiler.fn_index_source`, in the compiler layer where the dependency order allows it: this is
+// the ONE declared `FnArrowDecl` producer in the system, the only place the carrier's fields are filled.
+//
+// IT READS THE COMPILER'S LOWERED BODY, NOT THE PARSE (roadmap node fn-arrow-skeleton-is-compiler-output,
+// leaf fn-arrow-skeleton-is-compiler-output-producer). The input is a module ADMITTED by the keyed read
+// (`v2.compiler.module_file_read`), and the skeleton is projected from the tree that admission normalized --
+// `v2.compiler.body_lowering_fold` output, never a raw parse tree, never a lexeme walk. The interpreter's
+// deleted stage0 marshal (`src/v1/stage0/src/coproduct_reflection.rs` at 3839fd3e9b7^) built its skeleton with
+// a hand-rolled `marshal_fn_body_skeleton` over the AST, and that hand-rolled projection is what died here: a
+// skeleton that could be re-derived, re-spelled and re-guessed apart from what the compiler means. A named
+// call now survives as the compiler's own `ComputationNode { behavior: Transform }` with the callee identity
+// leaf first -- what `v2.std.compilers.body_lowering.application_head_read` reads and what
+// `v2.lens.wiring_liveness` reaches through -- so a witness cannot spell a call as a bare conjunction and keep
+// passing. No witness-local projection, no second skeleton encoding, no lexeme reconstruction, no revived
+// marshal.
+//
+// THE TWO PARAMETER QUESTIONS, STATED ONCE, BESIDE THE PRODUCER (side-chat at the approval of PR #17771,
+// binding: they are DISTINCT, and conflating them is the defect this node closes).
+//
+//   ELIGIBILITY -- whether a value parameter is a declared parameter of the arrow at all, and so whether it
+//   appears in `FnArrowDecl.params` -- is answered by the compiler: the lowered Arrow's declared signature
+//   order, read through `v2.std.arrow_signature.arrow_declared_parameter_order`, each eligible parameter bound
+//   at its `Authored` name edge under the domain (the Arrow's first positional child, a Conj of labelled
+//   binders -- `v2.std.node.arrow_domain_binder_labels` reads the same shape). TYPE parameters are never
+//   eligible: `body_lower_callable_arrow` hangs them on a separate `TypeParamsEdge` core marker, OFF the
+//   domain order, exactly where the marshal saw them on `FnItem::type_params` and excluded them. An ELIGIBLE
+//   BUT UNUSED value parameter STILL APPEARS in `params` -- it is the wire the dead-wire lens exists to find,
+//   and dropping it there would make that lens vacuously green.
+//
+//   LIVENESS -- whether a parameter survives into the OUTPUT SKELETON -- is answered here, once, preserving
+//   the deleted marshal's behaviour rather than re-guessing it: a parameter is reported only when the lowered
+//   body still reaches its identity leaf, where "reaches" is the marshal's `marshal_stmt_sequence` fold
+//   (right-to-left, force-keeping the terminal statement and every `'_'`-prefixed binder). A `let` whose
+//   binder is not `'_'`-prefixed and whose name the REST OF THE BODY never mentions drops its own right-hand
+//   side, so `dead = helper(seed)` makes `seed` a dead wire while `_seed = helper(seed)` keeps `seed` live.
+//   Duplicate parameter names keep the FIRST (the AST pattern walk's rule for a repeated binding). Type
+//   parameters, above. Liveness prunes SKELETONS ONLY; it never prunes `params`.
+
+import std.algebra { Cons, Empty, list_snoc_item }
+import std.optional { Absent, Optional, Present }
+import std.types { List, String }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_text_read }
+import v2.compiler.lexical_scope { ModuleRootBinding }
+import v2.compiler.normalized_tree { MemberDeclarationsNotRead, MemberDeclarationsRead, NormalizedTree }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.arrow_signature { ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, arrow_declared_parameter_order }
+import v2.std.declaration_marker { TestMarkedDeclaration, test_marker_channel_marks }
+import v2.std.diagnostic { Correction, Diagnostic, ExternalContractUnknown, Unavailable, textual_whole_file_diagnostic }
+import v2.std.fn_index { FnArrowDecl, FnArrowParam }
+import v2.std.grammar { node_atom_identity_optional }
+import v2.std.text { string_contains_char, string_head, string_join }
+import v2.std.member_declaration_kind { DeclaredDataMember, DeclaredFnMember, DeclaredMember }
+import v2.std.node { ArrowBodyEdge, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
+
+// ---- what the producer refuses -----------------------------------------------------------------------------------------------
+//
+// A fn whose body does not lower is a TYPED REFUSAL, never a skeleton: the arms below are the only answer
+// such a fn gets, so "this fn lowered to nothing" can never be read as "this fn lowered to an empty body".
+// The refusal travels as a VALUE naming the module, the file and the member, so a witness asserts WHICH
+// refusal fired instead of matching a diagnostic's spelling; the Diagnostic below is only what a report shows.
+
+type FnIndexSourceRefusal
+  = FnIndexSourceUnreadRefusal { home: String, file: String, cause: String }
+  | FnIndexBodyUnloweredRefusal { home: String, file: String, name: String, cause: String }
+  | FnIndexSignatureRefusal { home: String, file: String, name: String, cause: String }
+  | FnIndexProvenanceRefusal { home: String, file: String, name: String, cause: String }
+
+// The producer's answer: the declarations the module's lowered members yielded, or the FIRST refusal that
+// stopped it. Refusal is all-or-nothing on purpose -- a half-read index would be a second authority about the
+// module, and the keyed read that admitted it already refused the whole file or nothing.
+type FnIndexDecls
+  = FnIndexDeclsRead { home: String, file: String, decls: List<FnArrowDecl> }
+  | FnIndexDeclRefused { refusal: FnIndexSourceRefusal }
+
+// THE HANDOFF FROM THE KEYED READ ITSELF. `v2.compiler.module_file_read` is the one module that admits a
+// named module's file; when its answer is carried, the normalized tree it normalized rides with it, and this
+// hands that tree to the producer unchanged. A caller holding the keyed read's `HomeModuleRead` reaches the
+// producer through here; a caller holding source text reaches it through `fn_index_source_read`, which admits
+// that text through the keyed read's own seam. Both build the same `FnIndexSourceRead`, and there is still
+// exactly one producer beneath them.
+fn fn_index_source_of_home_read(read: HomeModuleRead) -> FnIndexSourceRead {
+  match read {
+    HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } => FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
+    HomeModuleUnread { home: h, file: f, cause: c } => FnIndexSourceUnread { home: h, file: unread_file_text(file: f), cause: c }
+  }
+}
+
+// A module the producer will not read at all: its keyed read was refused, so nothing about its members is
+// established. Kept distinct from an EMPTY declaration list, which is a fact about a module that declares no
+// functions.
+type FnIndexSourceRead
+  = FnIndexSourceReady { home: String, file: String, bindings: List<ModuleRootBinding>, tree: NormalizedTree }
+  | FnIndexSourceUnread { home: String, file: String, cause: String }
+
+// THE HANDOFF, AND THE ONLY ONE. A module admitted by the keyed read reaches the producer through this
+// function and nothing else. The `text` is not a second reading of anything: it is the same bytes the keyed
+// read is admitted over, and admission runs through the keyed read's own seam (`home_module_text_read`), so
+// the tree projected here IS the tree that admission produced -- carrier and tree out of one read. A module
+// the keyed read refuses is refused here too; the producer never re-parses its way past a refusal.
+fn fn_index_source_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> FnIndexSourceRead {
+  match home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
+    HomeModuleParsed { home: h, file: f, bindings: bs, tree: t } => FnIndexSourceReady { home: h, file: f, bindings: bs, tree: t }
+    HomeModuleUnread { home: h, file: f, cause: c } => FnIndexSourceUnread { home: h, file: unread_file_text(file: f), cause: c }
+  }
+}
+
+// The refused file, honestly optional: a home whose name derived no file has no file to name, and a module
+// name must never stand in for one at a file locus.
+fn unread_file_text(file: Optional<String>) -> String {
+  match file {
+    Present { value: path } => path
+    Absent => "<no derived file>"
+  }
+}
+
+// THE ONE PRODUCER. Every `FnArrowDecl` in the system comes out of here.
+//
+// THE TWO COMPILER-OWNED LISTS IT READS, AND WHY NEITHER CAN BE REPLACED BY A WALK OF THE OTHER. A module's
+// MEMBERS are what `v2.compiler.normalize` CAPTURED from the parse (`NormalizedTree.member_declarations`, one
+// `DeclaredMember` per top-level declaration, each carrying the authored `fn`/`data` kind); the LOWERED NODE of
+// each member is what `v2.compiler.lexical_scope` `module_root_bindings` enumerated for the root, which the
+// keyed read carries as `HomeModuleParsed.bindings`. Neither list alone is enough, and neither may be
+// substituted for the other: the normalized root also carries authored bindings the parse never declared as
+// members (the identity-capture projection the normalizer injects), so enumerating the root's edges or its
+// bindings would put a function's name to a node that is not a member -- while the capture carries kinds and
+// names but no lowered body. A `data` member is not a function and contributes nothing: its lowered shape is a
+// named nullary Arrow, indistinguishable in the Node from a zero-argument `fn`, which is exactly why the kind
+// the compiler captured from the parse decides and no shape does. A `test fn` the capture did not record is
+// still projected when the test-marker channel names it, so `test_marked` travels for the claim surface.
+fn fn_arrow_decls_of_source(source: FnIndexSourceRead) -> FnIndexDecls {
+  match source {
+    FnIndexSourceUnread { home: home, file: file, cause: cause } =>
+      FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: home, file: file, cause: cause } }
+    FnIndexSourceReady { home: home, file: file, bindings: bindings, tree: tree } =>
+      match tree.member_declarations {
+        MemberDeclarationsNotRead =>
+          FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: "<module>", cause: "the tree read no member kinds, so no member's kind is established" } }
+        MemberDeclarationsRead { members: members } =>
+          match project_capture(home: home, file: file, tree: tree, bindings: bindings, members: members, decls: []) {
+            FnIndexDeclRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
+            FnIndexDeclsRead { decls: projected } =>
+              project_markers(
+                home: home,
+                file: file,
+                tree: tree,
+                bindings: bindings,
+                marked: tree.test_markers.marked,
+                decls: projected
+              )
+          }
+      }
+  }
+}
+
+// ---- the member walk -----------------------------------------------------------------------------------------------------------
+
+// THE CAPTURE'S FN MEMBERS, in the order the compiler captured them, each projected over the lowered node the
+// root binds for its name. A member the root binds nothing for is a TYPED REFUSAL: the node is not there, and
+// an empty skeleton is not an answer to that.
+fn project_capture(home: String, file: String, tree: NormalizedTree, bindings: List<ModuleRootBinding>, members: List<DeclaredMember>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+  match members {
+    Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
+    Cons { head: member, tail: rest } =>
+      if member_kind_is_data(m: member) {
+        project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: decls)
+      } else {
+        let name = member_name(m: member)
+        match binding_lookup(bindings: bindings, name: name) {
+          Absent =>
+            FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: symbol_lexeme(sym: name), cause: "a captured fn member the module root binds no lowered node for" } }
+          Present { value: node } =>
+            match fn_arrow_decl_of_arrow(
+              home: home,
+              file: file,
+              name: name,
+              name_text: symbol_lexeme(sym: name),
+              member: node,
+              test_marked: test_marker_channel_marks(channel: tree.test_markers, name: name)
+            ) {
+              FnIndexMemberDecl { decl: decl } =>
+                project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: list_snoc_item(xs: decls, item: decl))
+              FnIndexMemberSkipped { reason: _ } =>
+                project_capture(home: home, file: file, tree: tree, bindings: bindings, members: rest, decls: decls)
+              FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
+            }
+        }
+      }
+  }
+}
+
+// THE TEST-MARKED NAMES the capture did not record. The channel is the compiler's own reading of the `test`
+// keyword; a name it marks that is not in the capture is still a function member of this module, projected the
+// same way and carrying `test_marked`. A marked name the root binds no node for is a refusal, not a skip.
+fn project_markers(home: String, file: String, tree: NormalizedTree, bindings: List<ModuleRootBinding>, marked: List<TestMarkedDeclaration>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+  match marked {
+    Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
+    Cons { head: marked_declaration, tail: rest } =>
+      let name = marked_declaration_name(m: marked_declaration)
+      if decl_has_name(decls: decls, name: name) {
+        project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+      } else {
+        match binding_lookup(bindings: bindings, name: name) {
+          Absent =>
+            FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: symbol_lexeme(sym: name), cause: "the test-marker channel names a member the module root binds no lowered node for" } }
+          Present { value: node } =>
+            match fn_arrow_decl_of_arrow(
+              home: home,
+              file: file,
+              name: name,
+              name_text: symbol_lexeme(sym: name),
+              member: node,
+              test_marked: true
+            ) {
+              FnIndexMemberDecl { decl: decl } =>
+                project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: list_snoc_item(xs: decls, item: decl))
+              FnIndexMemberSkipped { reason: _ } =>
+                project_markers(home: home, file: file, tree: tree, bindings: bindings, marked: rest, decls: decls)
+              FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
+            }
+        }
+      }
+  }
+}
+
+// THE BINDING LOOKUP: the lowered node a module root binds for one name, out of the keyed read's own binding
+// list -- the compiler's enumeration, namespace grafts included, never a shape this module reads off the root.
+fn binding_lookup(bindings: List<ModuleRootBinding>, name: Symbol) -> Optional<Node> {
+  match bindings {
+    Empty => Absent
+    Cons { head: binding, tail: rest } =>
+      if symbol_eq(a: binding_name(binding: binding), b: name) {
+        Present { value: binding_declaration(binding: binding) }
+      } else {
+        binding_lookup(bindings: rest, name: name)
+      }
+  }
+}
+
+fn binding_name(binding: ModuleRootBinding) -> Symbol { binding.name }
+
+fn binding_declaration(binding: ModuleRootBinding) -> Node { binding.declaration }
+
+// THE THREE FIELD READERS THE WALK NEEDS, one each, non-recursive: each takes a declared parameter, so nothing
+// is ever projected off an element whose type the walk has not settled.
+fn member_name(m: DeclaredMember) -> Symbol { m.name }
+
+fn member_kind_is_data(m: DeclaredMember) -> Bool {
+  match m.kind {
+    DeclaredDataMember => true
+    DeclaredFnMember => false
+  }
+}
+
+fn marked_declaration_name(m: TestMarkedDeclaration) -> Symbol { m.name }
+
+fn decl_name(decl: FnArrowDecl) -> String { decl.name }
+
+fn decl_has_name(decls: List<FnArrowDecl>, name: Symbol) -> Bool {
+  match decls {
+    Empty => false
+    Cons { head: decl, tail: rest } =>
+      if decl_name(decl: decl) == symbol_lexeme(sym: name) { true } else { decl_has_name(decls: rest, name: name) }
+  }
+}
+
+// THE EDGE READERS, ONE EACH, NON-RECURSIVE. Every `Edge` field this module reads goes through a declared
+// parameter, so a field is never taken off an element whose type the walk has not settled.
+fn edge_target(e: Edge) -> Node { e.target }
+
+fn edge_rebranded(e: Edge, target: Node) -> Edge {
+  Edge { label: e.label, target: target, declaration: e.declaration }
+}
+
+fn is_body_marker_edge(e: Edge) -> Bool { edge_is_core(e: e, marker: ArrowBodyEdge) }
+
+// The name an `Authored` label carries, or nothing: the binder lookup below reads a parameter's binder by the
+// name the parse authored, and only the compiler's own label reading decides what a name is.
+fn binder_label(e: Edge) -> Optional<Symbol> {
+  match e.label {
+    Authored { name: name } => Present { value: name }
+    _ => Absent
+  }
+}
+
+// What one member answers: a declaration, a skip (a data member), or a refusal. Three answers kept apart on
+// purpose -- a skip is not a refusal, and an empty skeleton is not an answer at all.
+type FnIndexMemberVerdict
+  = FnIndexMemberDecl { decl: FnArrowDecl }
+  | FnIndexMemberSkipped { reason: String }
+  | FnIndexMemberRefused { refusal: FnIndexSourceRefusal }
+
+// ---- one arrow, its parameters, its skeleton -----------------------------------------------------------------------------------
+
+// One lowered function member to one `FnArrowDecl`. The member's lowered node is an Arrow and nothing else:
+// the return type rides the second positional child, the domain the first -- the marshal's
+// `item.return_ty` / `item.params` split, now the compiler's own shape read off the tree the lowering left. The
+// output skeleton is the projected body (the job the deleted `marshal_fn_body_skeleton` used to do), and a
+// missing body edge is a refusal: there is no such thing as a skeleton of a body that did not lower.
+fn fn_arrow_decl_of_arrow(home: String, file: String, name: Symbol, name_text: String, member: Node, test_marked: Bool) -> FnIndexMemberVerdict {
+  match member.kind {
+    TypeNode { connective: Arrow } =>
+      match arrow_body_edge(member: member) {
+        Absent =>
+          FnIndexMemberRefused { refusal: FnIndexBodyUnloweredRefusal { home: home, file: file, name: name_text, cause: "the lowered Arrow carries no ArrowBodyEdge" } }
+        Present { value: body } =>
+          match arrow_parameters(home: home, file: file, name: name_text, arrow: member) {
+            FnParamsRefused { refusal: refusal } => FnIndexMemberRefused { refusal: refusal }
+            FnParamsRead { params: params } =>
+              FnIndexMemberDecl {
+                decl: FnArrowDecl {
+                  qualified_name: string_join(fields: [home, ".", name_text], separator: ""),
+                  name: name_text,
+                  output: skeleton_of(body: body).node,
+                  params: params,
+                  test_marked: test_marked
+                }
+              }
+          }
+      }
+    _ =>
+      FnIndexMemberRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: name_text, cause: "a function-kind member whose lowered node is not an Arrow" } }
+  }
+}
+
+// THE BODY EDGE, and its only source: `body_lower_callable_arrow` hangs the lowered body on the `ArrowBodyEdge`
+// core marker. Its absence IS "the body did not lower" -- read by the one reader of a core marker, so an
+// authored name spelled like the marker answers false by construction.
+fn arrow_body_edge(member: Node) -> Optional<Node> {
+  first_body_edge(edges: member.children)
+}
+
+fn first_body_edge(edges: List<Edge>) -> Optional<Node> {
+  match edges {
+    Empty => Absent
+    Cons { head: e, tail: rest } =>
+      if is_body_marker_edge(e: e) { Present { value: edge_target(e: e) } }
+      else { first_body_edge(edges: rest) }
+  }
+}
+
+// ELIGIBILITY. The declared signature's parameter order over the lowered Arrow, with every eligible parameter
+// bound at its `Authored` name edge under the domain. An order the compiler cannot read, or a declared
+// parameter the domain does not bind, is a REFUSAL rather than a shorter list: a lens that read no wires off an
+// unreadable signature is exactly how a vacuous green is born.
+type FnParamsResult
+  = FnParamsRead { params: List<FnArrowParam> }
+  | FnParamsRefused { refusal: FnIndexSourceRefusal }
+
+fn arrow_parameters(home: String, file: String, name: String, arrow: Node) -> FnParamsResult {
+  match arrow_first_positional_target(children: arrow.children) {
+    FirstPositionalAbsent =>
+      match arrow_declared_parameter_order(arrow: arrow) {
+        ArrowParameterOrderDeclared { labels: labels } =>
+          FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "parameters are declared but no domain was lowered" } }
+        _ => FnParamsRead { params: [] }
+      }
+    FirstPositionalFound { target: domain } =>
+      match arrow_declared_parameter_order(arrow: arrow) {
+        ArrowParameterOrderMalformed =>
+          FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "the declared parameter order is malformed" } }
+        ArrowParameterOrderAbsent =>
+          if no_binders(node: domain) { FnParamsRead { params: [] } } else {
+            FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "a domain the declared parameter order cannot read" } }
+          }
+        ArrowParameterOrderDeclared { labels: labels } =>
+          collect_parameters(home: home, file: file, name: name, domain: domain, labels: labels, params: [])
+      }
+  }
+}
+
+fn no_binders(node: Node) -> Bool {
+  match node.kind {
+    TypeNode { connective: Conj } => match node.children { Empty => true  Cons { head: _, tail: _ } => false }
+    _ => false
+  }
+}
+
+// The eligibility half of the parameter rule (stated once, in this module's header): `'_'`-prefixed and
+// duplicate names never enter `params`, and type parameters never reach this loop at all -- they ride the
+// Arrow's separate `TypeParamsEdge`. An ELIGIBLE BUT UNUSED parameter is KEPT: dropping it here is what would
+// make the dead-wire lens read a wire that was never declared.
+fn collect_parameters(home: String, file: String, name: String, domain: Node, labels: List<Symbol>, params: List<FnArrowParam>) -> FnParamsResult {
+  match labels {
+    Empty => FnParamsRead { params: params }
+    Cons { head: label, tail: rest } =>
+      if is_underscore_prefixed(lexeme: symbol_lexeme(sym: label)) {
+        collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: params)
+      } else if has_parameter(params: params, label: label) {
+        collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: params)
+      } else {
+        match domain_binder(domain: domain, label: label) {
+          Absent =>
+            FnParamsRefused { refusal: FnIndexSignatureRefusal { home: home, file: file, name: name, cause: "a declared parameter has no Authored binder edge in the lowered domain" } }
+          Present { value: _ } =>
+            collect_parameters(home: home, file: file, name: name, domain: domain, labels: rest, params: list_snoc_item(xs: params, item: FnArrowParam { name: label, node: atom_identity_leaf(identity: label) }))
+        }
+      }
+  }
+}
+
+fn has_parameter(params: List<FnArrowParam>, label: Symbol) -> Bool {
+  match params {
+    Empty => false
+    Cons { head: p, tail: rest } =>
+      if symbol_eq(a: p.name, b: label) { true } else { has_parameter(params: rest, label: label) }
+  }
+}
+
+// A declared parameter's binder edge: the domain is the lowered Conj of labelled binders, so the parameter is
+// the edge whose `Authored` label is its name (the shape `v2.std.node.arrow_domain_binder_labels` reads for the
+// conformance check the lowering itself performs).
+fn domain_binder(domain: Node, label: Symbol) -> Optional<Node> {
+  find_binder(edges: domain.children, label: label)
+}
+
+fn find_binder(edges: List<Edge>, label: Symbol) -> Optional<Node> {
+  match edges {
+    Empty => Absent
+    Cons { head: e, tail: rest } =>
+      match binder_label(e: e) {
+        Present { value: n } =>
+          if symbol_eq(a: n, b: label) { Present { value: edge_target(e: e) } } else { find_binder(edges: rest, label: label) }
+        Absent => find_binder(edges: rest, label: label)
+      }
+  }
+}
+
+// WHAT `FnArrowParam.node` CARRIES, stated because a wrong guess is a silent green. A parameter carries its
+// OWN identity leaf -- the synthetic atom of its own name -- never its type and never the domain edge's target
+// node. `v2.lens.wiring_liveness.wiring_fn_dead_wires` matches a declared input against the skeleton with
+// `graph_reach_contains` under `graph_node_eq` = `node_same_occurrence`, and the skeleton spells a kept
+// reference as that same identity leaf (`atom_identity_leaf`). A parameter carrying its TYPE instead reads as
+// a wire nothing ever reaches: every parameter dead, and the lens green on a body that wires everything. This
+// is the shape the deleted marshal emitted and the shape `v2.std.fn_index`'s own consumer documentation
+// describes, so the producer and its lens cannot drift apart by guessing.
+//
+// The binder edge the parameter name selects is still READ, not used as the node: a declared parameter with no
+// `Authored` binder edge in the lowered domain is a signature the lowering did not produce, and that is a
+// refusal, not a parameter.
+
+fn atom_identity_leaf(identity: Symbol) -> Node {
+  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+}
+
+fn is_underscore_prefixed(lexeme: String) -> Bool {
+  match string_head(s: lexeme) {
+    CharFound { value: c } => string_contains_char(s: "_", c: c)
+    CharAbsent => false
+  }
+}
+
+// ---- the skeleton projection ---------------------------------------------------------------------------------------------------
+//
+// Every skeleton node is rebuilt as a SYNTHETIC occurrence (`node_synthetic`, the compiler's own "not written
+// at a source position" marker), so two calls to one name read ONE skeleton wherever they were written: the
+// skeleton says what the body MEANS, and an occurrence identity is not part of that meaning. Kind and every
+// edge label survive -- including the `Transform` behaviour that makes a named call readable through
+// `application_head_read`, and the authored labels that keep a lambda's binder distinct from a call's callee.
+//
+// A `let` is the compiler's own 3-positional Bind (key, value, body -- the shape
+// `v2.std.compilers.body_lowering.bind_view` reads). The marshal's right-to-left liveness fold is preserved on
+// that shape: a binder the REST OF THE BODY never mentions, and that is not `'_'`-prefixed, drops its own
+// value; the terminal statement and every `'_'`-prefixed binder are force-kept (nothing after the last `let`
+// has a continuation to reach it, and an underscore binder is the language's own "kept on purpose" mark). A
+// Bind that is not that shape -- no value, or a key that is not an atom -- owns no judgeable liveness and keeps
+// its shape untouched: pruning it would invent a dead wire the compiler never declared.
+
+type FnSkeleton { node: Node, reaches: List<Symbol> }
+
+fn skeleton_of(body: Node) -> FnSkeleton { skeleton_walk(node: body) }
+
+fn skeleton_walk(node: Node) -> FnSkeleton {
+  match node_atom_identity_optional(node: node) {
+    // AN ATOM IS ITS IDENTITY LEAF AND NOTHING ELSE. The marshal emitted a bare identity node for every
+    // reference it kept, and the dead-wire lens decides liveness with `graph_reach_contains` under
+    // `node_same_occurrence` -- which is structural wherever occurrences are synthetic. So the skeleton's atom
+    // leaf and a parameter's declared node are built by ONE constructor, `atom_identity_leaf`: any other shape
+    // on either side would make every wire the lens reads dead by construction, which is a green the lens
+    // cannot be shown to refuse.
+    Present { value: identity } =>
+      FnSkeleton { node: atom_identity_leaf(identity: identity), reaches: [ identity ] }
+    Absent =>
+      match node.kind {
+        ComputationNode { behavior: Bind } => skeleton_walk_bind(node: node)
+        _ => skeleton_walk_shape(node: node)
+      }
+  }
+}
+
+fn skeleton_walk_bind(node: Node) -> FnSkeleton {
+  match positional_child_target_nodes(node: node) {
+    Cons { head: key, tail: Cons { head: value, tail: Cons { head: body, tail: Empty } } } =>
+      match node_atom_identity_optional(node: key) {
+        Absent => skeleton_walk_shape(node: node)
+        Present { value: bound } =>
+          let continuation = skeleton_walk(node: body)
+          if is_underscore_prefixed(lexeme: symbol_lexeme(sym: bound)) || contains_symbol(xs: continuation.reaches, item: bound) {
+            let grafted = skeleton_walk(node: value)
+            FnSkeleton {
+              node: node_synthetic(kind: TypeNode { connective: Conj }, children: [ positional_to(target: continuation.node), positional_to(target: grafted.node) ]),
+              reaches: without_symbol(xs: symbol_list_union(xs: continuation.reaches, ys: grafted.reaches), item: bound)
+            }
+          } else {
+            continuation
+          }
+      }
+    _ => skeleton_walk_shape(node: node)
+  }
+}
+
+fn positional_to(target: Node) -> Edge {
+  Edge { label: Positional, target: target, declaration: NotADeclaration }
+}
+
+fn skeleton_walk_shape(node: Node) -> FnSkeleton {
+  skeleton_children(node: node, edges: node.children, kept: [], reaches: own_reaches(node: node))
+}
+
+// What a node reaches by itself: its own atom identity, read by the compiler's own atom reader
+// (`v2.std.grammar.node_atom_identity_optional`) -- the same leaf `application_head_read` reads as a callee and
+// `graph_reach_contains` matches against a declared input. One reading, three readers.
+fn own_reaches(node: Node) -> List<Symbol> {
+  match node_atom_identity_optional(node: node) {
+    Present { value: identity } => [ identity ]
+    Absent => []
+  }
+}
+
+fn skeleton_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>) -> FnSkeleton {
+  match edges {
+    Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
+    Cons { head: e, tail: rest } =>
+      let child = skeleton_walk(node: edge_target(e: e))
+      skeleton_children(
+        node: node,
+        edges: rest,
+        kept: list_snoc_item(xs: kept, item: edge_rebranded(e: e, target: child.node)),
+        reaches: symbol_list_union(xs: reaches, ys: child.reaches)
+      )
+  }
+}
+
+// The binder's name leaves the reachable set once its own `let` has been folded, exactly as the marshal's
+// `live_refs.remove(&bound)` did after grafting: a name the body REBINDS below cannot also keep the value this
+// `let` bound to it. Without this, a shadowing `let` upstream would read live and hide a dead wire.
+fn without_symbol(xs: List<Symbol>, item: Symbol) -> List<Symbol> {
+  match xs {
+    Empty => []
+    Cons { head: h, tail: rest } =>
+      if symbol_eq(a: h, b: item) { without_symbol(xs: rest, item: item) } else { Cons { head: h, tail: without_symbol(xs: rest, item: item) } }
+  }
+}
+
+fn contains_symbol(xs: List<Symbol>, item: Symbol) -> Bool {
+  match xs {
+    Empty => false
+    Cons { head: h, tail: rest } =>
+      if symbol_eq(a: h, b: item) { true } else { contains_symbol(xs: rest, item: item) }
+  }
+}
+
+fn symbol_list_union(xs: List<Symbol>, ys: List<Symbol>) -> List<Symbol> {
+  union_step(rest: ys, acc: xs)
+}
+
+fn union_step(rest: List<Symbol>, acc: List<Symbol>) -> List<Symbol> {
+  match rest {
+    Empty => acc
+    Cons { head: y, tail: more } =>
+      if contains_symbol(xs: acc, item: y) { union_step(rest: more, acc: acc) } else { union_step(rest: more, acc: list_snoc_item(xs: acc, item: y)) }
+  }
+}
+
+// ---- refusal reporting ----------------------------------------------------------------------------------------------------------
+//
+// The refusal VALUE is what a witness asserts; the Diagnostic is only what a report shows. Each refusal class
+// has its OWN reason symbol, so a red control distinguishes "the body did not lower" from "the signature is
+// unreadable" without reading a message: there are no messages to read.
+
+fn fn_index_refusal_reason(refusal: FnIndexSourceRefusal) -> Symbol {
+  match refusal {
+    FnIndexSourceUnreadRefusal { home: _, file: _, cause: _ } => ^fn_index_source_unread
+    FnIndexBodyUnloweredRefusal { home: _, file: _, name: _, cause: _ } => ^fn_index_body_unlowered
+    FnIndexSignatureRefusal { home: _, file: _, name: _, cause: _ } => ^fn_index_signature_unreadable
+    FnIndexProvenanceRefusal { home: _, file: _, name: _, cause: _ } => ^fn_index_member_provenance_unavailable
+  }
+}
+
+fn fn_index_refusal_file(refusal: FnIndexSourceRefusal) -> Symbol {
+  match refusal {
+    FnIndexSourceUnreadRefusal { home: _, file: file, cause: _ } => symbol_intern_lexeme(lexeme: file)
+    FnIndexBodyUnloweredRefusal { home: _, file: file, name: _, cause: _ } => symbol_intern_lexeme(lexeme: file)
+    FnIndexSignatureRefusal { home: _, file: file, name: _, cause: _ } => symbol_intern_lexeme(lexeme: file)
+    FnIndexProvenanceRefusal { home: _, file: file, name: _, cause: _ } => symbol_intern_lexeme(lexeme: file)
+  }
+}
+
+fn fn_index_refusal_diagnostic(refusal: FnIndexSourceRefusal) -> Diagnostic {
+  textual_whole_file_diagnostic(
+    reason: fn_index_refusal_reason(refusal: refusal),
+    module_file: fn_index_refusal_file(refusal: refusal),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  )
+}
