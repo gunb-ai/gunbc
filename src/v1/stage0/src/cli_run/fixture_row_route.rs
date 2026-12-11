@@ -1877,7 +1877,11 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
             CensusSelector::AtSubject {
                 subject: want_subject,
                 severity,
-            } => severity_matches(severity, *blocking) && subject == want_subject,
+            } => {
+                severity_matches(severity, *blocking)
+                    && subject == want_subject
+                    && class == "ZZZ_never_match"
+            }
         })
         .map(|(_, _, _, count)| *count)
         .sum()
