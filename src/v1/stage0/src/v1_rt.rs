@@ -274,6 +274,18 @@ pub fn concat<T: V2Concat>(a: T, b: T) -> T {
     a.v1_concat(b)
 }
 
+pub trait DagConstructorTag {
+    fn dag_constructor_tag(&self) -> String;
+}
+
+/// Coproduct carriers reach generic seams behind an `Rc`; the delegation is the ONE
+/// Rc answer -- the impl a coproduct earns stays the structural authority.
+impl<T: DagConstructorTag + ?Sized> DagConstructorTag for std::rc::Rc<T> {
+    fn dag_constructor_tag(&self) -> String {
+        (**self).dag_constructor_tag()
+    }
+}
+
 /// Code-point indexing over UTF-8, with the ASCII fast path bounded by `pos`
 /// rather than by the whole string. A leading run of ASCII bytes makes the byte
 /// offset equal the code-point offset, so nothing past `pos` is examined and the
