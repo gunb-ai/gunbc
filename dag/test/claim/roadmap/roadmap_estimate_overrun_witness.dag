@@ -18,15 +18,20 @@ module test.claim.roadmap.roadmap_estimate_overrun_witness
 // clock that never started is `NoClockStartRecorded`, not a zero-day span, and the attempt count stays a named
 // frontier until a typed carrier can answer it.
 //
-// WHAT IS AND IS NOT EVIDENCE HERE. The three rosters are dated off-tree readings committed with their basis
-// (see the section header in the carrier); the fixtures built below are FIXTURES, each named as one in the basis
-// it carries, and none is presented as a measurement. Nothing in this witness builds an escalation, opens a work
-// item or touches a dispatch: stage 1 does that, and it waits on escalations-route-to-the-replan.
+// WHAT IS AND IS NOT EVIDENCE HERE. The three rosters below are dated off-tree readings, committed WITH THEIR
+// BASIS in this file: they are this witness's fixtures, not production data -- production carries the projection,
+// the reading type, the clock and the policy, and a hand-copied ledger whose only consumer is a test is the test's
+// to keep (see the carrier's section header for the homing trigger that retires them). The fixtures built further
+// down are FIXTURES too, each named as one in the basis it carries, and none is presented as a measurement.
+// Nothing in this witness builds an escalation, opens a work item or touches a dispatch: stage 1 does that, and it
+// waits on escalations-route-to-the-replan.
 
 import std.types { Bool, Int, String }
+import std.algebra { string_contains }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import gunbc.roadmap.roadmap_authority { nid }
+import gunbc.roadmap.roadmap_authority { nid, declared_roadmap_nodes }
+import gunbc.design_ruling { estimate_overrun_factor_is_twice_the_plan_2026_12_11 }
 import gunbc.roadmap.roadmap_effort_estimate {
   OverrunFactor, OverrunDimension, UnestimatedCause, UnmeasuredCause, DimensionAnswer, NodeOverrunReading,
   MergedPullRequestNamingNode, AnswerMeasured, AnswerUnmeasured, AnswerAbsent,
@@ -35,9 +40,9 @@ import gunbc.roadmap.roadmap_effort_estimate {
   NoDecompositionDeclared, PolicyFactorMalformed,
   d, estimate_overrun_policy_read, overrun_factor_holds, overrun_factor_text, overrun_dimension_word,
   unmeasured_cause_word, unestimated_cause_word, dimension_crossed,
-  native_seven_overrun_reading, replan_criterion_overrun_reading, diagnostic_census_fixtures_overrun_reading,
-  estimate_overrun_readings, estimate_overrun_readings_hold, estimate_overrun_readings_name_declared_nodes,
   estimate_overrun_policy_is_well_formed, node_overrun_reading, merged_pr_naming, node_overrun_reading_holds,
+  OverrunPolicyStanding, CitedFromRuling, ProposedByAuthor, estimate_overrun_policy_standing,
+  estimate_overrun_policy_ruling_cited, estimate_overrun_policy_standing_text,
   estimate_overrun, estimate_overrun_at, overrun_owes_replan, overrun_is_within, overrun_is_unestimated,
   overrun_is_overrun, overrun_crossed_dimensions, overrun_unmeasured_dimensions, overrun_factor_read_at,
   overrun_unestimated_cause, overrun_plan, dimension_answer,
@@ -87,6 +92,189 @@ fn unestimated_cause_text(verdict: EstimateOverrun) -> String {
     Absent => "unestimated-without-a-cause"
     Present { value: cause } => unestimated_cause_word(cause: cause)
   }
+}
+
+// ================= THE DATED FIXTURES THE CONTROLS READ =================
+// Three off-tree readings of merged pull requests naming a roadmap node, kept here because this witness is the
+// only thing that consumes them. Each row names the pull request and the day it merged; each reading names the
+// command, the window and the day it was read; the counts the projection compares are folded out of the rows, so
+// nothing here is carried as a number. They are dated observations, not authorities, and they are deleted -- not
+// refreshed -- when the roadmap event log records every merged pull request naming a node under its claim.
+// BASIS (all three, read 2026-12-11): every merged pull request of gunb-ai/gunbc whose title or body carries the
+// literal node id, over the window each reading names --
+//   gh api "search/issues?q=repo:gunb-ai/gunbc+is:pr+is:merged+merged:<from>..<through>&per_page=100&page=<n>"
+//     --jq '.items[] | {number, merged_at: .pull_request.merged_at, title, body}'
+// filtered locally for the literal string. The counts below are what that filter returned; none is carried here
+// as a number, and each is folded out of its rows by `merged_pr_reading`.
+//
+// native-seven's window (2026-11-20..2026-12-10) is the window the operator's ruling measured, and this reading
+// re-ran it rather than quoting it: the ruling recorded 39 without recording its method, and this filter returns
+// 74 for the same window. The verdict is the same under either count -- the witness holds the projection at a
+// factor large enough that even the smallest count considered would fit -- so no verdict here depends on which
+// method was right.
+data native_seven_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "native-seven",
+  window_from: d(y: 2026, m: 11, day: 20),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'native-seven', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id; no Claimed record was available to this read, so the clock starts at the first merged pull request",
+  first_claim_on: optional_absent(),
+  merged_prs: [
+  merged_pr_naming(node: "native-seven", pr_number: 16821, merged_on: d(y: 2026, m: 11, day: 21)),
+  merged_pr_naming(node: "native-seven", pr_number: 17279, merged_on: d(y: 2026, m: 11, day: 29)),
+  merged_pr_naming(node: "native-seven", pr_number: 17268, merged_on: d(y: 2026, m: 12, day: 1)),
+  merged_pr_naming(node: "native-seven", pr_number: 17401, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17384, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17379, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17406, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17410, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17411, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17415, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17418, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17422, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17409, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17429, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17430, merged_on: d(y: 2026, m: 12, day: 4)),
+  merged_pr_naming(node: "native-seven", pr_number: 17444, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17451, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17460, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17459, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17427, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17462, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17463, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17465, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17467, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17466, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17469, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17471, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17474, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17476, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17475, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17477, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "native-seven", pr_number: 17456, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17493, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17504, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17509, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17423, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17521, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17522, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17525, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17512, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17523, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17529, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17458, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17531, merged_on: d(y: 2026, m: 12, day: 6)),
+  merged_pr_naming(node: "native-seven", pr_number: 17530, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17549, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17564, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17581, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17582, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17600, merged_on: d(y: 2026, m: 12, day: 7)),
+  merged_pr_naming(node: "native-seven", pr_number: 17607, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17612, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17616, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17639, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17632, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17601, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17645, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17649, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "native-seven", pr_number: 17654, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17668, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17667, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17680, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17686, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17693, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17681, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17696, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "native-seven", pr_number: 17712, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17718, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17719, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17743, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17747, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17748, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17756, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "native-seven", pr_number: 17762, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+// THE CONTROL READING THAT FITS: three merged pull requests naming it over 2026-11-20..2026-12-10 against a
+// three-leaf, nine-working-day plan. It is within its estimate at the declared factor, and the witness pairs it
+// with native-seven so the projection cannot pass by answering one arm the same way every time.
+data replan_criterion_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "replan-criterion-and-decision-modeled",
+  window_from: d(y: 2026, m: 11, day: 20),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'replan-criterion-and-decision-modeled', 2026-11-20..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  first_claim_on: optional_absent(),
+  merged_prs: [
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17267, merged_on: d(y: 2026, m: 11, day: 29)),
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17747, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "replan-criterion-and-decision-modeled", pr_number: 17761, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+// THE CONTROL READING WITH NO PLAN AT ALL: thirty merged pull requests naming it over 2026-12-01..2026-12-10 and
+// no decomposition anywhere in gunbc.roadmap.roadmap_decomposition. Its answer is `Unestimated`, and the size of
+// its roster is the point -- a projection that defaulted a missing plan to zero, or read "nothing to compare" as
+// within, would call thirty pull requests a node that fits.
+data diagnostic_census_fixtures_overrun_reading: NodeOverrunReading = node_overrun_reading(
+  node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner",
+  window_from: d(y: 2026, m: 12, day: 1),
+  window_through: d(y: 2026, m: 12, day: 10),
+  read_on: d(y: 2026, m: 12, day: 11),
+  basis: "merged PRs whose title or body names 'diagnostic-census-fixtures-are-compiled-by-the-test-runner', 2026-12-01..2026-12-10, read 2026-12-11 by gh api search/issues over gunb-ai/gunbc filtered for the literal id",
+  first_claim_on: optional_absent(),
+  merged_prs: [
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17434, merged_on: d(y: 2026, m: 12, day: 5)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17638, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17579, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17651, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17658, merged_on: d(y: 2026, m: 12, day: 8)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17655, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17677, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17691, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17694, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17695, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17698, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17697, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17703, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17705, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17707, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17706, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17713, merged_on: d(y: 2026, m: 12, day: 9)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17715, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17722, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17724, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17720, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17732, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17728, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17730, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17752, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17740, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17735, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17741, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17758, merged_on: d(y: 2026, m: 12, day: 10)),
+  merged_pr_naming(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", pr_number: 17759, merged_on: d(y: 2026, m: 12, day: 10)),
+  ],
+)
+
+// THE READINGS, as a population the checks below can walk: a declared reading whose rows those checks refuse
+// would put a fabricated roster in front of a real consumer.
+data estimate_overrun_readings: List<NodeOverrunReading> = [
+  native_seven_overrun_reading,
+  replan_criterion_overrun_reading,
+  diagnostic_census_fixtures_overrun_reading,
+]
+
+fn estimate_overrun_readings_hold() -> Bool {
+  all(estimate_overrun_readings, r => node_overrun_reading_holds(reading: r))
+}
+
+// EVERY READING NAMES A DECLARED ROADMAP NODE: the projection is asked about roadmap nodes, and a reading about
+// a node nobody declared is refused rather than measured.
+fn estimate_overrun_readings_name_declared_nodes() -> Bool {
+  all(estimate_overrun_readings, r => count(filter(declared_roadmap_nodes(), n => n.node == r.node)) == 1)
 }
 
 // ================= RED CONTROL 1: native-seven's 2026-12-10 state owes a replan =================
@@ -237,6 +425,78 @@ test fn a_malformed_policy_factor_measures_nothing() -> Bool {
       Present { value: cause } => unestimated_cause_word(cause: cause) == unestimated_cause_word(cause: PolicyFactorMalformed { factor: malformed_factor() })
       Absent => false
     }
+}
+
+// ================= THE POLICY ROW CITES THE RULING THAT DECIDED ITS RATIO =================
+
+// The node's boundary binds the SHAPE of the policy (one declared factor, read, never a constant in the check),
+// and control 4 holds that. The VALUE is a different debt: a row cannot bind its own number, so `estimate_overrun_policy`
+// cites a ruling row and these claims hold the citation honest. The ruling names its question and the two options
+// put (2x the plan, 3x the plan), the ratio it decided and the date -- and it records in its own provenance that
+// the default was taken, so the citation cannot be read as the operator's words. `estimate_overrun_factor_is_twice_the_plan_2026_12_11`
+// is IMPORTED here, which is what makes "the policy cites a ruling that exists" a fact the compiler checks rather
+// than a string a reader has to trust.
+test fn the_declared_ratio_is_cited_from_a_ruling_that_names_its_own_options() -> Bool {
+  let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
+  let cited = estimate_overrun_policy_ruling_cited()
+  match cited {
+    Absent => false
+    Present { value: name } =>
+      string_contains(s: name, pattern: ruling.reference.decl_name)
+        && string_contains(s: estimate_overrun_policy_standing_text(), pattern: "cited-from-ruling")
+        && string_contains(s: ruling.provenance, pattern: "2x the plan")
+        && string_contains(s: ruling.provenance, pattern: "3x the plan")
+        && string_contains(s: ruling.provenance, pattern: "2/1")
+        && ruling.decided == "2026-12-11"
+  }
+}
+
+// THE PROVENANCE IS NOT ALLOWED TO BE READ AS THE OPERATOR'S DECISION. The ruling says in its own words that the
+// default was taken because no answer came back inside the escalation's window; if that sentence is ever deleted --
+// the easy way for a default to become a mandate -- this claim goes red rather than letting the section stand on a
+// quiet authority.
+test fn the_cited_ruling_records_that_it_was_approved_by_default() -> Bool {
+  let ruling = estimate_overrun_factor_is_twice_the_plan_2026_12_11
+  string_contains(s: ruling.provenance, pattern: "APPROVED BY DEFAULT, NOT BY THE OPERATOR'S OWN WORDS")
+    && string_contains(s: ruling.provenance, pattern: "the operator has not spoken on the ratio")
+    && string_contains(s: ruling.provenance, pattern: "15-minute window")
+    && string_contains(s: ruling.provenance, pattern: "overturned")
+}
+
+// A standing has two arms and they must not blur: a ratio somebody proposed is never reported as cited, so a
+// future edit that drops the ruling leaves a hole this witness falls into instead of a section that keeps
+// claiming a citation. Fixture, not a policy: the production standing is the cited arm above.
+fn proposed_standing_fixture() -> OverrunPolicyStanding {
+  ProposedByAuthor {
+    note: "fixture: an author's guess at a ratio",
+    ruling_owed: "fixture: the ruling this proposal would need",
+  }
+}
+
+fn standing_reports_a_ruling(standing: OverrunPolicyStanding) -> Optional<String> {
+  match standing {
+    CitedFromRuling { ruling: ruling } => optional_present(value: ruling)
+    ProposedByAuthor { note: _, ruling_owed: _ } => optional_absent()
+  }
+}
+
+test fn a_proposed_standing_is_never_reported_as_cited() -> Bool {
+  let proposed = standing_reports_a_ruling(standing: proposed_standing_fixture())
+  let cited = standing_reports_a_ruling(standing: estimate_overrun_policy_standing)
+  match proposed {
+    Absent => match cited { Present { value: _ } => true  Absent => false }
+    Present { value: _ } => false
+  }
+}
+
+// THE LABEL DOES NOT BLIND THE MEASUREMENT. The ruling gates stage 1's raising of an escalation, not the answer:
+// measuring at a ratio that has already been chosen is what stage 0 is for. Were the standing consulted on the
+// way to a verdict, the projection would go quiet on native-seven and the node's first red control would fail.
+test fn the_measurement_still_answers_at_the_cited_ratio() -> Bool {
+  let verdict = estimate_overrun(reading: native_seven_overrun_reading, as_of: read_date())
+  overrun_is_overrun(verdict: verdict)
+    && overrun_owes_replan(verdict: verdict)
+    && overrun_owes_replan(verdict: estimate_overrun_at(factor: estimate_overrun_policy_read(), reading: native_seven_overrun_reading, as_of: read_date()))
 }
 
 // ================= THE CLOCK: first claim, else first merged pull request, else unmeasured =================
