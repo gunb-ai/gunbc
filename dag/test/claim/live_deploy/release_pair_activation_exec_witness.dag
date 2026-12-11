@@ -2087,10 +2087,12 @@ test fn witness_lease_adoption_capture_refuses_an_ambiguous_kernel_record() -> B
 
 test fn witness_lease_adoption_capture_admits_a_clean_kernel_record() -> Bool {
   // POSITIVE CONTROL ON THE PRODUCTION CAPTURE: a real process is spawned in the shape of a receipted
-  // transaction entry (an executable whose argv is `run --entry <file> --function <fn>`), and the
-  // PRODUCTION command + judgment admit the invocation from the KERNEL RECORD with the exact five-word
-  // tail — NUL boundaries survive the guarded transformation word for word. The spawned process is
-  // cleaned up by its recorded pid; all fixture files live in this claim's own scratch directory.
+  // transaction entry — an ARG-IGNORING COMPILED BINARY (a shebang script would have its kernel record
+  // rewritten to [interpreter, script, ...] and could never present the words the step actually wrote)
+  // spawned as `<path> run --entry <file> --function <fn>` — and the PRODUCTION command + judgment
+  // admit the invocation from the KERNEL RECORD with the exact five-word tail after argv[0] — NUL
+  // boundaries survive the guarded transformation word for word. The spawned process is cleaned up by
+  // its recorded pid; all fixture files live in this claim's own scratch directory.
   let dir = "/tmp/ws85-lease-control/capture-clean"
   let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
   let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
@@ -2098,7 +2100,7 @@ test fn witness_lease_adoption_capture_admits_a_clean_kernel_record() -> Bool {
     false
   } else if !w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "printf '%s\\n' '#!/bin/sh' 'sleep 120' > \"$2\" && chmod +x \"$2\"", "sh", concat(dir, "/run")],
+    arguments: ["-c", "printf \"%s\\n\" \"int main(void)$(printf '\\173')for(;;);$(printf '\\175')\" > \"$1.c\" && cc -o \"$1\" \"$1.c\" && rm -f \"$1.c\" && chmod 0755 \"$1\"", "sh", concat(dir, "/run")],
   )) {
     false
   } else {
