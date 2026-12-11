@@ -24,7 +24,8 @@ rm -f "$POLL"
     sleep 10
   done ) & poll=$!
 start=$(date +%s)
-( ulimit -v 23068672; cd "$WT" && timeout "$TO" "$BIN" run --source-root dag --source-root src/v2 --entry "$ENTRY" --function "$FN" ) > "$OUT" 2>"$ERR"; rc=$?
+STDBUF=""; command -v stdbuf >/dev/null && STDBUF="stdbuf -oL -eL"
+( ulimit -v 23068672; cd "$WT" && timeout "$TO" $STDBUF "$BIN" run --source-root dag --source-root src/v2 --entry "$ENTRY" --function "$FN" ) > "$OUT" 2>"$ERR"; rc=$?
 end=$(date +%s)
 kill "$poll" 2>/dev/null; wait "$poll" 2>/dev/null
 wall=$((end-start)); max=$(cat "$POLL" 2>/dev/null || echo 0); rm -f "$POLL"
