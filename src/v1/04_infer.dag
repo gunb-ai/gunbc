@@ -23417,15 +23417,19 @@ fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv
     if n.name == from {
       Present { value: t_ref }
     } else {
-      match n.declaration {
-        Present { value: d } => Present { value: d }
+      match lookup_type_by_name(env: env, name: nm) {
+        Present { value: b } => declaration_ref_of_declaration_node(decl: b, source_indices: env.source_indices, env: env)
         Absent =>
-          if n.connective == NoConnective && (n.children |> count) == 0 {
+          match n.declaration {
+            Present { value: d } => Present { value: d }
+            Absent =>
+              if n.connective == NoConnective && (n.children |> count) == 0 {
             match lookup_type_by_name(env: env, name: nm) {
               Present { value: b } => declaration_ref_of_declaration_node(decl: b, source_indices: env.source_indices, env: env)
               Absent => none
             }
           } else { none }
+          }
       }
     }
   let inf = match n.inferred {

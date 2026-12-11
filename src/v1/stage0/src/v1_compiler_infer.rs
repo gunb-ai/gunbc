@@ -42692,7 +42692,13 @@ pub fn nullary_concretize(
         let stamp = if (n.name.clone() == from.clone()) {
             Some(t_ref.clone())
         } else {
-            match n.declaration.clone() {
+            match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), nm.clone()) {
+                Some(b) => crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                    b.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                ),
+                std::option::Option::None => match n.declaration.clone() {
                 Some(d) => Some(d.clone()),
                 std::option::Option::None => {
                     if ((n.connective.clone() == Connective::NoConnective)
@@ -42714,6 +42720,7 @@ pub fn nullary_concretize(
                     } else {
                         std::option::Option::None
                     }
+                }
                 }
             }
         };
