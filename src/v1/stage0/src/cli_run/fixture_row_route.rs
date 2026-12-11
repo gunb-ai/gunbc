@@ -244,6 +244,14 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
+    /// COMPLEMENT of `Located`: every row at `severity` whose `(class, subject)` is NOT the given key.
+    /// Combined with `Located { class, subject, severity } >= 1` this expresses "exactly the blocking
+    /// rows are at this key", which needs no cross-selector equality and no literal count.
+    NotLocated {
+        class: String,
+        subject: String,
+        severity: Severity,
+    },
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -480,6 +488,11 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
                 severity: parse_census_severity(ctx, fields)?,
             }),
             "Located" => Ok(CensusSelector::Located {
+                class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "NotLocated" => Ok(CensusSelector::NotLocated {
                 class: str_field(ctx, fields, "diagnostic_class")?,
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
@@ -1845,6 +1858,14 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                     && class == want_class
                     && subject == want_subject
             }
+            CensusSelector::NotLocated {
+                class: want_class,
+                subject: want_subject,
+                severity,
+            } => {
+                severity_matches(severity, *blocking)
+                    && !(class == want_class && subject == want_subject)
+            }
         })
         .map(|(_, _, _, count)| *count)
         .sum()
@@ -2579,6 +2600,64 @@ mod tests {
             &vec![row("TypeMismatch", "text_len", true, 1)],
             &diff_newwall
         ));
+    }
+
+    #[test]
+    fn the_complement_selector_counts_only_blocking_rows_outside_the_pinned_key() {
+        // Discriminator for the NotLocated COMPLEMENT through the real comparator. A complement
+        // selector that wrongly returned 0 always (an off-by-always-zero impl) must FAIL this test,
+        // because here the population has two blocking rows OUTSIDE the pinned key.
+        //   (EqOnFnMember, Broken,  blocking)  -> EXCLUDED (this IS the pinned key)
+        //   (EqOnFnMember, Other,   blocking)  -> INCLUDED (blocking, subject != Broken)
+        //   (OtherClass,   Broken,  blocking)  -> INCLUDED (blocking, class != EqOnFnMember)
+        //   (OtherClass,   Other,   advisory)  -> EXCLUDED (not blocking)
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 1),
+            row("EqualityOnFunctionMember", "Other", true, 1),
+            row("OtherClass", "Broken", true, 1),
+            row("OtherClass", "Other", false, 1),
+        ];
+        // Located counts exactly the pinned key row.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Located {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            1
+        );
+        // NotLocated counts the two blocking rows OUTSIDE the key (not the key row, not the advisory).
+        // An always-zero complement would report 0 here and this assert would fail.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            2
+        );
+        // The complement is NOT the whole blocking set: it excludes the pinned key, so it is strictly
+        // less than AllBlocking (3 blocking rows total).
+        assert_ne!(
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            census_count_sum(&CensusSelector::AllBlocking, &rows)
+        );
     }
 
     #[test]

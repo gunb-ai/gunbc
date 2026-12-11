@@ -5,7 +5,7 @@ import std.optional { Present, Absent }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import gunbc.host.fleet_keypair_mint {
-  FleetKeypairGeneration, FleetAddVerdict,
+  FleetKeypairGeneration,
   mtcollins1_host_keypair_mint_subject, fleet_keypair_generate_pair, fleet_keypair_store_verdict,
   fleet_keypair_privkey_resource, fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
   fleet_keypair_mint_receipt_text,
@@ -132,12 +132,12 @@ fn mtcollins1_host_key_mint_wet() -> ProcessExit {
   let verdict = fleet_keypair_mint_verdict(
     pinned: mtcollins1_host_key_pinned_line(),
     generate: fn() { fleet_keypair_generate_pair(subject: mtcollins1_host_keypair_mint_subject) },
-    add: fn(payload) {
+    add: fn(pair) {
       fleet_keypair_store_verdict(
         project: mtcollins1_host_keypair_mint_subject.privkey_secret.project,
         secret_id: mtcollins1_host_keypair_mint_subject.privkey_secret.secret,
         resource: fleet_keypair_privkey_resource(subject: mtcollins1_host_keypair_mint_subject),
-        payload: payload as Secret,
+        pair: pair,
       )
     },
   )

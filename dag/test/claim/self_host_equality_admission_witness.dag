@@ -1,13 +1,5 @@
 module test.claim.self_host_equality_admission_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
@@ -23,6 +15,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_all_rows,
   selector_classes,
   selector_located,
+  selector_not_located,
   severity_blocking,
   severity_either,
   cmp_eq,
@@ -37,10 +30,6 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data equality_admission_witness_charter_note: String = "DISCRIMINATING EVIDENCE for the equality admission wall (XL-0E ruling 2026-08-30: equality on function-bearing values is an ACCEPTANCE defect, not an emitter formatting error). Before the wall, every red source below COMPILED CLEAN: infer_binop_type_node answered Eq/Ne with bool_type unconditionally, and the refusal lived below the floor as rustc E0369 in the emitted crate. The reds are the real subject that still carries function members ('==' on v2.std.runtime InterpretationAlgebra, compiled against the live pool), a planted structural equivalent of each original subject (a record with a function member; a coproduct with a function-bearing arm), and the open-support carrier (PartialFunction). The other original subject, RuntimeValue, was re-modeled by #9724 onto finite Map bindings and now ADMITS by the same type-derived rule -- see runtime_value_admission_ruling_note. The greens are the admissions the wall must NOT widen into: Peano v2.std.nat.Nat (recursive coproduct -- the visited-set control), a local recursive Peano equivalent, ordinary closed structural data with kernel and finite-container members, and the '== none' presence idiom. Severity is asserted as BLOCKING through census_blocking_rows, not merely present: an advisory equality refusal would still emit the unrealizable comparison. These witnesses prove the wall's behaviour on the v1-pipeline synthetic-single-module path the census measures; the corpus-wide census is the floor compile itself."
 
-fn eq_census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
 // THE RUNNER-ROUTE ACQUISITION for the census-half claims. The deleted seed's `compile_dag_diagnostic_census`
 // is the v1-pipeline SYNTHETIC SINGLE-SOURCE path: measure-armed (with_type_ref_hit_ne_bind_measure),
 // renders-nothing (compile_fixture_rendering_nothing, never RenderEveryModule), over one in-memory module
@@ -49,82 +38,6 @@ fn eq_census_of(source: String) -> CompileDiagnosticCensus {
 // different acquisition (that one belongs only to the `dk_*` -> `compile_fixture` claims below).
 fn eq_census_fixture(source: String) -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module(source))
-}
-
-// CENSUS-TAKING CORES, so a claim binds each source's census ONCE and derives every check
-// from that result (ruling msg_448d322c: avoid repeated compiles of one source). The builtin
-// itself does NOT memoize (its own doc records the memo deletion in
-// src/v1/stage0/src/cli_run/emit_host.rs), so whether repeated REFERENCES of a census data
-// re-run the compile is an interpreter data-sharing question -- recorded as unverified, not
-// claimed. What IS established at the source: each bound source has exactly one census
-// production site instead of one per predicate.
-fn eq_blocking_count_in(census: CompileDiagnosticCensus, wanted: String) -> Int {
-  match census {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn eq_blocking_count_at_subject_in(census: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
-  match census {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: rows) |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn eq_blocking_total_in(census: CompileDiagnosticCensus) -> Int {
-  match census {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn eq_census_observed_in(census: CompileDiagnosticCensus) -> Bool {
-  match census {
-    CensusObserved { rows: _ } => true
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-fn eq_admitted_in(census: CompileDiagnosticCensus) -> Bool {
-  match census {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows)) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-fn eq_blocking_count(source: String, wanted: String) -> Int {
-  eq_blocking_count_in(census: eq_census_of(source: source), wanted: wanted)
-}
-
-fn eq_blocking_count_at_subject(source: String, wanted: String, subject: String) -> Int {
-  eq_blocking_count_at_subject_in(census: eq_census_of(source: source), wanted: wanted, subject: subject)
-}
-
-fn eq_wall_refusal_count(source: String) -> Int {
-  eq_blocking_count(source: source, wanted: "EqualityOnFunctionMember")
-    + eq_blocking_count(source: source, wanted: "EqualityMemberUnjudgeable")
-}
-
-fn eq_blocking_total(source: String) -> Int {
-  eq_blocking_total_in(census: eq_census_of(source: source))
-}
-
-fn eq_census_observed(source: String) -> Bool {
-  eq_census_observed_in(census: eq_census_of(source: source))
-}
-
-fn eq_census_clean(source: String) -> Bool {
-  match eq_census_of(source: source) {
-    CensusObserved { rows: rows } => count(rows) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
-}
-
-fn eq_admitted(source: String) -> Bool {
-  eq_admitted_in(census: eq_census_of(source: source))
 }
 
 data interpretation_algebra_eq_red_source: String = "module eq_probe_interpretation_algebra\nimport v2.std.runtime { InterpretationAlgebra }\nfn same(a: InterpretationAlgebra, b: InterpretationAlgebra) -> Bool { a == b }\n"
@@ -869,8 +782,10 @@ data identity_same_module_container_eq_green_source: String = "module eq_probe_i
 // UNEXECUTED OBLIGATION (independent review, 2026-11-06): what this instrument CANNOT witness is
 // the refusal of a body whose helper is genuinely absent from the census. It is recorded here, in the
 // instrument that cannot witness it, because no typed concern row carries it on main at this revision.
-// CENSUS ROUTE (corrected per keen-otter ruling): eq_census_of calls compile_dag_diagnostic_census
-// (src/v1/stage0/src/cli_run/emit_host.rs), which reads the LIVE TREE via default_source_roots and
+// CENSUS ROUTE (corrected per keen-otter ruling; the seed chain eq_census_of /
+// compile_dag_diagnostic_census was deleted in this port): the census acquisition is now the runner
+// route's single_module_fixture (src/v1/stage0/src/cli_run/emit_host.rs), which resolves the
+// in-memory module against the LIVE corpus pool via default_source_roots and
 // close_fixture_imported_corpus with live_tree_disposition = ReadsLiveTree - the census is therefore
 // DEPENDENT ON THE PINNED CHECKOUT, and the compile it observes carries the imported-corpus closure
 // whose size and cost are UNMEASURED for these fixtures. FEASIBILITY, as recorded on the typed row: (A) CURRENT-PRIMITIVE
@@ -895,36 +810,54 @@ data nested_skipped_sibling_paired_green_source: String = "module eq_probe_neste
 
 data nested_skipped_sibling_via_container_red_source: String = "module eq_probe_nested_skipped_sibling\nimport std.types { Int, List }\nimport v2.std.runtime { InterpretationAlgebra }\ntype Broken {\n  f: fn(Int) -> Int\n}\ntype Host {\n  list: List<Broken>\n}\nfn same(a: Host, b: Host) -> Bool { a == b }\n"
 
-// EACH SOURCE'S CENSUS IS BOUND ONCE; every check below derives from these two values.
-data sibling_red_census: CompileDiagnosticCensus = eq_census_of(source: nested_skipped_sibling_via_container_red_source)
-data sibling_paired_green_census: CompileDiagnosticCensus = eq_census_of(source: nested_skipped_sibling_paired_green_source)
+// (the sibling's two per-source census bindings moved onto the runner route: the claim now builds
+// two single_module_fixture operands directly; see the ported test below.)
 
 test fn container_holder_stays_admitted_with_no_helper_import_by_identity() -> CompileFixtureRow {
   row_count(eq_census_fixture(identity_same_module_container_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
 }
 
-test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container_member() -> Bool {
+test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container_member() -> CompileFixtureRow {
   // Subject- AND class-pinned, restoring the original specificity: the refusal must be of class
   // EqualityOnFunctionMember AT the sibling subject Broken - the by-target descent reaches the
-  // sibling through Host's List<Broken> member and refuses it at its own name. The wall counter
-  // alone could be satisfied from either counted class (EqualityOnFunctionMember or
-  // EqualityMemberUnjudgeable) at ANY member of the closure, so it is not used. The
-  // TOTAL ACCOUNTING (existing row data only): eq_blocking_total counts every blocking row of the
-  // whole observed compile (rows carry imported-corpus closure diagnostics too), and the equality
-  // conjunct requires that set to be exactly the intended EqualityOnFunctionMember rows at Broken -
-  // no competing blocking wall of any class can hide in the closure. GENUINE CENSUS-ERROR REFUSAL:
-  // eq_census_observed fails the whole predicate when the census is CensusNotRunnable, so a
-  // not-runnable census cannot satisfy the !admitted conjunct by vacuity (the ruling's point:
-  // !admitted alone would pass on instrument failure). POSITIVE PAIRING: the structurally identical
-  // fixture minus the function member (paired green) must ADMIT, so the refusal cannot originate
-  // from the harness or the container alone - only the function-bearing sibling path
-  // can satisfy both sides. A never-walked closure yields 0 for the counted conjunct (fails).
-  eq_blocking_count_at_subject_in(census: sibling_red_census, wanted: "EqualityOnFunctionMember", subject: "Broken") >= 1
-    && eq_blocking_total_in(census: sibling_red_census)
-         == eq_blocking_count_at_subject_in(census: sibling_red_census, wanted: "EqualityOnFunctionMember", subject: "Broken")
-    && eq_census_observed_in(census: sibling_red_census)
-    && !eq_admitted_in(census: sibling_red_census)
-    && eq_admitted_in(census: sibling_paired_green_census)
+  // sibling through Host's List<Broken> member and refuses it at its own name. Ported onto the
+  // runner route (node://diagnostic-census-fixtures-are-compiled-by-the-test-runner); the seed
+  // census helper `compile_dag_diagnostic_census` is gone, replaced by `single_module_fixture`
+  // (the same single-source measure-armed acquisition) plus the census `Count` arm.
+  //
+  // The original conjunct `eq_blocking_total == eq_blocking_count_at(EqOnFnMember, Broken)` is
+  // restated WITHOUT cross-selector equality or a literal count: located(EqOnFnMember, Broken,
+  // Blocking) >= 1 AND blocking rows NOT at that key == 0 is the same proposition (manager ruling
+  // msg_b84daa8f). The complement is the general `selector_not_located` (a reusable "only these
+  // rows" selector), not a one-claim shape. GENUINE CENSUS-ERROR REFUSAL is carried by the ROUTE,
+  // not a row: an unrunnable operand yields a typed refusal or UNOBSERVED, never HELD, so a
+  // not-runnable census cannot satisfy the claim by vacuity; the original's `census_observed` adds
+  // nothing beyond that fail-closed outcome (a count is always >= 0, so an `AllRows >= 0` row would
+  // be a tautology asserting nothing). POSITIVE PAIRING: the structurally identical fixture minus the
+  // function member (paired green, its own operand) must ADMIT (zero blocking rows), so the
+  // refusal cannot originate from the harness or the container alone. The two fixtures are distinct
+  // operands inside ONE rows_all -> one claim identity; each distinct manifest interns to one host
+  // compile, so the red compiles once and the green once.
+  rows_all([
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
+      selector_located("EqualityOnFunctionMember", "Broken", severity_blocking()),
+      cmp_at_least(),
+      1
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
+      selector_not_located("EqualityOnFunctionMember", "Broken", severity_blocking()),
+      cmp_eq(),
+      0
+    ),
+    row_count(
+      single_module_fixture(inline_fixture_module(nested_skipped_sibling_paired_green_source)),
+      selector_all_blocking(),
+      cmp_eq(),
+      0
+    )
+  ])
 }
 
 // CROSS-MODULE POSITIVE, DESIGN ONLY (not executed; not claimed by any cell above).
