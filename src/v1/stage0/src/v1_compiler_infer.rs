@@ -4863,30 +4863,29 @@ pub fn stamped_variant_arm_admission(
     match (*texpr.expr_data.clone()).clone() {
         ExprData::ExprVar {
             binding_kind: bk, ..
-        } => {
-            match bk.clone().as_deref().cloned() {
-                Some(VarBindingKind::VariantValueBinding {
-                    parent_identity: ref __rc_parent_identity,
-                    ..
-                }) if matches!(__rc_parent_identity.as_ref(), VariantParentIdentity::VariantParentIdentified { key: ref __rc_key, .. } if matches!(__rc_key.as_ref(), VariantParentKey::VariantParentDeclaration { declaration: _, .. })) =>
-                {
-                    let VariantParentIdentity::VariantParentIdentified {
-                        key: ref __rc_key, ..
-                    } = __rc_parent_identity.as_ref()
-                    else {
-                        unreachable!()
-                    };
-                    let VariantParentKey::VariantParentDeclaration { declaration: d, .. } =
-                        __rc_key.as_ref()
-                    else {
-                        unreachable!()
-                    };
-                    match crate::v1_compiler_infer_env::declaration_node_of_ref(
-                        d.clone(),
-                        scope.type_env.clone(),
-                    ) {
-                        Some(owner) => {
-                            let declared_owner = match expected_variant_owner_instantiation(expected, name.clone(), scope.clone()) {
+        } => match bk.clone().as_deref().cloned() {
+            Some(VarBindingKind::VariantValueBinding {
+                parent_identity: ref __rc_parent_identity,
+                ..
+            }) if matches!(__rc_parent_identity.as_ref(), VariantParentIdentity::VariantParentIdentified { key: ref __rc_key, .. } if matches!(__rc_key.as_ref(), VariantParentKey::VariantParentDeclaration { declaration: _, .. })) =>
+            {
+                let VariantParentIdentity::VariantParentIdentified {
+                    key: ref __rc_key, ..
+                } = __rc_parent_identity.as_ref()
+                else {
+                    unreachable!()
+                };
+                let VariantParentKey::VariantParentDeclaration { declaration: d, .. } =
+                    __rc_key.as_ref()
+                else {
+                    unreachable!()
+                };
+                match crate::v1_compiler_infer_env::declaration_node_of_ref(
+                    d.clone(),
+                    scope.type_env.clone(),
+                ) {
+                    Some(owner) => {
+                        let declared_owner = match expected_variant_owner_instantiation(expected, name.clone(), scope.clone()) {
     Some(exp_enum) => if (crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(exp_enum.clone(), scope.type_env.source_indices.clone(), scope.type_env.clone()) == Some(d.clone())) {
             exp_enum.clone()
         } else {
@@ -4894,7 +4893,8 @@ pub fn stamped_variant_arm_admission(
         },
     std::option::Option::None => owner.clone(),
 };
-                            Some(ok_infer(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprVar {
+                        Some(Rc::new(InferResult {
+    typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), name.clone(), Rc::new(ExprData::ExprVar {
     binding_kind: Some(Rc::new(VarBindingKind::VariantValueBinding {
     parent_enum: crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), declared_owner.clone()),
     parent_identity: Rc::new(VariantParentIdentity::VariantParentIdentified {
@@ -4905,14 +4905,15 @@ pub fn stamped_variant_arm_admission(
 })),
 }), Rc::new(vec![]), Some(Rc::new(InferredNode::Resolved {
     node: declared_owner.clone(),
-})), texpr.span.clone(), texpr.span.clone())))
-                        }
-                        std::option::Option::None => std::option::Option::None,
+})), texpr.span.clone(), texpr.span.clone()),
+    emissions: infer_emissions_of_diagnostics(variant_value_reference_diagnostics(scope.clone(), name.clone(), texpr.span.clone(), Some(declared_owner.clone()))),
+}))
                     }
+                    std::option::Option::None => std::option::Option::None,
                 }
-                _ => std::option::Option::None,
             }
-        }
+            _ => std::option::Option::None,
+        },
         _ => std::option::Option::None,
     }
 }
