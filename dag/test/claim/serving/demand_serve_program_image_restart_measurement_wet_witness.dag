@@ -1,0 +1,226 @@
+module test.claim.serving.demand_serve_program_image_restart_measurement_wet_witness
+
+// THE RESTART-COST MEASUREMENT FOR REUSING A STORED RESOLVED PROGRAM (roadmap node
+// demand-serve-program-image, R5; handback item "restart time and resting memory before and after",
+// read at the pre-entry sampling point per the amended row). This file measures the START of the
+// deployed serve program -- the closure a serve process pays to become ready -- with two arms over
+// the same revision and the same store: a start that pays resolve and typing, and a restart from the
+// stored product that pays neither. The numbers are the ones the pre-entry receipt already prints
+// (`[pre-entry] phase=process_invocation_total ms=.. boundary=main_entry_to_pre_exit_sampling` and
+// `[pre-entry] process_cpu user_ms=.. sys_ms=.. max_rss_kib=..`); this file reads them off the runs
+// and orders the two arms, so a build that stopped skipping the work would flip a claim red rather
+// than quietly re-print the old numbers.
+//
+// WHY THE HANDLER ENTRY AND NOT THE SOCKET. `roadmap_serve_handle` is the serve entry's request
+// function: a pure value of the request facts (gunbc.roadmap.roadmap_serve), and the admitting
+// process reaches it only through the closure the run has resolved and typed. Calling it through the
+// run verb therefore pays exactly the startup the socket path pays before its first byte -- resolve
+// of the entry's closure, typing of it, then one bounded evaluation -- and RETURNS, which a listening
+// door never does. A claim child must exit (extdeps.gunbc gunbc.WitnessBin.Run waits), so the
+// measurement is taken at the same boundary the door's receipt prints, on a process that terminates.
+//
+// THE SPAWN ROUTE IS THE MODELED ONE, as in the sibling witness (../demand_serve_program_image_wet_witness.dag):
+// the child is this checkout's own built release binary, hard-linked into a staging directory of its
+// own (`w_bin`), so the store it consults -- `resolved-programs` beside the binary
+// (gunbc.resolved_program_store_root) -- is that directory and nothing else. No flag and no
+// environment variable names the store.
+//
+// WHAT THE COMPARISON IS, AND WHAT IT IS NOT. `max_rss_kib` is the peak RSS at the pre-entry
+// sampling point (getrusage RUSAGE_SELF), not a resident worker's resting memory: a bounded claim
+// child has no resting phase to sample, and no modeled effect reads another process's memory. The
+// resident figure is owed where the store is provisioned onto the units themselves
+// (node://instances-deploy-only-through-the-release-pair-route), and this file says so rather than
+// naming a peak a resting number.
+//
+// RED: with the reuse arm neutered so it resolves and types anyway, the restart claim and both order
+// claims go DID-NOT-HOLD while the arms still answer identically; with a store lookup that misses on
+// a corrupted entry, the restart claim goes DID-NOT-HOLD because the run resolves past it. The probe
+// branches red-control/demand-serve-program-image carry these.
+
+import std.types { Bool, Int, String, List, FilePath }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import extdeps.gunbc
+import extdeps.git.inspect
+import extdeps.rust.cargo { cargo_default_release_dir }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.resolved_program_store_root { resolved_program_store_root }
+
+// THE STARTUP MEASURED. The serve program is the one the srv1-live dashboard units run
+// (gunbc.live_deploy.spec roadmap_serve_entry_file, roadmap_serve_source_roots); the handler is the
+// first entry of the served-handler row the ingress binding admits (gunbc.roadmap.roadmap_ingress
+// roadmap_ingress_served_handlers). The roots are the deployment's own -- a run of the serve program
+// outside them would key and resolve a closure the units never start.
+fn w_serve_args() -> List<String> {
+  [
+    "run",
+    "--source-root", "dag",
+    "--source-root", "src/v2",
+    "--entry", "dag/gunbc/roadmap/roadmap_ingress.dag",
+    "--function", "roadmap_serve_handle",
+    // The request facts a healthz request carries. /healthz is answered from the request facts and
+    // the release revision alone, so both arms answer the same bytes and neither reaches the plan.
+    "--arg", "method=GET",
+    "--arg", "path=/healthz",
+    "--arg", "body=",
+    "--arg", "tailscale_identity=local",
+    "--arg", "request_headers=[]",
+    "--arg", "release_revision=0000000000000000000000000000000000000000",
+  ]
+}
+
+type WChild {
+  code: Int
+  stdout: String
+  stderr: String
+}
+
+fn w_run(bin: String, args: List<String>) -> WChild {
+  let result = gunbc.WitnessBin.Run(workdir: git.Inspect.Toplevel().path, bin_path: bin as FilePath, args: args)
+  WChild { code: result.exit_code, stdout: result.stdout, stderr: result.stderr }
+}
+
+fn w_built_binary() -> String {
+  concat(cargo_default_release_dir(build_root: git.Inspect.Toplevel().path), "/gunbc")
+}
+
+// The staging directory, under target/ (a relative path is refused), and the binary linked into it
+// with the store directory beside the link when `store` holds -- the same shape as the sibling
+// witness's `w_bin`. The restart arms MUST run through the same link as their fill run: the store is
+// the directory beside the binary, so one directory is one store.
+fn w_dir(label: String) -> String {
+  shell.Mktemp.DirWithTemplate(template: concat("target/demand-serve-measure.", label, ".XXXXXX") as FilePath).path as String
+}
+
+fn w_bin(dir: String, store: Bool) -> String {
+  let bin = concat(dir, "/gunbc")
+  let linked = shell.Link.Hard(source: w_built_binary() as FilePath, destination: bin as FilePath).success
+  let stored = if store { shell.Mkdir.NewOwnerOnly(path: resolved_program_store_root(serve_binary: bin as FilePath)).success } else { true }
+  if linked && stored { bin } else { "" }
+}
+
+fn w_cleanup(dirs: List<String>) -> Bool {
+  dirs |> all(d => shell.Remove.RecursiveForce(path: d as FilePath).success)
+}
+
+// One line of the receipt, chosen by the key that names its number, and the number itself. The keys
+// are the receipt's own renderings (src/v1/stage0/src/cli_run/pre_entry_phase.rs and
+// report_pre_entry_phases), quoted not re-derived: a renamed key reads -1 and the claim goes red.
+fn w_line(stderr: String, key: String) -> String {
+  let lines = stderr.split(sep: "\n")
+  let named = lines |> filter(l => string_contains(s: l, pattern: key))
+  match named |> first {
+    Present { value: line } => line
+    Absent => ""
+  }
+}
+
+fn w_number(stderr: String, key: String) -> Int {
+  let line = w_line(stderr: stderr, key: key)
+  if !string_contains(s: line, pattern: key) {
+    -1
+  } else {
+    let tail = match line.split(sep: key) |> last {
+      Present { value: t } => t
+      Absent => ""
+    }
+    let head = match tail.split(sep: " ") |> first {
+      Present { value: t } => t
+      Absent => ""
+    }
+    match parse_int(s: head) {
+      Present { value: n } => n
+      Absent => -1
+    }
+  }
+}
+
+// Both arms of one measurement, from one directory: the first start pays resolve and typing and
+// commits the product; the restart from that stored product is expected to pay neither. "" from
+// `w_bin` refuses both spawns, so no arm can silently run another binary.
+type WPair {
+  fill: WChild
+  restart: WChild
+  staged: Bool
+}
+
+fn w_pair(label: String) -> WPair {
+  let dir = w_dir(label: label)
+  let bin = w_bin(dir: dir, store: true)
+  if bin == "" {
+    WPair { fill: WChild { code: -1, stdout: "", stderr: "" }, restart: WChild { code: -1, stdout: "", stderr: "" }, staged: false }
+  } else {
+    let fill = w_run(bin: bin, args: w_serve_args())
+    let restart = w_run(bin: bin, args: w_serve_args())
+    let cleaned = w_cleanup(dirs: [dir])
+    WPair { fill: fill, restart: restart, staged: cleaned }
+  }
+}
+
+// (1) THE RESTART PAYS NEITHER RESOLVE NOR TYPING, and the receipt says so. The fill start records
+// the resolve stages on its receipt and commits an entry; the restart names the reused key, prints
+// the loaded line with no resolve and no typing, and its receipt carries NEITHER of the two phases
+// that cost the fill start its minutes. RED: on the probe that drops the reuse receipt and resolves
+// anyway, the restart carries both phases and the reuse line never appears.
+test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
+  let p = w_pair(label: "phases")
+  p.staged
+    && p.fill.code == p.restart.code
+    && p.fill.code == 0
+    && string_contains(s: p.fill.stderr, pattern: "[resolved-program] committed entry key=")
+    && string_contains(s: p.fill.stderr, pattern: "phase=resolve_entry_graph_inclusive")
+    && string_contains(s: p.fill.stderr, pattern: "phase=closure_typecheck")
+    && string_contains(s: p.restart.stderr, pattern: "[resolved-program] reuse key=")
+    && string_contains(s: p.restart.stderr, pattern: "resolve 0 modules, typing 0 functions")
+    && !string_contains(s: p.restart.stderr, pattern: "phase=closure_typecheck")
+    && !string_contains(s: p.restart.stderr, pattern: "phase=resolve_entry_graph_inclusive")
+}
+
+// (2) THE RESTART IS CHEAPER ON THE RECEIPT'S OWN WALL. `process_invocation_total` is the seed's
+// inclusive window from main entry to the pre-exit sampling -- the boundary the restart-cost question
+// is asked at. A restart that skipped nothing could not be strictly cheaper than the start that paid
+// resolve and typing at the same revision, on the same host, through the same binary. RED: the
+// resolve-anyway probe puts both arms inside the same minutes and the strict order fails.
+test fn the_stored_restart_pays_less_receipt_wall_than_the_fresh_start() -> Bool {
+  let p = w_pair(label: "wall")
+  let fresh_ms = w_number(stderr: p.fill.stderr, key: "phase=process_invocation_total ms=")
+  let restart_ms = w_number(stderr: p.restart.stderr, key: "phase=process_invocation_total ms=")
+  p.staged
+    && p.fill.code == 0
+    && p.restart.code == 0
+    && fresh_ms > 0
+    && restart_ms > 0
+    && restart_ms < fresh_ms
+}
+
+// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT. `max_rss_kib` is the peak
+// resident size recorded with the receipt at the pre-entry sampling point (getrusage RUSAGE_SELF).
+// The resolve arm builds and types the graph the stored arm reads as a finished product, and a start
+// that skipped the work cannot have peaked higher. This is the peak AT THE SAMPLING POINT, not a
+// resting size -- see the header for who owes the resident figure. RED: the resolve-anyway probe
+// samples both arms inside the same resolve, and the order fails.
+test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
+  let p = w_pair(label: "rss")
+  let fresh_rss = w_number(stderr: p.fill.stderr, key: "max_rss_kib=")
+  let restart_rss = w_number(stderr: p.restart.stderr, key: "max_rss_kib=")
+  p.staged
+    && p.fill.code == 0
+    && p.restart.code == 0
+    && fresh_rss > 0
+    && restart_rss > 0
+    && restart_rss < fresh_rss
+}
+
+// (4) THE MEASUREMENT IS OF ONE ANSWERING PROGRAM. Both arms admit the same request and answer it
+// with the same bytes and the same exit. Without this, the orders above could be an order between a
+// program and a refusal. It is NOT the response-parity control of the serve entry's routes: that
+// comparison runs the socket path and lives with the parity instrument. RED: a store that answered a
+// different program answers different bytes here.
+test fn both_arms_answer_the_same_call() -> Bool {
+  let p = w_pair(label: "answer")
+  p.staged
+    && p.fill.code == p.restart.code
+    && p.fill.stdout == p.restart.stdout
+    && p.fill.stdout != ""
+}
