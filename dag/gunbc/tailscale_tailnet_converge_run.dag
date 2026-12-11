@@ -2,6 +2,7 @@ module gunbc.tailscale_tailnet_converge_run
 
 import std.optional { Absent, Present }
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
 import std.measure { Second, second, second_count, Minute, minute }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.scoped_authorization {
@@ -56,8 +57,8 @@ import gunbc.tailscale_tailnet_converge {
   tailnet_policy_plan, tailnet_policy_plan_lines,
   TailnetPolicyWriteApproval, tailnet_policy_write_request,
   tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
-  tailnet_policy_write_verdict, tailnet_policy_write_verdict_line, TailnetPolicyWriteVerdict,
-  TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged, TailnetPolicyWriteRejected, TailnetPolicyWriteOutcomeUnknown,
+  tailnet_policy_write_verdict, tailnet_policy_write_verdict_line, TailnetPolicyWriteAnswer,
+  TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged, TailnetPolicyWriteRejected,
   tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
   TailnetTagSubject, tailnet_tag_subjects, TailnetHostTagsPlan, tailnet_device_tags_plan, tailnet_host_tags_plan_refused, tailnet_host_tags_plan_line,
   TailnetTagChange, tailnet_tag_changes, tailnet_tag_change_text, TailnetDeviceTagsWriteApproval, tailnet_device_tags_write_request,
@@ -310,7 +311,7 @@ fn tailnet_device_tags_read(token: Secret, node_id: NonEmptyStr) -> TailnetDevic
 // the cleanup then failed -- the answer decides whether anything was written -- and the cleanup fault travels
 // beside it so the run fails loudly.
 type TailnetPolicyPost
-  = TailnetPolicyPostAnswered { verdict: TailnetPolicyWriteVerdict, cleanup_fault: String }
+  = TailnetPolicyPostAnswered { verdict: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>, cleanup_fault: String }
   | TailnetPolicyPostRefused { cause: String }
 
 fn tailnet_policy_post(token: Secret, policy: String, if_match: NonEmptyStr) -> TailnetPolicyPost uses net: std.resources.Network {
@@ -542,13 +543,14 @@ fn tailnet_policy_write_under(token: Secret, approved: TailnetPolicyWriteApprova
             TailnetPolicyPostRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c))
             TailnetPolicyPostAnswered { verdict: v, cleanup_fault: fault } =>
               match v {
-                TailnetPolicyWriteAccepted => tailnet_policy_read_back_after(token: token, emitted: emitted, fault: fault, written: true)
-                TailnetPolicyWriteOutcomeUnknown { cause: _ } => {
+                Answered { answer: TailnetPolicyWriteAccepted, running: _ } => tailnet_policy_read_back_after(token: token, emitted: emitted, fault: fault, written: true)
+                Uncertain { cause: _ } => {
                   let after = tailnet_policy_read_back_after(token: token, emitted: emitted, fault: fault, written: false)
                   tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), "; ", after.line], ""))
                 }
-                TailnetPolicyWriteSubjectChanged => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
-                TailnetPolicyWriteRejected { cause: _ } => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
+                Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
+                Answered { answer: TailnetPolicyWriteRejected { cause: _ }, running: _ } => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
+                ProvenNotSent { cause: _ } => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
               }
           }
       }
