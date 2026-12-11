@@ -2,6 +2,7 @@ module test.claim.text_egress_ambient_builtin_bypass_witness
 
 import std.algebra { contains, fold_list, list_append }
 import std.types { Bool, List }
+import std.optional { Absent, Present }
 import v2.std.text { String, string_eq }
 import v2.compiler.lexical_scope { declaration_names_value, module_root_declaration_bindings }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
@@ -122,7 +123,7 @@ fn home_acquire(home: String) -> HomeAcquisition {
     Rejected { diagnostics: _ } => GrammarRefused { cause: "the prepared grammar was refused" }
     Accepted { value: prepared, diagnostics: _ } =>
       match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleUnread { home: h, file: f, cause: c } => HomeUnread { cause: concat(h, concat(" at ", concat(f, concat(": ", c)))) }
+        HomeModuleUnread { home: h, file: f, cause: c } => HomeUnread { cause: concat(h, concat(" at ", concat(match f { Present { value: p } => p, Absent => "(no derived file)" }, concat(": ", c)))) }
         HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => Acquired {
           routes: fold_list(
             xs: module_root_declaration_bindings(root: root),
