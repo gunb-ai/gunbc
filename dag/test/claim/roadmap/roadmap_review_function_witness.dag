@@ -1,19 +1,37 @@
 module test.claim.roadmap.roadmap_review_function_witness
 
 import std.types { Bool, String, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_review_criteria { review_criteria, review_criterion_identities_are_unique, review_criterion_by_key, GroundedOnDesignProposition, GroundedOnTheNodeContract, defect_criterion }
+import gunbc.roadmap.roadmap_review_criteria {
+  review_criteria, review_criterion_identities_are_unique, review_criterion_by_key, GroundedOnDesignProposition, GroundedOnTheNodeContract, defect_criterion,
+  ChangeDependencyClosure, ReachedModules, Undecided, CriterionSelection, ReachedHome, KeptUndecidable, SkippedUnreached, derive_criterion, derive_reviewers, selection_keeps_reviewer,
+  review_criteria_for_closure, review_criterion_keys_for_closure, derived_roster_is_between_the_defect_floor_and_the_full_ceiling,
+  compare_review_against_full_roster, full_roster_comparison_partitions_the_roster, all_homes_dependency_closure, change_dependency_closure_text,
+  undecided_dependency_closure, dependency_closure_is_decided, imported_module_names_from_source, ImportReadOutcome, ImportsOf, ImportsUnread,
+  dependency_closure_from_reads, ClosureRead, ChangedFileRead, ReachedModuleRead, modules_owed_a_read,
+}
+import gunbc.source_layout { layout_module_name_for_storage_path, layout_module_storage_path }
+import std.optional { Absent, Optional, Present }
 import gunbc.roadmap.roadmap_review_role { ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptSource }
 import gunbc.roadmap.roadmap_review_function {
-  ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, review_plan, review_plan_revision, review_plan_revision_of, review_subject_id,
+  ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, review_plan, review_plan_revision_of, review_subject_id,
   review_join, ReviewJoined, ReviewJoinRefused, ReviewObservationForUnknownCall, ReviewObservationDuplicated, ReviewObservationForOtherSubject, ReviewObservationForOtherRevision,
   review_aggregate, review_report_approved, review_report_worker_text,
+  review_reuse_identity, review_reuse_is_permitted, subject_computation_of, review_subject_window_is_established,
 }
+import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, identity_permits_share, identity_grade_is_known }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentFailed, WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending }
 import gunbc.worker_lifecycle { WorkerProcessAbsent, WorkerProcessRunning }
 
-fn subject() -> ReviewSubject {
-  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed" }
+// A subject whose change reaches EVERY declared home: the full roster, so the pre-existing tests
+// (which ask specific criteria and the full-roster revision) keep the same denominator they had before
+// reviewer selection existed. A closure is a declared input, not a key; nothing here reads a sha.
+fn full_reach_closure() -> ChangeDependencyClosure { all_homes_dependency_closure() }
+
+fn subject_with_closure(closure: ChangeDependencyClosure) -> ReviewSubject {
+  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed", closure: closure }
 }
+
+fn subject() -> ReviewSubject { subject_with_closure(closure: undecided_dependency_closure(cause: "witness: full roster (the undecided arm keeps every reviewer)")) }
 
 fn plan() -> ReviewPlan { review_plan(subject: subject()) }
 
@@ -41,13 +59,13 @@ test fn the_roster_is_derived_with_unique_identities_and_a_content_revision() ->
       Present { value: c } => match c.ground { GroundedOnDesignProposition { proposition_id } => proposition_id == "conformance"  GroundedOnTheNodeContract => false }
       Absent => false
     })
-    && review_plan_revision() == review_plan_revision_of(criteria: review_criteria)
-    && review_plan_revision_of(criteria: review_criteria) != review_plan_revision_of(criteria: filter(review_criteria, c => c.key != "fail-closed"))
-    && review_plan_revision_of(criteria: review_criteria) != review_plan_revision_of(criteria: map(review_criteria, c => match c.ground {
+    && review_plan_revision_of(subject: subject(), criteria: review_criteria) == review_plan_revision_of(subject: subject(), criteria: review_criteria)
+    && review_plan_revision_of(subject: subject(), criteria: review_criteria) != review_plan_revision_of(subject: subject(), criteria: filter(review_criteria, c => c.key != "fail-closed"))
+    && review_plan_revision_of(subject: subject(), criteria: review_criteria) != review_plan_revision_of(subject: subject(), criteria: map(review_criteria, c => match c.ground {
       GroundedOnDesignProposition { proposition_id } => defect_criterion(part: c.key, question: c.question, tells: c.tells, proposition_id: proposition_id)
       GroundedOnTheNodeContract => defect_criterion(part: c.key, question: c.question, tells: c.tells, proposition_id: "node-contract")
     }))
-    && review_plan_revision().length() == 16
+    && review_plan_revision_of(subject: subject(), criteria: review_criteria).length() == 16
 }
 
 // THE HOW-TO-WORK CRITERION CARRIES THE TRANSACTIONAL TELLS (node how-to-work-names-contributor-ownership).
@@ -71,7 +89,7 @@ test fn the_how_to_work_criterion_carries_the_transactional_tells() -> Bool {
 test fn the_plan_hands_each_call_only_its_own_question() -> Bool {
   let p = plan()
   count(p.calls) == count(review_criteria)
-    && p.revision == review_plan_revision()
+    && p.revision == review_plan_revision_of(subject: subject(), criteria: review_criteria)
     && review_subject_id(s: p.subject) == "n1@bbb"
     && all(p.calls, call =>
          call.id == call.criterion.key
@@ -190,4 +208,345 @@ test fn a_stated_departure_from_the_decision_home_is_admitted_while_the_selectio
     && string_contains(s: review_report_worker_text(report: report), pattern: "selection-precedes-convergence: changes requested — Chosen minted over two non-dominated survivors with no policy named")
     && review_report_approved(report: honoured)
     && count(honoured.feedback.must_fix) == 0
+}
+
+// ============================================================================================
+// reviewers-derived-from-touched-domains (node). Reviewers are DERIVED from the change's dependency
+// closure and each criterion's declared review responsibilities (gunbc.roadmap.roadmap_review_criteria
+// conformance homes), not the full roster and not only its changed files. The three controls:
+//   1. a change whose closure reaches the leasing domain gets that reviewer even with no changed
+//      file in the leasing domain;
+//   2. an undecidable domain (a criterion declaring no homes -- every yes/no reviewer) spawns its
+//      reviewer rather than being skipped;
+//   3. a reused review whose declared inputs (the closure) changed is invalidated.
+// Plus the first slice's "one review compared against the full roster's findings".
+// ============================================================================================
+
+fn same_string_set(a: List<String>, b: List<String>) -> Bool {
+  all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
+}
+
+fn plan_call_keys(plan: ReviewPlan) -> List<String> {
+  map(plan.calls, c => c.id)
+}
+
+fn approve_observation(plan: ReviewPlan, key: String) -> ReviewObservation {
+  ReviewObservation { call_id: key, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: ReviewReceiptPresent { text: approve_text() }, process: WorkerProcessAbsent }
+}
+
+// ------------------------------------------------------------------------------------------
+// THE DERIVATION CONTROLS. Each is one of the node's controls, at the law the reviewer roster is
+// derived by (gunbc.roadmap.roadmap_review_criteria) and at the function that plans, joins and reuses
+// the review (gunbc.roadmap.roadmap_review_function). The producer's side of the same controls -- the
+// host reads that walk the closure -- is witnessed wet in
+// test.claim.roadmap.roadmap_review_closure_producer_wet_witness, because there the inputs come from a
+// real git window rather than from these values.
+// ------------------------------------------------------------------------------------------
+
+// A changed file the producer read, offered to the law.
+fn changed_file(path: String, source: String) -> ClosureRead {
+  ChangedFileRead { path: path, read: true, source: source }
+}
+
+fn unread_changed_file(path: String) -> ClosureRead {
+  ChangedFileRead { path: path, read: false, source: "" }
+}
+
+// A module an import named, which the producer followed and read -- the read whose absence the law must
+// refuse to conclude from.
+fn reached_module(module: String, source: String) -> ClosureRead {
+  ReachedModuleRead { module_name: module, path: join(["<read by name ", module, ">"], ""), read: true, source: source }
+}
+
+fn keys_for(closure: ChangeDependencyClosure) -> List<String> { review_criterion_keys_for_closure(closure: closure) }
+
+fn all_keys() -> List<String> { map(review_criteria, c => c.key) }
+
+fn closure_is_undecided(closure: ChangeDependencyClosure) -> Bool {
+  match closure {
+    Undecided { cause: _ } => true
+    ReachedModules { modules: _ } => false
+  }
+}
+
+fn closure_keeps(closure: ChangeDependencyClosure, key: String) -> Bool {
+  any(keys_for(closure: closure), k => k == key)
+}
+
+fn closure_drops(closure: ChangeDependencyClosure, key: String) -> Bool {
+  !closure_keeps(closure: closure, key: key)
+}
+
+data leasing_key: String = "conformance-leasing"
+data identity_key: String = "conformance-identity"
+data cardinality_key: String = "conformance-cardinality-absence"
+data observability_key: String = "conformance-observability"
+
+fn leasing_stub_source() -> String { "module std.temporal_effect\nimport std.types { String }\n" }
+fn types_stub_source() -> String { "module std.types\n" }
+
+// CONTROL 1 -- the node's own control, and the "no changed file in it" half: the change is ONE roadmap
+// file whose import line names a leasing home (std.temporal_effect), which the producer also opened. The
+// derived plan must carry the leasing reviewer even though the leasing domain owns no module of the
+// change: the reach is the import, not a changed file. A conformance domain no reached module belongs to
+// (cardinality/absence) is dropped, so the control is not merely "everyone is kept".
+test fn control1_closure_reaches_leasing_spawns_its_reviewer_with_no_changed_file_in_it() -> Bool {
+  let changed_source = "module gunbc.roadmap.some_roadmap_file\nimport std.types { String, Bool }\nimport std.temporal_effect { HeldLease }\n"
+  let closure = dependency_closure_from_reads(reads: [
+    changed_file(path: "dag/gunbc/roadmap/some_roadmap_file.dag", source: changed_source),
+    reached_module(module: "std.types", source: types_stub_source()),
+    reached_module(module: "std.temporal_effect", source: leasing_stub_source()),
+  ])
+  dependency_closure_is_decided(closure: closure)
+    && closure_keeps(closure: closure, key: leasing_key)
+    && closure_drops(closure: closure, key: cardinality_key)
+    && (match review_criterion_by_key(key: leasing_key) {
+         Present { value: c } => count(c.homes) > 0 && all(c.homes, h => match layout_module_storage_path(module: h.module_path as String) {
+           Present { value: p } => p != "dag/gunbc/roadmap/some_roadmap_file.dag"
+           Absent => false
+         })
+         Absent => false
+       })
+}
+
+// CONTROL 2 -- an undecidable domain keeps its reviewer. A decided closure that reaches nothing drops
+// every conformance reviewer but NOT the criteria whose reachability the closure cannot speak to: a
+// criterion declaring no homes (every defect criterion) is kept, because "no home was reached" is not an
+// answer to "is this defect present in the change".
+test fn control2_undecidable_domain_keeps_its_reviewer_even_when_nothing_is_reached() -> Bool {
+  let closure = ReachedModules { modules: [] }
+  let kept = keys_for(closure: closure)
+  let defect_keys = map(filter(review_criteria, c => count(c.homes) == 0), c => c.key)
+  same_string_set(kept, defect_keys)
+    && count(defect_keys) > 0
+    && closure_drops(closure: closure, key: leasing_key)
+    && (match (filter(review_criteria, c => count(c.homes) == 0)).first() {
+         Present { value: d } =>
+           match derive_criterion(criterion: d, closure: closure) {
+             KeptUndecidable { key: _, cause: _ } => selection_keeps_reviewer(selection: derive_criterion(criterion: d, closure: closure))
+             _ => false
+           }
+         Absent => false
+       })
+}
+
+// CONTROL 3 -- a reused review is invalidated when its declared inputs change, on the closure vector:
+// the same subject reaching one more domain grows the derived roster, which moves the one revision the
+// existing reuse authority binds an observation to. No new key scheme: the leasing observation produced
+// under the narrower reach stops being this plan's observation.
+test fn control3_reused_review_is_invalidated_when_the_closure_changes() -> Bool {
+  let narrow = ReachedModules { modules: ["std.temporal_effect"] }
+  let wide = ReachedModules { modules: ["std.temporal_effect", "std.decision"] }
+  let p1 = review_plan(subject: subject_with_closure(closure: narrow))
+  let p2 = review_plan(subject: subject_with_closure(closure: wide))
+  dependency_closure_is_decided(closure: narrow)
+    && p1.revision != p2.revision
+    && any(plan_call_keys(plan: p1), k => k == leasing_key)
+    && any(plan_call_keys(plan: p2), k => k == leasing_key)
+    && (match review_join(plan: p2, observations: [approve_observation(plan: p1, key: leasing_key)]) {
+         ReviewJoinRefused { cause: ReviewObservationForOtherRevision { call_id: _, expected: _, observed } } => observed == p1.revision
+         _ => false
+       })
+    && all_approved_join(p2: p2)
+}
+
+// The positive side of the same revision: observations produced under THIS plan's revision do join, so
+// the refusal above is the moved input and not a broken join.
+fn all_approved_join(p2: ReviewPlan) -> Bool {
+  review_report_approved(report: review_aggregate(plan: p2, observations: map(p2.calls, c => approve_observation(plan: p2, key: c.id))))
+}
+
+// CONTROL 3b -- the other vector: a criterion the NEWER reach no longer includes has no call at all, so
+// the review recorded for it under the older reach is refused as an unknown call rather than folded in.
+test fn control3b_dropped_domains_reused_review_is_invalidated_as_unknown_call() -> Bool {
+  let had_decision = ReachedModules { modules: ["std.temporal_effect", "std.decision"] }
+  let now_leasing = ReachedModules { modules: ["std.temporal_effect"] }
+  let p_old = review_plan(subject: subject_with_closure(closure: had_decision))
+  let p_new = review_plan(subject: subject_with_closure(closure: now_leasing))
+  let decision_key = "conformance-decision"
+  any(plan_call_keys(plan: p_old), k => k == decision_key)
+    && !any(plan_call_keys(plan: p_new), k => k == decision_key)
+    && (match review_join(plan: p_new, observations: [approve_observation(plan: p_old, key: decision_key)]) {
+         ReviewJoinRefused { cause: ReviewObservationForUnknownCall { call_id: _ } } => true
+         _ => false
+       })
+}
+
+// CONTROL 4 -- the fail-open the manager named: a change whose files are NOT modules at all (Rust under
+// src/v1, a CI workflow). Dropping them from the window would leave the closure DECIDED and EMPTY and
+// skip every conformance reviewer; the producer keeps the paths and the law reads the window as an
+// unestablished reach, so the whole roster stands.
+test fn control4_a_change_outside_the_module_trees_keeps_the_whole_conformance_roster() -> Bool {
+  let closure = dependency_closure_from_reads(reads: [
+    unread_changed_file(path: "src/v1/compiler/keying.rs"),
+    unread_changed_file(path: ".github/workflows/ci.yml"),
+  ])
+  closure_is_undecided(closure: closure)
+    && same_string_set(keys_for(closure: closure), all_keys())
+}
+
+// CONTROL 4b -- an empty change window is an unestablished reach too, never an empty one.
+test fn control4b_an_empty_change_window_is_undecided_not_empty() -> Bool {
+  let closure = dependency_closure_from_reads(reads: [])
+  closure_is_undecided(closure: closure) && count(keys_for(closure: closure)) == count(review_criteria)
+}
+
+// CONTROL 5 -- the src/v2 invisibility the manager named: a change to a home module in the OTHER governed
+// tree reaches its own domain, because the path-to-module rule is the storage policy's and covers src/v2.
+test fn control5_a_change_to_a_v2_home_module_reaches_its_own_domain() -> Bool {
+  let closure = dependency_closure_from_reads(reads: [
+    changed_file(path: "src/v2/std/node.dag", source: "module v2.std.node\nimport std.types { String }\n"),
+    reached_module(module: "std.types", source: types_stub_source()),
+  ])
+  dependency_closure_is_decided(closure: closure)
+    && closure_keeps(closure: closure, key: identity_key)
+    && closure_drops(closure: closure, key: cardinality_key)
+    && (match layout_module_storage_path(module: "v2.std.node") {
+         Present { value: p } => p == "src/v2/std/node.dag"
+         Absent => false
+       })
+}
+
+// CONTROL 6 -- TWO HOPS. `changed -> helper -> leasing home` is the case a one-hop reading gets wrong: the
+// change touches only a helper's caller, and the leasing home is imported by the helper, never by a changed
+// file. A hop is not a reach, so the walk has to follow the helper -- and when it has not, the roster is the
+// full one rather than a skip. Both halves are asserted here, from the same reads.
+test fn control6_two_hop_dependency_keeps_the_reviewer_and_an_unfinished_walk_keeps_them_all() -> Bool {
+  let change_source = "module gunbc.witness_probe.change\nimport gunbc.witness_probe.helper { helper_uses_leasing }\n"
+  let helper_source = "module gunbc.witness_probe.helper\nimport std.temporal_effect { HeldLease }\n"
+  let full_walk = dependency_closure_from_reads(reads: [
+    changed_file(path: "dag/gunbc/witness_probe/change.dag", source: change_source),
+    reached_module(module: "gunbc.witness_probe.helper", source: helper_source),
+    reached_module(module: "std.temporal_effect", source: leasing_stub_source()),
+    reached_module(module: "std.types", source: types_stub_source()),
+  ])
+  let stopped_short = dependency_closure_from_reads(reads: [
+    changed_file(path: "dag/gunbc/witness_probe/change.dag", source: change_source),
+    reached_module(module: "std.temporal_effect", source: leasing_stub_source()),
+    reached_module(module: "std.types", source: types_stub_source()),
+  ])
+  dependency_closure_is_decided(closure: full_walk)
+    && closure_keeps(closure: full_walk, key: leasing_key)
+    && closure_drops(closure: full_walk, key: cardinality_key)
+    && closure_is_undecided(closure: stopped_short)
+    && same_string_set(keys_for(closure: stopped_short), all_keys())
+    && same_string_set(modules_owed_a_read(reads: [
+         changed_file(path: "dag/gunbc/witness_probe/change.dag", source: change_source),
+         reached_module(module: "std.types", source: types_stub_source()),
+       ]), ["gunbc.witness_probe.helper"])
+}
+
+// CONTROL 7 -- the dependency a change REMOVES. The review has to cover what the change window covers, and
+// an import the change deleted is still part of what it did to the world: the file was read at base with
+// that line in it. With the base read present the leasing reviewer stands; without it -- reading only head,
+// as head-only does -- leasing is dropped, which is what the producer's base read exists to prevent (and the
+// wet producer control shows the producer taking both reads on a real repository).
+test fn control7_a_removed_import_is_still_a_dependency_the_review_covers() -> Bool {
+  let path = "dag/gunbc/roadmap/roadmap_review_criteria.dag"
+  let head_source = "module gunbc.roadmap.roadmap_review_criteria\nimport std.types { String }\n"
+  let base_source = "module gunbc.roadmap.roadmap_review_criteria\nimport std.types { String }\nimport std.temporal_effect { HeldLease }\n"
+  let both_refs = dependency_closure_from_reads(reads: [
+    changed_file(path: path, source: head_source),
+    changed_file(path: path, source: base_source),
+    reached_module(module: "std.types", source: types_stub_source()),
+    reached_module(module: "std.temporal_effect", source: leasing_stub_source()),
+  ])
+  let head_only = dependency_closure_from_reads(reads: [
+    changed_file(path: path, source: head_source),
+    reached_module(module: "std.types", source: types_stub_source()),
+  ])
+  dependency_closure_is_decided(closure: both_refs)
+    && closure_keeps(closure: both_refs, key: leasing_key)
+    && dependency_closure_is_decided(closure: head_only)
+    && closure_drops(closure: head_only, key: leasing_key)
+}
+
+// CONTROL 8 -- import statements are read by their parser, not by a re-spelling here. The three spellings
+// the manager named, each with its honest outcome:
+//   a TAB between `import` and the path is an import statement, and the parser reads it -- leasing is kept
+//     by a decided closure, not by an undecided one;
+//   a NEWLINE there is a statement the parser REFUSES, so nothing is concluded: Undecided, whole roster;
+//   a CARRIAGE RETURN is the case where the parser says nothing at all -- it reports no imports without
+//     refusing -- and that silence is not evidence of absence either: Undecided, whole roster.
+// The third arm is what makes this a control and not a demo: a reader that trusted the parser's silence
+// would drop the leasing reviewer on a file that plainly imports it.
+test fn control8_tab_and_newline_imports_are_read_or_they_decide_undecided() -> Bool {
+  let tab_source = "module witness.tab_separated\nimport\tstd.temporal_effect\n"
+  let newline_source = "module witness.newline_separated\nimport\nstd.temporal_effect\n"
+  let crlf_source = "module witness.crlf_separated\r\nimport std.temporal_effect\r\n"
+  let tab_closure = dependency_closure_from_reads(reads: [
+    changed_file(path: "dag/witness/tab_separated.dag", source: tab_source),
+    reached_module(module: "std.temporal_effect", source: leasing_stub_source()),
+    reached_module(module: "std.types", source: types_stub_source()),
+  ])
+  let newline_closure = dependency_closure_from_reads(reads: [changed_file(path: "dag/witness/newline_separated.dag", source: newline_source)])
+  let crlf_closure = dependency_closure_from_reads(reads: [changed_file(path: "dag/witness/crlf_separated.dag", source: crlf_source)])
+  (match imported_module_names_from_source(file: "dag/witness/tab_separated.dag", source: tab_source) {
+     ImportsOf { modules } => same_string_set(modules, ["std.temporal_effect"])
+     ImportsUnread { cause: _ } => false
+   })
+    && dependency_closure_is_decided(closure: tab_closure)
+    && closure_keeps(closure: tab_closure, key: leasing_key)
+    && (match imported_module_names_from_source(file: "dag/witness/newline_separated.dag", source: newline_source) {
+         ImportsUnread { cause } => string_contains(s: cause, pattern: "import")
+         ImportsOf { modules: _ } => false
+       })
+    && closure_is_undecided(closure: newline_closure)
+    && same_string_set(keys_for(closure: newline_closure), all_keys())
+    && (match imported_module_names_from_source(file: "dag/witness/crlf_separated.dag", source: crlf_source) {
+         ImportsOf { modules } => count(modules) == 0
+         ImportsUnread { cause: _ } => false
+       })
+    && closure_is_undecided(closure: crlf_closure)
+    && same_string_set(keys_for(closure: crlf_closure), all_keys())
+}
+
+// CONTROL 9 -- the reuse invalidation the node's red control names: SAME node, SAME head, SAME derived
+// roster, DIFFERENT base. The roster is provably unchanged, so nothing but the window moved -- and the
+// review recorded over the other window is refused: a different revision, an unknown observation, and a
+// computation identity that does not permit the share (std.computation_identity, under
+// std.materialization_ladder's rule that only a materialization of the same computation may be reused).
+test fn control9_changed_base_with_an_unchanged_roster_refuses_the_stale_review() -> Bool {
+  let reach = ReachedModules { modules: ["std.temporal_effect"] }
+  let over_a = review_plan(subject: subject_window(base: "aaa", head: "bbb", closure: reach))
+  let over_b = review_plan(subject: subject_window(base: "ccc", head: "bbb", closure: reach))
+  same_string_set(plan_call_keys(plan: over_a), plan_call_keys(plan: over_b))
+    && review_subject_id(s: over_a.subject) == review_subject_id(s: over_b.subject)
+    && over_a.revision != over_b.revision
+    && (match review_join(plan: over_b, observations: [approve_observation(plan: over_a, key: leasing_key)]) {
+         ReviewJoinRefused { cause: ReviewObservationForOtherRevision { call_id: _, expected, observed } } => observed == over_a.revision && expected == over_b.revision
+         _ => false
+       })
+    && !identity_permits_share(review_reuse_identity(candidate: over_a.subject, current: over_b.subject))
+    && (match review_reuse_identity(candidate: over_a.subject, current: over_b.subject) {
+         IdentityUnknown { cause: _ } => true
+         _ => false
+       })
+    && string_contains(s: change_dependency_closure_text(closure: reach), pattern: "reached:")
+}
+
+// CONTROL 10 -- and the control that keeps reuse a REAL possibility: unchanged declared inputs still
+// produce the same review, so the review already paid for still stands. Without this arm, control 9 could
+// be satisfied by a key that never repeats and a review that never gets reused -- which would not be reuse
+// invalidation, it would be no reuse at all.
+test fn control10_unchanged_declared_inputs_still_reuse_the_review() -> Bool {
+  let reach = ReachedModules { modules: ["std.temporal_effect"] }
+  let first = review_plan(subject: subject_window(base: "aaa", head: "bbb", closure: reach))
+  let again = review_plan(subject: subject_window(base: "aaa", head: "bbb", closure: reach))
+  first.revision == again.revision
+    && subject_computation_of(s: first.subject) == subject_computation_of(s: again.subject)
+    && review_subject_window_is_established(s: again.subject)
+    && review_reuse_is_permitted(plan: again)
+    && identity_grade_is_known(review_reuse_identity(candidate: first.subject, current: again.subject))
+    && identity_permits_share(review_reuse_identity(candidate: first.subject, current: again.subject))
+    && (match review_reuse_identity(candidate: first.subject, current: again.subject) {
+         StructurallyIdentical => true
+         _ => false
+       })
+    && review_report_approved(report: review_aggregate(plan: again, observations: map(again.calls, c => approve_observation(plan: first, key: c.id))))
+}
+
+// A subject spelled out, so a control can move exactly one declared input and leave the rest alone.
+fn subject_window(base: String, head: String, closure: ChangeDependencyClosure) -> ReviewSubject {
+  ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: base, head_sha: head, verification_detail: "passed", closure: closure }
 }
