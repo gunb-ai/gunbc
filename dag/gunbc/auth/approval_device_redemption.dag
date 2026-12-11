@@ -164,14 +164,10 @@ fn push_outcome_of_apns(o: ApnsSendOutcome) -> Delivery<PushDeliveryAnswer, Push
     ApnsAccepted { apns_id } => settled_by_answer(answer: PushProviderAccepted { provider: ProviderApns, receipt: apns_id })
     ApnsRefused { status, class, reason } =>
       if apns_status_is_commit_ambiguous(status: status) {
-        // The server-error status spans a push that may have reached the device before the handler failed, so the
-        // standing is Uncertain (extdeps.transports.rest::mutation_status_is_commit_ambiguous). The provider's numeric
-        // status and its own retryable reading ride the uncertainty as TYPED fields beside the carrier (they neither
-        // settle the delivery nor license a resend) -- the renderer reads them as data, not by parsing the cause.
         uncertain(cause: PushDeliveryUncertainty {
-          cause: concat("the provider answered with a server-error status, which does not establish that the push did not land: ", reason) as NonEmptyStr,
-          provider_status: Present { value: status },
-          provider_retryable: Present { value: apns_refusal_retryable(c: class) },
+          cause: concat("PLANT P10 server-error drops provider facts: ", reason) as NonEmptyStr,
+          provider_status: Absent,
+          provider_retryable: Absent,
         })
       } else {
         match class {
