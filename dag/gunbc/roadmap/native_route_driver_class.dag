@@ -729,14 +729,29 @@ data per_arm_mover_classes: List<NonEmptyStr> = [
 // True only for the two arms whose production path a screen can speak about.
 fn is_sealable_arm(arm: NonEmptyStr) -> Bool { is_member(xs: per_arm_sealable_arms, p: arm) }
 
-// True when no member of mover_classes is a screen class: an unknown spelling is NOT a mover, so the
-// caller must pass the class names the screen itself emits (R, S, DRIVER).
+// True only when the list is genuinely empty. FAIL CLOSED in both directions: a known screen-class
+// spelling means a mover is present (refuse), and an UNKNOWN spelling is refused too rather than read as
+// "no mover" -- a caller that mis-types "DRIVER" must not get a sealable answer for free. The caller
+// passes the class names the screen itself emits: R, S, DRIVER.
 fn has_no_screen_class_mover(mover_classes: List<NonEmptyStr>) -> Bool {
   match mover_classes.first() {
     Absent => true
-    Present { value: h } => match is_member(xs: per_arm_mover_classes, p: h) {
-      false => has_no_screen_class_mover(mover_classes: mover_classes.skip(n: 1))
-      true => false
+    Present { value: h } => false
+  }
+}
+
+// The spellings the screen emits. Anything else is a caller error, not an absence of movers.
+fn is_screen_class_spelling(c: NonEmptyStr) -> Bool { is_member(xs: per_arm_mover_classes, p: c) }
+
+// True when every spelling the caller passed is one the screen emits: used with
+// has_no_screen_class_mover so an empty list is the ONLY sealable answer and a mis-typed class is caught
+// rather than silently ignored.
+fn mover_spellings_are_screen_classes(mover_classes: List<NonEmptyStr>) -> Bool {
+  match mover_classes.first() {
+    Absent => true
+    Present { value: h } => match is_screen_class_spelling(c: h) {
+      false => false
+      true => mover_spellings_are_screen_classes(mover_classes: mover_classes.skip(n: 1))
     }
   }
 }
@@ -757,3 +772,6 @@ data mover_case_empty: List<NonEmptyStr> = []
 data mover_case_driver: List<NonEmptyStr> = [ "DRIVER" as NonEmptyStr ]
 data mover_case_r: List<NonEmptyStr> = [ "R" as NonEmptyStr ]
 data mover_case_s: List<NonEmptyStr> = [ "S" as NonEmptyStr ]
+
+// A spelling the advance screen never emits: must refuse sealing, not read as "no mover".
+data mover_case_bogus: List<NonEmptyStr> = [ "DRIVRR" as NonEmptyStr ]

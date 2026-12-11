@@ -23,10 +23,14 @@ import gunbc.roadmap.native_route_driver_class {
   per_arm_value_is_sealable,
   is_sealable_arm,
   has_no_screen_class_mover,
+  mover_spellings_are_screen_classes,
+  is_screen_class_spelling,
+  per_arm_mover_classes,
   mover_case_empty,
   mover_case_driver,
   mover_case_r,
   mover_case_s,
+  mover_case_bogus,
 }
 
 // WITNESS SUITE FOR THE DRIVER (ROW-WRITER) SCREEN CLASS
@@ -184,8 +188,8 @@ test fn witness_per_arm_sealing_refuses_any_screen_class_mover() -> Bool {
   }
 }
 
-// The mover spellings the rule refuses on are exactly the three screen classes, and the empty case is
-// genuinely empty (a stale or mis-typed spelling must not read as "no mover").
+// The mover spellings the rule refuses on are exactly the three screen classes, the empty case is
+// genuinely empty, and a MIS-TYPED spelling is refused rather than read as "no mover" (fail closed).
 test fn witness_per_arm_mover_classes_are_the_three_screen_classes() -> Bool {
   match has_no_screen_class_mover(mover_classes: mover_case_empty) {
     false => false
@@ -193,7 +197,33 @@ test fn witness_per_arm_mover_classes_are_the_three_screen_classes() -> Bool {
       true => false
       false => match has_no_screen_class_mover(mover_classes: mover_case_r) {
         true => false
-        false => has_no_screen_class_mover(mover_classes: mover_case_s)
+        false => match has_no_screen_class_mover(mover_classes: mover_case_s) {
+          true => false
+          // a spelling the screen does not emit is NOT an absence of movers.
+          false => match has_no_screen_class_mover(mover_classes: mover_case_bogus) {
+            true => false
+            false => match mover_spellings_are_screen_classes(mover_classes: mover_case_bogus) {
+              true => false
+              false => match mover_spellings_are_screen_classes(mover_classes: mover_case_driver) {
+                false => false
+                true => match is_screen_class_spelling(c: "DRIVER" as NonEmptyStr) {
+                  false => false
+                  true => match is_screen_class_spelling(c: "R" as NonEmptyStr) {
+                    false => false
+                    true => match is_screen_class_spelling(c: "S" as NonEmptyStr) {
+                      false => false
+                      // and the class set is exactly the three the advance screen uses.
+                      false => match list_length(xs: per_arm_mover_classes) == 3 {
+                        false => false
+                        true => has_no_duplicates(xs: per_arm_mover_classes)
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
