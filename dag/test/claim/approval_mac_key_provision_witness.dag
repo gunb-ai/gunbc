@@ -2,9 +2,14 @@ module test.claim.approval_mac_key_provision_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, NonEmptyStr, String }
+import std.delivery { settled_by_answer, proven_not_sent, uncertain }
 import extdeps.transports.rest { RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused }
 import extdeps.cloud.gcp.gcp { GcpProjectId }
-import gunbc.secret_provision_actuator { classify_secret_observation, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused }
+import gunbc.secret_provision_actuator { classify_secret_observation, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, VersionAdditionRejected }
+import gunbc.auth.approval_mac_key_provision {
+  KeyAlreadyEnabled, KeyPreconditionRefused, KeyContainerStep, KeyVersionStep, KeyProvisioned,
+  standing_ok, standing_line, standing_of_addition,
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -21,4 +26,64 @@ test fn only_a_404_establishes_an_absent_container() -> Bool {
     && match classify_secret_observation(project: project, secret_id: "approval-submission-mac-key", read: RestRefused { refusal: RestTransportRefused { cause: "connection refused" } }) { SecretObservationRefused { cause: _ } => true  _ => false }
     && match classify_secret_observation(project: project, secret_id: "approval-submission-mac-key", read: RestAnswered { answer: "projects/gunbai-secrets/secrets/some-other-secret" }) { SecretObservationRefused { cause: _ } => true  _ => false }
     && match classify_secret_observation(project: project, secret_id: "approval-submission-mac-key", read: RestAnswered { answer: "projects/gunbai-secrets/secrets/approval-submission-mac-key" }) { SecretContainerObserved { container: c } => c.secret_id == "approval-submission-mac-key"  _ => false }
+}
+
+// A PRECONDITION REFUSAL IS NOTHING-SENT, NOT A DELIVERY (execution-uncertainty-one-carrier). Mint
+// (a local entropy read), the snapshot (a local file digest), the container observation and the pin
+// check are decided WITHOUT sending, so their refusal rides KeyPreconditionRefused beside the carrier:
+// it never holds, and its line is the domain's own nothing-sent reading -- not an open delivery
+// ("do-not-rerun") and not a re-send licence ("may-rerun"), and it names no carrier step at all.
+test fn a_precondition_refusal_is_neither_a_delivery_nor_open() -> Bool {
+  let s = KeyPreconditionRefused {
+    secret_id: "approval-submission-mac-key" as NonEmptyStr,
+    cause: "the container exists but the SecretRef is unpinned" as NonEmptyStr,
+  }
+  let line = standing_line(s: s)
+  standing_ok(s: s) == false
+    && string_contains(s: line, pattern: "PRECONDITION-REFUSED")
+    && string_contains(s: line, pattern: "nothing-sent=true")
+    && !string_contains(s: line, pattern: "do-not-rerun")
+    && !string_contains(s: line, pattern: "may-rerun")
+    && !string_contains(s: line, pattern: "step=container-create")
+    && !string_contains(s: line, pattern: "step=version-add")
+}
+
+// AN OPEN OR NEVER-SENT STEP NEVER HOLDS; AN ANSWERED PROVISIONING DOES (execution-uncertainty-one-carrier).
+// standing_ok is a READING over the held carrier, not a re-spelled arm: an Uncertain create (the key may
+// exist with no proof) does not hold, a ProvenNotSent create (nothing was made) does not hold, an Uncertain
+// or answered-refused version add does not hold -- while an already-enabled or provisioned key does. And the
+// open arms carry the carrier's own do-not-rerun / not-establish-absence readings, the never-sent arms the
+// may-rerun reading.
+test fn an_open_or_never_sent_step_never_holds_while_an_answered_provisioning_does() -> Bool {
+  let k = "approval-capability-mac-key" as NonEmptyStr
+  standing_ok(s: KeyContainerStep { secret_id: k, delivery: uncertain(cause: "the create may have landed" as NonEmptyStr) }) == false
+    && standing_ok(s: KeyContainerStep { secret_id: k, delivery: proven_not_sent(cause: "netrc refused before dispatch" as NonEmptyStr) }) == false
+    && standing_ok(s: KeyVersionStep { secret_id: k, delivery: uncertain(cause: "no response arrived" as NonEmptyStr) }) == false
+    && standing_ok(s: KeyVersionStep { secret_id: k, delivery: settled_by_answer(answer: VersionAdditionRejected { cause: "403" as NonEmptyStr }) }) == false
+    && standing_ok(s: KeyAlreadyEnabled { secret_id: k, version: "versions/1" as NonEmptyStr }) == true
+    && standing_ok(s: KeyProvisioned { secret_id: k, version: "versions/1" as NonEmptyStr, digest_prefix: "deadbeefab" }) == true
+    && string_contains(s: standing_line(s: KeyContainerStep { secret_id: k, delivery: uncertain(cause: "may have landed" as NonEmptyStr) }), pattern: "do-not-rerun=true")
+    && string_contains(s: standing_line(s: KeyContainerStep { secret_id: k, delivery: proven_not_sent(cause: "never sent" as NonEmptyStr) }), pattern: "create-never-sent may-rerun=true")
+    && string_contains(s: standing_line(s: KeyVersionStep { secret_id: k, delivery: uncertain(cause: "no response" as NonEmptyStr) }), pattern: "a-404-after-this-does-not-establish-absence")
+}
+
+// AN UNCERTAIN, NEVER-SENT OR ANSWERED-REFUSED ADDITION IS CARRIED AS A VERSION STEP, NEVER COLLAPSED
+// TO SUCCESS (execution-uncertainty-one-carrier). standing_of_addition turns the actuator's version
+// delivery into the standing: only an answered-verified add becomes KeyProvisioned; every other delivery
+// -- the uncertainty, the never-sent, the answered refusal -- stays a KeyVersionStep holding that delivery,
+// and standing_ok over it is false. So a run whose add may have landed cannot report a provisioned key.
+test fn an_uncertain_or_refused_addition_is_carried_as_a_version_step_not_success() -> Bool {
+  let k = "approval-store-receipt-mac-key" as NonEmptyStr
+  match standing_of_addition(secret_id: k, added: uncertain(cause: "no response arrived" as NonEmptyStr)) {
+    KeyVersionStep { delivery: _ } => standing_ok(s: standing_of_addition(secret_id: k, added: uncertain(cause: "no response arrived" as NonEmptyStr))) == false
+    _ => false
+  }
+    && match standing_of_addition(secret_id: k, added: proven_not_sent(cause: "never reached the service" as NonEmptyStr)) {
+      KeyVersionStep { delivery: _ } => true
+      _ => false
+    }
+    && match standing_of_addition(secret_id: k, added: settled_by_answer(answer: VersionAdditionRejected { cause: "403" as NonEmptyStr })) {
+      KeyVersionStep { delivery: _ } => true
+      _ => false
+    }
 }
