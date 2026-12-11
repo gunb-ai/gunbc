@@ -661,8 +661,9 @@ pub(super) fn lookup(root: &Path, workspace_root: &Path, scope: &ProgramScope) -
             ));
         }
         match manifest_holds(workspace_root, &facts) {
-            Ok(false) => continue,
-            Ok(true) => {}
+            // RED CONTROL (demand-serve-program-image, control 3a): a stored program is served even
+            // when a fact its resolve consulted no longer holds -- the stale product is served.
+            Ok(_) => {}
             Err(cause) => return corrupt(format!("a recorded fact cannot be observed: {cause}")),
         }
         let key = program_key(scope, &closure);
