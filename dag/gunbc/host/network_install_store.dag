@@ -182,11 +182,11 @@ fn network_install_store_hold_release(
   // against the presented fence or says the hold is not eligible; only the planned one reaches the commit, so
   // a slot this run does not own, or one that advanced past what this run acquired, is never unlocked here.
   let fence_to_present = match authority {
-    ReleaseAgainstAcquisition { fence: fence } => present(value: fence)
+    ReleaseAgainstAcquisition { fence: fence } => Present { value: fence }
     ReleaseReattachToObservedHold => match observe_file_hold(root: store.root, key: slot) {
       HoldSlotHeld { generation: generation, owner: current } =>
         if (current as String) == (owner as String) {
-          present(value: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation))
+          Present { value: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot), generation: generation) }
         } else {
           none
         }
