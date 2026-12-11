@@ -5,13 +5,13 @@ import std.process { ProcessExit }
 import std.algebra { Cons, Empty }
 import std.measure { Count, One, hardware_thread_count }
 import std.durable_compare_and_set { cas_generation_count }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld }
+import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, hold_fence_of, DurableHoldRef }
 import gunbc.fabric.fabric_required_build_cell {
   judge_cell_holder, ExpectGrantHolder, HolderMatches, HolderPreCutover, HolderMismatch, HeldByGrant, HeldByReservation,
 }
 import gunbc.durable_exclusive_hold_file_store {
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased,
-  file_hold_release_assess, file_hold_release_commit, observe_file_hold,
+  file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
 }
 import product.fabric.execution { Attempt, ExecutionGrant, Receipt, ExecutionReceipt, lease_resource, lease_generation_count }
 import product.fabric.sanitation { CellId, CellReadiness, CellReady, CellQuarantined, FactNotObserved, SecretsRemoved }
@@ -119,7 +119,7 @@ fn cg_release(root: NonEmptyStr, grants: List<ExecutionGrant<NonEmptyStr>>) -> B
         root: cg_store_path(root: root),
         slot_key: admitted_offer.executor,
         owner: (g.id.key as String) as DurableHoldOwnerRef,
-        acquired_generation: g.context.lease.fence.generation,
+        presented: hold_fence_of(hold: file_hold_ref(root: cg_store_path(root: root), slot_key: admitted_offer.executor), generation: g.context.lease.fence.generation),
         released_by: "witness-release" as DurableHoldReleaseRef,
       ) {
         FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
