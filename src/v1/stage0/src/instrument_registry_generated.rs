@@ -381,10 +381,10 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "interpreted-serve-parity-fixture".to_string(),
+                target: "interpreted-serve-parity-serve-seam".to_string(),
             },
             TargetProducer::InterpretedServeProgram {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/test/fixture/serve_seam_ingress.dag",
             },
         ),
         (
@@ -393,7 +393,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "interpreted-serve-parity-held".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "held",
             },
         ),
@@ -403,7 +403,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "interpreted-serve-parity-red-status".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-status",
             },
         ),
@@ -413,7 +413,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "interpreted-serve-parity-red-body".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-body",
             },
         ),
@@ -423,7 +423,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "interpreted-serve-parity-red-no-reuse-line".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-no-reuse-line",
             },
         ),
@@ -433,7 +433,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "interpreted-serve-parity-red-no-commit-line".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-no-commit-line",
             },
         ),
@@ -443,7 +443,7 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
                 target: "interpreted-serve-parity-red-boot-exit".to_string(),
             },
             TargetProducer::InterpretedServeParityWitness {
-                entry: "dag/gunbc/instruments/native_serve_fixture.dag",
+                entry: "dag/gunbc/roadmap/roadmap_ingress.dag",
                 fixture: "red-boot-exit",
             },
         ),
