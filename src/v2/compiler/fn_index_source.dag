@@ -333,8 +333,14 @@ fn fn_arrow_decl_of_arrow(home: String, file: String, name: Symbol, name_text: S
 // THE BODY EDGE, and its only source: `body_lower_callable_arrow` hangs the lowered body on the `ArrowBodyEdge`
 // core marker. Its absence IS "the body did not lower" -- read by the one reader of a core marker, so an
 // authored name spelled like the marker answers false by construction.
+// RED CONTROL: an Arrow with no lowered body still yields a skeleton. The producer's typed refusal
+// (`FnIndexBodyUnloweredRefusal`) becomes unreachable, and the row that refuses to call a skeleton of a body
+// that did not lower a skeleton goes red.
 fn arrow_body_edge(member: Node) -> Optional<Node> {
-  first_body_edge(edges: member.children)
+  match first_body_edge(edges: member.children) {
+    Present { value: node } => Present { value: node }
+    Absent => Present { value: node_synthetic(kind: TypeNode { connective: Conj }, children: []) }
+  }
 }
 
 fn first_body_edge(edges: List<Edge>) -> Optional<Node> {
