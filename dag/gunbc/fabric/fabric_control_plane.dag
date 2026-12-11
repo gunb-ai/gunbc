@@ -20,7 +20,7 @@ import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef,
   DurableHoldReleaseRefusal, HoldReleaseSlotAbsent, HoldReleaseAlreadyFree,
   HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
-  HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable, hold_fence_of,
+  HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
 }
 import product.fabric.identity { FabricIdentity, OfferKey, DemandKey, WorkKey, fabric_identity_eq }
 import product.fabric.demand { Demand }
@@ -41,7 +41,7 @@ import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquireStoreUnavailable, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
   FileHoldReleasePlan, FileHoldReleaseAssessment, FileHoldReleasePlanned, FileHoldReleaseNotEligible,
   FileHoldReleaseOutcome, FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable,
-  FileHoldReleaseKeyNotSlotAddressable, file_hold_ref,
+  FileHoldReleaseKeyNotSlotAddressable,
 }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_acquire_hold, fabric_allocation_assess_release, fabric_allocation_commit_release }
 import gunbc.fabric.fabric_floor_dispatch { floor_supply_selection }
@@ -692,7 +692,7 @@ fn end_cell_hold(
     decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "release_reserved_cell_money_generation"),
     decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "settle_reserved_cell_at"),
   ]
-  = match fabric_allocation_assess_release(store: store, key: slot_key, owner: fabric_hold_owner(reservation: reservation), presented: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: slot_key), generation: acquired_generation), released_by: fabric_hold_release_ref(reason: reason)) {
+  = match fabric_allocation_assess_release(store: store, key: slot_key, owner: fabric_hold_owner(reservation: reservation), generation: acquired_generation, released_by: fabric_hold_release_ref(reason: reason)) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
       match r {
         HoldReleaseObservationUnavailable { cause: c } =>

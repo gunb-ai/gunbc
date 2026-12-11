@@ -2,7 +2,7 @@ module gunbc.fabric.fabric_allocation_store
 
 import std.types { NonEmptyStr, String }
 import std.durable_compare_and_set { CasSlotObservation, CasGeneration, CasOutcome, CasGenerationPublicationRefused }
-import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation, Fence, hold_fence_of, DurableHoldRef }
+import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation, hold_fence_of }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly }
 import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 import gunbc.durable_cas_file_store { file_slot_store, slot_observe, slot_commit, CasGenerationPublication, VerifiedCasAttempt }
@@ -109,17 +109,19 @@ fn fabric_allocation_foreign_plan(plan_root: NonEmptyStr) -> NonEmptyStr {
   join(["the hold plan was prepared against another allocation store: ", plan_root as String], "") as NonEmptyStr
 }
 
-// ALLOCATOR RELEASE CONSUMES A PRESENTED FENCE. The fabric control plane and cell grant release an
-// ALLOCATION under previously issued reservation or settlement authority -- not a current observation. So
-// the presented fence is built by the CALLER from its own recorded material (the reservation's stored slot
-// and acquired generation, or the settlement receipt's lease resource and lease-fence generation) and handed
-// in whole; this shared assessment never manufactures the identity. It reads the live head and compares it
-// against the presented fence: an allocation that advanced (was reclaimed and re-taken) after the authority
-// was issued refuses on generation staleness, and a fence presented for another slot refuses on foreign
-// resource. The allocator's role does not launder those facts -- the recorded generation, not the observed
-// head, is what the release is fenced against.
-fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
+// ALLOCATOR RELEASE — CARRIED MIGRATION OBLIGATION (owned by the execution-attempt-one-record cell sibling).
+// The allocator (the fabric control plane's reservation release and the cell grant's settlement release) acts
+// under PREVIOUSLY ISSUED reservation or settlement authority, not a current observation. The shared
+// file_hold_release_assess now consumes a presented Fence, but these callers still carry only a generation (the
+// reservation's / receipt's recorded acquired generation): they do NOT yet conserve the acquisition hold identity
+// from issuance through reservation, receipt and settlement. So the presented fence is reconstructed HERE from the
+// OPERATED store -- exactly what the assessment did before the shared Fence existed. This reconstruction asserts NO
+// conservation of allocator resource identity: the resource facet is the operated store's own, so a cross-store
+// release (the same slot key, owner and generation in another store) is NOT fenced at this boundary. This is NOT an
+// authorized observer-release exception. The cell sibling owns acquisition-identity conservation and DELETES this
+// reconstruction in the same change, presenting the recorded acquisition fence at these call sites instead.
+fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, generation: CasGeneration, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
+  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: key), generation: generation), released_by: released_by)
 }
 
 fn fabric_allocation_commit_release(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome {
