@@ -24,7 +24,7 @@ module test.claim.dispatch_attempt_report_outcome_witness
 // Each claim creates its stage with mktemp -d, writes through attempt_state_write_at (never by a path this
 // module built), and removes the stage before it answers. Nothing outside the stage is touched.
 
-import std.types { Bool, FilePath, String }
+import std.types { Bool, FilePath, Int, String }
 import std.optional { Present }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.shell
@@ -48,6 +48,12 @@ import gunbc.roadmap.roadmap_belt_actuate {
 }
 import gunbc.roadmap.roadmap_session_placement { SessionSlotRecordsRead }
 import gunbc.roadmap.roadmap_review_role { review_verdict_schema }
+import gunbc.repository { gunbc_repository }
+import gunbc.roadmap.roadmap_publish {
+  RoadmapPublicationSubject, PublicationReceipt, PublicationReceiptOutcome,
+  ReceiptBound, ReceiptBranchNotPublished, ReceiptObservationRefused,
+  publication_receipt_json,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -67,6 +73,66 @@ data report_unrecorded_key: String = "00fedcba09876543"
 data report_head: String = "0123456789abcdef0123456789abcdef01234567"
 data report_criterion_approved: String = "criteria-met"
 data report_criterion_refused: String = "tests-run"
+data report_pr_number: Int = 4321
+data report_pr_url: String = "https://github.com/gunb-ai/gunbc/pull/4321"
+data report_observation_refusal: String = "the open pull requests could not be read: no credential"
+
+// A PUBLICATION RECEIPT THE PUBLICATION LANE ITSELF WOULD WRITE. The success fixture is a typed v2 receipt
+// built by publication_receipt_json -- the schema the decoder accepts and the subject the matcher compares --
+// because an earlier cut of this witness planted `{"schema": "roadmap-publication-receipt/v1"}` as its
+// "published" evidence and passed: a document the decoder refuses outright, whose only credential was its
+// filename. These fixtures write bytes; what the report reads out of them is the claim.
+fn report_publication_subject_at(node: String, key: String, head: String) -> RoadmapPublicationSubject {
+  RoadmapPublicationSubject {
+    node_id: node,
+    attempt_key: key,
+    repository: gunbc_repository,
+    branch: join(["dispatch/", node, "-a", key], "") as NonEmptyStr,
+    expected_base: "main" as NonEmptyStr,
+    expected_head: head,
+  }
+}
+
+fn report_receipt_with_outcome(
+  node: String,
+  key: String,
+  head: String,
+  outcome: PublicationReceiptOutcome,
+) -> String {
+  publication_receipt_json(
+    receipt: PublicationReceipt {
+      subject: report_publication_subject_at(node: node, key: key, head: head),
+      outcome: outcome,
+    },
+  )
+}
+
+fn report_bound_receipt(node: String, key: String, head: String) -> String {
+  report_receipt_with_outcome(
+    node: node,
+    key: key,
+    head: head,
+    outcome: ReceiptBound {
+      pr_number: report_pr_number,
+      url: report_pr_url as NonEmptyStr,
+      draft: false,
+    },
+  )
+}
+
+fn report_branch_not_published_receipt(node: String, key: String, head: String) -> String {
+  report_receipt_with_outcome(
+    node: node, key: key, head: head,
+    outcome: ReceiptBranchNotPublished { remote_branches_seen: 3 },
+  )
+}
+
+fn report_observation_refused_receipt(node: String, key: String, head: String) -> String {
+  report_receipt_with_outcome(
+    node: node, key: key, head: head,
+    outcome: ReceiptObservationRefused { detail: report_observation_refusal as NonEmptyStr },
+  )
+}
 
 fn report_instance(root: String) -> HostDashboardInstance {
   isolated_dashboard_instance(
@@ -156,6 +222,18 @@ fn report_directory_made(instance: HostDashboardInstance, key: String, directory
 }
 
 fn report_records_written_at(instance: HostDashboardInstance, node: String, key: String) -> Bool {
+  report_records_written_with_publication(
+    instance: instance, node: node, key: key,
+    receipt: report_bound_receipt(node: node, key: key, head: report_head),
+  )
+}
+
+fn report_records_written_with_publication(
+  instance: HostDashboardInstance,
+  node: String,
+  key: String,
+  receipt: String,
+) -> Bool {
   let commit_record = serialize_json(v: belt_commit_outcome_receipt_json(r: belt_commit_outcome_receipt(
     o: CommitRecorded { node_id: node, message: "the attempt's change" },
     attempt_key: key,
@@ -200,7 +278,7 @@ fn report_records_written_at(instance: HostDashboardInstance, node: String, key:
       node: node,
       key: key,
       member: AttemptPublicationReceipt { head_sha: report_head },
-      content: "{\"schema\": \"roadmap-publication-receipt/v1\"}",
+      content: receipt,
     )
 }
 
@@ -259,7 +337,12 @@ test fn attempts_report_shows_recorded_outcome_from_the_lab_records() -> Bool {
       && string_contains(s: j, pattern: "the report does not read the records")
       && string_contains(s: j, pattern: "\"publication_standing\": \"recorded\"")
       && string_contains(s: j, pattern: "published")
-      && string_contains(s: j, pattern: join([report_head, ".json"], ""))
+      && string_contains(s: j, pattern: "publication-bound")
+      && string_contains(s: j, pattern: report_pr_url)
+      && !string_contains(s: j, pattern: "branch-not-published")
+      && !string_contains(s: j, pattern: "publication-observation-refused")
+      && string_contains(s: j, pattern: "\"audit_standing_basis\": \"historical")
+      && string_contains(s: j, pattern: "\"review_standing_basis\": \"historical")
       && !string_contains(s: j, pattern: "\"change_standing\": \"unrecorded\"")
       && !string_contains(s: j, pattern: "\"audit_standing\": \"unrecorded\"")
       && !string_contains(s: j, pattern: "\"review_standing\": \"unrecorded\"")

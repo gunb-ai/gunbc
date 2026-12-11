@@ -139,16 +139,25 @@ fn worker_process_evidence_detail(evidence: WorkerProcessEvidence) -> String {
 // (gunbc.roadmap.roadmap_belt_actuate belt_attempt_recorded_outcome_for_instance).
 // THE RECORDED ARM CARRIES THE WORD ITS OWN RECORD'S AUTHORITY RENDERS (review_verdict_key for a verdict,
 // belt_commit_outcome_kind_key for a commit outcome), so no consumer re-spells a verdict vocabulary here.
+// THE FOURTH ARM IS NOT A SYNONYM FOR EITHER OF THE OTHER TWO (gunbc.roadmap.roadmap_publish
+// publication_receipt_subject_match, whose note states the same distinction one layer down). OutcomeRefused
+// is a record that was READ, decoded cleanly and turns out to be about a different subject -- a receipt for
+// another node, another attempt, another repository. Absent means nothing was established; unreadable means
+// a read could not be made; refused means an answer arrived to the wrong question. Collapsing refusal into
+// either neighbour is how a copied document comes to answer for an attempt: as unrecorded it hides a fact
+// somebody wrote, and as recorded it reports a publication this attempt never had.
 type AttemptOutcomeStanding
   = OutcomeRecorded { standing: NonEmptyStr, detail: String }
   | OutcomeUnrecorded { reason: NonEmptyStr }
   | OutcomeUnreadable { cause: NonEmptyStr }
+  | OutcomeRefused { reason: NonEmptyStr }
 
 fn attempt_outcome_standing_label(standing: AttemptOutcomeStanding) -> String {
   match standing {
     OutcomeRecorded { standing: _, detail: _ } => "recorded"
     OutcomeUnreadable { cause: _ } => "unreadable"
     OutcomeUnrecorded { reason: _ } => "unrecorded"
+    OutcomeRefused { reason: _ } => "refused"
   }
 }
 
@@ -158,6 +167,7 @@ fn attempt_outcome_standing_detail(standing: AttemptOutcomeStanding) -> String {
       if d == "" { word as String } else { join([word as String, ": ", d], "") }
     OutcomeUnrecorded { reason: r } => r as String
     OutcomeUnreadable { cause: c } => c as String
+    OutcomeRefused { reason: r } => r as String
   }
 }
 

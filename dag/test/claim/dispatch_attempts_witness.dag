@@ -7,7 +7,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_spawn_session_uuid, AttemptOutcomeRow,
 }
 import gunbc.worker_lifecycle.worker_lifecycle {
-  AttemptRecordedOutcome, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable,
+  AttemptRecordedOutcome, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable, OutcomeRefused,
 }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_session_placement { SessionSlotRecordsRead, SessionSlotRecordsRefused }
@@ -161,6 +161,18 @@ test fn attempts_outcome_standings_come_from_records_never_a_branch_constant() -
       publication: OutcomeUnrecorded { reason: "the attempt recorded no publication directory" },
     })],
   )
+  let refused = belt_attempts_observed_json(
+    a: outcome_attempt,
+    slots: SessionSlotRecordsRead { records: [], unreadable: [] },
+    outcomes: [outcome_row(recorded: AttemptRecordedOutcome {
+      change: OutcomeRecorded { standing: "change produced", detail: "commit c0ffee1 landed" },
+      audit: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      review: OutcomeRecorded { standing: "approved", detail: "approve over c0ffee1" },
+      publication: OutcomeRefused {
+        reason: "the publication receipt this attempt holds is evidence about another subject: attempt_key is 1234567890abcdef here and 00fedcba09876543 in the receipt",
+      },
+    })],
+  )
   let ungathered = belt_attempts_observed_json(a: outcome_attempt, slots: SessionSlotRecordsRead { records: [], unreadable: [] }, outcomes: [])
   let recorded_ok = string_contains(s: recorded, pattern: "\"change_standing\": \"recorded\"")
     && string_contains(s: recorded, pattern: "change produced")
@@ -190,7 +202,14 @@ test fn attempts_outcome_standings_come_from_records_never_a_branch_constant() -
     && string_contains(s: ungathered, pattern: "no per-attempt outcome records were gathered for this attempt")
     && string_contains(s: ungathered, pattern: "\"change_standing\": \"unreadable\"")
     && !string_contains(s: ungathered, pattern: ": \"recorded\"")
-  return recorded_ok && unrecorded_ok && unreadable_ok && ungathered_ok
+  let refused_ok = string_contains(s: refused, pattern: "\"publication_standing\": \"refused\"")
+    && string_contains(s: refused, pattern: "another subject")
+    && string_contains(s: refused, pattern: "00fedcba09876543")
+    && !string_contains(s: refused, pattern: "\"publication_standing\": \"recorded\"")
+    && !string_contains(s: refused, pattern: "published")
+    && string_contains(s: refused, pattern: "\"change_standing\": \"recorded\"")
+    && string_contains(s: refused, pattern: "\"audit_standing\": \"recorded\"")
+  return recorded_ok && unrecorded_ok && unreadable_ok && ungathered_ok && refused_ok
 }
 
 test fn attempts_refusal_is_loud_on_the_wire() -> Bool {

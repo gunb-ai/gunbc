@@ -197,7 +197,7 @@ import gunbc.worker_lifecycle {
   process_identity_evidence_label,
   transcript_evidence_label,
   terminal_outcome_evidence_label,
-  AttemptOutcomeStanding, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable,
+  AttemptOutcomeStanding, OutcomeRecorded, OutcomeUnrecorded, OutcomeUnreadable, OutcomeRefused,
   AttemptRecordedOutcome, attempt_outcome_standing_label, attempt_outcome_standing_detail,
   attempt_outcome_unrecorded_outcome, attempt_outcome_unreadable_outcome,
 }
@@ -343,6 +343,7 @@ import gunbc.roadmap.roadmap_publish {
   PublicationReceiptSource,
   ReceiptSourceAbsent, ReceiptSourcePresent, ReceiptSourceUnreadable,
   publication_receipt_json,
+  publication_receipt_outcome_json,
   publication_receipt_outcome_key,
   publication_receipt_offers_the_expected_head,
 }
@@ -5775,6 +5776,17 @@ fn belt_attempt_worst_verdict_word(decoded: List<AttemptVerdictFileReading>) -> 
   }
 }
 
+// THE AUDIT AND REVIEW LANES AGGREGATE, THEY DO NOT RESOLVE. Each attempt records one verdict file per head
+// (and, for review, one per head and criterion), so a worker that pushed during review leaves the approval of
+// the old head beside the changes-requested of the new one. The fold reports the WORST of every file the
+// directory lists, which is the safe direction -- a stale approval never outvotes a live refusal -- but it is
+// not the current head's effective verdict, and nothing downstream may settle an attempt from it. So the
+// aggregate carries its own basis on the wire rather than leaving the reader to guess how a word was produced:
+// a consumer that needs the current head's verdict must ask for that head's file, which is stage 1's work, and
+// a consumer that reads this field reads a history.
+data belt_attempt_verdict_standing_basis: String =
+  "historical: the worst verdict across every head and round this attempt recorded, not the current head's effective verdict"
+
 // THE FOLD OVER ONE DIRECTORY'S VERDICTS. Any unreadable or undecodable verdict refuses the whole standing --
 // a roster with a hole in it does not know its own verdict -- and only a positively listed directory that
 // holds no verdict mints the unrecorded arm with its reason.
@@ -5901,7 +5913,110 @@ fn belt_attempt_review_standing(store: AttemptState) -> AttemptOutcomeStanding {
   }
 }
 
-fn belt_attempt_publication_standing(store: AttemptState) -> AttemptOutcomeStanding {
+// THE HEAD THE ATTEMPT'S OWN COMMIT RECORD SETTLES, which is the only head a publication receipt can be
+// about. Decoded by the SAME decoder the change lane uses -- one decoder per record -- so the head the report
+// publishes against cannot drift from the head it reports as changed.
+type AttemptRecordedHead
+  = AttemptHeadRecorded { head_sha: String }
+  | AttemptHeadUnrecorded { reason: String }
+  | AttemptHeadUnreadable { cause: String }
+
+fn belt_attempt_recorded_head(store: AttemptState, node_id: String, attempt_key: String) -> AttemptRecordedHead {
+  match attempt_state_observe(store: store, member: AttemptCommitOutcomeLast) {
+    FilesystemFileAbsent(_) =>
+      AttemptHeadUnrecorded {
+        reason: "the commit step wrote no outcome record, so no head was settled for this attempt",
+      }
+    FilesystemFileRead { path: _, content } =>
+      match belt_commit_record_decode(content: content, node_id: node_id, attempt_key: attempt_key) {
+        CommitRecordRefused { reason } => AttemptHeadUnreadable { cause: reason }
+        CommitRecordPredatesHead =>
+          AttemptHeadUnreadable {
+            cause: "the commit step's record predates its head binding, so which head it settled is unknown",
+          }
+        CommitRecordDecoded { kind: _, outcome, head_sha, detail: _ } =>
+          match head_sha {
+            Present { value: h } => AttemptHeadRecorded { head_sha: h }
+            Absent =>
+              AttemptHeadUnrecorded {
+                reason: join(
+                  ["the commit step recorded ", outcome, " without naming a head, so there is no head to publish"],
+                  "",
+                ),
+              }
+          }
+      }
+    FilesystemFileIndeterminate { cause } => AttemptHeadUnreadable { cause: cause }
+    FilesystemFileObservationsDisagree { path: _, cause } => AttemptHeadUnreadable { cause: cause }
+    FilesystemFileSubjectRefused { directory: _, name: held, cause } =>
+      AttemptHeadUnreadable { cause: join([held, ": ", cause], "") }
+  }
+}
+
+// THE SUBJECT A RECEIPT MUST ANSWER, built by the publication lane's own builder from what the ATTEMPT
+// RECORDED: its node, its attempt key, the branch its listing carries, the instance's publication base, and
+// the head its commit record settled -- against the repository this lab publishes to (gunbc.repository
+// gunbc_repository, the one row that says which repository this program lives in, and the same row
+// gunbc.roadmap.roadmap_publication_helper cites for the helper's anonymous read). A receipt about any other
+// subject is refused by the lane's matcher, never read as this attempt's publication; and where the attempt
+// records no head there is no subject to check against, which the lane reports as unobserved and this reader
+// refuses to paint around.
+fn belt_attempt_publication_subject(
+  store: AttemptState,
+  node_id: String,
+  attempt_key: String,
+  branch: String,
+  base_branch: NonEmptyStr,
+) -> PublicationSubjectObservation {
+  match belt_attempt_recorded_head(store: store, node_id: node_id, attempt_key: attempt_key) {
+    AttemptHeadRecorded { head_sha } =>
+      belt_publication_subject_for(
+        node_id: node_id,
+        attempt_key: attempt_key,
+        branch: branch,
+        base_branch: base_branch,
+        head: WorktreeHeadObserved { revision: head_sha as NonEmptyStr },
+        repository: gunbc_repository,
+      )
+    AttemptHeadUnrecorded { reason } => PublicationSubjectUnobserved { reason: reason }
+    AttemptHeadUnreadable { cause } => PublicationSubjectUnobserved { reason: cause }
+  }
+}
+
+// THE ONE RECEIPT THIS ATTEMPT CAN BE JUDGED BY: the file its own settled head addresses. Read through the
+// store's observe authority so an absent file, an unreadable file and a directory that is not a directory
+// subject stay three answers, not one -- the publication lane's own ReceiptSource coproduct, whose note
+// records that folding absent and unreadable together there was a fail-open.
+fn belt_attempt_publication_source(
+  store: AttemptState,
+  subject: RoadmapPublicationSubject,
+) -> PublicationReceiptSource {
+  match attempt_state_observe(
+    store: store,
+    member: AttemptPublicationReceipt { head_sha: subject.expected_head as String },
+  ) {
+    FilesystemFileAbsent(_) => ReceiptSourceAbsent
+    FilesystemFileRead { path: _, content } => ReceiptSourcePresent { text: content }
+    FilesystemFileIndeterminate { cause } => ReceiptSourceUnreadable { detail: cause }
+    FilesystemFileObservationsDisagree { path: _, cause } => ReceiptSourceUnreadable { detail: cause }
+    FilesystemFileSubjectRefused { directory: _, name: held, cause } =>
+      ReceiptSourceUnreadable { detail: join([held, ": ", cause], "") }
+  }
+}
+
+// PUBLICATION IS WHAT THE RECEIPT SAYS IT IS, AND NOTHING ELSE. The file's name is an address, not an answer:
+// an earlier cut of this reader listed the receipt FILENAMES and reported `published` for any of them, so a
+// receipt recording ReceiptBranchNotPublished, ReceiptHeadDiverged, ReceiptBindingAmbiguous or
+// ReceiptObservationRefused -- four refusals gunbc.roadmap.roadmap_publish distinguishes on purpose, and
+// every one of them a failed or unstarted publication -- was served to the lab as a publication that
+// happened. The fix is not a second decoder or a second vocabulary: the bytes go to the publication lane's
+// own authority (publication_evidence_for, which decodes once and compares all six subject fields), the
+// standing word is that lane's durable outcome key, and only its offers-the-expected-head predicate earns
+// the word `published`. A filename, a schema literal or a directory listing proves nothing here.
+fn belt_attempt_publication_standing(
+  store: AttemptState,
+  subject_observation: PublicationSubjectObservation,
+) -> AttemptOutcomeStanding {
   match belt_attempt_read_directory(store: store, directory: AttemptDirectoryPublication) {
     AttemptDirectoryAbsent =>
       OutcomeUnrecorded { reason: "the attempt recorded no publication directory" as NonEmptyStr }
@@ -5914,7 +6029,45 @@ fn belt_attempt_publication_standing(store: AttemptState) -> AttemptOutcomeStand
       if count(receipts) == 0 {
         OutcomeUnrecorded { reason: "the attempt's publication directory holds no receipt" as NonEmptyStr }
       } else {
-        OutcomeRecorded { standing: "published" as NonEmptyStr, detail: join(receipts, "; ") }
+        match subject_observation {
+          PublicationSubjectUnobserved { reason } =>
+            OutcomeUnreadable {
+              cause: join([
+                "the attempt's publication directory holds ", to_string(count(receipts)),
+                " receipt(s) and the report has no subject to check them against: ", reason,
+              ], "") as NonEmptyStr,
+            }
+          PublicationSubjectObserved { subject } =>
+            match publication_evidence_for(
+              expected: subject,
+              source: belt_attempt_publication_source(store: store, subject: subject),
+            ) {
+              EvidenceAbsent =>
+                OutcomeUnrecorded {
+                  reason: join([
+                    "the attempt recorded no publication receipt at the head its commit step settled (",
+                    subject.expected_head as String, ")",
+                  ], "") as NonEmptyStr,
+                }
+              EvidenceUnreadable { reason } => OutcomeUnreadable { cause: reason as NonEmptyStr }
+              EvidenceForAnotherSubject { field, expected: e, found: f } =>
+                OutcomeRefused {
+                  reason: join([
+                    "the publication receipt this attempt holds is evidence about another subject: ",
+                    field as String, " is ", e, " here and ", f, " in the receipt",
+                  ], "") as NonEmptyStr,
+                }
+              EvidenceForSubject { receipt } =>
+                OutcomeRecorded {
+                  standing: if publication_receipt_offers_the_expected_head(outcome: receipt.outcome) {
+                    "published" as NonEmptyStr
+                  } else {
+                    publication_receipt_outcome_key(outcome: receipt.outcome)
+                  },
+                  detail: serialize_json(v: publication_receipt_outcome_json(outcome: receipt.outcome)),
+                }
+            }
+        }
       }
     }
   }
@@ -5928,6 +6081,7 @@ fn belt_attempt_recorded_outcome_for_instance(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
   attempt_key: String,
+  branch: String,
 ) -> AttemptRecordedOutcome {
   let node = node_id as String
   match attempt_state_presence_at(instance: instance, node: node, attempt_key: attempt_key) {
@@ -5946,7 +6100,16 @@ fn belt_attempt_recorded_outcome_for_instance(
             change: belt_attempt_change_standing(store: store, node_id: node, attempt_key: attempt_key),
             audit: belt_attempt_audit_standing(store: store),
             review: belt_attempt_review_standing(store: store),
-            publication: belt_attempt_publication_standing(store: store),
+            publication: belt_attempt_publication_standing(
+              store: store,
+              subject_observation: belt_attempt_publication_subject(
+                store: store,
+                node_id: node,
+                attempt_key: attempt_key,
+                branch: branch,
+                base_branch: instance.publication_base_branch,
+              ),
+            ),
           }
       }
   }
@@ -5965,6 +6128,7 @@ fn belt_attempt_outcome_rows_for_instance(
       instance: instance,
       node_id: a.node_id as RoadmapNodeId,
       attempt_key: a.attempt_key,
+      branch: a.branch as String,
     ),
   })
 }
@@ -6022,8 +6186,10 @@ fn belt_attempts_json_value(a: BeltAttempts, slots: SessionSlotRecords, outcomes
             json_kv(key: "change_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.change))),
             json_kv(key: "audit_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.audit))),
             json_kv(key: "audit_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.audit))),
+            json_kv(key: "audit_standing_basis", value: json_string(s: belt_attempt_verdict_standing_basis)),
             json_kv(key: "review_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.review))),
             json_kv(key: "review_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.review))),
+            json_kv(key: "review_standing_basis", value: json_string(s: belt_attempt_verdict_standing_basis)),
             json_kv(key: "publication_standing", value: json_string(s: attempt_outcome_standing_label(standing: evidence.recorded.publication))),
             json_kv(key: "publication_detail", value: json_string(s: attempt_outcome_standing_detail(standing: evidence.recorded.publication))),
           ])
