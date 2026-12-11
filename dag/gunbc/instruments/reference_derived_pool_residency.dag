@@ -536,7 +536,40 @@ fn pool_and_fold(
   let context = v2.lens.module_graph.reference_derived_context_for_items(items: items)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
-  let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: items)
+  // THE TREE-RELEASE BEFORE THE FOLD (producer-bounded leaf, gunbc#17716; operator-approved replan
+  // via stern-ant-257 msg_186b6811). At this point the entry-mode fill behind the context has READ
+  // the located trees - AuthoredFacts are minted, the keyed name table (pool) is built - and the
+  // fold proper reads only pool, roots_by_path and the context: no consumer of the projection ever
+  // reads item.tree here (the fold's root arrives from roots_by_path, per the pool-constructor
+  // ruling). The caller's located population is therefore the ONLY structure still holding every
+  // parsed tree across the long fold - the located-trees carrier the #11738 composition measured at
+  // ~80% of the census-resolve gap. Project it to the minimal located carrier (path, root, the two
+  // symbol lists), releasing the trees; the trees_released peak row shows the fold no longer pays
+  // them. The GUARD below fail-closes rather than let the release go vacuous.
+  let minimal_items = std.algebra.list_map(
+    xs: items,
+    f: fn(item) {
+      v2.lens.module_graph.LocatedModuleRoot {
+        path: item.path,
+        root: item.root,
+        tree: Absent,
+        record_declarations: item.record_declarations,
+        resource_declarations: item.resource_declarations
+      }
+    }
+  )
+  let _released_line = mark(
+    field: "trees_released_before_fold",
+    value: to_string(value: std.algebra.length(xs: minimal_items))
+  )
+  let _released_peak = mark_peak(stage: "trees_released")
+  if std.algebra.length(xs: minimal_items) == 0 && std.algebra.length(xs: facts) > 0 {
+    let _guard_line = mark(field: "refused_stage", value: "tree_release_guard")
+    std.process.exit_failure(
+      reason: "rdpr: tree-release guard - importer facts are present but the located population is empty; refusing an empty projection rather than measuring nothing"
+    )
+  } else {
+  let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: minimal_items)
   let fold = std.algebra.fold_list(
     xs: filter(
       xs: facts,
@@ -564,6 +597,7 @@ fn pool_and_fold(
       std.process.ExitSuccess
     }
   }
+  }
 }
 
 // The fold, as a value. pool_and_fold is the reporting form (it prints the pool rows and the digest);
@@ -578,7 +612,35 @@ fn fold_outcome(
   let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: items)
   let context = v2.lens.module_graph.reference_derived_context_for_items(items: items)
   let _lines = mark_pool(pool: pool, items: items)
-  let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: items)
+  // THE SAME TREE-RELEASE as pool_and_fold (twin discipline: identical production calls, identical
+  // order, so a control cannot drift from the reporting form). See pool_and_fold for the ruling.
+  let minimal_items = std.algebra.list_map(
+    xs: items,
+    f: fn(item) {
+      v2.lens.module_graph.LocatedModuleRoot {
+        path: item.path,
+        root: item.root,
+        tree: Absent,
+        record_declarations: item.record_declarations,
+        resource_declarations: item.resource_declarations
+      }
+    }
+  )
+  if std.algebra.length(xs: minimal_items) == 0 && std.algebra.length(xs: facts) > 0 {
+    refused(
+      stage: "tree_release_guard",
+      diagnostics: v2.std.diagnostic.diagnostics_fatal(
+        d: v2.std.diagnostic.diagnostics_singleton(
+          d: v2.std.diagnostic.Diagnostic {
+            reason: ^rdpr_tree_release_guard,
+            at: v2.std.diagnostic.Textual { file: ^rdpr_tree_release_guard, extent: v2.std.diagnostic.WholeFile },
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+          }
+        )
+      )
+    )
+  } else {
+  let roots_by_path = v2.lens.module_graph.reference_derived_roots_by_path(items: minimal_items)
   let fold = std.algebra.fold_list(
     xs: filter(
       xs: facts,
@@ -593,6 +655,7 @@ fn fold_outcome(
     }
   )
   v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+  }
 }
 
 // ---------------------------------------------------------------- PERTURBATION CONTROL
