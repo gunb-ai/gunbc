@@ -26,11 +26,11 @@ import gunbc.roadmap.roadmap_attempt_metering {
   MeteredRole, metered_role_eq, metering_roster_for_attempt, metering_roster_launches, RosterRefused,
   MeteredAttemptsObserved, MeteredAttemptsRefused, metering_attempt_index, metering_attempt_index_admit,
 }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, node_criteria_digest, node_sizing_derivation }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, ClaimGrain, Pathless, node_criteria_digest, node_sizing_derivation }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_close_history, roadmap_operator_node_closed, AcceptanceFound, AcceptanceAbsent, ClosedStatusUnreadable }
 import gunbc.roadmap.roadmap_node_terminality { BeltNodeLineageTerminal, LineageOpen, LineageTerminal, LineageRetired, LineageTerminalUnreadable, belt_node_lineage_terminal_read }
 import gunbc.roadmap.roadmap_event_carrier { RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, CarrierClosed, RoadmapEventsRead, EventsRead, EventsReadRefused }
-import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired }
+import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, RoadmapNodeStanding, roadmap_issue_state, roadmap_standing_is_retired, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse }
 import gunbc.roadmap.roadmap_spawner { SpawnFrontier, spawn_frontier, doc_all_nodes }
 import gunbc.roadmap.roadmap_status { line_ticket, node_title }
 import gunbc.roadmap.roadmap_review_role {
@@ -957,6 +957,11 @@ type AttemptStateInitialization
 // current attempt is constructive proof that admission, workspace creation and event-capture
 // initialization preceded launch; the progress route validates the admitted receipt rather than
 // inferring stages from a tmux name.
+// THE STAMP TRAVELS WITH THE SPAWN. `probed_at` is the clock the dispatch was decided at, read once by the
+// route that spawns (belt_actuate_spawn_member, belt_actuate_spawn_for_instance's caller) and carried to the
+// one write that needs a time: the claim the automatic dispatch opens. The spawn already refuses when the
+// clock is unobservable ("an attempt without a stamp would collide with a later one"), so by the time this
+// runs the stamp is an OBSERVED fact, and the claim is stamped with the same instant its attempt was.
 fn belt_attempt_state_initialize_for_instance(
   instance: HostDashboardInstance,
   node: RoadmapNode,
@@ -967,6 +972,7 @@ fn belt_attempt_state_initialize_for_instance(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   executor: DispatchExecutorOrigin,
+  probed_at: String,
 ) -> AttemptStateInitialization {
   match attempt_state_open(instance: instance, node: node.node as String, attempt_key: attempt_key) {
     AttemptStateUnready { detail } =>
@@ -1064,7 +1070,7 @@ fn belt_attempt_state_initialize_for_instance(
                                             executor: executor,
                                           ) {
                                             SpawnOriginRecorded =>
-                                              match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
+                                              match attempt_request_binding_commit_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
                                                 RequestBindingCommitted { binding: _ } => AttemptStateInitialized
                                                 RequestBindingCommitRefused { step, detail } =>
                                                   AttemptStateInitializationFailed { step: step, detail: detail }
@@ -3449,13 +3455,13 @@ fn belt_actuate_spawn_with_origin(
         BeltPlacementRefused { detail } =>
           SpawnNotAdmitted { node_id: node.node as String, refusal: LaunchNoPlacementGrant { detail: detail } }
         BeltPlacementNotHeld =>
-          belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: none, request: request, process_fingerprint: process_fingerprint, run: run)
+          belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: none, request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at)
         BeltPlacementHeld { held } =>
           belt_spawn_release_unless_spawned(
             held: held,
             provider_wire_label: provider_wire_label,
             launch: launch,
-            outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run),
+            outcome: belt_spawn_admitted(prepared: prepared, workdir: workdir, admission_receipt: admission_receipt, provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding, placement: Present { value: held }, request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at),
           )
       }
       }
@@ -3579,6 +3585,7 @@ fn belt_spawn_admitted(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   run: DispatchWorkerRun,
+  probed_at: String,
 ) -> BeltSpawnOutcome
   admit_callers: [
     decl_ref(module_path: "gunbc.roadmap.roadmap_belt_actuate", decl_name: "belt_actuate_spawn_with_origin"),
@@ -3592,7 +3599,7 @@ fn belt_spawn_admitted(
   match belt_spawn_stage(
     prepared: prepared, workdir: workdir, admission_receipt: admission_receipt,
     provider_wire_label: provider_wire_label, launch: launch, cmds: cmds, binding: binding,
-    request: request, process_fingerprint: process_fingerprint, run: run,
+    request: request, process_fingerprint: process_fingerprint, run: run, probed_at: probed_at,
   ) {
     Present { value: failed } => failed
     Absent =>
@@ -3840,6 +3847,7 @@ fn belt_spawn_stage(
   request: AttemptLaunchRequest,
   process_fingerprint: NonEmptyStr,
   run: DispatchWorkerRun,
+  probed_at: String,
 ) -> BeltSpawnOutcome? {
   let addressing = belt_spawn_addressing(prepared: prepared)
   let instance = addressing.instance
@@ -3898,6 +3906,7 @@ fn belt_spawn_stage(
                           request: request,
                           process_fingerprint: process_fingerprint,
                           executor: prepared_attempt_executor_origin(prepared: prepared),
+                          probed_at: probed_at,
                         ) {
                           AttemptStateInitializationFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
                           AttemptStateInitialized =>
@@ -4155,7 +4164,13 @@ fn belt_actuate_spawn_member(instance: HostDashboardInstance, m: DispatchMember,
             node: node,
             probed_at: probed_at as String,
             launch: launch,
-            request: LaunchAutonomous,
+            // THE TIMER DECLARES NO LEAF, so a decomposed item's fresh dispatch fails closed at the grain
+            // guard before any work starts (gunbc.roadmap.roadmap_attempt_request_binding
+            // attempt_request_binding_commit_for_instance, step "dispatch-claim-grain"). That pause is the
+            // ruling, not an accident of this call: the producer that selects the leaf (the brief's belt)
+            // must render its selection into this declaration, and one selection then feeds both the brief
+            // and the claim. A whole-item (undecomposed) item is unaffected: Pathless is its fact.
+            request: LaunchAutonomous { grain: Pathless },
             executor: ExecutorDefault,
           )
         Absent =>
@@ -12724,12 +12739,14 @@ fn belt_launch_host_standing(instance: HostDashboardInstance) -> LaunchHostStand
 fn belt_dispatch_node_for_instance(
   instance: HostDashboardInstance,
   node_id: String,
+  grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged(
     instance: instance,
     standing: belt_launch_host_standing(instance: instance),
     graph: launch_graph_of_projection(proj: roadmap_plan_projection()),
     node_id: node_id,
+    grain: grain,
   )
 }
 
@@ -12807,13 +12824,19 @@ fn belt_dispatch_node_for_instance_over(
 // admission decides on and mints into the LaunchIdentity, and that cause is what lets this dispatch
 // CONTINUE a lineage whose review requested changes (belt_spawn_route_for_decision) where the timer's
 // wake may not. Its request carries no claim (LaunchAutonomous: no requester), which is a separate
-// fact. The graph is the caller's -- belt_dispatch_node_for_instance supplies the live projection -- so
-// the route's cause is witnessable over a fixture graph without reading the live carrier.
+// fact -- but it carries the LEAF IT DISPATCHES, and that is not optional: the caller declares it in the
+// same three coordinates the assign form takes (gunbc.roadmap.roadmap_event_log roadmap_claim_grain_parse),
+// and an automatic dispatch of a DECOMPOSED item that declares none fails closed at the grain guard
+// inside the launch commit (gunbc.roadmap.roadmap_attempt_request_binding
+// attempt_request_binding_commit_for_instance), naming the guard's own reason. The graph is the caller's --
+// belt_dispatch_node_for_instance supplies the live projection -- so the route's cause is witnessable over
+// a fixture graph without reading the live carrier.
 fn belt_dispatch_node_staged(
   instance: HostDashboardInstance,
   standing: LaunchHostStanding,
   graph: LaunchGraphStanding,
   node_id: String,
+  grain: ClaimGrain,
 ) -> BeltSpawnOutcome {
   belt_dispatch_node_staged_over(
     instance: instance,
@@ -12821,7 +12844,7 @@ fn belt_dispatch_node_staged(
     graph: graph,
     merged: authored_merged_prs(),
     node_id: node_id,
-    request: LaunchAutonomous,
+    request: LaunchAutonomous { grain: grain },
     executor: ExecutorDefault,
     cause: Operator,
   )
@@ -13130,6 +13153,38 @@ fn belt_dispatch_instance_named(id: String) -> HostDashboardInstance? {
   }
 }
 
+data belt_dispatch_leaf_env_var: NonEmptyStr = "GUNBC_BELT_LEAF" as NonEmptyStr
+
+// THE LEAF THE CALLER DECLARES, in the one spelling the CLI takes: three coordinates separated by '/',
+// exactly the three the assign form names leaf_stage, leaf_piece and leaf_member. An ABSENT or empty
+// declaration is not a malformed one: it means "no leaf declared", which this parser answers Pathless and
+// the grain guard then judges -- admitted for an item with no decomposition (Pathless is its fact), refused
+// for a decomposed one (the launch fails closed naming the guard's reason). A MALFORMED declaration is the
+// caller's error and is refused HERE, in the CLI's own words, before anything is admitted or staged: a
+// hand-typed "0/1" is not a declaration of nothing. The index law itself is not re-spelled here -- the
+// three words go to the one parser every Claimed producer uses (gunbc.roadmap.roadmap_event_log
+// roadmap_claim_grain_parse), so the CLI has no private opinion about what a leaf coordinate is.
+fn belt_dispatch_leaf_declaration_parse(node_id: RoadmapNodeId, declaration: String) -> ClaimGrainParse {
+  let words = split(s: trim(s: declaration), delimiter: "/")
+  if declaration == "" || trim(s: declaration) == "" {
+    roadmap_claim_grain_parse(node: node_id, leaf_stage: "", leaf_piece: "", leaf_member: "")
+  } else if count(words) != 3 {
+    Malformed { field: belt_dispatch_leaf_env_var as String, why: join(["expected three coordinates <stage>/<piece>/<member>, got ", to_string(value: count(words)), " -- an undeclared leaf is a dispatch with the variable unset, not a shorter spelling"], "") }
+  } else {
+    match words[0] {
+      Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the first coordinate is missing" }
+      Present { value: stage } => match words[1] {
+        Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the second coordinate is missing" }
+        Present { value: piece } => match words[2] {
+          Absent => Malformed { field: belt_dispatch_leaf_env_var as String, why: "the third coordinate is missing" }
+          Present { value: member } =>
+            roadmap_claim_grain_parse(node: node_id, leaf_stage: stage, leaf_piece: piece, leaf_member: member)
+        }
+      }
+    }
+  }
+}
+
 fn belt_dispatch_node_cli() -> ProcessExit {
   match shell.Env.Get(name: belt_dispatch_env_var).value {
     Absent =>
@@ -13142,11 +13197,26 @@ fn belt_dispatch_node_cli() -> ProcessExit {
           Absent =>
             exit_failure(reason: "belt_dispatch_node_cli: GUNBC_BELT_INSTANCE_ID is unset, empty or names no admitted instance (srv1-live or srv2-deploy) — refusing before anything stages")
           Present { value: instance } =>
-            let r = belt_dispatch_node_for_instance(instance: instance, node_id: v)
-            if belt_dispatch_result_ok(r: r) {
-              ExitSuccess
-            } else {
-              exit_failure(reason: serialize_json(v: belt_spawn_outcome_json(o: r)))
+            // THE LEAF IS DECLARED HERE OR NOWHERE. A malformed declaration is refused before the dispatch is
+            // even attempted; an absent one reaches the launch as Pathless and the guard decides, so the
+            // refusal a caller gets for a decomposed item is the guard's own typed reason and not the CLI's
+            // guess about what the item's decomposition means.
+            match belt_dispatch_leaf_declaration_parse(
+              node_id: v as NonEmptyStr as RoadmapNodeId,
+              declaration: match shell.Env.Get(name: belt_dispatch_leaf_env_var).value {
+                Absent => ""
+                Present { value: declared } => declared
+              },
+            ) {
+              Malformed { field, why } =>
+                exit_failure(reason: join(["belt_dispatch_node_cli: ", field, " is malformed: ", why, " — refusing before anything stages (fail-closed)"], ""))
+              Parsed { grain } =>
+                let r = belt_dispatch_node_for_instance(instance: instance, node_id: v, grain: grain)
+                if belt_dispatch_result_ok(r: r) {
+                  ExitSuccess
+                } else {
+                  exit_failure(reason: serialize_json(v: belt_spawn_outcome_json(o: r)))
+                }
             }
         }
       }
@@ -18780,7 +18850,13 @@ fn belt_operator_order_dispatch_for_instance(instance: HostDashboardInstance, or
             instance: instance,
             plan: fn() { roadmap_plan_projection_for_instance(instance: instance) },
             node_id: order.node_id as String,
-            request: LaunchAutonomous,
+            // THE ORDER NAMES ITS NODE AND NOT ITS LEAF: an order row carries no leaf coordinate
+            // (gunbc.roadmap.roadmap_operator_order OperatorOrderRow), and a leaf the order never named would
+            // be a fabricated fact. So the dispatch declares none, and a decomposed item's order launch fails
+            // closed at the grain guard -- the same pause as the timer's fresh dispatch, for the same reason,
+            // lifted by the same follow-up (the producer that selects the leaf renders its selection into the
+            // declaration; for an order, that means the order row grows the coordinate it already implies).
+            request: LaunchAutonomous { grain: Pathless },
             executor: ExecutorDefault,
             cause: OperatorOrder { order_id: order.order_id },
           ),

@@ -1,14 +1,25 @@
 module gunbc.roadmap.roadmap_attempt_request_binding
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import std.optional { Present, Absent }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, ClaimGrain }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventEnvelope, RoadmapEventId, roadmap_claim_return_to, roadmap_history_unordered_reason,
+  RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated,
+  roadmap_claim_return_to, roadmap_history_unordered_reason, roadmap_event_heads,
 }
+import gunbc.principal_projection {
+  PrincipalRef, fabric_workflow_principal, gunbc_principal_authority, gunbc_workflows_principal_namespace,
+}
+import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, launch_cause_kind_label }
+import gunbc.roadmap.roadmap_decomposition {
+  ClaimedGrainVerdict, Admitted, Refused, roadmap_claimed_grain_admissible, roadmap_claimed_grain_refusal_text,
+}
+import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, AssignIssue, issue_command_apply }
 import gunbc.roadmap.roadmap_event_carrier {
-  roadmap_event_carrier_layout_for_instance, roadmap_events_read, RoadmapEventsRead, EventsRead, EventsReadRefused,
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read, RoadmapEventsRead, EventsRead, EventsReadRefused,
   CarrierClosed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed,
+  roadmap_operation_identity_valid, RoadmapEventAppend, EventAppended, EventAlreadyPresent, EventAppendRefused,
 }
 import gunbc.roadmap.roadmap_attempt_request_record {
   AttemptRequestBinding, RequestClaimBound, RequestAutonomous,
@@ -23,10 +34,28 @@ import gunbc.roadmap.roadmap_attempt_request_record {
 // assign route holds that id the moment the claim is appended and hands it to the dispatch it
 // triggers. This type is that hand-off. It is NOT read back from the issue later -- by the time an
 // attempt initializes, another claim may be the current one, and binding whichever claim is current
-// would address this attempt's result to a request that did not cause it. A dispatch nobody's claim
-// caused (the timer's, or an operator pressing dispatch) is LaunchAutonomous: no requester, never a
-// request whose identity went unobserved. Every attempt starts its own lineage
-// (gunbc.plans.harness_session_lifecycle, slice S1), so no launch inherits a predecessor's requester.
+// would address this attempt's result to a request that did not cause it.
+//
+// A DISPATCH NOBODY'S CLAIM CAUSED (the timer's, an operator pressing dispatch, an operator order) is
+// LaunchAutonomous: it carries no requester, because none exists. What it DOES carry is the LEAF IT
+// DISPATCHES -- the grain, in the same closed form the assign route accepts (gunbc.roadmap.roadmap_event_log
+// roadmap_claim_grain_parse) and the same one the grain guard judges (gunbc.roadmap.roadmap_decomposition
+// roadmap_claimed_grain_admissible). A dispatch of a decomposed item that declares no leaf is not a
+// dispatch of a smaller thing: the leaf is a fact the dispatcher knows and must say, and a leaf nobody
+// declared is a fabricated fact, so the launch FAILS CLOSED on the guard's own typed reason rather than
+// inventing a grain (operator-escalated ruling msg_950950e2, approved by default 2026-12-11; recorded in
+// gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11). Consequence stated where it is felt: while
+// no caller declares a leaf, an automatic dispatch of any decomposed item refuses -- the timer's fresh
+// dispatch is paused for those items until the brief's producer renders the leaf it selected into this
+// declaration. That pause is the point, not a regression: work that cannot say which leaf it works on is
+// work that cannot say which claim its result answers.
+//
+// THE AUTONOMOUS LAUNCH IS NOT UNCLAIMED WORK. It opens its own Claimed on the issue's log before the
+// worker starts (dispatch_claim_open_for_instance, reached only from attempt_request_binding_commit_for_instance)
+// and binds its attempt to that claim, so its result answers a named request on the ledger instead of
+// settling as the log's silence (gunbc.roadmap.roadmap_result_returned result_request_join). A retry or a
+// replay opens no SECOND claim: the attempt's own durable binding answers the replay before any append is
+// asked, and the append itself is keyed by an operation identity derived from the attempt key.
 //
 // THIS TYPE NAMES THE REQUESTER, NOT THE PRINCIPAL. Whom the attempt's result answers is this value;
 // who decided the launch -- the operator, the timer, or an operator order -- is the launch's cause
@@ -37,22 +66,29 @@ import gunbc.roadmap.roadmap_attempt_request_record {
 // reads the cause; reading it off this type routed the operator's own CONTINUE to the timer's refusal.
 type AttemptLaunchRequest
   = LaunchForClaim { node: RoadmapNodeId, claim: RoadmapEventId }
-  | LaunchAutonomous
+  | LaunchAutonomous { grain: ClaimGrain }
 
-// WHETHER THE CARRIED REQUEST CAN BE BOUND TO THIS ATTEMPT, pure over the issue's log. An
-// autonomous launch binds as autonomous and consults nothing. A launch for a claim binds only when
-// the request names THIS attempt's node and the claim is a Claimed event on that node's readable,
-// ordered history. Everything else refuses and says which: a request for another node, a log that
-// could not be read, a history that forks or is incomplete, a claim id the history does not carry
-// as a claim. The log is read to ESTABLISH the claim the decision carried, never to choose one, so
+// WHETHER THE CARRIED REQUEST CAN BE BOUND TO THIS ATTEMPT, pure over the issue's log. A launch for a
+// claim binds only when the request names THIS attempt's node and the claim is a Claimed event on that
+// node's readable, ordered history. Everything else refuses and says which: a request for another node,
+// a log that could not be read, a history that forks or is incomplete, a claim id the history does not
+// carry as a claim. The log is read to ESTABLISH the claim the decision carried, never to choose one, so
 // a newer claim on the same issue changes nothing here.
+//
+// AN AUTONOMOUS LAUNCH HAS NO BINDING TO ADMIT, because there is nothing here to admit it FROM: its
+// binding is the claim the launch opens (dispatch_claim_open_for_instance), which no caller can hand in.
+// The arm is not unreachable bookkeeping -- a caller that reaches for it is asking for the old shape,
+// where an unclaimed attempt launched and later had nowhere to answer, and it is refused by name.
 type AttemptRequestBindingAdmission
   = RequestBindingAdmitted { binding: AttemptRequestBinding }
   | RequestBindingNotAdmitted { step: String, detail: String }
 
 fn attempt_request_binding_admission(request: AttemptLaunchRequest, node_id: RoadmapNodeId, read: RoadmapEventsRead) -> AttemptRequestBindingAdmission {
   match request {
-    LaunchAutonomous => RequestBindingAdmitted { binding: RequestAutonomous }
+    LaunchAutonomous { grain: _ } => RequestBindingNotAdmitted {
+      step: "request-autonomous",
+      detail: join(["an automatic dispatch of issue ", node_id as String, " carries no request to bind: its binding is the claim it opens, which is written by the launch commit and never handed in"], ""),
+    }
     LaunchForClaim { node, claim } =>
       if (node as String) != (node_id as String) {
         RequestBindingNotAdmitted { step: "request-node", detail: join(["the launch request is for issue ", node as String, " and cannot bind an attempt of issue ", node_id as String], "") }
@@ -90,23 +126,211 @@ fn request_binding_history_after_snapshot_close(read: CarrierClosed<RoadmapEvent
   }
 }
 
+// ── THE PRINCIPALS AN AUTOMATIC DISPATCH DECLARES ON THE CLAIM IT OPENS ─────────────────────────
+//
+// AN AUTOMATIC DISPATCH WRITES AS THE WORKFLOW, AND ANSWERS ITS OWN CAUSE. There is no human behind an
+// automatic dispatch to name as the claim's author: the hand that actuates it is the workflow principal
+// (gunbc.principal_projection::fabric_workflow_principal, the ONE internal workflow principal), and that
+// is what the ledger records as its author and assignee. Who the result ANSWERS comes from the launch's
+// cause -- the same fact the work gate and the continuation route read -- projected into the workflows
+// namespace: principal:gunbc/workflows/operator, .../timer, .../operator_order. The cause is the one
+// authority for "who asked for this launch" (gunbc.roadmap.roadmap_spawn_mode LaunchCause), so naming the
+// return_to from it opens no second route to that fact; a second reader that minted a principal off the
+// session would be exactly such a fork, and is refused here rather than added later.
+// The subject is the cause's KIND (launch_cause_kind_label), never launch_cause_label: an order id would
+// put a ':' in a principal subject, and the label parser (gunbc.principal_projection
+// principal_ref_parse_label) reads exactly three '/'-separated segments and refuses anything it cannot
+// spell back -- a return_to that cannot survive its own wire round-trip would make the claim unreadable.
+type DispatchClaimPrincipals {
+  actor: EventPrincipal
+  assignee: EventPrincipal
+  return_to: EventPrincipal
+}
+
+fn dispatch_claim_return_to(cause: LaunchCause) -> EventPrincipal {
+  EventPrincipalAuthenticated {
+    ref: PrincipalRef {
+      authority: gunbc_principal_authority,
+      namespace: gunbc_workflows_principal_namespace,
+      subject: launch_cause_kind_label(c: cause) as NonEmptyStr,
+    },
+  }
+}
+
+fn dispatch_claim_principals(cause: LaunchCause) -> DispatchClaimPrincipals {
+  let fabric = EventPrincipalAuthenticated { ref: fabric_workflow_principal }
+  DispatchClaimPrincipals {
+    actor: fabric,
+    assignee: fabric,
+    return_to: dispatch_claim_return_to(cause: cause),
+  }
+}
+
+// THE OPERATION IDENTITY THE CLAIM IS APPENDED UNDER: one launch decision, one claim, forever. It is
+// derived from the attempt key alone -- and the attempt key is itself a digest over (node, ordinal)
+// (gunbc.roadmap.roadmap_attempt_key dispatch_attempt_key), so it is unique within the node's own
+// operation namespace, which is where the carrier keys receipts (operations/<node>/<operation>.json,
+// gunbc.roadmap.roadmap_event_carrier roadmap_event_operation_path). A retry of the same attempt re-derives
+// the same identity and is answered with the FIRST claim's id (EventAlreadyPresent); a second attempt of
+// the same node mints a different key and therefore a different claim, which is correct: a new attempt is
+// a new launch decision and gets its own ledger entry. URL-safe and short by construction (16 hex digest
+// chars under a fixed stem), so it cannot trip the carrier's 1–128 URL-safe wall; it is still checked
+// with the carrier's own predicate rather than a second copy of the rule.
+fn dispatch_claim_operation_identity(attempt_key: String) -> String {
+  join(["dispatch-claim-", attempt_key], "")
+}
+
+// WHAT OPENING THE DISPATCH'S CLAIM ANSWERS. Held names the claim this launch binds to -- whether the
+// append committed it now or found the same command already on the log; refused names the step and the
+// guard's own words, and the launch fails closed on it.
+type DispatchClaimOpen
+  = DispatchClaimHeld { claim: RoadmapEventId, opened: Bool }
+  | DispatchClaimRefused { step: String, reason: String }
+
+// THE CLAIM A DISPATCH OPENS, AT THE REAL CONSUMER: through the guard the other two Claimed producers
+// ask (gunbc.roadmap.roadmap_serve's assign route and gunbc.roadmap.roadmap_event_cli), and then through
+// the one writer, gunbc.roadmap.roadmap_issue_command issue_command_apply. This function re-spells
+// NOTHING of the leaf law (it imports the guard) and NOTHING of the append law (it imports the writer):
+// what it owns is the decision to claim at all, the principals it declares, the operation identity, and
+// the revision it pinned -- the head its own read saw, so a log that moved under the dispatch is a
+// revision-conflict refusal and a retry, never a silent fork.
+//
+// THE ORDER OF THE CHECKS IS THE ORDER OF CHEAPNESS AND OF BLAME: the grain first (the declared leaf
+// either is the item's or the launch dies naming the guard's reason), then the history (a forked or
+// incomplete log cannot be appended to), then the operation identity (the carrier's own wall), then the
+// write. Each refusal names its step so a failed launch says where it died.
+fn dispatch_claim_open_for_instance(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  grain: ClaimGrain,
+  principals: DispatchClaimPrincipals,
+  recorded_at: String,
+) -> DispatchClaimOpen {
+  match roadmap_claimed_grain_admissible(node: node_id, grain: grain) {
+    Refused { reason } => DispatchClaimRefused { step: "dispatch-claim-grain", reason: roadmap_claimed_grain_refusal_text(reason: reason) }
+    Admitted { grain: admitted } => {
+      let operation = dispatch_claim_operation_identity(attempt_key: attempt_key)
+      let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
+      match roadmap_events_read(layout: layout, node: node_id) {
+        // The snapshot's standing is not a reason to refuse (request_binding_history_after_snapshot_close
+        // states why); its result is.
+        read => match request_binding_history_after_snapshot_close(read: read) {
+          EventsReadRefused { node: _, step, reason } =>
+            DispatchClaimRefused { step: join(["dispatch-claim-", step], ""), reason: join(["the issue's event log could not be read (", step, "), so the claim this dispatch opens cannot be established: ", reason], "") }
+          EventsRead { node: _, envelopes } =>
+            match roadmap_history_unordered_reason(envs: envelopes) {
+              Present { value: why } =>
+                DispatchClaimRefused { step: "dispatch-claim-history", reason: join(["the issue's history cannot be ordered, so this dispatch cannot append a claim onto it: ", why], "") }
+              Absent =>
+                if !roadmap_operation_identity_valid(operation: operation) {
+                  DispatchClaimRefused { step: "dispatch-claim-operation", reason: join(["the operation identity ", operation, " is not the carrier's (1-128 URL-safe characters), so the claim could never be answered by a replay"], "") }
+                } else {
+                  // THE PIN IS THE HEAD THIS READ SAW: none when the log is empty (the append's expectation
+                  // is then slot-absent), the single head otherwise. More than one head is a fork, refused
+                  // above, so this never has to choose among candidates.
+                  match roadmap_event_heads(envs: envelopes).first() {
+                    Absent => dispatch_claim_append(
+                      layout: layout, node_id: node_id, operation: operation, principals: principals,
+                      grain: admitted, expected: none, recorded_at: recorded_at,
+                    )
+                    Present { value: head } => dispatch_claim_append(
+                      layout: layout, node_id: node_id, operation: operation, principals: principals,
+                      grain: admitted, expected: Present { value: head.id }, recorded_at: recorded_at,
+                    )
+                  }
+                }
+            }
+        }
+      }
+    }
+  }
+}
+
+// THE ONE WRITE, and the two answers that mean the claim is held: the append that committed it, and the
+// replay the operation key answered with the first attempt's id. Any other answer refuses the launch: an
+// append that could not be made is not a launch whose claim is established, and the attempt must not run
+// without one it could later answer to.
+fn dispatch_claim_append(
+  layout: RoadmapEventCarrierLayout,
+  node_id: RoadmapNodeId,
+  operation: String,
+  principals: DispatchClaimPrincipals,
+  grain: ClaimGrain,
+  expected: RoadmapEventId?,
+  recorded_at: String,
+) -> DispatchClaimOpen {
+  match issue_command_apply(
+    layout: layout,
+    command: AssignIssue {
+      subject: IssueCommandSubject { node: node_id, author: principals.actor, operation: operation as NonEmptyStr, expected: expected },
+      assignee: principals.assignee,
+      return_to: principals.return_to,
+      grain: grain,
+    },
+    recorded_at: recorded_at,
+  ).result {
+    EventAppended { id, published_as: _ } => DispatchClaimHeld { claim: id, opened: true }
+    EventAlreadyPresent { id } => DispatchClaimHeld { claim: id, opened: false }
+    EventAppendRefused { id: _, step, reason } => DispatchClaimRefused { step: join(["dispatch-claim-", step], ""), reason: reason }
+  }
+}
+
 // THE LAUNCH-TIME COMMIT (gunbc.roadmap.roadmap_belt_actuate belt_attempt_state_initialize_for_instance,
 // before the worker starts). The request arrives from the dispatch decision; the issue's log is
 // read only when the request names a claim, to establish it; the binding is written create-only.
 // A refusal here fails the launch.
-fn attempt_request_binding_commit_for_instance(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String, request: AttemptLaunchRequest) -> AttemptRequestBindingCommit {
-  let admission = match request {
-    LaunchAutonomous => attempt_request_binding_admission(request: request, node_id: node_id, read: EventsRead { node: node_id, envelopes: [] })
+//
+// THE AUTOMATIC DISPATCH'S ARM OPENS ITS CLAIM FIRST, AND THE DURABLE RECORD ANSWERS A REPLAY BEFORE
+// ANY APPEND IS ASKED. The read of the attempt's own request record is the idempotence: a retry or a
+// replay of a dispatch that already committed finds its binding and returns it, opening nothing a second
+// time. Only an ABSENT record -- an attempt that has never been dispatched -- reaches the append, and the
+// append is itself keyed by an operation identity derived from the attempt key, so even a crash between
+// the append and the record's create cannot leave two claims: the replay's append is answered with the
+// first claim's own id (EventAlreadyPresent) and the record is then written under it.
+//
+// THE STAMP IS THE CALLER'S OBSERVED CLOCK. `recorded_at` is the moment the dispatch was decided, read by
+// the spawn (gunbc.roadmap.roadmap_belt_actuate belt_actuate_spawn_member clock_now_probed_at) and passed
+// down: a claim stamped by a guess is a claim whose ordering against the rest of the log is a guess too.
+// `cause` is the admitted launch's own cause, from the LaunchIdentity the admission minted.
+fn attempt_request_binding_commit_for_instance(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  request: AttemptLaunchRequest,
+  cause: LaunchCause,
+  recorded_at: String,
+) -> AttemptRequestBindingCommit {
+  match request {
+    LaunchAutonomous { grain } =>
+      match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+        RequestBindingRead { binding } => RequestBindingCommitted { binding: binding }
+        RequestBindingUnreadable { reason } =>
+          RequestBindingCommitRefused { step: "request-binding", detail: join(["the attempt's request record exists and cannot be read, so neither its claim nor a new one can be established: ", reason], "") }
+        RequestBindingAbsent =>
+          match dispatch_claim_open_for_instance(
+            instance: instance,
+            node_id: node_id,
+            attempt_key: attempt_key,
+            grain: grain,
+            principals: dispatch_claim_principals(cause: cause),
+            recorded_at: recorded_at,
+          ) {
+            DispatchClaimRefused { step, reason } => RequestBindingCommitRefused { step: step, detail: reason }
+            DispatchClaimHeld { claim, opened: _ } => attempt_request_binding_create_for_instance(
+              instance: instance, node_id: node_id, attempt_key: attempt_key, binding: RequestClaimBound { claim: claim },
+            )
+          }
+      }
     LaunchForClaim { node: _, claim: _ } =>
-      attempt_request_binding_admission(
+      match attempt_request_binding_admission(
         request: request,
         node_id: node_id,
         read: request_binding_history_after_snapshot_close(read: roadmap_events_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance), node: node_id)),
-      )
-  }
-  match admission {
-    RequestBindingNotAdmitted { step, detail } => RequestBindingCommitRefused { step: step, detail: detail }
-    RequestBindingAdmitted { binding } =>
-      attempt_request_binding_create_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, binding: binding)
+      ) {
+        RequestBindingNotAdmitted { step, detail } => RequestBindingCommitRefused { step: step, detail: detail }
+        RequestBindingAdmitted { binding } =>
+          attempt_request_binding_create_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key, binding: binding)
+      }
   }
 }
