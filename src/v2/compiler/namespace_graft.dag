@@ -67,8 +67,7 @@ import v2.extdeps.languages.dag {
   parse_subtree_locate_production,
   dag_resolve_preserve_module_metadata_subtree,
   dag_surface_kw_then_ident_rest_from_captured,
-  qualified_name_from_module_node,
-  service_payload_node_is_marked
+  qualified_name_from_module_node
 }
 
 // The QN readers (qualified_name_from_module_node — graft-aware, single authority — plus the
@@ -454,54 +453,7 @@ fn namespace_graft_partition_decl_units(units: List<Node>) -> NamespaceGraftDecl
 // (`Conj { R: payload }`), a where-alias, an Atom -- the graft-shape fixture is
 // two Named atoms -- and a service prefix's marked NAMESPACE BODY, which carries the module-body
 // identity and so must be kept before the production-shell test, which reads any identity as parse
-// machinery and would drop it. And a lowered OPERATION PAYLOAD: body_lowering_fold lowers BOTH a
-// service declaration and a resource declaration through body_lower_service_node_image into a
-// service_payload_node, whose mark is the same provenance vocabulary under its own identity
-// (v2.extdeps.languages.dag service_payload_node, service_payload_node_is_marked). The rule is
-// COUNTED IMPLIES CARRIED: the conservation check counts the item's dag_surface_top_level_item shell
-// whichever form its content took, so anything marked as lowered content has to reach the body, or a
-// module is refused for an item it never lost -- which is what happened to every module that declares
-// a resource. Honoring the MARK, not the keyword, is what keeps this general: service and resource
-// share one shape and one mark, so neither gets a special case and the next marked form is carried by
-// the same row.
-// A counted shell is CARRIED when its content reached the graft as lowered content, i.e. when the
-// subtree below it bears a provenance mark that lowering stamps (the module-body mark, or the
-// operation-payload mark). The conservation check counts the dag_surface_top_level_item shell itself,
-// and the production-shell test reads any identity projection as parse machinery -- so a shell whose
-// content had been rehomed by body_lowering_fold was counted on one side and dropped on the other, and
-// the module was refused for an item it never lost. That is the whole of the resource/service class:
-// body_lowering_fold lowers BOTH a service declaration and a resource declaration
-// (body_lowering_fold.dag:940-944, emitted == ^dag_surface_service_decl || == ^dag_surface_resource_decl)
-// through body_lower_service_node_image into a service_payload_node (v2.extdeps.languages.dag:8743-8758),
-// so the shell survives, the captured projection holds the binder's edge, and the target bears the
-// payload mark. Honored on the MARK, not the keyword: service and resource share one shape and the mark
-// is the only thing that says which, so neither gets a special case and the next marked form is carried
-// by the same row. A shell with no mark anywhere below it is still a genuine loss and still refuses --
-// that is what keeps the check able to fire at all.
-fn namespace_graft_subtree_has_lowering_mark(n: Node) -> Bool {
-  if namespace_graft_node_is_module_body(node: n) {
-    true
-  } else if service_payload_node_is_marked(node: n) {
-    true
-  } else {
-    fold(n.children, init: false, f: fn(found, e) {
-      found || namespace_graft_subtree_has_lowering_mark(n: e.target)
-    })
-  }
-}
-
-fn namespace_graft_is_counted_item_shell(node: Node) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id == ^dag_surface_top_level_item
-    Absent => false
-  }
-}
-
-fn namespace_graft_counted_shell_carries_lowered_content(edge: Edge) -> Bool {
-  namespace_graft_is_counted_item_shell(node: edge.target)
-    && namespace_graft_subtree_has_lowering_mark(n: edge.target)
-}
-
+// machinery and would drop it.
 fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
   match edge.label {
     StructuralLabel { label: _ } => false
@@ -509,10 +461,6 @@ fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
       if parse_tree_projection_edge(name: sym) {
         false
       } else if namespace_graft_node_is_module_body(node: edge.target) {
-        true
-      } else if service_payload_node_is_marked(node: edge.target) {
-        true
-      } else if namespace_graft_counted_shell_carries_lowered_content(edge: edge) {
         true
       } else if namespace_graft_target_is_production_shell(edge: edge) {
         false
