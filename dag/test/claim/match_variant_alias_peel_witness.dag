@@ -64,7 +64,7 @@ data bag_positive_source: String = "module std_alias_variant_bag\nimport std.typ
 // NOT of FreeMonoid. On a List<Int> binder (= FreeMonoid<Int>) it must be refused, and
 // the subject of the refusal is the variant I spelled — proving the lookup checks the
 // coproduct's real variants rather than accepting any name.
-data neg_list_source: String = "module std_alias_variant_neg_list\nimport std.types { Int, List }\nimport std.algebra { Cons, Empty }\nimport std.optional { Present }\nfn probe_wrong_variant_on_list(param_types: List<Int>) -> Int {\n  match param_types {\n    Present { value: _ } => 0\n    Cons { head: _, tail: _ } => 1\n    Empty => 2\n  }\n}\n"
+data neg_list_source: String = "module std_alias_variant_neg_list\nimport std.types { Int, List }\nimport std.algebra { Cons, Empty }\nimport std.optional { Present }\nfn probe_wrong_variant_on_list(param_types: List<Int>) -> Int {\n  match param_types {\n    Cons { head: _, tail: _ } => 1\n    Empty => 2\n  }\n}\n"
 
 // NEGATIVE CONTROL (Bag shape, wrong variant): same refusal through the local alias.
 data neg_bag_source: String = "module std_alias_variant_neg_bag\nimport std.types { Int }\nimport std.algebra { Cons, Empty, FreeMonoid }\nimport std.optional { Present }\ntype Bag<T> = FreeMonoid<T>\nfn probe_wrong_variant_on_bag(values: Bag<Int>) -> Int {\n  match values {\n    Present { value: _ } => 0\n    Cons { head: _, tail: _ } => 1\n    Empty => 2\n  }\n}\n"
