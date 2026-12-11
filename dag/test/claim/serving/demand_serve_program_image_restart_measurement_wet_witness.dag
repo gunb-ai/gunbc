@@ -108,14 +108,15 @@ type WPair {
 
 fn w_pair(label: String) -> WPair {
   let dir = w_dir(label: label)
-  let bin = w_bin(dir: dir, store: true)
+  let bins = w_dir(label: concat(label, "-bins"))
+  let bin = w_bin(dir: bins, store: true)
   let wrote = Filesystem.Write(path: concat(dir, "/measure.dag") as FilePath, content: w_measure_text())
   if bin == "" || !wrote.success {
     WPair { fill: WChild { code: -1, stdout: "", stderr: "" }, restart: WChild { code: -1, stdout: "", stderr: "" }, staged: false }
   } else {
     let fill = w_run(bin: bin, args: w_measure_args(dir: dir))
     let restart = w_run(bin: bin, args: w_measure_args(dir: dir))
-    let cleaned = w_cleanup(dirs: [dir])
+    let cleaned = w_cleanup(dirs: [dir, bins])
     WPair { fill: fill, restart: restart, staged: cleaned }
   }
 }
