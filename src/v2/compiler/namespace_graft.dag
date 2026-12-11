@@ -1004,6 +1004,37 @@ fn namespace_graft_group_members(group: List<Edge>) -> List<Edge> {
   }))
 }
 
+// ===== PROBE (throwaway probe branch; NOT the carry repair, not for main) =====
+// Conservative reachability witness for the funded test: for every counted dag_surface_top_level_item
+// shell under the working root, ask whether ANY node beneath it carries one of the eight alternative
+// identities namespace_graft_collect_unit_nodes_against matches. Deliberately GENEROUS -- unlike the
+// collector it keeps descending past a match -- so a shell reporting no alternative beneath it is one
+// the collector provably cannot collect. If it still reports all-reached, the design's mechanism is
+// wrong and I stop. Runs on the tree the verdict is taken from (normalize passes the graft the
+// body-LOWERED tree), so no pipeline-stage artifact.
+fn namespace_graft_probe_subtree_has_unit_identity(n: Node, unit_ids: List<Symbol>) -> Bool {
+  let here = match parse_production_emitted_identity_optional(node: n) {
+    Present { value: id } => namespace_graft_id_is_top_level_item_unit(id: id, unit_ids: unit_ids)
+    Absent => false
+  }
+  if here {
+    true
+  } else {
+    fold(n.children, init: false, f: fn(found, e) {
+      found || namespace_graft_probe_subtree_has_unit_identity(n: e.target, unit_ids: unit_ids)
+    })
+  }
+}
+
+fn namespace_graft_probe_some_shell_unreached(root: Node) -> Bool {
+  let working = namespace_graft_unwrap_module_working_root(root: root)
+  let unit_ids = namespace_graft_top_level_item_alternative_emitted_ids(productions: dag_grammar_root().productions)
+  let shells = namespace_graft_collect_top_level_item_shells(node: working)
+  fold(shells, init: false, f: fn(any_unreached, shell) {
+    any_unreached || !namespace_graft_probe_subtree_has_unit_identity(n: shell, unit_ids: unit_ids)
+  })
+}
+
 fn module_header_containment_graft(root: Node) -> Outcome<Node> {
   if namespace_graft_already_grafted(root: root) {
     outcome_accepted(value: root)
@@ -1015,6 +1046,12 @@ fn module_header_containment_graft(root: Node) -> Outcome<Node> {
     })
   } else if !namespace_graft_is_graft_candidate(root: root) {
     outcome_accepted(value: root)
+  } else if namespace_graft_body_for_graft(root: root).loss && namespace_graft_probe_some_shell_unreached(root: root) {
+    outcome_rejected(Diagnostic {
+      reason: ^namespace_graft_probe_shell_unreached,
+      at: node_locus(node: root),
+      correction: Unavailable { reason: ExternalContractUnknown }
+    })
   } else {
     match qualified_name_from_module_node(root: root) {
       Rejected { diagnostics: diags } => Rejected { diagnostics: diags }
