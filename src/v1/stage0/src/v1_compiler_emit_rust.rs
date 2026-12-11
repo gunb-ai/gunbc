@@ -46877,14 +46877,109 @@ pub fn emit_candidate_cli_host_method(sub: Rc<CliSubcommandRow>, method: String)
         })
         .join(&", ".to_string());
         match (*sub.realization.clone()).clone() {
-    CliArmRealization::CliRetainedHostKernel => emit_candidate_compile_host_method(params.clone()),
-    _ => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(&self".to_string()), if (params.clone() == "".to_string()) {
-            "".to_string()
-        } else {
-            v1_rt::concat(", ".to_string(), params.clone())
-        }), ") -> ! {\n".to_string()), "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ".to_string()), sub.verb.clone()), "\");\n".to_string()), "        std::process::exit(2);\n".to_string()), "    }\n".to_string()),
-}
+            CliArmRealization::CliRetainedHostKernel => {
+                emit_candidate_compile_host_method(params.clone())
+            }
+            CliArmRealization::CliDelegatesToHostFn { symbol: symbol, .. } => {
+                if (symbol.clone() == "stage0_verb".to_string()) {
+                    emit_candidate_stage0_host_method(sub.clone(), method.clone())
+                } else {
+                    emit_candidate_refusal_host_method(
+                        method.clone(),
+                        params.clone(),
+                        sub.verb.clone(),
+                    )
+                }
+            }
+            _ => {
+                emit_candidate_refusal_host_method(method.clone(), params.clone(), sub.verb.clone())
+            }
+        }
     }
+}
+
+pub fn emit_candidate_stage0_host_method(sub: Rc<CliSubcommandRow>, method: String) -> String {
+    {
+        let fields =
+            crate::gunbc_cli_dispatch_surface::modeled_subcommand_bound_fields(sub.clone());
+        let sig_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "        ".to_string(),
+                    v1_rt::concat(
+                        field.clone(),
+                        v1_rt::concat(
+                            ": ".to_string(),
+                            v1_rt::concat(
+                                cli_dispatch_field_type(sub.clone(), field.clone()),
+                                ",\n".to_string(),
+                            ),
+                        ),
+                    ),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let request_fields = Rc::new({
+            let mut __result = Vec::new();
+            for field in fields.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    "                ".to_string(),
+                    v1_rt::concat(field.clone(), ",\n".to_string()),
+                ));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        v1_rt::concat(
+            v1_rt::concat(
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        "    fn ".to_string(),
+                                                        method.clone(),
+                                                    ),
+                                                    "(\n".to_string(),
+                                                ),
+                                                "        &self,\n".to_string(),
+                                            ),
+                                            sig_fields.clone(),
+                                        ),
+                                        "    ) -> ! {\n".to_string(),
+                                    ),
+                                    "        stage0_command::finish(stage0_command::stage0(\n"
+                                        .to_string(),
+                                ),
+                                "            self.dry_run,\n".to_string(),
+                            ),
+                            "            stage0_command::Stage0Request {\n".to_string(),
+                        ),
+                        request_fields.clone(),
+                    ),
+                    "            },\n".to_string(),
+                ),
+                "        ))\n".to_string(),
+            ),
+            "    }\n".to_string(),
+        )
+    }
+}
+
+pub fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("    fn ".to_string(), method.clone()), "(&self".to_string()), if (params.clone() == "".to_string()) {
+        "".to_string()
+    } else {
+        v1_rt::concat(", ".to_string(), params.clone())
+    }), ") -> ! {\n".to_string()), "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ".to_string()), verb.clone()), "\");\n".to_string()), "        std::process::exit(2);\n".to_string()), "    }\n".to_string())
 }
 
 pub fn emit_candidate_compile_host_method(params: String) -> String {
@@ -46919,7 +47014,7 @@ pub fn emit_candidate_cli_host(crate_name: String) -> String {
                 v1_rt::concat(
                     v1_rt::concat(
                         v1_rt::concat(
-                            "struct CandidateCliHost;\n\n".to_string(),
+                            "struct CandidateCliHost {\n    dry_run: bool,\n}\n\n".to_string(),
                             "impl ".to_string(),
                         ),
                         crate_name.clone(),
@@ -49204,7 +49299,7 @@ emit_native_ingress_driver_main_rs(crate_name.clone(), r.clone(), bindings.clone
         } else {
             "".to_string()
         };
-        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    let mut command = <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command().version(env!(\"GUNBC_BUILD_IDENTITY\"));\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    let cli = match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(&mut matches) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    };\n".to_string()), "    let host = CandidateCliHost;\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
+        let content = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(header.clone(), crate_use.clone()), emit_retained_host_main_mod_uses(crate_name.clone(), pipeline_module.clone())), "\n".to_string()), "\n\n".to_string()), "\n\n".to_string()), v1_rt::concat(emit_main_pipeline_fns(crate_name.clone(), pipeline_module.clone()), emit_candidate_cli_host(crate_name.clone()))), v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("fn main() {\n".to_string(), "    let mut command = <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command().version(env!(\"GUNBC_BUILD_IDENTITY\"));\n".to_string()), "    let mut matches = command.clone().get_matches();\n".to_string()), "    let cli = match <".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(&mut matches) {\n".to_string()), "        Ok(cli) => cli,\n".to_string()), "        Err(error) => error.format(&mut command).exit(),\n".to_string()), "    };\n".to_string()), "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n".to_string()), "    ".to_string()), crate_name.clone()), "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n".to_string()), "}\n".to_string())), "\n".to_string()), emit_main_diagnostic_fns(crate_name.clone()));
         Rc::new(TextFile {
             path: v1_rt::concat(
                 v1_rt::concat(rust_source_root(), "main".to_string()),
@@ -49220,7 +49315,7 @@ pub fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: Str
         let pipeline_mod = crate::gunbc_rust_emitted_edge::module_to_filename(pipeline_module);
         let core_mod =
             crate::gunbc_rust_emitted_edge::module_to_filename("v1.std.core".to_string());
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex, render_span_location, located_span_of,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nuse im::HashMap;\n".to_string(), "use std::rc::Rc;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), pipeline_mod.clone()), "::PipelineResult;\n".to_string()), "use ".to_string()), crate_name.clone()), "::".to_string()), core_mod.clone()), "::".to_string()), "{".to_string()), "\n    diagnostic_to_message, diagnostic_to_span,\n".to_string()), "    byte_to_line_col, source_line_at, NewlineIndex, render_span_location, located_span_of,\n".to_string()), "    CompilerDiagnostic,\n".to_string()), "}".to_string()), ";\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run;\n".to_string()), "use ".to_string()), crate_name.clone()), "::cli_run::stage0_command;\n".to_string())
     }
 }
 
