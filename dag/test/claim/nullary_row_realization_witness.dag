@@ -738,7 +738,7 @@ test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
 // constructors. So the synthesis half is read WHERE IT LIVES -- the caller's emitted Rust. A
 // producer that resolved the formal in the caller's (or any shared bare) scope emits B's arms;
 // the -r6 probe mutates exactly that and flips exactly this row to DID-NOT-HOLD.
-data nullary_identity_caller_source: String = "module nullary_identity_probe\nimport v2.std.node { Symbol }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport test.claim.nullary_identity_b { NullaryIdentitySum }\nimport test.claim.nullary_identity_owner { nullary_identity_disc }\nfn owners_arms() { coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) }\n"
+data nullary_identity_caller_source: String = "module nullary_identity_probe\nimport std.types { List }\nimport v2.std.node { Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport test.claim.nullary_identity_b { NullaryIdentitySum }\nimport test.claim.nullary_identity_owner { nullary_identity_disc }\nfn owners_arms() -> Outcome<List<NullaryIdentitySum>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc)\n}\n"
 
 test data witness_nullary_row_identifies_the_owners_import_not_the_callers: CompileFixtureRow =
   row_with_emitted_text(
