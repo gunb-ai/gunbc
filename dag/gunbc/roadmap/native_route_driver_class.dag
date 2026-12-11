@@ -2,7 +2,7 @@ module gunbc.roadmap.native_route_driver_class
 
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.content_hash { sha256_hex_of_text }
-import std.algebra { list_snoc, string_contains }
+import std.algebra { list_push, string_contains }
 import gunbc.roadmap.native_route_prediction_rule { PopulationRoster }
 
 // THE DRIVER (ROW-WRITER) CLASS FOR THE NATIVE-ROUTE CAMPAIGN, AS A COMMITTED AUTHORITY.
@@ -198,7 +198,7 @@ fn has_no_duplicates_step(rest: List<NonEmptyStr>, seen: List<NonEmptyStr>) -> B
     Absent => true
     Present { value: h } => match is_member(xs: seen, p: h) {
       true => false
-      false => has_no_duplicates_step(rest: rest.skip(n: 1), seen: list_snoc(seen, h))
+      false => has_no_duplicates_step(rest: rest.skip(n: 1), seen: list_push(xs: seen, item: h))
     }
   }
 }
