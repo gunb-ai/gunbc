@@ -197,6 +197,37 @@ test fn one_wrapped_structured_argument_is_unreadable() -> Bool {
 // Both predicates were carried over UNCHANGED from the deleted copy; only the acquisition was replaced.
 // `params` is supplied empty: neither predicate consults it, and the fixture's caller is authored with no
 // parameters, so it is faithful here rather than merely convenient.
+//
+// UNOBSERVED ON THE NATIVE LANE -- read this before calling either identity verified. Both claims refuse
+// at prepare in this lane's own runs, whose `tested_tree` was
+// c5b6a92e75722247f48c995b8651e60406068f32 (the head two commits before this comment), with one typed
+// cause:
+//
+//   resolve_reason_unbound_symbol @ v2:compiler/module_file_read.dag bytes 5062..5068 "concat"
+//     -> resolve_reason_unbound_symbol @ <node occurrence #1894697 "concat">
+//     -> resolve_reason_declarer_refused @ <node occurrence #6142 "home_module_read">
+//
+// `fn home_module_read` calls the bare builtin `concat` (`concat("no-derived-file for ", name, ": ",
+// cause)`); `concat` is declared nowhere -- `grep -rn "^fn concat(" dag/ src/` is empty -- and both
+// `concat` and `count` DO have free-call arms in the generated dispatch
+// (src/v1/stage0/src/v1_interpreter_dispatch_generated.rs:102-103), so this is not a missing arm: the
+// name is unbound when the resolver walks a FOREIGN module's body under the claim's table. It is one
+// class with `count` at src/v2/lens/no_dual_representation_test/scan.dag:250, recorded as
+// gunbc.integration_concern.bare_count_refuses_on_the_native_resolver_outside_std_algebra, and the
+// crossing itself is the open row
+// gunbc.integration_concern.native_eval_consults_caller_facts_for_a_foreign_callee_body.
+//
+// Consequences, stated rather than papered over. (1) Neither identity is verified: no verdict was
+// obtained and the lane's own qualification refused (`positive_population_empty,
+// required_native_pass_regressed`). (2) The whole module refuses, not just the inhabitance claim: the
+// supplied twin above is refused too, because preparing the module reaches `acquired_caller_decl` and
+// through it the read's body -- so a green twin could not be claimed even though its judgment is
+// supplied. (3) No home was dropped, no claim marked passing, and no frozen resolver or witness-local
+// skeleton was imported to manufacture a verdict. (4) The fixture keeps its deleted original's spelling
+// `count(skeleton_call_route_fixture_rows)`: the lane never reached that site (its prepare stopped at the
+// read above), so this change did not re-spell it. (5) Restoration trigger: once a bare builtin name
+// resolves on the native resolver across the module crossing -- the capability the two register rows
+// name -- both claims run unchanged, and this comment is replaced by their verdicts and costs.
 
 data skeleton_route_fixture_home: String = "v2.test.claim.enforcement.skeleton_call_route_fixture"
 
