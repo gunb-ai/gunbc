@@ -350,3 +350,197 @@ test fn item_lost_below_a_collected_unit_is_the_one_named_holds() -> Bool {
     && uai_locus_is(root: uai_lost_under_unit_root, expected: uai_lost_nested_shell)
     && !uai_locus_is(root: uai_lost_under_unit_root, expected: uai_lost_under_unit_outer)
 }
+
+// ===== LOWERED-PAYLOAD CARRY CONTROLS (the resource/service repair) =====
+// A `resource` declaration and a `service` declaration both lower through
+// v2.compiler.body_lowering_fold body_lower_service_node_image into a service_payload_node: the item's
+// dag_surface_top_level_item shell survives, its captured projection holds the binder's edge, and the
+// target is the marked payload (v2.extdeps.languages.dag:8743 -- service and resource share one shape,
+// the mark is the only thing that says which). Before the repair the marked image read as parse
+// machinery and was dropped, so the surviving shell made the conservation check fire and the module was
+// refused for an item it never lost: every module that declares a resource, including
+// dag/std/resources.dag and dag/std/realization_measurement.dag (the stall row's two modules).
+
+fn uai_payload_leaf(mark: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_named_edge(
+        name: ^grammar_production_identity_node_projection,
+        target: dag_grammar_atom(id: mark)
+      ),
+      // The payload's member edges stand for a resource's acquire clause. They are spelled with
+      // invented symbols on purpose: `acquire` and `hermetic` are KEYWORDS of the resource grammar
+      // (v2.extdeps.languages.dag dag_grammar_resource_body_entry_expr), and a keyword used as an
+      // authored name does not denote a symbol -- it asks infer for the facts of a grammar token and
+      // misses (infer_facts_lookup_miss at a synthetic occurrence). What the control is about is the
+      // MARK on the payload, not these labels.
+      Edge {
+        label: Authored { name: ^uaiAcquireClause },
+        target: uai_atom_node(sym: ^uaiHermeticValue),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// The shell exactly as the run reported it: identity = dag_surface_top_level_item, captured projection
+// holding one Authored edge named for the binder, whose target is the marked payload.
+fn uai_payload_item_shell(binder: Symbol, mark: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_named_edge(
+        name: ^grammar_production_identity_node_projection,
+        target: dag_grammar_atom(id: ^dag_surface_top_level_item)
+      ),
+      uai_captured_edge(target: Node {
+        kind: TypeNode { connective: Conj },
+        children: [
+          Edge {
+            label: Authored { name: binder },
+            target: uai_payload_leaf(mark: mark),
+            declaration: NotADeclaration
+          }
+        ],
+        occurrence_id: OccurrenceSynthetic
+      })
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn uai_payload_root(binder: Symbol, mark: Symbol) -> Node {
+  uai_module_root(qn: uai_qn, body_edges: [uai_captured_edge(target: uai_payload_item_shell(binder: binder, mark: mark))])
+}
+
+data uai_resource_payload_root: Node = uai_payload_root(binder: ^AllocationCounter, mark: ^service_payload)
+data uai_service_payload_root: Node = uai_payload_root(binder: ^UaiGovernedOps, mark: ^service_payload)
+data uai_unmarked_payload_root: Node = uai_payload_root(binder: ^AllocationCounter, mark: ^uaiNotALoweringMark)
+data uai_unmarked_payload_item: Node = uai_payload_item_shell(binder: ^AllocationCounter, mark: ^uaiNotALoweringMark)
+
+// NOTHING WAS LOST, so nothing may be refused and nothing may be named -- for BOTH forms the mark
+// covers. Pre-repair this row fails on the resource shape: loss true, graft refused, item named.
+test fn marked_payload_item_is_carried_and_names_no_item_holds() -> Bool {
+  !uai_loss(root: uai_resource_payload_root)
+    && !uai_loss(root: uai_service_payload_root)
+    && (match module_header_containment_graft(root: uai_resource_payload_root) {
+      Accepted { value: _, diagnostics: _ } => true
+      Rejected { diagnostics: _ } => false
+    })
+    && (match module_header_containment_graft(root: uai_service_payload_root) {
+      Accepted { value: _, diagnostics: _ } => true
+      Rejected { diagnostics: _ } => false
+    })
+    && match uai_body(root: uai_resource_payload_root) {
+      Absent => true
+      Present { value: _ } => false
+    }
+    && match uai_body(root: uai_service_payload_root) {
+      Absent => true
+      Present { value: _ } => false
+    }
+}
+
+// THE MARK DECIDES, NOT THE SHAPE, NOT THE KEYWORD. Same shell, same binder, same leaf shape, with an
+// identity that is not a lowering provenance mark: it is still parse machinery, still dropped, still
+// refused -- and the item is still named. Without this row the carry above could be bought by honoring
+// every identity-bearing node, which would also stop the conservation check from ever firing.
+test fn an_unmarked_identity_is_still_parse_machinery_and_is_named_holds() -> Bool {
+  uai_loss(root: uai_unmarked_payload_root)
+    && uai_refusal_reason_is(root: uai_unmarked_payload_root, reason: ^namespace_graft_body_dissolved_refused)
+    && uai_witness_is(root: uai_unmarked_payload_root, expected: uai_unmarked_payload_item)
+}
+
+// ===== CONTENT-PRESENCE CONTROLS (the manager's guard, 2026-12-11) =====
+// "Credited because its subtree bears a mark" must not become "credited because it looks like a lowered
+// item". The conservation check exists to catch REAL loss, so the carry has to be evidenced by the
+// content being findable in the grafted output, not by the shell having a nice-looking mark.
+
+// Find a node structurally equal to `expected` anywhere in `n`'s subtree, by identity over the node
+// itself and its children (node_equal_ignoring_provenance is the lane's own equality for this).
+fn uai_subtree_contains(n: Node, expected: Node) -> Bool {
+  if node_equal_ignoring_provenance(a: n, b: expected) {
+    true
+  } else {
+    fold(n.children, init: false, f: fn(found, e) {
+      found || uai_subtree_contains(n: e.target, expected: expected)
+    })
+  }
+}
+
+fn uai_grafted_output(root: Node) -> Optional<Node> {
+  match module_header_containment_graft(root: root) {
+    Accepted { value: v, diagnostics: _ } => optional_present(value: v)
+    Rejected { diagnostics: _ } => optional_absent()
+  }
+}
+
+data uai_resource_payload_content: Node = uai_payload_leaf(mark: ^service_payload)
+
+// The carried item's LOWERED CONTENT is present in the grafted output, found by identity -- not merely
+// "the shell carried a mark". Without this row the carry could be bought by crediting any shell that
+// merely looks lowered.
+test fn carried_resource_content_is_present_in_the_grafted_output_holds() -> Bool {
+  match uai_grafted_output(root: uai_resource_payload_root) {
+    Absent => false
+    Present { value: grafted } => uai_subtree_contains(n: grafted, expected: uai_resource_payload_content)
+  }
+}
+
+// THE RED THE GUARD ASKS FOR: the mark is present, the CONTENT is not -- a payload node stripped to its
+// mark, with no member edges. A carry rule that credits marks rather than content would accept this
+// module, which is exactly the weakening the guard forbids: it must still refuse, and still name the
+// item. If this row fails, the rule is a weaker check than the node needs and that is reported, not
+// patched around.
+fn uai_payload_leaf_stripped(mark: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_named_edge(
+        name: ^grammar_production_identity_node_projection,
+        target: dag_grammar_atom(id: mark)
+      )
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn uai_stripped_item_shell(binder: Symbol, mark: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_named_edge(
+        name: ^grammar_production_identity_node_projection,
+        target: dag_grammar_atom(id: ^dag_surface_top_level_item)
+      ),
+      uai_captured_edge(target: Node {
+        kind: TypeNode { connective: Conj },
+        children: [
+          Edge {
+            label: Authored { name: binder },
+            target: uai_payload_leaf_stripped(mark: mark),
+            declaration: NotADeclaration
+          }
+        ],
+        occurrence_id: OccurrenceSynthetic
+      })
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+data uai_stripped_root: Node = uai_module_root(
+  qn: uai_qn,
+  body_edges: [uai_captured_edge(target: uai_stripped_item_shell(binder: ^AllocationCounter, mark: ^service_payload))]
+)
+
+test fn marked_shell_with_stripped_content_still_refuses_and_is_named_holds() -> Bool {
+  uai_loss(root: uai_stripped_root)
+    && uai_refusal_reason_is(root: uai_stripped_root, reason: ^namespace_graft_body_dissolved_refused)
+    && match uai_body(root: uai_stripped_root) {
+      Absent => false
+      Present { value: _ } => true
+    }
+}
