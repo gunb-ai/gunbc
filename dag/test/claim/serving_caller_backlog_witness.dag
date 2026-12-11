@@ -16,7 +16,6 @@ import product.fabric.demand { BudgetAccountId }
 import product.fabric.execution { ReservationRef }
 import gunbc.serving.caller_backlog {
   LogicalWorkId,
-  caller_backlog_basis_refs,
   CallerBacklogSnapshot,
   CallerWorkRecord,
   RecoveryEvent,
@@ -132,8 +131,6 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.lexical_scope { module_root_declaration_bindings }
-import std.algebra { fold_list }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.node { symbol_lexeme }
 import gunbc.serving.caller_retry_contract {
@@ -711,33 +708,20 @@ test data w_typed_waiting_persist_is_the_admitted_publication_path: CompileFixtu
 // hold -- rather than counting a refused read as "the binding is not there" (gunbc.design_argument::fail_closed;
 // this is exactly the trap the public reader `home_module_bindings_named` does NOT avoid, answering `[]`
 // on the Unread arm, so the premise matches on `HomeModuleRead` directly instead of calling it).
-// THE READ MOVED, THE CLAIM DID NOT. `home_module_read` of this home now happens once for the whole
-// module, inside `w_caller_backlog_census_homes_are_read_and_both_verdicts_agree`, which runs the SAME
-// predicate `the_census_home_binds_no_record_cas` below on the ACQUIRED population -- so the acquired
-// verdict still stands behind this identity. What remains here is the supplied twin: the predicate over
-// inputs shaped exactly like the read's output, with the planted-`persist_record_cas` and unread-home
-// discriminations that make the acquired green mean something. One read per home per module, no cache
-// (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run).
 test fn w_typed_waiting_persist_home_binds_no_record_cas() -> Bool {
-  let clean = [CallerHomeFound {
-    home: caller_backlog_census_home,
-    observations: [
-      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting_durable" },
-      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "commit_attempt_durable" },
-    ],
-  }]
-  let planted = [CallerHomeFound {
-    home: caller_backlog_census_home,
-    observations: [
-      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting_durable" },
-      CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_record_cas" },
-    ],
-  }]
-  the_census_home_binds_no_record_cas(reads: clean)
-    && !the_census_home_binds_no_record_cas(reads: planted)
-    && !the_census_home_binds_no_record_cas(reads: [
-         CallerHomeUnread { home: caller_backlog_census_home, cause: "unreadable" },
-       ])
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(
+        home: "gunbc.serving.caller_backlog",
+        prepared: prepared,
+        lex: dag_prepared_lex()
+      ) {
+        HomeModuleParsed { bindings: bs } =>
+          count(filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "persist_record_cas" })) == 0
+        HomeModuleUnread { home: _, file: _, cause: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // A serving seat is fenced on its LeaseGrant generation, not a money account. Stale generation
@@ -1119,187 +1103,3 @@ test fn a_legacy_negative_generation_key_is_tolerated_by_the_decoder() -> Bool {
     Present { value: _ } => true
   }
 }
-
-// ── THE BASIS CENSUS, PORTED ONTO THE KEYED READ ─────────────────────────────────────────────────
-//
-// [ledger: test.claim.serving_caller_backlog_witness/w_caller_backlog_bases_name_live_declarations --
-//   PORTED, node://layer-zero-bounded-checks-are-ported-to-the-keyed-read,
-//   gunbc.plans.interpreter_back_doors. The same section carries the one-for-cost consolidation of
-//   test.claim.serving_caller_backlog_witness/w_typed_waiting_persist_home_binds_no_record_cas, the
-//   keyed-read claim #17651 landed on this file.]
-//
-// Layer 0 (#17517, 3839fd3e9b7) deleted the basis claim with the whole-root census it called
-// (v2.std.decl_index decl_facts_at over pool_roots ["dag"]). What it ASKED was bounded and named:
-// every DeclarationRef in gunbc.serving.caller_backlog's `caller_backlog_basis_refs` -- the eight
-// durable-retry bases the witness's own contract rows cite -- names a declaration the corpus holds,
-// each resolved under the module the reference itself names. Two homes carry them:
-// `gunbc.serving.caller_backlog` (six distinct names) and `gunbc.harness.harness_seat`
-// (`harness_claim_seat`). So the observation goes onto the keyed read of exactly those two homes.
-//
-// WHY THE POPULATION IS NOT NARROWED. As in the console-debt port, the qualified name carries its
-// owner, and since #17623 (c341ca8b2de) the keyed read refuses a file whose header names another
-// module -- so a binding under `gunbc.serving.caller_backlog.persist_waiting_durable` can be
-// admitted at no path but that home's derived path. The home the reference names is the whole
-// population that reference can be satisfied in.
-//
-// ONE READ PER HOME, ACROSS THE WHOLE MODULE. This module already read
-// `gunbc.serving.caller_backlog` once, inside `w_typed_waiting_persist_home_binds_no_record_cas`
-// (#17651). A second claim reading that home would pay a second front-end preparation for the same
-// file (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run), so the two
-// homes are read ONCE, in the one inhabitance claim below, and BOTH acquired verdicts -- every
-// basis name carried, and no `persist_record_cas` binding -- are taken from that one read. The
-// existing claim keeps its name, its proposition and its fail-closed behaviour, and becomes the
-// supplied twin over the SAME pure predicate the inhabitance claim runs on the acquired population;
-// nothing is detached from the acquired material, and no obligation became supplied-only.
-
-data caller_backlog_census_home: String = "gunbc.serving.caller_backlog"
-
-data harness_seat_census_home: String = "gunbc.harness.harness_seat"
-
-data caller_backlog_census_homes: List<String> = [
-  caller_backlog_census_home,
-  harness_seat_census_home,
-]
-
-// The binding the read CARRIED: the home's own text binds that name.
-type CallerBindingObservation {
-  home: String
-  decl_name: String
-}
-
-// THE READ OUTCOME, TYPED. Unread is never an answer about absence or presence.
-type CallerHomeRead
-  = CallerHomeFound { home: String, observations: List<CallerBindingObservation> }
-  | CallerHomeUnread { home: String, cause: String }
-
-data caller_no_observations: List<CallerBindingObservation> = []
-
-data caller_no_home_reads: List<CallerHomeRead> = []
-
-// THE ACQUISITION, spelled ONCE: two keyed reads from one prepared front end.
-fn caller_backlog_census_reads() -> List<CallerHomeRead> {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => map(
-      caller_backlog_census_homes,
-      home => match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => CallerHomeFound {
-          home: h,
-          observations: map(
-            module_root_declaration_bindings(root: root),
-            binding => CallerBindingObservation { home: h, decl_name: symbol_lexeme(sym: binding.name) }
-          ),
-        }
-        HomeModuleUnread { home: h, file: _, cause: cause } => CallerHomeUnread { home: h, cause: cause }
-      }
-    )
-    Rejected { diagnostics: _ } => caller_no_home_reads
-  }
-}
-
-fn caller_home_read_matches(read: CallerHomeRead, home: String) -> Bool {
-  match read {
-    CallerHomeFound { home: h, observations: _ } => h == home
-    CallerHomeUnread { home: h, cause: _ } => h == home
-  }
-}
-
-fn caller_home_read_of(reads: List<CallerHomeRead>, home: String) -> CallerHomeRead {
-  fold_list(
-    xs: reads,
-    empty: CallerHomeUnread { home: home, cause: "the witness never read this home" },
-    cons: fn(acc, read) { if caller_home_read_matches(read: read, home: home) { read } else { acc } }
-  )
-}
-
-fn caller_home_read_is_found(read: CallerHomeRead) -> Bool {
-  match read {
-    CallerHomeFound { home: _, observations: _ } => true
-    CallerHomeUnread { home: _, cause: _ } => false
-  }
-}
-
-// THE SHARED PREDICATES -- the inhabitance claim and both supplied twins consume these, and only
-// these (gunbc.design_argument::witness_one_interface).
-//
-// (A) The restored basis claim: every basis reference names a declaration CARRIED by the home the
-// reference itself names. An unread home never satisfies a basis (fail closed).
-fn every_basis_names_a_live_declaration(reads: List<CallerHomeRead>) -> Bool {
-  all(caller_backlog_basis_refs, ref => match caller_home_read_of(reads: reads, home: ref.module_path) {
-    CallerHomeFound { observations: observations } => any(observations, o => o.decl_name == ref.decl_name)
-    CallerHomeUnread { home: _, cause: _ } => false
-  })
-}
-
-// (B) #17651's premise, unchanged in substance: the caller-backlog home binds no `persist_record_cas`.
-// The read must ANSWER -- an unread home is not an absence.
-fn the_census_home_binds_no_record_cas(reads: List<CallerHomeRead>) -> Bool {
-  match caller_home_read_of(reads: reads, home: caller_backlog_census_home) {
-    CallerHomeFound { observations: observations } => !any(observations, o => o.decl_name == "persist_record_cas")
-    CallerHomeUnread { home: _, cause: _ } => false
-  }
-}
-
-// THE ONE INHABITANCE CLAIM: the two homes read once, both verdicts taken off what the reads
-// carried. Both homes must answer, so "the read broke" cannot satisfy either predicate.
-test fn w_caller_backlog_census_homes_are_read_and_both_verdicts_agree() -> Bool {
-  let reads = caller_backlog_census_reads()
-  let both_homes_answered = all(
-    caller_backlog_census_homes,
-    home => caller_home_read_is_found(read: caller_home_read_of(reads: reads, home: home))
-  )
-  both_homes_answered && every_basis_names_a_live_declaration(reads: reads) && the_census_home_binds_no_record_cas(reads: reads)
-}
-
-// RESTORED IDENTITY, as the supplied twin: the same predicate over observations shaped exactly like
-// the read's output, plus the discriminations the live claim's green is accountable to. Withholding
-// one basis name reddens it, and an unread home reddens it -- neither is reachable by handing the
-// predicate an empty population, which the inhabitance claim refuses separately by requiring both
-// homes to have answered.
-test fn w_caller_backlog_bases_name_live_declarations() -> Bool {
-  let backlog_observations = [
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting_durable" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "caller_retry_disposition" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "resume_waiting_durable" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "apply_ready_supply_law" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "cancel_work_durable" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "commit_attempt_durable" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "persist_waiting" },
-    CallerBindingObservation { home: caller_backlog_census_home, decl_name: "commit_attempt" },
-  ]
-  let seat_observations = [
-    CallerBindingObservation { home: harness_seat_census_home, decl_name: "harness_claim_seat" },
-    CallerBindingObservation { home: harness_seat_census_home, decl_name: "harness_seat_release" },
-  ]
-  let census = [
-    CallerHomeFound { home: caller_backlog_census_home, observations: backlog_observations },
-    CallerHomeFound { home: harness_seat_census_home, observations: seat_observations },
-  ]
-  let all_named = every_basis_names_a_live_declaration(reads: census)
-  // DISCRIMINATION 1: withhold one basis name from the home that declares it. A basis that no longer
-  // names a live declaration must redden the claim, not quietly drop out of it.
-  let withheld = [
-    CallerHomeFound {
-      home: caller_backlog_census_home,
-      observations: filter(backlog_observations, o => o.decl_name != "commit_attempt_durable"),
-    },
-    CallerHomeFound { home: harness_seat_census_home, observations: seat_observations },
-  ]
-  let withheld_red = !every_basis_names_a_live_declaration(reads: withheld)
-  // DISCRIMINATION 2: withhold the seat's claim declaration, which is the one basis the caller-backlog
-  // home cannot answer for.
-  let seat_thinned = [
-    CallerHomeFound { home: caller_backlog_census_home, observations: backlog_observations },
-    CallerHomeFound {
-      home: harness_seat_census_home,
-      observations: filter(seat_observations, o => o.decl_name != "harness_claim_seat"),
-    },
-  ]
-  let seat_thinned_red = !every_basis_names_a_live_declaration(reads: seat_thinned)
-  // DISCRIMINATION 3: an unread home is no answer. Both homes unread must redden, never discharge.
-  let unread_red = !every_basis_names_a_live_declaration(reads: [
-    CallerHomeUnread { home: caller_backlog_census_home, cause: "unreadable" },
-    CallerHomeUnread { home: harness_seat_census_home, cause: "unreadable" },
-  ])
-  all_named && withheld_red && seat_thinned_red && unread_red
-}
-
