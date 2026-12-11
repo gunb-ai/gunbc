@@ -39,6 +39,7 @@ import extdeps.sudo.nopasswd_decision { SudoDecisionQuery, SudoVersionRead, sudo
 import extdeps.sudo.elevation { sudo_version_command }
 import gunbc.runner.runner_host_grants { runner_host_sudoers_install_path }
 import std.types { CommitSha }
+import v2.lens.module_graph { import_closure_live, KeyedImportFoldComplete, KeyedImportFoldRefused }
 
 
 import gunbc.fabric.fabric_storage_binding { fabric_state_storage_binding }
@@ -1998,6 +1999,30 @@ fn p2_receipt_parity_probe_text() -> String {
 
 // THE MEASUREMENT RUN (compiled route): `gunbc run --source-root dag --source-root src/v2
 // --entry dag/gunbc/fleet/fleet_converge_plan_cli.dag --function p2_receipt_parity_probe_text`.
+
+// THE OLD-CONSUMER LEG OF THE SAME-TREE COMPARISON (manager msg_f2535636 P1-2): the same
+// entry, the same tree, the closure from the PRE-SWITCH producer -- the .dag keyed fold over
+// declared imports -- through the SAME receipt construction and identity route. The emitted
+// lines are compared by identity against the compiler-hand-in leg, never by count.
+fn p2_receipt_parity_probe_old_text() -> String {
+  let entry_path = match fleet_converge_plan_cli_entry {
+    Absent => "ABSENT-ENTRY"
+    Present { value: p } => p
+  }
+  let fold = import_closure_live(entry_path: entry_path, pool_roots: fleet_converge_plan_cli_pool_roots)
+  let paths = match fold {
+    KeyedImportFoldComplete { paths: ps } => ps
+    KeyedImportFoldRefused { module: m, cause: c } => ["FOLD-REFUSED:" + m + ":" + c]
+  }
+  let r = p2_receipt_parity_closure(paths: paths, entry_path: entry_path)
+  join([
+    "CLOSURE|", join(paths, ","), "\n",
+    "SUFFIX|", fleet_converge_plan_receipt_closure_identity_suffix(r: r), "\n",
+    "IDENTITY|", fleet_converge_plan_receipt_identity_hex(r: r), "\n"
+  ], "")
+}
+
+
 // The emitted stdout is the before/after
 // artifact; the claim below is the same entry's interpreter-route leg.
 test fn fleet_converge_plan_cli_p2_receipt_parity_probe() -> Bool {

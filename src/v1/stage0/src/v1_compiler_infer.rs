@@ -41514,12 +41514,54 @@ pub fn compiler_realized_synthesized_items(
             }
             __result
         });
+        let withheld_carriers = if ((program_source_closure.clone().len() as i64) == 0) {
+            Rc::new({
+                let mut __result = Vec::new();
+                for row in rows.iter().cloned() {
+                    __result.extend(
+                        (*match (*row.clone()).clone() {
+                            RealizeRow::ArgumentFreeRow { key: k, .. } => {
+                                if (k.module_path.clone() == module_name.clone()) {
+                                    Rc::new(vec![k.clone()])
+                                } else {
+                                    Rc::new(vec![])
+                                }
+                            }
+                            _ => Rc::new(vec![]),
+                        })
+                        .iter()
+                        .cloned(),
+                    );
+                }
+                __result
+            })
+        } else {
+            Rc::new(vec![])
+        };
+        let refusal_names = Rc::new({
+            let mut __result = Vec::new();
+            for k in withheld_carriers.iter().cloned() {
+                __result.push(k.decl_name.clone());
+            }
+            __result
+        });
+        let refusal_items = Rc::new({
+            let mut __result = Vec::new();
+            for k in withheld_carriers.iter().cloned() {
+                __result.push(refusal_carrier_declaration(
+                    module_name.clone(),
+                    k.decl_name.clone(),
+                ));
+            }
+            __result
+        });
+        let all_replaced = v1_rt::concat(replaced_names.clone(), refusal_names.clone());
         let kept = Rc::new({
             let mut __result = Vec::new();
             for item in items.iter().cloned() {
                 if !{
                     let mut __found = false;
-                    for n in replaced_names.iter().cloned() {
+                    for n in all_replaced.iter().cloned() {
                         if (crate::v1_std_core::authored_name_at(
                             source_indices.clone(),
                             item.clone(),
@@ -41536,7 +41578,44 @@ pub fn compiler_realized_synthesized_items(
             }
             __result
         });
-        v1_rt::concat(kept.clone(), synthesized_items.clone())
+        v1_rt::concat(
+            v1_rt::concat(kept.clone(), synthesized_items.clone()),
+            refusal_items.clone(),
+        )
+    }
+}
+
+pub fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Rc<Node> {
+    {
+        let sp = equality_synthetic_span(module_name.clone(), decl_name.clone());
+        let list_build =
+            crate::v1_compiler_infer_types::make_container_type("List".to_string(), string_type());
+        let list_ty = list_build.ty.clone();
+        let sentinel = v1_rt::concat(
+            "RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_".to_string(),
+            module_name.clone(),
+        );
+        let body = crate::v1_std_core::make_named_expr_node(
+            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+            sentinel.clone(),
+            Rc::new(ExprData::ExprCall {
+                call_semantics: std::option::Option::None,
+                descent_evidence: std::option::Option::None,
+            }),
+            Rc::new(vec![]),
+            Some(Rc::new(InferredNode::Resolved {
+                node: list_ty.clone(),
+            })),
+            sp,
+            elaborated_span(sentinel.clone()),
+        );
+        equality_synthetic_fn(
+            module_name.clone(),
+            decl_name.clone(),
+            Rc::new(vec![]),
+            list_ty.clone(),
+            body,
+        )
     }
 }
 

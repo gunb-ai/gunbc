@@ -22616,8 +22616,44 @@ fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, e
       Refused { reason: _ } => []
     }
   )
-  let kept = items |> filter(item => !any(replaced_names, n => authored_name_at(source_indices: source_indices, node: item) == n))
-  concat(kept, synthesized_items)
+  // A REFUSED argument-free carrier must never stay authored-and-live: an unreplaced carrier
+  // calls itself (call-depth overflow), silently degrading a withheld compiler hand-in into a
+  // crash instead of a refusal. The refusal is made AT THE CONSUMER: each withheld carrier is
+  // REPLACED by a refusal declaration whose body calls a name that exists nowhere, so the
+  // located diagnostic names RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_<module>.
+  let withheld_carriers = if count(program_source_closure) == 0 {
+    rows |> flat_map(row => match row {
+      ArgumentFreeRow { key: k } => if (k.module_path as String) == module_name { [k] } else { [] }
+      _ => []
+    })
+  } else { [] }
+  let refusal_names = withheld_carriers |> map(k => k.decl_name as String)
+  let refusal_items = withheld_carriers |> map(k => refusal_carrier_declaration(module_name: module_name, decl_name: k.decl_name as String))
+  let all_replaced = concat(replaced_names, refusal_names)
+  let kept = items |> filter(item => !any(all_replaced, n => authored_name_at(source_indices: source_indices, node: item) == n))
+  concat(concat(kept, synthesized_items), refusal_items)
+}
+
+// THE WITHHELD CARRIER'S REPLACEMENT: an fn declaration whose body is a call to a name that can
+// never resolve. Executed only when the loader withheld the running-program source closure, it
+// refuses AT THE CONSUMER with a located, sentinel-named diagnostic -- never a silent empty
+// list, never carrier self-recursion. (Manager msg_f2535636 P1-4b: the driver must not discard
+// Refused and keep the authored carrier.)
+fn refusal_carrier_declaration(module_name: String, decl_name: String) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: decl_name)
+  let list_build = make_container_type(kind_name: "List", element: string_type)
+  let list_ty = list_build.ty
+  let sentinel = concat("RUNNING_PROGRAM_SOURCE_CLOSURE_WITHHELD_BY_LOADER_", module_name)
+  let body = make_named_expr_node(
+    occurrence_identity: OccurrenceSynthetic,
+    name: sentinel,
+    expr_data: ExprCall { call_semantics: none, descent_evidence: none },
+    children: [],
+    inferred: Present { value: Resolved { node: list_ty } },
+    span: sp,
+    name_span: elaborated_span(name: sentinel)
+  )
+  equality_synthetic_fn(module_name: module_name, name: decl_name, params: [], return_type: list_ty, body: body)
 }
 
 // A row of the shared realization pass. One mechanism, one synthesized item per key: the pass
