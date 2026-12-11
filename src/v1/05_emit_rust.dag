@@ -183,6 +183,8 @@ import std.coercion {
 import v1.compiler.dag_collect_support { connective_name }
 import v1.compiler.trait_derive_emit {
   v1_emit_enum_derives,
+  v1_shared_codec_impls_source,
+  v1_trait_derive_refuse,
   v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls,
   v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings,
   v1_generic_params_needing_clone_bound,
@@ -4213,6 +4215,11 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     source_indices: closure_source_indices
   )
   let map_key_bounded = v1_map_key_bounded_type_params(type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  // THE SHARED-CODEC DECISION LIVES IN ITS MODULE, not in this record: one derive over the whole
+  // typed graph, asked and answered inside v1.compiler.trait_derive_emit's impls file, which is the
+  // only reader (v1_shared_codec_impls_source). Carrying its members, roots or refusal on the emit
+  // record was the shape the abandoned per-declaration hook read; with that hook deleted (delete-
+  // first), a field no one reads is a second place the family could say something different.
   let clone_impl_required = v1_clone_impl_required_type_params(
     type_decl_items: base_info.type_decl_items,
     source_indices: closure_source_indices
@@ -4221,7 +4228,9 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
   let module_index = build_module_index(modules: typed.modules, leaf_owner_modules: base_info.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
   let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
-  let ctor_tag_impl_types = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: closure_source_indices)
+  let ctor_tag_impl_types = ctor_tag_impl_all
+  let ctor_tag_impl_refusals = ctor_tag_impl_all |> filter(x => starts_with(s: x, prefix: "refuse:"))
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
     bare_import_owner_index: base_info.bare_import_owner_index,
@@ -4235,6 +4244,7 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     fn_constructor_tag_bounds: ctor_tag_bounds,
     fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
+    constructor_tag_impl_refusals: ctor_tag_impl_refusals,
     fn_constructor_tag_params: [],
     fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
@@ -4253,7 +4263,7 @@ fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
     map_key_required_type_names: map_key_required,
     clone_impl_required_type_params: clone_impl_required,
     map_key_bounded_type_params: map_key_bounded,
-    fn_generic_param_names: base_info.fn_generic_param_names,
+        fn_generic_param_names: base_info.fn_generic_param_names,
     fn_type_env: base_info.fn_type_env,
     fn_return_type: none,
     expected_type: none,
@@ -4431,6 +4441,18 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let cli_dispatch_file = if has_pipeline { [emit_gunbc_cli_dispatch_generated(crate_name: crate_name)] } else { [] }
   let rt_file = emit_v2_rt_module()
   let compiler_tests_file = if has_pipeline { [emit_compiler_tests_module()] } else { [] }
+  // THE DERIVED CODEC FAMILY, written beside the mirrors it is adjudicated with and mounted by the
+  // partition row that owns the codec (v2.workflow.rust_crate_partition
+  // stage0_resolved_program_codec_modules), NOT by this crate's lib.rs: the file names every module
+  // the resolved-program closure reaches, and only that crate reaches them with the trait local,
+  // which is what coherence asks (gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05).
+  // It is emitted for every tree this emitter renders: the roots are the seed's own resolved-program
+  // types, so a tree without them is not this emitter's tree, and refusing to write the file would
+  // leave the row's mount naming a file that no producer makes.
+  let shared_codec_impls_file = [emit_shared_codec_impls_module(
+    type_decl_items: ctx.emit_info.type_decl_items,
+    source_indices: merged_module_source_indices(modules: typed.modules)
+  )]
   let dry_run_file = if has_services {
     [emit_dry_run_module()]
   } else {
@@ -4464,11 +4486,20 @@ fn emit_rust_selected(typed: ResolvedGraph, selection: RustModuleRenderSelection
   let emitted_paths = concat(
     [lib_file.path, main_file.path],
     all_mod_paths,
+    // DECLARED AS A GENERATED SURFACE, NOT AS A MODULE OF THIS CRATE. The derived codec family is
+    // written by this emission and mounted by exactly one partition row, so it is absent from
+    // all_mod_paths (which is what the emitted lib.rs declares) and present here (which is what
+    // `gunbc.heal_check` reads as the emission's population). Without this line the committed file is
+    // a surface the emitter produced but never declared: CommittedNotEmitted, an unrepairable finding
+    // that would tell the author to DELETE the derived family. Naming it here is what makes heal the
+    // arbiter of its bytes -- the committed family must equal the emitted family, generation after
+    // generation, which is the property that makes it an artifact rather than hand-authored source.
+    shared_codec_impls_file |> map(f => f.path),
     compiler_tests_file |> map(f => f.path),
     test_file_paths
   )
   let population_manifest = emit_emitted_population_manifest(paths: emitted_paths)
-  let emitted_files = concat([lib_file, main_file], all_mod_files, compiler_tests_file, test_files)
+  let emitted_files = concat([lib_file, main_file], all_mod_files, shared_codec_impls_file, compiler_tests_file, test_files)
   let files = concat(emitted_files, [population_manifest])
   let module_files_with_tests = concat(all_mod_files, compiler_tests_file)
   let module_basenames = module_files_with_tests |> fold(init: empty_map(), f: (acc, f) => map_insert(acc, rust_emitted_module_basename(path: f.path), true))
@@ -4578,6 +4609,18 @@ fn emit_v2_rt_module() -> TextFile {
 
 fn emit_compiler_tests_module() -> TextFile {
   TextFile { path: concat(rust_source_root(), "compiler_tests", rust_source_ext()), content: compiler_tests_source() }
+}
+
+// THE SHARED-CODEC IMPLS FILE (node demand-serve-program-image). The whole derived family in ONE
+// file, declared into the v1-stage0-runtime partition (v1.compiler.stage0_crates + the generated
+// partition rows), which is the ONLY crate allowed to implement the codec trait for foreign graph
+// types (coherence, E0117). It is absent -- not empty -- when the program declares no
+// resolved-program roots or the family refuses: a v2_compiled crate then carries no codec at all.
+// The hand-maintained codec library beside it (src/v1/stage0/src/shared_codec.rs, registered
+// hand-maintained in the stage0 layout roster) owns the trait, the envelopes, and every impl for
+// kernel, std and im types; this file owns only the graph's own declarations.
+fn emit_shared_codec_impls_module(type_decl_items: TypeDeclIndex, source_indices: Map<String, NewlineIndex>) -> TextFile {
+  TextFile { path: concat(rust_source_root(), "shared_codec_impls", rust_source_ext()), content: v1_shared_codec_impls_source(type_decl_items: type_decl_items, source_indices: source_indices) }
 }
 
 // THE CLOSURE-STUB DECISION IS ASKED OF THE RESOLVED GRAPH, AND THAT IS WHAT MAKES IT TOTAL.
@@ -4956,7 +4999,9 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
   let module_index = build_module_index(modules: [typed_module], leaf_owner_modules: base_info.item_leaf_owner_modules)
   let ctor_tag_bounds = v1_fn_constructor_tag_bound_table(fn_decl_identity_items: base_info.fn_decl_identity_items, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
   let ctor_tag_operands = v1_fn_ctor_tag_operand_type_table(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
-  let ctor_tag_impl_types = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_impl_all = v1_constructor_tag_impl_type_names(fn_decl_identity_items: base_info.fn_decl_identity_items, table: ctor_tag_bounds, type_decl_items: base_info.type_decl_items, source_indices: merged_module_source_indices(modules: [typed_module]))
+  let ctor_tag_impl_types = ctor_tag_impl_all
+  let ctor_tag_impl_refusals = ctor_tag_impl_all |> filter(x => starts_with(s: x, prefix: "refuse:"))
   let emit_info = EmitGraphInfo {
     item_leaf_owner_modules: base_info.item_leaf_owner_modules,
     bare_import_owner_index: base_info.bare_import_owner_index,
@@ -4970,6 +5015,7 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
     fn_constructor_tag_bounds: ctor_tag_bounds,
     fn_ctor_tag_operand_table: ctor_tag_operands,
     constructor_tag_impl_types: ctor_tag_impl_types,
+    constructor_tag_impl_refusals: ctor_tag_impl_refusals,
     fn_constructor_tag_params: [],
     fn_ctor_tag_operand_types: [],
     recursive_type_set: base_info.recursive_type_set,
@@ -4988,7 +5034,7 @@ fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> Te
     map_key_required_type_names: map_key_required,
     clone_impl_required_type_params: clone_impl_required,
     map_key_bounded_type_params: map_key_bounded,
-    fn_generic_param_names: base_info.fn_generic_param_names,
+        fn_generic_param_names: base_info.fn_generic_param_names,
     fn_type_env: base_info.fn_type_env,
     fn_return_type: none,
     expected_type: none,
@@ -6428,10 +6474,11 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
     map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
     fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
     constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
     fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
     fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
     fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-    fn_generic_param_names: emit_info.fn_generic_param_names,
+        fn_generic_param_names: emit_info.fn_generic_param_names,
     fn_type_env: scope.type_env,
     fn_return_type: emit_info.fn_return_type,
     expected_type: emit_info.expected_type,
@@ -6536,6 +6583,9 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let coproduct_wire_contract_validation_section = if coproduct_wire_contract_validations == "" { "" } else { concat(coproduct_wire_contract_validations, "\n\n") }
   let local_uses_str = if local_enum_uses |> count == 0 { "" }
     else { concat("\n", local_enum_uses |> join(separator: "\n")) }
+  let ctor_tag_refusal_owner = concat(" instantiated at ", authored_name(env: scope.type_env, node: m), ".")
+  let ctor_tag_refusal_lines = emit_info.constructor_tag_impl_refusals |> filter(r => string_contains(s: r, pattern: ctor_tag_refusal_owner)) |> map(r => concat("compile_error!(\"", r, "\");"))
+  let ctor_tag_refusal_section = if ctor_tag_refusal_lines |> count == 0 { "" } else { concat("\n\n", ctor_tag_refusal_lines |> join(separator: "\n")) }
   let phantom_zst_markers = emit_module_phantom_zst_markers(items: typed_module.items, env: scope.type_env, emit_info: emit_info)
   let phantom_section = if phantom_zst_markers == "" { "" } else { concat("\n\n", phantom_zst_markers) }
   let module_emit_path = rust_module_emit_path(module_name: authored_name(env: scope.type_env, node: m))
@@ -6545,7 +6595,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
   let content = concat("// Generated by v1 compiler -- do not edit.\n",
     "// Source module: ", authored_name(env: scope.type_env, node: m), "\n\n",
     module_attrs, prelude, imports_section, svc_imports_str, local_uses_str, "\n\n",
-    coproduct_wire_contract_validation_section, items_str, phantom_section, "\n")
+    coproduct_wire_contract_validation_section, items_str, phantom_section, ctor_tag_refusal_section, "\n")
   ModuleEmission {
     file: TextFile { path: module_emit_path, content: content },
     reference_rows: reference_plan.rows,
@@ -8620,6 +8670,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
             fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
             constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
             fn_constructor_tag_params: match map_get(emit_info.fn_constructor_tag_bounds, type_decl_identity(owner_module: module_name, decl_name: item_text)) {
               Present { value: ctor_row } => ctor_row
               Absent => []
@@ -8629,7 +8680,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
               Absent => []
             },
             fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-            fn_generic_param_names: emit_info.fn_generic_param_names,
+                        fn_generic_param_names: emit_info.fn_generic_param_names,
             fn_type_env: emit_info.fn_type_env,
             fn_return_type: emit_info.fn_return_type,
             expected_type: emit_info.expected_type,
@@ -9207,7 +9258,8 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
       emit_sealed_struct_accessors(name: name, type_params: type_params, generic_param_names: generic_param_names, children: children, shared_types: shared_types, env: env, emit_info: emit_info)
     } else { "" }
     let with_accessors = concat(struct_def, sealed_accessors)
-    if surface.impl_bodies == "" { with_accessors } else { concat(with_accessors, surface.impl_bodies) }
+    let with_impls = if surface.impl_bodies == "" { with_accessors } else { concat(with_accessors, surface.impl_bodies) }
+    with_impls
   }
 }
 
@@ -11139,7 +11191,7 @@ fn v1_constructor_tag_impl_type_names(
             Present { value: body } =>
               let generics = function_type_params(params: item.params) |> map(pp => generic_param_name_at(n: pp, source_indices: source_indices))
               let ctx = v1_ctor_tag_param_ctx(param_nodes: function_value_params(params: item.params), seed: empty_map(), source_indices: source_indices)
-              v1_ctor_tag_impl_in_body(body: body, param_ctx: ctx, generic_param_names: generics, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, seed: acc)
+              v1_ctor_tag_impl_in_body(body: body, param_ctx: ctx, generic_param_names: generics, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, caller_id: id, seed: acc)
           }
       }
     )
@@ -11154,6 +11206,7 @@ fn v1_ctor_tag_impl_in_body(
   table: Map<String, List<String>>,
   type_decl_items: TypeDeclIndex,
   source_indices: Map<String, NewlineIndex>,
+  caller_id: String,
   seed: Set<String>
 ) -> Set<String> {
   let here = match body.expr_data {
@@ -11181,8 +11234,8 @@ fn v1_ctor_tag_impl_in_body(
                               Present { value: ty } =>
                                 match resolve_type_decl_reference(index: type_decl_items, type_expr: ty, source_indices: source_indices) {
                                   TypeDeclResolved { identity: identity, decl: tdecl } =>
-                                    if is_coproduct_type(n: tdecl) { set_insert(acc, identity) } else { acc }
-                                  _ => acc
+                                    if is_coproduct_type(n: tdecl) { set_insert(acc, identity) } else { set_insert(acc, concat("refuse:", identity, " instantiated at ", caller_id, " formal ", cp.name, ": not a declared coproduct")) }
+                                  _ => set_insert(acc, concat("refuse:", t, " instantiated at ", caller_id, " formal ", cp.name, ": type resolves to no declaration"))
                                 }
                               Absent => acc
                             }
@@ -11201,7 +11254,7 @@ fn v1_ctor_tag_impl_in_body(
     _ => param_ctx
   }
   body.children |> fold(init: here, f: (acc, child) =>
-    v1_ctor_tag_impl_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, seed: acc)
+    v1_ctor_tag_impl_in_body(body: child, param_ctx: ctx_next, generic_param_names: generic_param_names, fn_decl_identity_items: fn_decl_identity_items, table: table, type_decl_items: type_decl_items, source_indices: source_indices, caller_id: caller_id, seed: acc)
   )
 }
 
@@ -16052,10 +16105,11 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
               map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
               fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
               constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
               fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
             fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
             fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-              fn_generic_param_names: emit_info.fn_generic_param_names,
+                            fn_generic_param_names: emit_info.fn_generic_param_names,
               fn_type_env: emit_info.fn_type_env,
               fn_return_type: emit_info.fn_return_type,
               expected_type: emit_info.expected_type,
@@ -16102,10 +16156,11 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
               map_key_bounded_type_params: emit_info.map_key_bounded_type_params,
               fn_constructor_tag_bounds: emit_info.fn_constructor_tag_bounds,
               constructor_tag_impl_types: emit_info.constructor_tag_impl_types,
+              constructor_tag_impl_refusals: emit_info.constructor_tag_impl_refusals,
               fn_constructor_tag_params: emit_info.fn_constructor_tag_params,
             fn_ctor_tag_operand_types: emit_info.fn_ctor_tag_operand_types,
             fn_ctor_tag_operand_table: emit_info.fn_ctor_tag_operand_table,
-              fn_generic_param_names: emit_info.fn_generic_param_names,
+                            fn_generic_param_names: emit_info.fn_generic_param_names,
               fn_type_env: emit_info.fn_type_env,
               fn_return_type: emit_info.fn_return_type,
               expected_type: emit_info.expected_type,

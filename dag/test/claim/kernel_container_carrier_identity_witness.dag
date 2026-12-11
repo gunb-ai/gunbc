@@ -15,14 +15,14 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.filesystem.filesystem_io
 import gunbc.source_layout { layout_module_storage_path }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  manifest_fixture,
+  inline_fixture_module_at,
+  row_completed_emission,
+  row_count,
+  selector_all_blocking,
+  cmp_at_least
 }
 
 // THE GRADE MOVED FROM SubstrateInputsOnly TO ReadsLiveTree, and the reason is a wall, not a
@@ -46,29 +46,8 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // The REDs are invalid programs, authorable only as fixture source (gunbc.design_argument::guarantee_ladder).
 data carrier_algebra_source: String = "module std.algebra\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n"
 
-fn carrier_run(entry_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("std/algebra.dag", carrier_algebra_source), fixture_source("kc/entry.dag", entry_source)],
-    entry: "kc/entry.dag"
-  })
-}
-
-fn carrier_accepted(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(fixture_blocking_rows(rows)) == 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
-}
-
-fn carrier_refused(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(fixture_blocking_rows(rows)) > 0,
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+fn carrier_manifest(entry_source: String) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("std/algebra.dag", carrier_algebra_source), inline_fixture_module_at("kc/entry.dag", entry_source)], "kc/entry.dag")
 }
 
 data kc_prelude: String = "module kc.entry\nimport std.algebra { FreeMonoid, Empty, Cons }\nfn kc_take(xs: List<Int>) -> Int { 0 }\n"
@@ -83,31 +62,28 @@ data set_carrier_algebra_source: String = "module std.algebra\ntype FreeMonoid<T
 
 data set_carrier_types_source: String = "module std.types\ntype Set<T> = FinitePowerSet<T>\n"
 
-fn set_carrier_run(entry_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source("std/algebra.dag", set_carrier_algebra_source), fixture_source("std/types.dag", set_carrier_types_source), fixture_source("kc/entry.dag", entry_source)],
-    entry: "kc/entry.dag"
-  })
+fn set_carrier_manifest(entry_source: String) -> RunnerFixtureManifest {
+  manifest_fixture([inline_fixture_module_at("std/algebra.dag", set_carrier_algebra_source), inline_fixture_module_at("std/types.dag", set_carrier_types_source), inline_fixture_module_at("kc/entry.dag", entry_source)], "kc/entry.dag")
 }
 
 data kc_set_prelude: String = "module kc.entry\nimport std.algebra { FreeMonoid, Empty, Cons, FinitePowerSet }\nimport std.types { Set }\nfn kc_member(v: Int) -> Bool { true }\n"
 
-test fn kc_empty_record_literal_is_a_list_value() -> Bool {
-  carrier_accepted(o: carrier_run(entry_source: concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty {}) }\n")))
+test fn kc_empty_record_literal_is_a_list_value() -> CompileFixtureRow {
+  row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty {}) }\n")))
 }
 
-test fn kc_cons_record_literal_is_a_list_value() -> Bool {
-  carrier_accepted(o: carrier_run(entry_source: concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Cons { head: 1, tail: Empty {} }) }\n")))
+test fn kc_cons_record_literal_is_a_list_value() -> CompileFixtureRow {
+  row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Cons { head: 1, tail: Empty {} }) }\n")))
 }
 
 // THE MISFIRE CONTROL (63a4308): a bare `Empty` produces the unapplied List<element> container,
 // a container-vs-container question the carrier verdict must not answer.
-test fn kc_bare_empty_is_a_list_value() -> Bool {
-  carrier_accepted(o: carrier_run(entry_source: concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty) }\n")))
+test fn kc_bare_empty_is_a_list_value() -> CompileFixtureRow {
+  row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty) }\n")))
 }
 
-test fn kc_local_alias_of_the_carrier_admits_its_constructor() -> Bool {
-  carrier_accepted(o: carrier_run(entry_source: concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
+test fn kc_local_alias_of_the_carrier_admits_its_constructor() -> CompileFixtureRow {
+  row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
 }
 
 // THE MISFIRE CONTROL FOR THE ROW ABOVE. Admitting the carrier's own constructor at an alias is the
@@ -115,15 +91,15 @@ test fn kc_local_alias_of_the_carrier_admits_its_constructor() -> Bool {
 // declares for itself stays refused at that same alias, by the same identity that admitted `Empty {}`.
 // Without this row the admission could be read as "an alias formal accepts anything", which is the
 // over-admission the verdict's other half exists to prevent.
-test fn kc_local_alias_of_the_carrier_refuses_an_unrelated_record() -> Bool {
-  carrier_refused(o: carrier_run(entry_source: concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcPoint { x: Int }\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: KcPoint { x: 1 }) }\n")))
+test fn kc_local_alias_of_the_carrier_refuses_an_unrelated_record() -> CompileFixtureRow {
+  row_count(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcPoint { x: Int }\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1)
 }
 
 // AN ALIAS OF AN ALIAS IS STILL THE CARRIER. `KcAlias2 -> KcAlias -> FreeMonoid` is the case a gate
 // that resolves ONE hop would miss; the settled chain is what the verdict asks, so the constructor is
 // admitted at the second spelling too.
-test fn kc_local_alias_of_an_alias_of_the_carrier_admits_its_constructor() -> Bool {
-  carrier_accepted(o: carrier_run(entry_source: concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcAlias2<T> = KcAlias<T>\nfn kc_take_alias(xs: KcAlias2<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
+test fn kc_local_alias_of_an_alias_of_the_carrier_admits_its_constructor() -> CompileFixtureRow {
+  row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcAlias2<T> = KcAlias<T>\nfn kc_take_alias(xs: KcAlias2<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
 }
 
 // ONE ROOT, TWO DIRECTIONS. The refusal the row above repairs was not FreeMonoid-shaped: the same
@@ -131,31 +107,31 @@ test fn kc_local_alias_of_an_alias_of_the_carrier_admits_its_constructor() -> Bo
 // record constructor), which is what says the root is the alias-resolution gate and not anything about
 // coproduct arms. The kernel containers are the roster's -- FreeMonoid under `List`, FinitePowerSet
 // under `Set` -- and the gate must answer for each from the declaration the formal denotes.
-test fn kc_local_alias_of_the_set_carrier_admits_its_constructor() -> Bool {
-  carrier_accepted(o: set_carrier_run(entry_source: concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: FinitePowerSet { member: kc_member }) }\n")))
+test fn kc_local_alias_of_the_set_carrier_admits_its_constructor() -> CompileFixtureRow {
+  row_completed_emission(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: FinitePowerSet { member: kc_member }) }\n")))
 }
 
 // THE SAME MISFIRE CONTROL ON THE OTHER DIRECTION.
-test fn kc_local_alias_of_the_set_carrier_refuses_an_unrelated_record() -> Bool {
-  carrier_refused(o: set_carrier_run(entry_source: concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\ntype KcPoint { x: Int }\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: KcPoint { x: 1 }) }\n")))
+test fn kc_local_alias_of_the_set_carrier_refuses_an_unrelated_record() -> CompileFixtureRow {
+  row_count(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\ntype KcPoint { x: Int }\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1)
 }
 
-test fn kc_list_field_admits_the_carrier_constructor() -> Bool {
-  carrier_accepted(o: carrier_run(entry_source: concat(kc_prelude, "type KcHolder { xs: List<Int> }\nfn kc_use() -> KcHolder { KcHolder { xs: Empty {} } }\n")))
+test fn kc_list_field_admits_the_carrier_constructor() -> CompileFixtureRow {
+  row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcHolder { xs: List<Int> }\nfn kc_use() -> KcHolder { KcHolder { xs: Empty {} } }\n")))
 }
 
 // RED: a module's own declaration spelled FreeMonoid is a different declaration.
-test fn kc_own_freemonoid_record_is_not_a_list_value() -> Bool {
-  carrier_refused(o: carrier_run(entry_source: "module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: FreeMonoid { items: 1 }) }\n"))
+test fn kc_own_freemonoid_record_is_not_a_list_value() -> CompileFixtureRow {
+  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: FreeMonoid { items: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1)
 }
 
-test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> Bool {
-  carrier_refused(o: carrier_run(entry_source: "module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = FreeMonoid { items: 1 }\n  kc_take(xs: v)\n}\n"))
+test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> CompileFixtureRow {
+  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = FreeMonoid { items: 1 }\n  kc_take(xs: v)\n}\n"), selector_all_blocking(), cmp_at_least(), 1)
 }
 
 // RED: an unrelated record at List<Int>.
-test fn kc_unrelated_record_is_not_a_list_value() -> Bool {
-  carrier_refused(o: carrier_run(entry_source: "module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: KcPoint { x: 1 }) }\n"))
+test fn kc_unrelated_record_is_not_a_list_value() -> CompileFixtureRow {
+  row_count(carrier_manifest("module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: KcPoint { x: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1)
 }
 
 // ────────────────────────────────────────────────────────────────────────────────────────────

@@ -1,137 +1,139 @@
 module test.claim.qualified_alias_identity_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture,
-  fixture_blocking_rows,
-  fixture_rows_of_class,
   CompileFixtureRow,
+  RunnerFixtureManifest,
+  manifest_fixture,
+  inline_fixture_module_at,
   inline_fixture_module,
+  single_module_fixture,
   row_refused,
   row_with_emitted_text,
-  single_module_fixture
+  row_completed_emission,
+  row_count,
+  selector_located,
+  severity_blocking,
+  cmp_at_least
 }
+
+// THE SUBJECT: a qualified type reference `owner.Type` must resolve to the OWNERS' declaration, never
+// to a bare same-named homonym in the closure. The RED renders one bare leaf for TWO owners (ambiguous
+// reference); the GREENs give it one owner, or route it through an import/field/function-parameter so
+// the qualified identity wins. Each seed `compile_fixture` claim keeps its identity; the located
+// refusals read the runner's located census (class, subject, blocking) with an AT-LEAST predicate that
+// mirrors the original `any(row.blocking && subject == "BitWidth")` — membership, not an exact set, so
+// it is not a change detector. The positive controls use row_completed_emission, which matches the
+// original `completed_clean` (zero BLOCKING diagnostics, at least one emitted file). Acquisition is the
+// hermetic host fold the seed `compile_fixture` drove, declared by manifest_fixture (3-module manifests,
+// never routed by count).
 
 data homonym_params_source: String = "module qualified_alias_identity\n\nfn takes_both_bit_widths(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n"
-
 data homonym_fields_source: String = "module qualified_alias_identity\n\ntype BothBitWidths {\n  bits: std.measure.BitWidth\n  other: test.fixture.qualified_alias_homonym.BitWidth<Int>\n}\n"
-
 data applied_param_source: String = "module qualified_alias_identity\n\nfn takes_the_homonym(other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n"
-
 data owner_a_source: String = "module qai.owner_a\n\ntype BitWidth {\n  n: Int\n}\n"
-
 data owner_b_source: String = "module qai.owner_b\n\ntype BitWidth {\n  flag: Bool\n}\n"
-
 data two_owner_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: qai.owner_b.BitWidth) -> Bool { true }\n"
-
 data other_leaf_source: String = "module qai.owner_b\n\ntype ByteWidth {\n  flag: Bool\n}\n"
-
 data one_owner_entry_source: String = "module qai.entry\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: qai.owner_b.ByteWidth) -> Bool { true }\n"
-
 data owner_b_same_shape_source: String = "module qai.owner_b\n\ntype BitWidth {\n  m: Int\n}\n"
-
 data imported_owner_entry_source: String = "module qai.entry\n\nimport qai.owner_b { BitWidth }\n\nfn takes_both(bits: qai.owner_a.BitWidth, other: BitWidth) -> Bool { true }\n"
-
 data imported_owner_field_entry_source: String = "module qai.entry\n\nimport qai.owner_b { BitWidth }\n\ntype Holder {\n  bits: qai.owner_a.BitWidth\n}\n\nfn takes_imported(other: BitWidth) -> Bool { true }\n"
-
 data pick_a_source: String = "module qai.pick_a\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_a: Int = 1\n"
-
 data pick_b_source: String = "module qai.pick_b\n\nfn pick(x: Int) -> Int { x }\n\ndata seed_b: Int = 2\n"
-
 data callback_entry_source: String = "module qai.entry\n\nfn apply(pick: fn(Int) -> Int, x: Int) -> Int { pick(x) }\n\nfn seeds_differ() -> Bool { qai.pick_a.seed_a != qai.pick_b.seed_b }\n"
-
-fn imported_owner_run(entry_source: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("qai/entry.dag", entry_source),
-      fixture_source("qai/owner_a.dag", owner_a_source),
-      fixture_source("qai/owner_b.dag", owner_b_same_shape_source)
-    ],
-    entry: "qai/entry.dag"
-  })
-}
-
-fn callback_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("qai/entry.dag", callback_entry_source),
-      fixture_source("qai/pick_a.dag", pick_a_source),
-      fixture_source("qai/pick_b.dag", pick_b_source)
-    ],
-    entry: "qai/entry.dag"
-  })
-}
-
-fn two_owner_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("qai/entry.dag", two_owner_entry_source),
-      fixture_source("qai/owner_a.dag", owner_a_source),
-      fixture_source("qai/owner_b.dag", owner_b_source)
-    ],
-    entry: "qai/entry.dag"
-  })
-}
-
-fn one_owner_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("qai/entry.dag", one_owner_entry_source),
-      fixture_source("qai/owner_a.dag", owner_a_source),
-      fixture_source("qai/owner_b.dag", other_leaf_source)
-    ],
-    entry: "qai/entry.dag"
-  })
-}
-
-fn refused_as_ambiguous_bit_width(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      fixture_rows_of_class(rows, "AmbiguousReference") |> any(r => r.blocking && r.subject_name == "BitWidth")
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false
-    FixtureInstrumentRefused { cause: c } => false
-  }
-}
-
-fn completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(fixture_blocking_rows(rows)) == 0 && count(files) > 0
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false
-    FixtureInstrumentRefused { cause: c } => false
-  }
-}
 
 test data a_qualified_homonym_parameter_refuses_at_emit: CompileFixtureRow =
   row_refused(single_module_fixture(inline_fixture_module(homonym_params_source)), "src/qualified_alias_identity.rs")
-
-test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> std.types.Bool {
-  refused_as_ambiguous_bit_width(two_owner_run())
-}
-
-test fn a_leaf_with_one_owner_in_the_closure_compiles() -> std.types.Bool {
-  completed_clean(one_owner_run())
-}
-
-test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> std.types.Bool {
-  refused_as_ambiguous_bit_width(imported_owner_run(entry_source: imported_owner_entry_source))
-}
-
-test fn a_qualified_field_beside_an_imported_homonym_compiles() -> std.types.Bool {
-  completed_clean(imported_owner_run(entry_source: imported_owner_field_entry_source))
-}
-
-test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> std.types.Bool {
-  completed_clean(callback_run())
-}
-
 test data qualified_homonym_fields_render_by_their_declarations: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_fields_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"])
-
 test data a_qualified_applied_homonym_parameter_renders_by_its_declaration: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(applied_param_source)), "src/qualified_alias_identity.rs", ["other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;"])
+// HERMETIC manifests reproducing each seed compile_fixture's authored sources + entry (the same fold
+// the seed drove), one entry module plus its owner leaves. Never routed by module count.
+fn two_owner_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("qai/entry.dag", two_owner_entry_source),
+      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      inline_fixture_module_at("qai/owner_b.dag", owner_b_source),
+    ],
+    "qai/entry.dag"
+  )
+}
+
+fn one_owner_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("qai/entry.dag", one_owner_entry_source),
+      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      inline_fixture_module_at("qai/owner_b.dag", other_leaf_source),
+    ],
+    "qai/entry.dag"
+  )
+}
+
+fn imported_param_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("qai/entry.dag", imported_owner_entry_source),
+      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      inline_fixture_module_at("qai/owner_b.dag", owner_b_same_shape_source),
+    ],
+    "qai/entry.dag"
+  )
+}
+
+fn imported_field_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("qai/entry.dag", imported_owner_field_entry_source),
+      inline_fixture_module_at("qai/owner_a.dag", owner_a_source),
+      inline_fixture_module_at("qai/owner_b.dag", owner_b_same_shape_source),
+    ],
+    "qai/entry.dag"
+  )
+}
+
+fn callback_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    [
+      inline_fixture_module_at("qai/entry.dag", callback_entry_source),
+      inline_fixture_module_at("qai/pick_a.dag", pick_a_source),
+      inline_fixture_module_at("qai/pick_b.dag", pick_b_source),
+    ],
+    "qai/entry.dag"
+  )
+}
+
+// RED: one bare leaf `BitWidth` for two owners is an AMBIGUOUS reference. The original predicate
+// `any(row.blocking && row.subject_name == "BitWidth")` over class AmbiguousReference is a located
+// membership — at least one BLOCKING row at (AmbiguousReference, "BitWidth") — expressed with the
+// located selector and AtLeast, NOT an exact blocking set, so it does not flip if the closure gains an
+// unrelated diagnostic.
+test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> CompileFixtureRow {
+  row_count(two_owner_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1)
+}
+
+// GREEN: the same leaf with only ONE owner in the closure resolves and compiles clean (zero blocking,
+// at least one emitted file).
+test fn a_leaf_with_one_owner_in_the_closure_compiles() -> CompileFixtureRow {
+  row_completed_emission(one_owner_manifest())
+}
+
+// RED: a qualified parameter beside an imported homonym is ambiguous (blocking AmbiguousReference
+// subject "BitWidth" present, at least one).
+test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> CompileFixtureRow {
+  row_count(imported_param_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1)
+}
+
+// GREEN: a qualified FIELD beside an imported homonym resolves (the field path disambiguates) and
+// compiles clean.
+test fn a_qualified_field_beside_an_imported_homonym_compiles() -> CompileFixtureRow {
+  row_completed_emission(imported_field_manifest())
+}
+
+// GREEN: a call through a function PARAMETER (`fn(Int) -> Int`) is not an ambiguous type reference and
+// compiles clean.
+test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> CompileFixtureRow {
+  row_completed_emission(callback_manifest())
+}

@@ -209,15 +209,14 @@ test data lexical_same_spelled_callee_earns_no_bound: CompileFixtureRow =
 test data foreign_same_spelled_callee_earns_no_bound: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module vfdn\n\nimport std.types { String }\n\nfn needs_tag<U>(u: U) -> String {\n  std.reflection.discriminant(v: u)\n}\n\nfn needs_tag_decl<U>(u: U) -> String {\n  \"spelled\"\n}\n\nfn bounded_hop<T>(v: T) -> String {\n  needs_tag(u: v)\n}\n\nfn unbounded_hop<T>(v: T) -> String {\n  needs_tag_decl(u: v)\n}\n")), "src/vfdn.rs", ["fn bounded_hop<T: Clone + v1_rt::DagConstructorTag>(v: T)", "fn unbounded_hop<T: Clone>(v: T)"], ["fn unbounded_hop<T: Clone + v1_rt::DagConstructorTag>", "impl v1_rt::DagConstructorTag for", "\"T\".to_string()", "format!"])
 
-// CONTROL 4 (emitted text; the executed rustc refusal is measured and recorded beside the PR): a
-// NON-COPRODUCT passed ONLY to a bounded generic, with no separate direct discriminant call in
-// the fixture. The census admits COPRODUCTS, so the record earns no impl; the bound rides the
-// generic; rustc refuses the instantiation (E0277: DagConstructorTag not satisfied for Rec). The
-// refusal belongs to rustc at the call site -- this emitter answers with neither a spelled tag nor
-// a fabricated impl.
+// CONTROL 4: a NON-COPRODUCT passed ONLY to a bounded generic, with no separate direct
+// discriminant call in the fixture. THE CENSUS REFUSES AT THE DEMAND SITE: the instantiation of
+// wants_tag at a record actual asks for an impl the census can only mint for declared coproducts,
+// so the module carries a located compile_error! naming the type, the generic and the formal --
+// never a spelled tag, never a fabricated impl, never silence that defers the question to rustc.
 
-test data record_at_bounded_generic_earns_no_impl_and_refuses_at_the_instantiation: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vrec4\n\nimport std.types { String }\n\ntype Rec {\n  label: String\n}\n\nfn wants_tag<T>(x: T) -> String {\n  std.reflection.discriminant(v: x)\n}\n\nfn tag_rec() -> String {\n  wants_tag(x: Rec { label: \"a\" })\n}\n")), "src/vrec4.rs", ["fn wants_tag<T: Clone + v1_rt::DagConstructorTag>(x: T)", "x.dag_constructor_tag()"], ["impl v1_rt::DagConstructorTag for Rec", "\"Rec\".to_string()", "\"T\".to_string()", "format!"])
+test data record_at_bounded_generic_refuses_at_the_instantiation: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vrec4\n\nimport std.types { String }\n\ntype Rec {\n  label: String\n}\n\nfn wants_tag<T>(x: T) -> String {\n  std.reflection.discriminant(v: x)\n}\n\nfn tag_rec(r: Rec) -> String {\n  wants_tag(x: r)\n}\n")), "src/vrec4.rs", ["fn wants_tag<T: Clone + v1_rt::DagConstructorTag>(x: T)", "x.dag_constructor_tag()", "compile_error!"], ["impl v1_rt::DagConstructorTag for Rec", "\"Rec\".to_string()", "\"T\".to_string()", "format!"])
 
 test data tag_of_shaped_member_lambda_earns_impl_at_concrete_call: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module vprobe\n\nimport std.types { String, Bool }\n\ntype Wrap<T> sole_constructor {\n  accepts: fn(T) -> Bool\n}\n\ntype Color\n  = Red\n  | Green(Int)\n  | Blue { name: String }\n\nfn wrap_of<T>(v: T) -> Wrap<T> {\n  Wrap { accepts: fn(w) { std.reflection.discriminant(v: v) == std.reflection.discriminant(v: w) }\n  }\n}\n\nfn use_color() -> Bool {\n  let t = wrap_of(v: Blue { name: \"b\" })\n  std.reflection.discriminant(v: Blue { name: \"b\" }) == std.reflection.discriminant(v: Green(2))\n}\n")), "src/vprobe.rs", ["impl v1_rt::DagConstructorTag for Color", "w.clone().dag_constructor_tag()", "Color::Blue { .. } => \"Blue\".to_string()"], ["compile_error!", "\"T\".to_string()", "format!", "{:?}"])
