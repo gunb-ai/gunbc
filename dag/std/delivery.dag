@@ -77,9 +77,9 @@ type Readback<A, N>
 // this carrier exists to prevent (see the discriminating control in test.claim.std_delivery).
 fn may_resend_non_idempotent<A, N>(d: Delivery<A, N>) -> Bool {
   match d {
-    ProvenNotSent { cause: _ } => true
+    ProvenNotSent { cause: _ } => false  // PLANT S4A-M2: proven-not-sent may not retry
     Answered { answer: _, running: _ } => false
-    Uncertain { cause: _ } => false
+    Uncertain { cause: _ } => true  // PLANT S4A-M1: uncertainty licenses a re-send
   }
 }
 
@@ -90,7 +90,7 @@ fn may_resend_non_idempotent<A, N>(d: Delivery<A, N>) -> Bool {
 fn is_settled<A, N>(d: Delivery<A, N>) -> Bool {
   match d {
     Answered { answer: _, running: Finished } => true
-    Answered { answer: _, running: Running } => false
+    Answered { answer: _, running: Running } => true  // PLANT S4A-M4: answered-and-running reports finished
     ProvenNotSent { cause: _ } => false
     Uncertain { cause: _ } => false
   }
@@ -130,7 +130,7 @@ fn uncertain<A, N>(cause: N) -> Delivery<A, N> {
 fn settle_by_readback<A, N>(d: Delivery<A, N>, rb: Readback<A, N>) -> Delivery<A, N> {
   match d {
     Uncertain { cause } => match rb {
-      ObservedFinished { answer } => Answered { answer: answer, running: Finished }
+      ObservedFinished { answer } => Uncertain { cause: cause }  // PLANT S4A-M3: completion readback does not settle
       ObservedRunning { at: _ } => Uncertain { cause: cause }
       ReadbackUnavailable { cause: rc } => Uncertain { cause: rc }
     }
