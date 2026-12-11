@@ -482,12 +482,11 @@ fn construct_tag_edge(reference: Node) -> Edge {
 }
 
 fn construct_node(reference: Node, field_edges: List<Edge>, source: Node) -> Node {
+  // PROBE (red-control/keyed-read-conserves-construction-spelling-provenance-producer-drops-tag):
+  // the owning producer drops the provenance carrier -- no ConstructTagEdge is written.
   node_with_occurrence_id(
     kind: TypeNode { connective: Conj },
-    children: list_append(
-      left: [construct_tag_edge(reference: reference)],
-      right: field_edges
-    ),
+    children: field_edges,
     occurrence_id: source.occurrence_id
   )
 }
