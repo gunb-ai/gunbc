@@ -42194,14 +42194,34 @@ pub fn nullary_discriminant_param_type(
                 .clone()
                 {
                     CallTargetOutcome::DeclaredCallableResolved { sig: s, .. } => {
-                        match s.params.clone().first().cloned() {
-                            std::option::Option::None => std::option::Option::None,
-                            Some(p) => Some(crate::v1_std_core::param_node_type_expr(p.clone())),
+                        match nullary_resolved_formal_type(s.clone()) {
+                            Some(te) => Some(te.clone()),
+                            std::option::Option::None => match s.params.clone().first().cloned() {
+                                std::option::Option::None => std::option::Option::None,
+                                Some(p) => {
+                                    Some(crate::v1_std_core::param_node_type_expr(p.clone()))
+                                }
+                            },
                         }
                     }
                     _ => std::option::Option::None,
                 }
             }
+        }
+    }
+}
+
+pub fn nullary_resolved_formal_type(sig: Rc<ResolvedFuncSig>) -> Option<Rc<Node>> {
+    {
+        let formals = match (*sig.resolved_formals.clone()).clone() {
+            ResolvedFormals::DeclarationBoundFormals {
+                formals: formals, ..
+            } => formals.clone(),
+            _ => Rc::new(vec![]),
+        };
+        match formals.clone().first().cloned() {
+            std::option::Option::None => std::option::Option::None,
+            Some(f) => Some(f.declared_type.clone()),
         }
     }
 }
