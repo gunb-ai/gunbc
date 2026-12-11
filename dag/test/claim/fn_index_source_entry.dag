@@ -1,0 +1,410 @@
+module test.claim.fn_index_source_entry
+
+// THROWAWAY INTERPRETER ENTRY FOR THE PRODUCER WITNESS ROWS (not part of the delivery).
+//
+// WHY THIS FILE EXISTS. The rows of `v2.test.claim.fn_index_source_witness` read their subject through the
+// keyed read (`v2.compiler.module_file_read`), which performs `Filesystem.Read`. On the claim route that
+// dispatch is undeclared and the read is refused, so the rows fall red for a reason that is not the
+// producer's; the interpreter route runs the same rows with the host read available. `gunbc run` requires an
+// entry function whose result is `ProcessExit` and stops at the first failing entry, so this module also
+// offers one aggregate row that names EVERY failing row, and a report of what the producer actually answered.
+// It judges nothing and adds no predicate of its own.
+
+import std.algebra { fold_list }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.process { ExitSuccess, ProcessExit, exit_failure }
+import std.types { List, String }
+import v2.compiler.fn_index_source {
+  FnIndexDecls,
+  fn_arrow_decls_of_source,
+  FnIndexDeclsRead,
+  FnIndexDeclRefused,
+  FnIndexBodyUnloweredRefusal,
+  FnIndexSignatureRefusal,
+  FnIndexProvenanceRefusal,
+  FnIndexSourceRefusal,
+  FnIndexSourceUnreadRefusal,
+  FnIndexSourceRead,
+  FnIndexSourceReady,
+  fn_index_source_read
+}
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.parse { PreparedGrammar }
+import v2.lens.wiring_liveness { FnArrowDecl }
+import v2.std.node { Edge, Node, symbol_lexeme }
+import v2.test.claim.fn_index_source_witness {
+  a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton,
+  a_census_member_whose_body_is_never_lowered_yields_a_typed_refusal_and_never_a_skeleton,
+  a_lambda_that_captures_the_outer_parameter_keeps_it_live,
+  a_same_spelled_lambda_local_binding_does_not_keep_the_outer_parameter_live,
+  two_string_literals_in_the_real_skeleton_stay_apart,
+  census_bodyless_is_the_typed_body_refusal,
+  census_probe_decls,
+  refusal_probe_plain_body_text,
+  refusal_probe_readied,
+  full_door_declares_the_same_member,
+  a_dead_let_drops_its_value_from_the_skeleton_only,
+  a_named_call_in_the_real_skeleton_is_readable_through_application_head_read,
+  a_type_parameter_is_not_eligible,
+  an_eligible_but_unused_parameter_is_declared_and_reported_dead,
+  an_underscore_prefixed_parameter_is_not_eligible,
+  an_unread_module_is_a_carried_refusal_not_an_empty_index,
+  dead_wire_names,
+  fn_index_source_declared_of_subject,
+  fn_index_source_declared,
+  fn_index_source_subject,
+  param_names
+}
+
+import v2.test.claim.enforcement.skeleton_call_route_witness {
+  the_real_skeleton_call_reads_through_application_read_with_the_declared_callee,
+  the_real_skeleton_call_walk_names_the_callee_without_refusal
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+fn census_probe_report() -> ProcessExit {
+  let census_side = census_bodyless_is_the_typed_body_refusal()
+  let full_side = full_door_declares_the_same_member()
+  if census_side && full_side { ExitSuccess } else { exit_failure(reason: "census census_side=" + bool_text(b: census_side) + " full_side=" + bool_text(b: full_side)) }
+}
+
+fn census_answer_report() -> ProcessExit {
+  match census_probe_decls() {
+    FnIndexDeclsRead { home: home, file: file, decls: decls } =>
+      exit_failure(reason: "CENSUS-READ " + home + " " + file + " :: " + join_decl_reports(decls: decls))
+    FnIndexDeclRefused { refusal: refusal } => exit_failure(reason: "CENSUS-REFUSED " + refusal_text(refusal: refusal))
+  }
+}
+
+fn full_answer_report() -> ProcessExit {
+  match refusal_probe_readied(text: refusal_probe_plain_body_text()) {
+    FnIndexDeclsRead { home: home, file: file, decls: decls } =>
+      exit_failure(reason: "FULL-READ " + home + " " + file + " :: " + join_decl_reports(decls: decls))
+    FnIndexDeclRefused { refusal: refusal } => exit_failure(reason: "FULL-REFUSED " + refusal_text(refusal: refusal))
+  }
+}
+
+fn bool_text(b: Bool) -> String {
+  if b { "PASS" } else { "FAIL" }
+}
+
+fn row_eligible_but_unused_is_declared_and_dead() -> ProcessExit {
+  if an_eligible_but_unused_parameter_is_declared_and_reported_dead() { ExitSuccess } else { exit_failure(reason: "row failed: eligible but unused parameter is not declared, or is not reported dead") }
+}
+
+fn all_rows_report() -> ProcessExit {
+  let failures =
+    append_failure(
+      acc: "",
+      label: "eligible-unused",
+      held: an_eligible_but_unused_parameter_is_declared_and_reported_dead()
+    )
+  let failures = append_failure(acc: failures, label: "underscore-not-eligible", held: an_underscore_prefixed_parameter_is_not_eligible())
+  let failures = append_failure(acc: failures, label: "type-param-not-eligible", held: a_type_parameter_is_not_eligible())
+  let failures = append_failure(acc: failures, label: "dead-let-skeleton-only", held: a_dead_let_drops_its_value_from_the_skeleton_only())
+  let failures = append_failure(acc: failures, label: "named-call-application-head", held: a_named_call_in_the_real_skeleton_is_readable_through_application_head_read())
+  let failures = append_failure(acc: failures, label: "body-unlowered-refusal", held: a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton())
+  let failures = append_failure(acc: failures, label: "unread-carried-refusal", held: an_unread_module_is_a_carried_refusal_not_an_empty_index())
+  let failures = append_failure(acc: failures, label: "census-body-unlowered", held: a_census_member_whose_body_is_never_lowered_yields_a_typed_refusal_and_never_a_skeleton())
+  let failures = append_failure(acc: failures, label: "literal-payloads-apart", held: two_string_literals_in_the_real_skeleton_stay_apart())
+  let failures = append_failure(acc: failures, label: "lambda-capture-live", held: a_lambda_that_captures_the_outer_parameter_keeps_it_live())
+  let failures = append_failure(acc: failures, label: "lambda-shadow-dead", held: a_same_spelled_lambda_local_binding_does_not_keep_the_outer_parameter_live())
+  if failures == "" { ExitSuccess } else { exit_failure(reason: "rows did not hold: " + failures) }
+}
+
+fn rows_clause_report() -> ProcessExit {
+  let r1: String = "eligible-unused=" + bool_text(b: an_eligible_but_unused_parameter_is_declared_and_reported_dead())
+  let r2: String = r1 + " underscore-not-eligible=" + bool_text(b: an_underscore_prefixed_parameter_is_not_eligible())
+  let r3: String = r2 + " type-param-not-eligible=" + bool_text(b: a_type_parameter_is_not_eligible())
+  let r4: String = r3 + " dead-let-skeleton-only=" + bool_text(b: a_dead_let_drops_its_value_from_the_skeleton_only())
+  let r5: String = r4 + " named-call-application-head=" + bool_text(b: a_named_call_in_the_real_skeleton_is_readable_through_application_head_read())
+  let r6: String = r5 + " body-unlowered-refusal=" + bool_text(b: a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton())
+  let r7: String = r6 + " unread-carried-refusal=" + bool_text(b: an_unread_module_is_a_carried_refusal_not_an_empty_index())
+  let r8: String = r7 + " census-body-unlowered=" + bool_text(b: a_census_member_whose_body_is_never_lowered_yields_a_typed_refusal_and_never_a_skeleton())
+  let r9: String = r8 + " literal-payloads-apart=" + bool_text(b: two_string_literals_in_the_real_skeleton_stay_apart())
+  let r10: String = r9 + " lambda-capture-live=" + bool_text(b: a_lambda_that_captures_the_outer_parameter_keeps_it_live())
+  let r11: String = r10 + " lambda-shadow-dead=" + bool_text(b: a_same_spelled_lambda_local_binding_does_not_keep_the_outer_parameter_live())
+  exit_failure(reason: r11)
+}
+
+fn append_failure(acc: String, label: String, held: Bool) -> String {
+  if held { acc } else if acc == "" { label } else { acc + "," + label }
+}
+
+// WHAT THE PRODUCER ANSWERED, printed in the refusal reason: the read's verdict and, for each declaration,
+// its name, its declared parameters and the wires the lens reports dead for it.
+fn subject_report() -> ProcessExit {
+  match fn_index_source_subject() {
+    FnIndexDeclsRead { home: home, file: file, decls: decls } =>
+      exit_failure(reason: "READ " + home + " " + file + " :: " + join_decl_reports(decls: decls))
+    FnIndexDeclRefused { refusal: refusal } =>
+      exit_failure(reason: "REFUSED " + refusal_text(refusal: refusal))
+  }
+}
+
+fn join_decl_reports(decls: List<FnArrowDecl>) -> String {
+  fold_list(
+    xs: decls,
+    empty: "",
+    cons: fn(acc, decl) {
+      if acc == "" { decl_report(decl: decl) } else { acc + " ;; " + decl_report(decl: decl) }
+    }
+  )
+}
+
+fn decl_report(decl: FnArrowDecl) -> String {
+  decl.name + "[params=" + join_names(xs: param_names(decl: decl)) + " dead=" + join_names(xs: dead_wire_names(decl: decl)) + "]"
+}
+
+fn join_names(xs: List<String>) -> String {
+  fold_list(xs: xs, empty: "", cons: fn(acc, name) { if acc == "" { name } else { acc + "," + name } })
+}
+
+fn refusal_text(refusal: FnIndexSourceRefusal) -> String {
+  match refusal {
+    FnIndexSourceUnreadRefusal { home: home, file: file, cause: cause } => "unread(" + home + "," + file + "," + cause + ")"
+    FnIndexBodyUnloweredRefusal { home: home, file: file, name: name, cause: cause } => "unlowered(" + home + "," + file + "," + name + "," + cause + ")"
+    FnIndexSignatureRefusal { home: home, file: file, name: name, cause: cause } => "signature(" + home + "," + file + "," + name + "," + cause + ")"
+    FnIndexProvenanceRefusal { home: home, file: file, name: name, cause: cause } => "provenance(" + home + "," + file + "," + name + "," + cause + ")"
+  }
+}
+
+// THE SKELETON ITSELF, printed: the shape the dead-wire lens folds. Read through the witness's own lookup, so
+// what is printed is the declaration the row judges.
+fn skeleton_dump(name: String) -> ProcessExit {
+  match fn_index_source_declared(decls: fn_index_source_declared_of_subject(), name: name) {
+    Present { value: decl } => exit_failure(reason: decl.name + " -> " + dump(node: decl.output))
+    Absent => exit_failure(reason: "no declaration named " + name)
+  }
+}
+
+fn dump(node: Node) -> String {
+  kind_text(node: node) + edges_text(edges: node.children)
+}
+
+fn edges_text(edges: List<Edge>) -> String {
+  fold_list(xs: edges, empty: "", cons: fn(acc, e) { acc + " {" + label_text(e: e) + " " + dump(node: edge_node(e: e)) + "}" })
+}
+
+fn edge_node(e: Edge) -> Node { e.target }
+
+fn label_text(e: Edge) -> String {
+  match e.label {
+    Authored { name: name } => "A(" + symbol_lexeme(sym: name) + ")"
+    StructuralLabel { label: _ } => "S"
+    Positional => "P"
+  }
+}
+
+fn kind_text(node: Node) -> String {
+  match node.kind {
+    TypeNode { connective: Atom { identity: identity } } => "Atom(" + symbol_lexeme(sym: identity) + ")"
+    TypeNode { connective: Conj } => "Conj"
+    TypeNode { connective: Disj } => "Disj"
+    TypeNode { connective: Arrow } => "Arrow"
+    TypeNode { connective: Instantiation } => "Inst"
+    ComputationNode { behavior: _ } => "Comp"
+  }
+}
+
+// diagnostic only: the lowered arrow, kind + core marker + edge label at every position
+fn dump_tree(node: Node, depth: Int) -> String {
+  let here = nat_to_text(n: depth) + "  " + kind_of(node) + core_of(node) + label_of(node)
+  in_text_join(
+    parts: cons(item: here, rest: edge_dump_line(edges: node.children, depth: depth)),
+    separator: "\n"
+  )
+}
+
+fn edge_dump_line(edges: List<Edge>, depth: Int) -> List<String> {
+  match edges {
+    Empty => []
+    Cons { head: e, tail: t } => dump_edge_line(e: e, t: t, depth: depth)
+  }
+}
+
+fn dump_edge_line(e: Edge, t: List<Edge>, depth: Int) -> List<String> {
+  cons(item: nat_to_text(n: depth) + "  e:" + edge_kind_name(label: dbg_edge_label(e: e)), rest: dump_tree(node: dbg_edge_target(e: e), depth: depth + 1))
+}
+
+
+
+fn edge_kind_name(label: EdgeLabel) -> String {
+  match label {
+    Authored { name: n } => "authored:" + symbol_lexeme(sym: n)
+    StructuralLabel { label: l } => "structural:" + structural_label_name(label: l)
+    Positional => "positional"
+  }
+}
+
+fn structural_label_name(label: StructuralEdgeLabel) -> String {
+  match label {
+    CoreMarker { marker: m } => "core:" + core_name(marker: m)
+    ProductionEdge { language: _, edge: _ } => "production"
+  }
+}
+
+fn core_name(marker: CoreEdgeLabel) -> String {
+  match marker {
+    ArrowBodyEdge => "ArrowBody"
+    _ => "core?"
+  }
+}
+
+fn kind_of(node: Node) -> String {
+  match node.kind {
+    TypeNode { connective: Conj } => "Conj"
+    TypeNode { connective: Atom { identity: i } } => "Atom(" + symbol_lexeme(sym: i) + ")"
+    ComputationNode { behavior: Transform } => "Transform"
+    ComputationNode { behavior: Value } => "Value"
+    ComputationNode { behavior: Branch } => "Branch"
+    ComputationNode { behavior: Loop } => "Loop"
+    ComputationNode { behavior: Bind } => "CBind"
+    ComputationNode { behavior: Match } => "CMatch"
+    _ => "kind?"
+  }
+}
+
+fn core_of(node: Node) -> String { "" }
+
+fn label_of(node: Node) -> String { "" }
+
+fn dump_body(name: String) -> String {
+  match subject_arrow(name: name) {
+    Absent => "no fn " + name
+    Present { value: arrow } =>
+      match arrow_body_edge(arrow: arrow) {
+        Absent => "unlowered"
+        Present { value: node } => dump_tree(node: node, depth: 0)
+      }
+  }
+}
+
+fn dump_all_bodies() -> ProcessExit {
+  show("bodies:\n" + dump_bodies(names: all_names()))
+}
+
+fn dump_bodies(names: List<String>) -> String {
+  match names {
+    Empty => ""
+    Cons { head: n, tail: t } => dump_body(name: n) + "\n--\n" + dump_bodies(names: t)
+  }
+}
+
+fn all_names() -> List<String> {
+  [
+    "fn_index_source_specimen_declared_and_dead",
+    "fn_index_source_specimen_dead_let",
+    "fn_index_source_specimen_call",
+  ]
+}
+
+// diagnostic only: are the arrow's binder symbols the same Symbol values as the body's atom identities?
+fn dbg_edge_target(e: Edge) -> Node { e.target }
+
+fn dbg_edge_label(e: Edge) -> EdgeLabel { e.label }
+
+fn binder_name_symbol(binder: Node) -> Optional<Symbol> {
+  let c = binder.children
+  match c {
+    Cons { head: be, tail: _ } => node_atom_identity_optional(node: dbg_edge_target(e: be))
+    Empty => Absent
+  }
+}
+
+fn domain_binder_symbol(edge: Edge) -> Optional<Symbol> {
+  let t = dbg_edge_target(e: edge)
+  match t.kind {
+    DomainNode { binder: b } => binder_name_symbol(binder: b)
+    _ => Absent
+  }
+}
+
+fn binder_symbol_of_domain(domain: Node) -> Optional<Symbol> {
+  let c = domain.children
+  match c {
+    Cons { head: e, tail: _ } => domain_binder_symbol(edge: e)
+    Empty => Absent
+  }
+}
+
+fn symbol_identity_report(name: String) -> ProcessExit {
+  match subject_arrow(name: name) {
+    Absent => show("no fn ")
+    Present { value: arrow } => report_body(arrow: arrow, name: name)
+  }
+}
+
+fn report_body(arrow: Arrow, name: String) -> ProcessExit {
+  match arrow_body_edge(arrow: arrow) {
+    Absent => show("unlowered ")
+    Present { value: body } => report_domain(arrow: arrow, body: body, name: name)
+  }
+}
+
+fn report_domain(arrow: Arrow, body: Node, name: String) -> ProcessExit {
+  match arrow.domains {
+    Cons { head: d, tail: _ } => report_pair(binder: binder_symbol_of_domain(domain: d), body: body, name: name)
+    Empty => show("no domains ")
+  }
+}
+
+fn report_pair(binder: Optional<Symbol>, body: Node, name: String) -> ProcessExit {
+  match binder {
+    Present { value: binder_sym } =>
+      match node_atom_identity_optional(node: body) {
+        Present { value: body_sym } =>
+          show(
+            name
+              + " binder="
+              + symbol_lexeme(sym: binder_sym)
+              + " body="
+              + symbol_lexeme(sym: body_sym)
+              + " same_symbol="
+              + text_of_bool(value: symbol_eq(a: binder_sym, b: body_sym))
+          )
+        Absent => show("body is not an atom: ")
+      }
+    Absent => show("no binder symbol ")
+  }
+}
+
+// The two real-skeleton identities PR 7b-B withheld at this node (restored in
+// v2.test.claim.enforcement.skeleton_call_route_witness), run through the same real route.
+fn skeleton_route_rows_report() -> ProcessExit {
+  let failures = append_failure(acc: "", label: "application-head-callee", held: the_real_skeleton_call_reads_through_application_read_with_the_declared_callee())
+  let rest = append_failure(acc: failures, label: "walk-names-callee", held: the_real_skeleton_call_walk_names_the_callee_without_refusal())
+  if rest == "" { ExitSuccess } else { exit_failure(reason: "skeleton route rows did not hold: " + rest) }
+}
+
+// diagnostic only: which typed refusal the lowering-refusal probes actually answer with
+fn refusal_probe_report() -> ProcessExit {
+    let a = refusal_probe_cause(text: "module p_probe\n\nfn probe_unlowerable() -> Bool { }\n")
+    let b = refusal_probe_cause(text: "module p_probe\n\nfn probe_unlowerable() -> Bool\n")
+    let c = refusal_probe_cause(text: "module p_probe\n\nfn probe_unlowerable(x: Bool) -> Bool { no_such_name(x: x) }\n")
+    let d = refusal_probe_cause(text: "module p_probe\n\nfn probe_lowerable(x: Bool) -> Bool { x }\n")
+  exit_failure(reason: "emptybody=[" + a + "] nobody=[" + b + "] unresolvablecall=[" + c + "] okcontrol=[" + d + "]")
+}
+
+fn refusal_probe_cause(text: String) -> String {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => probe_cause_from(prepared: prepared, text: text)
+    Rejected { diagnostics: _ } => "grammar rejected"
+  }
+}
+
+fn probe_cause_from(prepared: PreparedGrammar, text: String) -> String {
+  let lex = dag_prepared_lex()
+  let source: FnIndexSourceRead = fn_index_source_read(home: "p_probe", file: "p_probe.dag", text: text, prepared: prepared, lex: lex)
+  let answer: FnIndexDecls = fn_arrow_decls_of_source(source: source)
+  match answer {
+    FnIndexDeclsRead { home: home, file: file, decls: decls } => "READ " + home + " " + file + " decls=" + decl_name_list(decls: decls)
+    FnIndexDeclRefused { refusal: refusal } => "REFUSED " + refusal_text(refusal: refusal)
+  }
+}
+
+fn decl_name_list(decls: List<FnArrowDecl>) -> String {
+  fold_list(xs: decls, empty: "", cons: fn(acc, d) { if acc == "" { d.name } else { acc + "," + d.name } })
+}
