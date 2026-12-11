@@ -3,8 +3,7 @@ module gunbc.instruments.interpreted_serve_parity_probe
 import std.types { String, Int, Bool, List }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import std.measure { Millisecond, millisecond }
-import std.algebra { string_contains, length, first, list_at_optional }
+import std.algebra { string_contains, length, list_at_optional }
 import gunbc.live_deploy.spec { deployment_serve_source_roots }
 
 // THE READER OF THE INTERPRETED-SERVE PARITY INSTRUMENT (gunbc.interpreted_serve_parity_probe_plan):
@@ -26,41 +25,22 @@ fn interpreted_serve_parity_roadmap_entry() -> String {
   "dag/gunbc/roadmap/roadmap_ingress.dag"
 }
 
-fn interpreted_serve_parity_fixture_entry() -> String {
-  "dag/gunbc/instruments/native_serve_fixture.dag"
-}
-
-// THE HOST'S READER PROJECTION: the reader module for an entry, Absent for any entry this instrument
-// does not name -- a generated row whose entry nobody armed refuses before a door is spawned.
-fn interpreted_serve_probe_reader_for_entry(entry: String) -> Optional<String> {
-  if entry == interpreted_serve_parity_roadmap_entry() || entry == interpreted_serve_parity_fixture_entry() {
-    optional_present(value: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag")
-  } else {
-    optional_absent()
-  }
-}
-
-// THE BOOT BUDGET, per entry. The roadmap arm pays a full closure resolve on its fresh start (the
-// restart is what this instrument exists to make cheap), so its budget is the boot of the production
-// program, not the fixture's seconds.
-fn interpreted_serve_probe_admit_deadline_for_entry(entry: String) -> Optional<Millisecond> {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    optional_present(value: millisecond(count: 1800000))
-  } else if entry == interpreted_serve_parity_fixture_entry() {
-    optional_present(value: millisecond(count: 120000))
-  } else {
-    optional_absent()
-  }
+// THE SEAM DOOR: the smallest specimen of the runtime-named-handler class (test.fixture.serve_seam_ingress
+// carries the served-handler row and the runtime-key reader row that realize a handler named only by
+// `--arg`), armed here with its echoing probe. It is the arm this instrument can boot in a bounded
+// container, so the real route is exercised where the roadmap door's 1781-module closure cannot fit.
+fn interpreted_serve_parity_seam_entry() -> String {
+  "dag/test/fixture/serve_seam_ingress.dag"
 }
 
 // THE ADMIT FUNCTION OF THE DOOR -- the entry function the run verb calls to obtain the admission the
 // seed then serves (gunbc.http_ingress HttpIngressAdmission): roadmap_ingress for the dashboard,
-// native_serve_fixture_ingress for the fixture.
+// serve_seam_ingress for the seam.
 fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
   if entry == interpreted_serve_parity_roadmap_entry() {
     "roadmap_ingress"
   } else {
-    "native_serve_fixture_ingress"
+    "serve_seam_ingress"
   }
 }
 
@@ -70,7 +50,7 @@ fn interpreted_serve_probe_handler_for_entry(entry: String) -> String {
   if entry == interpreted_serve_parity_roadmap_entry() {
     "roadmap_serve_handle"
   } else {
-    "native_serve_fixture_handle"
+    "serve_seam_probe"
   }
 }
 
@@ -78,12 +58,12 @@ fn interpreted_serve_probe_handler_module_for_entry(entry: String) -> String {
   if entry == interpreted_serve_parity_roadmap_entry() {
     "gunbc.roadmap.roadmap_serve"
   } else {
-    "gunbc.instruments.native_serve_fixture"
+    "test.fixture.serve_seam_probe"
   }
 }
 
 // THE ROOTS THE DOOR RUNS UNDER. The dashboard door runs under the deployment's own roots -- the same
-// set the srv1-live units start it with, read from the spec rather than restated -- and the fixture
+// set the srv1-live units start it with, read from the spec rather than restated -- and the seam door
 // runs under those same roots, which is where its imports (extdeps.*, gunbc.http_ingress) live.
 fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> List<String> {
   deployment_serve_source_roots
@@ -92,7 +72,7 @@ fn interpreted_serve_probe_source_roots_for_entry(entry: String) -> List<String>
 // THE EVALUATION BUDGETS THE DOOR IS ARMED WITH, as `--arg` facts. The dashboard's are the numbers
 // the production instances carry (gunbc.live_deploy.spec dashboard_serve_cpu_limit, a 29999 ms CPU cap,
 // and the 120 s wall cap raised on the 2026-09-06 srv1 journal measurement) rendered as their counts;
-// the fixture arms the same wall with a looser CPU cap, since its door has no plan to compute.
+// the seam arms the same wall with a looser CPU cap, since its door has no plan to compute.
 fn interpreted_serve_probe_cpu_limit_ms_for_entry(entry: String) -> Int {
   if entry == interpreted_serve_parity_roadmap_entry() {
     29999
@@ -116,17 +96,28 @@ fn interpreted_serve_probe_release_revision() -> String {
   "0000000000000000000000000000000000000000"
 }
 
+// WHICH ENTRIES OWE "NO SERVER ERROR" ON THE REQUESTS THEY NAME. Both doors this instrument arms
+// serve real documents from their own program, so a 5xx on either arm is a refusal of what the entry
+// owes -- nothing to compare -- while a route that rightly answers 302 or 404 stays in the parity set
+// and is judged on equality like every other route. This is the nobody-died gate, NOT the parity check,
+// which stays equality of status and body across the two arms. The rule is a fact of the entry, read
+// where the entry is described.
+fn interpreted_serve_probe_answers_without_server_error(entry: String) -> Bool {
+  entry == interpreted_serve_parity_roadmap_entry() || entry == interpreted_serve_parity_seam_entry()
+}
+
 // THE REQUESTS, in order, as paths on the door. Each is sent once per arm, over the same connection
 // discipline (one request per connection, `Connection: close`), and the pair is compared per path.
 // The dashboard's set is one health line and one board line: a route answered before evaluation and
-// one that reaches the plan -- both served from the same stored program. The fixture's set is its
-// framed-identity route and its typed not-found: an answered arm and the handler's own refusal, so an
-// instrument that only ever saw successes could not tell parity from a door that answers nothing.
+// one that reaches the plan -- both served from the same stored program. The seam's set is two paths
+// its echoing probe answers, so the two bodies differ by path and a body that did not come from the
+// request is visible: an instrument that only ever saw one canned success could not tell parity from
+// a door that answers nothing.
 fn interpreted_serve_probe_requests_for_entry(entry: String) -> List<String> {
   if entry == interpreted_serve_parity_roadmap_entry() {
     ["/healthz", "/roadmap"]
   } else {
-    ["/hello", "/not-there"]
+    ["/seam-a", "/seam-b"]
   }
 }
 
@@ -175,19 +166,6 @@ fn interpreted_serve_probe_announcement_suffix(
 // of its own.
 fn interpreted_serve_probe_announces(line: String) -> Bool {
   string_contains(s: line, pattern: "http-ingress listening on 127.0.0.1:")
-}
-
-// THE BOOT BUDGET AS A PLAIN COUNT, for the host's spawn loop. The probe row carries the Millisecond
-// (gunbc.interpreted_serve_parity_probe_plan); this is the same number as an Int so the host needs no
-// measure arithmetic, and a rename of one without the other reads as a refusal, not a default.
-fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Optional<Int> {
-  if entry == interpreted_serve_parity_roadmap_entry() {
-    optional_present(value: 1800000)
-  } else if entry == interpreted_serve_parity_fixture_entry() {
-    optional_present(value: 120000)
-  } else {
-    optional_absent()
-  }
 }
 
 // THE JUDGMENT. The host carries bytes; this decides, so no comparison rule lives in the host. The
@@ -247,17 +225,23 @@ fn interpreted_serve_parity_judge(
               code: 2,
               reason: "interpreted-serve-parity: SUBJECT-UNREACHED the restart never announced the listener the probe armed it with",
             }
-          } else if first(list: boot1_statuses) != Present(value: 200)
-            || first(list: boot2_statuses) != Present(value: 200) {
+          } else if ! answered_without_server_error(entry: entry, statuses: boot1_statuses, requests: requests) {
             ExitFailure {
               code: 1,
-              reason: "interpreted-serve-parity: DID-NOT-HOLD the entry refused the route a served program must answer",
+              reason: concat(
+                "interpreted-serve-parity: DID-NOT-HOLD the fresh start refused a route this entry's program must answer (",
+                first_unanswered_path(statuses: boot1_statuses, requests: requests, at: 0),
+                ")",
+              ),
             }
-          } else if list_at_optional(xs: boot1_statuses, index: (requests |> length) - 1) != Present(value: 404)
-            || list_at_optional(xs: boot2_statuses, index: (requests |> length) - 1) != Present(value: 404) {
+          } else if ! answered_without_server_error(entry: entry, statuses: boot2_statuses, requests: requests) {
             ExitFailure {
               code: 1,
-              reason: "interpreted-serve-parity: DID-NOT-HOLD the entry answered the unknown route as if it were served: the answer does not come from this entry's program",
+              reason: concat(
+                "interpreted-serve-parity: DID-NOT-HOLD the stored product refused a route this entry's program must answer (",
+                first_unanswered_path(statuses: boot2_statuses, requests: requests, at: 0),
+                ")",
+              ),
             }
           } else {
             interpreted_serve_parity_compare(
@@ -288,6 +272,66 @@ fn boot_announced(entry: String, receipt: String) -> Bool {
         wall_limit_ms: interpreted_serve_probe_wall_limit_ms_for_entry(entry: entry),
       ),
     )
+}
+
+// THE ONE SERVER-ERROR TEST the reader judges with. A 5xx refuses what the entry owes its caller; a 302
+// or a 404 is an ANSWER, and stays in the parity set to be judged on equality like every other route.
+fn is_server_error(status: Int) -> Bool {
+  status >= 500 && status < 600
+}
+
+// THAT EVERY ROUTE WAS ANSWERED, not merely answered twice. Which entries owe "no server error" on the
+// requests they name is the reader's own fact (interpreted_serve_probe_answers_without_server_error),
+// read where the entry is described -- never a host branch, never a fixed code, and never a bar on a
+// route whose contract is a typed redirect or not-found. Without this gate a door that answers 503 to
+// everything would be in perfect parity with itself, and the instrument's whole claim -- that the STORED
+// program answers -- would rest on two identical failures.
+fn answered_without_server_error(entry: String, statuses: List<Int>, requests: List<String>) -> Bool {
+  if ! interpreted_serve_probe_answers_without_server_error(entry: entry) {
+    true
+  } else {
+    statuses |> all(s => ! is_server_error(status: s))
+  }
+}
+
+// WHERE to point when an arm refused a route it owed: the first path whose status is a server error,
+// located by position the same way the parity comparison is.
+fn first_unanswered_path(statuses: List<Int>, requests: List<String>, at: Int) -> String {
+  if at >= requests |> length {
+    "no request answered a server error"
+  } else {
+    match list_at_optional(xs: requests, index: at) {
+      Absent => "no request answered a server error"
+      Present { value: path } =>
+        if ! is_server_error(status: status_at(statuses: statuses, index: at)) {
+          first_unanswered_path(statuses: statuses, requests: requests, at: at + 1)
+        } else {
+          concat(path, " answered ", to_string(value: status_at(statuses: statuses, index: at)))
+        }
+    }
+  }
+}
+
+// THE BODY COMPARISON'S OWN WORDING. The verdict line names lengths, never the page -- but two
+// bodies of one length that differ are the stalest failure this instrument exists to catch (a stored
+// product answering with the previous revision's payload), so the line says so rather than reading
+// like no difference at all.
+fn body_length_note(b1: String, b2: String) -> String {
+  if b1 |> length == b2 |> length {
+    ": the same length, different bytes -- a body the stored product did not earn"
+  } else {
+    ""
+  }
+}
+
+// THE STATUS AN ARM ANSWERED AT ONE POSITION, or -1 when it answered nothing there: the comparison
+// is on values, never on optionals, so an absent position reads as a disagreement rather than as a
+// shape the judgment has to reason about.
+fn status_at(statuses: List<Int>, index: Int) -> Int {
+  match list_at_optional(xs: statuses, index: index) {
+    Present { value: status } => status
+    Absent => -1
+  }
 }
 
 // THE FIRST MISSING RECEIPT LINE, located: "the arm's receipt lacks <line> -- so <what the arm owed>".
@@ -357,6 +401,7 @@ fn interpreted_serve_parity_compare(
                               " bytes from the fresh start and ",
                               to_string(value: b2 |> length),
                               " bytes from the stored product",
+                              body_length_note(b1: b1, b2: b2),
                             ),
                           }
                         } else {
