@@ -12,7 +12,7 @@ module test.claim.roadmap.replan_classifier_witness
 //   - the disproved-premise declaration is DECLARED as a frontier (UNHANDLED) whose trigger is the
 //     owning node disproved-premise-is-a-submission-outcome -- never guessed from text.
 
-import std.types { Bool, String, List }
+import std.types { Bool, String }
 import gunbc.roadmap.roadmap_event_log {
   ReplanEscalation,
   FromWorkerSubmission, FromSupervisorVerdict, FromGoalAudit, FromAttemptBudget, FromDisprovedPremise,
@@ -23,9 +23,10 @@ import gunbc.roadmap.roadmap_submission {
   WorkerSubmission, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext,
 }
 import gunbc.roadmap.roadmap_supervisor { VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck }
-import gunbc.roadmap.roadmap_goal_audit_role { goal_audit_approved }
-import gunbc.roadmap.roadmap_review_role { CriterionReviewEvidence, ReviewReceiptPresent }
-import gunbc.worker_lifecycle { WorkerProcessAbsent }
+import gunbc.roadmap.roadmap_review_role {
+  CriterionStanding, CriterionReviewEvidence, ReviewReceiptPresent, ReviewReceiptAbsent, criterion_standing,
+}
+import gunbc.worker_lifecycle { WorkerProcessAbsent, WorkerProcessExited }
 
 // THE CLASSIFIER AS A CONSUMER USES IT: the meets answer for one source, and whether the answer is a
 // declared frontier rather than a decided "does not meet".
@@ -37,17 +38,37 @@ fn source_is_frontier(escalation: ReplanEscalation) -> Bool {
   replan_criterion_is_frontier(criterion: meets_replan_criterion(source: escalation))
 }
 
-// ONE goal-audit roster whose single verdict file carries the given text, so goal_audit_approved
-// (the real carrier the classifier's Bool comes from) folds a one-criterion roster the way the belt does.
-fn goal_audit_evidence(verdict_text: String) -> List<CriterionReviewEvidence> {
-  [
-    CriterionReviewEvidence {
-      criterion_key: "goal-audit",
-      source: ReviewReceiptPresent { text: verdict_text },
-      process: WorkerProcessAbsent,
-    },
-  ]
+// THE GOAL AUDIT'S TYPED STANDING, read from its real carrier path (criterion_standing over one
+// goal-audit-criterion evidence, the fold goal_audit_reconcile uses). Not goal_audit_approved's Bool.
+fn goal_audit_verdict_standing(verdict_text: String) -> CriterionStanding {
+  criterion_standing(e: CriterionReviewEvidence {
+    criterion_key: "goal-audit",
+    source: ReviewReceiptPresent { text: verdict_text },
+    process: WorkerProcessAbsent,
+  })
 }
+
+// A CRASHED audit: no verdict file and the reviewer exited without one -- an INFRASTRUCTURE failure
+// that goal_audit_approved would report as false (indistinguishable from a real finding). It must not meet.
+fn goal_audit_crashed_standing() -> CriterionStanding {
+  criterion_standing(e: CriterionReviewEvidence {
+    criterion_key: "goal-audit",
+    source: ReviewReceiptAbsent,
+    process: WorkerProcessExited { exit_code: 218, last_command: "goal-audit" },
+  })
+}
+
+// A REVIEWER THAT DECLINES: cannot_judge -- uncertainty, not an admitted finding. It must not meet.
+fn goal_audit_cannot_judge_standing() -> CriterionStanding {
+  criterion_standing(e: CriterionReviewEvidence {
+    criterion_key: "goal-audit",
+    source: ReviewReceiptPresent { text: "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"cannot_judge\", \"reason\": \"cannot assess the goal from the diff\"}" },
+    process: WorkerProcessAbsent,
+  })
+}
+
+data goal_audit_changes_requested_text: String = "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"request_changes\", \"reasons\": [{\"path\": \"dag/x\", \"reason\": \"the acceptance command could pass with the goal unmet\"}]}"
+data goal_audit_approve_text: String = "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"approve\", \"summary\": \"the acceptance command discharges the goal\"}"
 
 // (1) A TYPED plan defect meets; the other supervisor stops -- a stuck session, a continue, a steer --
 // do not. The red control is that VerdictStuck (the nearest confusable stop) is never read as the
@@ -86,16 +107,25 @@ test fn worker_blocked_never_meets_whether_its_prose_blames_the_plan_or_the_host
     && (source_meets(FromWorkerSubmission { readiness: plan_prose.readiness }) == source_meets(FromWorkerSubmission { readiness: infra_prose.readiness }))
 }
 
-// (3) The goal audit, read from its real carrier goal_audit_approved. When the audit withholds
-// approval on the question whether the acceptance command could pass with the goal unmet, that
-// finding MEETS; a fully approved audit does not. The red control is that the two never cross.
-test fn goal_audit_finding_meets_and_a_fully_approved_audit_never_does() -> Bool {
-  let approved = goal_audit_approved(evidence: goal_audit_evidence(verdict_text: "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"approve\", \"summary\": \"the acceptance command discharges the goal\"}"))
-  let finding = goal_audit_approved(evidence: goal_audit_evidence(verdict_text: "{\"schema\": \"roadmap-review-verdict/v1\", \"verdict\": \"request_changes\", \"reasons\": [{\"path\": \"dag/x\", \"reason\": \"the acceptance command could pass with the goal unmet\"}]}"))
-  // the real carrier produces the Bool the classifier consumes: all-approved true, the finding false.
-  (approved && !finding)
-    && (!source_meets(FromGoalAudit { approved: approved }))
-    && source_meets(FromGoalAudit { approved: finding })
+// (3) The goal audit, read from its TYPED standing (criterion_standing), NOT goal_audit_approved's
+// Bool. An admitted changes-requested finding MEETS; an approved audit, a crashed audit (no verdict
+// file and the reviewer exited without one -- which goal_audit_approved would report as false,
+// indistinguishable from a real finding), and a reviewer that cannot judge all DO NOT. The red control
+// is that the crashed audit never meets and never crosses with the admitted finding.
+test fn goal_audit_admitted_finding_meets_and_an_absent_or_crashed_audit_never_does() -> Bool {
+  let finding = goal_audit_verdict_standing(verdict_text: goal_audit_changes_requested_text)
+  let approved = goal_audit_verdict_standing(verdict_text: goal_audit_approve_text)
+  let crashed = goal_audit_crashed_standing()
+  let undecidable = goal_audit_cannot_judge_standing()
+  source_meets(FromGoalAudit { standing: finding })
+    // RED CONTROL: an approved audit does not meet.
+    && (!source_meets(FromGoalAudit { standing: approved }))
+    // RED CONTROL: a crashed/absent audit is infrastructure, NOT the admitted finding goal_audit_approved's
+    // Bool would collapse it into -- it never meets, and never crosses with the meeting finding.
+    && (!source_meets(FromGoalAudit { standing: crashed }))
+    && (source_meets(FromGoalAudit { standing: finding }) != source_meets(FromGoalAudit { standing: crashed }))
+    // RED CONTROL: a reviewer that declines to judge (uncertainty) is not an admitted finding.
+    && (!source_meets(FromGoalAudit { standing: undecidable }))
 }
 
 // (4) An exhausted retry (the belt's bound on retrying an infrastructure-refused verification spent)
@@ -132,8 +162,9 @@ test fn only_the_typed_plan_defect_and_the_goal_audit_finding_meet() -> Bool {
   let needs_context = source_meets(FromWorkerSubmission { readiness: SubmissionNeedsContext })
   let ready = source_meets(FromWorkerSubmission { readiness: SubmissionReady })
   let exhausted = source_meets(FromAttemptBudget)
-  let audit_finding = source_meets(FromGoalAudit { approved: false })
-  let audit_approved = source_meets(FromGoalAudit { approved: true })
+  let audit_finding = source_meets(FromGoalAudit { standing: goal_audit_verdict_standing(verdict_text: goal_audit_changes_requested_text) })
+  let audit_approved = source_meets(FromGoalAudit { standing: goal_audit_verdict_standing(verdict_text: goal_audit_approve_text) })
+  let audit_crashed = source_meets(FromGoalAudit { standing: goal_audit_crashed_standing() })
   (plan_defect && audit_finding)
     && !stuck
     && !blocked
@@ -141,4 +172,5 @@ test fn only_the_typed_plan_defect_and_the_goal_audit_finding_meet() -> Bool {
     && !ready
     && !exhausted
     && !audit_approved
+    && !audit_crashed
 }

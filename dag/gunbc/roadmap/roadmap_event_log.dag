@@ -34,6 +34,18 @@ import gunbc.principal_projection {
 // infrastructure-only refusal by the type (node replan-criterion-and-decision-modeled).
 import gunbc.roadmap.roadmap_submission { SubmissionReadiness, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext }
 import gunbc.roadmap.roadmap_supervisor { SupervisorVerdict, VerdictContinue, VerdictSteer, VerdictPlanDefect, VerdictStuck }
+// The goal-audit source is decided from the TYPED standing (via criterion_standing / goal_audit_reconcile),
+// NOT the Bool goal_audit_approved returns -- that Bool is false for every non-approved standing, so a
+// crashed or absent audit would otherwise be read as a plan defect (the distinction this classifier exists
+// to make). Only an admitted CriterionChangesRequested meets; every no-verdict / infrastructure standing
+// (crashed, signaled, exited-without-verdict, unreadable, undecodable, running, unobserved, awaiting) and
+// a cannot-judge do NOT.
+import gunbc.roadmap.roadmap_review_role {
+  CriterionStanding, CriterionApproved, CriterionChangesRequested, CriterionCannotJudge,
+  CriterionUndecodable, CriterionUnreadable, CriterionReviewerRunning,
+  CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict,
+  CriterionReviewerUnobserved, CriterionAwaitingReviewer,
+}
 
 // THE ROADMAP EVENT LOG: THE CARRIER FOR EVERYTHING ABOUT A NODE THAT HAS A PULSE. A node's contract
 // lives in the repository and changes by pull request; its judgments are receipts the belt writes;
@@ -3549,9 +3561,11 @@ fn roadmap_leaf_paths_are_the_same(a: LeafPath, b: LeafPath) -> Bool {
 //                         VerdictStuck), carried by gunbc.harness.harness_turn SupervisionStopVerdict
 //                         (StoppedBySupervisor) -- produced when the convened supervisor stops the
 //                         session with its typed cause;
-//   goal audit            gunbc.roadmap.roadmap_goal_audit_role goal_audit_approved /
-//                         goal_audit_reconcile -- produced when the goal audit withholds approval on
-//                         the question whether the acceptance command could pass with the goal unmet;
+//   goal audit            gunbc.roadmap.roadmap_review_role CriterionStanding for the goal-audit
+//                         criterion (via criterion_standing / goal_audit_reconcile) -- produced when
+//                         the goal audit ADMITS a changes-requested finding on the goal-vs-acceptance
+//                         question; a crashed/absent/undecodable verdict is the SAME carrier read as a
+//                         no-verdict standing and does NOT meet (never goal_audit_approved's Bool);
 //   attempt budget        gunbc.roadmap.roadmap_attempt_continuation ContinuationPlan
 //                         (Refuse { cause: RetryExhausted }) -- produced when the belt's bound on
 //                         retrying an infrastructure-refused verification is spent.
@@ -3560,8 +3574,19 @@ fn roadmap_leaf_paths_are_the_same(a: LeafPath, b: LeafPath) -> Bool {
 // itself never rests on prose. Each name is the distinction the classifier drew from the type.
 type ReplanCriterionCause
   = TypedPlanDefectVerdict
-  | GoalAuditAcceptanceCouldPassWithGoalUnmet
-  | GoalAuditApprovedAllCriteria
+  // Goal audit, decided from the typed CriterionStanding. Only an admitted changes-requested finding
+  // meets; the audit approving does not, and every no-verdict / infrastructure standing is named here
+  // so a crashed or absent audit is reported as such, never as a plan defect.
+  | GoalAuditFindingAdmitted
+  | GoalAuditApproved
+  | GoalAuditReviewerCannotJudge
+  | GoalAuditReviewerExitedWithoutVerdict
+  | GoalAuditReviewerSignaledWithoutVerdict
+  | GoalAuditReviewerUnobserved
+  | GoalAuditReviewerRunningNoVerdict
+  | GoalAuditVerdictUndecodable
+  | GoalAuditVerdictUnreadable
+  | GoalAuditAwaitingReviewer
   | SubmissionDeclaresReady
   | SubmissionCauseCarriedOnlyAsProse
   | SupervisorVerdictNotAPlanDefect
@@ -3584,7 +3609,7 @@ type ReplanCriterion
 type ReplanEscalation
   = FromWorkerSubmission { readiness: SubmissionReadiness }
   | FromSupervisorVerdict { verdict: SupervisorVerdict }
-  | FromGoalAudit { approved: Bool }
+  | FromGoalAudit { standing: CriterionStanding }
   | FromAttemptBudget
   | FromDisprovedPremise
 
@@ -3617,16 +3642,36 @@ fn replan_criterion_for_supervisor_verdict(verdict: SupervisorVerdict) -> Replan
   }
 }
 
-// GOAL AUDIT, decided from the typed approval the goal audit returns (goal_audit_approved folds its
-// roster with review_all_approved). The audit's brief asks one question that the design reviewers do
-// not: could the acceptance command pass with the goal unmet? Withholding approval IS the typed
-// finding that it could -- the acceptance command is insufficient for the intention -- so it MEETS.
-// All-approved is the audit saying the command was adequate evidence, so it does not.
-fn replan_criterion_for_goal_audit(approved: Bool) -> ReplanCriterion {
-  if approved {
-    DoesNotMeetReplanCriterion { cause: GoalAuditApprovedAllCriteria }
-  } else {
-    MeetsReplanCriterion { cause: GoalAuditAcceptanceCouldPassWithGoalUnmet }
+// GOAL AUDIT, decided from the TYPED CriterionStanding (obtained from the goal audit's one criterion
+// via criterion_standing / goal_audit_reconcile), NEVER from goal_audit_approved: that Bool is
+// review_all_approved, false for EVERY non-approved standing, so an infrastructure failure (a reviewer
+// that crashed, was signaled, exited without a verdict, was unobserved, or is still running; an
+// unreadable or undecodable verdict file) would otherwise be read as "the acceptance command could pass
+// with the goal unmet" -- turning an infrastructure failure into a replan, exactly what this classifier
+// exists to prevent. Only an ADMITTED CriterionChangesRequested meets; the audit approving does not.
+// CannotJudge does NOT meet: it is the reviewer declining to judge (uncertainty), not an admitted
+// finding that the acceptance command is insufficient -- fail-closed, an unjudgeable goal is an audit
+// gap to retry, not concrete evidence the plan's acceptance is false.
+//
+// WHY ANY admitted goal-audit changes-requested meets, whatever the reason text: the classifier decides
+// from the type alone and NEVER reads the reason prose, so it cannot tell a changes-requested whose
+// reason is "the acceptance command could pass with the goal unmet" from one whose reason is "the change
+// does not discharge the goal." Both are the audit ADMITTING its goal-vs-acceptance question failed --
+// the acceptance the node is closed by cannot be trusted for its intention -- so both are the criterion,
+// and the cause is named for the admitted finding (GoalAuditFindingAdmitted) rather than the narrower
+// sub-finding, so it does not over-claim.
+fn replan_criterion_for_goal_audit(standing: CriterionStanding) -> ReplanCriterion {
+  match standing {
+    CriterionChangesRequested { key: _, reasons: _ } => MeetsReplanCriterion { cause: GoalAuditFindingAdmitted }
+    CriterionApproved { key: _, summary: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditApproved }
+    CriterionCannotJudge { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerCannotJudge }
+    CriterionReviewerExitedWithoutVerdict { key: _, exit_code: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerExitedWithoutVerdict }
+    CriterionReviewerSignaledWithoutVerdict { key: _, signal: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerSignaledWithoutVerdict }
+    CriterionReviewerUnobserved { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerUnobserved }
+    CriterionReviewerRunning { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditReviewerRunningNoVerdict }
+    CriterionUndecodable { key: _, reason: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUndecodable }
+    CriterionUnreadable { key: _, detail: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditVerdictUnreadable }
+    CriterionAwaitingReviewer { key: _ } => DoesNotMeetReplanCriterion { cause: GoalAuditAwaitingReviewer }
   }
 }
 
@@ -3658,7 +3703,7 @@ fn meets_replan_criterion(source: ReplanEscalation) -> ReplanCriterion {
   match source {
     FromWorkerSubmission { readiness } => replan_criterion_for_worker_submission(readiness: readiness)
     FromSupervisorVerdict { verdict } => replan_criterion_for_supervisor_verdict(verdict: verdict)
-    FromGoalAudit { approved } => replan_criterion_for_goal_audit(approved: approved)
+    FromGoalAudit { standing } => replan_criterion_for_goal_audit(standing: standing)
     FromAttemptBudget => replan_criterion_for_attempt_budget()
     FromDisprovedPremise => replan_criterion_for_disproved_premise()
   }
