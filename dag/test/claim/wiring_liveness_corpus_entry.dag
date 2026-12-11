@@ -1,0 +1,70 @@
+module test.claim.wiring_liveness_corpus_entry
+
+// THROWAWAY INTERPRETER ENTRY FOR THE WHOLE-FILE LIVENESS CORPUS (not part of the delivery).
+//
+// WHY THIS FILE EXISTS. `v2.test.lens_wiring_liveness.wiring_liveness_corpus wiring_liveness_corpus_witnesses`
+// reads its own file through the keyed read (`v2.compiler.module_file_read`), which performs
+// `Filesystem.Read`; on the claim route that dispatch is undeclared and the read is refused, so the row falls
+// red for a reason outside the lens. The interpreter route runs the restored row with the host read available,
+// over the corpus's own file. This module only wraps the rows in the `ProcessExit` a `gunbc run` entry must
+// return, and reports which clause of the restored predicate answered which way -- it adds no predicate.
+
+import std.algebra { fold_list }
+import std.process { ExitSuccess, ProcessExit, exit_failure }
+import std.types { List, String }
+import v2.lens.wiring_liveness { FnArrowDecl }
+import v2.test.lens_wiring_liveness.wiring_liveness_corpus {
+  corpus_clean_excluding_deadlet_fixtures,
+  probe_named_is_dead_wire,
+  probe_named_is_wired,
+  probe_present_with_params,
+  subject_decls,
+  subject_read_is_over_its_own_file,
+  wiring_corpus_fixture_surface_holds,
+  wiring_liveness_corpus_witnesses,
+  wiring_liveness_subject,
+  witness_dead_wire_detected
+}
+
+fn row_wiring_liveness_corpus_witnesses() -> ProcessExit {
+  if wiring_liveness_corpus_witnesses() { ExitSuccess } else { exit_failure(reason: "row failed: the whole-file wiring-liveness corpus did not hold") }
+}
+
+fn row_wiring_corpus_fixture_surface_holds() -> ProcessExit {
+  if wiring_corpus_fixture_surface_holds() { ExitSuccess } else { exit_failure(reason: "row failed: the corpus fixture surface did not hold") }
+}
+
+// EVERY CLAUSE, NAMED, IN ONE RUN: the six probe comparisons, the synthetic dead-wire witness, the route
+// assertion and the whole-file cleanliness fold, each with the answer it gave.
+fn clause_report() -> ProcessExit {
+  let subject = wiring_liveness_subject()
+  let decls = subject_decls(subject: subject)
+  let report =
+    append_clause(
+      acc: "decls=" + join_decl_names(decls: decls),
+      label: "dead-wire-witness",
+      held: witness_dead_wire_detected()
+    )
+  let report = append_clause(acc: report, label: "read-over-own-file", held: subject_read_is_over_its_own_file(subject: subject))
+  let report = append_clause(acc: report, label: "probe-params", held: probe_present_with_params(decls: decls))
+  let report = append_clause(acc: report, label: "wired-probe", held: probe_named_is_wired(decls: decls, target: "wiring_corpus_probe"))
+  let report = append_clause(acc: report, label: "wired-lambda", held: probe_named_is_wired(decls: decls, target: "wiring_corpus_probe_lambda"))
+  let report = append_clause(acc: report, label: "wired-live-let", held: probe_named_is_wired(decls: decls, target: "wiring_corpus_probe_live_let"))
+  let report = append_clause(acc: report, label: "wired-inert-let", held: probe_named_is_wired(decls: decls, target: "wiring_corpus_probe_inert_let"))
+  let report = append_clause(acc: report, label: "dead-let", held: probe_named_is_dead_wire(decls: decls, target: "wiring_corpus_probe_dead_let"))
+  let report = append_clause(acc: report, label: "dead-let-transitive", held: probe_named_is_dead_wire(decls: decls, target: "wiring_corpus_probe_dead_let_transitive"))
+  let report = append_clause(acc: report, label: "clean-except-deadlets", held: corpus_clean_excluding_deadlet_fixtures(decls: decls))
+  if report == "" { ExitSuccess } else { exit_failure(reason: report) }
+}
+
+fn append_clause(acc: String, label: String, held: Bool) -> String {
+  if held { acc + " " + label + "=PASS" } else { acc + " " + label + "=FAIL" }
+}
+
+fn join_decl_names(decls: List<FnArrowDecl>) -> String {
+  fold_list(
+    xs: decls,
+    empty: "",
+    cons: fn(acc, decl) { if acc == "" { decl.name } else { acc + "," + decl.name } }
+  )
+}
