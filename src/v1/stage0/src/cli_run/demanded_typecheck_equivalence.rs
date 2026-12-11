@@ -2899,6 +2899,7 @@ fn typed_fixture_param_type(
 
 #[test]
 fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
+    let no_frame = Rc::new(im::Vector::<String>::new());
     let admitted_param = typed_fixture_param_type("kr_seed_reader", "m")
         .expect("typed kr_seed_reader has its map parameter");
     assert_eq!(
@@ -2906,6 +2907,7 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             "rc_map_insert".to_string(),
             Some(admitted_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            no_frame.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::AdoptAdmittedBridge),
         "a declared Map<NodeOccurrence, _> parameter position rides the representative-preserving authority"
@@ -2916,6 +2918,7 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             "rc_list_push".to_string(),
             Some(admitted_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            no_frame.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "the override redirects only the plain map-write bridge the rows already selected"
@@ -2927,6 +2930,7 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             "rc_map_insert".to_string(),
             Some(structural_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            no_frame.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
         "a kernel-keyed map keeps the bridge its rows chose"
@@ -2938,8 +2942,27 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
             "rc_map_insert".to_string(),
             Some(binder_param.clone()),
             crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            no_frame.clone(),
         ),
         Rc::new(crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::KeepSelectedBridge),
-        "a generic binder key is UNJUDGED -- never assumed admitted"
+        "a generic binder key WITHOUT a supplied disposition is UNJUDGED -- never assumed admitted"
+    );
+    // DP-M6 #17729 (narrowed ruling B): the key-supplying binder the CALL SITE recorded (its
+    // hidden retention parameter rides it) takes the runtime branch that obeys the call site's
+    // disposition -- never the plain insert, never a silent ordinary choice.
+    let supplied_k = Rc::new(im::vector!["K".to_string()]);
+    assert_eq!(
+        crate::v1_compiler_emit_rust::admitted_map_write_bridge_verdict(
+            "rc_map_insert".to_string(),
+            Some(binder_param),
+            crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_std_core::NewlineIndex>>(),
+            supplied_k,
+        ),
+        Rc::new(
+            crate::v1_compiler_emit_rust::MapWriteBridgeVerdict::BranchOnGenericKeyRetention {
+                binder: "K".to_string()
+            }
+        ),
+        "a demanded key binder with a recorded instantiation branches on the call site's disposition"
     );
 }

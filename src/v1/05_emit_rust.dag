@@ -9407,7 +9407,7 @@ fn map_key_retention_call_args(
                 let pname = param_node_name_at(n: p, source_indices: si)
                 let positional_idx = map_key_retention_value_param_position(value_params: value_params, pname: pname, si: si)
                 let positional_actuals = filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) { Absent => true  Present { value: _ } => false })
-                match (filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) {
+                [match (filled_args |> filter(a => match arg_name_at(n: a, source_indices: si) {
                   Present { value: nm } => nm == pname || nm == concat("_", pname)
                   Absent => false
                 }) |> first) {
@@ -9422,7 +9422,7 @@ fn map_key_retention_call_args(
                       Present { value: ty } => map_key_retention_disposition_for_type(ty: ty, frame_binders: frame_binders, binder: binder, si: si)
                     }
                   }
-                }
+                }]
               // (3) No formal carries the binder: a frame that binds the key type only in its
               // RESULT (`fn build<K>() -> Map<K, V>`) is decided on the call's instantiated type.
               Absent => match call_inferred {

@@ -5539,6 +5539,262 @@ pub fn map_key_evidence_from_key_type(key_child: Rc<Node>) -> Rc<MapKeyRealizati
     }
 }
 
+pub fn is_map_key_operation_spelling(name: String) -> bool {
+    (((((((((((name.clone() == "map_insert".to_string())
+        || (name.clone() == "map_insert_primitive_delegate".to_string()))
+        || (name.clone() == "map_lookup".to_string()))
+        || (name.clone() == "map_lookup_primitive_delegate".to_string()))
+        || (name.clone() == "map_contains_key".to_string()))
+        || (name.clone() == "map_has".to_string()))
+        || (name.clone() == "map_merge".to_string()))
+        || (name.clone() == "insert".to_string()))
+        || (name.clone() == "lookup".to_string()))
+        || (name.clone() == "map_get".to_string()))
+        || (name.clone() == "contains".to_string()))
+}
+
+pub fn map_key_retention_binder(
+    map_type_node: Rc<Node>,
+    retention_names: Rc<Vec<String>>,
+) -> Option<String> {
+    {
+        if ((retention_names.clone().len() as i64) == 0) {
+            return std::option::Option::None;
+        }
+        match map_type_node.children.clone().first().cloned() {
+            std::option::Option::None => std::option::Option::None,
+            Some(key_child) => {
+                if {
+                    let mut __found = false;
+                    for nm in retention_names.iter().cloned() {
+                        if (nm.clone() == key_child.name.clone()) {
+                            __found = true;
+                            break;
+                        }
+                    }
+                    __found
+                } {
+                    Some(key_child.name.clone())
+                } else {
+                    std::option::Option::None
+                }
+            }
+        }
+    }
+}
+
+pub fn v1_key_retention_demand_for_fn(
+    body: Rc<Node>,
+    generic_param_names: Rc<Vec<String>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<String>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if ((generic_param_names.clone().len() as i64) == 0) {
+            return Rc::new(vec![]);
+        }
+        let spelling = match (*body.expr_data.clone()).clone() {
+            ExprData::ExprCall {
+                call_semantics: cs, ..
+            } => match cs.clone().as_deref().cloned() {
+                Some(CallSemantics::ResolvedDirectCallSemantics {
+                    target: ref __rc_target,
+                    ..
+                }) if matches!(
+                    __rc_target.as_ref(),
+                    CallTargetIdentity::RuntimePrimitiveCall { .. }
+                ) =>
+                {
+                    let CallTargetIdentity::RuntimePrimitiveCall {
+                        primitive_name: pn, ..
+                    } = __rc_target.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    pn.clone()
+                }
+                Some(CallSemantics::PlainCallSemantics {
+                    target: ref __rc_target,
+                    ..
+                }) if matches!(
+                    __rc_target.as_ref(),
+                    CallTargetIdentity::RuntimePrimitiveCall { .. }
+                ) =>
+                {
+                    let CallTargetIdentity::RuntimePrimitiveCall {
+                        primitive_name: pn, ..
+                    } = __rc_target.as_ref()
+                    else {
+                        unreachable!()
+                    };
+                    pn.clone()
+                }
+                _ => body.name.clone(),
+            },
+            ExprData::ExprMethodCall {
+                method_semantics: _,
+                ..
+            } => body.name.clone(),
+            _ => "".to_string(),
+        };
+        let here = if !is_map_key_operation_spelling(spelling) {
+            Rc::new(vec![])
+        } else {
+            body.children.clone().iter().cloned().fold(
+                Rc::new(vec![]),
+                |acc: Rc<Vec<String>>, child: Rc<Node>| {
+                    let found = match child.inferred.clone().as_deref().cloned() {
+                        Some(InferredNode::Resolved { node: ty, .. }) => {
+                            match (*map_key_realization_evidence(
+                                ty.clone(),
+                                source_indices.clone(),
+                            ))
+                            .clone()
+                            {
+                                MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder => {
+                                    match map_key_retention_binder(
+                                        ty.clone(),
+                                        generic_param_names.clone(),
+                                    ) {
+                                        Some(binder) => Rc::new(vec![binder.clone()]),
+                                        std::option::Option::None => Rc::new(vec![]),
+                                    }
+                                }
+                                _ => Rc::new(vec![]),
+                            }
+                        }
+                        _ => Rc::new(vec![]),
+                    };
+                    v1_union_string_names(acc, found.clone())
+                },
+            )
+        };
+        body.children.clone().iter().cloned().fold(
+            here.clone(),
+            |acc: Rc<Vec<String>>, child: Rc<Node>| {
+                v1_union_string_names(
+                    acc,
+                    v1_key_retention_demand_for_fn(
+                        child.clone(),
+                        generic_param_names.clone(),
+                        source_indices.clone(),
+                    ),
+                )
+            },
+        )
+    })
+}
+
+pub fn map_key_type_node_mentions_binder(n: Rc<Node>, binder: String) -> bool {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        ((n.name.clone() == binder.clone()) || {
+            let mut __found = false;
+            for c in n.children.clone().iter().cloned() {
+                if map_key_type_node_mentions_binder(c.clone(), binder.clone()) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        })
+    })
+}
+
+pub fn v1_union_string_names(base: Rc<Vec<String>>, extra: Rc<Vec<String>>) -> Rc<Vec<String>> {
+    extra
+        .iter()
+        .cloned()
+        .fold(base.clone(), |acc: Rc<Vec<String>>, n: String| {
+            if {
+                let mut __found = false;
+                for x in acc.iter().cloned() {
+                    if (x.clone() == n.clone()) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            } {
+                acc.clone()
+            } else {
+                v1_rt::concat(acc.clone(), Rc::new(vec![n.clone()]))
+            }
+        })
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeyRetentionInstantiationEntry {
+    pub binder: String,
+    pub node: Rc<Node>,
+}
+
+pub fn key_retention_instantiation_identity(
+    entries: Rc<Vec<Rc<KeyRetentionInstantiationEntry>>>,
+) -> String {
+    Rc::new({
+        let mut __keyed: Vec<_> = Rc::new({
+            let mut __result = Vec::new();
+            for e in entries.iter().cloned() {
+                __result.push(v1_rt::concat(
+                    e.binder.clone(),
+                    v1_rt::concat("".to_string(), key_retention_node_identity(e.node.clone())),
+                ));
+            }
+            __result
+        })
+        .iter()
+        .cloned()
+        .map(|__e: String| {
+            let __k = (|s: String| s.clone())(__e.clone());
+            (__k, __e)
+        })
+        .collect();
+        __keyed.sort_by(|__x, __y| v1_rt::canonical_key_cmp(&__x.0, &__y.0));
+        __keyed.into_iter().map(|(_, __e)| __e).collect::<Vec<_>>()
+    })
+    .join(&"".to_string())
+}
+
+pub fn key_retention_node_identity(n: Rc<Node>) -> String {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let children = Rc::new({
+            let mut __result = Vec::new();
+            for c in n.children.clone().iter().cloned() {
+                __result.push(key_retention_node_identity(c.clone()));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let params = Rc::new({
+            let mut __result = Vec::new();
+            for p in n.params.clone().iter().cloned() {
+                __result.push(key_retention_node_identity(p.clone()));
+            }
+            __result
+        })
+        .join(&"".to_string());
+        let ident_str = match n.ident.clone() {
+            Some(v) => (v.clone()).to_string(),
+            std::option::Option::None => "-".to_string(),
+        };
+        v1_rt::concat(
+            n.name.clone(),
+            v1_rt::concat(
+                "".to_string(),
+                v1_rt::concat(
+                    ident_str.clone(),
+                    v1_rt::concat(
+                        "".to_string(),
+                        v1_rt::concat(
+                            children.clone(),
+                            v1_rt::concat("".to_string(), params.clone()),
+                        ),
+                    ),
+                ),
+            ),
+        )
+    })
+}
+
 pub fn derived_key_realization_callee_edges(
     modules: Rc<Vec<Rc<TypedModule>>>,
 ) -> Rc<HashMap<String, Rc<Vec<Rc<CalleeEdge>>>>> {

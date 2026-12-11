@@ -1262,6 +1262,15 @@ pub fn rc_map_merge<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
 // kernel-spelled keys take the Structural arm -- so code must not ship without a consumer.
 // A future admitted merge, when a consumer exists, CONSUMES this insert authority (the fold shape
 // the retention control pins), never a second retention implementation.
+// KEY-RETENTION DISPOSITION (DP-M6 #17729, narrowed ruling B): the hidden parameter a
+// generic frame carries per key-supplying binder, decided at the call site where the
+// instantiation IS resolved. It selects ONLY the retention behaviour of an admitted-key
+// insert; comparison and hash never travel -- the K: Eq + Hash bounds of the binder realize those.
+pub enum KeyRetention {
+    AdmittedRetention,
+    OrdinaryInsert,
+}
+
 pub fn rc_map_insert_admitted<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
     map: Rc<HashMap<K, V>>,
     key: K,

@@ -3386,7 +3386,7 @@ type ServiceOp = (Rc<Node>, Rc<Node>);
 
 #[derive(Default)]
 struct AllocationKeyedMemo {
-    map: HashMap<(usize, Vec<usize>), Value>,
+    map: HashMap<(usize, Vec<u64>), Value>,
     keepalive: Vec<Value>,
     keepalive_fns: Vec<Rc<Node>>,
 }
@@ -4016,7 +4016,7 @@ struct CrossClaimPureMemo {
     /// on process-global pointer identity, and equality no longer depends on which frame
     /// interned a spelling. Serving the stored `Value` is therefore the SAME value the walk
     /// used to rebuild per consuming frame, at O(1) instead of O(size).
-    map: std::collections::HashMap<(usize, u64, Vec<usize>), Vec<CrossClaimEntry>>,
+    map: std::collections::HashMap<(usize, u64, Vec<u64>), Vec<CrossClaimEntry>>,
     /// THE SERVED-INSTANCE REGISTRY: the root of every value this tier serves, mapped to the
     /// content digest computed once, at publication, from its portable form. A served value is
     /// handed out by `Rc` clone and retained here for the tier's lifetime, so its root pointer
@@ -7593,7 +7593,7 @@ struct EvalRecomputeKey {
     // computations; their substituted-node identities join the key so an established empty map
     // is never served across realizations. Empty (an unchanged key) for every call without a
     // recorded key-retention frame.
-    instantiation: Vec<usize>,
+    instantiation: Vec<u64>,
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]
@@ -15250,7 +15250,10 @@ fn key_retention_demand_for_call(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<
             body,
             crate::v1_std_core::item_generic_param_names(fn_node.clone(), ctx.si()),
             ctx.si(),
-        ),
+        )
+        .iter()
+        .cloned()
+        .collect(),
         None => Vec::new(),
     });
     ctx.key_retention_demand_keepalive
@@ -15287,7 +15290,7 @@ fn push_key_retention_frame(
             Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
                 application_plan,
                 ..
-            }) => application_plan.iter().cloned().collect(),
+            }) => application_plan.iter().map(|f| (**f).clone()).collect(),
             _ => Vec::new(),
         };
     let arg_nodes: Vec<Rc<Node>> = call_node.children.iter().cloned().collect();
@@ -15364,7 +15367,7 @@ fn push_key_retention_frame(
             candidate = node;
         }
         if let Some(ty) = candidate {
-            let resolved = resolve_frame_binder(ctx, &ty, binder);
+            let resolved = resolve_frame_binder(&ty, binder);
             if let Some(node) = resolved {
                 record.insert(binder.clone(), node);
             }
@@ -15426,7 +15429,7 @@ fn resolve_frame_binder_depth(ty: &Rc<Node>, binder: &str, depth: u32) -> Option
     if depth > 8 {
         return None;
     }
-    let key_child = ty.children.first()?;
+    let _key_child = ty.children.first()?;
     let frames = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().clone());
     for (_owner, record) in frames.iter().rev() {
         if let Some(node) = record.get(binder) {
@@ -15497,7 +15500,7 @@ fn establish_at_operation_boundary(
             let mut ev =
                 crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), ctx.si());
             if matches!(
-                &ev,
+                &*ev,
                 crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder
             ) {
                 if let Some(key_child) = ty.children.first() {
@@ -15509,7 +15512,7 @@ fn establish_at_operation_boundary(
                     }
                 }
             }
-            match &ev {
+            match &*ev {
                 crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
                     ..
                 } => {
@@ -17781,14 +17784,14 @@ fn allocation_keyed_memo_key(
     fn_node: &Rc<Node>,
     func_name: &str,
     args: &[(Option<String>, Value)],
-) -> Option<(usize, Vec<usize>)> {
+) -> Option<(usize, Vec<u64>)> {
     if !allocation_keyed_memo_admits_spelling(func_name) {
         return None;
     }
     let fid = Rc::as_ptr(fn_node) as usize;
     let mut ids = Vec::with_capacity(args.len());
     for (_, v) in args {
-        ids.push(value_rc_identity(v)?);
+        ids.push(value_rc_identity(v)? as u64);
     }
     // THE INSTANTIATION IS PART OF THE CALL'S IDENTITY (DP-M6 #17729 amendment 3): two zero-arg
     // generic constructions of the same declaration at different instantiations are DIFFERENT
@@ -17800,34 +17803,156 @@ fn allocation_keyed_memo_key(
     Some((fid, ids))
 }
 
-/// The substituted-node identities of THIS call's key-retention frame (the frame pushed by the
-/// call to `fn_node`, which is the top of the stack exactly when this call recorded one). Sorted
-/// so equal records hash equal regardless of binder enumeration order; empty for every call the
-/// emitted route leaves alone.
-fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<usize> {
+/// The substituted-node IDENTITIES of THIS call's key-retention frame (the frame pushed by the
+/// call to `fn_node`, which is the top of the stack exactly when this call recorded one). Empty
+/// for every call the emitted route leaves alone. THE IDENTITY IS NOT DEFINED HERE: the frame's
+/// binder -> substituted-node records are handed to the checker's ONE exported instantiation
+/// authority (`v1_compiler_infer::key_retention_instantiation_identity`, DP-M6 #17729), and the
+/// returned string is folded to a `u64` by the declared string hash (`v1_rt::str_content_hash`,
+/// the same authority `eval_recompute_str_hash` uses). Equal instantiations share by construction
+/// (amendment 3); different realizations -- different binder/actual ASSOCIATIONS, order-significant
+/// child permutations -- land on different strings, so no memo entry is ever shared across them
+/// (reuse ruling E). Two renderings of one instantiation agree because the checker's identity
+/// ignores provenance, so this is CONTENT identity, not allocation identity.
+fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<u64> {
     let fn_ptr = Rc::as_ptr(fn_node) as usize;
     KEY_RETENTION_FRAMES.with(|stack| {
         let frames = stack.borrow();
         match frames.last() {
             Some((owner, record)) if *owner == fn_ptr => {
-                let mut ids: Vec<usize> = record
-                    .values()
-                    .map(|node| Rc::as_ptr(node) as usize)
-                    .collect();
-                ids.sort_unstable();
-                ids
+                if record.is_empty() {
+                    return Vec::new();
+                }
+                let entries: Rc<
+                    im::Vector<Rc<crate::v1_compiler_infer::KeyRetentionInstantiationEntry>>,
+                > = Rc::new(
+                    record
+                        .iter()
+                        .map(|(binder, node)| {
+                            Rc::new(crate::v1_compiler_infer::KeyRetentionInstantiationEntry {
+                                binder: binder.clone(),
+                                node: node.clone(),
+                            })
+                        })
+                        .collect::<im::Vector<_>>(),
+                );
+                let identity =
+                    crate::v1_compiler_infer::key_retention_instantiation_identity(entries);
+                vec![v1_rt::str_content_hash(&identity)]
             }
             _ => Vec::new(),
         }
     })
 }
-fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<usize>)) -> Option<Value> {
+
+#[cfg(test)]
+mod key_retention_memo_identity_tests {
+    use std::rc::Rc;
+
+    use im::HashMap;
+
+    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind, Node};
+
+    use super::{key_retention_instantiation_ids, KEY_RETENTION_FRAMES};
+    use crate::v1_compiler_infer::key_retention_node_identity;
+
+    fn tnode(name: &str, children: Vec<Rc<Node>>) -> Rc<Node> {
+        let mut n = (*make_expr_error_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            ExprErrorKind::InternalExprError,
+            name.to_string(),
+            no_span(),
+        ))
+        .clone();
+        n.name = name.to_string();
+        n.children = Rc::new(children.into_iter().collect::<im::Vector<Rc<Node>>>());
+        Rc::new(n)
+    }
+
+    fn leaf(name: &str) -> Rc<Node> {
+        tnode(name, vec![])
+    }
+
+    // POSITIVE: two separately allocated renderings of ONE instantiation agree, so equal
+    // instantiations share a memo entry (amendment 3: equal ones DO share). Run against the
+    // CHECKER'S exported authority -- the identity the memo settles by is this function, not a
+    // restatement (manager ruling 2026-12-11).
+    #[test]
+    fn equal_instantiations_share_the_identity() {
+        let a = tnode("Col", vec![leaf("Edge"), leaf("String")]);
+        let b = tnode("Col", vec![leaf("Edge"), leaf("String")]);
+        assert_ne!(
+            Rc::as_ptr(&a),
+            Rc::as_ptr(&b),
+            "fixtures must be distinct allocations"
+        );
+        assert_eq!(
+            key_retention_node_identity(a),
+            key_retention_node_identity(b),
+            "one instantiation rendered twice must serve from one memo entry"
+        );
+    }
+
+    // NEGATIVE (the #17676 lesson at the memo): children compared ORDERED, as
+    // `node_equal_ignoring_provenance` compares them -- a permutation the checker treats as a
+    // different type must NOT share a memo entry (serving one realization for the other is the
+    // reuse ruling E forbids).
+    #[test]
+    fn child_order_the_checker_considers_significant_splits_the_identity() {
+        let fwd = tnode("Col", vec![leaf("Edge"), leaf("String")]);
+        let swapped = tnode("Col", vec![leaf("String"), leaf("Edge")]);
+        assert_ne!(
+            key_retention_node_identity(fwd),
+            key_retention_node_identity(swapped),
+            "an order-significant permutation must not share a memo entry"
+        );
+    }
+
+    // THE ASSOCIATION IS THE IDENTITY: {K: Edge, V: String} and {K: String, V: Edge} are
+    // different instantiations (not an unordered set of substituted types).
+    #[test]
+    fn binder_substitution_association_splits_the_identity() {
+        let fn_node = leaf("producer");
+        let fn_ptr = Rc::as_ptr(&fn_node) as usize;
+        let edge = leaf("Edge");
+        let text = leaf("String");
+        let mut rec_ab: HashMap<String, Rc<Node>> = HashMap::new();
+        rec_ab.insert("K".to_string(), edge.clone());
+        rec_ab.insert("V".to_string(), text.clone());
+        let mut rec_ba: HashMap<String, Rc<Node>> = HashMap::new();
+        rec_ba.insert("K".to_string(), text.clone());
+        rec_ba.insert("V".to_string(), edge.clone());
+        let ids_for = |record: Rc<HashMap<String, Rc<Node>>>| {
+            KEY_RETENTION_FRAMES.with(|stack| {
+                stack.borrow_mut().push((fn_ptr, record));
+            });
+            let ids = key_retention_instantiation_ids(&fn_node);
+            KEY_RETENTION_FRAMES.with(|stack| {
+                stack.borrow_mut().pop();
+            });
+            ids
+        };
+        assert_ne!(
+            ids_for(Rc::new(rec_ab.clone())),
+            ids_for(Rc::new(rec_ba)),
+            "swapping which binder carries which type is a different instantiation"
+        );
+        assert_eq!(
+            ids_for(Rc::new(rec_ab.clone())),
+            ids_for(Rc::new(rec_ab)),
+            "one binding re-recorded is the same instantiation"
+        );
+        // No frame for this callee: today's key, empty ids.
+        assert!(key_retention_instantiation_ids(&leaf("other")).is_empty());
+    }
+}
+fn allocation_keyed_memo_get(ctx: &InterpContext, key: &(usize, Vec<u64>)) -> Option<Value> {
     ctx.allocation_keyed_memo.borrow().map.get(key).cloned()
 }
 fn allocation_keyed_memo_put(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
-    key: (usize, Vec<usize>),
+    key: (usize, Vec<u64>),
     args: &[(Option<String>, Value)],
     result: Value,
 ) {

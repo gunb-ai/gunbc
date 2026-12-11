@@ -4073,6 +4073,55 @@ fn v1_union_string_names(base: List<String>, extra: List<String>) -> List<String
     if acc |> any(x => x == n) { acc } else { concat(acc, [n]) })
 }
 
+// THE ONE INSTANTIATION-IDENTITY AUTHORITY FOR THE KEY-RETENTION MEMO (DP-M6 #17729, manager
+// ruling 2026-12-11). The memo over zero-arg generic constructions must treat two calls as ONE
+// computation exactly when the checker treats their instantiations as the same types at the keyed
+// position, so the identity is declared ONCE, here, beside the key-realization roster, and the
+// interpreter memo consumes this export (v1_interpreter.rs key_retention_instantiation_ids) -- it
+// defines no second identity of its own.
+// WHY NOT BUCKET-BY-HASH-AND-SETTLE-BY-COMPARISON LIKE THE ADMITTED MapCarrier (the ruling's first
+// preference, taken seriously before falling back): MapCarrier realizes that scheme by INTERPRETING
+// the declared v2.std.node authorities (node_equal_ignoring_provenance, the roster's hash) through
+// a live callee `Env` over reified Node VALUES (MapCarrier::declared_call). The memo path has none
+// of those three: the substituted type arguments are typed-AST nodes at a dispatch boundary BEFORE
+// any callee frame exists, v2.std.node is not compiled into the v1 seed as a callable Rust
+// authority, and minting a value reifier plus a synthetic Env per probe would be new machinery AND
+// a second place for the relation to drift -- the exact failure the ruling was written against.
+// So the memo settles against THIS exported authority instead: one relation, consulted, not
+// restated, at every memo probe on both routes.
+// THE FIELD GRAIN IS THE CHECKER'S OWN PROVENANCE-FREE VIEW of a typed node: name, ident, the
+// ORDERED child forest, the ORDERED param forest. Spans, occurrence identity and inferred
+// annotations are deliberately absent, so two renderings of one instantiation agree; everything the
+// checker can observe at a keyed position splits the identity. ORDER IS PART OF THE IDENTITY (the
+// #17676 collision lesson): a permutation of ordered children is a different type to the checker
+// and must never share a memo entry, while equal instantiations share by construction.
+// THE BINDER NAME RIDES BESIDE ITS SUBSTITUTED NODE -- the ASSOCIATION, not an unordered set:
+// {K: Int, V: String} and {K: String, V: Int} are different instantiations. Entries are sorted by
+// their full string so the RECORD is independent of enumeration order, never of content.
+type KeyRetentionInstantiationEntry {
+  binder: String
+  node: Node
+}
+
+fn key_retention_instantiation_identity(entries: List<KeyRetentionInstantiationEntry>) -> String {
+  entries
+    |> map(e => concat(e.binder, concat("\u{1f}", key_retention_node_identity(n: e.node))))
+    |> sort_by(s => s)
+    |> join(separator: "\u{1e}")
+}
+
+// The identity string of one substituted type node: the provenance-free grain documented at
+// `key_retention_instantiation_identity`, composed with separators no authored spelling contains.
+fn key_retention_node_identity(n: Node) -> String {
+  let children = n.children |> map(c => key_retention_node_identity(n: c)) |> join(separator: "\u{1d}")
+  let params = n.params |> map(p => key_retention_node_identity(n: p)) |> join(separator: "\u{1d}")
+  let ident_str = match n.ident {
+    Present { value: v } => to_string(value: v)
+    Absent => "-"
+  }
+  concat(n.name, concat("\u{1c}", concat(ident_str, concat("\u{1c}", concat(children, concat("\u{1c}", params))))))
+}
+
 // THE DERIVED CALLEE EDGES, KEYED BY THE DECLARATION THAT CAN EXECUTE THEM. Same trigger as the closure
 // demand above -- a keyed collection whose key type the ONE judgment answers Admitted -- and the same two
 // declaration identities, but a different question: the closure asks what this run must LOAD, this asks what
