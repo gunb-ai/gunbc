@@ -57,6 +57,7 @@ import gunbc.auth.approval_device_redemption {
   observe_device_windowed_slot, commit_device_windowed_slot, list_google_enrolments, GoogleEnrolmentsListed, GoogleEnrolmentListingRefused,
   observe_push_registration, PushRegistrationAbsent, PushRegistrationStored, PushRegistrationUnreadable,
   PushDeliveryAnswer, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid,
+  PushDeliveryUncertainty,
   push_outcome_of_apns,
 }
 
@@ -566,7 +567,7 @@ fn send_apns(r: ApnsRequest, token: JwtCompactSerialization) -> ApnsSendOutcome 
 // Uncertain push may be re-sent is this module's declared collapse-id policy (re-sends collapse by collapse
 // id), never a carrier resend rule -- this migration changes the delivery STANDING only.
 type DevicePushResult
-  = DevicePushDelivered { enrollment_id: NonEmptyStr, delivery: Delivery<PushDeliveryAnswer, NonEmptyStr> }
+  = DevicePushDelivered { enrollment_id: NonEmptyStr, delivery: Delivery<PushDeliveryAnswer, PushDeliveryUncertainty> }
   | DevicePushPreconditionRefused { enrollment_id: NonEmptyStr, detail: NonEmptyStr }
 
 // NO RECIPIENT IS ITS OWN ARM, apart from a failure to attempt: the first device to enrol has no
@@ -614,9 +615,25 @@ fn device_push_outcome_sentence(o: DevicePushResult) -> String {
       Answered { answer: PushProviderAccepted { provider: _, receipt: r }, running: _ } => join(["accepted (apns-id ", r as String, ")"], "")
       Answered { answer: PushProviderRefused { provider: _, status: s, detail: d, retryable: r }, running: _ } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
       Answered { answer: PushRegistrationInvalid { provider: _, detail: d }, running: _ } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
-      Uncertain { cause: c } => concat("delivery uncertain (the push may or may not have landed): ", c as String)
-      ProvenNotSent { cause: c } => concat("not sent: ", c as String)
+      Uncertain { cause: c } => join(["delivery uncertain (the push may or may not have landed): ", c.cause as String, push_provider_fact_suffix(u: c)], "")
+      ProvenNotSent { cause: c } => join(["not sent: ", c.cause as String, push_provider_fact_suffix(u: c)], "")
     }], "")
+  }
+}
+
+// RENDER THE PROVIDER FACTS FROM THEIR TYPED FIELDS, never by parsing the cause text. A fact that is Absent
+// (a transport drop, a pre-dispatch credential refusal) prints nothing; a present status prints the status, and
+// a present retryable prints Apple's own reading of it. None of this settles the delivery or licenses a resend.
+fn push_provider_fact_suffix(u: PushDeliveryUncertainty) -> String {
+  match u.provider_status {
+    Absent => ""
+    Present { value: s } =>
+      join([" (status ", to_string(s),
+        match u.provider_retryable {
+          Absent => ""
+          Present { value: r } => if r { ", retryable by the provider" } else { ", not retryable by the provider" }
+        },
+      ")"], "")
   }
 }
 
