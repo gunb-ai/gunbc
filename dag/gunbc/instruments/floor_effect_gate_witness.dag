@@ -5,7 +5,7 @@ import gunbc.ci.ci_gate {
   ExtdepsExternalAuthorityGate, DagCompileCleanGate, GeneratedArtifactDriftGate, ExtdepsScopePlacementGate,
   ProseRowIntroductionGate
 }
-import std.process { ProcessExit }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_ok }
 import gunbc.instruments.ci_gates { run_spec_gate }
 
 // WHAT THIS ENTRY IS. Seven gate wrappers, one per CI gate spec, each answering the gate's OWN
@@ -52,29 +52,57 @@ import gunbc.instruments.ci_gates { run_spec_gate }
 // read the wrapper, and its own claim reaches only the deterministic gate.
 
 fn emit_host_gate_passes() -> ProcessExit {
-  run_spec_gate(g: EmitHostGate)
+  if exit_ok(e: run_spec_gate(g: EmitHostGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
 
 fn cheap_claim_pool_gate_passes() -> ProcessExit {
-  run_spec_gate(g: CheapClaimPoolGate)
+  if exit_ok(e: run_spec_gate(g: CheapClaimPoolGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
 
 fn extdeps_external_authority_gate_passes() -> ProcessExit {
-  run_spec_gate(g: ExtdepsExternalAuthorityGate)
+  if exit_ok(e: run_spec_gate(g: ExtdepsExternalAuthorityGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
 
 fn dag_compile_clean_gate_passes() -> ProcessExit {
-  run_spec_gate(g: DagCompileCleanGate)
+  if exit_ok(e: run_spec_gate(g: DagCompileCleanGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
 
 fn generated_artifact_drift_gate_passes() -> ProcessExit {
-  run_spec_gate(g: GeneratedArtifactDriftGate)
+  if exit_ok(e: run_spec_gate(g: GeneratedArtifactDriftGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
 
 fn extdeps_scope_placement_gate_passes() -> ProcessExit {
-  run_spec_gate(g: ExtdepsScopePlacementGate)
+  if exit_ok(e: run_spec_gate(g: ExtdepsScopePlacementGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
 
 fn prose_row_introduction_gate_passes() -> ProcessExit {
-  run_spec_gate(g: ProseRowIntroductionGate)
+  if exit_ok(e: run_spec_gate(g: ProseRowIntroductionGate)) {
+    ExitSuccess
+  } else {
+    ExitFailure { code: 1, reason: "gate refused" }
+  }
 }
