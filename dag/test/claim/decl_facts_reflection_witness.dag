@@ -1,6 +1,6 @@
 module test.claim.decl_facts_reflection_witness
 
-import std.algebra { Cons, Empty, fold_list, length, list_append }
+import std.algebra { Cons, Empty, fold_list, length, list_append, PartialFunction }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { Bool, List }
 import v2.std.integer { Int }
@@ -9,9 +9,38 @@ import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModu
 import v2.compiler.program_assembly { assemble_program_from_ingest, dag_prepared_grammar, dag_prepared_lex }
 import v2.compiler.name_resolve { Admission, ResolutionSubject }
 import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
+import v2.compiler.inferred_tree { InferredFacts, InferredTree }
+import v2.compiler.refinement_discharge { infer_and_discharge }
+import v2.compiler.module_acquisition {
+  AcquisitionNotVerified,
+  AcquisitionVerified,
+  SourceRootBinding,
+  acquire_verified,
+  acquisition_ingest
+}
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.cli.source_root_bindings {
+  SourceRootBindings,
+  SourceRootsBound,
+  SourceRootsDuplicated,
+  SourceRootsUnrecognized,
+  source_root_bindings
+}
 import v2.compiler.data_initializer_projection {
+  ProjectionCheckedTreeNotOfThisResolution,
+  ProjectionMemberAbsentFromIndex,
+  ProjectionMemberTypeUnresolved,
+  ProjectionProvenanceAdmitted,
+  ProjectionProvenanceNotProduced,
+  ProjectionProvenanceStructurallyRefused,
+  ProjectionSubjectCarriesNoDeclarations,
+  ResolvedInitializerProjectionOutcome,
   ResolvedInitializerProjections,
+  ResolvedInitializerProjectionsProduced,
+  ResolvedInitializerProjectionsRefused,
+  resolved_initializer_projection_provenance_admit,
+  resolved_initializer_projection_read_at,
   resolved_initializer_projection_rows,
   resolved_initializer_projections_of
 }
@@ -21,18 +50,20 @@ import v2.std.cross_tree.import_model { DagTree }
 import v2.std.decl_index { DataItem, DeclFact, FnItem }
 import v2.std.data_initializer_identity {
   DataInitializerProjectionRow,
+  decl_fact_is_data_item,
   ProjectionRowKindNotDataItem,
   ProjectionRowKindUnrecognized,
   ProjectionRowAdmitted,
   data_initializer_is_nullary_projection,
   data_initializer_is_plain_record_projection,
   data_initializer_is_record_projection,
-  data_initializer_projection_row_admit,
+  data_initializer_projection_structural_admit,
   data_initializer_projection_row_for_qualified_name,
   projection_named_child_is_unique_at,
   projection_named_child_optional,
   projection_kind_lexeme_optional,
   projection_node_kind_is_recognised,
+  projection_unique_child_atom_lexeme,
   unique_plain_record_parent_qualified_name_optional,
   unique_record_constructor_parent_qualified_name_optional,
   unique_record_constructor_variant_name_optional,
@@ -64,6 +95,7 @@ import v2.std.node {
   symbol_intern_lexeme,
   named_edge_sort_key,
   node_subtree_nodes,
+  node_equal_ignoring_provenance,
 }
 import v2.std.node_query {
   NamedChildAmbiguous,
@@ -128,24 +160,37 @@ test fn w_authority_note_names_constructor_lexeme_not_variant_identity() -> Bool
 //                                                                  live half is a conjunct of the read claim.
 //   w_fn_body_param_reference_does_not_gain_constructor_lexemes  PORT   same, param-only shape.
 //   w_fn_body_local_bindings_do_not_gain_constructor_lexemes   PORT     same, local-binding shape.
-//   w_declaration_ref_bind_fields_surface_in_scaffold_specimen PARTIAL  the STRUCTURAL fields the original
-//                                                                  helper tested: module_path AND decl_name UNDER
-//                                                                  bind (not merely present somewhere), plus the
-//                                                                  DeclarationRef atom lexeme in the bind subtree.
-//                                                                  The original ALSO required the resolved
-//                                                                  parent "std.decl_ref.DeclarationRef" and
-//                                                                  plain-record-projection class on the host
-//                                                                  projection tree -- those halves are WITHHELD
-//                                                                  at rn_FOQ0Z9CZGH36I3I05TX04PWO36.
-//   w_named_field_declaration_ref_surfaces                     PARTIAL  field_name UNDER field plus NamedField
-//                                                                  and DeclarationRef atom lexemes; the resolved
-//                                                                  variant-label half is WITHHELD at the same node.
-//   w_outer_record_constructor_scaffold_lexeme_surfaces        WITHHELD  the original read the RESOLVED variant
-//                                                                  name (decl_facts_reflection_constructor_variant
-//                                                                  == "Scaffold"), not a lexeme; see below.
-//   w_outer_record_constructor_terminal_lexeme_surfaces        WITHHELD  same, "Terminal".
-//   w_nullary_variant_value_absent_without_infer_stamping_top_level    WITHHELD (resolved nullary variant name).
-//   w_nullary_variant_value_absent_without_infer_stamping_nested       WITHHELD (resolved variant under dissolves_to).
+//   w_declaration_ref_bind_fields_surface_in_scaffold_specimen RESTORED  structural half as before (module_path
+//                                                                  AND decl_name UNDER bind, plus the
+//                                                                  DeclarationRef atom lexeme -- co-location
+//                                                                  only), and the original's resolved halves now
+//                                                                  on the compiler's output: plain-record class
+//                                                                  and parent "std.decl_ref.DeclarationRef",
+//                                                                  module_path/decl_name read UNIQUE under bind.
+//   w_named_field_declaration_ref_surfaces                     RESTORED  structural half as before (field_name
+//                                                                  UNDER field plus NamedField and DeclarationRef
+//                                                                  atom lexemes) and the resolved variant label
+//                                                                  "NamedField" on the compiler's output.
+//   w_outer_record_constructor_scaffold_lexeme_surfaces        RESTORED  the original's RESOLVED variant name
+//                                                                  ("Scaffold"), read uniquely off the producer's
+//                                                                  carrier, plus the bound parent it could not
+//                                                                  state: std.disposition.Disposition.
+//   w_outer_record_constructor_terminal_lexeme_surfaces        RESTORED  same, "Terminal".
+//   w_nullary_variant_value_absent_without_infer_stamping_top_level    RESTORED (resolved nullary variant name
+//                                                                  and parent std.disposition.ConstructionMechanism).
+//   w_nullary_variant_value_absent_without_infer_stamping_nested       RESTORED (resolved variant under
+//                                                                  dissolves_to).
+// WHAT THE LAYER-0 "ONE READ, NO MEMO" RULE COVERS, AND WHAT THIS MODULE'S MEMO IS. The rule above binds the
+// KEYED READ: `home_module_read` is called exactly once in this module (the inhabitance claim) and its result is
+// never cached, so a structural red is attributable to the read. The COMPILER ROUTE -- `acquire_verified` +
+// `assemble_program_from_ingest` + `infer_and_discharge` over the fixture and its import closure, and the
+// producer run over that output -- is a different door, and running it once per claim-evaluation context is a
+// property of the context, not a substitute for the read: every projection-reading claim below consumes the
+// producer's output over the one resolution this module performs, and no claim reads a projection from anything
+// but the producer's carrier. If the producer breaks, every projection-reading claim goes red together, which
+// is what sharing one compiler output means; the structural half keeps its independent red through the uncached
+// keyed read.
+//
 // NEW controls, credited to NO deleted identity: w_control_scaffold_constructor_lexemes_present_on_supplied_shape,
 // w_control_terminal_constructor_lexeme_present_on_supplied_shape. They pin the surviving lexeme detectors
 // on supplied shapes; they are NOT the original variant-resolution claims.
@@ -169,6 +214,29 @@ test fn w_authority_note_names_constructor_lexeme_not_variant_identity() -> Bool
 //   dfi_n3_uses_local_negatives       HELD outcome=Pass eval_steps=2494419 cpu_ms=8033
 //   dfi_a1_structural_field_split     HELD outcome=Pass eval_steps=2500117 cpu_ms=7589
 //   dfi_a2_positive_lexeme_pins       HELD outcome=Pass eval_steps=2499014 cpu_ms=7922
+// Controls added with the compiler-output producer (node://resolved-data-initializer-projection-is-compiler-output),
+// credited to NO deleted identity:
+//   w_inline_fixture_projection_identities_agree                CONTROL   the six restored identities over the
+//                                                                  inline probe module, one claim per identity leg.
+//   w_competing_same_spelled_arm_is_a_different_bound_declaration  CONTROL  two same-spelled arms, two carriers:
+//                                                                  each row names the arm its OWN occurrence binds,
+//                                                                  and the identities are not one identity.
+//   w_std_structural_admission_admits_a_hand_built_projection_shape  CONTROL  the std wall is STRUCTURAL only: a
+//                                                                  well-shaped row admits there, so provenance is
+//                                                                  NOT what that door is saying.
+//   w_projection_row_reader_refuses_a_row_the_producer_did_not_write  CONTROL  the provenance wall: a row whose
+//                                                                  module, file or node the producer did not write
+//                                                                  is refused (NotProduced), including a
+//                                                                  projection-shaped row built by hand.
+//   w_producer_refuses_a_subject_it_did_not_resolve              CONTROL  a subject outside the resolution is
+//                                                                  refused by name; a subject with no `data` is
+//                                                                  refused as carrying no declarations.
+//   w_producer_refuses_a_checked_output_that_is_not_this_resolutions  CONTROL  the pairing seal (a checked tree
+//                                                                  from another program), plus the node's ask: an
+//                                                                  ungrounded member type is refused BY MEMBER, and
+//                                                                  the member named is the one the healthy route
+//                                                                  produced a row for first.
+//
 // The keyed read conserves STRUCTURE (labeled edges; the surviving skeleton lexeme detectors) and not
 // the host-marshaled projection tree (constructor_identity -> parent_type/constructor -> variant_name,
 // projection_kind, value_identity): src/v1/stage0/src/data_initializer_identity.rs:1022,1102 build those
@@ -659,36 +727,40 @@ test fn w_fn_body_local_bindings_do_not_gain_constructor_lexemes() -> Bool {
     && !dfi_silent(node: supplied_bearing_forbidden(), lexemes: forbidden)
 }
 
-// RESTORED IN FULL at node://resolved-data-initializer-projection-is-compiler-output: the structural half
-// below is the keyed read's conserved grain, and the resolved half -- plain-record-projection class, the
-// RESOLVED parent, and the field's arm identity under bind -- now comes from the compiler's carrier
-// (dfi_bind_fields_resolve_in_producer_output), read by the UNIQUE-match readers. The structural predicate
-// establishes co-location only and stays that; it is not what carries the resolved identity.
-// (was PARTIAL PORT) The original helper required, on the HOST projection tree: plain-record-projection class,
-// resolved parent "std.decl_ref.DeclarationRef", and projection_has_named_child(bind, "module_path") and
-// (bind, "decl_name") -- fields UNDER bind. This claim restores exactly those structural fields on the
-// keyed read's conserved shape (bind's own children; a node whose fields merely sit beside bind is refused
-// below), plus the DeclarationRef atom lexeme. The resolved-parent and projection-class halves are WITHHELD
-// at resolved-data-initializer-projection-is-compiler-output (rn_FOQ0Z9CZGH36I3I05TX04PWO36) and must be
-// restored here when that compiler-output producer is available (see the withheld paragraph).
+// THE ORIGINAL IDENTITY, RESTORED IN FULL at node://resolved-data-initializer-projection-is-compiler-output.
+// Two halves, each doing its own job: the structural half is the keyed read's conserved grain, on supplied
+// shapes, and it establishes CO-LOCATION ONLY (the labeled-edge field split: a node whose fields merely sit
+// beside `bind` is refused) -- it is never read as the resolved identity. The resolved half is the original
+// predicate on the compiler's own output over the real fixture: plain-record-projection class, the RESOLVED
+// parent "std.decl_ref.DeclarationRef", and `module_path` and `decl_name` as UNIQUE children under bind,
+// carrying the lexemes the fixture authored (dfi_bind_is_resolved_declaration_ref). The withheld probe that
+// stood here (dfi_p4) could not hold on the keyed read: it is this second conjunct that holds it now.
 test fn w_declaration_ref_bind_fields_surface_in_scaffold_specimen() -> Bool {
   dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_shaped())
     && !dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_fields_misplaced())
-    && dfi_bind_fields_resolve_in_producer_output()
+    && dfi_bind_is_resolved_declaration_ref(
+      rows: dfi_fixture_rows(),
+      view: dfi_fixture_view,
+      name: "planted_scaffold_specimen",
+      module_path: dfi_fixture_module,
+      decl_name: "planted_scaffold_specimen"
+    )
 }
 
-// RESTORED IN FULL at node://resolved-data-initializer-projection-is-compiler-output: beside the structural
-// half below, the plain-record class, the RESOLVED DeclarationRef parent and the field's RESOLVED variant
-// label "NamedField" come from the compiler's carrier (dfi_named_field_ref_resolves_in_producer_output).
-// (was PARTIAL PORT) The original required, on the host projection tree: plain-record class, resolved parent
-// "std.decl_ref.DeclarationRef", and the field's RESOLVED variant label == "NamedField". This claim
-// restores the structural counterpart the keyed read conserves -- field_name under field, NamedField and
-// DeclarationRef atom lexemes -- and refuses the misplaced-field twin. The resolved variant label half is
-// withheld at rn_FOQ0Z9CZGH36I3I05TX04PWO36.
+// THE ORIGINAL IDENTITY, RESTORED IN FULL. As above: the structural half stays the keyed read's conserved
+// grain on supplied shapes (field_name under field, NamedField and DeclarationRef atom lexemes, the
+// misplaced-field twin refused) and establishes co-location only; the resolved half is the original predicate
+// on the compiler's output over the real fixture -- plain-record class, the RESOLVED parent
+// "std.decl_ref.DeclarationRef", and the field's RESOLVED variant label "NamedField" -- read through the
+// unique-match readers (dfi_named_field_declaration_ref_surfaces). Withheld probe dfi_p7 stood here.
 test fn w_named_field_declaration_ref_surfaces() -> Bool {
   dfi_named_field_projection_shape(node: supplied_named_field_shaped())
     && !dfi_named_field_projection_shape(node: supplied_named_field_misplaced())
-    && dfi_named_field_ref_resolves_in_producer_output()
+    && dfi_named_field_declaration_ref_surfaces(
+      rows: dfi_fixture_rows(),
+      view: dfi_fixture_view,
+      name: "planted_named_field_ref_specimen"
+    )
 }
 
 // NEW controls, credited to no deleted identity: the surviving lexeme detectors, pinned on supplied shapes.
@@ -788,9 +860,17 @@ data dfi_probe_carrier_b: String = "test.claim.decl_facts_reflection.probe.carri
 
 data dfi_probe_subject: String = "test.claim.decl_facts_reflection.probe.subject"
 
+data dfi_probe_b_side: String = "test.claim.decl_facts_reflection.probe.b_side"
+
 data dfi_carrier_source: String = "module test.claim.decl_facts_reflection.probe.carrier\n\ntype ConstructionMechanism = SingleAuthority | RealizationDispatch\n\ntype DeclarationField = WholeDeclaration | NamedField { field_name: String }\n\ntype DeclarationRef { module_path: String, decl_name: String, field: DeclarationField }\n\ntype Disposition = Scaffold { dissolves_to: ConstructionMechanism, bind: DeclarationRef } | Terminal { reason: String }\n\ntype CarrierA = SharedNullary | TaggedA { tag: String }\n"
 
 data dfi_carrier_b_source: String = "module test.claim.decl_facts_reflection.probe.carrier_b\n\ntype CarrierB = SharedNullary | TaggedB { tag: String }\n"
+
+// A SECOND CARRIER WITH THE SAME ARM SPELLING, imported by a subject that sees ONLY that carrier. The probe
+// subject imports the spelling from the relay (carrier), so a second same-spelled arm can only be authored by a
+// module whose bare name resolves to the OTHER carrier's arm -- which is what makes the pair below a
+// discrimination and not a collision the language refuses earlier.
+data dfi_probe_b_side_source: String = "module test.claim.decl_facts_reflection.probe.b_side\n\nimport test.claim.decl_facts_reflection.probe.carrier_b { CarrierB, SharedNullary }\n\ndata local_b_shared_nullary: CarrierB = SharedNullary\n"
 
 data dfi_relay_source: String = "module test.claim.decl_facts_reflection.probe.relay\n\nimport test.claim.decl_facts_reflection.probe.carrier { ConstructionMechanism, SingleAuthority, RealizationDispatch, DeclarationField, DeclarationRef, WholeDeclaration, NamedField, Disposition, Scaffold, Terminal, CarrierA, SharedNullary, TaggedA }\n"
 
@@ -812,46 +892,275 @@ data dfi_probe_ingest: List<DagSourceReadWitness> = [
   dfi_probe_read(text: dfi_subject_source, id: ^dfi_probe_subject_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/subject.dag"),
 ]
 
-// REAL COMPILE, REAL RESOLVE: the same fold and the same resolve entry v2.compiler.program_assembly runs for
-// a program, over the three probe modules above. `Rejected` here is not silently swallowed -- every claim
-// below reads a row, and a row is absent when the assembly refused, so a compile failure goes red rather
-// than quietly becoming "no projections".
-data dfi_probe_assembly: Outcome<ResolvedTree> = assemble_program_from_ingest(
-  ingest: dfi_probe_ingest,
-  admission: Admission {
-    subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: "test.claim.decl_facts_reflection.probe.subject") },
-    imports: Empty
-  },
-  lm: dag_language_model()
-)
+// ────────────────────────────────────────────────────────────────────────────
+// THE TWO ROUTES TO THE PRODUCER, AND THE SUBJECTS THEY PRODUCE FOR
+// ────────────────────────────────────────────────────────────────────────────
 
-// THE HAND-OFF. The carrier value is what the producer returns and the only value of its type there is; the
-// rows come out of it through its one door. This is the whole subject of the node, in one expression.
-fn dfi_probe_projections() -> Optional<ResolvedInitializerProjections> {
-  match dfi_probe_assembly {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
+// THE HAND-OFF IN ONE EXPRESSION. Assemble the program with the compiler's own fold (the same
+// v2.compiler.program_assembly entry the CLI's compile route reaches), take the CHECKED output through the one
+// pipeline composition that produces it (v2.compiler.refinement_discharge infer_and_discharge), and hand BOTH
+// to the producer. What comes back is either the sealed carrier or the located reason the projection is
+// unavailable — there is no third answer, and no absence a consumer can read as "no data".
+fn dfi_produce(
+  ingest: SourceRootIngest,
+  subject_text: String
+) -> Optional<ResolvedInitializerProjectionOutcome> {
+  match dfi_program_of(ingest: ingest, subject_text: subject_text) {
+    Absent => optional_absent()
+    Present { value: program } =>
       optional_present(
-        value: resolved_initializer_projections_of(
-          resolved: resolved,
-          module: qualified_name_from_dotted_string(dotted: dfi_probe_subject),
-          rel_path: "dag/test/fixture/decl_facts_reflection/probe/subject.dag"
+        value: dfi_produce_from(
+          resolved: program.resolved,
+          checked: program.checked,
+          subject_text: subject_text
         )
       )
   }
 }
 
-fn dfi_probe_rows() -> List<DeclFact> {
-  match dfi_probe_projections() {
-    Absent => []
-    Present { value: projections } => resolved_initializer_projection_rows(projections: projections)
+fn dfi_produce_from(
+  resolved: ResolvedTree,
+  checked: InferredTree,
+  subject_text: String
+) -> ResolvedInitializerProjectionOutcome {
+  resolved_initializer_projections_of(
+    resolved: resolved,
+    checked: checked,
+    subject: qualified_name_from_dotted_string(dotted: subject_text)
+  )
+}
+
+// A RESOLVED SUBJECT AND THE CHECKED OUTPUT TAKEN FROM IT, held together: the refusal controls hand the
+// producer one of these with ONE side substituted, which is how they show that each side is actually consumed.
+type DfiProgram {
+  resolved: ResolvedTree
+  checked: InferredTree
+}
+
+// THE SUBJECT UNDER TEST, and the qualified identities its initializers' constructors declare. The REAL
+// fixture takes Disposition/ConstructionMechanism from std.disposition and DeclarationRef/DeclarationField from
+// std.decl_ref; the inline probe fixture declares the same shapes in its own module, so the same predicates can
+// be run there as a control over a fixture this module authors.
+type DfiSubjectView {
+  subject: String
+  disposition: String
+  declaration_ref: String
+  declaration_field: String
+  construction_mechanism: String
+}
+
+data dfi_probe_view: DfiSubjectView = DfiSubjectView {
+  subject: dfi_probe_subject,
+  disposition: concat(dfi_probe_carrier, ".Disposition"),
+  declaration_ref: concat(dfi_probe_carrier, ".DeclarationRef"),
+  declaration_field: concat(dfi_probe_carrier, ".DeclarationField"),
+  construction_mechanism: concat(dfi_probe_carrier, ".ConstructionMechanism")
+}
+
+// THE SUBJECT THE WITHHELD CLAIMS WERE ABOUT: the repository's own fixture module, with the std types the
+// original named. Its identity is a KEY — nothing here carries its text or its file.
+data dfi_fixture_module: String = "test.fixture.decl_facts_reflection.specimens"
+
+data dfi_fixture_view: DfiSubjectView = DfiSubjectView {
+  subject: dfi_fixture_module,
+  disposition: "std.disposition.Disposition",
+  declaration_ref: "std.decl_ref.DeclarationRef",
+  declaration_field: "std.decl_ref.DeclarationField",
+  construction_mechanism: "std.disposition.ConstructionMechanism"
+}
+
+// THE FIXTURE READ BY KEY. The entry is a module NAME and nothing else:
+// v2.compiler.module_acquisition acquire_verified derives the file from the layout (v2.compiler.source_authority
+// module_file over v2.cli.repository_layout repository_storage_layout), reads that file and its import closure
+// through the bound source roots, and refuses unless the read set is exactly that closure — the same door the
+// compile CLI's own acquisition takes (v2.cli.compile_cli cli_run_acquired). The source roots are bound the way
+// every driver binds them (v2.cli.source_root_bindings source_root_bindings over
+// v2.cli.repository_layout repository_tree_of_root_argument, which governs the dag and v2 trees), so this
+// claim keeps no second reading of which directory is which tree. Note the two doors and what each carries: the keyed parse this module reads ONCE for
+// the structural half (home_module_read above) carries no projection rows; this closure, resolved, does.
+fn dfi_repository_bindings() -> Optional<List<SourceRootBinding>> {
+  match source_root_bindings(["dag", "src/v2"]) {
+    SourceRootsBound { bindings: bindings } => optional_present(value: bindings)
+    SourceRootsUnrecognized { argument: _ } => optional_absent()
+    SourceRootsDuplicated { argument: _ } => optional_absent()
   }
+}
+
+fn dfi_build_program(subject_text: String) -> Optional<DfiProgram> {
+  match dfi_repository_bindings() {
+    Absent => optional_absent()
+    Present { value: bindings } =>
+      match acquire_verified(
+        layout: repository_storage_layout(),
+        bindings: bindings,
+        entries: [subject_text]
+      ) {
+        AcquisitionNotVerified { reason: _, cause: _, carried: _ } => optional_absent()
+        AcquisitionVerified { modules: modules, reads: _, absent_probes: _ } =>
+          dfi_program_of(ingest: acquisition_ingest(modules: modules), subject_text: subject_text)
+      }
+  }
+}
+
+// ONE READING, ONE RESOLUTION, ONE TYPECHECK OF THE FIXTURE AND ITS IMPORT CLOSURE. A module-scope `data`
+// value is built once per claim-evaluation context and its fields are shared by every claim that asks, so the
+// 20+ claims over this subject pay for `acquire_verified` + `assemble_program_from_ingest` +
+// `infer_and_discharge` ONCE, not once per claim. The fields are pure functions of the repository, and the
+// producer's identity chain is derived inside that one resolution: a claim that reads a row reads the row that
+// resolution wrote.
+data dfi_fixture_program_value: Optional<DfiProgram> = dfi_build_program(subject_text: dfi_fixture_module)
+
+data dfi_fixture_outcome_value: Optional<ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_fixture_program_value,
+  subject_text: dfi_fixture_module
+)
+
+data dfi_fixture_carrier_value: Optional<ResolvedInitializerProjections> = dfi_carrier_of(
+  outcome: dfi_fixture_outcome_value
+)
+
+data dfi_fixture_rows_value: List<DeclFact> = dfi_rows_of(outcome: dfi_fixture_outcome_value)
+
+data dfi_probe_program_value: Optional<DfiProgram> = dfi_probe_program()
+
+data dfi_probe_outcome_value: Optional<ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_probe_program_value,
+  subject_text: dfi_probe_subject
+)
+
+data dfi_probe_carrier_value: Optional<ResolvedInitializerProjections> = dfi_carrier_of(
+  outcome: dfi_probe_outcome_value
+)
+
+data dfi_probe_rows_value: List<DeclFact> = dfi_rows_of(outcome: dfi_probe_outcome_value)
+
+// The relay module and the competing-arm side, as subjects of their own, resolved once for the same reason.
+data dfi_relay_program_value: Optional<DfiProgram> = dfi_relay_program()
+
+data dfi_relay_outcome_value: Optional<ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_relay_program_value,
+  subject_text: dfi_probe_relay
+)
+
+data dfi_b_side_program_value: Optional<DfiProgram> = dfi_b_side_program()
+
+data dfi_b_side_outcome_value: Optional<ResolvedInitializerProjectionOutcome> = dfi_outcome_of(
+  program: dfi_b_side_program_value,
+  subject_text: dfi_probe_b_side
+)
+
+data dfi_b_side_rows_value: List<DeclFact> = dfi_rows_of(outcome: dfi_b_side_outcome_value)
+
+fn dfi_outcome_of(
+  program: Optional<DfiProgram>,
+  subject_text: String
+) -> Optional<ResolvedInitializerProjectionOutcome> {
+  match program {
+    Absent => optional_absent()
+    Present { value: built } =>
+      optional_present(
+        value: dfi_produce_from(resolved: built.resolved, checked: built.checked, subject_text: subject_text)
+      )
+  }
+}
+
+fn dfi_carrier_of(outcome: Optional<ResolvedInitializerProjectionOutcome>) -> Optional<ResolvedInitializerProjections> {
+  match outcome {
+    Absent => optional_absent()
+    Present { value: ResolvedInitializerProjectionsRefused { refusal: _ } } => optional_absent()
+    Present { value: ResolvedInitializerProjectionsProduced { projections: projections } } =>
+      optional_present(value: projections)
+  }
+}
+
+fn dfi_rows_of(outcome: Optional<ResolvedInitializerProjectionOutcome>) -> List<DeclFact> {
+  dfi_outcome_rows(outcome: outcome)
+}
+
+fn dfi_program_of(ingest: SourceRootIngest, subject_text: String) -> Optional<DfiProgram> {
+  match assemble_program_from_ingest(
+    ingest: ingest,
+    admission: Admission {
+      subject: ResolutionSubject { name: qualified_name_from_dotted_string(dotted: subject_text) },
+      imports: Empty
+    },
+    lm: dag_language_model()
+  ) {
+    Rejected { diagnostics: _ } => optional_absent()
+    Accepted { value: resolved, diagnostics: _ } =>
+      match infer_and_discharge(tree: resolved) {
+        Rejected { diagnostics: _ } => optional_absent()
+        Accepted { value: checked, diagnostics: _ } =>
+          optional_present(value: DfiProgram { resolved: resolved, checked: checked })
+      }
+  }
+}
+
+fn dfi_fixture_program() -> Optional<DfiProgram> {
+  dfi_fixture_program_value
+}
+
+fn dfi_fixture_outcome() -> Optional<ResolvedInitializerProjectionOutcome> {
+  dfi_fixture_outcome_value
+}
+
+// THE OUTCOME, OPENED ONLY THROUGH THE CARRIER'S DOOR. A refusal is not read as rows, and rows are not read
+// from anything but the carrier.
+fn dfi_outcome_rows(outcome: Optional<ResolvedInitializerProjectionOutcome>) -> List<DeclFact> {
+  match outcome {
+    Absent => []
+    Present { value: ResolvedInitializerProjectionsRefused { refusal: _ } } => []
+    Present { value: ResolvedInitializerProjectionsProduced { projections: projections } } =>
+      resolved_initializer_projection_rows(projections: projections)
+  }
+}
+
+// THE CARRIER ITSELF, not merely its rows. There is no way to name a carrier that was not produced — the type
+// is sole_constructor with the producer as its only constructor — so a claim that cannot produce one has no
+// value to substitute and reads Absent.
+fn dfi_fixture_carrier() -> Optional<ResolvedInitializerProjections> {
+  dfi_fixture_carrier_value
+}
+
+fn dfi_fixture_rows() -> List<DeclFact> {
+  dfi_outcome_rows(outcome: dfi_fixture_outcome())
+}
+
+fn dfi_fixture_row_of(view: DfiSubjectView, name: String) -> Optional<DeclFact> {
+  data_initializer_projection_row_for_qualified_name(
+    facts: dfi_fixture_rows(),
+    qn: concat(view.subject, ".", name)
+  )
+}
+
+// THE INLINE PROBE ROUTE, kept as a control: the same producer over a fixture this module authors, which is
+// where the same-spelled arm and the imported-relay legs live.
+fn dfi_probe_outcome() -> Optional<ResolvedInitializerProjectionOutcome> {
+  dfi_probe_outcome_value
+}
+
+fn dfi_probe_rows() -> List<DeclFact> {
+  dfi_probe_rows_value
 }
 
 // THE READER'S ENTRY: the row for one qualified name, admitted by v2.std.data_initializer_identity, unique
 // or absent -- never a first match.
 fn dfi_row_of(name: String) -> Optional<DeclFact> {
-  data_initializer_projection_row_for_qualified_name(facts: dfi_probe_rows(), qn: concat(dfi_probe_subject, ".", name))
+  data_initializer_projection_row_for_qualified_name(
+    facts: dfi_probe_rows(),
+    qn: concat(dfi_probe_subject, ".", name)
+  )
+}
+
+// A CHECKED OUTPUT THAT GROUNDS NOTHING: the same root, no inferred facts anywhere. This is what a caller who
+// never ran the derivation could hand over, and the producer's answer must be a typed refusal naming the
+// member — never an empty row list, and never a projection read off the spelling.
+fn dfi_no_facts(key: Node) -> Optional<InferredFacts> {
+  optional_absent()
+}
+
+fn dfi_unfacted(checked: InferredTree) -> InferredTree {
+  InferredTree { root: checked.root, facts: PartialFunction { lookup: dfi_no_facts } }
 }
 
 fn dfi_is(o: Optional<String>, want: String) -> Bool {
@@ -868,58 +1177,90 @@ fn dfi_absent(o: Optional<String>) -> Bool {
   }
 }
 
-// THE OUTER RECORD CONSTRUCTOR IDENTITY, resolved. The original read the host marshal's
-// constructor_identity -> constructor -> variant_name under a first-match walk and required the spelling;
-// this reads the same grain uniquely, and additionally pins the parent the marshal resolved -- which the
-// original could not state because the keyed read never had it.
-test fn w_outer_record_constructor_scaffold_lexeme_surfaces() -> Bool {
-  match dfi_row_of(name: "planted_scaffold_specimen") {
+// ────────────────────────────────────────────────────────────────────────────
+// THE WITHHELD PROJECTION-READING OBLIGATIONS, RESTORED ON THEIR ORIGINAL SUBJECT
+// ────────────────────────────────────────────────────────────────────────────
+// The six claims below are the projection-reading obligations withheld by layer 0 PR 6 — the same names, the
+// same subjects (test.fixture.decl_facts_reflection.specimens, read by key through the acquisition door above),
+// and the same qualified identities the original stated ("Scaffold", "Terminal", "SingleAuthority",
+// "std.decl_ref.DeclarationRef", "std.decl_ref.DeclarationField"). What changed is the INPUT and the STRENGTH:
+// they read the compiler's resolved output (the producer's carrier), not the keyed parse; and every grain is
+// read through a unique-match reader in v2.std.data_initializer_identity, never the PARTIAL first-match
+// predicate the withheld versions leaned on. The inline probe fixture re-runs the same predicates as a control
+// (w_inline_fixture_projection_identities_agree), so a red on the repository fixture cannot be an accident of
+// this module's own authoring.
+// THE OUTER RECORD CONSTRUCTOR IDENTITY: the constructor's declaring parent and the arm it is, both resolved.
+// The original could only require the SPELLING to surface; this names the parent the compiler bound.
+fn dfi_outer_record_constructor_surfaces(
+  rows: List<DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  variant: String,
+  parent: String
+) -> Bool {
+  match data_initializer_projection_row_for_qualified_name(
+    facts: rows,
+    qn: concat(view.subject, ".", name)
+  ) {
     Absent => false
     Present { value: row } =>
       data_initializer_is_record_projection(node: row.node)
-        && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: "Scaffold")
-        && dfi_is(
-          o: unique_record_constructor_parent_qualified_name_optional(record: row.node),
-          want: concat(dfi_probe_carrier, ".Disposition")
-        )
+        && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: variant)
+        && dfi_is(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
   }
+}
+
+test fn w_outer_record_constructor_scaffold_lexeme_surfaces() -> Bool {
+  dfi_outer_record_constructor_surfaces(
+    rows: dfi_fixture_rows(),
+    view: dfi_fixture_view,
+    name: "planted_scaffold_specimen",
+    variant: "Scaffold",
+    parent: dfi_fixture_view.disposition
+  )
 }
 
 test fn w_outer_record_constructor_terminal_lexeme_surfaces() -> Bool {
-  match dfi_row_of(name: "planted_terminal_specimen") {
-    Absent => false
-    Present { value: row } =>
-      data_initializer_is_record_projection(node: row.node)
-        && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: "Terminal")
-        && dfi_is(
-          o: unique_record_constructor_parent_qualified_name_optional(record: row.node),
-          want: concat(dfi_probe_carrier, ".Disposition")
-        )
-  }
+  dfi_outer_record_constructor_surfaces(
+    rows: dfi_fixture_rows(),
+    view: dfi_fixture_view,
+    name: "planted_terminal_specimen",
+    variant: "Terminal",
+    parent: dfi_fixture_view.disposition
+  )
 }
 
-// The RESTORED projection-identity half of w_declaration_ref_bind_fields_surface_in_scaffold_specimen: bind
-// is a plain-record projection of the RESOLVED DeclarationRef type, and its `field` child is a record
-// projection of the resolved DeclarationField arm -- identity at each step, each label unique.
-fn dfi_bind_fields_resolve_in_producer_output() -> Bool {
-  match dfi_row_of(name: "planted_scaffold_specimen") {
+// THE `bind` FIELD OF A SCAFFOLD: a plain-record projection of the RESOLVED DeclarationRef type, carrying
+// `module_path` and `decl_name` (the original's presence requirement, now unique rather than first-matched, and
+// with the lexemes the fixture authored) and a `field` child that is the resolved WholeDeclaration arm of the
+// RESOLVED DeclarationField.
+fn dfi_bind_is_resolved_declaration_ref(
+  rows: List<DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  module_path: String,
+  decl_name: String
+) -> Bool {
+  match data_initializer_projection_row_for_qualified_name(
+    facts: rows,
+    qn: concat(view.subject, ".", name)
+  ) {
     Absent => false
     Present { value: row } =>
       match unique_record_field_projection_optional(record: row.node, label: "bind") {
         Absent => false
         Present { value: bind } =>
           data_initializer_is_plain_record_projection(node: bind)
-            && dfi_is(
-              o: unique_plain_record_parent_qualified_name_optional(record: bind),
-              want: concat(dfi_probe_carrier, ".DeclarationRef")
-            )
+            && dfi_is(o: unique_plain_record_parent_qualified_name_optional(record: bind), want: view.declaration_ref)
+            && dfi_is(o: projection_unique_child_atom_lexeme(node: bind, label: "module_path"), want: module_path)
+            && dfi_is(o: projection_unique_child_atom_lexeme(node: bind, label: "decl_name"), want: decl_name)
             && match unique_record_field_projection_optional(record: bind, label: "field") {
               Absent => false
               Present { value: field } =>
                 value_projection_is_resolved_variant(node: field)
                   && dfi_is(
                     o: unique_resolved_variant_parent_qualified_name_optional(node: field),
-                    want: concat(dfi_probe_carrier, ".DeclarationField")
+                    want: view.declaration_field
                   )
                   && dfi_is(o: unique_resolved_variant_name_optional(node: field), want: "WholeDeclaration")
             }
@@ -927,43 +1268,54 @@ fn dfi_bind_fields_resolve_in_producer_output() -> Bool {
   }
 }
 
-// The RESTORED projection-identity half of w_named_field_declaration_ref_surfaces: the named-field
-// DeclarationRef's `field` child is the resolved NamedField arm of DeclarationField, and the field name it
-// selects is carried as the atom lexeme.
-fn dfi_named_field_ref_resolves_in_producer_output() -> Bool {
-  match dfi_row_of(name: "planted_named_field_ref_specimen") {
+// A NAMED-FIELD DeclarationRef: the plain-record projection of the resolved DeclarationRef, whose `field` is
+// the resolved NamedField arm of DeclarationField, selecting a field whose own value is not a variant value.
+fn dfi_named_field_declaration_ref_surfaces(
+  rows: List<DeclFact>,
+  view: DfiSubjectView,
+  name: String
+) -> Bool {
+  match data_initializer_projection_row_for_qualified_name(
+    facts: rows,
+    qn: concat(view.subject, ".", name)
+  ) {
     Absent => false
     Present { value: row } =>
       data_initializer_is_plain_record_projection(node: row.node)
-        && dfi_is(
-          o: unique_plain_record_parent_qualified_name_optional(record: row.node),
-          want: concat(dfi_probe_carrier, ".DeclarationRef")
-        )
+        && dfi_is(o: unique_plain_record_parent_qualified_name_optional(record: row.node), want: view.declaration_ref)
         && match unique_record_field_projection_optional(record: row.node, label: "field") {
           Absent => false
           Present { value: field } =>
             data_initializer_is_record_projection(node: field)
               && dfi_is(
                 o: unique_record_constructor_parent_qualified_name_optional(record: field),
-                want: concat(dfi_probe_carrier, ".DeclarationField")
+                want: view.declaration_field
               )
               && dfi_is(o: unique_record_constructor_variant_name_optional(record: field), want: "NamedField")
               && match unique_record_field_projection_optional(record: field, label: "field_name") {
                 Absent => false
-                Present { value: name } =>
-                  dfi_is(o: projection_kind_lexeme_optional(node: name), want: "NotVariantValueProjection")
-                    && dfi_absent(o: unique_resolved_variant_name_optional(node: name))
+                Present { value: field_name } =>
+                  dfi_is(o: projection_kind_lexeme_optional(node: field_name), want: "NotVariantValueProjection")
+                    && dfi_absent(o: unique_resolved_variant_name_optional(node: field_name))
               }
         }
   }
 }
 
-// THE NULLARY VALUE IDENTITY, top level. The original's name says what was missing at the time: without the
-// compiler stamping it, the nullary variant value was simply ABSENT (dfi_p5 did not hold). The value
-// identity is now read as a resolved variant value with a unique parent and arm, and the row's own
-// constructor identity agrees with it.
-test fn w_nullary_variant_value_absent_without_infer_stamping_top_level() -> Bool {
-  match dfi_row_of(name: "planted_nullary_disposition_specimen") {
+// THE NULLARY VALUE IDENTITY, top level. The withheld probe (dfi_p5) did not hold because the nullary variant
+// value's parent and arm were ABSENT from what the keyed read carried. They are read here as a resolved variant
+// value with a unique parent and arm, and the row's own constructor identity agrees with it.
+fn dfi_nullary_value_identity_surfaces(
+  rows: List<DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  variant: String,
+  parent: String
+) -> Bool {
+  match data_initializer_projection_row_for_qualified_name(
+    facts: rows,
+    qn: concat(view.subject, ".", name)
+  ) {
     Absent => false
     Present { value: row } =>
       data_initializer_is_nullary_projection(node: row.node)
@@ -971,37 +1323,108 @@ test fn w_nullary_variant_value_absent_without_infer_stamping_top_level() -> Boo
           Absent => false
           Present { value: value } =>
             value_projection_is_resolved_variant(node: value)
-              && dfi_is(
-                o: unique_resolved_variant_parent_qualified_name_optional(node: value),
-                want: concat(dfi_probe_carrier, ".ConstructionMechanism")
-              )
-              && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: "SingleAuthority")
+              && dfi_is(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+              && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: variant)
         }
-        && dfi_is(
-          o: unique_record_constructor_parent_qualified_name_optional(record: row.node),
-          want: concat(dfi_probe_carrier, ".ConstructionMechanism")
-        )
-        && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: "SingleAuthority")
+        && dfi_is(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+        && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: variant)
   }
 }
 
-// THE NULLARY VALUE IDENTITY, NESTED as a record field. dfi_p6 did not hold: the field's value identity was
-// absent from the keyed read because it is a resolution fact.
-test fn w_nullary_variant_value_absent_without_infer_stamping_nested() -> Bool {
-  match dfi_row_of(name: "planted_scaffold_specimen") {
+test fn w_nullary_variant_value_absent_without_infer_stamping_top_level() -> Bool {
+  dfi_nullary_value_identity_surfaces(
+    rows: dfi_fixture_rows(),
+    view: dfi_fixture_view,
+    name: "planted_nullary_disposition_specimen",
+    variant: "SingleAuthority",
+    parent: dfi_fixture_view.construction_mechanism
+  )
+}
+
+// THE NULLARY VALUE IDENTITY, NESTED as a record field (withheld probe dfi_p6): a field whose value is a bare
+// arm name carries the arm's declaring parent and name, resolved.
+fn dfi_nested_field_value_identity_surfaces(
+  rows: List<DeclFact>,
+  view: DfiSubjectView,
+  name: String,
+  field: String,
+  variant: String,
+  parent: String
+) -> Bool {
+  match data_initializer_projection_row_for_qualified_name(
+    facts: rows,
+    qn: concat(view.subject, ".", name)
+  ) {
     Absent => false
     Present { value: row } =>
-      match unique_record_field_projection_optional(record: row.node, label: "dissolves_to") {
+      match unique_record_field_projection_optional(record: row.node, label: field) {
         Absent => false
         Present { value: value } =>
           value_projection_is_resolved_variant(node: value)
-            && dfi_is(
-              o: unique_resolved_variant_parent_qualified_name_optional(node: value),
-              want: concat(dfi_probe_carrier, ".ConstructionMechanism")
-            )
-            && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: "SingleAuthority")
+            && dfi_is(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+            && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: variant)
       }
   }
+}
+
+test fn w_nullary_variant_value_absent_without_infer_stamping_nested() -> Bool {
+  dfi_nested_field_value_identity_surfaces(
+    rows: dfi_fixture_rows(),
+    view: dfi_fixture_view,
+    name: "planted_scaffold_specimen",
+    field: "dissolves_to",
+    variant: "SingleAuthority",
+    parent: dfi_fixture_view.construction_mechanism
+  )
+}
+
+// THE SAME PREDICATES OVER THE INLINE PROBE FIXTURE. These are controls, not the subject: the inline fixture is
+// authored by this module, so a red here is a defect in this witness, while a red on the repository fixture is
+// a defect in the producer. The probe fixture names its own carriers, which is what the same-spelled leg needs.
+test fn w_inline_fixture_projection_identities_agree() -> Bool {
+  let rows = dfi_probe_rows()
+  let view = dfi_probe_view
+  dfi_outer_record_constructor_surfaces(
+    rows: rows,
+    view: view,
+    name: "planted_scaffold_specimen",
+    variant: "Scaffold",
+    parent: view.disposition
+  )
+    && dfi_outer_record_constructor_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_terminal_specimen",
+      variant: "Terminal",
+      parent: view.disposition
+    )
+    && dfi_bind_is_resolved_declaration_ref(
+      rows: rows,
+      view: view,
+      name: "planted_scaffold_specimen",
+      module_path: "p",
+      decl_name: "whole_anchor"
+    )
+    && dfi_named_field_declaration_ref_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_named_field_ref_specimen"
+    )
+    && dfi_nullary_value_identity_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_nullary_disposition_specimen",
+      variant: "SingleAuthority",
+      parent: view.construction_mechanism
+    )
+    && dfi_nested_field_value_identity_surfaces(
+      rows: rows,
+      view: view,
+      name: "planted_scaffold_specimen",
+      field: "dissolves_to",
+      variant: "SingleAuthority",
+      parent: view.construction_mechanism
+    )
 }
 
 // ---- THE NEW CONTROLS THIS NODE OWNS ----
@@ -1047,26 +1470,68 @@ test fn w_data_initializer_projection_rows_cover_only_data_members() -> Bool {
 // the same scope is refused earlier by resolve (`resolve_reason_ambiguous_symbol`), which the #17751 review
 // rules out as discrimination, so the control is a name shared across carriers plus the producer-side red
 // branch red-control/resolved-data-initializer-projection-spelling-derived-parent.
+// THE NULLARY ARM IDENTITY, IN ONE PREDICATE: the arm's own name, the CARRIER that declares it, and the value
+// identity's resolved-variant parent+name all agree. Used for both competing spellings, so the pair below says
+// one thing: two declarations whose initializer arms are spelled alike carry the identity of the arm each one
+// actually binds, not the identity of whichever arm a reader happened to meet first.
+fn dfi_nullary_arm_identity_is(row: DeclFact, parent: String, arm: String) -> Bool {
+  data_initializer_is_nullary_projection(node: row.node)
+    && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: arm)
+    && dfi_is(o: unique_record_constructor_parent_qualified_name_optional(record: row.node), want: parent)
+    && match unique_record_field_projection_optional(record: row.node, label: "value_identity") {
+      Absent => false
+      Present { value: value } =>
+        value_projection_is_resolved_variant(node: value)
+          && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: arm)
+          && dfi_is(o: unique_resolved_variant_parent_qualified_name_optional(node: value), want: parent)
+    }
+}
+
+fn dfi_b_side_row_of(name: String) -> Optional<DeclFact> {
+  data_initializer_projection_row_for_qualified_name(
+    facts: dfi_b_side_rows_value,
+    qn: concat(dfi_probe_b_side, ".", name)
+  )
+}
+
 test fn w_same_spelled_arm_identity_is_the_bound_declaration() -> Bool {
   match dfi_row_of(name: "local_a_shared_nullary") {
     Absent => false
     Present { value: row } =>
-      data_initializer_is_nullary_projection(node: row.node)
-        && dfi_is(o: unique_record_constructor_variant_name_optional(record: row.node), want: "SharedNullary")
-        && dfi_is(
-          o: unique_record_constructor_parent_qualified_name_optional(record: row.node),
-          want: concat(dfi_probe_carrier, ".CarrierA")
-        )
-        && match unique_record_field_projection_optional(record: row.node, label: "value_identity") {
-          Absent => false
-          Present { value: value } =>
-            value_projection_is_resolved_variant(node: value)
-              && dfi_is(o: unique_resolved_variant_name_optional(node: value), want: "SharedNullary")
-              && dfi_is(
-                o: unique_resolved_variant_parent_qualified_name_optional(node: value),
-                want: concat(dfi_probe_carrier, ".CarrierA")
-              )
-        }
+      dfi_nullary_arm_identity_is(
+        row: row,
+        parent: concat(dfi_probe_carrier, ".CarrierA"),
+        arm: "SharedNullary"
+      )
+  }
+}
+
+// THE COMPETING ARM, SELECTED BY ITS OWN OCCURRENCE. `SharedNullary` is declared by BOTH probe carriers; the
+// subject that binds it from `carrier` gets `carrier.CarrierA.SharedNullary`, and the isolated subject that
+// imports it from `carrier_b` gets `carrier_b.CarrierB.SharedNullary`. Both rows must name the arm their
+// initializer's own occurrence resolves to, and the two identities must not be one identity: a producer that
+// resolved a same-spelled arm to whichever carrier it met first, or that collapsed the pair, fails HERE. The
+// fixtures are the authorable ones -- each subject imports the spelling from exactly one carrier, so the
+// language does not refuse the pair as a collision before the producer is ever reached.
+test fn w_competing_same_spelled_arm_is_a_different_bound_declaration() -> Bool {
+  match dfi_row_of(name: "local_a_shared_nullary") {
+    Absent => false
+    Present { value: left } =>
+      match dfi_b_side_row_of(name: "local_b_shared_nullary") {
+        Absent => false
+        Present { value: right } =>
+          dfi_nullary_arm_identity_is(
+            row: left,
+            parent: concat(dfi_probe_carrier, ".CarrierA"),
+            arm: "SharedNullary"
+          )
+            && dfi_nullary_arm_identity_is(
+              row: right,
+              parent: concat(dfi_probe_carrier_b, ".CarrierB"),
+              arm: "SharedNullary"
+            )
+            && !node_equal_ignoring_provenance(a: left.node, b: right.node)
+      }
   }
 }
 
@@ -1088,10 +1553,11 @@ test fn w_data_reference_field_value_gains_no_variant_identity() -> Bool {
   }
 }
 
-// THE READER ADMITS THE PRODUCER'S ROWS AND REFUSES OTHERS. A row of another item kind, or a row whose node
-// is not a recognised projection kind, is refused BY NAME; the producer's own row for the same declaration
-// admits. This is the hand-off's input contract, stated as a judgement the reader makes.
-test fn w_projection_row_reader_refuses_a_row_the_producer_did_not_write() -> Bool {
+// WHAT THE READER'S ADMISSION DOES NOT SAY. A DataItem row whose node carries a recognised projection kind is
+// admitted by v2.std.data_initializer_identity on STRUCTURE alone — including one this witness hand-built. That
+// is the wall's limit, stated as a claim so it cannot quietly become a provenance claim later: the reader can
+// tell a projection-shaped row from a non-projection row, and nothing more.
+test fn w_std_structural_admission_admits_a_hand_built_projection_shape() -> Bool {
   let hand_built_kind = DeclFact {
     qualified_name: "x.y",
     name: "y",
@@ -1106,22 +1572,88 @@ test fn w_projection_row_reader_refuses_a_row_the_producer_did_not_write() -> Bo
     node: dfi_atom(name: "NotAProjectionKind"),
     rel_path: "p"
   }
-  match data_initializer_projection_row_admit(fact: hand_built_kind) {
+  let hand_built_projection = DeclFact {
+    qualified_name: "x.y",
+    name: "y",
+    kind: DataItem,
+    node: dfi_atom(name: "DataInitializerRecordProjection"),
+    rel_path: "p"
+  }
+  match data_initializer_projection_structural_admit(fact: hand_built_kind) {
     ProjectionRowKindNotDataItem { qualified_name: q } =>
       q == "x.y"
-        && match data_initializer_projection_row_admit(fact: hand_built_node) {
+        && match data_initializer_projection_structural_admit(fact: hand_built_node) {
           ProjectionRowKindUnrecognized { qualified_name: q2, projection_kind: k } =>
             q2 == "x.y"
               && dfi_is(o: k, want: "NotAProjectionKind")
-              && match dfi_row_of(name: "planted_scaffold_specimen") {
-                Absent => false
-                Present { value: row } => projection_node_kind_is_recognised(node: row.node)
+              && match data_initializer_projection_structural_admit(fact: hand_built_projection) {
+                ProjectionRowAdmitted { fact: admitted } =>
+                  admitted.qualified_name == "x.y"
+                    && admitted.name == "y"
+                    && admitted.rel_path == "p"
+                    && decl_fact_is_data_item(fact: admitted)
+                ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => false
+                ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => false
               }
           ProjectionRowAdmitted { fact: _ } => false
           ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => false
         }
     ProjectionRowAdmitted { fact: _ } => false
     ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => false
+  }
+}
+
+// PROVENANCE IS THE PRODUCER'S TO GIVE. The row that admits structurally above is REFUSED provenance: the
+// compiler did not write it. The producer's own row for a real declaration admits, and a row that differs from
+// it in any field — here, filed under another module's read key — is refused by name. This is the hand-off's
+// input contract as a judgement the compiler-side authority makes.
+test fn w_projection_row_reader_refuses_a_row_the_producer_did_not_write() -> Bool {
+  match dfi_fixture_row_of(view: dfi_fixture_view, name: "planted_scaffold_specimen") {
+    Absent => false
+    Present { value: row } =>
+      match dfi_fixture_carrier() {
+        Absent => false
+        Present { value: carrier } => match resolved_initializer_projection_provenance_admit(
+  projections: carrier,
+  candidate: row
+) {
+        ProjectionProvenanceAdmitted { fact: admitted } =>
+          admitted.qualified_name == row.qualified_name
+            && admitted.name == row.name
+            && admitted.rel_path == row.rel_path
+            && match resolved_initializer_projection_provenance_admit(
+              projections: carrier,
+              candidate: DeclFact {
+                qualified_name: row.qualified_name,
+                name: row.name,
+                kind: row.kind,
+                node: row.node,
+                rel_path: "somewhere/else.dag"
+              }
+            ) {
+              ProjectionProvenanceNotProduced { qualified_name: q, subject: subject } =>
+                q == row.qualified_name && subject == dfi_fixture_module
+                && match resolved_initializer_projection_provenance_admit(
+                  projections: carrier,
+                  candidate: DeclFact {
+                    qualified_name: "x.y",
+                    name: "y",
+                    kind: DataItem,
+                    node: dfi_atom(name: "DataInitializerRecordProjection"),
+                    rel_path: "p"
+                  }
+                ) {
+                  ProjectionProvenanceNotProduced { qualified_name: q3, subject: _ } => q3 == "x.y"
+                  ProjectionProvenanceAdmitted { fact: _ } => false
+                  ProjectionProvenanceStructurallyRefused { refusal: _ } => false
+                }
+              ProjectionProvenanceAdmitted { fact: _ } => false
+              ProjectionProvenanceStructurallyRefused { refusal: _ } => false
+            }
+        ProjectionProvenanceNotProduced { qualified_name: _, subject: _ } => false
+        ProjectionProvenanceStructurallyRefused { refusal: _ } => false
+      }
+      }
   }
 }
 
@@ -1200,5 +1732,120 @@ test fn w_producer_mints_each_projection_label_once() -> Bool {
                   projection_named_child_is_unique_at(node: field, label: "constructor_identity")
               }
         }
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE PRODUCER REFUSES, AT A BOUND AND BY NAME
+// ────────────────────────────────────────────────────────────────────────────
+// The node asks for the declaration after the compiler has resolved and checked it, and for a refusal when the
+// declaration's type does not resolve. These controls hand the producer a real resolved subject and substitute
+// ONE side of the hand-off, so each refusal is reached on the route under test rather than by an assembly that
+// failed earlier: an assembly refusal produces no producer call at all, which is not a typed refusal and is
+// never counted as one here.
+
+// THE RELAY MODULE, as a subject of its own: it declares no `data` at all, which is what the
+// "carries no declarations" refusal is for.
+data dfi_relay_ingest: SourceRootIngest = [
+  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/carrier.dag"),
+  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/carrier_b.dag"),
+  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/relay.dag"),
+  dfi_probe_read(text: dfi_probe_b_side_source, id: ^dfi_probe_b_side_artifact, path: "dag/test/fixture/decl_facts_reflection/probe/b_side.dag"),
+]
+
+fn dfi_relay_program() -> Optional<DfiProgram> {
+  dfi_program_of(ingest: dfi_relay_ingest, subject_text: dfi_probe_relay)
+}
+
+fn dfi_probe_program() -> Optional<DfiProgram> {
+  dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_subject)
+}
+
+fn dfi_b_side_program() -> Optional<DfiProgram> {
+  dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_b_side)
+}
+
+// A SUBJECT THE RESOLUTION DOES NOT CARRY, and a tree that carries no `data` at all, are refused BY NAME — not
+// answered with an empty row list, and not answered by borrowing the rows of whatever module the tree really is.
+test fn w_producer_refuses_a_subject_it_did_not_resolve() -> Bool {
+  match dfi_fixture_program() {
+    Absent => false
+    Present { value: fixture } =>
+      match dfi_produce_from(
+        resolved: fixture.resolved,
+        checked: fixture.checked,
+        subject_text: "test.fixture.decl_facts_reflection.not_a_module"
+      ) {
+        ResolvedInitializerProjectionsRefused {
+          refusal: ProjectionMemberAbsentFromIndex { qualified_name: qualified_name }
+        } =>
+          qualified_name.contains("test.fixture.decl_facts_reflection.not_a_module.")
+            && match dfi_relay_program() {
+              Absent => false
+              Present { value: relay } =>
+                match dfi_produce_from(
+                  resolved: relay.resolved,
+                  checked: relay.checked,
+                  subject_text: dfi_probe_relay
+                ) {
+                  ResolvedInitializerProjectionsRefused {
+                    refusal: ProjectionSubjectCarriesNoDeclarations { subject: subject }
+                  } => subject == dfi_probe_relay
+                  ResolvedInitializerProjectionsRefused { refusal: _ } => false
+                  ResolvedInitializerProjectionsProduced { projections: _ } => false
+                }
+            }
+        ResolvedInitializerProjectionsRefused { refusal: _ } => false
+        ResolvedInitializerProjectionsProduced { projections: _ } => false
+      }
+  }
+}
+
+// A CHECKED OUTPUT THAT IS NOT THIS RESOLUTION'S CHECKED OUTPUT, and one that grounds nothing: both refused
+// with the member or subject named. The first is the seal on the pairing — the carrier's rows cannot be minted
+// from a checked tree taken from a different program. The second is the node's own ask: a member whose type the
+// compiler did not derive produces NO projection, and says so, rather than a row read off the spelling.
+test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bool {
+  match dfi_fixture_program() {
+    Absent => false
+    Present { value: fixture } =>
+      match dfi_probe_program() {
+        Absent => false
+        Present { value: probe } =>
+          match dfi_produce_from(
+            resolved: fixture.resolved,
+            checked: probe.checked,
+            subject_text: dfi_fixture_module
+          ) {
+            ResolvedInitializerProjectionsRefused {
+              refusal: ProjectionCheckedTreeNotOfThisResolution { subject: subject }
+            } =>
+              subject == dfi_fixture_module
+                && match dfi_produce_from(
+                  resolved: fixture.resolved,
+                  checked: dfi_unfacted(checked: fixture.checked),
+                  subject_text: dfi_fixture_module
+                ) {
+                  ResolvedInitializerProjectionsRefused {
+                    refusal: ProjectionMemberTypeUnresolved {
+                      qualified_name: qualified_name,
+                      site: _,
+                      cause: _
+                    }
+                  } =>
+                    // THE BOUNDED REFUSAL NAMES A MEMBER, and the member it names is the one the healthy route
+                    // produced a row for first -- the same iteration, the same filter, so the refusal is the
+                    // producer's own boundary and not an anonymous "nothing was assembled".
+                    match dfi_fixture_rows() {
+                      Empty => false
+                      Cons { head: first_row, tail: _ } => qualified_name == first_row.qualified_name
+                    }
+                  ResolvedInitializerProjectionsProduced { projections: _ } => false
+                  ResolvedInitializerProjectionsRefused { refusal: _ } => false
+                }
+            ResolvedInitializerProjectionsRefused { refusal: _ } => false
+            ResolvedInitializerProjectionsProduced { projections: _ } => false
+          }
+      }
   }
 }

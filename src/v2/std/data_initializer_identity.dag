@@ -337,10 +337,18 @@ fn data_initializer_is_nullary_projection(node: Node) -> Bool {
 //
 // WHO HANDS THESE ROWS OVER. One producer: v2.compiler.data_initializer_projection resolves a module and
 // mints, for each of its `data` declarations, the projection node this module reads. Its carrier
-// (ResolvedInitializerProjections) is sole_constructor, so the rows below arrive ONLY as the projection the
-// compiler itself wrote — never a hand-built list. This module imports nothing from v2.compiler: the
-// compiler imports the shapes named here, exactly as the host marshal in
+// (ResolvedInitializerProjections) is sole_constructor and its module and read key are derived inside the
+// producer from the resolution and the layout law, so the rows below arrive ONLY as the projection the
+// compiler itself wrote for the subject it resolved — never a hand-built list. This module imports nothing
+// from v2.compiler: the compiler imports the shapes named here, exactly as the host marshal in
 // src/v1/stage0/src/data_initializer_identity.rs does, so the direction of dependency stays std <- compiler.
+//
+// WHAT ADMISSION HERE DOES NOT SAY. data_initializer_projection_structural_admit answers a STRUCTURAL
+// question — is this a DataItem row whose node carries a recognised projection kind — and it can be
+// satisfied by a hand-built row of the right shape. It is not a provenance claim, and this module is not
+// where provenance can be answered: only the compiler's carrier knows which rows it wrote, so
+// "is this row the producer's" is v2.compiler.data_initializer_projection's
+// resolved_initializer_projection_provenance_admit, which composes this judgement with the carrier's rows.
 //
 // WHY THE KEYED READ CANNOT PRODUCE THEM. The name-keyed read (v2.compiler.module_file_read
 // module_source_read) stops at parse and normalize: constructor -> parent type and variant identity,
@@ -512,7 +520,7 @@ fn projection_node_kind_is_recognised(node: Node) -> Bool {
     || data_initializer_is_typechecked_subject_absent_projection(node: node)
 }
 
-fn data_initializer_projection_row_admit(fact: DeclFact) -> DataInitializerProjectionRow {
+fn data_initializer_projection_structural_admit(fact: DeclFact) -> DataInitializerProjectionRow {
   if !decl_fact_is_data_item(fact: fact) {
     ProjectionRowKindNotDataItem { qualified_name: fact.qualified_name, item: "not-data-item" }
   } else if !projection_node_kind_is_recognised(node: fact.node) {
@@ -543,7 +551,7 @@ fn data_initializer_projection_row_for_qualified_name(
 ) -> Optional<DeclFact> {
   match decl_fact_lookup_by_qualified_name(qn: qn, facts: facts) {
     DeclFactUnique { fact: fact } =>
-      match data_initializer_projection_row_admit(fact: fact) {
+      match data_initializer_projection_structural_admit(fact: fact) {
         ProjectionRowAdmitted { fact: admitted } => optional_present(value: admitted)
         ProjectionRowKindNotDataItem { qualified_name: _, item: _ } => optional_absent()
         ProjectionRowKindUnrecognized { qualified_name: _, projection_kind: _ } => optional_absent()

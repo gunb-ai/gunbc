@@ -32,10 +32,17 @@ module v2.compiler.data_initializer_projection
 // THE CARRIER IS THE HAND-OFF, AND IT IS SEALED. `ResolvedInitializerProjections` is sole_constructor and
 // its only constructor is `resolved_initializer_projections_of` below: outside this module no value of that
 // type exists, so a projection cannot be hand-built, only produced. Rows reuse v2.std.decl_index DeclFact
-// (one row type, not a parallel one); the reader in v2.std.data_initializer_identity admits a row only when
-// it is a DataItem row whose node carries a recognised projection kind, so the rows it reads are the
-// producer's, by two independent walls. This module imports v2.std.data_initializer_identity's shapes and
-// not the other way round: std never imports the compiler.
+// (one row type, not a parallel one). The carrier records the subject it was produced for and the read key
+// that subject is stored at, both derived inside the producer, so a hand-named module or a borrowed path
+// cannot be recorded beside rows the compiler wrote for something else.
+//
+// TWO WALLS ON A ROW, NOT ONE. v2.std.data_initializer_identity admits a row's STRUCTURE (a DataItem whose
+// node carries a recognised projection kind); that is a shape test, and a hand-built row can satisfy it.
+// Whether a row is THIS PRODUCER'S is `resolved_initializer_projection_provenance_admit` below, which can
+// only be answered from the carrier's own rows. Provenance admission therefore lives with the compiler output
+// and structural admission with the reader, and neither is asked to answer the other's question. This module
+// imports v2.std.data_initializer_identity's shapes and not the other way round: std never imports the
+// compiler.
 //
 // UNIQUENESS, NOT CO-LOCATION. The PARTIAL structural predicates in test.claim.decl_facts_reflection_witness
 // pick the FIRST descendant carrying a label, which establishes co-location and nothing more; nothing here
@@ -45,11 +52,16 @@ module v2.compiler.data_initializer_projection
 // once per label. A consumer that needs "exactly one" asks v2.std.data_initializer_identity
 // projection_named_child, which counts the labelled edges instead of taking the first.
 
-import std.algebra { Cons, Empty, fold_list, list_append, list_snoc_item, map_lookup }
+import std.algebra { Cons, Empty, fold_list, length, list_append, list_snoc_item, map_lookup }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrencePending, OccurrenceSynthetic }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { List }
-import v2.compiler.infer { infer_coproduct_path_of_variant_arm }
+import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
+import v2.compiler.infer {
+  infer_coproduct_path_of_variant_arm,
+  inferred_facts_grounding_derived
+}
+import v2.compiler.inferred_tree { ConstructTypeAbsentCause, InferredTree, NotDerivedSite }
 import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
 import v2.compiler.resolve {
   BoundAdmittedKernelName,
@@ -68,7 +80,15 @@ import v2.compiler.resolve {
   ResolvedToKernelSymbol,
   ResolvedTree
 }
-import v2.std.decl_index { DataItem, DeclFact }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
+import v2.std.data_initializer_identity {
+  DataInitializerProjectionRow,
+  ProjectionRowAdmitted,
+  ProjectionRowKindNotDataItem,
+  ProjectionRowKindUnrecognized,
+  data_initializer_projection_structural_admit
+}
+import v2.std.decl_index { DataItem, DeclFact, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
 import v2.std.node {
   ArrowBodyEdge,
   Atom,
@@ -82,6 +102,7 @@ import v2.std.node {
   Symbol,
   TypeNode,
   edge_is_core,
+  node_equal_ignoring_provenance,
   symbol_intern_lexeme
 }
 import v2.std.node_query {
@@ -98,21 +119,28 @@ import v2.std.node_query {
 import v2.std.qualified_name {
   QualifiedName,
   declaration_reference_path_optional,
-  qualified_name_last_segment
+  qualified_name_last_segment,
+  qualified_name_snoc
 }
-import v2.std.symbol_index { RecordTypePayload, VariantArmPayload, symbol_index_declared_payload_at }
+import v2.std.symbol_index {
+  RecordTypePayload,
+  VariantArmPayload,
+  symbol_index_declared_payload_at,
+  symbol_index_lookup
+}
 import v2.std.text { String }
 
 // ────────────────────────────────────────────────────────────────────────────
 // THE CARRIER
-// ────────────────────────────────────────────────────────────────────────────
-
 // ONE PRODUCER'S OUTPUT, AND THE ONLY VALUE OF THIS TYPE THERE IS. `rows` are DeclFact rows (the one row
 // type this repository has for a declaration) whose `node` is the projection node, in the shape
-// v2.std.data_initializer_identity reads. `module` records which resolved module the rows came from, so a
-// consumer can tell whose output it is holding; each row carries the `rel_path` its caller read the module at.
+// v2.std.data_initializer_identity reads. `module` is the resolved subject's own dotted identity and `read_at`
+// the file the name-keyed route reads that subject at; BOTH are read off the resolution and the layout law
+// inside the producer, so no caller supplies either. A consumer therefore cannot be handed rows for a module
+// the compiler did not resolve, nor rows filed under a read key that subject is not stored at.
 type ResolvedInitializerProjections sole_constructor {
   module: String
+  read_at: String
   rows: List<DeclFact>
 }
 
@@ -126,66 +154,337 @@ fn resolved_initializer_projection_module(projections: ResolvedInitializerProjec
   projections.module
 }
 
+fn resolved_initializer_projection_read_at(projections: ResolvedInitializerProjections) -> String {
+  projections.read_at
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// PROVENANCE: WHETHER A ROW IS THIS PRODUCER'S
+// ────────────────────────────────────────────────────────────────────────────
+// TWO WALLS, DELIBERATELY SEPARATE. v2.std.data_initializer_identity's admission
+// (data_initializer_projection_structural_admit) answers a STRUCTURAL question — is this a DataItem row whose
+// node carries a recognised projection kind — and nothing else; a row can be hand-built to satisfy it. This
+// answers the PROVENANCE question, and it can only be answered where the resolved output is: is this row one
+// of the rows the compiler wrote for the subject it resolved. The std reader never imports this module; this
+// module imports std's structural judgement and composes it with the carrier's own rows, so neither wall can
+// be waived by editing the other.
+type DataInitializerProjectionProvenance
+  = ProjectionProvenanceAdmitted { fact: DeclFact }
+  | ProjectionProvenanceNotProduced { qualified_name: String, subject: String }
+  | ProjectionProvenanceStructurallyRefused { refusal: DataInitializerProjectionRow }
+
+fn resolved_initializer_projection_provenance_admit(
+  projections: ResolvedInitializerProjections,
+  candidate: DeclFact
+) -> DataInitializerProjectionProvenance {
+  match data_initializer_projection_structural_admit(fact: candidate) {
+    ProjectionRowKindNotDataItem { qualified_name: qualified_name, item: item } =>
+      ProjectionProvenanceStructurallyRefused {
+        refusal: ProjectionRowKindNotDataItem { qualified_name: qualified_name, item: item }
+      }
+    ProjectionRowKindUnrecognized { qualified_name: qualified_name, projection_kind: projection_kind } =>
+      ProjectionProvenanceStructurallyRefused {
+        refusal: ProjectionRowKindUnrecognized {
+          qualified_name: qualified_name,
+          projection_kind: projection_kind
+        }
+      }
+    ProjectionRowAdmitted { fact: fact } =>
+      if dip_rows_write(rows: projections.rows, candidate: fact) {
+        ProjectionProvenanceAdmitted { fact: fact }
+      } else {
+        ProjectionProvenanceNotProduced {
+          qualified_name: fact.qualified_name,
+          subject: projections.module
+        }
+      }
+  }
+}
+
+// WRITTEN BY THE PRODUCER, EXACTLY: some row of the carrier carrying the candidate's whole identity — item
+// kind, declaration name, qualified name, read key, and the projection node compared by the compiler's own
+// structural node equality (v2.std.node node_equal_ignoring_provenance). Every field is asked, so a row that
+// borrows the qualified name of a produced row while substituting the projection node, the kind or the read
+// key is refused. Folded over all rows, never first-matched, so a duplicated row cannot make the answer
+// depend on which copy is reached first.
+fn dip_rows_write(rows: List<DeclFact>, candidate: DeclFact) -> Bool {
+  fold_list(
+    xs: rows,
+    empty: false,
+    cons: fn(acc, row) {
+      if acc {
+        true
+      } else {
+        dip_row_is_the_written_one(row: row, candidate: candidate)
+      }
+    }
+  )
+}
+
+fn dip_row_is_the_written_one(row: DeclFact, candidate: DeclFact) -> Bool {
+  row.qualified_name == candidate.qualified_name
+    && row.name == candidate.name
+    && row.rel_path == candidate.rel_path
+    && dip_item_kinds_agree(left: row.kind, right: candidate.kind)
+    && node_equal_ignoring_provenance(a: row.node, b: candidate.node)
+}
+
+fn dip_item_kinds_agree(left: ItemKind, right: ItemKind) -> Bool {
+  match left {
+    DataItem => match right {
+      DataItem => true
+      FnItem => false
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => false
+    }
+    FnItem => match right {
+      DataItem => false
+      FnItem => true
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => false
+    }
+    TypeItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => true
+      ServiceItem => false
+      OtherItem => false
+    }
+    ServiceItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => false
+      ServiceItem => true
+      OtherItem => false
+    }
+    OtherItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => true
+    }
+  }
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // THE PRODUCER
 // ────────────────────────────────────────────────────────────────────────────
 
-// FOR EVERY `data` DECLARATION OF A RESOLVED MODULE, ITS PROJECTION ROW. Enumeration is the module root's own
-// declaration bindings (v2.compiler.lexical_scope module_root_declaration_bindings), and a declaration is a
-// `data` constant exactly when its Arrow carries the ConstantMemberEdge marker whose one producer is
+// WHAT CAN STOP THE PRODUCER, AND WHERE. Each arm names a fact that made the projection unavailable; none of
+// them is "the row is missing", and none of them is reported as a projection.
+type ResolvedInitializerProjectionRefusal
+  = ProjectionCheckedTreeNotOfThisResolution { subject: String }
+  | ProjectionSubjectCarriesNoDeclarations { subject: String }
+  | ProjectionMemberAbsentFromIndex { qualified_name: String }
+  | ProjectionMemberTypeUnresolved {
+      qualified_name: String,
+      site: Optional<NotDerivedSite>,
+      cause: Optional<ConstructTypeAbsentCause>
+    }
+  | ProjectionSubjectReadKeyUnderivable { subject: String, cause: String }
+
+type ResolvedInitializerProjectionOutcome
+  = ResolvedInitializerProjectionsProduced { projections: ResolvedInitializerProjections }
+  | ResolvedInitializerProjectionsRefused { refusal: ResolvedInitializerProjectionRefusal }
+
+// FOR EVERY `data` DECLARATION OF A RESOLVED SUBJECT, ITS PROJECTION ROW — handed the compiler's resolved
+// output AND the checked output taken from it.
+//
+// Enumeration is the module root's own declaration bindings
+// (v2.compiler.lexical_scope module_root_declaration_bindings), and a declaration is a `data` constant exactly
+// when its Arrow carries the ConstantMemberEdge marker whose one producer is
 // v2.compiler.body_lowering_fold body_lower_data_decl_to_member — the same test
 // v2.std.node_query arrow_constant_member_codomain applies, so enumeration and typing cannot disagree about
 // which members are constants. The initializer is the Arrow's ArrowBodyEdge child, read with the unique-child
 // lookup: an Arrow carrying that marker twice is refused, not first-matched.
 //
-// `rel_path` is what the caller read the module at. It arrives rather than being derived here because the
-// derivation belongs to the reader that opened the file (the name-keyed route,
-// v2.compiler.module_file_read module_source_read), and a producer of resolution facts that also opened files
-// would be a second reader of one home.
+// WHY THE CHECKED TREE IS HANDED OVER RATHER THAN REDERIVED. The projection itself is a resolution fact (see
+// the header), so every answer it gives comes out of `resolved`. What the checked tree adds is the compiler's
+// own judgement that each member's initializer TYPE RESOLVED — infer's grounding, which is the first place
+// anything says whether an initializer denotes anything at all — and a producer of declaration facts has no
+// business answering "here is the projection" for a member the compiler could not type. So the producer
+// consumes `v2.compiler.refinement_discharge infer_and_discharge`'s output, requires it to be the checked
+// output OF THIS resolution (`checked.root` is the same node as `resolved.root`; derivation preserves the
+// root, so a tree taken from a different resolution, or hand-built, is refused), and refuses at the first
+// member whose initializer carries no derived grounding. It reads none of the projection answers out of the
+// checked tree: no second owner of the resolution fact appears.
 fn resolved_initializer_projections_of(
   resolved: ResolvedTree,
-  module: QualifiedName,
-  rel_path: String
-) -> ResolvedInitializerProjections {
-  ResolvedInitializerProjections {
-    module: dip_path_text(path: module),
-    rows: dip_module_rows(
-      resolved: resolved,
-      module: module,
-      rel_path: rel_path,
-      bindings: module_root_declaration_bindings(root: resolved.root)
-    )
+  checked: InferredTree,
+  subject: QualifiedName
+) -> ResolvedInitializerProjectionOutcome {
+  let subject_text = dip_path_text(path: subject)
+  if !node_equal_ignoring_provenance(a: checked.root, b: resolved.root) {
+    ResolvedInitializerProjectionsRefused {
+      refusal: ProjectionCheckedTreeNotOfThisResolution { subject: subject_text }
+    }
+  } else {
+    match dip_read_key_of(subject_text: subject_text) {
+      DipReadKeyRefused { cause: cause } =>
+        ResolvedInitializerProjectionsRefused {
+          refusal: ProjectionSubjectReadKeyUnderivable { subject: subject_text, cause: cause }
+        }
+      DipReadKeyDerived { read_at: read_at } =>
+        match dip_build_rows(
+          resolved: resolved,
+          checked: checked,
+          subject: subject,
+          subject_text: subject_text,
+          read_at: read_at,
+          bindings: module_root_declaration_bindings(root: resolved.root)
+        ) {
+          DipBuildRefused { refusal: refusal } =>
+            ResolvedInitializerProjectionsRefused { refusal: refusal }
+          DipBuiltRows { rows: rows } =>
+            if length(xs: rows) == 0 {
+              ResolvedInitializerProjectionsRefused {
+                refusal: ProjectionSubjectCarriesNoDeclarations { subject: subject_text }
+              }
+            } else {
+              ResolvedInitializerProjectionsProduced {
+                projections: ResolvedInitializerProjections {
+                  module: subject_text,
+                  read_at: read_at,
+                  rows: rows
+                }
+              }
+            }
+        }
+    }
   }
 }
 
-fn dip_module_rows(
+// THE FILE THE NAME-KEYED ROUTE READS THE SUBJECT AT, DERIVED AND NOT SUPPLIED: the same law
+// module_source_read composes (v2.compiler.source_authority module_file over
+// v2.cli.repository_layout repository_storage_layout), so the projection's read key is the subject's own read
+// key and no other path can be recorded beside these rows.
+type DipReadKey = DipReadKeyDerived { read_at: String } | DipReadKeyRefused { cause: String }
+
+fn dip_read_key_of(subject_text: String) -> DipReadKey {
+  match module_file(layout: repository_storage_layout(), name: subject_text) {
+    ModuleFileDerived { file: file } =>
+      DipReadKeyDerived { read_at: repository_path_of_module_file(file: file) }
+    ModuleNameUnderivable { name: _, cause: cause } => DipReadKeyRefused { cause: cause }
+  }
+}
+
+// INTERNAL: the rows under construction in binding order, or the first refusal met. A member is a declaration
+// of THIS resolution only when the guarded index reader (v2.std.symbol_index symbol_index_lookup, absent when
+// more than one claimant binds the position) carries its own path: subject + member name. A name the index
+// does not carry is not a declaration this compiler resolved, so it gets a refusal naming it rather than an
+// absent row a consumer could read as "the module has no such member".
+type DipRowBuild = DipBuiltRows { rows: List<DeclFact> } | DipBuildRefused { refusal: ResolvedInitializerProjectionRefusal }
+
+fn dip_build_rows(
   resolved: ResolvedTree,
-  module: QualifiedName,
-  rel_path: String,
+  checked: InferredTree,
+  subject: QualifiedName,
+  subject_text: String,
+  read_at: String,
   bindings: List<ModuleRootBinding>
-) -> List<DeclFact> {
+) -> DipRowBuild {
   match bindings {
-    Empty => Empty
+    Empty => DipBuiltRows { rows: [] }
     Cons { head: binding, tail: rest } =>
       if dip_arrow_is_data_constant(arrow: binding.declaration) {
-        let qualified_name = concat(dip_path_text(path: module), ".", binding.name as String)
-        list_snoc_item(
-          xs: dip_module_rows(resolved: resolved, module: module, rel_path: rel_path, bindings: rest),
-          item: DeclFact {
-            qualified_name: qualified_name,
-            name: binding.name as String,
-            kind: DataItem,
-            node: dip_projection_node(resolved: resolved, arrow: binding.declaration),
-            rel_path: rel_path
-          }
-        )
+        let member_path = qualified_name_snoc(qn: subject, segment: binding.name)
+        let qualified_name = concat(subject_text, ".", binding.name as String)
+        match symbol_index_lookup(index: resolved.symbol_index, qualified_path: member_path) {
+          Absent =>
+            DipBuildRefused {
+              refusal: ProjectionMemberAbsentFromIndex { qualified_name: qualified_name }
+            }
+          Present { value: _ } =>
+            match dip_member_grounding(checked: checked, arrow: binding.declaration) {
+              DipMemberGrounded =>
+                match dip_build_rows(
+                  resolved: resolved,
+                  checked: checked,
+                  subject: subject,
+                  subject_text: subject_text,
+                  read_at: read_at,
+                  bindings: rest
+                ) {
+                  DipBuildRefused { refusal: refusal } => DipBuildRefused { refusal: refusal }
+                  DipBuiltRows { rows: rows } =>
+                    DipBuiltRows {
+                      rows: list_snoc_item(
+                        xs: rows,
+                        item: DeclFact {
+                          qualified_name: qualified_name,
+                          name: binding.name as String,
+                          kind: DataItem,
+                          node: dip_projection_node(resolved: resolved, arrow: binding.declaration),
+                          rel_path: read_at
+                        }
+                      )
+                    }
+                }
+              DipMemberNotGrounded { site: site, cause: cause } =>
+                DipBuildRefused {
+                  refusal: ProjectionMemberTypeUnresolved {
+                    qualified_name: qualified_name,
+                    site: site,
+                    cause: cause
+                  }
+                }
+            }
+        }
       } else {
-        dip_module_rows(resolved: resolved, module: module, rel_path: rel_path, bindings: rest)
+        dip_build_rows(
+          resolved: resolved,
+          checked: checked,
+          subject: subject,
+          subject_text: subject_text,
+          read_at: read_at,
+          bindings: rest
+        )
       }
   }
 }
 
-// ────────────────────────────────────────────────────────────────────────────
+// WHETHER INFER GROUNDED THE INITIALIZER. The decision goes through the established reader
+// v2.compiler.infer inferred_facts_grounding_derived; the grounding is then matched again ONLY to report
+// which derivation site stopped (GroundingNotDerived's `site`/`cause`), never to answer the question twice.
+// An initializer with no inferred fact at all, or one infer grounded as having no value, is refused the same
+// way. No node is typed here: a member whose type the compiler did not derive produces no projection.
+type DipMemberGrounding
+  = DipMemberGrounded
+  | DipMemberNotGrounded {
+      site: Optional<NotDerivedSite>,
+      cause: Optional<ConstructTypeAbsentCause>
+    }
+
+fn dip_member_grounding(checked: InferredTree, arrow: Node) -> DipMemberGrounding {
+  match core_child_lookup(root: arrow, marker: ArrowBodyEdge) {
+    NamedChildFound { target: body } =>
+      match checked.facts.lookup(body) {
+        Absent =>
+          DipMemberNotGrounded { site: optional_absent(), cause: optional_absent() }
+        Present { value: facts } =>
+          if inferred_facts_grounding_derived(facts: facts) {
+            DipMemberGrounded
+          } else {
+            match facts.grounding {
+              GroundingNotDerived { node: _, site: site, cause: cause } =>
+                DipMemberNotGrounded { site: optional_present(value: site), cause: cause }
+              GroundingNoValue { node: _ } =>
+                DipMemberNotGrounded { site: optional_absent(), cause: optional_absent() }
+              DerivedGrounding { grounding: _ } => DipMemberGrounded
+            }
+          }
+      }
+    // No body, or a doubly marked one: there is no initializer node for infer to have grounded. The
+    // projection node records that distinction (absent subject / refused resolution); the reader's own
+    // recognised-kind admission is what refuses it, and this gate does not overwrite it.
+    NamedChildMissing => DipMemberGrounded
+    NamedChildAmbiguous => DipMemberGrounded
+  }
+}
+
 // WHAT THE INITIALIZER IS, AS RESOLVE LEFT IT
 // ────────────────────────────────────────────────────────────────────────────
 
