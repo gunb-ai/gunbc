@@ -12,6 +12,7 @@ module test.claim.tailscale_tailnet_converge_witness
 // live device list and policy are the wet modes' own reads; nothing here calls Tailscale.
 
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
 import std.optional { Absent, Present }
 import std.algebra { length, string_contains }
 import std.unicode.scalar { ascii_uppercase }
@@ -49,8 +50,8 @@ import gunbc.tailscale_tailnet_converge {
   TailnetPolicyMemberDiff, TailnetPolicyMemberAdded, TailnetPolicyMemberRemoved, TailnetPolicyMemberChanged,
   tailnet_policy_plan, tailnet_policy_plan_lines,
   TailnetPolicyWriteApproval, tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
-  tailnet_policy_write_verdict, TailnetPolicyWriteVerdict, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
-  TailnetPolicyWriteRejected, TailnetPolicyWriteOutcomeUnknown,
+  tailnet_policy_write_verdict, TailnetPolicyWriteAnswer, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
+  TailnetPolicyWriteRejected,
   tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
   tailnet_device_lookup, TailnetDeviceFound, TailnetDeviceAbsent, TailnetDeviceAmbiguous,
   TailnetTagSubject, tailnet_tag_subjects, tailnet_host_tags_plan, tailnet_device_tags_plan,
@@ -235,16 +236,21 @@ fn witness_conditional_post(tailnet: WitnessTailnet, if_match: String, body: Str
   }
 }
 
-fn witness_verdict_of(dump: String) -> TailnetPolicyWriteVerdict {
+fn witness_verdict_of(dump: String) -> Delivery<TailnetPolicyWriteAnswer, NonEmptyStr> {
   tailnet_policy_write_verdict(answer: tailscale_policy_file_answer(status: http_header_dump_status(dump: HeaderDumpRead { text: dump })), body: "")
 }
 
-fn verdict_kind(v: TailnetPolicyWriteVerdict) -> String {
+// THE RENDERED KIND NAMES THE CARRIER STANDING, not just the tailnet's reply, so a control that expects
+// "subject-changed(answered)" or "rejected(answered)" FAILS if an answered refusal (412/400) is ever
+// demoted to Uncertain, and "outcome-unknown" only appears for the no-status case. This is the row that
+// pins the transmission-based classification (Answered vs Uncertain), not a cosmetic label.
+fn verdict_kind(v: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>) -> String {
   match v {
-    TailnetPolicyWriteAccepted => "accepted"
-    TailnetPolicyWriteSubjectChanged => "subject-changed"
-    TailnetPolicyWriteRejected { cause: _ } => "rejected"
-    TailnetPolicyWriteOutcomeUnknown { cause: _ } => "outcome-unknown"
+    Answered { answer: TailnetPolicyWriteAccepted, running: _ } => "accepted"
+    Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => "subject-changed(answered)"
+    Answered { answer: TailnetPolicyWriteRejected { cause: _ }, running: _ } => "rejected(answered)"
+    Uncertain { cause: _ } => "outcome-unknown"
+    ProvenNotSent { cause: _ } => "never-sent"
   }
 }
 
@@ -269,7 +275,7 @@ test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy()
       let clear = witness_conditional_post(tailnet: before, if_match: if_match, body: emitted_policy, next_etag: "\"e3\"")
       (if_match == "\"e1\"")
         && string_contains(s: headers, pattern: "If-Match: \"e1\"\n")
-        && (verdict_kind(v: witness_verdict_of(dump: raced.dump)) == "subject-changed")
+        && (verdict_kind(v: witness_verdict_of(dump: raced.dump)) == "subject-changed(answered)")
         && (raced.after.policy == concurrent_editor_policy)
         && (verdict_kind(v: witness_verdict_of(dump: clear.dump)) == "accepted")
         && (clear.after.policy == emitted_policy)
@@ -280,9 +286,9 @@ test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy()
 // THE POST'S ANSWER IS CLASSIFIED BY ITS STATUS, AND NO STATUS IS NOT "NOTHING WRITTEN": a 400 is a rejection, and
 // a dump with no status line (a timeout, a dropped connection) is an unknown outcome the run must observe.
 test fn the_write_verdict_separates_rejection_from_an_unknown_outcome() -> Bool {
-  (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 400\r\n")) == "rejected")
+  (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 400\r\n")) == "rejected(answered)")
     && (verdict_kind(v: witness_verdict_of(dump: "")) == "outcome-unknown")
-    && (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 412\r\n")) == "subject-changed")
+    && (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 412\r\n")) == "subject-changed(answered)")
 }
 
 // THE APPLY'S READBACK REFUSES A MISMATCH: an independent read that is still the drifted policy is a mismatch

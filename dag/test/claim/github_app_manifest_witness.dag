@@ -1,6 +1,7 @@
 module test.claim.github_app_manifest_witness
 
 import std.types { NonEmptyStr, String, Bool, List, Map, Int, Secret }
+import std.delivery { Answered, Uncertain, ProvenNotSent }
 import std.upsert_decision {
   UpsertClassification,
   Converged,
@@ -136,7 +137,6 @@ import gunbc.github_app_acquisition {
   ExchangeIssued,
   ExchangeCodeNotLive,
   ExchangeRefused,
-  ExchangeOutcomeUnknown,
   ExchangeReplyIncomplete,
   classify_census_app_exchange,
   ReadbackConverged,
@@ -1553,11 +1553,12 @@ test fn w_a_404_on_the_conversion_is_a_spent_code_not_a_missing_app() -> Bool {
   match classify_census_app_exchange(
     outcome: RestRefused { refusal: RestStatusRefused { status: 404, body: "{\"message\":\"Not Found\"}" } },
   ) {
-    ExchangeCodeNotLive { body: b } => string_contains(s: b, pattern: "Not Found")
-    ExchangeIssued { issuance: _ } => false
-    ExchangeRefused { reason: _ } => false
-    ExchangeOutcomeUnknown { detail: _ } => false
-    ExchangeReplyIncomplete { issuance: _ } => false
+    Answered { answer: ExchangeCodeNotLive { body: b }, running: _ } => string_contains(s: b, pattern: "Not Found")
+    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
+    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
+    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    Uncertain { cause: _ } => false
+    ProvenNotSent { cause: _ } => false
   }
 }
 
@@ -1571,14 +1572,15 @@ test fn w_an_unreached_conversion_is_commit_ambiguous_and_warns_about_the_key() 
   match classify_census_app_exchange(
     outcome: RestRefused { refusal: RestTransportRefused { cause: "connection reset" as NonEmptyStr } },
   ) {
-    ExchangeOutcomeUnknown { detail: d } =>
+    Uncertain { cause: d } =>
       string_contains(s: d as String, pattern: "may or may not have landed")
         && string_contains(s: d as String, pattern: "READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING")
         && string_contains(s: d as String, pattern: "connection reset")
-    ExchangeIssued { issuance: _ } => false
-    ExchangeCodeNotLive { body: _ } => false
-    ExchangeRefused { reason: _ } => false
-    ExchangeReplyIncomplete { issuance: _ } => false
+    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
+    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
+    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
+    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    ProvenNotSent { cause: _ } => false
   }
 }
 
@@ -1586,34 +1588,36 @@ test fn w_an_undecodable_conversion_body_warns_that_the_key_was_in_it() -> Bool 
   match classify_census_app_exchange(
     outcome: RestRefused { refusal: RestBodyUndecodable { status: 201, cause: "unexpected field" as NonEmptyStr } },
   ) {
-    ExchangeOutcomeUnknown { detail: d } =>
+    Uncertain { cause: d } =>
       string_contains(s: d as String, pattern: "no endpoint will return it again")
         && string_contains(s: d as String, pattern: "unexpected field")
-    ExchangeIssued { issuance: _ } => false
-    ExchangeCodeNotLive { body: _ } => false
-    ExchangeRefused { reason: _ } => false
-    ExchangeReplyIncomplete { issuance: _ } => false
+    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
+    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
+    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
+    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    ProvenNotSent { cause: _ } => false
   }
 }
 
 test fn w_a_201_with_no_slug_is_incomplete_rather_than_issued() -> Bool {
   match classify_census_app_exchange(outcome: RestAnswered { answer: conversion(slug: "", client_id: "Iv1.x") }) {
-    ExchangeReplyIncomplete { issuance: i } =>
+    Answered { answer: ExchangeReplyIncomplete { issuance: i }, running: _ } =>
       match i {
         IssuanceSlugEmpty => true
         IssuanceRead { issuance: _ } => false
         IssuanceClientIdEmpty => false
       }
-    ExchangeIssued { issuance: _ } => false
-    ExchangeCodeNotLive { body: _ } => false
-    ExchangeRefused { reason: _ } => false
-    ExchangeOutcomeUnknown { detail: _ } => false
+    Answered { answer: ExchangeIssued { issuance: _ }, running: _ } => false
+    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
+    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
+    Uncertain { cause: _ } => false
+    ProvenNotSent { cause: _ } => false
   }
 }
 
 test fn w_a_201_issues_the_credential_once_with_its_app_id_and_slug() -> Bool {
   match classify_census_app_exchange(outcome: RestAnswered { answer: issued_conversion }) {
-    ExchangeIssued { issuance: i } =>
+    Answered { answer: ExchangeIssued { issuance: i }, running: _ } =>
       match i {
         CredentialIssuedOnce { app_id: id, slug: s, pem: _, webhook_secret: ws, client_id: cid, client_secret: _ } =>
           (id.value == 4242)
@@ -1621,10 +1625,11 @@ test fn w_a_201_issues_the_credential_once_with_its_app_id_and_slug() -> Bool {
             && ((cid as String) == "Iv1.deadbeef")
             && match ws { Present { value: _ } => true  Absent => false }
       }
-    ExchangeCodeNotLive { body: _ } => false
-    ExchangeRefused { reason: _ } => false
-    ExchangeOutcomeUnknown { detail: _ } => false
-    ExchangeReplyIncomplete { issuance: _ } => false
+    Answered { answer: ExchangeCodeNotLive { body: _ }, running: _ } => false
+    Answered { answer: ExchangeRefused { reason: _ }, running: _ } => false
+    Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } => false
+    Uncertain { cause: _ } => false
+    ProvenNotSent { cause: _ } => false
   }
 }
 
