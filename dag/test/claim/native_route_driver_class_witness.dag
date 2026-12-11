@@ -1,0 +1,142 @@
+module test.claim.native_route_driver_class_witness
+
+import std.types { String, NonEmptyStr, Bool, List }
+import std.algebra { list_snoc }
+import gunbc.instrument_targets { v2_native_cli_entry, self_host_entry }
+import gunbc.roadmap.native_route_driver_class {
+  driver_class_paths,
+  driver_class_entry_paths,
+  stage0_producer_paths,
+  driver_class_digest_matches,
+  stage0_producer_digest_matches,
+  driver_class_count_matches,
+  driver_class_screen_union_count_is_pinned,
+  is_driver_class_screen_path,
+  falsified_step_paths_are_members,
+  producer_seeds_are_members,
+  named_residual_is_excluded,
+  all_members_are_dag_sources,
+  has_no_duplicates,
+  list_length,
+  stage0_producer_extras,
+  entry_paths_equal,
+}
+
+// WITNESS SUITE FOR THE DRIVER (ROW-WRITER) SCREEN CLASS
+// (gunbc.roadmap.native_route_driver_class).
+//
+// WHY. The r46 reading recorded a step screened "non-mover on both classes" (R: the 164-entry N7 read
+// set -- what the subject reads; S: what the seed is built from, matched on ^src/v1/stage0/) that
+// nevertheless moved a MEASURED key: step 89b7c350475 (#17681) edited
+// src/v2/compiler/native_test_vocabulary.dag and src/v2/compiler/source_root_eval.dag, and the retained
+// rows moved from de14e6faf01a4e875353fdb3ff865ec22d1ea288eaf8210107b2a3c8f86944a2 at 538834 bytes
+// (readings 41 to 45) to 0eaf5f17bcb87d8ef98760ab8be01745c511c093bbc1fa55a7c55911b90b64b2 at 1099538
+// bytes. The screen had no class covering the driver that WRITES the rows, so it falsified its own
+// "non-mover" label (manager rulings 2026-12-11 msg_fae28b1f and msg_d9d6717d). These controls make the
+// new class checkable in repo: they recompute the committed rosters' join-sha256 with std.content_hash,
+// pin their counts and their deduplicated union, bind the entries to gunbc.instrument_targets' own
+// values, and hold the two accepted residuals out.
+//
+// THE ROSTERS ARE DATA, AND THEIR PINS ARE RECOMPUTED, NOT COPIED. The derivation rule is the module
+// header; the derivation receipts (worker-local tools, because "*.py" is the .gitignore-owned
+// dev-script policy) are receipts/driver-class-entry-union-origin-main.txt (288 files,
+// 9c455cc5de2c6e90e4a0bcb75fd43a7719362807b26a5ce3d40fb37536723e9c) and
+// receipts/driver-class-stage0-producers-origin-main.txt (150 files,
+// 906f3f70ba82eac76bbc16ae7f24660e33ad72a3d5d39a2c2317dd67392b38a9), both derived at cc7f9dc4b73. A
+// narrowed, reordered or edited roster goes RED here without touching any receipt.
+//
+// RED DISPOSITIONS, each expected RED by construction; none is carried in this change:
+//   RED-1 NARROWED ROSTER: drop any path from driver_class_paths -- for example
+//   src/v2/compiler/native_test_vocabulary.dag, the #17681 case -- and
+//   witness_driver_class_digest_is_recomputed_and_pinned AND
+//   witness_falsified_step_paths_are_members both return false.
+//   RED-2 MOVED ENTRY: change gunbc.instrument_targets' v2_native_cli_entry() or self_host_entry() and
+//   witness_entries_are_the_authority_named_entries returns false: the class may not drift from the
+//   subject the authority names.
+//   RED-3 UNNAMED RESIDUAL: put src/v1/05_emit_rust.dag into either roster and
+//   witness_accepted_residuals_are_named_and_excluded returns false.
+//   RED-4 STALE PIN: change driver_class_screen_union_count, or add a stage0_producer_paths member that
+//   is not in driver_class_paths without moving the pin, and
+//   witness_roster_counts_and_screen_union_are_pinned returns false.
+
+// The two entries, read LIVE from the authority rather than copied from a receipt.
+fn authority_entry_paths() -> List<String> {
+  list_snoc(list: [v2_native_cli_entry()], item: self_host_entry())
+}
+
+// The committed DRIVER_CLASS roster hashes to its pinned join-sha256, recomputed here.
+test fn witness_driver_class_digest_is_recomputed_and_pinned() -> Bool {
+  driver_class_digest_matches()
+}
+
+// The committed STAGE0_PRODUCER roster hashes to its pinned join-sha256, recomputed here.
+test fn witness_stage0_producer_digest_is_recomputed_and_pinned() -> Bool {
+  stage0_producer_digest_matches()
+}
+
+// Counts equal the rosters' own lengths, and the committed screen-union count equals the two rosters
+// deduplicated (RED-4).
+test fn witness_roster_counts_and_screen_union_are_pinned() -> Bool {
+  match driver_class_count_matches(name: "DRIVER_CLASS", actual: list_length(xs: driver_class_paths)) {
+    false => false
+    true => match driver_class_count_matches(name: "STAGE0_PRODUCER", actual: list_length(xs: stage0_producer_paths)) {
+      false => false
+      true => driver_class_screen_union_count_is_pinned(actual: list_length(xs: driver_class_paths) + stage0_producer_extras())
+    }
+  }
+}
+
+// Neither roster carries a duplicate, and every member is a .dag source under a directory: a path typo
+// cannot enter a class quietly.
+test fn witness_rosters_are_duplicate_free_dag_sources() -> Bool {
+  match has_no_duplicates(xs: driver_class_paths) {
+    false => false
+    true => match has_no_duplicates(xs: stage0_producer_paths) {
+      false => false
+      true => match all_members_are_dag_sources(xs: driver_class_paths) {
+        false => false
+        true => all_members_are_dag_sources(xs: stage0_producer_paths)
+      }
+    }
+  }
+}
+
+// The class is anchored to the subject the committed authority names, not to a hand-listed path.
+test fn witness_entries_are_the_authority_named_entries() -> Bool {
+  entry_paths_equal(a: driver_class_entry_paths, b: authority_entry_paths())
+}
+
+// The two falsified "non-mover" steps' paths are members: the RED this class exists to prevent. If a
+// roster is ever narrowed so one leaves the class, this returns false.
+test fn witness_falsified_step_paths_are_members() -> Bool {
+  falsified_step_paths_are_members()
+}
+
+// The stage0 producer seeds all sit inside the committed producer closure: the closure was taken over
+// every seed, not a subset.
+test fn witness_stage0_producer_seeds_are_members() -> Bool {
+  producer_seeds_are_members()
+}
+
+// The two accepted residuals are named in the module AND held out of both rosters, until by-name
+// references from stage0 into .dag are derived.
+test fn witness_accepted_residuals_are_named_and_excluded() -> Bool {
+  match named_residual_is_excluded(p: "src/v2/workflow/native_route_member_termination.dag" as NonEmptyStr) {
+    false => false
+    true => named_residual_is_excluded(p: "src/v1/05_emit_rust.dag" as NonEmptyStr)
+  }
+}
+
+// The screen predicate itself: a row-writer path is a candidate, and an out-of-class path is not.
+test fn witness_screen_membership_accepts_writers_and_rejects_others() -> Bool {
+  match is_driver_class_screen_path(p: "src/v2/compiler/native_test_vocabulary.dag" as NonEmptyStr) {
+    false => false
+    true => match is_driver_class_screen_path(p: "dag/extdeps/languages/json/emit.dag" as NonEmptyStr) {
+      false => false
+      true => match is_driver_class_screen_path(p: "src/v2/workflow/native_route_member_termination.dag" as NonEmptyStr) {
+        true => false
+        false => match is_driver_class_screen_path(p: "src/v1/stage0/src/main.rs" as NonEmptyStr) { true => false, false => true }
+      }
+    }
+  }
+}
