@@ -34,11 +34,12 @@ import gunbc.instruments.multi_module_compile_fixture {
 // formatting) is the bar, witnessed this way. THESE ROWS WITNESS PER-BODY TEXT ONLY: after finding 2
 // the emitted candidate main.rs did NOT compile standalone -- its invoke_bound body referenced the Verdict
 // carrier and the output-write machinery that the retained seed host defines but the emitted candidate did
-// not yet carry. This step's scaffolding removes the Verdict-class refusal (cargo's E0422 undefined `Verdict`
-// at main.rs:302), witnessed by candidate_main_verdict_scaffold_witness and its two cargo receipts -- but it
-// does NOT restore full standalone compilation: 10 residual errors remain in the not-yet-migrated remainder
-// (bare v1_std_core paths = finding 3; deny-unused imports/vars = findings 3 and E), so the clean whole-crate
-// build is the handback's H, not this step's. Whole-file byte-equality of main.rs and deletion of the
+// not yet carry. This step's scaffolding removes the Verdict-class refusal (cargo's E0422 undefined
+// `Verdict` at main.rs:302) -- the w_candidate_renders_the_verdict_scaffold_test row below runs the emitter
+// and observes the emitted main.rs carrying the scaffold definitions, and the two cargo receipts (PR body)
+// show the E0422 delta on the real build -- but it does NOT restore full standalone compilation: 10 residual
+// errors remain in the not-yet-migrated remainder (bare v1_std_core paths = finding 3; deny-unused
+// imports/vars = findings 3 and E), so the clean whole-crate build is the handback's H, not this step's. Whole-file byte-equality of main.rs and deletion of the
 // EmitterProducedDivergentRegistration(main) row are the handback, gated by the open
 // comment/#[cfg(test)] finding (finding B), which these findings do not close.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -94,6 +95,30 @@ test data w_candidate_renders_the_invoke_bound_delegation_test: CompileFixtureRo
       ".apply()"
     ],
     excludes: ["REFUSED: generated candidate has no retained CLI host body for test"]
+  )
+
+// CONTROL (the scaffolding is emitted) AND COMMITTED RED (the scaffold is present): step 0, the
+// scaffolding finding. The emitted candidate main.rs now DEFINES the Verdict scaffold the invoke_bound
+// body above only referenced -- struct Verdict, its teardown-free exit helper, the partitioned-workspace
+// output-write refusal (WorkspaceNotWritten), and the call that folds a write refusal through the verdict
+// (verdict().apply()) -- so the candidate is self-contained for the Verdict class. Before step 0 these
+// definitions were absent from the emitted main.rs (the host bodies referenced them, nothing defined them;
+// the two cargo receipts show cargo then refused the candidate with E0422 undefined `Verdict` at
+// main.rs:302), so this row is red on the old rendering and green on the new one. It runs the EMITTER
+// through the compile fixture -- a green means the emitted BYTES carry the scaffold, not that a string
+// sits in a comment or a dead branch in the emitter source. This is the VERDICT SCAFFOLD gate, NOT a clean
+// whole-crate build (the clean build is the handback's H; 10 residual errors remain in the remainder).
+test data w_candidate_renders_the_verdict_scaffold_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [
+      "struct Verdict",
+      "fn end_process_without_teardown",
+      "WorkspaceNotWritten",
+      "verdict().apply()"
+    ],
+    excludes: []
   )
 
 // NOT-VACUOUS (the red mechanism fires): the one host body these findings deliberately do NOT move --
