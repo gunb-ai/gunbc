@@ -1,0 +1,73 @@
+module test.claim.gate_wrapper_refusal_reason_witness
+
+import gunbc.ci.ci_gate { DagCompileCleanGate }
+import gunbc.instruments.ci_gates { run_spec_gate }
+import gunbc.instruments.floor_effect_gate_witness { dag_compile_clean_gate_passes }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.types { Bool, Int, String }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE CONSUMER THAT READS A GATE WRAPPER'S REASON (roadmap node
+// gate-refusal-reason-survives-wrapper). gunbc.instruments.floor_effect_gate_witness used to answer
+// each of its seven gates through std.process.exit_ok, so a refusal reached the claim surface as
+// `returned Bool(false)` and the reason the gate had just built was gone one frame above the executor
+// — which is why that entry carried <witness>_failure_receipt companions recomputing it as a String.
+// They are deleted; these two claims are what reads the reason instead, off the wrapper's own exit.
+//
+// WHY THIS GATE, AND WHY IT IS NOT A HOST ACCIDENT. DagCompileCleanGate answers GateNotRun on every
+// host: its receipt produce/install chain was deleted and no executor installs a receipt
+// (gunbc.instruments.dag_compile_clean_gate withdrawn_floor_compile_clean_receipt), so the refusal
+// these claims assert on is deterministic rather than a toolchain this machine happens to lack. The
+// other six wrappers are wet (the emit-host gate compiles six language smokes, the generated-artifact
+// gate regenerates the artifact population); none is entered here — run_spec_gate selects one arm per
+// Gate spec and every claim below names DagCompileCleanGate. SubstrateInputsOnly is therefore the
+// honest row: no host builtin that reads the ambient tree is reached.
+//
+// THE RED THESE ARE ENROLLED FOR. Put exit_ok back in front of any wrapper in that entry and these
+// claims go red: a Bool carries neither a reason nor an exit code, so the reads below no longer
+// type-check and this entry refuses to compile. That is the collapse being detected, not a fixture
+// failing to load — the reason channel has no type left to be read through.
+
+fn exit_is_success(e: ProcessExit) -> Bool {
+  match e {
+    ExitSuccess => true
+    ExitFailure { code: _, reason: _ } => false
+  }
+}
+
+fn exit_reason(e: ProcessExit) -> String {
+  match e {
+    ExitSuccess => ""
+    ExitFailure { code: _, reason: reason } => reason
+  }
+}
+
+fn exit_code(e: ProcessExit) -> Int {
+  match e {
+    ExitSuccess => 0
+    ExitFailure { code: code, reason: _ } => code
+  }
+}
+
+// The gate is the authority for its own reason, so the assertion is that the wrapper carried THAT
+// exit — refusal, non-empty reason, byte-identical to what the gate answered one frame below — and
+// not a re-authored copy of its text beside it.
+test fn wrapper_refusal_carries_the_gate_reason() -> Bool {
+  let wrapper_exit = dag_compile_clean_gate_passes()
+  let gate_exit = run_spec_gate(g: DagCompileCleanGate)
+  !exit_is_success(e: wrapper_exit)
+    && exit_reason(e: wrapper_exit) != ""
+    && exit_reason(e: wrapper_exit) == exit_reason(e: gate_exit)
+}
+
+// The second half of the collapse: a Bool cannot carry an exit code either. The wrapper must pass the
+// gate's OWN code through, non-zero on a refusal — a fabricated zero would read as success to every
+// consumer that branches on the exit rather than on the reason.
+test fn wrapper_refusal_carries_the_exit_code() -> Bool {
+  let wrapper_exit = dag_compile_clean_gate_passes()
+  let gate_exit = run_spec_gate(g: DagCompileCleanGate)
+  exit_code(e: wrapper_exit) != 0
+    && exit_code(e: wrapper_exit) == exit_code(e: gate_exit)
+}
