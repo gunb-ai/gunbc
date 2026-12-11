@@ -946,6 +946,137 @@ pub fn the_native_ingress_main_binds_the_unix_listener_and_reads_the_peer_from_t
     }
 }
 
+pub fn rc_nth(xs: Rc<Vec<String>>, i: i64) -> String {
+    match (xs.clone()).get((i.clone()) as usize).cloned() {
+        Some(v) => v.clone(),
+        std::option::Option::None => "".to_string(),
+    }
+}
+
+pub fn rc_route_rows(receipt: String, enclosing: String) -> Rc<Vec<String>> {
+    {
+        let lines = Rc::new(
+            receipt
+                .clone()
+                .split(&"\n".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        lines
+            .iter()
+            .cloned()
+            .fold(Rc::new(vec![]), |acc: Rc<Vec<String>>, l: String| {
+                let cols = Rc::new(
+                    l.clone()
+                        .split(&"\t".to_string())
+                        .map(|s| s.to_string())
+                        .collect::<Vec<_>>(),
+                );
+                if ((((cols.clone().len() as i64) >= 14)
+                    && (rc_nth(cols.clone(), 1) == enclosing.clone()))
+                    && (rc_nth(cols.clone(), 2) == "declaration_field".to_string()))
+                {
+                    v1_rt::concat(acc.clone(), Rc::new(vec![rc_nth(cols.clone(), 13)]))
+                } else {
+                    acc.clone()
+                }
+            })
+    }
+}
+
+pub fn rc_list_has(xs: Rc<Vec<String>>, needle: String) -> bool {
+    xs.iter().cloned().fold(false, |acc: bool, x: String| {
+        (acc || (x.clone() == needle.clone()))
+    })
+}
+
+pub fn rc_is_refused(receipt: String) -> bool {
+    {
+        let lines = Rc::new(
+            receipt
+                .clone()
+                .split(&"\n".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        );
+        (((lines.clone().len() as i64) > 0)
+            && v1_rt::string_contains(&rc_nth(lines.clone(), 0), "REFUSED".to_string()))
+    }
+}
+
+pub fn rc_fixture_sources() -> Rc<Vec<Rc<SourceFile>>> {
+    Rc::new(vec![Rc::new(SourceFile {
+    path: "fixtures/shared_type_rc/std_holder.dag".to_string(),
+    content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n".to_string(),
+}), Rc::new(SourceFile {
+    path: "fixtures/shared_type_rc/fx.dag".to_string(),
+    content: "module rcx.fx\n\ntype List<T> {\n  head: T\n}\n\ntype ForeignHolder {\n  std_list: std.types.List<String>,\n  own_list: rcx.fx.List<String>\n}\n".to_string(),
+}), Rc::new(SourceFile {
+    path: "fixtures/shared_type_rc/param.dag".to_string(),
+    content: "module rcx.param\n\ntype ParamHolder<T> {\n  held: T\n}\n\nfn keep<T>(h: ParamHolder<T>) -> ParamHolder<T> {\n  h\n}\n".to_string(),
+})])
+}
+
+pub fn std_full_path_list_field_takes_std_declaration_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "StdHolder".to_string()),
+                "carried_declaration:Resolved:std.types.List".to_string(),
+            ))
+    }
+}
+
+pub fn std_full_path_map_field_takes_std_declaration_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "StdHolder".to_string()),
+                "carried_declaration:Resolved:std.types.Map".to_string(),
+            ))
+    }
+}
+
+pub fn foreign_homonym_dotted_list_takes_its_own_declaration_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "ForeignHolder".to_string()),
+                "carried_declaration:Resolved:rcx.fx.List".to_string(),
+            ))
+    }
+}
+
+pub fn foreign_homonym_dotted_list_does_not_borrow_the_std_identity() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        let foreign_rows = rc_route_rows(receipt.clone(), "ForeignHolder".to_string());
+        ((!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                foreign_rows.clone(),
+                "carried_declaration:Resolved:std.types.List".to_string(),
+            ))
+            && rc_list_has(
+                foreign_rows.clone(),
+                "carried_declaration:Resolved:rcx.fx.List".to_string(),
+            ))
+    }
+}
+
+pub fn type_parameter_field_takes_the_residual_arm_route() -> bool {
+    {
+        let receipt = typed_census_from_sources(rc_fixture_sources());
+        (!rc_is_refused(receipt.clone())
+            && rc_list_has(
+                rc_route_rows(receipt.clone(), "ParamHolder".to_string()),
+                "carried_binder:NotDeclared".to_string(),
+            ))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Agrees;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

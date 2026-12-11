@@ -3628,18 +3628,26 @@ pub fn compile_frontend_with_options(
                         typed.clone(),
                         source_indices.clone(),
                     );
+                let shared_consistency_diags =
+                    crate::v1_compiler_emit_rust::shared_type_consistency_diagnostics(
+                        typed.clone(),
+                        source_indices.clone(),
+                    );
                 let _ = v1_rt::trace_mark("compile.analyses.done".to_string());
                 Rc::new(ResolvedPipelineResult {
                     graph: Some(typed.clone()),
                     diagnostics: v1_rt::concat(
                         v1_rt::concat(
                             v1_rt::concat(
-                                v1_rt::concat(frontend.diagnostics.clone(), norm_diags.clone()),
-                                all_diags.clone(),
+                                v1_rt::concat(
+                                    v1_rt::concat(frontend.diagnostics.clone(), norm_diags.clone()),
+                                    all_diags.clone(),
+                                ),
+                                test_reference_diags.clone(),
                             ),
-                            test_reference_diags.clone(),
+                            ambiguous_leaf_diags.clone(),
                         ),
-                        ambiguous_leaf_diags.clone(),
+                        shared_consistency_diags.clone(),
                     ),
                     provider_demands: pass.provider_demands.clone(),
                     source_indices: source_indices.clone(),

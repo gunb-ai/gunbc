@@ -82,6 +82,7 @@ use crate::v1_compiler_infer_emit_info::DataVariantWireSpelling::{
     DataVariantBareString, DataVariantInternalTagged, DataVariantSpellingRefused,
     DataVariantUntagged,
 };
+pub use crate::v1_compiler_infer_emit_info::SharedTypes;
 pub use crate::v1_compiler_infer_emit_info::{DataVariantWireSpelling, EmitGraphInfo, TypeSummary};
 use crate::v1_compiler_infer_env::GlobalBareLookupState::*;
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::{
@@ -1603,7 +1604,12 @@ pub fn emit_node_type(
     target: RenderTarget,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
-    render_node_type(n, target, v1_rt::rc_empty_set::<String>(), source_indices)
+    render_node_type(
+        n,
+        target,
+        crate::v1_compiler_infer_emit_info::empty_shared_types(),
+        source_indices,
+    )
 }
 
 pub fn named_type_vars_in_inferred(inferred: Option<Rc<InferredNode>>) -> Rc<Vec<String>> {
@@ -1663,7 +1669,7 @@ pub fn render_named_type_base(
                 __result.push(render_node_type(
                     crate::v1_std_core::param_node_type_expr(p.clone()),
                     target.clone(),
-                    v1_rt::rc_empty_set::<String>(),
+                    crate::v1_compiler_infer_emit_info::empty_shared_types(),
                     source_indices.clone(),
                 ));
             }
@@ -1695,7 +1701,7 @@ pub fn render_named_type_base(
 pub fn render_node_type(
     n: Rc<Node>,
     target: RenderTarget,
-    shared_types: Rc<BTreeSet<String>>,
+    shared_types: Rc<SharedTypes>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> String {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
@@ -1826,9 +1832,13 @@ pub fn render_node_type(
         }
         let is_conj = (n.connective.clone() == Connective::Conj);
         let is_disj = (n.connective.clone() == Connective::Disj);
-        let shared = v1_rt::set_contains(
-            &shared_types,
+        let shared = crate::v1_compiler_infer_emit_info::reference_is_shared_type(
+            n.clone(),
             crate::v1_std_core::qualified_last_segment(tn.clone()),
+            shared_types.clone(),
+            source_indices.clone(),
+            crate::v1_compiler_infer_env::empty_type_env(),
+            "render_node_type".to_string(),
         );
         if is_disj.clone() {
             {

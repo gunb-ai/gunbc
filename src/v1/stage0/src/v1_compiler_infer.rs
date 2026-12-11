@@ -43215,34 +43215,38 @@ pub fn build_value_ref_graph_info(
     }
 }
 
+pub fn compute_emit_recursive_type_set(modules: Rc<Vec<Rc<TypedModule>>>) -> Rc<BTreeSet<String>> {
+    modules.iter().cloned().fold(
+        v1_rt::rc_empty_set::<String>(),
+        |acc: Rc<BTreeSet<String>>, m: Rc<TypedModule>| {
+            Rc::new(v1_rt::map_keys(&m.type_env.recursive_type_set.clone()))
+                .iter()
+                .cloned()
+                .fold(acc, |inner: Rc<BTreeSet<String>>, ident: i64| {
+                    let recursive_name = crate::v1_std_core::intern_str(
+                        m.type_env.intern_table.clone(),
+                        ident.clone(),
+                    );
+                    if env_name_is_kernel_grounded_carrier(
+                        recursive_name.clone(),
+                        m.type_env.clone(),
+                    ) {
+                        inner.clone()
+                    } else {
+                        v1_rt::rc_set_insert(inner.clone(), recursive_name.clone())
+                    }
+                })
+        },
+    )
+}
+
 pub fn build_emit_graph_info(
     modules: Rc<Vec<Rc<TypedModule>>>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
 ) -> Rc<EmitGraphInfo> {
     {
         let built = emit_graph_info_build_state(modules.clone());
-        let all_recursive = modules.iter().cloned().fold(
-            v1_rt::rc_empty_set::<_>(),
-            |acc: _, m: Rc<TypedModule>| {
-                Rc::new(v1_rt::map_keys(&m.type_env.recursive_type_set.clone()))
-                    .iter()
-                    .cloned()
-                    .fold(acc, |inner: _, ident: i64| {
-                        let recursive_name = crate::v1_std_core::intern_str(
-                            m.type_env.intern_table.clone(),
-                            ident.clone(),
-                        );
-                        if env_name_is_kernel_grounded_carrier(
-                            recursive_name.clone(),
-                            m.type_env.clone(),
-                        ) {
-                            inner.clone()
-                        } else {
-                            v1_rt::rc_set_insert(inner.clone(), recursive_name.clone())
-                        }
-                    })
-            },
-        );
+        let all_recursive = compute_emit_recursive_type_set(modules.clone());
         let variant_shapes =
             build_enum_variant_shape_sets(modules.clone(), built.type_summaries.clone());
         let vtoe = crate::v1_compiler_infer_emit_info::derive_variant_to_enum(
@@ -43263,7 +43267,7 @@ pub fn build_emit_graph_info(
             recursive_type_set: all_recursive.clone(),
             fielded_variants: variant_shapes.fielded.clone(),
             positional_payload_variants: variant_shapes.positional_payload.clone(),
-            shared_types: v1_rt::rc_empty_set::<String>(),
+            shared_types: crate::v1_compiler_infer_emit_info::empty_shared_types(),
             ownership_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<String>>>(),
             moved_argument_index: v1_rt::rc_empty_map::<String, Rc<BTreeSet<i64>>>(),
             movable: v1_rt::rc_empty_set::<String>(),
