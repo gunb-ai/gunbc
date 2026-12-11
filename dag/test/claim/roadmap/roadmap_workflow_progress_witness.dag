@@ -938,7 +938,7 @@ test fn the_publication_readings_are_distinct_states() -> Bool {
 test fn the_review_segment_waits_for_verification_then_carries_the_review_report() -> Bool {
   let verified = WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "passed" }
   let unverified = WorkflowSegment { kind: VerificationWorkflowSegment, state: WorkflowSegmentPending, detail: "not yet" }
-  let plan = review_plan(subject: ReviewSubject { node_id: "n1", headline: "H", boundary: "B", out_of_scope: "O", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed" })
+  let plan = review_plan(subject: ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "c", base_sha: "aaa", head_sha: "bbb", verification_detail: "passed" })
   let approve = "{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"approve\",\"summary\":\"fits\"}"
   let all = map(plan.calls, c => ReviewObservation { call_id: c.id, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: ReviewReceiptPresent { text: approve }, process: WorkerProcessAbsent })
   let one_running = map(plan.calls, c => ReviewObservation { call_id: c.id, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: if c.id == "fail-closed" { ReviewReceiptAbsent } else { ReviewReceiptPresent { text: approve } }, process: if c.id == "fail-closed" { WorkerProcessRunning { command: "gunbc" as NonEmptyStr } } else { WorkerProcessAbsent } })

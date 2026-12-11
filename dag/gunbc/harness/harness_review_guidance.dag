@@ -5,7 +5,9 @@ import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.harness.harness_tool_kind { HarnessTool, RunCommandTool, harness_tool_wire_name }
 
 // THE REVIEWER IS ITS OWN SYLLOGISM, NOT THE WORKER'S PROMPT WITH A SWITCH. Its goal is different --
-// judge one candidate change against one stated goal, having written none of it -- so its premises
+// judge one candidate change on ONE stated criterion, having written none of it (whether the change
+// discharges the node's goal is the goal audit's judgment alone, gunbc.harness.harness_goal_audit_guidance)
+// -- so its premises
 // are a different vocabulary, grounded on the declarations that make each one true, and its
 // imperatives are DERIVED from those premises exactly as gunbc.harness.harness_guidance derives the
 // worker's. Nothing here is shared with the worker beyond the tool's wire name, because the two roles
@@ -45,7 +47,7 @@ type ReviewGroundedPremise {
 type ReviewConclusion
   = TheOutputIsTheVerdictNotAChange
   | RunTheCheckBeforeJudging
-  | JudgeTheDiffAgainstTheGoal
+  | FollowTheChangeToAFalsifyingDefect
   | WriteTheVerdictWithTheTool
 
 fn review_evidence_text(s: ReviewEvidenceSource) -> String {
@@ -69,7 +71,7 @@ fn review_capability_text(c: ReviewCapability) -> String {
 
 fn review_verdict_word_text(w: ReviewVerdictWord) -> String {
   match w {
-    ApproveWord => "approve means the change does what the goal states and nothing the non-goals forbid, and you ran the check and it passed"
+    ApproveWord => "approve means you found no defect on the stated criterion, and you ran the check and it passed"
     RequestChangesWord => "request_changes means something specific is wrong or missing, and each reason names a path and says what"
     CannotJudgeWord => "cannot_judge means you could not establish the facts a verdict needs, and the reason says which fact"
   }
@@ -94,7 +96,7 @@ fn review_conclusion_text(c: ReviewConclusion) -> String {
   match c {
     TheOutputIsTheVerdictNotAChange => "So your output is the verdict file and nothing else; a changed file is a defect in the review, not a contribution."
     RunTheCheckBeforeJudging => "So run the acceptance command yourself before judging; a verdict that did not run it can only be cannot_judge."
-    JudgeTheDiffAgainstTheGoal => "So read the diff first and judge the diff against the goal, not the tree against your taste."
+    FollowTheChangeToAFalsifyingDefect => "So follow the dependency from the change to a defect that would make a claim of the change false; read the diff against your one criterion, not the tree against your taste."
     WriteTheVerdictWithTheTool => "So write the verdict file with the tool, as a heredoc, at the named path."
   }
 }
@@ -141,13 +143,13 @@ fn premise_offers_diff(p: ReviewPremise) -> Bool {
     VerdictWordMeans { word: _ } => false
   }
 }
-fn premise_offers_goal(p: ReviewPremise) -> Bool {
+fn premise_offers_criterion(p: ReviewPremise) -> Bool {
   match p {
     ReviewerOfOneCandidate => false
     ToolIs { tool: _ } => false
     ToolRunsInTheCandidateWorktreeAt { path: _ } => false
     ToolReturnsCombinedOutput => false
-    EvidenceOffered { source: s } => match s { TheDiffRange => false  TheVerificationReceipt => false  TheAcceptanceCommand => false  TheGoalStatement => true  TheOneCriterion => false }
+    EvidenceOffered { source: s } => match s { TheDiffRange => false  TheVerificationReceipt => false  TheAcceptanceCommand => false  TheGoalStatement => false  TheOneCriterion => true }
     CapabilityHeld { capability: _ } => false
     CapabilityWithheld { capability: _ } => false
     VerdictFileAt { path: _ } => false
@@ -182,7 +184,7 @@ fn review_conclusions(rows: List<ReviewGroundedPremise>) -> List<ReviewConclusio
       if verdict && any_review_premise(rows: rows, f: premise_holds_acceptance) { [RunTheCheckBeforeJudging] } else { [] },
     ),
     concat(
-      if any_review_premise(rows: rows, f: premise_offers_diff) && any_review_premise(rows: rows, f: premise_offers_goal) { [JudgeTheDiffAgainstTheGoal] } else { [] },
+      if any_review_premise(rows: rows, f: premise_offers_diff) && any_review_premise(rows: rows, f: premise_offers_criterion) { [FollowTheChangeToAFalsifyingDefect] } else { [] },
       if verdict { [WriteTheVerdictWithTheTool] } else { [] },
     ),
   )
@@ -211,7 +213,6 @@ fn harness_reviewer_guidance_at(worktree: String, verdict_path: String, verdict_
     review_grounded(premise: ToolRunsInTheCandidateWorktreeAt { path: worktree }, module_path: "gunbc.harness.harness_tool", decl_name: "HarnessToolEnvironment"),
     review_grounded(premise: ToolReturnsCombinedOutput, module_path: "gunbc.harness.harness_tool", decl_name: "harness_run_command"),
     review_grounded(premise: EvidenceOffered { source: TheOneCriterion }, module_path: "gunbc.roadmap.roadmap_review_criteria", decl_name: "review_criteria"),
-    review_grounded(premise: EvidenceOffered { source: TheGoalStatement }, module_path: "gunbc.roadmap.roadmap_review_role", decl_name: "review_brief"),
     review_grounded(premise: EvidenceOffered { source: TheDiffRange }, module_path: "gunbc.roadmap.roadmap_review_role", decl_name: "review_brief"),
     review_grounded(premise: EvidenceOffered { source: TheAcceptanceCommand }, module_path: "gunbc.roadmap.roadmap_review_role", decl_name: "review_brief"),
     review_grounded(premise: EvidenceOffered { source: TheVerificationReceipt }, module_path: "gunbc.roadmap.roadmap_review_role", decl_name: "review_brief"),
