@@ -4,11 +4,11 @@ The rung-drop population = every .dag that BREAKS when the four seed tools + gun
 
 ## Greps (revision cb6c39cabcd)
 - direct (139): git grep -lE '(compile_dag_diagnostic_census|compile_dag_multi_module_fixture|claim_scope_dag_multi_module_fixture)\b' cb6c39cabcd -- 'dag/test/claim/*.dag'  | sed s#^cb6c39cabcd:## | grep -vE 'compile_diagnostic_census\.dag$|instruments/multi_module_compile_fixture\.dag$|test/claim/compile_dag_diagnostic_census\.dag$'
-- probe real (85): git grep -l 'gunbc.compile_census_probe' cb6c39cabcd -- 'dag/**/*.dag' (95 raw) minus compile_census_probe.dag minus comment-only files => 85 (84 dag/test/claim, 1 dag/gunbc/recurring_failure_mode).
+- probe real (85): git grep -l 'gunbc.compile_census_probe' cb6c39cabcd -- 'dag/**/*.dag' 'src/v2/**/*.dag' (raw 95) minus compile_census_probe.dag minus comment-only files => 85 (83 dag/test/claim + 1 dag/gunbc/recurring_failure_mode + 1 src/v2/test/claim).
 - population = sort -u of the two lists (below).
 
 ## Reconciliation
-POPULATION = 216 files (the deduped list below is authoritative; do not use any "217"). 216 = sort -u of 139 direct seed call-sites + 85 probe real importers (overlap 8). The 216 already CONTAINS the single non-test/claim member: dag/gunbc/recurring_failure_mode/bare_name_resolved_by_proximity_standing_in_for_resolution.dag (an earlier "217" was a double-count of that file). Breakdown: 215 under dag/test/claim + 1 recurring_failure_mode witness. 84 of the 85 probe importers are under dag/test/claim, 85th is that witness. 77 of the 84 test/claim probe importers are NOT direct seed call-sites (they are inside the 216 via probe only). No non-witness MACHINERY imports probe.
+POPULATION = 217 files (the deduped list below is authoritative; count by identity from that list, not by re-grepping). 217 = sort -u of (139 direct seed call-sites) + (85 probe real importers), overlap 7. Breakdown: 215 under dag/test/claim + 1 under dag/gunbc/recurring_failure_mode (bare_name_resolved_by_proximity_standing_in_for_resolution.dag) + 1 under src/v2/test/claim (body_lowering_unrecognised_lowered_shape.dag). The 85 probe real importers = 83 dag/test/claim + the 2 above. 7 of the 85 are also direct seed call-sites; 77 of the 83 test/claim probe importers are probe-only members. No non-witness MACHINERY imports probe. This is the rung-drop population; every file must return via the runner route (L2-L4) for the rung drop to be restored.
 
 ## Path list (count: 217)
 dag/gunbc/recurring_failure_mode/bare_name_resolved_by_proximity_standing_in_for_resolution.dag
