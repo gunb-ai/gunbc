@@ -23249,13 +23249,16 @@ type NullaryParamRead
 // `NullaryRefTypeParameter` is only ever the stamp itself (or the bound declaration's own stamp)
 // marking a TYPE PARAMETER (`declaration_ref_is_type_parameter`), never a lookup's absence.
 fn nullary_param_type_ref(te: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> NullaryParamRead {
-  let from_carrier = match te.declaration {
+  let from_carrier = match type_reference_declaration_ref(n: te, source_indices: source_indices, env: env) {
+    Present { value: r } => Present { value: r }
+    Absent => match te.declaration {
     Present { value: d } => Present { value: d }
     Absent =>
       match te.inferred {
         Present { value: Resolved { node: r } } => declaration_ref_of_declaration_node(decl: r, source_indices: source_indices, env: env)
         _ => none
       }
+  }
   }
   match from_carrier {
     Present { value: d } =>

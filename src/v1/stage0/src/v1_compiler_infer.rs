@@ -42415,7 +42415,9 @@ pub fn nullary_param_type_ref(
     env: Rc<TypeEnv>,
 ) -> Rc<NullaryParamRead> {
     {
-        let from_carrier = match te.declaration.clone() {
+        let from_carrier = match crate::v1_compiler_infer_env::type_reference_declaration_ref(te.clone(), source_indices.clone(), env.clone()) {
+            Some(r) => Some(r.clone()),
+            std::option::Option::None => match te.declaration.clone() {
             Some(d) => Some(d.clone()),
             std::option::Option::None => match te.inferred.clone().as_deref().cloned() {
                 Some(InferredNode::Resolved { node: r, .. }) => {
@@ -42427,6 +42429,7 @@ pub fn nullary_param_type_ref(
                 }
                 _ => std::option::Option::None,
             },
+        }
         };
         match from_carrier.clone() {
             Some(d) => {
