@@ -19918,166 +19918,12 @@ fn compile_diagnostic_census_value(
 /// (`ClaimScopeRefused`) must not wear each other's verdict, and a manifest that never reached
 /// scope construction must arrive as `ClaimScopeCompileRefused` carrying its diagnostics rather
 /// than as a bare non-acceptance (gunbc.design_argument::fail_closed — could-not-measure conflated with a verdict).
-fn claim_scope_fixture_value(
-    outcome: crate::cli_run::ClaimScopeFixtureOutcome,
-    ctx: &InterpContext,
-) -> Value {
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("ClaimScopeFixtureOutcome"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
-    };
-    match outcome {
-        crate::cli_run::ClaimScopeFixtureOutcome::InstrumentRefused { cause } => variant(
-            "ClaimScopeInstrumentRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::ClaimScopeFixtureOutcome::CompileRefused { diagnostics } => {
-            // THE ROWS, NOT JUST THE COUNT, AND THE .dag TYPE IS WHY THIS IS NOT OPTIONAL.
-            // `ClaimScopeCompileRefused` declares `diagnostics: List<CompileDiagnosticCensusRow>`,
-            // so a projection that sets only `blocking_count` leaves that field NULL and any
-            // reader folding over it fails at runtime -- measured on this branch as
-            // `type error: filter expects a list, got Null` from
-            // `claim_scope_compile_refusal_has_class`. A field a type declares and a projection
-            // never sets is not a smaller answer; it is an unwritable one.
-            //
-            // Carrying the rows is also what makes the instrument able to say WHY a manifest
-            // failed to compile, rather than only THAT it did: diagnosing one otherwise means
-            // reproducing the compile by hand outside the instrument, and a guessed cause is what
-            // gunbc.design_argument::epistemic_humility calls asserting as deduced what is only inferred.
-            let rows = list_value(
-                diagnostics
-                    .iter()
-                    .map(|row| {
-                        compile_diagnostic_census_row_value(
-                            ctx,
-                            row.diagnostic_class.clone(),
-                            row.subject_name.clone(),
-                            row.blocking,
-                            row.count,
-                            row.rendered_pair.clone(),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            );
-            variant(
-                "ClaimScopeCompileRefused",
-                vec![
-                    (
-                        ctx.sym("blocking_count"),
-                        Value::Int(diagnostics.iter().filter(|row| row.blocking).count() as i64),
-                    ),
-                    (ctx.sym("diagnostics"), rows),
-                ],
-            )
-        }
-        crate::cli_run::ClaimScopeFixtureOutcome::ScopeRefused { cause } => variant(
-            "ClaimScopeRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::ClaimScopeFixtureOutcome::ScopeAccepted { module_count } => variant(
-            "ClaimScopeAccepted",
-            vec![(ctx.sym("module_count"), Value::Int(module_count))],
-        ),
-    }
-}
 
 /// Projects a host multi-module fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
 /// coproduct. The three arms stay distinct to the substrate: a broken harness must never wear
 /// the compiler's verdict, and a compile that never ran must never arrive as
 /// `FixtureCompileCompleted` with an empty diagnostic list (gunbc.design_argument::fail_closed — could-not-measure
 /// conflated with passing).
-fn multi_module_compile_fixture_value(
-    outcome: crate::cli_run::MultiModuleCompileFixtureOutcome,
-    ctx: &InterpContext,
-) -> Value {
-    let rows = |rows: Vec<crate::cli_run::CompileDiagnosticCensusRow>| {
-        list_value(
-            rows.into_iter()
-                .map(|r| {
-                    compile_diagnostic_census_row_value(
-                        ctx,
-                        r.diagnostic_class,
-                        r.subject_name,
-                        r.blocking,
-                        r.count,
-                        r.rendered_pair,
-                    )
-                })
-                .collect::<Vec<_>>(),
-        )
-    };
-    let variant = |name: &str, fields: Vec<(Symbol, Value)>| Value::Variant {
-        type_name: ctx.sym("MultiModuleCompileFixtureOutcome"),
-        variant_name: ctx.sym(name),
-        fields: Rc::new(sorted_fields(fields)),
-    };
-    match outcome {
-        crate::cli_run::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => variant(
-            "FixtureInstrumentRefused",
-            vec![(ctx.sym("cause"), str_value(cause))],
-        ),
-        crate::cli_run::MultiModuleCompileFixtureOutcome::CompileRefused {
-            module_count,
-            diagnostics,
-            source_digest,
-            compiler_digest,
-        } => variant(
-            "FixtureCompileRefused",
-            vec![
-                (ctx.sym("module_count"), Value::Int(module_count)),
-                (ctx.sym("diagnostics"), rows(diagnostics)),
-                (ctx.sym("source_digest"), str_value(source_digest)),
-                (ctx.sym("compiler_digest"), str_value(compiler_digest)),
-            ],
-        ),
-        crate::cli_run::MultiModuleCompileFixtureOutcome::CompileCompleted {
-            module_count,
-            emitted_files,
-            emitted_file_contents: _,
-            resolved_rust_functions,
-            diagnostics,
-            source_digest,
-            compiler_digest,
-        } => variant(
-            "FixtureCompileCompleted",
-            vec![
-                (ctx.sym("module_count"), Value::Int(module_count)),
-                (
-                    ctx.sym("emitted_files"),
-                    list_value(emitted_files.into_iter().map(str_value).collect::<Vec<_>>()),
-                ),
-                (
-                    ctx.sym("resolved_rust_functions"),
-                    list_value(
-                        resolved_rust_functions
-                            .into_iter()
-                            .map(|sig| Value::Record {
-                                type_name: ctx.sym("ResolvedRustFnSignature"),
-                                fields: Rc::new(sorted_fields(vec![
-                                    (ctx.sym("owner_module"), str_value(sig.owner_module)),
-                                    (ctx.sym("declaration_name"), str_value(sig.declaration_name)),
-                                    (
-                                        ctx.sym("ordered_parameter_names"),
-                                        list_value(
-                                            sig.ordered_parameter_names
-                                                .into_iter()
-                                                .map(str_value)
-                                                .collect::<Vec<_>>(),
-                                        ),
-                                    ),
-                                ])),
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-                ),
-                (ctx.sym("diagnostics"), rows(diagnostics)),
-                (ctx.sym("source_digest"), str_value(source_digest)),
-                (ctx.sym("compiler_digest"), str_value(compiler_digest)),
-            ],
-        ),
-    }
-}
 
 fn occurrence_id_value(
     id: crate::std_occurrence_identity::OccurrenceId,
@@ -28559,26 +28405,6 @@ macro_rules! v1_builtin_arms {
                 let source = expect_str($positional.first().copied(), $name)?;
                 Ok(Some(compile_diagnostic_census_value(
                     crate::cli_run::compile_dag_diagnostic_census(&source),
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.compile_dag_multi_module_fixture" { "compile_dag_multi_module_fixture" } => {
-                let paths = expect_str_list($positional.first().copied(), $name)?;
-                let contents = expect_str_list($positional.get(1).copied(), $name)?;
-                let entry = expect_str($positional.get(2).copied(), $name)?;
-                Ok(Some(multi_module_compile_fixture_value(
-                    crate::cli_run::compile_dag_multi_module_fixture(&paths, &contents, &entry),
-                    $ctx,
-                )))
-            },
-
-            arm "free_call.claim_scope_dag_multi_module_fixture" { "claim_scope_dag_multi_module_fixture" } => {
-                let paths = expect_str_list($positional.first().copied(), $name)?;
-                let contents = expect_str_list($positional.get(1).copied(), $name)?;
-                let entry = expect_str($positional.get(2).copied(), $name)?;
-                Ok(Some(claim_scope_fixture_value(
-                    crate::cli_run::claim_scope_dag_multi_module_fixture(&paths, &contents, &entry),
                     $ctx,
                 )))
             },
