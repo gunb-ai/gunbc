@@ -355,6 +355,37 @@ worktrees): cd <worktree> && export CARGO_TARGET_DIR=/home/briansrls/.worktrees/
 SCCACHE_DISABLE=1 RUSTC_WRAPPER=; /opt/cargo/bin/cargo build --release --bin gunbc. Same exports before
 heal (heal children exec <worktree>/target/release/gunbc — install the fresh binary there first).
 
-STATUS: heal_r6b FixedPoint; awaiting final build -> install -> claims_r6.sh (7 populations incl. the new
-native module; receipts_r6/f_claims_r6.log, sentinel CLAIMDONE) -> probe -r6 red/green -> push + PR body
-section (notes/pr_body_r6_section.md) -> handback. request-acceptance ON HOLD per manager.
+STATUS: heal_r6c running after producer-mint stamping (see below); then build -> install -> smoke
+probe_census -> claims_r6.sh (6 pops; identity_native DELETED -- see finding) -> probe decision -> push.
+
+ROUND-3 LATEST (commits 13a808d357e + heal regen pending; manager caution msg_5a87b11b answered):
+- PRODUCERS STAMP AT THEIR BOUNDARIES (ruling msg_83c1b53d (B)): the two producers of
+  ResolvedFormal.declared_type now stamp there via the one writer of Node.declaration,
+  reference_with_declaration, in the OWNING module's declaration env:
+  (a) bind_local_func_conformance, src/v1/04_infer.dag :21379 region (env = declaring module env;
+      this is what build_module_context :21534 puts in ModuleContext.func_env.local);
+  (b) census_declaration_bound_formals, src/v1/04_lookup.dag :713 region (declaration_env =
+      census_declaration_type_env(owner_module_path)) -- used by ALL census mints incl.
+      func_sig_from_global_bare :806/:816 and owner_module_leaf_callable_candidates :697.
+  Consumers never re-resolve; absent stamp -> typed refusal. Named in PR body as seed-placement
+  under the v2-self-host purpose test (manager ok'd).
+- nullary_discriminant_param_type else-branch: realization runs BEFORE build_module_context
+  (compiler_realized_synthesized_items at typecheck_module_demanded :23741 vs build_module_context
+  :23777), so the InferScope there has func_env = ResolvedFuncEnv{local: empty, parents: []}
+  (equality_synthesis_scope :23488). NO resolved callee identity exists at the site -- shown from
+  the mints, not asserted: declared_module_owner only fires for module-QUALIFIED names;
+  body_locals/locals maps are empty in that scope; func_env.local map_get always misses; parents
+  empty. The bare callee spelling the call ALREADY CARRIES (ExprVar name) then goes through the
+  producer-side census authority func_sig_from_global_bare (04_lookup:771): candidates come from
+  the declaring-module census (lookup_binding_by_name_local -> declaring_module_for_local_binding,
+  else borrowed_census_decl), stamps minted at (b). Ambiguity => BorrowedCensusDeclAmbiguous =>
+  FuncSigAmbiguous => my branch `_ => none` => NullarySiteUnreadable => LOCATED typed refusal
+  (never first-match); absent => BorrowedCensusDeclNotFound => FuncSigUnresolved => same refusal.
+- FINDING (measured, receipts_r6/f_claims_r6.log): crafted-negative claim module has NO executing
+  home: the interpreter test route refuses v1.std.core/v1.compiler.infer_env/v1.compiler.infer
+  imports, and the only native-module pattern in the corpus (dag/test/claim/
+  phantom_alias_opacity_native.dag) has zero consumers -- its claims execute nowhere and
+  `gunbc test` reports its own claims UNOBSERVED. Module deleted; discriminator reported as OPEN
+  FINDING to manager with two options (instrument-routed native runner vs. executed
+  probe_census-positive + competing ordered-arm witnesses as this round's identity controls).
+  -r6 will only be cut if it flips a witness; measured first, never invented.
