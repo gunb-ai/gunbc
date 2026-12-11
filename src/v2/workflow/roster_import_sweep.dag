@@ -3133,15 +3133,19 @@ fn roster_head_row_home_in(table: List<RosterHeadRow>, spelling: String) -> Stri
   })
 }
 
+fn roster_head_site_count(bare: List<String>, spelling: String) -> Int {
+  fold_list(xs: bare, empty: 0, cons: fn(n, s) { if s == spelling { n + 1 } else { n } })
+}
+
 fn roster_dry_run_group_report_in(table: List<RosterHeadRow>, bare: List<String>) -> String {
   let heads = roster_dedupe(base: [], more: bare)
-  let home_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) == 1 { acc + "  HOME " + s + " -> " + roster_head_row_home_in(table: table, spelling: s) + "\n" } else { acc } })
-  let none_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) == 0 { acc + "  NO_HOME " + s + "\n" } else { acc } })
-  let ambig_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) > 1 { acc + "  AMBIGUOUS " + s + " rows=" + int_to_decimal_string(value: roster_head_row_matches_in(table: table, spelling: s)) + "\n" } else { acc } })
+  let home_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) == 1 { acc + "  HOME " + s + " -> " + roster_head_row_home_in(table: table, spelling: s) + " sites=" + int_to_decimal_string(value: roster_head_site_count(bare: bare, spelling: s)) + "\n" } else { acc } })
+  let none_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) == 0 { acc + "  NO_HOME " + s + " sites=" + int_to_decimal_string(value: roster_head_site_count(bare: bare, spelling: s)) + "\n" } else { acc } })
+  let ambig_body = fold_list(xs: heads, empty: "", cons: fn(acc, s) { if roster_head_row_matches_in(table: table, spelling: s) > 1 { acc + "  AMBIGUOUS " + s + " rows=" + int_to_decimal_string(value: roster_head_row_matches_in(table: table, spelling: s)) + " sites=" + int_to_decimal_string(value: roster_head_site_count(bare: bare, spelling: s)) + "\n" } else { acc } })
   let home_count = fold_list(xs: heads, empty: 0, cons: fn(n, s) { if roster_head_row_matches_in(table: table, spelling: s) == 1 { n + 1 } else { n } })
   let none_count = fold_list(xs: heads, empty: 0, cons: fn(n, s) { if roster_head_row_matches_in(table: table, spelling: s) == 0 { n + 1 } else { n } })
   let ambig_count = fold_list(xs: heads, empty: 0, cons: fn(n, s) { if roster_head_row_matches_in(table: table, spelling: s) > 1 { n + 1 } else { n } })
-  int_to_decimal_string(value: length(xs: heads)) + " free heads: home=" + int_to_decimal_string(value: home_count) + " no_home=" + int_to_decimal_string(value: none_count) + " ambiguous=" + int_to_decimal_string(value: ambig_count) + "\n" + home_body + none_body + ambig_body
+  int_to_decimal_string(value: length(xs: heads)) + " free heads, sites=" + int_to_decimal_string(value: length(xs: bare)) + ": home=" + int_to_decimal_string(value: home_count) + " no_home=" + int_to_decimal_string(value: none_count) + " ambiguous=" + int_to_decimal_string(value: ambig_count) + "\n" + home_body + none_body + ambig_body
 }
 
 // A dry-run input has THREE outcomes, kept apart so a file that cannot be read or parsed is never mistaken for a file that
@@ -3190,7 +3194,7 @@ fn roster_dry_run_verdict_of_text(path: String, text: String, prepared: Prepared
 fn roster_dry_run_report_verdicts(files: List<RosterDryRunFile>) -> String {
   let parsed_heads = fold_list(xs: files, empty: [], cons: fn(acc, f) {
     match f {
-      DryRunParsed { path: _, heads: heads } => roster_dedupe(base: acc, more: heads)
+      DryRunParsed { path: _, heads: heads } => list_append(left: acc, right: heads)
       _ => acc
     }
   })
@@ -3280,6 +3284,8 @@ fn roster_control_dry_run_grouping(prepared: PreparedGrammar, lex: PreparedLexRu
     "CONTROL-FAIL dry-run-grouping: row-covered head count not grouped as HOME with its declaration home\n"
   } else if !string_contains(s: report, pattern: "NO_HOME not_a_real_builtin_zzz") {
     "CONTROL-FAIL dry-run-grouping: uncovered head not grouped as NO_HOME\n"
+  } else if !string_contains(s: report, pattern: "NO_HOME not_a_real_builtin_zzz sites=1") {
+    "CONTROL-FAIL dry-run-grouping: NO_HOME line does not carry its occurrence count\n"
   } else if !string_contains(s: report, pattern: "NO_HOME string_length") {
     "CONTROL-FAIL dry-run-grouping: the N7 first-stop spelling string_length not grouped as NO_HOME\n"
   } else if !string_contains(s: report, pattern: "NO_HOME char_at") {
