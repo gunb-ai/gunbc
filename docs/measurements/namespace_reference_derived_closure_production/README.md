@@ -40,8 +40,9 @@ rc=0 FixedPoint, seeded with the in-tree binary above. Diff: two files, four
 deleted lines — the mirror's NoDagReachableNativeOccurrenceTransportProducer
 enum arm + generated unit struct (generated, regen route, never hand-edited)
 and the runner's dead total-match arm in the authored
-src/v1/stage0/src/v1_interpreter.rs. git grep for the variant name now returns
-exactly the two dissolution sentences (contract header, witness header).
+src/v1/stage0/src/v1_interpreter.rs. Within dag/ and src/, git grep for the variant name now returns
+exactly the two dissolution sentences (contract header, witness header) and nothing else; the only
+other occurrence in the tree is this receipt paragraph itself.
 
 ## Distinct questions kept apart
 
