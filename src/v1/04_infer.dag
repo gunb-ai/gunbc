@@ -114,7 +114,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   AdmitCallersEntry, admit_callers_entry_uninterpretable_spans, admit_callers_entry_coords,
   default_ident_span, node_name_span, type_reference_provenance
 }
-import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport, get_declared_names }
+import v1.compiler.resolve { ModuleGraph, ResolvedModule, ResolvedImport, get_declared_names, get_exported_names }
 import v1.compiler.infer_types {
   TextJudgment, TextJudgedIn, TextNotAsked, TextNotAskedInVariantFieldSummary,
   nominal_type_ref, make_container_type, make_callable_type, KernelTypeBuild,
@@ -144,6 +144,7 @@ import v1.compiler.infer_method {
 import v1.compiler.infer_cycle { detect_type_cycles_kahn }
 import v1.compiler.coercion { provenance_realizes_natively }
 import v1.compiler.infer_env { type_env_with_equality_by_target, generic_actual_position_type, is_unsolved_type_variable, settled_type, settled_type_of_declaration, declaration_named_by_type_name, type_reference_declaration_ref, declaration_ref_of_declaration_node, settled_head_of_declaration, kernel_settled_name, transparent_alias_rhs, alias_rhs_head_of_declaration,  overlay_skips_kernel_name, parameterized_alias_rhs, is_where_refinement_node,
+import v1.compiler.infer_env { CensusImportRow }
   text_representation_by_identity, text_crossing_by_identity, host_text_into_structural_sequence, text_representations_cross, text_representation_is_text_arm, text_representation_is_unidentified,
   TypeEnv, TypeBinding, TypeEnvCache, empty_type_env_cache, merge_type_env_cache,
   merge_type_env_cache_guarded, GuardedTypeEnvCacheMerge, TypeEnvCacheMergeConflict,
@@ -20178,12 +20179,53 @@ fn build_symbol_index_census_raw_nodes(module_nodes: List<Node>, source_indices:
     file_modules: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
       map_insert(acc, module_node.span.file, authored_name_at(source_indices: source_indices, node: module_node))),
     module_named_imports: module_nodes |> fold(init: empty_map(), f: (acc, module_node) =>
-      map_insert(acc, authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices)))
+      map_insert(acc, authored_name_at(source_indices: source_indices, node: module_node), file_named_imports_of(module_node: module_node, source_indices: source_indices))),
+    module_imports: empty_map()
   }
 }
 
 fn build_symbol_index_census_raw(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
-  build_symbol_index_census_raw_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
+  let raw = build_symbol_index_census_raw_nodes(module_nodes: census_module_nodes(modules: modules), source_indices: source_indices)
+  SymbolIndex {
+    entries: raw.entries,
+    global_bare: raw.global_bare,
+    services: raw.services,
+    transparent_alias_rep: raw.transparent_alias_rep,
+    alias_cycles: raw.alias_cycles,
+    type_head_exposures: raw.type_head_exposures,
+    file_modules: raw.file_modules,
+    module_named_imports: raw.module_named_imports,
+    module_imports: census_module_import_rows(modules: modules, source_indices: source_indices)
+  }
+}
+
+// THE OWNER-IMPORT ROWS, minted ONCE PER MODULE at census build (side-chat round 4 ruling
+// msg_3b3fbebf (1) and (c)). The DATA is each ResolvedModule's resolved_imports -- the very value
+// build_type_env consumes for import_parents (interface_env_for_import) and its visibility folds -- so
+// the census re-derives no selection, aliasing, or renaming rule. A glob (is_all) takes the imported
+// module's export surface through get_exported_names, the resolve pass's OWN export authority
+// (v1.compiler.resolve, the same function behind its MissingExport gate); a listed import carries its
+// specific_names VERBATIM -- the resolve pass already refused MissingExport for any name the target
+// does not export, so verbatim IS the export-gated set, by the same rule. Both spellings (bare and
+// '<src_module>.<name>') are recorded, matching build_type_env's visibility fold. NO transitive
+// closure: only the owner's declared imports get rows (ruling (b)). Unresolved imports
+// (target_module absent) mint no row -- their diagnostic already stands the module down. Per-declaration
+// minting never re-derives any of this: a consumer's read is a map lookup plus one census entry fetch.
+fn census_module_import_rows(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> Map<String, List<CensusImportRow>> {
+  fold(modules, init: empty_map(), f: (acc, rm) =>
+    map_insert(acc, authored_name_at(source_indices: source_indices, node: rm.module),
+      rm.resolved_imports |> flat_map(imp =>
+        match imp.target_module {
+          Present { value: target } =>
+            [CensusImportRow {
+              src_module: imp.module_path,
+              names: fold(
+                if imp.is_all { get_exported_names(module: target, source_indices: source_indices) } else { imp.specific_names },
+                init: empty_map(),
+                f: (x, n) => map_insert(map_insert(x, n, true), concat(imp.module_path, concat(".", n)), true))
+            }]
+          Absent => []
+        })))
 }
 
 // Borrowed-sig hoist (namespace lane): the census stores raw pre-typecheck fn nodes, so a borrowed
@@ -20388,7 +20430,7 @@ fn census_bare_fill_with_resolved_fn_sigs(index: SymbolIndex, source_indices: Ma
       Absent => acc
     }
   )
-  SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports }
+  SymbolIndex { entries: index.entries, global_bare: global2, services: services2, transparent_alias_rep: index.transparent_alias_rep, alias_cycles: index.alias_cycles, type_head_exposures: index.type_head_exposures, file_modules: index.file_modules, module_named_imports: index.module_named_imports, module_imports: index.module_imports }
 }
 
 fn census_with_resolved_fn_sigs(index: SymbolIndex, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
@@ -20407,7 +20449,7 @@ fn census_with_resolved_fn_sigs(index: SymbolIndex, source_indices: Map<String, 
     }
   )
   let fill = census_bare_fill_with_resolved_fn_sigs(index: index, source_indices: source_indices)
-  SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports }
+  SymbolIndex { entries: entries2, global_bare: fill.global_bare, services: fill.services, transparent_alias_rep: fill.transparent_alias_rep, alias_cycles: fill.alias_cycles, type_head_exposures: fill.type_head_exposures, file_modules: fill.file_modules, module_named_imports: fill.module_named_imports, module_imports: fill.module_imports }
 }
 
 fn build_symbol_index_census(modules: List<ResolvedModule>, source_indices: Map<String, NewlineIndex>) -> SymbolIndex {
@@ -20515,7 +20557,8 @@ fn symbol_index_with_bare_fill(closure: SymbolIndex, tree: SymbolIndex) -> Symbo
     alias_cycles: map_merge(tree.alias_cycles, closure.alias_cycles),
     type_head_exposures: map_merge(tree.type_head_exposures, closure.type_head_exposures),
     file_modules: map_merge(tree.file_modules, closure.file_modules),
-    module_named_imports: map_merge(tree.module_named_imports, closure.module_named_imports)
+    module_named_imports: map_merge(tree.module_named_imports, closure.module_named_imports),
+    module_imports: map_merge(tree.module_imports, closure.module_imports)
   }
 }
 

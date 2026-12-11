@@ -26,6 +26,8 @@ import v2.std.node { Symbol, symbol_intern_lexeme }
 import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.languages.rust.capabilities { RustCapability }
+import test.claim.nullary_identity_b { NullaryIdentitySum }
+import test.claim.nullary_identity_owner { nullary_identity_disc }
 
 // THE NULLARY REALIZATION ROW, OBSERVED WHERE ITS TWO HALVES ARE OBSERVABLE.
 //
@@ -724,5 +726,28 @@ test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
   match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } => false
     Rejected { diagnostics: d } => diagnostics_reason_lexemes(diagnostics: d) == "coproduct_nullary_inhabitants_type_name_mismatch"
+  }
+}
+
+// OWNER SCOPE, NOT CALLER SCOPE (side-chat round 4, ruling msg_3b3fbebf (d)). The discriminant
+// function is declared in nullary_identity_owner, whose OWN declared import binds NullaryIdentitySum
+// to nullary_identity_a (arms IdentityAlpha | IdentityBeta). THIS module -- the caller -- binds the
+// same spelling, via its own import, to nullary_identity_b (arms IdentityGamma | IdentityDelta). The
+// synthesized row must carry the OWNER's arms, in DECLARATION ORDER, read off each value's own
+// discriminant. The caller's scope holds no binding of IdentityAlpha/IdentityBeta, so a row spelled
+// from the caller's import cannot produce these values: the -r6 probe, which mutates the producer's
+// census stamp to resolve in the CALLING module's env, flips exactly this claim to DID-NOT-HOLD while
+// every other witness in this module still holds.
+test fn witness_nullary_row_identifies_the_owners_import_not_the_callers() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^NullaryIdentitySum, discriminant_of: nullary_identity_disc) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 2
+        && fold(
+          [^IdentityAlpha, ^IdentityBeta],
+          init: true,
+          f: (acc, arm) =>
+            acc && discriminant_listed(sym: arm, inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) }))
+        )
+    Rejected { diagnostics: _ } => false
   }
 }
