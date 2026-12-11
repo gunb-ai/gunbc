@@ -14,7 +14,7 @@ import extdeps.languages.json.parse {
   json_object_unique_member, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
 }
 import extdeps.languages.json.emit {
-  JsonValue, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_null,
+  JsonValue, JsonString, JsonArray, JsonObject, json_object, json_kv, json_string, json_null, json_bool,
 }
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegmentState, WorkflowSegmentComplete, WorkflowSegmentFailed, WorkflowSegmentRefused,
@@ -285,8 +285,10 @@ type ReviewNoVerdictCause {
 // THE JOINED OUTCOME OF ONE LAUNCH. Five endings, and no arm that mixes the two authorities:
 // no_verdict carries the end and the receipt's refusal but NO verdict; invocation_differs carries the
 // two identities and NO verdict, because a verdict from another invocation is precisely the thing that
-// must not be readable from a read of this launch; end_unobserved carries the verdict and the reason the
-// end is unknown, because a verdict does not become false because its hook did not write.
+// must not be readable from a read of this launch; end_unobserved carries the verdict, the invocation
+// that verdict CLAIMS, and the reason the end is unknown -- a verdict does not become false because its
+// hook did not write, and the claimed identity is shown rather than trusted precisely because nothing
+// here corroborates it. A reader sees the claim and the absence beside each other.
 type ReviewJoinedOutcome
   = ReviewOutcomeJoined {
       coordinate: ReviewLaunchCoordinate,
@@ -309,6 +311,7 @@ type ReviewJoinedOutcome
   | ReviewOutcomeEndUnobserved {
       coordinate: ReviewLaunchCoordinate,
       verdict: HeadVerdict,
+      claimed_invocation: SystemdInvocationId,
       reason: String,
     }
   | ReviewOutcomeNothingToJoin {
@@ -404,8 +407,8 @@ fn review_outcome_without_end(
   reason: String,
 ) -> ReviewJoinedOutcome {
   match reading {
-    ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id: _ } } =>
-      ReviewOutcomeEndUnobserved { coordinate: coordinate, verdict: verdict, reason: reason }
+    ReviewVerdictRead { verdict, invocation: VerdictInvocationNamed { id } } =>
+      ReviewOutcomeEndUnobserved { coordinate: coordinate, verdict: verdict, claimed_invocation: id, reason: reason }
     ReviewVerdictRead { verdict: _, invocation: VerdictInvocationUnstated { detail } } =>
       ReviewOutcomeNothingToJoin { coordinate: coordinate, reason: join([detail, "; and ", reason], "") }
     ReviewVerdictReadUndecodable { reason: shape } =>
@@ -467,8 +470,8 @@ fn review_joined_outcome_text(outcome: ReviewJoinedOutcome) -> String {
       join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": no verdict under invocation ", invocation_id as String, " -- ", review_receipt_refusal_text(refusal: cause.receipt), "; the unit ", service_result_wire_label(result: cause.result), " with ", review_joined_end_text(end: cause.end), " in ", cause.exit_entry], "")
     ReviewOutcomeInvocationDiffers { coordinate, verdict_invocation, exit_invocation } =>
       join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": not joined -- the verdict names invocation ", verdict_invocation as String, " and the exit record names ", exit_invocation as String], "")
-    ReviewOutcomeEndUnobserved { coordinate, verdict, reason } =>
-      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " is recorded and admitted, and its end is not observed: ", reason], "")
+    ReviewOutcomeEndUnobserved { coordinate, verdict, claimed_invocation, reason } =>
+      join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": ", review_verdict_key(v: verdict), " is recorded and admitted under the invocation it claims (", claimed_invocation as String, "), which no exit record corroborates, and its end is not observed: ", reason], "")
     ReviewOutcomeNothingToJoin { coordinate, reason } =>
       join([coordinate.node_id, " a", coordinate.attempt_key, " ", coordinate.criterion_key, " ", coordinate.head_sha, ": nothing to join -- ", reason], "")
   }
@@ -511,9 +514,11 @@ fn review_joined_outcome_json(outcome: ReviewJoinedOutcome) -> JsonValue {
         json_kv(key: "verdict_invocation", value: json_string(s: verdict_invocation as String)),
         json_kv(key: "exit_invocation", value: json_string(s: exit_invocation as String)),
       ]
-      ReviewOutcomeEndUnobserved { verdict, reason } => [
+      ReviewOutcomeEndUnobserved { verdict, claimed_invocation, reason } => [
         json_kv(key: "verdict", value: json_string(s: review_verdict_key(v: verdict))),
         json_kv(key: "verdict_detail", value: json_string(s: review_verdict_detail(v: verdict))),
+        json_kv(key: "claimed_invocation", value: json_string(s: claimed_invocation as String)),
+        json_kv(key: "corroborated_by_exit_record", value: json_bool(b: false)),
         json_kv(key: "reason", value: json_string(s: reason)),
       ]
       ReviewOutcomeNothingToJoin { reason } => [

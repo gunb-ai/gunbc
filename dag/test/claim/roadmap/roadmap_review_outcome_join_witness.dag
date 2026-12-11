@@ -251,10 +251,15 @@ test fn a_malformed_invocation_member_claims_nothing_without_destroying_the_verd
 test fn an_admitted_verdict_never_invents_the_end_that_did_not_arrive() -> Bool {
   let o = outcome_of(receipt: witness_approve_receipt(invocation: witness_invocation), exit: AttemptExitRecordNone)
   match o {
-    ReviewOutcomeEndUnobserved { verdict, reason } =>
+    ReviewOutcomeEndUnobserved { verdict, claimed_invocation, reason } =>
       review_joined_outcome_key(outcome: o) == "end_unobserved"
         && review_verdict_key(v: verdict) == "approved"
+        // THE CLAIMED IDENTITY IS SHOWN, not trusted: the arm carries the invocation the receipt names, and
+        // says plainly that no exit record corroborates it.
+        && claimed_invocation as String == witness_invocation
         && string_contains(s: reason, pattern: "no record")
+        && string_contains(s: review_joined_outcome_text(outcome: o), pattern: "no exit record corroborates")
+        && string_contains(s: serialize_json(v: review_joined_outcome_json(outcome: o)), pattern: field(key: "claimed_invocation", value: witness_invocation))
         && !string_contains(s: serialize_json(v: review_joined_outcome_json(outcome: o)), pattern: "\"end\"")
     _ => false
   }
@@ -276,9 +281,10 @@ test fn an_unsubstituted_entry_observes_no_end_and_keeps_the_verdict_admitted() 
     exit: AttemptExitRecordWriterUnsubstituted { entries: [witness_unsubstituted_entry()], variables: ["INVOCATION_ID"] },
   )
   match o {
-    ReviewOutcomeEndUnobserved { verdict } =>
+    ReviewOutcomeEndUnobserved { verdict, claimed_invocation } =>
       review_joined_outcome_key(outcome: o) == "end_unobserved"
         && review_verdict_key(v: verdict) == "changes_requested"
+        && claimed_invocation as String == witness_invocation
         && string_contains(s: review_joined_outcome_text(outcome: o), pattern: "never went through the manager's substitution")
     _ => false
   }
