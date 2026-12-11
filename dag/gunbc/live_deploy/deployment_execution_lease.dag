@@ -1217,15 +1217,19 @@ data deployment_execution_lease_self_digest_env: NonEmptyStr = "GUNBC_DEPLOYMENT
 // equals this entry's own entry file, and exactly one --function whose value equals this entry's own
 // function name (the self-consistency guard that refuses a gate called for one entry while the process
 // is another); every word inside the admitted shape (letters, digits and ".-/_:=" — whitespace, quotes
-// and control bytes refuse the whole capture, located). The capture is ONE read; tr turns the NUL
-// framing into lines and the trailing NUL's empty line is the only empty line the fold drops (an empty
+// and control bytes refuse the whole capture, located). The capture is ONE read. THE FRAMING IS THE
+// KERNEL'S, NOT A TRANSFORMATION'S: the record is NUL-delimited, so a newline byte inside the file can
+// only be an embedded byte inside ONE argument — an argument that was written with a line break would
+// gain a fake word boundary under tr. Such a record is AMBIGUOUS and the command refuses it (exit 94)
+// BEFORE any transformation; only a record with zero newline bytes — where NUL and line agree word for
+// word — is transformed. The trailing NUL's empty line is the only empty line the fold drops (an empty
 // WORD in the middle stays and refuses).
 fn deployment_execution_lease_invocation_capture_command(pid: NonEmptyStr) -> ArgvCommand {
   argv_command(
     program: lease_sh_program(),
     arguments: [
       "-c",
-      "if [ -r \"/proc/$1/cmdline\" ]; then tr '\\0' '\\n' < \"/proc/$1/cmdline\"; else exit 93; fi",
+      "if [ ! -r \"/proc/$1/cmdline\" ]; then exit 93; fi; if [ \"$(wc -l < \"/proc/$1/cmdline\")\" -gt 0 ]; then exit 94; fi; tr '\\0' '\\n' < \"/proc/$1/cmdline\"",
       "sh",
       pid as String,
     ],
@@ -1345,6 +1349,8 @@ fn deployment_execution_lease_invocation_capture(
       InvocationRefused { cause: "the argv capture produced no output (the kernel said nothing about the invocation)" as NonEmptyStr }
     ProcessRefused { exit_code: 93, stderr: _ } =>
       InvocationRefused { cause: "the running process's cmdline is not readable — the invocation cannot be preserved, so nothing is re-invoked (fail-closed)" as NonEmptyStr }
+    ProcessRefused { exit_code: 94, stderr: _ } =>
+      InvocationRefused { cause: "the kernel argv record carries a line-break byte inside an argument — the word boundaries of the invocation are ambiguous, so the record is refused before any transformation (fail-closed: a newline must never mint a fake argument)" as NonEmptyStr }
     ProcessRefused { exit_code: code, stderr: err } =>
       InvocationRefused {
         cause: concat("the argv capture was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
@@ -1567,10 +1573,18 @@ fn deployment_execution_lease_self_image() -> SelfImageObservation {
   }
 }
 
-// THE CHILD'S ADMITTED-IMAGE RECHECK: the digest the outer admitted arrives through the named binding; the
-// bytes at the path must still match it. A missing/shape-violating expectation is a located refusal (the
-// child never proceeds on an unadmitted image), and so is any disagreement.
-fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageAgreement {
+// THE CHILD'S ADMITTED-IMAGE RECHECK, pure over the process observations: THE JUDGMENT IS A FUNCTION OF
+// THE RUNNING IMAGE AND THE ADMITTED DIGEST ONLY. `pathname` is the observation of the OLD PATHNAME —
+// production performs NO such read (it passes ProcessOutputAbsent: the child never consulted a pathname)
+// and the judgment never consults it either; it stays in the signature so the witness can hand the check
+// a REPLACED or UNLINKED pathname observation (ProcessRefused, or a Present digest that disagrees) and
+// prove the admitted run still stands. A correctly executed admitted image must never be refused because
+// the file at some old path moved — the kernel's /proc/<pid>/exe names the image the process IS.
+fn deployment_execution_lease_child_image_recheck(
+  running: ProcessOutcome,
+  pathname: ProcessOutcome,
+  expected: String?,
+) -> SelfImageAgreement {
   match expected {
     Absent => ImageAgreementRefused { cause: "the fenced child carries no admitted self-image digest (the wrap always sets it; an outside caller did not build this child)" as NonEmptyStr }
     Present { value: raw } => {
@@ -1578,10 +1592,52 @@ fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageA
       if !deployment_execution_lease_hex64(s: want) {
         ImageAgreementRefused { cause: concat("the admitted self-image digest is outside the 64-hex shape: ", want) as NonEmptyStr }
       } else {
-        match deployment_execution_lease_self_image() {
-          SelfImageUnobservable { cause: cause } => ImageAgreementRefused { cause: cause }
-          SelfImageObserved { pid: _, path: _, digest: running } => deployment_execution_lease_image_agreement(running: running, target: want as NonEmptyStr)
+        match running {
+          ProcessOutputPresent { text: rt } => {
+            let r = trim(s: rt)
+            if !deployment_execution_lease_hex64(s: r) {
+              ImageAgreementRefused { cause: concat("the running-image digest is outside the 64-hex shape: ", r) as NonEmptyStr }
+            } else {
+              deployment_execution_lease_image_agreement(running: r as NonEmptyStr, target: want as NonEmptyStr)
+            }
+          }
+          ProcessOutputAbsent =>
+            ImageAgreementRefused { cause: "the running-image probe produced no digest (the kernel said nothing about the image this process is)" as NonEmptyStr }
+          ProcessRefused { exit_code: code, stderr: err } =>
+            ImageAgreementRefused {
+              cause: concat("the running-image probe was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
+            }
         }
+      }
+    }
+  }
+}
+
+// THE CHILD'S ADMITTED-IMAGE RECHECK, production route: the pid probe and the /proc/<pid>/exe digest —
+// both kernel reads of THIS running process — and the judgment above. The old pathname takes no part:
+// no read of it is performed here, and the judgment is built to exclude it. A missing/shape-violating
+// expectation is a located refusal (the child never proceeds on an unadmitted image).
+fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageAgreement {
+  match expected {
+    Absent => ImageAgreementRefused { cause: "the fenced child carries no admitted self-image digest (the wrap always sets it; an outside caller did not build this child)" as NonEmptyStr }
+    Present { value: raw } => {
+      let pid_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_self_pid_command())
+      match pid_text {
+        ProcessOutputPresent { text: p } => {
+          let pid = trim(s: p)
+          if !deployment_execution_lease_pid_digits(s: pid) {
+            ImageAgreementRefused { cause: concat("the parent-pid probe returned a token outside the kernel-digit shape: ", pid) as NonEmptyStr }
+          } else {
+            let running = deployment_execution_lease_read_text(cmd: deployment_execution_lease_digest_of_proc_exe_command(pid: pid as NonEmptyStr))
+            deployment_execution_lease_child_image_recheck(running: running, pathname: ProcessOutputAbsent, expected: Present { value: raw })
+          }
+        }
+        ProcessOutputAbsent =>
+          ImageAgreementRefused { cause: "the parent-pid probe produced no output — the running image cannot be named (fail-closed)" as NonEmptyStr }
+        ProcessRefused { exit_code: code, stderr: err } =>
+          ImageAgreementRefused {
+            cause: concat("the parent-pid probe was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
+          }
       }
     }
   }

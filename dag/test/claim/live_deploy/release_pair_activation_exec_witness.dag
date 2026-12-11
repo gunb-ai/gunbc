@@ -118,6 +118,9 @@ import gunbc.live_deploy.deployment_execution_lease {
   ImageAgreementEstablished,
   ImageAgreementRefused,
   deployment_execution_lease_child_image_check,
+  deployment_execution_lease_child_image_recheck,
+  deployment_execution_lease_hex64,
+  deployment_execution_lease_pid_digits,
   deployment_execution_lease_env_words,
   deployment_execution_under_lease_argv,
   deployment_execution_lease_verify_command,
@@ -1948,6 +1951,184 @@ test fn witness_lease_adoption_child_without_admitted_digest_refuses() -> Bool {
   match deployment_execution_lease_child_image_check(expected: Absent) {
     ImageAgreementRefused { cause: _ } => true
     _ => false
+  }
+}
+
+test fn witness_lease_adoption_child_recheck_judges_only_the_running_image() -> Bool {
+  // THE REVIEWER'S DEFECT, CLOSED: the child's judgment is a function of the RUNNING image (the
+  // kernel's /proc/<pid>/exe digest) and the ADMITTED digest — the old pathname never participates.
+  // A supplied ProcessRefused pathname ("the file at the old path is gone") and a supplied pathname
+  // digest that DISAGREES both leave an admitted, correctly running child ESTABLISHED; a wrong
+  // running digest, an absent/refused running probe, a shape-violating row and a missing expectation
+  // all refuse. Every case here ignores the pathname argument by construction.
+  let d = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let e = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: concat(d, "\n") },
+    pathname: ProcessRefused { exit_code: 1, stderr: "sha256sum: /old/path/gunbc: No such file or directory" },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementEstablished {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: d },
+    pathname: ProcessOutputPresent { text: concat(e, "\n") },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementEstablished {} => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: e },
+    pathname: ProcessOutputPresent { text: d },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputAbsent,
+    pathname: ProcessOutputPresent { text: d },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessRefused { exit_code: 1, stderr: "probe boom" },
+    pathname: ProcessOutputPresent { text: d },
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: why } => string_contains(s: why as String, pattern: "probe boom")
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: "zz" },
+    pathname: ProcessOutputAbsent,
+    expected: Present { value: d },
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  }) &&
+  (match deployment_execution_lease_child_image_recheck(
+    running: ProcessOutputPresent { text: d },
+    pathname: ProcessOutputAbsent,
+    expected: Absent,
+  ) {
+    ImageAgreementRefused { cause: _ } => true
+    _ => false
+  })
+}
+
+test fn witness_lease_adoption_child_check_admits_the_running_image_on_the_production_route() -> Bool {
+  // POSITIVE CONTROL ON THE PRODUCTION ROUTE: against the evaluator's OWN running image (the same
+  // kernel reads production performs: parent-pid probe, /proc/<pid>/exe digest), the admitted digest
+  // establishes; a wrong admitted digest refuses. No pathname read is performed or consulted.
+  let d = w_exec_text(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "sha256sum /proc/$PPID/exe | cut -d' ' -f1", "sh"],
+  ))
+  let other = "0000000000000000000000000000000000000000000000000000000000000001"
+  if !deployment_execution_lease_hex64(s: d) {
+    false
+  } else {
+    (match deployment_execution_lease_child_image_check(expected: Present { value: d }) {
+      ImageAgreementEstablished {} => true
+      _ => false
+    }) &&
+    (match deployment_execution_lease_child_image_check(expected: Present { value: other }) {
+      ImageAgreementRefused { cause: _ } => true
+      _ => false
+    })
+  }
+}
+
+test fn witness_lease_adoption_capture_refuses_an_ambiguous_kernel_record() -> Bool {
+  // AN ARGUMENT WRITTEN WITH AN EMBEDDED LINE BREAK MUST NOT MINT A FAKE WORD BOUNDARY: a real
+  // long-lived process is spawned whose argv carries a newline INSIDE one word ("a<newline>b"); the
+  // PRODUCTION capture command (built by deployment_execution_lease_invocation_capture_command) reads
+  // the kernel record and must refuse it as ambiguous (exit 94 → the located cause), never admit a
+  // word the caller never wrote. The judgment's 94 arm is asserted on supplied input in the same
+  // claim; the spawned process is cleaned up by its recorded pid.
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
+  let spawn = "sh -c 'sleep 120; :' _ run --entry dag/gunbc/live_deploy/apply.dag --function live_deploy_apply_prod_role_wet 'a\nb' </dev/null >/dev/null 2>&1 & echo $!"
+  let pid = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", spawn, "sh"]))
+  if !deployment_execution_lease_pid_digits(s: pid) {
+    false
+  } else {
+    let verdict = match deployment_execution_lease_invocation_capture(
+      read: run_shell_command_capture(
+        command: deployment_execution_lease_invocation_capture_command(pid: pid as NonEmptyStr),
+        transport: LocalExec,
+      ),
+      expected_entry_file: entry,
+      expected_entry_function: fname,
+    ) {
+      InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "line-break byte")
+      _ => false
+    }
+    let supplied_94 = match deployment_execution_lease_invocation_capture(
+      read: ProcessRefused { exit_code: 94, stderr: "" },
+      expected_entry_file: entry,
+      expected_entry_function: fname,
+    ) {
+      InvocationRefused { cause: why } => string_contains(s: why as String, pattern: "refused before any transformation")
+      _ => false
+    }
+    let killed = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "kill \"$1\" 2>/dev/null; true", "sh", pid],
+    ))
+    verdict && supplied_94 && killed
+  }
+}
+
+test fn witness_lease_adoption_capture_admits_a_clean_kernel_record() -> Bool {
+  // POSITIVE CONTROL ON THE PRODUCTION CAPTURE: a real process is spawned in the shape of a receipted
+  // transaction entry (an executable whose argv is `run --entry <file> --function <fn>`), and the
+  // PRODUCTION command + judgment admit the invocation from the KERNEL RECORD with the exact five-word
+  // tail — NUL boundaries survive the guarded transformation word for word. The spawned process is
+  // cleaned up by its recorded pid; all fixture files live in this claim's own scratch directory.
+  let dir = "/tmp/ws85-lease-control/capture-clean"
+  let entry = "dag/gunbc/live_deploy/apply.dag" as NonEmptyStr
+  let fname = "live_deploy_apply_prod_role_wet" as NonEmptyStr
+  if !w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir])) {
+    false
+  } else if !w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: ["-c", "printf '%s\\n' '#!/bin/sh' 'sleep 120' > \"$2\" && chmod +x \"$2\"", "sh", concat(dir, "/run")],
+  )) {
+    false
+  } else {
+    let spawn = concat(concat("\"", concat(dir, "/run\""), " run --entry dag/gunbc/live_deploy/apply.dag --function live_deploy_apply_prod_role_wet </dev/null >/dev/null 2>&1 & echo $!"))
+    let pid = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", spawn, "sh"]))
+    if !deployment_execution_lease_pid_digits(s: pid) {
+      false
+    } else {
+      let verdict = match deployment_execution_lease_invocation_capture(
+        read: run_shell_command_capture(
+          command: deployment_execution_lease_invocation_capture_command(pid: pid as NonEmptyStr),
+          transport: LocalExec,
+        ),
+        expected_entry_file: entry,
+        expected_entry_function: fname,
+      ) {
+        InvocationCaptured { argv_tail: tail } =>
+          length(tail) == 5 &&
+            (match list_at_optional(xs: tail, index: 0) {
+              Present { value: v } => v == "run"
+              Absent => false
+            })
+        _ => false
+      }
+      let killed = w_exec_ok(w_argv(
+        program: w_uncataloged(name: "sh"),
+        arguments: ["-c", "kill \"$1\" 2>/dev/null; true", "sh", pid],
+      ))
+      verdict && killed
+    }
   }
 }
 
