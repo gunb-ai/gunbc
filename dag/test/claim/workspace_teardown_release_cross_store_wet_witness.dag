@@ -1,0 +1,85 @@
+module test.claim.workspace_teardown_release_cross_store_wet_witness
+
+// WORKSPACE-ROUTE ACQUISITION-IDENTITY CONSERVATION (S4b / L5).
+//
+// The workspace teardown release derives the presented acquisition fence from RECORDED material:
+// the acquisition root read from the persisted WorkspaceReservationPlan for THIS reservation
+// (WorkspaceAllocation.plan), the reservation's recorded slot, and its recorded acquired generation
+// -- never from the operated cell store's own root. This claim establishes the identity law that the
+// route relies on, on the real file store: an acquisition recorded in ANOTHER store, presented against
+// the operated store over the SAME slot, owner and generation, is refused BY THE IDENTITY CHECK ITSELF
+// (FileHoldReleaseNotEligible{HoldReleasePresentedForAnotherHold}), while the operated store's OWN
+// recorded authority is accepted (FileHoldReleasePlanned) -- and the operated store's hold is left HELD,
+// because assessment only reads. This is the discriminating control for the reconstruction the leaf
+// deletes: restoring the operated-store reconstruction (the red) makes the foreign presentation name
+// the operated hold and flips cross-store to DID-NOT-HOLD.
+//
+// SAFETY (manager wet-safety gate): fabric_allocation_assess_release is pure (file_hold_release_assess
+// reads the slot and compares; it never writes), so no claim here commits a release and the readiness
+// tail (persist_cell_readiness_write / workspace_advance_released_readiness) is structurally unreachable.
+// Every store touched is claim-owned: the single allocation store minted under a temp dir by
+// allocation_witness_run.
+
+import std.types { Bool, NonEmptyStr }
+import std.process { ProcessExit }
+import std.durable_compare_and_set { CasGeneration, cas_generation }
+import std.durable_exclusive_hold {
+  DurableHoldOwnerRef, DurableHoldReleaseRef, HoldSlotHeld, hold_fence_of, HoldReleasePresentedForAnotherHold,
+}
+import gunbc.durable_exclusive_hold_file_store {
+  FileHoldReleasePlanned, FileHoldReleaseNotEligible, observe_file_hold, file_hold_ref,
+}
+import gunbc.fabric.fabric_allocation_store {
+  FabricAllocationStore, fabric_allocation_acquire_hold, fabric_allocation_assess_release,
+}
+import gunbc.fabric.fabric_control_plane {
+  fabric_hold_owner, fabric_hold_release_ref, fabric_cell_allocation_key, fabric_money_reservation_ref,
+}
+import gunbc.workspace_allocation_release { workspace_release_reason }
+import test.claim.fabric.fabric_allocation_witness_store { allocation_witness_run }
+import test.claim.workspace_teardown_settlement_inhabitance_witness { settlement_fixture_reservation }
+
+test fn an_acquisition_recorded_in_another_store_is_refused_by_the_identity_law_itself() -> ProcessExit {
+  allocation_witness_run(template: "/tmp/gunbc_wscross.XXXXXX", claim: "an_acquisition_recorded_in_another_store_is_refused_by_the_identity_law_itself", body: fn(_bdir, b) {
+    match settlement_fixture_reservation() {
+      Absent => false
+      Present { value: reservation } => {
+        let money_reservation = fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
+        let cell_key = fabric_cell_allocation_key(slot: reservation.slot)
+        let owner = fabric_hold_owner(reservation: money_reservation)
+        let released_by = fabric_hold_release_ref(reason: workspace_release_reason)
+        match cas_generation(n: reservation.generation) {
+          Absent => false
+          Present { value: gen } => {
+            // The operated store B holds this reservation's cell under B's OWN recorded root.
+            let _acquired = fabric_allocation_acquire_hold(store: b, key: cell_key, owner: owner)
+            match observe_file_hold(root: b.root, key: cell_key) {
+              HoldSlotHeld { generation: _, owner: _ } => {
+                // (cross-store) authority recorded in ANOTHER store, presented over the same slot/owner/generation.
+                let foreign = hold_fence_of(hold: file_hold_ref(root: "/claim-owned-foreign-store-A" as NonEmptyStr, slot_key: cell_key), generation: gen)
+                let cross_refused = match fabric_allocation_assess_release(store: b, key: cell_key, owner: owner, presented: foreign, released_by: released_by) {
+                  FileHoldReleaseNotEligible { slot_key: _, refusal: HoldReleasePresentedForAnotherHold { presented: _, current: _ } } => true
+                  _ => false
+                }
+                // (same-store positive control) the operated store's own recorded authority is accepted -- proving
+                // the refusal above is specifically by resource identity, not a blanket refusal.
+                let own = hold_fence_of(hold: file_hold_ref(root: b.root, slot_key: cell_key), generation: gen)
+                let same_planned = match fabric_allocation_assess_release(store: b, key: cell_key, owner: owner, presented: own, released_by: released_by) {
+                  FileHoldReleasePlanned { plan: _ } => true
+                  _ => false
+                }
+                // Assessment wrote nothing: the hold is still held after both assessments.
+                let still_held = match observe_file_hold(root: b.root, key: cell_key) {
+                  HoldSlotHeld { generation: _, owner: _ } => true
+                  _ => false
+                }
+                cross_refused && same_planned && still_held
+              }
+              _ => false
+            }
+          }
+        }
+      }
+    }
+  })
+}
