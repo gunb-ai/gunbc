@@ -4,7 +4,7 @@ import std.algebra { Cons, Empty, fold_list, length, list_snoc_item }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.optional { Absent, Optional, Present }
 import std.types { List, String }
-import v2.compiler.fn_index_source { FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, FnIndexSourceRefusal, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_source, fn_index_source_of_home_read, fn_index_source_read }
+import v2.compiler.fn_index_source { FnIndexBodyUnloweredRefusal, FnIndexDecls, FnIndexDeclsRead, FnIndexDeclRefused, FnIndexSourceRefusal, FnIndexSourceUnreadRefusal, fn_arrow_decls_of_census_members, fn_arrow_decls_of_source, fn_index_census_source_read, fn_index_source_of_home_read, fn_index_source_read }
 import v2.compiler.module_file_read { home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.lens.wiring_liveness { FnArrowDecl, wiring_fn_dead_wires }
@@ -200,11 +200,11 @@ data refusal_probe_home: String = "fn_index_source_lowering_refusal_specimen"
 data refusal_probe_file: String = "src/v2/test/claim/fn_index_source_lowering_refusal_specimen.dag"
 
 fn refusal_probe_empty_body_text() -> String {
-  "module fn_index_source_lowering_refusal_specimen;\n\nfn refusal_probe_unlowerable() -> Bool { }\n"
+  "module fn_index_source_lowering_refusal_specimen\n\nfn refusal_probe_unlowerable() -> Bool { }\n"
 }
 
 fn refusal_probe_absent_body_text() -> String {
-  "module fn_index_source_lowering_refusal_specimen;\n\nfn refusal_probe_unlowerable() -> Bool\n"
+  "module fn_index_source_lowering_refusal_specimen\n\nfn refusal_probe_unlowerable() -> Bool\n"
 }
 
 fn refusal_probe_readied(text: String) -> FnIndexDecls {
@@ -228,6 +228,77 @@ fn refusal_probe_never_yields_a_skeleton(text: String) -> Bool {
 test fn a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton() -> Bool {
   refusal_probe_never_yields_a_skeleton(text: refusal_probe_empty_body_text())
     && refusal_probe_never_yields_a_skeleton(text: refusal_probe_absent_body_text())
+}
+
+// ---- THE CENSUS DOOR: THE ONE STATE WHERE A BODY IS GENUINELY NOT LOWERED -----------------------------------------------------
+
+// The full door refuses a planted text whose body the compiler cannot lower (the row above): the refusal is
+// then the READ's, which is true but says nothing about this producer, because a body-less text never reaches
+// it. The compiler's own census door -- `v2.compiler.normalize normalize_census`, which lowers every fn
+// member with `v2.compiler.body_lowering_fold body_lower_fn_decl_to_census_arrow` ("census grade: the
+// signature, never the body") -- is the one place a lowered fn Arrow exists WITHOUT a body edge, so the
+// producer's `FnIndexBodyUnloweredRefusal` arm is reachable only there, and that is where it is judged. The
+// same member text through the full door must still yield a declaration with its declared parameters: the
+// census refusal is about the missing body, not a blanket "the producer reads nothing".
+data census_probe_member: String = "refusal_probe_plain_member"
+
+fn refusal_probe_plain_body_text() -> String {
+  "module fn_index_source_lowering_refusal_specimen\n\nfn refusal_probe_plain_member(flag: Bool) -> Bool {\n  true\n}\n"
+}
+
+fn census_probe_decls() -> FnIndexDecls {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      fn_arrow_decls_of_census_members(
+        source: fn_index_census_source_read(
+          home: refusal_probe_home,
+          file: refusal_probe_file,
+          text: refusal_probe_plain_body_text(),
+          prepared: prepared,
+          lex: dag_prepared_lex()
+        ),
+        names: [census_probe_member]
+      )
+    Rejected { diagnostics: _ } =>
+      FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: refusal_probe_home, file: refusal_probe_file, cause: "the dag grammar could not be prepared" } }
+  }
+}
+
+fn census_bodyless_is_the_typed_body_refusal() -> Bool {
+  match census_probe_decls() {
+    FnIndexDeclsRead { decls: _ } => false
+    FnIndexDeclRefused { refusal: FnIndexBodyUnloweredRefusal { home: h, file: f, name: n, cause: c } } =>
+      h == refusal_probe_home && f == refusal_probe_file && n == census_probe_member
+        && c == "the lowered Arrow carries no ArrowBodyEdge"
+    FnIndexDeclRefused { refusal: _ } => false
+  }
+}
+
+fn full_door_declares_the_same_member() -> Bool {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match fn_arrow_decls_of_source(
+        source: fn_index_source_read(
+          home: refusal_probe_home,
+          file: refusal_probe_file,
+          text: refusal_probe_plain_body_text(),
+          prepared: prepared,
+          lex: dag_prepared_lex()
+        )
+      ) {
+        FnIndexDeclsRead { decls: decls } =>
+          match declared_from(decls: decls, name: census_probe_member) {
+            Present { value: d } => length(xs: d.params) == 1 && has_name(names: param_names(decl: d), wanted: "flag")
+            Absent => false
+          }
+        FnIndexDeclRefused { refusal: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn a_census_member_whose_body_is_never_lowered_yields_a_typed_refusal_and_never_a_skeleton() -> Bool {
+  census_bodyless_is_the_typed_body_refusal() && full_door_declares_the_same_member()
 }
 
 // A REFUSED MODULE is also never an empty pass: the producer answers with its cause carried, so "this module

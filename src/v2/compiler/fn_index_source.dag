@@ -46,8 +46,8 @@ module v2.compiler.fn_index_source
 import std.algebra { Cons, Empty, list_snoc_item }
 import std.optional { Absent, Optional, Present }
 import std.types { List, String }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_text_read }
-import v2.compiler.lexical_scope { ModuleRootBinding }
+import v2.compiler.module_file_read { HomeModuleCensusParsed, HomeModuleCensusUnread, HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_census_text_read, home_module_text_read }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
 import v2.compiler.normalized_tree { MemberDeclarationsNotRead, MemberDeclarationsRead, NormalizedTree }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
@@ -118,6 +118,70 @@ fn unread_file_text(file: Optional<String>) -> String {
   match file {
     Present { value: path } => path
     Absent => "<no derived file>"
+  }
+}
+
+// ---- THE CENSUS DOOR: THE SAME PRODUCER, A BODY THE COMPILER NEVER LOWERED ----------------------------------
+//
+// WHY THIS ARM EXISTS, AND WHY IT IS THE ONLY PLACE THE LOWERING REFUSAL IS REACHABLE. Through the full door a
+// fn member either lowers WITH its body -- the `ArrowBodyEdge` is there -- or the module never reaches this
+// producer at all: the front end refuses it, and the planted-text probes in
+// `v2.test.claim.fn_index_source_witness` answer with a READ refusal, which is a fact about the admission and
+// not about this producer. The one place the compiler produces a lowered fn Arrow WITHOUT a body is the census
+// arm (`v2.compiler.body_lowering_fold body_lower_fn_decl_to_census_arrow`, reached through
+// `v2.compiler.module_file_read home_module_census_text_read`): "census grade: the signature, never the body".
+// Judging that shape is what "a fn whose body does not lower yields a typed refusal, never a skeleton" MEANS,
+// and it is judgeable nowhere else -- so the producer reads the census door too, and refuses it here.
+//
+// THE PROJECTION IS STILL THE ONE PROJECTION. This arm calls the same `fn_arrow_decl_of_arrow` the module
+// projection calls; it adds no skeleton code, no parameter rule and no second encoding. It yields NO
+// declaration today, because a census member has no body to project. If that ever changes, this arm must route
+// into the module-level producer below rather than grow a projection of its own.
+//
+// THE MEMBER NAMES ARE INPUT, NEVER GUESSED. The census tree captures record and resource declaration names,
+// not fn kinds (`v2.compiler.normalized_tree CensusTree`), so only the caller -- which knows what it asked
+// for -- may say which members are functions. A name the root binds no node for is a refusal, not a skip: an
+// empty answer stays a fact about the members named and never becomes a way to hide a module nobody read.
+type FnIndexCensusSource
+  = FnIndexCensusReady { home: String, file: String, root: Node }
+  | FnIndexCensusUnread { home: String, file: String, cause: String }
+
+fn fn_index_census_source_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> FnIndexCensusSource {
+  match home_module_census_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex) {
+    HomeModuleCensusParsed { home: h, file: f, root: r } => FnIndexCensusReady { home: h, file: f, root: r }
+    HomeModuleCensusUnread { home: h, file: f, cause: c } => FnIndexCensusUnread { home: h, file: f, cause: c }
+  }
+}
+
+fn fn_arrow_decls_of_census_members(source: FnIndexCensusSource, names: List<String>) -> FnIndexDecls {
+  match source {
+    FnIndexCensusUnread { home: home, file: file, cause: cause } =>
+      FnIndexDeclRefused { refusal: FnIndexSourceUnreadRefusal { home: home, file: file, cause: cause } }
+    FnIndexCensusReady { home: home, file: file, root: root } =>
+      census_members(home: home, file: file, bindings: module_root_bindings(root: root), names: names, decls: [])
+  }
+}
+
+fn census_members(home: String, file: String, bindings: List<ModuleRootBinding>, names: List<String>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+  match names {
+    Empty => FnIndexDeclsRead { home: home, file: file, decls: decls }
+    Cons { head: name_text, tail: rest } => census_member_step(home: home, file: file, bindings: bindings, name_text: name_text, rest: rest, decls: decls)
+  }
+}
+
+fn census_member_step(home: String, file: String, bindings: List<ModuleRootBinding>, name_text: String, rest: List<String>, decls: List<FnArrowDecl>) -> FnIndexDecls {
+  let name = symbol_intern_lexeme(lexeme: name_text)
+  match binding_lookup(bindings: bindings, name: name) {
+    Absent =>
+      FnIndexDeclRefused { refusal: FnIndexProvenanceRefusal { home: home, file: file, name: name_text, cause: "a census member name the module root binds no lowered node for" } }
+    Present { value: node } =>
+      match fn_arrow_decl_of_arrow(home: home, file: file, name: name, name_text: name_text, member: node, test_marked: false) {
+        FnIndexMemberDecl { decl: decl } =>
+          census_members(home: home, file: file, bindings: bindings, names: rest, decls: list_snoc_item(xs: decls, item: decl))
+        FnIndexMemberSkipped { reason: _ } =>
+          census_members(home: home, file: file, bindings: bindings, names: rest, decls: decls)
+        FnIndexMemberRefused { refusal: refusal } => FnIndexDeclRefused { refusal: refusal }
+      }
   }
 }
 
