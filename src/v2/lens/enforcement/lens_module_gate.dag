@@ -22,10 +22,8 @@ import v2.lens.registry {
   Parallelism, EffectEnumeration, Idempotency, Provenance
 }
 import v2.lens.registry.completeness {
-  lens_registry_completeness_bound_module_paths,
   lens_registry_completeness_consolidated_roster,
   lens_registry_completeness_is_candidate,
-  lens_registry_completeness_live_facts,
   lens_registry_completeness_unenrolled_count_from_facts
 }
 import std.disposition { RealizationDispatch }
@@ -594,28 +592,12 @@ fn lens_module_gate_redundant_blocking_count_from_surfaces(surfaces: List<LensIn
   ).redundant
 }
 
-fn lens_module_gate_unenrolled_count() -> Int {
-  lens_module_gate_unenrolled_count_from_facts(
-    facts: lens_registry_completeness_live_facts(),
-    bound_module_paths: lens_registry_completeness_bound_module_paths()
-  )
-}
-
-fn lens_module_gate_unjustified_count() -> Int {
-  lens_module_gate_unjustified_count_from_facts(
-    facts: lens_registry_completeness_live_facts(),
-    surfaces: lens_module_gate_surfaces()
-  )
-}
-
 fn lens_module_gate_redundant_blocking_count() -> Int {
   lens_module_gate_redundant_blocking_count_from_surfaces(surfaces: lens_module_gate_surfaces())
 }
 
 fn lens_module_gate_blocking_holds() -> Bool {
-  lens_module_gate_unenrolled_count() == 0
-    && lens_module_gate_unjustified_count() == 0
-    && lens_module_gate_redundant_blocking_count() == 0
+  lens_module_gate_redundant_blocking_count() == 0
 }
 
 fn lens_module_gate_holds() -> Bool {

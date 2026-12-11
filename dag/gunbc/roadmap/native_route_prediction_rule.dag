@@ -250,7 +250,8 @@ data known_answer_cases: List<KnownAnswerCase> = [
 // THE COMMITTED LEDGER: every retained executed-pair observation of the emitted-compiler
 // field, independently enumerated from the archives' FIRE-META receipts (NOT generated from
 // this ledger -- the witness re-checks that the enumeration covers the contiguous seq range
-// 28 to 41 with no duplicates), classified under this rule. DUTY: when a new reading lands,
+// from the retained-window floor (28) through the LATEST COMMITTED READING in the carrier log
+// (gunbc.roadmap.native_route_reading::latest_reading), with no duplicates), classified under this rule. DUTY: when a new reading lands,
 // its observation is APPENDED HERE (append-only; never rewrite an earlier entry) in the same
 // PR that records the row, and each seal carries the ledger identity (ledger_identity).
 data ledger_entries: List<LedgerEntry> = [
@@ -380,8 +381,81 @@ data ledger_entries: List<LedgerEntry> = [
     authority: "host-facts per host-facts.tsv:executable_identity (r32 fix; the labelled compiler authority)" as NonEmptyStr,
     scored: true,
   },
+  // Appended by the reading-43 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. The seq-42 row is the omission this duty had missed:
+  // the r42 row landed without a ledger entry, so r43's pre-fire derivation ran on
+  // an incomplete ledger (5 eligible where 6 were due). The disposition was
+  // unaffected (6 consistent ObservedSame still force SAME_REQUIRED); r43's row
+  // discloses the deficit. These two entries shift ledger_identity from
+  // eb10457a57184975614101460bd699f71c1d65bde3ddc39fe2fa7a3ca0ca9e7e to the value
+  // computed over the 16 committed entries and named in that PR's body and row.
+  LedgerEntry {
+    comparison_seq: 42,
+    base_head_full: "36a21bc555bd920e03e75eb476a8276ec436d16a..0961b72a312484cec6ab9257a95bbc9d50a533b9" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  LedgerEntry {
+    comparison_seq: 43,
+    base_head_full: "2203ca2e1e0006f61e3194d58e0c5e537cc4c49e..dd2d38724b5f8e66822a7880e636342a32fdac56" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|010" as NonEmptyStr,
+    direction: ObservedSame,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  // Appended by the reading-44 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. Pair 888f3803e61..e40ec15acd8 (PR #17643), class
+  // 000|101 (four R-hits + one OTHER, either-endpoint, pinned rosters), measured
+  // DIFFERS across the arms under the labelled compiler authority -- the r44 score
+  // receipt confirms the cross-arm MEASUREMENT (arms DIFFER; the sealed-summary
+  // authoring error adjudicated in reading 44's row does not touch the direction).
+  // ledger_identity moves from
+  // 6e77f04499f7d54523cb0f08fd1c50b7e3147d254b39a75767181e2d3cd1980e (the value
+  // r44's seal derived against) to the value pinned by expected_ledger_identity below.
+  LedgerEntry {
+    comparison_seq: 44,
+    base_head_full: "888f3803e61321c6a6514b2d0b983bace756096f..e40ec15acd8cdf13d0df0f3310f8beafc672964f" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
+  // Appended by the reading-45 carrier PR per the ledger duty (manager ruling,
+  // quiet-bear-113, 2026-12-10): the reading that records a pair appends its OWN
+  // entry in the same change. Pair e83f9082493..ee3c1682a6a (PR #17595), class
+  // 000|001|010|011|101 (six R-hits, two E-hits, five S-hits, one S+E, sixteen
+  // OTHER, either-endpoint, pinned rosters R 164/1ad93244110b, E 279/df9cde7a9cce),
+  // measured DIFFERS across the arms under the labelled compiler authority -- the
+  // r45 score receipt confirms the cross-arm measurement (137 HOLD / 0 FAIL, the
+  // emitted-compiler, both seed fields DIFFERS held, rows SAME held) and the fired
+  // seal's differs= line and DIFFERS_REQUIRED body derivation attest the direction;
+  // ledger_identity moves from 1ab00d65bd159e7384b3eec57819345111622d22100b1aef53891db62a9e87df
+  // (the value r45's fired seal derived against, retained in
+  // receipts/r45-derivation-2026-12-10T19-35-42Z.txt.pre-append.txt) to the value
+  // pinned by expected_ledger_identity below.
+  LedgerEntry {
+    comparison_seq: 45,
+    base_head_full: "e83f90824939540952673663bc0b7a652cb825d9..ee3c1682a6aead9f61350baf4e4463301151eae2" as NonEmptyStr,
+    entry_rule_version: entry_rule_version_label,
+    class_tuple: "000|001|010|011|101" as NonEmptyStr,
+    direction: ObservedDiffers,
+    authority: labelled_compiler_authority,
+    scored: true,
+  },
 ]
 
+// Ledger identity pin (side chat on #17748 review, 2026-12-10): the rule witness
+// claim witness_ledger_identity_equals_the_pinned_literal asserts ledger_identity()
+// == this literal; every carrier PR updates it alongside its own append, so a silent
+// edit of any historical entry goes RED in-repo.
+data expected_ledger_identity: NonEmptyStr = "44235692857836e93fe15b5527e668fe0f5e735f89c0606297b26a6bfe08e89e" as NonEmptyStr
 // ---------------------------------------------------------------------------
 // DERIVATION (pure, total; the witness controls exercise exactly these functions)
 // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ module test.claim.native_route_prediction_rule_witness
 import std.types { NonEmptyStr, Bool, Int, List }
 import std.algebra { list_snoc_item, string_contains }
 import std.content_hash { sha256_hex_digest }
+import gunbc.roadmap.native_route_reading { latest_reading, native_route_readings }
 import gunbc.roadmap.native_route_prediction_rule {
   ContextEntry,
   IneligibleReading,
@@ -35,6 +36,7 @@ import gunbc.roadmap.native_route_prediction_rule {
   emitted_census_paths,
   unlabelled_compiler_authority,
   adoption_boundary_seq,
+  expected_ledger_identity,
 }
 
 // WITNESS SUITE FOR THE PREDICTION CLASS RULE (gunbc.roadmap.native_route_prediction_rule).
@@ -202,27 +204,51 @@ test fn witness_committed_ledger_replays_r34_forced_differs() -> Bool {
   }
 }
 
-// Ledger completeness against an INDEPENDENTLY enumerated population: the retained-pair
-// window is fixed here (readings 28 to 41 -- the oldest pair with complete both-arm FIRE-META
-// receipts through the latest sealed reading), and the ledger must cover it EXACTLY: every
-// expected seq present, no ledger seq outside the window, no duplicates, 14 entries. That
-// pins the ledger against this independently stated population, not against itself; the
-// committed driver (tools/native_route_prediction_driver.sh verify-pairs) then checks every
-// pinned base_head_full against git (both commits exist, head's parent is base, head is an
+// Ledger completeness against an INDEPENDENTLY enumerated population. The FLOOR of the
+// retained-pair window is fixed here (28 -- the oldest pair with complete both-arm FIRE-META
+// receipts); the TOP is DERIVED from the committed reading log itself: the carrier
+// gunbc.roadmap.native_route_reading is imported and latest_reading names the latest
+// committed seq. Every seq from the floor through that top must carry EXACTLY one ledger
+// entry: no duplicates, no ledger seq outside the range, length equal to the derived span.
+// A PINNED upper bound does not scale: the reading-43 PR found the earlier 28-to-41 pin let
+// the omitted reading-42 append pass unseen. With the bound derived, dropping any committed
+// reading's entry takes every_expected_seq_present -- and the claim -- RED. The committed
+// driver (tools/native_route_prediction_driver.sh verify-pairs) then checks every pinned
+// base_head_full against git (both commits exist, head's parent is base, head is an
 // ancestor of origin/main), and the seal protocol requires a ledger append in the same PR
-// that records a row. The r27 exclusion account (below) is what keeps 27 out.
-data ledger_expected_seqs: List<Int> = [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41] as List<Int>
+// that records a row. The r27 exclusion account (below) is what keeps 27 out: it sits below
+// the retained floor.
+data ledger_window_floor: Int = 28
+
+fn ledger_expected_range(lo: Int, hi: Int) -> List<Int> { ledger_range_step(lo: lo, hi: hi, acc: [] as List<Int>) }
+
+fn ledger_range_step(lo: Int, hi: Int, acc: List<Int>) -> List<Int> {
+  match lo > hi {
+    true => acc
+    false => ledger_range_step(lo: lo + 1, hi: hi, acc: list_snoc_item(xs: acc, item: lo))
+  }
+}
+
+fn int_list_length(xs: List<Int>) -> Int {
+  match xs.first() { Absent => 0, Present { value: _ } => 1 + int_list_length(xs: xs.skip(n: 1)) }
+}
 
 test fn witness_ledger_covers_the_retained_pair_window_exactly() -> Bool {
-  match ledger_length(ledger: ledger_entries) == 14 {
-    true => match all_ledger_seqs_in(ledger: ledger_entries, expected: ledger_expected_seqs) {
-      true => match every_expected_seq_present(expected: ledger_expected_seqs, ledger: ledger_entries) {
-        true => ledger_seqs_unique(rows: ledger_entries, seen: [] as List<Int>)
+  match latest_reading(rows: native_route_readings) {
+    Absent => false
+    Present { value: top_row } => match top_row.seq >= ledger_window_floor {
+      false => false
+      true => match int_list_length(xs: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq)) == ledger_length(ledger: ledger_entries) {
+        true => match all_ledger_seqs_in(ledger: ledger_entries, expected: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq)) {
+          true => match every_expected_seq_present(expected: ledger_expected_range(lo: ledger_window_floor, hi: top_row.seq), ledger: ledger_entries) {
+            true => ledger_seqs_unique(rows: ledger_entries, seen: [] as List<Int>)
+            false => false
+          }
+          false => false
+        }
         false => false
       }
-      false => false
     }
-    false => false
   }
 }
 
@@ -410,20 +436,49 @@ fn list_contains(xs: List<NonEmptyStr>, needle: NonEmptyStr) -> Bool {
   }
 }
 
-// The adoption boundary is PROSPECTIVE: strictly above every recorded reading, and at 42.
+// The adoption boundary is PROSPECTIVE and NEVER MOVES: the rule governs readings from 42 on,
+// and 42 was strictly above the latest recorded reading AT ADOPTION -- that literal is the pin.
+// Ledger entries at or above the boundary are lawful since the ledger-duty ruling (2026-12-10:
+// the reading that records a pair appends its OWN entry): they exist only for COMMITTED readings.
+// The completeness claim gives the bijection between entries and [ledger_window_floor ..
+// latest_reading]; the direct bound below re-checks that no entry runs ahead of the reading log.
+// (Before the ledger duty this claim asserted boundary ABOVE EVERY recorded entry; with entries
+// now recorded for post-adoption readings that encoding contradicted the duty and was replaced
+// by this check-against-the-log form. The boundary literal itself is unchanged.)
 test fn witness_adoption_is_prospective() -> Bool {
   match adoption_boundary_seq == 42 {
-    true => all_below(seq: adoption_boundary_seq, rows: ledger_entries)
     false => false
+    true => match latest_reading(rows: native_route_readings) {
+      Absent => false
+      Present { value: top_row } => match adoption_boundary_seq >= ledger_window_floor && adoption_boundary_seq <= top_row.seq {
+        false => false
+        true => all_entries_at_or_below(seq: top_row.seq, rows: ledger_entries)
+      }
+    }
   }
 }
 
-fn all_below(seq: Int, rows: List<LedgerEntry>) -> Bool {
+fn all_entries_at_or_below(seq: Int, rows: List<LedgerEntry>) -> Bool {
   match rows.first() {
     Absent => true
-    Present { value: e } => match e.comparison_seq < seq {
-      true => all_below(seq: seq, rows: rows.skip(n: 1))
+    Present { value: e } => match e.comparison_seq <= seq {
+      true => all_entries_at_or_below(seq: seq, rows: rows.skip(n: 1))
       false => false
     }
   }
+}
+
+// LEDGER IDENTITY PIN (side-chat follow-up on #17748, relayed by quiet-bear-113 2026-12-10):
+// the expected ledger_identity is a committed LITERAL in the authority module and this claim
+// re-derives it from ledger_entries with the rule's own ledger_identity() function. The
+// derived-window completeness control above forces every committed reading to HAVE an entry;
+// nothing in the repo forced the entry CONTENTS to be the ones the campaign sealed -- a silent
+// edit of a historical entry (e.g. flipping one direction) moved nothing else in the witness
+// suite. With the pin, any such edit moves ledger_canonical, moves ledger_identity, and takes
+// this claim RED. Duty: each carrier PR that appends an entry updates the literal in the SAME
+// change (the duty already touches this file), and the row names old and new identities.
+// RED control (tools/r44-claims-and-red.sh): flipping the seq-43 entry's measured direction in
+// a scratch checkout must fail this claim; the receipt records the failure and the restore.
+test fn witness_ledger_identity_equals_the_pinned_literal() -> Bool {
+  ledger_identity() == expected_ledger_identity
 }

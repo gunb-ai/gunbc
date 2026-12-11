@@ -18,7 +18,6 @@ import gunbc.compiler_frontend_program_interlock {
   SelfHostSeedRetirement,
   milestone_label,
 }
-import gunbc.emit_subject_clean_frontier { emit_ratchet_runner_cadence }
 import gunbc.rung_drop { RungDrop, Standing, Retired, TypedDeclaration, RetiredTypedDeclaration, Enumerated, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 import gunbc.rung_drop.v2_native_route_off_the_merge_path { v2_native_route_off_the_merge_path }
@@ -35,6 +34,7 @@ import gunbc.compiler_frontend_program_status {
   MissingInstrument,
   PhaseCargoExecutionFact,
   LiveTreeCompilePhaseMeasurement,
+  RosterCandidateSetWithoutCorpusScan,
   missing_instrument_label,
   needs,
   all_missing_instruments,
@@ -57,7 +57,6 @@ import gunbc.compiler_frontend_program_status {
   StartabilityNotDerivable,
   observe_outstanding,
   standing_from_evidence,
-  ratchet_observation_outstanding,
   MilestoneStandingClass,
   ClassClear,
   ClassOutstanding,
@@ -163,26 +162,6 @@ test fn the_emitter_population_unions_both_of_its_rosters() -> Bool {
     expected: emitter_expected_members())
 }
 
-// S4a'S WIRING, AS A RELATION RATHER THAN TODAY'S STATE. This arm used to assert that the
-// milestone reads OUTSTANDING, which is a live snapshot: the day the ratchet gains a scheduled
-// route the milestone goes Clear, this reds, and the closing move is to edit or delete it. Same
-// backward-running contract as the anti-inflation witness and the census fixture before it, and
-// the third instance of one shape in this file.
-//
-// What the arm was actually WORTH is the WIRING, which its fixture twin below cannot see: that
-// S4a's standing is derived from the ratchet cadence fold and not from something else. Rewiring
-// the milestone to a different population leaves the fold arm green and reds this one. Stated as
-// an equality between the milestone's members and the fold's own output, it checks exactly that
-// and moves on both sides at once, so progress cannot red it -- including the day both are empty.
-//
-// THE SELF-COMPARISON HERE IS THE CLAIM, NOT AN ORACLE, which is the opposite of the emitter arm
-// above and worth distinguishing rather than applying one rule to both. Comparing the milestone's
-// members against the fold's own output IS the wiring question -- whether milestone_status routes
-// to THIS fold and carries its list through the mint intact -- so there is nothing independent to
-// compare against and nothing is being smuggled in. The emitter arm's count clause was different:
-// it asked about the POPULATION, a question its two sources can answer independently, and re-derived
-// the answer from the producer instead. Executed proof this one discriminates: rewiring S4a off its
-// cadence fold reds it.
 // STANDING AND POPULATION MUST AGREE, WHICH IS STRICTLY MORE THAN "NOT NotDerivable". The previous
 // guard closed ONE of the three states standing_outstanding_members collapses, and paid for it with
 // a string comparison against "NOT-DERIVABLE" -- a textual copy of a label the coproduct already
@@ -248,17 +227,23 @@ test fn a_not_derivable_standing_never_agrees() -> Bool {
          expected: ["m"])
 }
 
-test fn the_ratchet_observation_milestone_is_wired_to_its_fold() -> Bool {
-  standing_agrees_with_population(
+// S4A RECORDS ITS OWN DELETION AS A LOSS, IN THE SAME GRAIN AS ITS NEIGHBOURS. The runner the
+// milestone enrolled (gunbc.instruments.emit_subject_clean_ratchet) was deleted as a whole-corpus
+// census in gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated
+// (layer 1). The milestone keeps its enum place and prerequisites; its status is NotDerivable and
+// its missing instrument names what a successor needs — a roster candidate set derived without a
+// whole-corpus fact scan. Asserted as the relation the S4b test beside it uses, so it goes red if
+// the arm is rewired to a different instrument or the milestone is quietly cleared.
+test fn the_ratchet_observation_milestone_records_its_deletion() -> Bool {
+  standing_is(
     s: milestone_status(m: SelfHostRatchetObservationEnrolled),
-    expected: ratchet_observation_outstanding(cadence: emit_ratchet_runner_cadence))
-}
-
-// AND THE FUNCTION BEHIND IT IS NOT CONSTANT, which is what keeps the arm above from being a
-// decoration: handed a cadence that HAS a scheduled route it returns the empty population.
-test fn the_ratchet_observation_fold_answers_both_ways() -> Bool {
-  count(ratchet_observation_outstanding(cadence: DiscoverySelection)) == 0
-    && count(ratchet_observation_outstanding(cadence: NoConsumer)) == 1
+    want: ClassNotDerivable
+  )
+    && any(
+      milestone_missing_instruments(m: SelfHostRatchetObservationEnrolled),
+      i => missing_instrument_label(i: i)
+        == missing_instrument_label(i: RosterCandidateSetWithoutCorpusScan)
+    )
 }
 
 // THE NATIVE-FLOOR MILESTONE IS WIRED TO ITS DROP ROW. The assertion is a relation, so it does not
