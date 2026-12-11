@@ -847,7 +847,10 @@ fn nullary_inhabitant_by_discriminant<T>(
 fn arrow_constant_member_codomain(arrow: Node) -> Optional<Node> {
   match arrow.kind {
     TypeNode { connective: Arrow } =>
-      if fold(arrow.children, init: false, f: fn(acc, e) { acc || edge_is_core(e: e, marker: ConstantMemberEdge) }) {
+      // RED CONTROL (keyed-read-conserves-declaration-kind-fn-vs-data): the CONVERSE mutation -- the
+      // marker's one shared reader ignores the marker (init true), so EVERY Arrow, a nullary `fn`
+      // included, is answered as a constant member and reads as `data`.
+      if fold(arrow.children, init: true, f: fn(acc, e) { acc || edge_is_core(e: e, marker: ConstantMemberEdge) }) {
         list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 1)
       } else {
         Absent
