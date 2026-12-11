@@ -49,3 +49,31 @@ fn fn_index_source_specimen_dead_let(seed: Bool) -> Bool {
   let dead = fn_index_source_specimen_underscore(kept: seed, _dropped: false)
   true
 }
+
+// TWO STRING LITERALS that differ ONLY in payload. The projection must keep the payload edges the compiler
+// built (`v2.extdeps.languages.dag dag_string_literal_node_from_lexeme` hangs the decoded value on the
+// `string_literal_value_field` edge, and `v2.compiler.body_lowering_fold
+// body_lower_string_literal_value_optional` reads the literal whole for exactly this reason); collapsed to the
+// token-class leaf these two bodies would spell identically, and no witness could tell the skeleton apart.
+fn fn_index_source_specimen_literal_alpha() -> Bool {
+  "alpha"
+}
+
+fn fn_index_source_specimen_literal_beta() -> Bool {
+  "beta"
+}
+
+// THE LEXICAL-SCOPE CONTROL, in two halves. A lambda may capture the OUTER parameter -- then the parameter is
+// wired, and the only thing in the body that mentions it is the lambda -- or it may bind a LOCAL of the SAME
+// SPELLING, which is not the parameter at all and must not keep the parameter live. The marshal removed
+// lambda-bound names from its live set for this reason; the projection may answer the same way only by what the
+// lowering establishes, never by re-spelling a scope of its own.
+fn fn_index_source_specimen_lambda_capture(captured: Bool) -> Bool {
+  let pick = fn(other) { captured }
+  pick(other: true)
+}
+
+fn fn_index_source_specimen_lambda_shadow(shadowed: Bool) -> Bool {
+  let pick = fn(shadowed) { shadowed }
+  pick(shadowed: true)
+}

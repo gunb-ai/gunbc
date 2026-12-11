@@ -9,7 +9,8 @@ import v2.compiler.module_file_read { home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.lens.wiring_liveness { FnArrowDecl, wiring_fn_dead_wires }
 import v2.std.compilers.body_lowering { ApplicationHeadFound, ApplicationHeadRefused, AtomHead, NotApplicationHead, application_head_read }
-import v2.std.node { Node, Symbol, symbol_lexeme }
+import v2.std.node { Edge, Node, Symbol, node_equal_ignoring_provenance, symbol_lexeme }
+import v2.extdeps.languages.dag { dag_string_literal_value_symbol_optional }
 
 
 // THE PRODUCER'S OWN WITNESS ROW: what the one declared `FnArrowDecl` producer
@@ -228,6 +229,75 @@ fn refusal_probe_never_yields_a_skeleton(text: String) -> Bool {
 test fn a_body_that_does_not_lower_yields_a_typed_refusal_and_never_a_skeleton() -> Bool {
   refusal_probe_never_yields_a_skeleton(text: refusal_probe_empty_body_text())
     && refusal_probe_never_yields_a_skeleton(text: refusal_probe_absent_body_text())
+}
+
+// ---- THE LITERAL PAYLOAD, AND THE LAMBDA'S OWN NAMES -------------------------------------------------------------------------
+
+// Payload-carrying atoms are the compiler's nodes and this projection does not rebuild them: the two literal
+// specimens below must arrive with their payloads, apart from each other. `dag_string_literal_value_symbol_optional`
+// is the compiler's own reader of the payload edge -- the witness reads, never reconstructs.
+fn literal_payloads(node: Node) -> List<String> {
+  match dag_string_literal_value_symbol_optional(node: node) {
+    Present { value: v } => literal_children(edges: node.children, acc: [ symbol_lexeme(sym: v) ])
+    Absent => literal_children(edges: node.children, acc: [])
+  }
+}
+
+fn literal_children(edges: List<Edge>, acc: List<String>) -> List<String> {
+  match edges {
+    Empty => acc
+    Cons { head: e, tail: rest } => literal_children(edges: rest, acc: append_texts(xs: payloads_of(e: e), acc: acc))
+  }
+}
+
+fn payloads_of(e: Edge) -> List<String> {
+  literal_payloads(node: child_of(e: e))
+}
+
+fn child_of(e: Edge) -> Node { e.target }
+
+fn append_texts(xs: List<String>, acc: List<String>) -> List<String> {
+  match xs {
+    Empty => acc
+    Cons { head: h, tail: rest } => append_texts(xs: rest, acc: list_snoc_item(xs: acc, item: h))
+  }
+}
+
+test fn two_string_literals_in_the_real_skeleton_stay_apart() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_literal_alpha") {
+    Present { value: a } =>
+      match declared_from(decls: decls, name: "fn_index_source_specimen_literal_beta") {
+        Present { value: b } =>
+          has_name(names: literal_payloads(node: a.output), wanted: "alpha")
+            && has_name(names: literal_payloads(node: b.output), wanted: "beta")
+            && !has_name(names: literal_payloads(node: a.output), wanted: "beta")
+            && !has_name(names: literal_payloads(node: b.output), wanted: "alpha")
+            && !node_equal_ignoring_provenance(a: a.output, b: b.output)
+        Absent => false
+      }
+    Absent => false
+  }
+}
+
+// The capture half: the outer parameter is mentioned ONLY inside the lambda body, and is still wired.
+test fn a_lambda_that_captures_the_outer_parameter_keeps_it_live() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_lambda_capture") {
+    Present { value: d } => !has_name(names: dead_wire_names(decl: d), wanted: "captured")
+    Absent => false
+  }
+}
+
+// The shadow half: a lambda-local binder of the SAME spelling is not the parameter. Reading the lambda-local
+// use as the parameter's would report the parameter wired and hide a dead wire -- the marshal's removal rule
+// exists for this case, and this row is what decides whether the lowering's own identities already cover it.
+test fn a_same_spelled_lambda_local_binding_does_not_keep_the_outer_parameter_live() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_lambda_shadow") {
+    Present { value: d } => has_name(names: dead_wire_names(decl: d), wanted: "shadowed")
+    Absent => false
+  }
 }
 
 // ---- THE CENSUS DOOR: THE ONE STATE WHERE A BODY IS GENUINELY NOT LOWERED -----------------------------------------------------
