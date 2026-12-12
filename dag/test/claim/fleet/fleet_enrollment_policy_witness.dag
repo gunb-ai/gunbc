@@ -6,7 +6,7 @@ import std.optional { Present, Absent }
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-  operator_host_srv9, operator_host_srv14, operator_host_mtcollins1,
+  operator_host_srv9, operator_host_srv14, operator_host_mtcollins1, operator_host_6ce85c,
 }
 import gunbc.fleet.fleet_enrollment {
   HostEnrollmentIntent,
@@ -18,6 +18,7 @@ import gunbc.fleet.fleet_enrollment {
   NoRunScopedFederation,
   RunScopedFederationNames,
   host_key_login_unavailable_reason,
+  dan_host_key_login_unanchored_reason,
   fleet_enrollments,
   apply_mode_for_host,
   reach_policy_for_host,
@@ -55,6 +56,19 @@ test fn srv3_is_refused_by_its_own_row() -> Bool {
   match host_reach_admission_for_fleet_host(host: operator_host_srv3) {
     HostReachAdmitted => false
     HostReachRefused { host: refused, reason: reason } => refused_naming(host: refused, expected: operator_host_srv3, reason: reason)
+  }
+}
+
+// dan (host-6ce85c) is enrolled before the fleet holds an anchor row or an access read for it, so its
+// row refuses reach with ITS OWN reason. The shared "host-key login unavailable" reason would be a
+// different, false fact about this host: the login exists, the fleet has not yet read it.
+test fn dan_is_refused_by_its_own_row_with_its_own_reason() -> Bool {
+  match host_reach_admission_for_fleet_host(host: operator_host_6ce85c) {
+    HostReachAdmitted => false
+    HostReachRefused { host: refused, reason: reason } =>
+      is_host(a: refused, b: operator_host_6ce85c)
+        && (reason as String) == (dan_host_key_login_unanchored_reason as String)
+        && (reason as String) != (host_key_login_unavailable_reason as String)
   }
 }
 
@@ -98,8 +112,17 @@ test fn a_machine_the_roster_does_not_carry_is_refused_by_name() -> Bool {
 
 // The row states a POLICY and carries no identity, so the machine a refusal names cannot be a value
 // copied onto the row: it is the machine that was queried. Folded over the whole roster, every refused
-// row answers for itself. (This is the mismatch that a `HostReachRefused { host: ... }` column would
-// have allowed to be written.)
+// row answers for itself, with the reason ITS row states. (This is the mismatch that a
+// `HostReachRefused { host: ... }` column would have allowed to be written.) Rows refuse for different
+// reasons -- an unavailable host-key login is not the same fact as a host the fleet has not yet anchored
+// or read -- so the reason is compared to the row's own, never to one shared constant.
+fn refused_row_reason(e: HostEnrollmentIntent) -> String {
+  match e.reach_policy {
+    HostKeyLoginAdmitted => ""
+    HostKeyLoginRefused { reason: r } => r as String
+  }
+}
+
 test fn a_refusal_always_names_the_host_queried() -> Bool {
   let refused_rows = filter(fleet_enrollments, e =>
     match e.reach_policy {
@@ -111,7 +134,7 @@ test fn a_refusal_always_names_the_host_queried() -> Bool {
       match host_reach_admission_for_fleet_host(host: e.host) {
         HostReachAdmitted => false
         HostReachRefused { host: refused, reason: reason } =>
-          is_host(a: refused, b: e.host) && (reason as String) == (host_key_login_unavailable_reason as String)
+          is_host(a: refused, b: e.host) && (reason as String) == refused_row_reason(e: e)
       })
 }
 
