@@ -472,6 +472,80 @@ fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
   }
 }
 
+// THE INTERPRETED-SERVE PARITY WITNESS (freshness-409-fresh / -stored): the reader's one exception,
+// witnessed on BOTH arms. The freshness law of gunbc.roadmap.roadmap_served_observation replaces a served
+// response's STATUS and carries its body over unchanged, so two boots of one program can answer the same
+// bytes under 200 and under 409 when the instance's served-observation index trails its event carrier --
+// state both arms share and this instrument does not stage. Each stem puts the 409 on the arm its name
+// says; both are expected to HOLD, and the reader's own report line has to appear in the verdict, because
+// an exception accepted in silence would be indistinguishable from a difference never looked at.
+fn interpreted_serve_parity_freshness_fresh_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-freshness-409-fresh" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "freshness-409-fresh"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (freshness-409-stored): the mirror of -fresh, the 409 on the
+// stored product's arm. See the -fresh row for why both arms need their own witness.
+fn interpreted_serve_parity_freshness_stored_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-freshness-409-stored" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "freshness-409-stored"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-freshness-503): identical bytes under 200 and 503. The
+// exception is 200-against-409 ONLY, so this must not be accepted; it is the boundary of the exception,
+// and the reason it refuses is the gate that refuses a 5xx on a route the entry owes.
+fn interpreted_serve_parity_red_freshness_503_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-freshness-503" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-freshness-503"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (clock-only-differs): the one member the reader normalises,
+// witnessed on its own. /instance.json appends role_singleton_self_report, whose observed_at_unix_millis
+// is read from clock_unix_millis_read once per request, so two boots of one stored program answer that
+// document with different digits and equal length -- a difference in a clock, not in the program. The
+// stem is expected to HOLD, and the reader's own sentence about the normalisation has to appear in the
+// verdict: an exception accepted in silence would be indistinguishable from a difference never looked at,
+// and that is how a one-member rule quietly becomes a rule about everything.
+fn interpreted_serve_parity_clock_only_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-clock-only-differs" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "clock-only-differs"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-instance-other-member): the boundary of that rule. The same
+// document with a DIFFERENT member moved -- the instance reads its stage as dev in the stored boot while
+// the clock digits match the fresh start's. One member is normalised and nothing else, so this is a
+// divergence between the two products: it must refuse, and the verdict has to point at where the two
+// texts part company.
+fn interpreted_serve_parity_red_instance_other_member_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-instance-other-member" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-instance-other-member"
+    }
+  }
+}
+
 fn native_serve_roadmap_binding() -> TargetBinding {
   TargetBinding {
     target: native_serve_roadmap_label()
@@ -1278,7 +1352,7 @@ fn instrument_bindings() -> List<TargetBinding> {
     emitted_crate_workspace_binding(),
     native_crypto_vectors_binding(), native_app_attest_binding(), dag_emit_real_grammar_round_trips_binding(),
     native_materialization_store_closure_binding(),
-    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_seam_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
+    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_seam_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), interpreted_serve_parity_freshness_fresh_binding(), interpreted_serve_parity_freshness_stored_binding(), interpreted_serve_parity_red_freshness_503_binding(), interpreted_serve_parity_clock_only_binding(), interpreted_serve_parity_red_instance_other_member_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
   ]
 }
 
