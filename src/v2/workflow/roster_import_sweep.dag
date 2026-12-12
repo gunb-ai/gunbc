@@ -6048,10 +6048,11 @@ fn roster_companion_tag_debug_dump_exit() -> ProcessExit {
                     + "PROBE_PAIRS " + fold_list(xs: roster_tag_param_pairs(xs: roster_tag_ctx_scrutiny(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup").param_atoms), empty: "", cons: fn(acc, p) { acc + p.name + "->" + p.head + " " }) + "\n"
                     + "PROBE_RAW " + fold_list(xs: roster_tag_ctx_scrutiny(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup").param_atoms, empty: "", cons: fn(acc, p) { acc + int_to_decimal_string(value: p.at) + ":" + p.lex + " " }) + "\n"
                   let ctx = roster_tag_context(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup", ret_head: "Optional")
+                  let probe_absent = "PROBE_ABSENT first=" + match sites { Cons { head: h, tail: _ } => roster_tag_atom_lex(lexemes: lexemes, at: h.start) _ => "?" } + " ctxhas251=" + match ctx_contains_start(starts: ctx.starts, want: 251), empty: "n", cons: fn(_a, _b) { "y" }) + " pairs=" + fold_list(xs: roster_tag_param_pairs(xs: roster_tag_ctx_scrutiny(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup").param_atoms), empty: "-", cons: fn(a, q) { a + q.name + ":" + q.head + "," }) + "\n"
                   let starts = fold_list(xs: ctx.provable_toplevel_starts, empty: "CTX_STARTS ", cons: fn(acc, s) { acc + int_to_decimal_string(value: s) + "," }) + "\n"
                   match roster_companion_outcome(sites: sites, companions: roster_companion_tag_debug_companion(), parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: scoped.tree.import_bindings, homes: roster_companion_tag_debug_homes()) {
-                    RosterClean => exit_failure(reason: "OUTCOME Clean\n" + carets + starts + items + caps + matches + "====\n" + dump)
-                    RosterRefused { reason: r } => exit_failure(reason: "OUTCOME Refused " + roster_refusal_text(reason: r) + "\n" + carets + starts + items + caps + matches + "====\n" + dump)
+                    RosterClean => exit_failure(reason: "OUTCOME Clean\n" + carets + probe_absent + starts + items + caps + matches + "====\n" + dump)
+                    RosterRefused { reason: r } => exit_failure(reason: "OUTCOME Refused " + roster_refusal_text(reason: r) + "\n" + carets + probe_absent + starts + items + caps + matches + "====\n" + dump)
                     other => exit_failure(reason: "OUTCOME " + roster_render_outcome(path: "control/debug_dump.dag", outcome: other) + "\n" + items + caps + matches + "====\n" + dump)
                   }
               }
