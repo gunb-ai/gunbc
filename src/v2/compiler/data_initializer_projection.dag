@@ -1,0 +1,881 @@
+module v2.compiler.data_initializer_projection
+
+// THE COMPILER OUTPUT THIS NODE OWNS
+// (gunbc.plans.interpreter_back_doors, node://resolved-data-initializer-projection-is-compiler-output).
+//
+// WHAT IT HANDS OVER. For a module the compiler has RESOLVED, the resolved initializer projection of each
+// of its `data` declarations: the constructor's declaring identity (which parent type, which variant arm),
+// the projection kind, and the value identity. v2.std.data_initializer_identity's readers read them.
+//
+// WHY THIS SITE IS THE EARLIEST BOUNDARY THAT HOLDS THE FACT. A constructor's parent type and arm, the kind
+// of projection an initializer is, and what a bare variant name resolves to are DECISIONS OF RESOLVE:
+// v2.compiler.resolve walks each reference, answers it against the closure's declarations, and writes the
+// answer into `occurrence_resolutions` as `BoundToDeclaration { identity: ResolvedToDeclaration { path } }`
+// (its one producer, resolved_reference_identity). Nothing upstream has that: the name-keyed read
+// (v2.compiler.module_file_read module_source_read) stops at parse and normalize, and normalize answers
+// scoping, not which declaration a constructor names. Nothing downstream is a better site: infer would
+// re-answer a question resolve has already answered, and the host's marshal
+// (src/v1/stage0/src/data_initializer_identity.rs marshal_data_initializer_projection_for_item) reaches the
+// same answer only by re-doing the resolution work — bare-name extraction off the item
+// (`authored_name_at`, `declared_type_bare_name`) plus type-environment lookups (`typed_module_for_path`,
+// `lookup_type_binding_in_importing_module`, `variant_value_from_typechecked_expr`,
+// `type_item_from_importing_module_type_env`) against the interpreter's typechecked context. This producer
+// reproduces none of that: it consumes the declaration identity the compiler already established, through
+// the compiler's own readers — the occurrence record for a reference's path,
+// `symbol_index_declared_payload_at` for arm-or-record, and v2.compiler.infer's
+// `infer_coproduct_path_of_variant_arm` for the arm's coproduct ("THE COPRODUCT IS THE ARM'S DECLARING
+// IDENTITY, NEVER THE PARENT OF ITS SPELLING"), imported and not restated. The authored spelling is never
+// read: where the marshal takes a bare name, this producer takes the bound path. That is also why the
+// same-spelled-arm case is decided here rather than guessed: `infer_coproduct_path_of_variant_arm` refuses a
+// CONTESTED declaring identity, and this producer answers with a refusal instead of choosing a spelling.
+//
+// THE CARRIER IS THE HAND-OFF, AND IT IS SEALED. `ResolvedInitializerProjections` is sole_constructor and
+// its only constructor is `resolved_initializer_projections_of` below: outside this module no value of that
+// type exists, so a projection cannot be hand-built, only produced. Rows reuse v2.std.decl_index DeclFact
+// (one row type, not a parallel one). The carrier records the subject it was produced for and the read key
+// that subject is stored at, both derived inside the producer, so a hand-named module or a borrowed path
+// cannot be recorded beside rows the compiler wrote for something else.
+//
+// TWO WALLS ON A ROW, NOT ONE. v2.std.data_initializer_identity admits a row's STRUCTURE (a DataItem whose
+// node carries a recognised projection kind); that is a shape test, and a hand-built row can satisfy it.
+// Whether a row is THIS PRODUCER'S is `resolved_initializer_projection_provenance_admit` below, which can
+// only be answered from the carrier's own rows. Provenance admission therefore lives with the compiler output
+// and structural admission with the reader, and neither is asked to answer the other's question. This module
+// imports v2.std.data_initializer_identity's shapes and not the other way round: std never imports the
+// compiler.
+//
+// UNIQUENESS, NOT CO-LOCATION. The PARTIAL structural predicates in test.claim.decl_facts_reflection_witness
+// pick the FIRST descendant carrying a label, which establishes co-location and nothing more; nothing here
+// inherits that. Every child this producer reads comes from a unique-child lookup (core_child_lookup answers
+// NamedChildAmbiguous, and then refuses, on a duplicated marker), and every label it mints is minted exactly
+// once — `dip_named_edge` is the only way an edge enters a projection node, and each minting site calls it
+// once per label. A consumer that needs "exactly one" asks v2.std.data_initializer_identity
+// projection_named_child, which counts the labelled edges instead of taking the first.
+
+import std.algebra { Cons, Empty, fold_list, length, list_append, list_snoc_item, map_lookup }
+import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrencePending, OccurrenceSynthetic }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.types { List }
+import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
+import v2.compiler.infer {
+  infer_coproduct_path_of_variant_arm,
+  inferred_facts_grounding_derived
+}
+import v2.compiler.inferred_tree { ConstructTypeAbsentCause, InferredTree, NotDerivedSite }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.compiler.resolve {
+  BoundAdmittedKernelName,
+  BoundByExpectedType,
+  BoundByGeneratedReference,
+  BoundByGrammarTokenClass,
+  BoundByLanguageModelMint,
+  BoundByLexicalBinder,
+  BoundCollectionRosterRung,
+  BoundToDeclaration,
+  BoundToParameter,
+  BoundToTypeParameter,
+  OccurrenceResolution,
+  ResolvedReferenceIdentity,
+  ResolvedToDeclaration,
+  ResolvedToKernelSymbol,
+  ResolvedTree
+}
+import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
+import v2.std.data_initializer_identity {
+  DataInitializerProjectionRow,
+  ProjectionRowAdmitted,
+  ProjectionRowKindNotDataItem,
+  ProjectionRowKindUnrecognized,
+  data_initializer_projection_structural_admit
+}
+import v2.std.decl_index { DataItem, DeclFact, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem }
+import v2.std.node {
+  ArrowBodyEdge,
+  Atom,
+  Authored,
+  ComputationNode,
+  ConstantMemberEdge,
+  Edge,
+  Node,
+  NotADeclaration,
+  OccurrenceSynthetic,
+  Symbol,
+  TypeNode,
+  edge_is_core,
+  node_equal_ignoring_provenance,
+  symbol_intern_lexeme
+}
+import v2.std.node_query {
+  ConstructTagAuthored,
+  ConstructTagElided,
+  NamedChildAmbiguous,
+  NamedChildFound,
+  NamedChildMissing,
+  NotAConstruct,
+  construct_field_edges,
+  construct_tag_reading,
+  core_child_lookup
+}
+import v2.std.qualified_name {
+  QualifiedName,
+  declaration_reference_path_optional,
+  qualified_name_last_segment,
+  qualified_name_snoc
+}
+import v2.std.symbol_index {
+  RecordTypePayload,
+  VariantArmPayload,
+  symbol_index_declared_payload_at,
+  symbol_index_lookup
+}
+import v2.std.text { String }
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE CARRIER
+// ONE PRODUCER'S OUTPUT, AND THE ONLY VALUE OF THIS TYPE THERE IS. `rows` are DeclFact rows (the one row
+// type this repository has for a declaration) whose `node` is the projection node, in the shape
+// v2.std.data_initializer_identity reads. `module` is the resolved subject's own dotted identity and `read_at`
+// the file the name-keyed route reads that subject at; BOTH are read off the resolution and the layout law
+// inside the producer, so no caller supplies either. A consumer therefore cannot be handed rows for a module
+// the compiler did not resolve, nor rows filed under a read key that subject is not stored at.
+type ResolvedInitializerProjections sole_constructor {
+  module: String
+  read_at: String
+  rows: List<DeclFact>
+}
+
+// WHAT THE READER IS GIVEN: the carrier's own rows. This is the only door out of the carrier, so a consumer
+// that holds rows holds them because the producer wrote them.
+fn resolved_initializer_projection_rows(projections: ResolvedInitializerProjections) -> List<DeclFact> {
+  projections.rows
+}
+
+fn resolved_initializer_projection_module(projections: ResolvedInitializerProjections) -> String {
+  projections.module
+}
+
+fn resolved_initializer_projection_read_at(projections: ResolvedInitializerProjections) -> String {
+  projections.read_at
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// PROVENANCE: WHETHER A ROW IS THIS PRODUCER'S
+// ────────────────────────────────────────────────────────────────────────────
+// TWO WALLS, DELIBERATELY SEPARATE. v2.std.data_initializer_identity's admission
+// (data_initializer_projection_structural_admit) answers a STRUCTURAL question — is this a DataItem row whose
+// node carries a recognised projection kind — and nothing else; a row can be hand-built to satisfy it. This
+// answers the PROVENANCE question, and it can only be answered where the resolved output is: is this row one
+// of the rows the compiler wrote for the subject it resolved. The std reader never imports this module; this
+// module imports std's structural judgement and composes it with the carrier's own rows, so neither wall can
+// be waived by editing the other.
+type DataInitializerProjectionProvenance
+  = ProjectionProvenanceAdmitted { fact: DeclFact }
+  | ProjectionProvenanceNotProduced { qualified_name: String, subject: String }
+  | ProjectionProvenanceStructurallyRefused { refusal: DataInitializerProjectionRow }
+
+fn resolved_initializer_projection_provenance_admit(
+  projections: ResolvedInitializerProjections,
+  candidate: DeclFact
+) -> DataInitializerProjectionProvenance {
+  match data_initializer_projection_structural_admit(fact: candidate) {
+    ProjectionRowKindNotDataItem { qualified_name: qualified_name, item: item } =>
+      ProjectionProvenanceStructurallyRefused {
+        refusal: ProjectionRowKindNotDataItem { qualified_name: qualified_name, item: item }
+      }
+    ProjectionRowKindUnrecognized { qualified_name: qualified_name, projection_kind: projection_kind } =>
+      ProjectionProvenanceStructurallyRefused {
+        refusal: ProjectionRowKindUnrecognized {
+          qualified_name: qualified_name,
+          projection_kind: projection_kind
+        }
+      }
+    ProjectionRowAdmitted { fact: fact } =>
+      if dip_rows_write(rows: projections.rows, candidate: fact) {
+        ProjectionProvenanceAdmitted { fact: fact }
+      } else {
+        ProjectionProvenanceNotProduced {
+          qualified_name: fact.qualified_name,
+          subject: projections.module
+        }
+      }
+  }
+}
+
+// WRITTEN BY THE PRODUCER, EXACTLY: some row of the carrier carrying the candidate's whole identity — item
+// kind, declaration name, qualified name, read key, and the projection node compared by the compiler's own
+// structural node equality (v2.std.node node_equal_ignoring_provenance). Every field is asked, so a row that
+// borrows the qualified name of a produced row while substituting the projection node, the kind or the read
+// key is refused. Folded over all rows, never first-matched, so a duplicated row cannot make the answer
+// depend on which copy is reached first.
+fn dip_rows_write(rows: List<DeclFact>, candidate: DeclFact) -> Bool {
+  fold_list(
+    xs: rows,
+    empty: false,
+    cons: fn(acc, row) {
+      if acc {
+        true
+      } else {
+        dip_row_is_the_written_one(row: row, candidate: candidate)
+      }
+    }
+  )
+}
+
+fn dip_row_is_the_written_one(row: DeclFact, candidate: DeclFact) -> Bool {
+  row.qualified_name == candidate.qualified_name
+    && row.name == candidate.name
+    && row.rel_path == candidate.rel_path
+    && dip_item_kinds_agree(left: row.kind, right: candidate.kind)
+    && node_equal_ignoring_provenance(a: row.node, b: candidate.node)
+}
+
+fn dip_item_kinds_agree(left: ItemKind, right: ItemKind) -> Bool {
+  match left {
+    DataItem => match right {
+      DataItem => true
+      FnItem => false
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => false
+    }
+    FnItem => match right {
+      DataItem => false
+      FnItem => true
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => false
+    }
+    TypeItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => true
+      ServiceItem => false
+      OtherItem => false
+    }
+    ServiceItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => false
+      ServiceItem => true
+      OtherItem => false
+    }
+    OtherItem => match right {
+      DataItem => false
+      FnItem => false
+      TypeItem => false
+      ServiceItem => false
+      OtherItem => true
+    }
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE PRODUCER
+// ────────────────────────────────────────────────────────────────────────────
+
+// WHAT CAN STOP THE PRODUCER, AND WHERE. Each arm names a fact that made the projection unavailable; none of
+// them is "the row is missing", and none of them is reported as a projection.
+type ResolvedInitializerProjectionRefusal
+  = ProjectionCheckedTreeNotOfThisResolution { subject: String }
+  | ProjectionSubjectCarriesNoDeclarations { subject: String }
+  | ProjectionMemberAbsentFromIndex { qualified_name: String }
+  | ProjectionMemberTypeUnresolved {
+      qualified_name: String,
+      site: Optional<NotDerivedSite>,
+      cause: Optional<ConstructTypeAbsentCause>
+    }
+  | ProjectionSubjectReadKeyUnderivable { subject: String, cause: String }
+
+type ResolvedInitializerProjectionOutcome
+  = ResolvedInitializerProjectionsProduced { projections: ResolvedInitializerProjections }
+  | ResolvedInitializerProjectionsRefused { refusal: ResolvedInitializerProjectionRefusal }
+
+// FOR EVERY `data` DECLARATION OF A RESOLVED SUBJECT, ITS PROJECTION ROW — handed the compiler's resolved
+// output AND the checked output taken from it.
+//
+// Enumeration is the module root's own declaration bindings
+// (v2.compiler.lexical_scope module_root_declaration_bindings), and a declaration is a `data` constant exactly
+// when its Arrow carries the ConstantMemberEdge marker whose one producer is
+// v2.compiler.body_lowering_fold body_lower_data_decl_to_member — the same test
+// v2.std.node_query arrow_constant_member_codomain applies, so enumeration and typing cannot disagree about
+// which members are constants. The initializer is the Arrow's ArrowBodyEdge child, read with the unique-child
+// lookup: an Arrow carrying that marker twice is refused, not first-matched.
+//
+// WHY THE CHECKED TREE IS HANDED OVER RATHER THAN REDERIVED. The projection itself is a resolution fact (see
+// the header), so every answer it gives comes out of `resolved`. What the checked tree adds is the compiler's
+// own judgement that each member's initializer TYPE RESOLVED — infer's grounding, which is the first place
+// anything says whether an initializer denotes anything at all — and a producer of declaration facts has no
+// business answering "here is the projection" for a member the compiler could not type. So the producer
+// consumes `v2.compiler.refinement_discharge infer_and_discharge`'s output, requires it to be the checked
+// output OF THIS resolution (`checked.root` is the same node as `resolved.root`; derivation preserves the
+// root, so a tree taken from a different resolution, or hand-built, is refused), and refuses at the first
+// member whose initializer carries no derived grounding. It reads none of the projection answers out of the
+// checked tree: no second owner of the resolution fact appears.
+fn resolved_initializer_projections_of(
+  resolved: ResolvedTree,
+  checked: InferredTree,
+  subject: QualifiedName
+) -> ResolvedInitializerProjectionOutcome {
+  let subject_text = dip_path_text(path: subject)
+  if !node_equal_ignoring_provenance(a: checked.root, b: resolved.root) {
+    ResolvedInitializerProjectionsRefused {
+      refusal: ProjectionCheckedTreeNotOfThisResolution { subject: subject_text }
+    }
+  } else {
+    match dip_read_key_of(subject_text: subject_text) {
+      DipReadKeyRefused { cause: cause } =>
+        ResolvedInitializerProjectionsRefused {
+          refusal: ProjectionSubjectReadKeyUnderivable { subject: subject_text, cause: cause }
+        }
+      DipReadKeyDerived { read_at: read_at } =>
+        match dip_build_rows(
+          resolved: resolved,
+          checked: checked,
+          subject: subject,
+          subject_text: subject_text,
+          read_at: read_at,
+          bindings: module_root_declaration_bindings(root: resolved.root)
+        ) {
+          DipBuildRefused { refusal: refusal } =>
+            ResolvedInitializerProjectionsRefused { refusal: refusal }
+          DipBuiltRows { rows: rows } =>
+            if length(xs: rows) == 0 {
+              ResolvedInitializerProjectionsRefused {
+                refusal: ProjectionSubjectCarriesNoDeclarations { subject: subject_text }
+              }
+            } else {
+              ResolvedInitializerProjectionsProduced {
+                projections: ResolvedInitializerProjections {
+                  module: subject_text,
+                  read_at: read_at,
+                  rows: rows
+                }
+              }
+            }
+        }
+    }
+  }
+}
+
+// THE FILE THE NAME-KEYED ROUTE READS THE SUBJECT AT, DERIVED AND NOT SUPPLIED: the same law
+// module_source_read composes (v2.compiler.source_authority module_file over
+// v2.cli.repository_layout repository_storage_layout), so the projection's read key is the subject's own read
+// key and no other path can be recorded beside these rows.
+type DipReadKey = DipReadKeyDerived { read_at: String } | DipReadKeyRefused { cause: String }
+
+fn dip_read_key_of(subject_text: String) -> DipReadKey {
+  match module_file(layout: repository_storage_layout(), name: subject_text) {
+    ModuleFileDerived { file: file } =>
+      DipReadKeyDerived { read_at: repository_path_of_module_file(file: file) }
+    ModuleNameUnderivable { name: _, cause: cause } => DipReadKeyRefused { cause: cause }
+  }
+}
+
+// INTERNAL: the rows under construction in binding order, or the first refusal met. A member is a declaration
+// of THIS resolution only when the guarded index reader (v2.std.symbol_index symbol_index_lookup, absent when
+// more than one claimant binds the position) carries its own path: subject + member name. A name the index
+// does not carry is not a declaration this compiler resolved, so it gets a refusal naming it rather than an
+// absent row a consumer could read as "the module has no such member".
+type DipRowBuild = DipBuiltRows { rows: List<DeclFact> } | DipBuildRefused { refusal: ResolvedInitializerProjectionRefusal }
+
+fn dip_build_rows(
+  resolved: ResolvedTree,
+  checked: InferredTree,
+  subject: QualifiedName,
+  subject_text: String,
+  read_at: String,
+  bindings: List<ModuleRootBinding>
+) -> DipRowBuild {
+  match bindings {
+    Empty => DipBuiltRows { rows: [] }
+    Cons { head: binding, tail: rest } =>
+      if dip_arrow_is_data_constant(arrow: binding.declaration) {
+        let member_path = qualified_name_snoc(qn: subject, segment: binding.name)
+        let qualified_name = concat(subject_text, ".", binding.name as String)
+        match symbol_index_lookup(index: resolved.symbol_index, qualified_path: member_path) {
+          Absent =>
+            DipBuildRefused {
+              refusal: ProjectionMemberAbsentFromIndex { qualified_name: qualified_name }
+            }
+          Present { value: _ } =>
+            match dip_member_grounding(checked: checked, arrow: binding.declaration) {
+              DipMemberGrounded =>
+                match dip_build_rows(
+                  resolved: resolved,
+                  checked: checked,
+                  subject: subject,
+                  subject_text: subject_text,
+                  read_at: read_at,
+                  bindings: rest
+                ) {
+                  DipBuildRefused { refusal: refusal } => DipBuildRefused { refusal: refusal }
+                  DipBuiltRows { rows: rows } =>
+                    DipBuiltRows {
+                      rows: list_snoc_item(
+                        xs: rows,
+                        item: DeclFact {
+                          qualified_name: qualified_name,
+                          name: binding.name as String,
+                          kind: DataItem,
+                          node: dip_projection_node(resolved: resolved, arrow: binding.declaration),
+                          rel_path: read_at
+                        }
+                      )
+                    }
+                }
+              DipMemberNotGrounded { site: site, cause: cause } =>
+                DipBuildRefused {
+                  refusal: ProjectionMemberTypeUnresolved {
+                    qualified_name: qualified_name,
+                    site: site,
+                    cause: cause
+                  }
+                }
+            }
+        }
+      } else {
+        dip_build_rows(
+          resolved: resolved,
+          checked: checked,
+          subject: subject,
+          subject_text: subject_text,
+          read_at: read_at,
+          bindings: rest
+        )
+      }
+  }
+}
+
+// WHETHER INFER GROUNDED THE INITIALIZER. The decision goes through the established reader
+// v2.compiler.infer inferred_facts_grounding_derived; the grounding is then matched again ONLY to report
+// which derivation site stopped (GroundingNotDerived's `site`/`cause`), never to answer the question twice.
+// An initializer with no inferred fact at all, or one infer grounded as having no value, is refused the same
+// way. No node is typed here: a member whose type the compiler did not derive produces no projection.
+type DipMemberGrounding
+  = DipMemberGrounded
+  | DipMemberNotGrounded {
+      site: Optional<NotDerivedSite>,
+      cause: Optional<ConstructTypeAbsentCause>
+    }
+
+fn dip_member_grounding(checked: InferredTree, arrow: Node) -> DipMemberGrounding {
+  match core_child_lookup(root: arrow, marker: ArrowBodyEdge) {
+    NamedChildFound { target: body } =>
+      match checked.facts.lookup(body) {
+        Absent =>
+          DipMemberNotGrounded { site: optional_absent(), cause: optional_absent() }
+        Present { value: facts } =>
+          if inferred_facts_grounding_derived(facts: facts) {
+            DipMemberGrounded
+          } else {
+            match facts.grounding {
+              GroundingNotDerived { node: _, site: site, cause: cause } =>
+                DipMemberNotGrounded { site: optional_present(value: site), cause: cause }
+              GroundingNoValue { node: _ } =>
+                DipMemberNotGrounded { site: optional_absent(), cause: optional_absent() }
+              DerivedGrounding { grounding: _ } => DipMemberGrounded
+            }
+          }
+      }
+    // No body, or a doubly marked one: there is no initializer node for infer to have grounded. The
+    // projection node records that distinction (absent subject / refused resolution); the reader's own
+    // recognised-kind admission is what refuses it, and this gate does not overwrite it.
+    NamedChildMissing => DipMemberGrounded
+    NamedChildAmbiguous => DipMemberGrounded
+  }
+}
+
+// WHAT THE INITIALIZER IS, AS RESOLVE LEFT IT
+// ────────────────────────────────────────────────────────────────────────────
+
+// The four things an initializer can be, read off the RESOLVED tree: a construct (a tag reference plus the
+// authored field edges), a bare reference (what a nullary arm is), neither of those (a literal, an arithmetic
+// expression — a value that is not a variant value at all), or no body at all. The classifiers are the
+// compiler's own: construct_tag_reading is the one classifier of a construct tag, and
+// declaration_reference_path_optional is the one reader of a resolved reference's path.
+type DipInitializer
+  = DipConstruct { tag: Node, fields: List<Edge> }
+  | DipReference { reference: Node }
+  | DipNotAConstructor
+  | DipAbsent
+  | DipBodyAmbiguous
+
+fn dip_initializer(arrow: Node) -> DipInitializer {
+  match core_child_lookup(root: arrow, marker: ArrowBodyEdge) {
+    NamedChildFound { target: body } => dip_classify(node: body)
+    NamedChildMissing => DipAbsent
+    NamedChildAmbiguous => DipBodyAmbiguous
+  }
+}
+
+fn dip_classify(node: Node) -> DipInitializer {
+  match construct_tag_reading(n: node) {
+    ConstructTagAuthored { reference: tag } => DipConstruct { tag: tag, fields: construct_field_edges(n: node) }
+    ConstructTagElided => DipNotAConstructor
+    NotAConstruct =>
+      if dip_reference_is_present(node: node) {
+        DipReference { reference: node }
+      } else {
+        DipNotAConstructor
+      }
+  }
+}
+
+fn dip_reference_is_present(node: Node) -> Bool {
+  match declaration_reference_path_optional(node: node) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE BOUND IDENTITY OF ONE REFERENCE
+// ────────────────────────────────────────────────────────────────────────────
+
+// Resolve's own record for the reference's occurrence, and nothing else: the occurrence key comes from the
+// node the compiler minted, the record is read out of the resolved tree's `occurrence_resolutions`, and only
+// `BoundToDeclaration` naming a corpus declaration answers with a path. Every other arm — a lexical binder, a
+// parameter, a type parameter, a kernel builtin, a grammar token class, a language-model mint, a collection
+// roster rung, an elided head answered by its expected type, a generated reference — is reported as
+// not-bound rather than being read as though it had bound the constructor's declaration.
+type DipBoundIdentity
+  = DipBoundTo { path: QualifiedName }
+  | DipNotBound
+
+fn dip_bound_path(resolved: ResolvedTree, reference: Node) -> DipBoundIdentity {
+  match dip_minted_occurrence(node: reference) {
+    Absent => DipNotBound
+    Present { value: id } =>
+      match map_lookup(m: resolved.occurrence_resolutions, key: id) {
+        Present { value: record } => dip_binding_path(binding: record.binding)
+        Absent => DipNotBound
+      }
+  }
+}
+
+fn dip_binding_path(binding: OccurrenceResolution) -> DipBoundIdentity {
+  match binding {
+    BoundToDeclaration { identity: identity } => dip_identity_path(identity: identity)
+    BoundAdmittedKernelName { identity: _ } => DipNotBound
+    BoundByExpectedType { identity: _ } => DipNotBound
+    BoundByGeneratedReference { identity: _ } => DipNotBound
+    BoundByGrammarTokenClass { token_class: _ } => DipNotBound
+    BoundByLanguageModelMint { identity: _ } => DipNotBound
+    BoundByLexicalBinder { binding: _ } => DipNotBound
+    BoundCollectionRosterRung { identity: _ } => DipNotBound
+    BoundToParameter { path: _ } => DipNotBound
+    BoundToTypeParameter { canonical: _ } => DipNotBound
+  }
+}
+
+fn dip_identity_path(identity: ResolvedReferenceIdentity) -> DipBoundIdentity {
+  match identity {
+    ResolvedToDeclaration { path: path } => DipBoundTo { path: path }
+    ResolvedToKernelSymbol { symbol: _ } => DipNotBound
+  }
+}
+
+fn dip_minted_occurrence(node: Node) -> Optional<OccurrenceId> {
+  match node.occurrence_id {
+    OccurrenceMinted { id: id } => optional_present(value: id)
+    OccurrenceProjected { id: id, caused_by: _ } => optional_present(value: id)
+    OccurrenceSynthetic => optional_absent()
+    OccurrencePending { caused_by: _ } => optional_absent()
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE PROJECTION NODES
+// ────────────────────────────────────────────────────────────────────────────
+// The shapes are the ones v2.std.data_initializer_identity reads and the host marshal marshals, named here
+// once: DataInitializerRecordProjection (constructor_identity plus the authored field edges),
+// DataInitializerPlainRecordProjection (parent_type plus the authored field edges),
+// DataInitializerNullaryProjection (value_identity, with constructor_identity beside it),
+// DataInitializerConstructorResolutionRefusedProjection and
+// DataInitializerTypecheckedSubjectAbsentProjection (the fail-closed refusals), and the value-identity kinds
+// ResolvedVariantValueProjection / VariantValueResolutionMissingProjection / NotVariantValueProjection.
+
+fn dip_projection_node(resolved: ResolvedTree, arrow: Node) -> Node {
+  match dip_initializer(arrow: arrow) {
+    // An absent initializer and a DOUBLY marked one are different answers: the first says the compiler left
+    // no subject to project, the second says the tree it left is not readable as one initializer. Neither is
+    // read as the other.
+    DipAbsent => dip_projection(kind: ^DataInitializerTypecheckedSubjectAbsentProjection, edges: [])
+    DipBodyAmbiguous => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+    DipNotAConstructor => dip_not_variant_value()
+    DipConstruct { tag: tag, fields: fields } =>
+      dip_construct_projection(resolved: resolved, tag: tag, fields: fields)
+    DipReference { reference: reference } => dip_nullary_projection(resolved: resolved, reference: reference)
+  }
+}
+
+// A construct: the tag's bound identity decides everything. An arm of a coproduct is a record projection
+// (constructor -> parent type and arm); a plain record type is a plain-record projection (parent type only,
+// there is no arm to name); a tag resolve did not bind, or bound to something that is not a declared
+// constructor payload, is refused by name — never read through its spelling.
+fn dip_construct_projection(resolved: ResolvedTree, tag: Node, fields: List<Edge>) -> Node {
+  match dip_bound_path(resolved: resolved, reference: tag) {
+    DipNotBound => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+    DipBoundTo { path: path } =>
+      match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+        Present { value: VariantArmPayload } =>
+          match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+            Absent => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+            Present { value: coproduct } =>
+              dip_projection(
+                kind: ^DataInitializerRecordProjection,
+                edges: list_append(
+                  left: [dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))],
+                  right: dip_field_edges(resolved: resolved, fields: fields)
+                )
+              )
+          }
+        Present { value: RecordTypePayload } =>
+          dip_projection(
+            kind: ^DataInitializerPlainRecordProjection,
+            edges: list_append(
+              left: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))],
+              right: dip_field_edges(resolved: resolved, fields: fields)
+            )
+          )
+        Absent => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+      }
+  }
+}
+
+// A bare name as initializer: the nullary case. A bound arm is a nullary projection whose value_identity is
+// the resolved variant value and whose constructor_identity names the same constructor; a bound plain record
+// type is a plain record with no fields; a name that is not a declared constructor payload is not a variant
+// value at all.
+fn dip_nullary_projection(resolved: ResolvedTree, reference: Node) -> Node {
+  match dip_bound_path(resolved: resolved, reference: reference) {
+    DipNotBound => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+    DipBoundTo { path: path } =>
+      match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+        Present { value: VariantArmPayload } =>
+          match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+            Absent => dip_projection(kind: ^DataInitializerConstructorResolutionRefusedProjection, edges: [])
+            Present { value: coproduct } =>
+              dip_projection(
+                kind: ^DataInitializerNullaryProjection,
+                edges: [
+                  dip_named_edge(label: "value_identity", target: dip_resolved_variant_value(coproduct: coproduct, arm: path)),
+                  dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))
+                ]
+              )
+          }
+        Present { value: RecordTypePayload } =>
+          dip_projection(
+            kind: ^DataInitializerPlainRecordProjection,
+            edges: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))]
+          )
+        Absent => dip_not_variant_value()
+      }
+  }
+}
+
+// THE FIELD EDGES. Each authored field edge becomes exactly one labelled edge carrying its value's
+// projection; a field the source spells twice is written twice here, and the reader's unique-match reader
+// (v2.std.data_initializer_identity projection_named_child) is what refuses it. A field whose value resolve
+// did not bind is a VariantValueResolutionMissingProjection: the answer is "not resolved", never an absence a
+// consumer could read as "no such field".
+fn dip_field_edges(resolved: ResolvedTree, fields: List<Edge>) -> List<Edge> {
+  fold_list(
+    xs: fields,
+    empty: [],
+    cons: fn(acc, e) {
+      list_snoc_item(
+        xs: acc,
+        item: Edge {
+          label: e.label,
+          target: dip_value_projection(resolved: resolved, node: e.target),
+          declaration: NotADeclaration
+        }
+      )
+    }
+  )
+}
+
+fn dip_value_projection(resolved: ResolvedTree, node: Node) -> Node {
+  match dip_classify(node: node) {
+    DipConstruct { tag: tag, fields: fields } =>
+      match dip_bound_path(resolved: resolved, reference: tag) {
+        DipNotBound => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+        DipBoundTo { path: path } =>
+          match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+            Present { value: VariantArmPayload } =>
+              match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+                Absent => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+                Present { value: coproduct } =>
+                  dip_projection(
+                    kind: ^DataInitializerRecordProjection,
+                    edges: list_append(
+                      left: [dip_named_edge(label: "constructor_identity", target: dip_constructor_identity(coproduct: coproduct, arm: path))],
+                      right: dip_field_edges(resolved: resolved, fields: fields)
+                    )
+                  )
+              }
+            Present { value: RecordTypePayload } =>
+              dip_projection(
+                kind: ^DataInitializerPlainRecordProjection,
+                edges: list_append(
+                  left: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))],
+                  right: dip_field_edges(resolved: resolved, fields: fields)
+                )
+              )
+            Absent => dip_not_variant_value()
+          }
+      }
+    DipReference { reference: reference } => dip_field_value_reference_projection(resolved: resolved, reference: reference)
+    DipNotAConstructor => dip_not_variant_value()
+    DipAbsent => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+    DipBodyAmbiguous => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+  }
+}
+
+// A field whose value is a bare name: a bound nullary arm is a resolved variant value; a name resolve bound to
+// something that is not a constructor payload is NOT a variant value (it is a reference to some other
+// declaration — a `data` constant of the same type, say); a name resolve never bound is missing.
+fn dip_field_value_reference_projection(resolved: ResolvedTree, reference: Node) -> Node {
+  match dip_bound_path(resolved: resolved, reference: reference) {
+    DipNotBound => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+    DipBoundTo { path: path } =>
+      match symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: path) {
+        Present { value: VariantArmPayload } =>
+          match infer_coproduct_path_of_variant_arm(index: resolved.symbol_index, arm_path: path) {
+            Absent => dip_projection(kind: ^VariantValueResolutionMissingProjection, edges: [])
+            Present { value: coproduct } => dip_resolved_variant_value(coproduct: coproduct, arm: path)
+          }
+        Present { value: RecordTypePayload } =>
+          dip_projection(
+            kind: ^DataInitializerPlainRecordProjection,
+            edges: [dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: path))]
+          )
+        Absent => dip_not_variant_value()
+      }
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE IDENTITY NODES
+// ────────────────────────────────────────────────────────────────────────────
+
+fn dip_declaration_identity(path: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^DeclarationIdentityProjection,
+    edges: [dip_atom_edge(label: "qualified_name", text: dip_path_text(path: path))]
+  )
+}
+
+fn dip_variant_identity(coproduct: QualifiedName, arm: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^VariantDeclarationIdentityProjection,
+    edges: [
+      dip_atom_edge(label: "parent_qualified_name", text: dip_path_text(path: coproduct)),
+      dip_atom_edge(label: "variant_name", text: dip_arm_name(arm: arm)),
+      dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
+      dip_named_edge(label: "arm", target: dip_declaration_identity(path: arm))
+    ]
+  )
+}
+
+fn dip_constructor_identity(coproduct: QualifiedName, arm: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^DataInitializerConstructorIdentityProjection,
+    edges: [
+      dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
+      dip_named_edge(label: "constructor", target: dip_variant_identity(coproduct: coproduct, arm: arm))
+    ]
+  )
+}
+
+fn dip_resolved_variant_value(coproduct: QualifiedName, arm: QualifiedName) -> Node {
+  dip_projection(
+    kind: ^ResolvedVariantValueProjection,
+    edges: [
+      dip_atom_edge(label: "parent_qualified_name", text: dip_path_text(path: coproduct)),
+      dip_atom_edge(label: "variant_name", text: dip_arm_name(arm: arm)),
+      dip_named_edge(label: "parent_type", target: dip_declaration_identity(path: coproduct)),
+      dip_named_edge(label: "arm", target: dip_declaration_identity(path: arm))
+    ]
+  )
+}
+
+fn dip_not_variant_value() -> Node {
+  dip_projection(kind: ^NotVariantValueProjection, edges: [])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// MINTING
+// ────────────────────────────────────────────────────────────────────────────
+
+// A projection node: an Atom whose identity is the projection kind's symbol, carrying `edges`. Occurrences
+// are synthetic — this node is produced, not authored, and it keys nothing.
+fn dip_projection(kind: Symbol, edges: List<Edge>) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: kind } },
+    children: edges,
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// THE ONE WAY AN EDGE ENTERS A PROJECTION NODE. Every minting site above calls this once per label, which is
+// what makes the labels this producer writes unique by construction.
+fn dip_named_edge(label: String, target: Node) -> Edge {
+  Edge {
+    label: Authored { name: dip_symbol(text: label) },
+    target: target,
+    declaration: NotADeclaration
+  }
+}
+
+fn dip_atom_edge(label: String, text: String) -> Edge {
+  dip_named_edge(label: label, target: dip_atom(text: text))
+}
+
+fn dip_atom(text: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: dip_symbol(text: text) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn dip_symbol(text: String) -> Symbol {
+  symbol_intern_lexeme(lexeme: text)
+}
+
+fn dip_path_text(path: QualifiedName) -> String {
+  fold_list(
+    xs: path,
+    empty: "",
+    cons: fn(acc, s) { if acc == "" { s as String } else { concat(acc, ".", s as String) } }
+  )
+}
+
+// THE ARM'S OWN NAME, from the bound path — never from the spelling the author wrote.
+fn dip_arm_name(arm: QualifiedName) -> String {
+  match qualified_name_last_segment(qn: arm) {
+    Present { value: leaf } => leaf as String
+    Absent => ""
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// THE DATA-CONSTANT TEST
+// ────────────────────────────────────────────────────────────────────────────
+
+// The same test v2.std.node_query arrow_constant_member_codomain applies to decide that a reference to an
+// Arrow uses its value: the Arrow carries the ConstantMemberEdge its one producer marked it with. A type
+// declaration, a namespace, or a nullary `fn` answers false here and gets no projection row.
+fn dip_arrow_is_data_constant(arrow: Node) -> Bool {
+  match arrow.kind {
+    TypeNode { connective: Arrow } =>
+      fold(arrow.children, init: false, f: fn(acc, e) { acc || edge_is_core(e: e, marker: ConstantMemberEdge) })
+    TypeNode { connective: Atom { identity: _ } } => false
+    TypeNode { connective: Conj } => false
+    TypeNode { connective: Disj } => false
+    TypeNode { connective: Instantiation } => false
+    ComputationNode { behavior: _ } => false
+  }
+}
