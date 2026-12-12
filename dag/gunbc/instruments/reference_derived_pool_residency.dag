@@ -858,7 +858,7 @@ fn host_route_entry() -> std.process.ProcessExit {
       std.process.exit_failure(reason: "rdpr: the discovery refused; the entry door is not observable")
     }
     v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
-      match bounded_fold_outcome(roots: full_roots, facts: facts, pool_roots: full_roots) {
+      match bounded_fold_outcome(roots: full_roots, facts: facts, mint_facts: facts, pool_roots: full_roots) {
         v2.std.diagnostic.Rejected { diagnostics: d } => {
           let _stage_line = mark(field: "refused_stage", value: "entry_host_fold")
           let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
@@ -1396,12 +1396,13 @@ fn bounded_forest_of(minted: List<Minted>) -> std.algebra.FreeMonoid<v2.compiler
 fn bounded_fold_outcome(
   roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  mint_facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   pool_roots: List<String>
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
   let _entries = mark(field: "leg_entries_roots", value: to_string(value: std.algebra.length(xs: roots)))
   let _facts = mark(field: "leg_entries_facts", value: to_string(value: std.algebra.length(xs: facts)))
   match located_over(
-    declared: facts,
+    declared: mint_facts,
     roots: pool_roots,
     mint_stage: "bounded_mint",
     ingest_stage: "bounded_ingest",
@@ -1539,6 +1540,7 @@ fn bounded_equivalence_check() -> std.process.ProcessExit {
               match bounded_fold_outcome(
                 roots: manifest_importer_roots,
                 facts: importers,
+                mint_facts: facts,
                 pool_roots: governed_dag_roots
               ) {
                 v2.std.diagnostic.Rejected { diagnostics: d } => {
