@@ -2,31 +2,60 @@ module test.claim.auth.request_api_key_store_seal_witness
 
 import std.types { String }
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_exit }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  CensusDeltaCmp,
+  inline_fixture_module,
+  single_module_fixture,
+  selector_all_blocking,
+  row_located_blocking_eq,
+  row_census_pair,
+  census_relation_count_delta,
+  delta_cmp_at_least,
+  delta_cmp_at_most,
+  rows_all,
+}
 
 // The same cohort compiler-path probe. Run again with sole_constructor stripped:
 // the literal becomes constructible and this witness must go red. The qualification
 // driver restores the source before any further work.
-test fn a_foreign_literal_cannot_construct_an_api_key_store() -> ProcessExit {
+fn sf(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(content: source))
+}
+
+// Same key as the seed blocking_subject_census: the class, located at its own subject, blocking
+// severity; k is the count the claim compared (0 or 1). No relaxation.
+fn seal_violations(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_located_blocking_eq(fixture: sf(source), diagnostic_class: "SoleConstructorViolation", subject_name: subject, k: k)
+}
+
+// Same measure as the seed blocking_delta: blocking-row count of HOSTILE minus blocking-row count
+// of SAFE; at_least 1 is n >= 1, at_most 0 is n <= 0.
+fn blocking_delta(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
+  row_census_pair(fixture: sf(hostile), source_b: safe, relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: cmp, k: k))
+}
+
+fn located_blocking(source: String, cls: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_located_blocking_eq(fixture: sf(source), diagnostic_class: cls, subject_name: subject, k: k)
+}
+
+test fn a_foreign_literal_cannot_construct_an_api_key_store() -> CompileFixtureRow {
   let source = "module probe_request_api_key_store_literal\nimport gunbc.auth.request_api_key_store { RequestApiKeyStore }\nfn f(s: RequestApiKeyStore) -> RequestApiKeyStore { RequestApiKeyStore { slots: s.slots, publication: s.publication } }\n"
-  census_exit(census_verdict(census: blocking_subject_census(source: source,
-    wanted_class: "SoleConstructorViolation", wanted_subject: "RequestApiKeyStore"), holds: fn(n) { n == 1 }))
+  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "RequestApiKeyStore", k: 1)
 }
 
-test fn a_foreign_literal_cannot_pair_other_keys_with_a_request_context() -> ProcessExit {
+test fn a_foreign_literal_cannot_pair_other_keys_with_a_request_context() -> CompileFixtureRow {
   let source = "module probe_revision_request_context_literal\nimport gunbc.runner.runner_revision_request_context { RevisionRequestContext }\nfn f(a: RevisionRequestContext, b: RevisionRequestContext) -> RevisionRequestContext { RevisionRequestContext { keys: a.keys, request_root: b.request_root } }\n"
-  census_exit(census_verdict(census: blocking_subject_census(source: source,
-    wanted_class: "SoleConstructorViolation", wanted_subject: "RevisionRequestContext"), holds: fn(n) { n == 1 }))
+  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "RevisionRequestContext", k: 1)
 }
 
-test fn a_foreign_literal_cannot_select_a_staging_path() -> ProcessExit {
+test fn a_foreign_literal_cannot_select_a_staging_path() -> CompileFixtureRow {
   let source = "module probe_request_stage_literal\nimport gunbc.durable_handoff_host { HostRequestStaged }\nfn f(s: HostRequestStaged) -> HostRequestStaged { HostRequestStaged { root: s.root, identity: s.identity, payload: s.payload, directory: s.directory, path: s.path } }\n"
-  census_exit(census_verdict(census: blocking_subject_census(source: source,
-    wanted_class: "SoleConstructorViolation", wanted_subject: "HostRequestStaged"), holds: fn(n) { n == 1 }))
+  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "HostRequestStaged", k: 1)
 }
 
-test fn a_foreign_literal_cannot_mint_request_acceptance() -> ProcessExit {
+test fn a_foreign_literal_cannot_mint_request_acceptance() -> CompileFixtureRow {
   let source = "module probe_request_acceptance_literal\nimport gunbc.durable_handoff_host { HostAcceptedRequest }\nfn f(s: HostAcceptedRequest) -> HostAcceptedRequest { HostAcceptedRequest { root: s.root, identity: s.identity, payload: s.payload } }\n"
-  census_exit(census_verdict(census: blocking_subject_census(source: source,
-    wanted_class: "SoleConstructorViolation", wanted_subject: "HostAcceptedRequest"), holds: fn(n) { n == 1 }))
+  located_blocking(source: source, cls: "SoleConstructorViolation", subject: "HostAcceptedRequest", k: 1)
 }
