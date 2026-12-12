@@ -1,12 +1,6 @@
 module test.claim.optional_at_builtin_parameter_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, severity_blocking, cmp_eq, cmp_at_least }
 
 // AN OPTIONAL-PRODUCING .first() DOES NOT INHABIT A REQUIRED String BUILTIN PARAMETER. Specimen: dag/extdeps/tools/wc.dag
 // file_byte_count_via_wc, `parse_int(s: split(s: trim(read.stdout), delimiter: " ").first())`, no diagnostic at all
@@ -25,31 +19,22 @@ import gunbc.compile_diagnostic_census {
 // Predicted: ROOT = missing obligation at builtin parameters; typing is sound. The user-fn control separates them.
 // dissolve-on: none -- permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
 
-fn oab_refusal_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
 fn oab_source(body: String) -> String {
   "module oab.probe\n\nimport std.types { Int, String }\n\nfn take_string(s: String) -> Int {\n  0\n}\n\nfn probe(text: String) -> Int {\n  " + body + "\n}\n"
 }
 
 // RED: the specimen shape. The Optional .first() at the builtin parse_int's String parameter must refuse.
-test fn an_optional_first_at_a_builtin_string_parameter_must_refuse() -> Bool {
-  oab_refusal_count(source: oab_source(body: "match parse_int(s: split(s: text, delimiter: \" \").first()) {\n    Present { value: n } => n\n    Absent => 0\n  }")) >= 1
+test fn an_optional_first_at_a_builtin_string_parameter_must_refuse() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: oab_source(body: "match parse_int(s: split(s: text, delimiter: \" \").first()) {\n    Present { value: n } => n\n    Absent => 0\n  }"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // CONTROL (typing): the same Optional at a USER fn String parameter refuses today
 // (optional_field_read_admission_gap_witness); if this FAILS the root is the typing of .first(), not the obligation.
-test fn an_optional_first_at_a_user_string_parameter_refuses() -> Bool {
-  oab_refusal_count(source: oab_source(body: "take_string(s: split(s: text, delimiter: \" \").first())")) >= 1
+test fn an_optional_first_at_a_user_string_parameter_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: oab_source(body: "take_string(s: split(s: text, delimiter: \" \").first())"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // CONTROL (positive): a required String at the builtin parameter is accepted, so the RED is not a blanket refusal.
-test fn a_required_string_at_a_builtin_string_parameter_is_accepted() -> Bool {
-  oab_refusal_count(source: oab_source(body: "match parse_int(s: text) {\n    Present { value: n } => n\n    Absent => 0\n  }")) == 0
+test fn a_required_string_at_a_builtin_string_parameter_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: oab_source(body: "match parse_int(s: text) {\n    Present { value: n } => n\n    Absent => 0\n  }"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }

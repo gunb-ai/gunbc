@@ -1,11 +1,14 @@
 module test.claim.int_argument_at_nat_parameter_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
 }
 
 // AN INT-TYPED VALUE DOES NOT INHABIT A NAT PARAMETER IMPLICITLY (gunbc.design_argument::closed_grounded_substrate, ruling
@@ -30,40 +33,31 @@ import gunbc.compile_diagnostic_census {
 //
 // dissolve-on: none -- permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
 
-fn ian_refusal_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
 fn ian_source(parameter_type: String, argument: String) -> String {
   "module ian.probe\n\nimport std.types { Int, String }\n\nimport std.nat { Nat, nat_to_decimal_string }\n\nfn probe(v: " + parameter_type + ") -> String {\n  nat_to_decimal_string(value: " + argument + ")\n}\n"
 }
 
 // RED: the reproducer. An Int-typed parameter (NOT a literal) at the Nat parameter must refuse at compile time.
-test fn an_int_value_at_a_nat_parameter_must_refuse() -> Bool {
-  ian_refusal_count(source: ian_source(parameter_type: "Int", argument: "v")) >= 1
+test fn an_int_value_at_a_nat_parameter_must_refuse() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "v"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // CONTROL: a Nat-typed value at the same parameter is accepted (the refusal is not a blanket one).
-test fn a_nat_value_at_a_nat_parameter_is_accepted() -> Bool {
-  ian_refusal_count(source: ian_source(parameter_type: "Nat", argument: "v")) == 0
+test fn a_nat_value_at_a_nat_parameter_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Nat", argument: "v"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
 
 // CONTROL: a non-negative integer LITERAL at Nat is accepted. Literal introduction is a different judgment from
 // inhabitance of a typed value: the literal's value is in Nat's kernel-grounding range (std.literal_elaboration
 // kernel_grounding_admits, min 0), so it denotes a Nat. The parameter `v` is unused here on purpose.
-test fn a_non_negative_literal_at_a_nat_parameter_is_accepted() -> Bool {
-  ian_refusal_count(source: ian_source(parameter_type: "Int", argument: "5")) == 0
+test fn a_non_negative_literal_at_a_nat_parameter_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "5"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
 
 // RED (literal arm): a NEGATIVE literal is outside Nat's range and must refuse, so the literal control above is
 // range-keyed rather than a blanket admission of literals.
-test fn a_negative_literal_at_a_nat_parameter_must_refuse() -> Bool {
-  ian_refusal_count(source: ian_source(parameter_type: "Int", argument: "-5")) >= 1
+test fn a_negative_literal_at_a_nat_parameter_must_refuse() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_source(parameter_type: "Int", argument: "-5"))), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // CONTROL (widening, the converse direction): a Nat value at an Int parameter is admitted. Nat to Int is the
@@ -75,6 +69,6 @@ fn ian_widening_source() -> String {
   "module ian.widening\n\nimport std.types { Int, String }\n\nimport std.nat { Nat }\n\nfn take_int(i: Int) -> String {\n  \"\"\n}\n\nfn probe(v: Nat) -> String {\n  take_int(i: v)\n}\n"
 }
 
-test fn a_nat_value_at_an_int_parameter_is_accepted() -> Bool {
-  ian_refusal_count(source: ian_widening_source()) == 0
+test fn a_nat_value_at_an_int_parameter_is_accepted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ian_widening_source())), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
 }
