@@ -33,7 +33,7 @@ import gunbc.roadmap.roadmap_review_criteria {
 }
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, RevisionGraph, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable, revision_graph,
-  BeltWindowEvidence, dependency_relation_materialized_source,
+  BeltWindowEvidence, dependency_relation_materialized_source, review_pool_root_directories,
 }
 import gunbc.source_layout { layout_module_storage_path }
 
@@ -386,7 +386,15 @@ test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newlin
 // whose declarations are somebody else's are refetched rather than believed.
 
 fn relation_file_is_present(repo_root: String, revision: String, tree: String, tree_oid: String) -> Bool {
-  Filesystem.Read(path: dependency_relation_materialization_path(repo_root: repo_root, revision: revision, tree_relative_root: tree, tree_oid: tree_oid)).success
+  Filesystem.Read(
+    path: dependency_relation_materialization_path(
+      repo_root: repo_root,
+      revision: revision,
+      tree_relative_root: tree,
+      tree_oid: tree_oid,
+      pool: review_pool_root_directories,
+    ),
+  ).success
 }
 
 // The leading 200 rows agree, row for row, in the first-occurrence order the producer keeps. A
@@ -464,13 +472,14 @@ test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_ne
         revision: real_candidate_head,
         tree_relative_root: tree,
         tree_oid: oid,
+        pool: review_pool_root_directories,
       )
       // Bytes from ANOTHER computation: the header spells a different revision's declared inputs,
       // and the body is one invented edge. The name on the file is this revision's, which is exactly
       // the situation a name-only reuse would walk into.
       let planted = join(
         [
-          dependency_relation_declared_inputs(revision: "not-this-revision", tree_relative_root: tree, tree_oid: oid),
+          dependency_relation_declared_inputs(revision: "not-this-revision", tree_relative_root: tree, tree_oid: oid, pool: review_pool_root_directories),
           "\n",
           "dag/planted.dag\tfx.planted\t1",
         ],

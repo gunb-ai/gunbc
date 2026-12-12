@@ -13583,14 +13583,14 @@ fn dependency_relation_directory(repo_root: String) -> String {
   join([repo_root, "/target/review-graphs/relations"], "")
 }
 
-fn dependency_relation_materialization_path(repo_root: String, revision: String, tree_relative_root: String, tree_oid: String) -> String {
+fn dependency_relation_materialization_path(repo_root: String, revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
   join(
     [
       dependency_relation_directory(repo_root: repo_root),
       "/",
       revision,
       ".",
-      dependency_relation_digest(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid),
+      dependency_relation_digest(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool),
       ".tsv",
     ],
     "",
@@ -13622,35 +13622,109 @@ type BeltRelation
 // gunbc.roadmap.roadmap_review_function -- and a header or body that does not belong to this
 // computation is refetched and overwritten rather than decoded: bytes never decide what a review
 // believes about a module graph when their own declarations say they are about something else.
-fn belt_dependency_relation(repo_root: String, revision: String, tree_relative_root: String, tree_oid: String) -> BeltRelation {
+fn belt_dependency_relation(repo_root: String, workspace_root: String, revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> BeltRelation {
   let path = dependency_relation_materialization_path(
     repo_root: repo_root,
     revision: revision,
     tree_relative_root: tree_relative_root,
     tree_oid: tree_oid,
+    pool: pool,
   )
-  let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid)
+  let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool)
   let read = Filesystem.Read(path: path)
   let observed = match (split(s: read.content, delimiter: dependency_relation_line_separator) |> first) {
     Present { value: line } => line
     Absent => ""
   }
   if !read.success || observed != header {
-    dependency_relation_fetch(repo_root: repo_root, revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid)
+    // An established EMPTY pool is a tree with no module file in any governed root: there is nothing for the
+    // door to read and nothing to refuse, and the empty relation this returns is corroborated against that
+    // same tree by the caller before any roster is narrowed on it.
+    if count(pool) == 0 {
+      RelationReady { edges: [], source: dependency_relation_declared_source }
+    } else {
+      dependency_relation_over_pool(
+        repo_root: repo_root,
+        workspace_root: workspace_root,
+        revision: revision,
+        tree_relative_root: tree_relative_root,
+        tree_oid: tree_oid,
+        roots: pool,
+      )
+    }
   } else {
     let body = join(skip(xs: split(s: read.content, delimiter: dependency_relation_line_separator), n: 1), dependency_relation_line_separator)
     match dependency_relation_decode(body: body) {
       RelationDecoded { edges: edges } => RelationReady { edges: edges, source: dependency_relation_materialized_source }
-      RelationMalformed { cause: _ } => dependency_relation_fetch(repo_root: repo_root, revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid)
+      RelationMalformed { cause: _ } => dependency_relation_over_pool(repo_root: repo_root, workspace_root: workspace_root, revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, roots: pool)
     }
   }
 }
 
-fn dependency_relation_fetch(repo_root: String, revision: String, tree_relative_root: String, tree_oid: String) -> BeltRelation {
-  let roots = review_tree_pool_roots(tree_relative_root: tree_relative_root)
+// THE POOL THE CENSUS READS IS ESTABLISHED FROM THE TREE, NOT DECLARED BLIND. The belt declares the governed
+// trees (gunbc.roadmap.roadmap_review_function::review_pool_root_directories), and the keyed dependency door
+// refuses a pool in which a declared root contributes nothing -- correctly: a pool that silently lost part
+// of its subject keeps passing every row computed over a smaller population than its author declared. So the
+// belt asks the TREE, by object id, which declared roots hold a module file, and offers only those. A root
+// the listing shows empty is an ESTABLISHED absence, settled by a successful listing; a root the listing
+// cannot settle -- because the listing itself failed -- is a REFUSAL, and then the census is not established,
+// the closure is Undecided, and every reviewer is kept. Which roots entered the pool is a function of the
+// tree alone, and the tree is already named by object id in the relation's declared inputs, so this adds no
+// key and no new identity.
+type BeltPoolRoots
+  = PoolRootsEstablished { roots: List<String>, absent: List<String> }
+  | PoolRootsRefused { cause: String }
+
+fn pool_root_holds_module(names: List<String>, root: String) -> Bool {
+  any(names, n => starts_with(s: n, prefix: join([root, "/"], "")) && ends_with(s: n, suffix: ".dag"))
+}
+
+fn belt_established_pool_roots(repo_root: String, git: String, tree_oid: String) -> BeltPoolRoots {
+  match belt_exec(
+    cmd: host_exec_argv(program: git, args: shape_git_ls_tree_recursive_names_of_tree_args(tree_oid: tree_oid)),
+    workdir: repo_root,
+  ) {
+    ExecOk { stdout: listing } =>
+      // The listing names paths WITHIN the tree, so the declared roots are compared as spelled -- the
+      // checkout directory they happen to be sitting in is where they are read FROM, not part of what they
+      // are, and it stays out of both this answer and the relation's declared inputs.
+      let names = filter(split(s: trim(s: listing), delimiter: "\n"), n => n != "")
+      let declared = review_pool_root_directories
+      PoolRootsEstablished {
+        roots: filter(declared, r => pool_root_holds_module(names: names, root: r)),
+        absent: filter(declared, r => !pool_root_holds_module(names: names, root: r)),
+      }
+    ExecFailed { program: _, exit_code: _, stderr } =>
+      PoolRootsRefused { cause: join(["git ls-tree of tree ", tree_oid, " failed: ", stderr], "") }
+    ExecRefused { program: _, reason } =>
+      PoolRootsRefused { cause: join(["git ls-tree of tree ", tree_oid, " refused: ", reason], "") }
+  }
+}
+
+// WHERE THE CENSUS OPENS ITS POOL. The keyed door resolves a pool root against the process's working
+// directory, while a graph working tree is placed under the WORKSPACE -- so a root spelled only relative to
+// the workspace is a path the door cannot open whenever the belt runs from anywhere else, and it opens it
+// anyway with nothing inside, which arrives as the same empty census as a tree with no modules. An in-place
+// review (the tree IS the checkout) keeps its relative spelling; a materialized tree is named from the
+// workspace root that owns it. Neither spelling enters the relation's declared inputs: what the census is
+// ABOUT stays (revision, tree, pool), and only where the bytes sit is resolved here.
+fn census_pool_paths(workspace_root: String, tree_relative_root: String, roots: List<String>) -> List<String> {
+  if tree_relative_root == "." {
+    roots
+  } else {
+    map(roots, r => join([workspace_root, "/", tree_relative_root, "/", r], ""))
+  }
+}
+
+// The census proper, over the pool the tree established, written under the name of the declared inputs it
+// was run over. An EMPTY pool never reaches here: it is a tree with no module file in any governed root,
+// settled by a successful listing, and `belt_dependency_relation` answers that without a census, leaving the
+// caller to corroborate the empty relation against the same tree before any roster is narrowed on it.
+fn dependency_relation_over_pool(repo_root: String, workspace_root: String, revision: String, tree_relative_root: String, tree_oid: String, roots: List<String>) -> BeltRelation {
+  let pool = census_pool_paths(workspace_root: workspace_root, tree_relative_root: tree_relative_root, roots: roots)
   let edges = v2.lens.module_graph.dependency_resolution_facts_live(
-    pool_roots: roots,
-    importer_roots: roots,
+    pool_roots: pool,
+    importer_roots: pool,
     exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
   )
   let path = dependency_relation_materialization_path(
@@ -13658,8 +13732,9 @@ fn dependency_relation_fetch(repo_root: String, revision: String, tree_relative_
     revision: revision,
     tree_relative_root: tree_relative_root,
     tree_oid: tree_oid,
+    pool: roots,
   )
-  let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid)
+  let header = dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: roots)
   let _ = dependency_relation_ensure_directory(repo_root: repo_root)
   let w = Filesystem.Write(
     path: path,
@@ -13711,37 +13786,55 @@ fn belt_revision_graph(workspace_root: String, repo_root: String, git: String, r
   match belt_review_graph_checkout(workspace_root: workspace_root, repo_root: repo_root, git: git, revision: revision) {
     GraphCheckoutRefused { revision: _, cause: cause } => GraphRefused { revision: revision, cause: cause }
     GraphCheckoutReady { tree_relative_root: tree, tree_oid: tree_oid } =>
-      match belt_dependency_relation(repo_root: repo_root, revision: revision, tree_relative_root: tree, tree_oid: tree_oid) {
-        RelationRefused { cause: cause } => GraphRefused { revision: revision, cause: cause }
-        RelationReady { edges: edges, source: source } =>
-          if count(edges) > 0 {
-            GraphReady { graph: revision_graph(revision: revision, tree_relative_root: tree, edges: edges), source: source }
-          } else {
-            match belt_tree_holds_module_files(repo_root: repo_root, git: git, tree_oid: tree_oid) {
-              // The corroboration itself refused: what the census said is not established either way.
-              CensusCorroborationRefused { cause: cause } =>
-                GraphRefused { revision: revision, cause: join(["the census named no edge and the tree it read could not be listed to corroborate that: ", cause], "") }
-              CensusCorroborated { module_files: module_files, listed: listed } =>
-                if module_files > 0 {
-                  GraphRefused {
-                    revision: revision,
-                    cause: join(
-                      [
-                        "the census named no edge at all, but the tree it read (",
-                        tree_oid,
-                        ") holds ",
-                        to_string(value: module_files),
-                        " module file(s) of ",
-                        to_string(value: listed),
-                        " -- an unaccounted-for module index is not an empty relation, and no roster may be narrowed on it",
-                      ],
-                      "",
-                    ),
-                  }
-                } else {
-                  GraphReady { graph: revision_graph(revision: revision, tree_relative_root: tree, edges: edges), source: source }
+      // Establish the pool BEFORE the census, from the tree the census is about to read: which governed trees
+      // hold a module file is settled by a listing of THIS object id, so a census can neither read a root that
+      // is not there (the keyed door refuses that, and rightly) nor be told it read a tree it did not read.
+      match belt_established_pool_roots(repo_root: repo_root, git: git, tree_oid: tree_oid) {
+        PoolRootsRefused { cause: cause } =>
+          GraphRefused {
+            revision: revision,
+            cause: join(["the census pool was not established from tree ", tree_oid, ": ", cause, " -- a census over a pool nobody settled is no basis for dropping a reviewer"], ""),
+          }
+        PoolRootsEstablished { roots: pool, absent: _ } =>
+          match belt_dependency_relation(
+            repo_root: repo_root,
+            workspace_root: workspace_root,
+            revision: revision,
+            tree_relative_root: tree,
+            tree_oid: tree_oid,
+            pool: pool,
+          ) {
+            RelationRefused { cause: cause } => GraphRefused { revision: revision, cause: cause }
+            RelationReady { edges: edges, source: source } =>
+              if count(edges) > 0 {
+                GraphReady { graph: revision_graph(revision: revision, tree_relative_root: tree, edges: edges), source: source }
+              } else {
+                match belt_tree_holds_module_files(repo_root: repo_root, git: git, tree_oid: tree_oid) {
+                  // The corroboration itself refused: what the census said is not established either way.
+                  CensusCorroborationRefused { cause: cause } =>
+                    GraphRefused { revision: revision, cause: join(["the census named no edge and the tree it read could not be listed to corroborate that: ", cause], "") }
+                  CensusCorroborated { module_files: module_files, listed: listed } =>
+                    if module_files > 0 {
+                      GraphRefused {
+                        revision: revision,
+                        cause: join(
+                          [
+                            "the census named no edge at all, but the tree it read (",
+                            tree_oid,
+                            ") holds ",
+                            to_string(value: module_files),
+                            " module file(s) of ",
+                            to_string(value: listed),
+                            " -- an unaccounted-for module index is not an empty relation, and no roster may be narrowed on it",
+                          ],
+                          "",
+                        ),
+                      }
+                    } else {
+                      GraphReady { graph: revision_graph(revision: revision, tree_relative_root: tree, edges: edges), source: source }
+                    }
                 }
-            }
+              }
           }
       }
   }

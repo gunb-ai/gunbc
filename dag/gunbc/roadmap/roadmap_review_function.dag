@@ -812,8 +812,13 @@ data dependency_relation_materialized_source: String = "materialization"
 // call that had just proved the working tree matched its HEAD. Each field carries its own value's length, so
 // a revision cannot borrow characters from a root, and a pool root cannot spell itself as an importer root
 // plus a separator.
-fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String) -> String {
-  let roots = review_tree_pool_roots(tree_relative_root: tree_relative_root)
+fn dependency_relation_declared_inputs(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
+  // The pool the census actually read is a declared input, not an incidental: a census over an
+  // established subset of the governed trees is a different computation from one over all of them, and it
+  // must not be able to hit the other's bytes. The belt establishes the pool from the tree (see
+  // gunbc.roadmap.roadmap_belt_actuate::belt_established_pool_roots) and hands it here in the form the tree
+  // spells it -- a location (which workspace the checkout sits in) is not part of what is being computed.
+  let roots = pool
   join(
     concat(
       [identity_field(label: "header", value: dependency_relation_header_tag)],
@@ -841,11 +846,11 @@ fn dependency_relation_declared_inputs(revision: String, tree_relative_root: Str
 // The name is the identity: same declared inputs, same name; any change to any of them -- the
 // revision, the tree, one root, one exclusion -- is a different name and therefore a different
 // materialization, never a hit on this one.
-fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String) -> String {
+fn dependency_relation_digest(revision: String, tree_relative_root: String, tree_oid: String, pool: List<String>) -> String {
   (content_hash_tagged_structural(
     tag: dependency_relation_tag as NonEmptyStr,
     payload: content_hash_atom(
-      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid) as NonEmptyStr,
+      value: dependency_relation_declared_inputs(revision: revision, tree_relative_root: tree_relative_root, tree_oid: tree_oid, pool: pool) as NonEmptyStr,
     ),
   ).digest as String)
 }

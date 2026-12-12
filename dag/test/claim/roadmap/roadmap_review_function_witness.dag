@@ -14,6 +14,7 @@ import std.optional { Absent, Optional, Present }
 import gunbc.roadmap.roadmap_review_role { ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptSource }
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, review_plan, review_plan_revision_of, review_subject_id,
+  review_pool_root_directories,
   review_join, ReviewJoined, ReviewJoinRefused, ReviewObservationForUnknownCall, ReviewObservationDuplicated, ReviewObservationForOtherSubject, ReviewObservationForOtherRevision,
   review_aggregate, review_report_approved, review_report_worker_text,
   review_reuse_identity, review_reuse_is_permitted, subject_computation_of, review_subject_window_is_established,
@@ -750,32 +751,48 @@ test fn the_bound_is_not_tuned_and_the_belt_refuses_the_window_it_cannot_afford(
 // ============================================================================================
 
 test fn the_relation_materialization_is_named_by_its_declared_inputs_and_nothing_else() -> Bool {
-  let same_again = dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one")
+  // The pool the census read is one of the declared inputs, so it is spelled here as the belt would spell
+  // it after establishing it from the tree: the governed trees, as the tree names them.
+  let relation_pool = review_pool_root_directories
+  let same_again = dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool)
   // deterministic: the same declared inputs spell the same name, so a window over one revision
   // twice finds the one materialization instead of paying the producer twice ...
-    dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one") == same_again
+    dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool) == same_again
     // ... and every one of the declared inputs moves it, so a different revision, a different tree
     // (hence different pool roots), or any other input cannot hit these bytes.
-    && dependency_relation_digest(revision: "abd", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one") != same_again
-    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/xyz", tree_oid: "tree-oid-one") != same_again
+    && dependency_relation_digest(revision: "abd", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool) != same_again
+    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/xyz", tree_oid: "tree-oid-one", pool: relation_pool) != same_again
     // The BYTES are a declared input too: the same revision and tree checked out from a different
     // tree oid (a cached working tree that has been edited, in particular) is a different
     // computation's answer and can never hit these bytes.
-    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-two") != same_again
+    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-two", pool: relation_pool) != same_again
     // The header the file carries is the declared inputs themselves, each field length-tagged -- so
     // a hit is checked against what THIS call was given, not against a name somebody wrote.
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one"),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
       pattern: join(["revision=", to_string(string_length("abc")), ":abc"], ""),
     )
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one"),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
       pattern: join(["bytes=", to_string(string_length("tree-oid-one")), ":tree-oid-one"], ""),
     )
     && string_contains(
-      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one"),
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
       pattern: "header=",
     )
+    && string_contains(
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one", pool: relation_pool),
+      pattern: "pool=",
+    )
+    // A census over a DIFFERENT pool -- the narrower one a tree with no `src/v2` establishes, for instance --
+    // is a different computation, and cannot hit these bytes. This is what stops a census that quietly lost
+    // part of its subject from being reused as the census that read the whole governed tree.
+    && dependency_relation_digest(
+      revision: "abc",
+      tree_relative_root: "target/review-graphs/abc",
+      tree_oid: "tree-oid-one",
+      pool: ["dag"],
+    ) != same_again
 }
 
 test fn a_materialized_relation_round_trips_and_a_forged_line_is_refused_not_decoded() -> Bool {
