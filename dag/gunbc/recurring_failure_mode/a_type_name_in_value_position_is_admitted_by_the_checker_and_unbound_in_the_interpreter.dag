@@ -1,0 +1,37 @@
+module gunbc.recurring_failure_mode.a_type_name_in_value_position_is_admitted_by_the_checker_and_unbound_in_the_interpreter
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+
+data a_type_name_in_value_position_is_admitted_by_the_checker_and_unbound_in_the_interpreter: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_type_name_in_value_position_is_admitted_by_the_checker_and_unbound_in_the_interpreter" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the bare product-name construction agreeing between the checker and the interpreter: v1.compiler.infer types a bare product name with no required field as its zero-field construction (bare_product_reference_missing_field_diagnostics), and the interpreter's eval_var must construct that record or the checker must refuse the name -- SUFFICIENT FOR a module declaring an empty product and passing its bare name to a function that takes it to compile and evaluate, or to refuse at compile, on the gunbc run route" as NonEmptyStr,
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a bare name in value position that resolves to a type declaration other than a product -- a coproduct, a kernel spelling such as Bool or String, or an alias of one -- is typed by the checker AS that type and admitted with no diagnostic, while the interpreter, which reads values only from data and function declarations, has no value for it. The checker and the interpreter are two authorities for what the name denotes, and they disagree.",
+    "HARM: loud, but at run time and far from the author. gunbc#17841 (95ded17a52d) added gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it, whose receipt quoted Rust's brace-list use syntax around Bool inside a .dag string literal. A brace before an identifier opens an interpolation hole, so the receipt interpolated the TYPE Bool. The corpus compiled; every gunbc run of gunbc.instruments.generated_artifact_gate main_wet_one then refused with NoSuchVariable after a 16-minute resolve, because the generated-artifact registry evaluates the failure-mode roster. Generated-artifact regeneration through that entry was broken on main for every path, while every required lane was green.",
+    "DISTINGUISHING FACTS: the name is not unbound -- resolve and the checker both find a declaration, so 'undefined variable' never fires; it is not a variant arm, so the variant arms do not claim it; and the checker's global-binding arm of ExprVar is the one place that sees it. A product name there is judged as a zero-field construction; any other type kind used to fall through to the same admission with no judgment. The tell in a string literal is a brace-wrapped identifier that names a type, and the escape is a backslash before the brace.",
+    "RUNG FOUND AT: mitigatable -- the interpreter refused with a typed NoSuchVariable rather than producing a value. CURRENT RUNG, by path: structurally guaranteed for every non-product type name, because v1.compiler.infer now refuses it in value position (type_name_in_value_position_refusal, selected by bare_type_reference_constructs_a_product, which reads the declaration through the same lookup_type_by_name the product arm uses), so no Accepted program contains it; test.claim.infer_type_name_value_position_witness holds three reds beside two clean controls and evaluates the repaired row through the authored fold. Mitigatable still for a bare product name with no required field, which the checker types as its zero-field construction and the interpreter does not construct -- measured by a fixture passing an empty product's bare name to a function on the gunbc run route, which raised NoSuchVariable. The class's rung is that minimum, so it stands below its ceiling until the trigger above fires.",
+    "REFUSAL CLASS: the refusal is minted through inference_error, which carries InternalError, exactly as its two sibling refusals in the same arm family do (undefined variable, and a variant outside the declared scope). A typed variant beside TypeParameterInValuePosition would name this refusal for what it is; that is a change to all three siblings, not to this one.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.infer", decl_name: "bare_type_reference_constructs_a_product", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.infer", decl_name: "type_name_in_value_position_refusal", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.infer_type_name_value_position_witness", decl_name: "an_interpolation_hole_naming_a_type_refuses", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.infer_type_name_value_position_witness", decl_name: "the_escaped_brace_and_a_value_hole_compile_clean", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.infer_type_name_value_position_witness", decl_name: "the_kernel_spelling_row_renders_its_braces_literally", field: WholeDeclaration },
+  ],
+}
