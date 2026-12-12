@@ -7,11 +7,10 @@ import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection, roadmap_pla
 import gunbc.roadmap.roadmap_attempt_request_binding {
   AttemptLaunchRequest, LaunchAutonomous, LaunchForClaim,
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
-  dispatch_grain_admission, DispatchGrainAdmitted, DispatchGrainRefused,
+  dispatch_declaration_admission_before_staging, DispatchDeclarationAdmitted, DispatchDeclarationRefused,
 }
 import gunbc.roadmap.roadmap_attempt_request_record {
-  AttemptRequestBindingRead, RequestBindingRead, RequestBindingAbsent, RequestBindingUnreadable,
-  attempt_request_binding_read_for_instance,
+  AttemptRequestBindingRead,
 }
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 
@@ -949,12 +948,20 @@ fn belt_exec_steps(
   })
 }
 
-// THE GRAIN ADMISSION EVERY PRE-STAGING CALLER ASKS, in the two words each caller needs. An AUTOMATIC
-// launch carries the leaf it dispatches, so the one grain guard can judge it before a single attempt
-// resource is written; a LAUNCH FOR A CLAIM carries a claim a human assignment already opened and admitted,
-// and the request holds no grain to judge -- inventing Pathless for it would refuse a launch the assignment
-// earned, so that arm passes through rather than being asked a question the request cannot answer. One law,
-// asked by two callers (belt_attempt_state_initialize_for_instance and belt_spawn_stage), never a second one.
+// THE ADMISSION EVERY PRE-STAGING CALLER ASKS, in the two words each caller needs -- and the ONE place the
+// spawn route asks whether a launch may stage what it declares. An AUTOMATIC launch carries the leaf it
+// dispatches (or, on a continuation, declares nothing), and what it may do with that declaration depends on
+// what its ATTEMPT already owes: the authority that decides is
+// gunbc.roadmap.roadmap_attempt_request_binding dispatch_declaration_admission_before_staging, which reads
+// the attempt's own durable binding record and measures an explicit declaration against the claim that
+// record holds, through the carrier's same-command authority. It is asked on BOTH branches of
+// belt_spawn_stage -- the worktree-add and the RESUME -- because the resumed-worker branch skips
+// initialization, and with it the binding commit, so a declaration on a resume would otherwise be judged by
+// nobody (merge review of eac0e6863eb, P1: the readable-binding exemption covered an explicit AtPath, and
+// the resume skipped the check that would have caught it). A LAUNCH FOR A CLAIM carries a claim a human
+// assignment already opened and admitted, and the request holds no grain to judge -- inventing Pathless for
+// it would refuse a launch the assignment earned, so that arm passes through rather than being asked a
+// question the request cannot answer. One law, asked by two callers, never a second one.
 type BeltGrainRefusal { step: String, reason: String }
 
 fn belt_grain_admission_before_staging(
@@ -962,26 +969,22 @@ fn belt_grain_admission_before_staging(
   node_id: RoadmapNodeId,
   attempt_key: String,
   request: AttemptLaunchRequest,
+  cause: LaunchCause,
+  recorded_at: String,
 ) -> BeltGrainRefusal? {
   match request {
-    // A CONTINUATION IS NOT A FRESH DISPATCH (merge review of 377d61e9f10, P1). The ruling paused FRESH
-    // dispatch of a decomposed item that declares no leaf; the timer RESUMES an attempt it already bound and
-    // carries no leaf to declare, because there is nothing left to declare -- the attempt is bound. The pause
-    // must not stop work that was already admitted, so the guard is asked only of an attempt that carries no
-    // binding of its own yet. The fact is read from the durable record, never from the shape of the request:
-    // a resume, a replay and a crash recovery all carry a binding, a fresh dispatch carries none. An
-    // UNREADABLE record is not an established continuation and is asked the guard like a fresh dispatch --
-    // and a launch whose own record cannot be read is refused by the binding commit anyway.
-    LaunchAutonomous { grain } => {
-      if attempt_binding_established(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-        none
-      } else {
-        match dispatch_grain_admission(node_id: node_id, grain: grain) {
-          DispatchGrainRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
-          DispatchGrainAdmitted { grain: _ } => none
-        }
+    LaunchAutonomous { grain } =>
+      match dispatch_declaration_admission_before_staging(
+        instance: instance,
+        node_id: node_id,
+        attempt_key: attempt_key,
+        grain: grain,
+        cause: cause,
+        recorded_at: recorded_at,
+      ) {
+        DispatchDeclarationAdmitted { grain: _ } => none
+        DispatchDeclarationRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
       }
-    }
     // A launch for a claim carries a claim a human assignment already opened and admitted, and the request
     // holds no grain to judge: inventing Pathless for it would refuse a launch the assignment earned.
     LaunchForClaim { node: _, claim: _ } => none
@@ -1002,17 +1005,6 @@ fn attempt_events_member_read(path: String) -> AttemptEventsRead {
   match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
     FilesystemReadSucceeded { content } => AttemptEventsReadable { content: content }
     FilesystemReadRefused { error } => AttemptEventsUnreadable { detail: error }
-  }
-}
-
-// WHETHER THIS ATTEMPT ALREADY OWES ITSELF TO A CLAIM -- the one difference between resuming work and
-// starting it. Established means the record is readable and binds something; absence and unreadability are
-// both "not established", so the guard is asked.
-fn attempt_binding_established(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> Bool {
-  match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
-    RequestBindingRead { binding: _ } => true
-    RequestBindingAbsent => false
-    RequestBindingUnreadable { reason: _ } => false
   }
 }
 
@@ -1057,11 +1049,13 @@ fn belt_attempt_state_initialize_for_instance(
   // oracle pin and the spawn origin, and last of all the request binding. A dispatch that declares no leaf a
   // decomposed item has therefore refuses HERE, at the entry -- not after all of that has been written, which is
   // what this review found (belt_spawn_stage asks the same admission before it claims and builds a worktree).
-  // Both callers consume the ONE grain guard (dispatch_grain_admission -> gunbc.roadmap.roadmap_decomposition
+  // Both callers consume the ONE admission (dispatch_declaration_admission_before_staging, which asks the
+  // guard dispatch_grain_admission -> gunbc.roadmap.roadmap_decomposition
   // roadmap_claimed_grain_admissible, the guard gunbc.roadmap.roadmap_serve's assign route and
-  // gunbc.roadmap.roadmap_event_cli ask); this is a second caller of that law, not a second grain law, and
+  // gunbc.roadmap.roadmap_event_cli ask, and measures an explicit declaration against the claim the attempt's
+  // own binding record holds); this is a second caller of that law, not a second grain law, and
   // LaunchForClaim passes it because its claim's grain was admitted when a human assignment opened the claim.
-  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
     Present { value: refused } =>
       AttemptStateInitializationFailed { step: refused.step, detail: join(["nothing was staged for this attempt: ", refused.reason], "") }
     Absent =>
@@ -3505,7 +3499,27 @@ fn belt_actuate_spawn_with_origin(
   let instance = addressing.instance
   let node = addressing.node
   let attempt_key = addressing.attempt_key
-  let resolution = alignment_resolve(
+  // ADMISSION BEFORE ANYTHING IS WRITTEN (merge reviews of 415ab108e2d and eac0e6863eb; the review of
+  // 377d61e9f10 added that validation must not write, and this review added that the RESUME branch judged
+  // nothing at all). Below this point the route builds the spawn plan, takes the session placement, stages
+  // the worktree claim and the worktree, the attempt-state records, the worker event log, the validation
+  // receipt, the oracle pin and the spawn origin. A launch that cannot be answered is refused HERE, with
+  // none of that: not after the placement, and not after the tree, because either leaves a half-written
+  // attempt behind. Both branches of the route -- the run that adds a worktree and the resume that skips
+  // initialization -- sit behind this one check, so a resume is measured too: the RESUMED branch runs no
+  // initialization and so never reaches the binding commit or the carrier's same-command comparison, which
+  // leaves this as the only place an explicit declaration on a resume can be judged at all. A resume that
+  // declares a leaf is measured against the claim its own binding record holds, by the same authority the
+  // launch commit asks (gunbc.roadmap.roadmap_attempt_request_binding
+  // dispatch_declaration_admission_before_staging -- the same grain guard the human assignment routes ask,
+  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words, and the same
+  // carrier prior the commit asks): ONE law, a second caller, never a second law. LaunchForClaim carries a
+  // claim a human assignment already opened and admitted, so its grain is not this route's to re-judge.
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+    Present { value: refused } =>
+      SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch }
+    Absent =>
+      let resolution = alignment_resolve(
     node_id: node.node as String,
     turns_elapsed: 1,
     state: alignment_base_cadence_state(),
@@ -3570,6 +3584,7 @@ fn belt_actuate_spawn_with_origin(
   }
   }
   }
+    }
 }
 
 // THE PER-ATTEMPT PROOF, run by the SPAWN and nothing else. The grant argv come in the spawn bundle
@@ -3964,23 +3979,28 @@ fn belt_spawn_stage(
     DispatchWorkerFirst => true
     DispatchWorkerContinuedFrom { branch: _ } => true
   }
-  // GRAIN ADMISSION BEFORE ANY ATTEMPT RESOURCE IS STAGED (merge review of 415ab108e2d, P1). Below this
-  // point the route writes the worktree claim and the worktree itself, the attempt-state records, the worker
-  // event log, the validation receipt, the oracle pin and the spawn origin -- and now that a dispatch declares
-  // its leaf, an automatic dispatch that declares none (the timer's Pathless) or declares a leaf the item's
-  // decomposition never named is refused HERE, or it is refused AFTER all of that, which is the half-written
-  // attempt that review found. The law is the ONE grain guard the human assignment routes ask too
-  // (gunbc.roadmap.roadmap_attempt_request_binding dispatch_grain_admission, which consumes
-  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible and reports its own words): this is a
-  // second caller of that one law, not a second grain law. LaunchForClaim carries a claim a human assignment
-  // already opened and admitted, so its grain is not this route's to re-judge -- re-asking about a grain the
-  // request does not carry would invent a fact. Both branches below (the run that adds a worktree, and the
-  // resume) sit behind this check, so neither stages any attempt resource for a launch that cannot be answered.
-  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request) {
-    Present { value: refused } =>
-      Present { value: SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch } }
-    Absent =>
-      if run_adds_worktree {
+  // ADMISSION BEFORE ANY ATTEMPT RESOURCE IS STAGED (merge review of 415ab108e2d, P1; extended by the review
+  // of eac0e6863eb, P1). Below this point the route writes the worktree claim and the worktree itself, the
+  // attempt-state records, the worker event log, the validation receipt, the oracle pin and the spawn origin --
+  // and now that a dispatch declares its leaf, an automatic dispatch that declares none when it owes one (the
+  // timer's Pathless on a FRESH attempt), or declares a leaf the item's decomposition never named, is refused
+  // HERE, or it is refused AFTER all of that, which is the half-written attempt the first review found. And
+  // because the RESUME branch below skips initialization -- and with it the binding commit and the carrier's
+  // same-command comparison -- this is the only place a resume's declaration can be judged at all: a resume
+  // that declares a leaf is measured against the claim the attempt's own binding record holds, and refuses
+  // when that claim's command says otherwise. The law is ONE authority
+  // (gunbc.roadmap.roadmap_attempt_request_binding dispatch_declaration_admission_before_staging, which asks
+  // the same grain guard the human assignment routes ask --
+  // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words -- and the same
+  // carrier prior the launch commit asks): this is a second caller of that one law, not a second law.
+  // LaunchForClaim carries a claim a human assignment already opened and admitted, so its grain is not this
+  // route's to re-judge -- re-asking about a grain the request does not carry would invent a fact. Both
+  // branches below (the run that adds a worktree, and the resume) sit behind this check, so neither stages any
+  // attempt resource for a launch that cannot be answered.
+  // THE GUARD IS NOT HERE (merge review of eac0e6863eb, P1): it runs at the head of
+  // belt_actuate_spawn_with_origin, above the spawn plan, the placement and every attempt resource, so both
+  // branches below are already admitted work and nothing here re-asks it. See the comment there.
+  if run_adds_worktree {
         // The claim step is BY KIND (D3): a FIRST attempt has no prior claim, so it is created write-before-acquire;
         // a RESTORE (DispatchWorkerContinuedFrom -- the same-key rebuild of a reaped attempt) REOPENS the prior
         // attempt's own claim on its CAS slot (belt_worktree_claim_for_restore -> worktree_claim_reopen_settled) rather
@@ -4050,7 +4070,6 @@ fn belt_spawn_stage(
             Present { value: SpawnFailed { node_id: node.node as String, step: "resume-worktree", detail: join(["the worktree at ", path, " could not be observed before resuming: ", cause], ""), provider: provider_wire_label, launch: launch } }
         }
       }
-  }
 }
 
 type BeltTeardownOutcome

@@ -274,6 +274,143 @@ fn grain_declares_a_leaf(grain: ClaimGrain) -> Bool {
   match grain { Pathless => false AtPath { path: _ } => true }
 }
 
+// WHETHER THIS AUTOMATIC LAUNCH MAY STAGE, judged by WHAT IT DECLARES against WHAT ITS ATTEMPT ALREADY
+// OWES -- asked before a single attempt resource is written (gunbc.roadmap.roadmap_belt_actuate
+// belt_grain_admission_before_staging is its caller, on the add path AND on the RESUME path).
+//
+// THE CASES ARE DIFFERENT QUESTIONS, and the merge review of eac0e6863eb (P1) is the reason they are not
+// one: a readable record used to exempt the launch from every check here, which let a RESUME that declared
+// a leaf -- a leaf this attempt never owned, perhaps not a leaf the item has at all -- walk past BOTH the
+// grain guard (the record exempted it) and the binding commit (the resumed-worker branch skips
+// initialization, and with it the same-command comparison). A readable record is a fact about an earlier
+// launch; it is never, by itself, an admission of this one.
+//
+//  * NO RECORD, or one that cannot be read: a FRESH dispatch. The grain guard judges what it declares --
+//    a decomposed item whose dispatch declares no leaf fails closed on the guard's own typed reason -- and
+//    the binding commit stays the authority that admits its claim.
+//  * A RECORD THAT BINDS A CLAIM and a launch that declares NOTHING: the CONTINUATION the ruling released
+//    (msg_950950e2, gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11). It
+//    brings no payload to contradict, so it proceeds under the binding it already carries; that is the
+//    pause's only exception, and it is read from the record, never from the shape of the request.
+//  * A RECORD THAT BINDS A CLAIM and a launch that DECLARES a leaf: the declaration names a claim, so the
+//    carrier's same-command authority judges it -- the very rule the launch commit applies to a fresh
+//    dispatch's claim (request_claim_bound_answer over roadmap_event_operation_status, asked and never
+//    appended). A declaration this attempt's own operation committed at the claim the record holds
+//    proceeds; a different leaf, a different cause's return_to, someone else's claim all refuse.
+//  * A RECORD THAT BINDS NO CLAIM (the pre-leaf RequestAutonomous) is not a binding and exempts nothing: a
+//    dispatch declaring a leaf declares a claim this attempt's operation never opened, and a pathless
+//    launch is asked the guard like the fresh dispatch its record never made it.
+type DispatchDeclarationAdmission
+  = DispatchDeclarationAdmitted { grain: ClaimGrain }
+  | DispatchDeclarationRefused { step: String, reason: String }
+
+fn dispatch_declaration_admission_before_staging(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  grain: ClaimGrain,
+  cause: LaunchCause,
+  recorded_at: String,
+) -> DispatchDeclarationAdmission {
+  match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
+    RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
+      if !grain_declares_a_leaf(grain: grain) {
+        DispatchDeclarationAdmitted { grain: grain }
+      } else {
+        declaration_against_binding(
+          instance: instance,
+          node_id: node_id,
+          attempt_key: attempt_key,
+          grain: grain,
+          bound: bound,
+          cause: cause,
+          recorded_at: recorded_at,
+        )
+      }
+    RequestBindingRead { binding: RequestAutonomous } =>
+      if !grain_declares_a_leaf(grain: grain) {
+        grain_admission_answer(node_id: node_id, grain: grain)
+      } else {
+        DispatchDeclarationRefused {
+          step: "dispatch-claim-operation",
+          reason: "this attempt's record binds no claim, so a dispatch that declares a leaf declares a claim this attempt's own operation never opened: the launch that opened the attempt opens its claim, and a resume declares nothing",
+        }
+      }
+    RequestBindingAbsent => grain_admission_answer(node_id: node_id, grain: grain)
+    RequestBindingUnreadable { reason: _ } => grain_admission_answer(node_id: node_id, grain: grain)
+  }
+}
+
+// The guard's answer, re-spelled for a caller outside this module; the ONE grain law, one caller more.
+fn grain_admission_answer(node_id: RoadmapNodeId, grain: ClaimGrain) -> DispatchDeclarationAdmission {
+  match dispatch_grain_admission(node_id: node_id, grain: grain) {
+    DispatchGrainAdmitted { grain: admitted } => DispatchDeclarationAdmitted { grain: admitted }
+    DispatchGrainRefused { step: step, reason: reason } => DispatchDeclarationRefused { step: step, reason: reason }
+  }
+}
+
+// A DECLARATION MEASURED AGAINST THE BINDING THE ATTEMPT CARRIES, by the carrier and not by the record's
+// say-so: the prior is ASKED (roadmap_event_operation_status writes nothing), and the answer is the same
+// rule the launch commit applies, so a resume cannot be admitted by a check the fresh dispatch would fail.
+fn declaration_against_binding(
+  instance: HostDashboardInstance,
+  node_id: RoadmapNodeId,
+  attempt_key: String,
+  grain: ClaimGrain,
+  bound: RoadmapEventId,
+  cause: LaunchCause,
+  recorded_at: String,
+) -> DispatchDeclarationAdmission {
+  match dispatch_claim_prior_for_instance(
+    instance: instance,
+    node_id: node_id,
+    attempt_key: attempt_key,
+    grain: grain,
+    principals: dispatch_claim_principals(cause: cause),
+    recorded_at: recorded_at,
+  ) {
+    DispatchClaimPriorRan { claim: committed } =>
+      declaration_answer(
+        grain: grain,
+        commit: request_claim_bound_answer(
+          binding: RequestClaimBound { claim: bound },
+          recorded: bound,
+          grain: grain,
+          committed_id: committed,
+          same_command: true,
+        ),
+      )
+    DispatchClaimPriorOtherCommand { claim: committed } =>
+      declaration_answer(
+        grain: grain,
+        commit: request_claim_bound_answer(
+          binding: RequestClaimBound { claim: bound },
+          recorded: bound,
+          grain: grain,
+          committed_id: committed,
+          same_command: false,
+        ),
+      )
+    DispatchClaimPriorNotRan { operation } =>
+      DispatchDeclarationRefused {
+        step: "dispatch-claim-operation",
+        reason: join([
+          "this attempt key's dispatch operation (",
+          operation,
+          ") committed no claim, so the leaf this dispatch declares is not one this attempt owns; a continuation declares nothing and consumes the binding its own launch wrote",
+        ], ""),
+      }
+    DispatchClaimPriorRefused { step: step, reason: reason } => DispatchDeclarationRefused { step: step, reason: reason }
+  }
+}
+
+fn declaration_answer(grain: ClaimGrain, commit: AttemptRequestBindingCommit) -> DispatchDeclarationAdmission {
+  match commit {
+    RequestBindingCommitted { binding: _ } => DispatchDeclarationAdmitted { grain: grain }
+    RequestBindingCommitRefused { step: step, detail: detail } => DispatchDeclarationRefused { step: step, reason: detail }
+  }
+}
+
 fn dispatch_claim_principals(cause: LaunchCause) -> DispatchClaimPrincipals {
   let fabric = EventPrincipalAuthenticated { ref: fabric_workflow_principal }
   DispatchClaimPrincipals {
