@@ -399,8 +399,8 @@ fn index_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
           v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
             index: acc,
             root: item.root,
-            record_declarations: item.record_declarations,
-            resource_declarations: item.resource_declarations
+            record_declarations: located_record_declarations(item: item),
+            resource_declarations: located_resource_declarations(item: item)
           )
         }
       )
@@ -471,6 +471,15 @@ fn pool_and_fold(
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   items: List<v2.lens.module_graph.LocatedModuleRoot>
 ) -> std.process.ProcessExit {
+  let _removed_record_line = mark(
+    field: "a2_removed_record_declarations_entries",
+    value: to_string(value: removed_fold_record_entries(items: items))
+  )
+  let _removed_resource_line = mark(
+    field: "a2_removed_resource_declarations_entries",
+    value: to_string(value: removed_fold_resource_entries(items: items))
+  )
+  let _removed_peak = mark_peak(stage: "a2_removed_folds_recomputed")
   let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
   let _pool_peak = mark_peak(stage: "pool")
   let _lines = mark_pool(pool: pool, items: items)
@@ -1363,6 +1372,63 @@ fn closure_map_backed_caller() -> std.process.ProcessExit {
   }
 }
 
+// A2: LocatedModuleRoot no longer carries the record/resource symbol lists (their only production reader
+// was the index fill Candidate A removed). Legs here that still PRICE that fill step -- the producer no
+// longer performs it -- recompute the same two lists from the located tree, door-direct: the Present arm
+// is exactly what production used to write at locate time, and the Absent arm is the empty list it wrote
+// for a synthetic arm. The memory contribution of this fill remains unmeasured; the leg prices the step,
+// it does not claim the step is cheap.
+fn located_record_declarations(item: v2.lens.module_graph.LocatedModuleRoot) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match item.tree {
+    std.optional.Present { value } => v2.compiler.normalized_tree.normalized_tree_record_declarations(t: value)
+    std.optional.Absent => v2.compiler.normalized_tree.no_record_declarations()
+  }
+}
+
+fn located_resource_declarations(item: v2.lens.module_graph.LocatedModuleRoot) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  match item.tree {
+    std.optional.Present { value } => v2.compiler.normalized_tree.normalized_tree_resource_declarations(t: value)
+    std.optional.Absent => v2.compiler.normalized_tree.no_resource_declarations()
+  }
+}
+
+// A2 counted-N: what the two removed per-root folds actually carried, in ENTRIES. The entry counts are
+// recomputed from the located tree (door-direct, the same two doors production's locate step used), so
+// this prices the step the producer no longer performs WITHOUT claiming its bytes are small -- the
+// memory contribution of these folds is unmeasured by this leg. Symmetric across the before/after pair:
+// both arms run these lines, so the peak marginals stay comparable.
+fn located_record_declarations_entries(item: v2.lens.module_graph.LocatedModuleRoot) -> Int {
+  std.algebra.fold_list(
+    xs: located_record_declarations(item: item),
+    empty: 0,
+    cons: fn(acc, entry) { acc + 1 }
+  )
+}
+
+fn located_resource_declarations_entries(item: v2.lens.module_graph.LocatedModuleRoot) -> Int {
+  std.algebra.fold_list(
+    xs: located_resource_declarations(item: item),
+    empty: 0,
+    cons: fn(acc, entry) { acc + 1 }
+  )
+}
+
+fn removed_fold_record_entries(items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Int {
+  std.algebra.fold_list(
+    xs: items,
+    empty: 0,
+    cons: fn(acc, item) { acc + located_record_declarations_entries(item: item) }
+  )
+}
+
+fn removed_fold_resource_entries(items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Int {
+  std.algebra.fold_list(
+    xs: items,
+    empty: 0,
+    cons: fn(acc, item) { acc + located_resource_declarations_entries(item: item) }
+  )
+}
+
 fn keyed_probe() -> std.process.ProcessExit {
   let _root_line = mark(field: "probe_pool_roots", value: "dag")
   // THE KEYED POPULATION, SPELLED. This leg's keyed lookups are its OWN population, spelled here so a
@@ -1652,8 +1718,8 @@ fn qualification_reading_of_item(
         index: v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
           index: v2.std.symbol_index.empty_symbol_index(),
           root: item.root,
-          record_declarations: item.record_declarations,
-          resource_declarations: item.resource_declarations
+          record_declarations: located_record_declarations(item: item),
+          resource_declarations: located_resource_declarations(item: item)
         ),
         qualified_path: v2.std.qualified_name.qualified_name_snoc(
           qn: mqn,
@@ -2385,8 +2451,8 @@ fn carrier_declaration_node(
         index: v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
           index: v2.std.symbol_index.empty_symbol_index(),
           root: item.root,
-          record_declarations: item.record_declarations,
-          resource_declarations: item.resource_declarations
+          record_declarations: located_record_declarations(item: item),
+          resource_declarations: located_resource_declarations(item: item)
         ),
         qualified_path: v2.std.qualified_name.qualified_name_snoc(
           qn: mqn,

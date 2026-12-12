@@ -1,7 +1,6 @@
 module v2.lens.module_graph
 
 import std.types { List, Map }
-import v2.compiler.normalized_tree { normalized_tree_record_declarations, normalized_tree_resource_declarations }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
@@ -457,9 +456,13 @@ type ReferenceDerivedPool {
   context: Outcome<v2.compiler.name_resolve.ResolutionContext>
 }
 
-// record_declarations and resource_declarations ride beside the root for the same reason
-// ModuleBindingSource carries them: the record rehome erased them from the root, and the located
-// record/resource symbol lists are what an index fill over a located root consumes.
+// A2 (still-crab-611): this carrier used to ride two per-module FreeMonoids beside the root --
+// record_declarations and resource_declarations -- because an index fill over a located root consumed
+// them. Candidate A removed that fill, which was their only reader anywhere in production (grep over the
+// whole tree: the type, its one construction site, three instrument sites and two test literals that all
+// passed or discarded them), so the folds that built them and the bytes that retained them are gone.
+// An instrument or receipt leg that still wants to price the fill step recomputes the lists from the
+// located tree, door-direct, the way the slice-1 witness already sources its index.
 type LocatedModuleRoot {
   path: String
   root: Node
@@ -468,8 +471,6 @@ type LocatedModuleRoot {
   // resolution context from the present trees; a root the fold RESOLVES is reached through `root`
   // (admission + resolve take a Node), so an absent tree costs only context membership, never resolve.
   tree: Optional<v2.compiler.normalized_tree.NormalizedTree>
-  record_declarations: FreeMonoid<Symbol>
-  resource_declarations: FreeMonoid<Symbol>
 }
 
 type ReferenceDerivedEdgeFold {
@@ -634,9 +635,7 @@ fn located_roots_from_source_root_ingest(
               item: LocatedModuleRoot {
                 path: item.path,
                 root: item.tree.root,
-                tree: Present { value: item.tree },
-                record_declarations: normalized_tree_record_declarations(t: item.tree),
-                resource_declarations: normalized_tree_resource_declarations(t: item.tree)
+                tree: Present { value: item.tree }
               }
             )
           }
