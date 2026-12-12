@@ -203,3 +203,23 @@ test data w_candidate_renders_the_main_comment_blocks_and_drops_the_clap_import_
     ],
     excludes: ["use clap::"]
   )
+
+// FINDING 1a (retained_host_kernel exit path). The seed's compile dispositions print the
+// invocation receipt and tear down via end_process_without_teardown; the emitted candidate arms
+// exited via std::process::exit. They now call print_invocation_receipt() +
+// end_process_without_teardown(1/0) -- the literal-arg calls are unique to these arms (the
+// Verdict's apply uses end_process_without_teardown(self.status)), so the row is red before
+// (arms used std::process::exit) and green after. The `--source-dir` arm is a SEED DEFECT NOT
+// CARRIED FORWARD (RFM binding_chosen_by_pool_membership, line 105: nothing in the repository
+// passes --source-dir), so the emitted up-front refusal stays and is asserted here.
+test data w_candidate_kernel_exits_via_the_invocation_receipt_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [
+      "end_process_without_teardown(1);",
+      "end_process_without_teardown(0);",
+      "REFUSED: emitted compiler requires --source-root"
+    ],
+    excludes: []
+  )
