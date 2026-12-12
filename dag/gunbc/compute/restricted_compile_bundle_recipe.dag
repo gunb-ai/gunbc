@@ -1,0 +1,298 @@
+module gunbc.compute.restricted_compile_bundle_recipe
+
+import std.types { String, NonEmptyStr, List, Bool }
+import std.optional { Present, Absent }
+import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
+import std.content_hash { Sha256Digest, sha256_hex_of_text }
+import extdeps.exec.command { ArgvCommand, env_prefixed_command_in }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.toolchain.types { TargetTriple }
+import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
+import extdeps.rust.cargo_build { cargo_vendor_command }
+import extdeps.rust.cargo_config { cargo_config_vendored_source_replacement_text }
+import extdeps.rust.standalone_installer { rust_dist_unpacked_dir_name, rust_dist_std_component, rust_standalone_install_components_command }
+import extdeps.git { git_archive_tar_command }
+import extdeps.tools.tar { tar_extract_command, TarOverwriteDir, tar_create_reproducible_command, tar_create_reproducible_member_command }
+import extdeps.tools.curl { curl_download_command }
+import extdeps.tools.findutils { find_regular_files_sha256_command }
+import extdeps.tools.gnu_coreutils { rm_recursive_force_command, rm_force_command }
+import extdeps.tools.mkdir { mkdir_parents_command }
+import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
+import gunbc.command_runner { run_shell_commands, run_shell_command_capture, LocalExec, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import gunbc.compute.vm_guest_artifacts {
+  GuestBaseArtifact, rust_dist_artifact_for, guest_artifact_verdict, ArtifactMatchesPin, ArtifactUnpinnedFirstContact,
+  ArtifactBuildReceipt, ArtifactContradictsPin, ArtifactNotMeasured,
+}
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle,
+  RestrictedCompileBundleBuiltByTheRecipe, RestrictedCompileBundleBuiltBeforeTheRecipe,
+  restricted_compile_approved_bundles, restricted_compile_bundle_for, RestrictedCompileBundleSelected, restricted_compile_bundle_selection_refusal,
+  restricted_compile_bundle_root,
+}
+
+// THE RESTRICTED COMPILE BUNDLE, BUILT FROM ITS PINS: one approved build of one approved set
+// (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), from the Rust dist pinned for the
+// build's triple (gunbc.compute.vm_guest_artifacts rust_dist_artifacts_by_triple), the crates the set's Cargo.lock
+// locks, and nothing else. The steps are the hand-run script's (bundle-prep for v1-416a20162f34) with one change:
+// the manifest lists its files in byte order, where the script's `sort -z` followed the host's locale, so the
+// manifest -- and the archive that carries it -- is the same bytes on every builder.
+//
+// WHAT IT PRODUCES, under `root`: `stage/` (the download, the source tree, the vendored crates and the bundle
+// folder) and `<version>.tar`, the bundle folder as one reproducible archive. It never installs: root unpacks the
+// archive into /opt/gunbc-compile/bundle on a serving host by its own reviewed step.
+//
+// WHAT IT CHECKS, before reporting success: the download matches its pin, the archived Cargo.lock is the set's
+// digest, and the manifest and archive it wrote are the digests the build's row records. A row whose bundle was
+// built before this recipe existed (RestrictedCompileBundleBuiltBeforeTheRecipe) cannot be reproduced byte for
+// byte -- its manifest is in the old locale order -- and the recipe refuses it rather than report a mismatch as
+// news.
+
+type RestrictedCompileBundleRecipe
+  = RestrictedCompileBundleRecipeReady {
+      bundle: RestrictedCompileBundle
+      build: RestrictedCompileBundleBuild
+      rust_target: NonEmptyStr
+      dist: GuestBaseArtifact
+    }
+  | RestrictedCompileBundleRecipeRefused { reason: String }
+
+// WHICH BUILD, WHICH DIST: the approved build for the triple's architecture, which must be this exact triple, and
+// the dist pinned for it. Every absence is its own refusal.
+fn restricted_compile_bundle_recipe_for(approved: RestrictedCompileApprovedBundles?, triple: TargetTriple) -> RestrictedCompileBundleRecipe {
+  let selection = restricted_compile_bundle_for(approved: approved, architecture: triple.arch)
+  match selection {
+    RestrictedCompileBundleSelected { bundle } =>
+      if bundle.triple != triple {
+        RestrictedCompileBundleRecipeRefused { reason: "the approved build for this architecture is for another triple" }
+      } else {
+        match restricted_compile_bundle_build_of(approved: approved, triple: triple) {
+          Absent => RestrictedCompileBundleRecipeRefused { reason: "the approved build row is not readable" }
+          Present { value: build } =>
+            match render_rust_target_triple(triple: triple) {
+              Absent => RestrictedCompileBundleRecipeRefused { reason: "the triple has no Rust spelling (extdeps.rust.target_triple)" }
+              Present { value: target } =>
+                match rust_dist_artifact_for(triple: triple) {
+                  Absent => RestrictedCompileBundleRecipeRefused { reason: join(["no Rust dist is pinned for ", target as String, " (gunbc.compute.vm_guest_artifacts rust_dist_artifacts_by_triple)"], "") }
+                  Present { value: dist } => RestrictedCompileBundleRecipeReady { bundle: bundle, build: build, rust_target: target, dist: dist }
+                }
+            }
+        }
+      }
+    _ => RestrictedCompileBundleRecipeRefused { reason: match restricted_compile_bundle_selection_refusal(selection: selection) { Present { value: r } => r  Absent => "" } }
+  }
+}
+
+fn restricted_compile_bundle_build_of(approved: RestrictedCompileApprovedBundles?, triple: TargetTriple) -> RestrictedCompileBundleBuild? {
+  match approved {
+    Absent => none
+    Present { value: set } => set.builds |> filter(b => b.triple == triple) |> first
+  }
+}
+
+// ── the paths ───────────────────────────────────────────────────────────────────────────────────────
+
+fn rcb_stage(root: String) -> String { concat(root, "/stage") }
+fn rcb_dist_dir(root: String) -> String { concat(rcb_stage(root: root), "/rust-dl") }
+fn rcb_unpacked_dist_dir(root: String) -> String { concat(rcb_stage(root: root), "/rust-x") }
+fn rcb_source_archive(root: String) -> String { concat(rcb_stage(root: root), "/src.tar") }
+fn rcb_source_dir(root: String) -> String { concat(rcb_stage(root: root), "/src") }
+fn rcb_vendor_dir(root: String) -> String { concat(rcb_stage(root: root), "/vendor") }
+fn rcb_vendor_home(root: String) -> String { concat(rcb_stage(root: root), "/vendor-home") }
+fn rcb_crates_archive(root: String) -> String { concat(rcb_stage(root: root), "/crates.tar") }
+fn rcb_bundle_parent(root: String) -> String { concat(rcb_stage(root: root), "/bundle") }
+fn rcb_bundle_dir(root: String, recipe: RestrictedCompileBundleRecipeReadyParts) -> String { join([rcb_bundle_parent(root: root), "/", recipe.version], "") }
+fn rcb_archive(root: String, recipe: RestrictedCompileBundleRecipeReadyParts) -> String { join([root, "/", recipe.version, ".tar"], "") }
+
+// The fields the command list reads, so a claim can hand it values without a set or a pin.
+type RestrictedCompileBundleRecipeReadyParts {
+  version: String
+  rust_target: String
+  dist_filename: String
+  installed_root: String
+}
+
+fn restricted_compile_bundle_recipe_parts(bundle: RestrictedCompileBundle, rust_target: NonEmptyStr, dist: GuestBaseArtifact) -> RestrictedCompileBundleRecipeReadyParts {
+  RestrictedCompileBundleRecipeReadyParts {
+    version: bundle.version as String,
+    rust_target: rust_target as String,
+    dist_filename: dist.filename as String,
+    installed_root: restricted_compile_bundle_root(bundle: bundle),
+  }
+}
+
+// ── the steps ───────────────────────────────────────────────────────────────────────────────────────
+//
+// FETCH AND UNPACK THE SOURCE: the dist, and the tracked tree of `revision` (git archive writes exactly the
+// tracked tree, nothing from a working directory). The pin and the lockfile are checked between these and the
+// rest, so nothing is vendored or installed from an input that does not match.
+fn restricted_compile_bundle_fetch_commands(root: String, repository: String, revision: String, dist: GuestBaseArtifact) -> List<ArgvCommand> {
+  [
+    rm_recursive_force_command(path: rcb_stage(root: root)),
+    mkdir_parents_command(path: rcb_dist_dir(root: root)),
+    mkdir_parents_command(path: rcb_source_dir(root: root)),
+    mkdir_parents_command(path: rcb_vendor_home(root: root)),
+    mkdir_parents_command(path: rcb_unpacked_dist_dir(root: root)),
+    curl_download_command(url: dist.url as String, destination: join([rcb_dist_dir(root: root), "/", dist.filename as String], "")),
+    git_archive_tar_command(repository_dir: repository, revision: revision, output: rcb_source_archive(root: root)),
+    tar_extract_command(archive: rcb_source_archive(root: root), into_directory: rcb_source_dir(root: root), strip_components: 0, existing_directories: TarOverwriteDir),
+  ]
+}
+
+// VENDOR, INSTALL, ASSEMBLE: the crates the lock pins (cargo vendor from `/`, with an empty CARGO_HOME, so the
+// tree's own cargo configuration is never read), archived reproducibly and unpacked into the bundle; the dist's
+// rustc, cargo and the triple's standard library installed by the dist's own install.sh; and the documentation and
+// the installer's uninstall bookkeeping removed. That bookkeeping is not only unread: each rustlib/manifest-<component>
+// lists every installed file by the absolute path it was installed at, so keeping it would make the bundle's bytes a
+// function of the directory it was built in.
+fn restricted_compile_bundle_assemble_commands(root: String, parts: RestrictedCompileBundleRecipeReadyParts) -> List<ArgvCommand> {
+  let bd = rcb_bundle_dir(root: root, recipe: parts)
+  let rust = concat(bd, "/rust")
+  [
+    cargo_vendor_command(manifest_path: concat(rcb_source_dir(root: root), "/Cargo.toml"), output_dir: rcb_vendor_dir(root: root), cargo_home: rcb_vendor_home(root: root)),
+    tar_create_reproducible_command(archive: rcb_crates_archive(root: root), from_directory: rcb_vendor_dir(root: root)),
+    mkdir_parents_command(path: concat(bd, "/vendor")),
+    tar_extract_command(archive: join([rcb_dist_dir(root: root), "/", parts.dist_filename], ""), into_directory: rcb_unpacked_dist_dir(root: root), strip_components: 0, existing_directories: TarOverwriteDir),
+    rust_standalone_install_components_command(
+      unpacked_dir: join([rcb_unpacked_dist_dir(root: root), "/", rust_dist_unpacked_dir_name(version: "1.93.0", target: parts.rust_target as NonEmptyStr) as String], ""),
+      prefix: rust,
+      components: ["rustc", "cargo", rust_dist_std_component(target: parts.rust_target as NonEmptyStr)],
+    ),
+    rm_recursive_force_command(path: concat(rust, "/share/doc")),
+    rm_force_command(path: concat(rust, "/lib/rustlib/uninstall.sh")),
+    rm_force_command(path: concat(rust, "/lib/rustlib/install.log")),
+    rm_force_command(path: concat(rust, "/lib/rustlib/manifest-rustc")),
+    rm_force_command(path: concat(rust, "/lib/rustlib/manifest-cargo")),
+    rm_force_command(path: join([rust, "/lib/rustlib/manifest-", rust_dist_std_component(target: parts.rust_target as NonEmptyStr) as String], "")),
+    tar_extract_command(archive: rcb_crates_archive(root: root), into_directory: concat(bd, "/vendor"), strip_components: 0, existing_directories: TarOverwriteDir),
+  ]
+}
+
+// THE CARGO CONFIGURATION THE UNIT POINTS CARGO AT: crates.io replaced by the bundle's vendor folder at the path the
+// bundle is installed under on a serving host, never the builder's path.
+fn restricted_compile_bundle_cargo_config_text(parts: RestrictedCompileBundleRecipeReadyParts) -> NonEmptyStr {
+  cargo_config_vendored_source_replacement_text(directory: concat(parts.installed_root, "/vendor") as NonEmptyStr)
+}
+
+// THE MANIFEST: one `<sha256>  ./<path>` line per regular file of the bundle folder, the manifest itself excepted,
+// in byte order of the line's path, each line ending in a newline. sha256sum prints a name it had to escape with a
+// leading backslash; such a name has no place in a bundle and refuses here rather than enter the manifest escaped.
+type RestrictedCompileBundleManifest
+  = RestrictedCompileBundleManifestText { text: String }
+  | RestrictedCompileBundleManifestRefused { reason: String }
+
+fn restricted_compile_bundle_manifest_of(listing: String) -> RestrictedCompileBundleManifest {
+  let lines = split(s: listing, delimiter: "\n") |> filter(l => l != "")
+  if any(lines, l => !rcb_line_is_plain(line: l)) {
+    RestrictedCompileBundleManifestRefused { reason: "a file name sha256sum had to escape, or a line not of the form <sha256>  ./<path>" }
+  } else {
+    let own = lines |> filter(l => rcb_line_path(line: l) != "./manifest.sha256")
+    RestrictedCompileBundleManifestText { text: join(map(own |> sort_by(l => rcb_line_path(line: l)), l => concat(l, "\n")), "") }
+  }
+}
+
+// `<64 lowercase hex>  ./<path>`: sha256sum's text-mode line for a name it did not escape.
+fn rcb_line_is_plain(line: String) -> Bool {
+  length(line) > 68 && !starts_with(s: line, prefix: "\\") && substring(s: line, start: 64, end: 68) == "  ./"
+}
+
+fn rcb_line_path(line: String) -> String {
+  substring(s: line, start: 66, end: length(line))
+}
+
+// ── the run ─────────────────────────────────────────────────────────────────────────────────────────
+
+fn rcb_digest_hex(path: String) -> String? {
+  match sha256sum_file_digest_via_shell(path: path as NonEmptyStr) {
+    Sha256FileDigest { digest } => Present { value: digest.hex as String }
+    Sha256FileDigestUnavailable { path: _, reason: _ } => none
+  }
+}
+
+fn rcb_failed(reason: String) -> ProcessExit { exit_failure(reason: concat("RestrictedCompileBundleRecipeRefused: ", reason)) }
+
+// THE ENTRY: `gunbc run --entry dag/gunbc/compute/restricted_compile_bundle_recipe.dag --function
+// restricted_compile_bundle_build_wet root=<empty dir> repository=<a clone holding revision> revision=<commit>
+// triple=<rust target>`. Exit 0 only when the archive it wrote is the archive the build's row records.
+fn restricted_compile_bundle_build_wet(root: String, repository: String, revision: String, triple: String) -> ProcessExit {
+  match parse_rust_target_triple(spelling: triple) {
+    Absent => rcb_failed(reason: concat("not a Rust target triple: ", triple))
+    Present { value: t } =>
+      match restricted_compile_bundle_recipe_for(approved: restricted_compile_approved_bundles, triple: t) {
+        RestrictedCompileBundleRecipeRefused { reason } => rcb_failed(reason: reason)
+        RestrictedCompileBundleRecipeReady { bundle, build, rust_target, dist } =>
+          restricted_compile_bundle_build_run(root: root, repository: repository, revision: revision, bundle: bundle, build: build, parts: restricted_compile_bundle_recipe_parts(bundle: bundle, rust_target: rust_target, dist: dist), dist: dist)
+      }
+  }
+}
+
+fn restricted_compile_bundle_build_run(root: String, repository: String, revision: String, bundle: RestrictedCompileBundle, build: RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, dist: GuestBaseArtifact) -> ProcessExit {
+  match run_shell_commands(commands: restricted_compile_bundle_fetch_commands(root: root, repository: repository, revision: revision, dist: dist), transport: LocalExec) {
+    ExitFailure { code, reason } => ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: a fetch step failed: ", reason) }
+    ExitSuccess =>
+      match guest_artifact_verdict(artifact: dist, observed: sha256sum_file_digest_via_shell(path: join([rcb_dist_dir(root: root), "/", dist.filename as String], "") as NonEmptyStr)) {
+        ArtifactMatchesPin => {
+          let lock = Filesystem.Read(path: concat(rcb_source_dir(root: root), "/Cargo.lock"))
+          if !lock.success { rcb_failed(reason: concat("the revision's Cargo.lock could not be read: ", lock.error)) }
+          else if sha256_hex_of_text(text: lock.content) != (bundle.lockfile_sha256.hex as String) {
+            rcb_failed(reason: join(["the revision's Cargo.lock is ", sha256_hex_of_text(text: lock.content), ", not the approved set's ", bundle.lockfile_sha256.hex as String], ""))
+          } else {
+            restricted_compile_bundle_assemble_run(root: root, bundle: bundle, build: build, parts: parts, lock_text: lock.content)
+          }
+        }
+        ArtifactUnpinnedFirstContact { digest_hex: _ } => rcb_failed(reason: "the Rust dist is unpinned")
+        ArtifactBuildReceipt { digest_hex: _ } => rcb_failed(reason: "the Rust dist is not a pinned input")
+        ArtifactContradictsPin { expected_hex, observed_hex } => rcb_failed(reason: join(["the Rust dist is ", observed_hex, ", its pin is ", expected_hex], ""))
+        ArtifactNotMeasured { reason } => rcb_failed(reason: reason)
+      }
+  }
+}
+
+fn restricted_compile_bundle_assemble_run(root: String, bundle: RestrictedCompileBundle, build: RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, lock_text: String) -> ProcessExit {
+  let bd = rcb_bundle_dir(root: root, recipe: parts)
+  match run_shell_commands(commands: restricted_compile_bundle_assemble_commands(root: root, parts: parts), transport: LocalExec) {
+    ExitFailure { code, reason } => ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: an assembly step failed: ", reason) }
+    ExitSuccess => {
+      let wrote_lock = Filesystem.Write(path: concat(bd, "/Cargo.lock"), content: lock_text)
+      let wrote_config = Filesystem.Write(path: concat(bd, "/cargo-config.toml"), content: restricted_compile_bundle_cargo_config_text(parts: parts) as String)
+      if !wrote_lock.success || !wrote_config.success { rcb_failed(reason: concat("the bundle's Cargo.lock or cargo-config.toml could not be written: ", concat(wrote_lock.error, wrote_config.error))) }
+      else {
+        match run_shell_command_capture(command: env_prefixed_command_in(directory: bd, bindings: [], command: find_regular_files_sha256_command(root: ".")), transport: LocalExec) {
+          ProcessRefused { exit_code: _, stderr } => rcb_failed(reason: concat("the bundle's files could not be listed: ", stderr))
+          ProcessOutputAbsent => rcb_failed(reason: "the bundle folder holds no files")
+          ProcessOutputPresent { text } =>
+            match restricted_compile_bundle_manifest_of(listing: text) {
+              RestrictedCompileBundleManifestRefused { reason } => rcb_failed(reason: reason)
+              RestrictedCompileBundleManifestText { text: manifest } =>
+                if !Filesystem.Write(path: concat(bd, "/manifest.sha256"), content: manifest).success { rcb_failed(reason: "the manifest could not be written") }
+                else { restricted_compile_bundle_pack_run(root: root, build: build, parts: parts, manifest_hex: sha256_hex_of_text(text: manifest)) }
+            }
+        }
+      }
+    }
+  }
+}
+
+fn restricted_compile_bundle_pack_run(root: String, build: RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, manifest_hex: String) -> ProcessExit {
+  let archive = rcb_archive(root: root, recipe: parts)
+  match run_shell_commands(commands: [rm_force_command(path: archive), tar_create_reproducible_member_command(archive: archive, from_directory: rcb_bundle_parent(root: root), member: parts.version)], transport: LocalExec) {
+    ExitFailure { code, reason } => ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: the archive could not be written: ", reason) }
+    ExitSuccess =>
+      match rcb_digest_hex(path: archive) {
+        Absent => rcb_failed(reason: "the archive could not be measured")
+        Present { value: archive_hex } => restricted_compile_bundle_verdict(build: build, manifest_hex: manifest_hex, archive_hex: archive_hex, archive: archive)
+      }
+  }
+}
+
+// THE VERDICT AGAINST THE ROW, pure so a claim can hand it digests. The measured digests are always named, so a
+// refusal is also the reading a reviewer needs to judge a new row.
+fn restricted_compile_bundle_verdict(build: RestrictedCompileBundleBuild, manifest_hex: String, archive_hex: String, archive: String) -> ProcessExit {
+  let measured = join(["manifest.sha256 ", manifest_hex, ", ", archive, " ", archive_hex], "")
+  match build.digests {
+    RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: _, archive_sha256: _, script: _ } =>
+      rcb_failed(reason: concat("this build's row records a bundle built before the recipe; its manifest order is the old script's, so the recipe cannot reproduce it. Measured: ", measured))
+    RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256, archive_sha256 } =>
+      if (manifest_sha256.hex as String) == manifest_hex && (archive_sha256.hex as String) == archive_hex { ExitSuccess }
+      else { rcb_failed(reason: join(["the bundle built is not the approved row's (", manifest_sha256.hex as String, ", ", archive_sha256.hex as String, "). Measured: ", measured], "")) }
+  }
+}

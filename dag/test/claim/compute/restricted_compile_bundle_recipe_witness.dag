@@ -1,0 +1,164 @@
+module test.claim.compute.restricted_compile_bundle_recipe_witness
+
+import std.types { Bool, String, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
+import extdeps.exec.command { argv_words }
+import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu, Musl }
+import gunbc.compute.vm_guest_artifacts { rust_dist_artifact_for, rust_dist_artifact_x86_64, guest_toolchain_rust_dist_artifact }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle, restricted_compile_approved_bundles,
+  RestrictedCompileBundleBuiltByTheRecipe, RestrictedCompileBundleBuiltBeforeTheRecipe,
+}
+import gunbc.compute.restricted_compile_bundle_recipe {
+  restricted_compile_bundle_recipe_for, RestrictedCompileBundleRecipeReady, RestrictedCompileBundleRecipeRefused,
+  restricted_compile_bundle_recipe_parts, RestrictedCompileBundleRecipeReadyParts, restricted_compile_bundle_assemble_commands,
+  restricted_compile_bundle_cargo_config_text, restricted_compile_bundle_manifest_of, RestrictedCompileBundleManifestText,
+  RestrictedCompileBundleManifestRefused, restricted_compile_bundle_verdict,
+}
+
+// THE BUNDLE RECIPE (gunbc.compute.restricted_compile_bundle_recipe): which build and which pinned dist a triple
+// selects, the steps it renders, the manifest it writes and the verdict against the build's row, each over supplied
+// values with a red beside its green. The real path is claimed once: the approved row's x86_64 build selects the
+// x86_64 pin and is a recipe build. The recipe's full run fetches a 200 MB dist and is not a claim; its receipt is
+// the run that produced the x86_64 row's digests, named in that row's ruling.
+
+data w_aarch64: TargetTriple = TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }
+data w_x86_64: TargetTriple = TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }
+data w_aarch64_musl: TargetTriple = TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Musl } }
+data w_hex_a: String = "1111111111111111111111111111111111111111111111111111111111111111"
+data w_hex_b: String = "2222222222222222222222222222222222222222222222222222222222222222"
+data w_d: Sha256Digest = Sha256Digest { hex: "1111111111111111111111111111111111111111111111111111111111111111" }
+data w_e: Sha256Digest = Sha256Digest { hex: "2222222222222222222222222222222222222222222222222222222222222222" }
+
+fn w_build(triple: TargetTriple, version: String) -> RestrictedCompileBundleBuild {
+  RestrictedCompileBundleBuild { triple: triple, version: version as NonEmptyStr, digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: w_d, archive_sha256: w_e } }
+}
+
+fn w_set(builds: List<RestrictedCompileBundleBuild>) -> RestrictedCompileApprovedBundles? {
+  Present { value: RestrictedCompileApprovedBundles { lockfile_sha256: w_d, builds: builds } }
+}
+
+fn w_refusal(triple: TargetTriple, builds: List<RestrictedCompileBundleBuild>) -> String {
+  match restricted_compile_bundle_recipe_for(approved: w_set(builds: builds), triple: triple) {
+    RestrictedCompileBundleRecipeRefused { reason } => reason
+    RestrictedCompileBundleRecipeReady { bundle: _, build: _, rust_target: _, dist: _ } => ""
+  }
+}
+
+// ── WHICH BUILD, WHICH DIST ───────────────────────────────────────────────────────────────────────────
+
+// POSITIVE: each triple of a two-build set selects its own build and its own pinned dist.
+test fn each_triple_selects_its_build_and_its_pinned_dist() -> Bool {
+  let builds = [w_build(triple: w_aarch64, version: "fx-a"), w_build(triple: w_x86_64, version: "fx-x")]
+  (match restricted_compile_bundle_recipe_for(approved: w_set(builds: builds), triple: w_x86_64) {
+    RestrictedCompileBundleRecipeReady { bundle, build: _, rust_target, dist } =>
+      (bundle.version as String) == "fx-x" && (rust_target as String) == "x86_64-unknown-linux-gnu" && (dist.filename as String) == "rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz"
+    RestrictedCompileBundleRecipeRefused { reason: _ } => false
+  })
+    && match restricted_compile_bundle_recipe_for(approved: w_set(builds: builds), triple: w_aarch64) {
+      RestrictedCompileBundleRecipeReady { bundle, build: _, rust_target: _, dist } => (bundle.version as String) == "fx-a" && (dist.filename as String) == "rust-1.93.0-aarch64-unknown-linux-gnu.tar.xz"
+      RestrictedCompileBundleRecipeRefused { reason: _ } => false
+    }
+}
+
+// RED: no approved build for the architecture; and a build for the architecture whose triple is not the one asked
+// for (an aarch64 gnu build does not stand for aarch64 musl).
+test fn a_triple_without_its_own_build_refuses() -> Bool {
+  string_contains(s: w_refusal(triple: w_x86_64, builds: [w_build(triple: w_aarch64, version: "fx-a")]), pattern: "no bundle is approved for X86_64")
+    && string_contains(s: w_refusal(triple: w_aarch64_musl, builds: [w_build(triple: w_aarch64, version: "fx-a")]), pattern: "is for another triple")
+}
+
+// RED: a triple the pin table carries no dist for refuses, and names the table.
+test fn a_triple_with_no_pinned_dist_refuses() -> Bool {
+  match rust_dist_artifact_for(triple: w_aarch64_musl) { Absent => true  Present { value: _ } => false }
+    && string_contains(s: w_refusal(triple: w_aarch64_musl, builds: [w_build(triple: w_aarch64_musl, version: "fx-m")]), pattern: "no Rust dist is pinned for aarch64-unknown-linux-musl")
+}
+
+// ── THE STEPS ─────────────────────────────────────────────────────────────────────────────────────────
+
+data w_parts: RestrictedCompileBundleRecipeReadyParts = RestrictedCompileBundleRecipeReadyParts {
+  version: "fx-x",
+  rust_target: "x86_64-unknown-linux-gnu",
+  dist_filename: "rust-1.93.0-x86_64-unknown-linux-gnu.tar.xz",
+  installed_root: "/opt/gunbc-compile/bundle/fx-x",
+}
+
+fn w_lines() -> List<String> {
+  map(restricted_compile_bundle_assemble_commands(root: "/r", parts: w_parts), c => join(argv_words(command: c), " "))
+}
+
+// THE STEPS INSTALL THE TRIPLE'S OWN STANDARD LIBRARY AND VENDOR WITH THE LOCK: the installer names rustc, cargo and
+// rust-std for the parts' triple, vendoring is --locked --versioned-dirs from `/` with its own CARGO_HOME, and the
+// crates are archived with fixed metadata, and the installer's per-component manifests -- which list the builder's
+// absolute paths -- are removed. RED: no step installs another triple's standard library.
+test fn the_steps_install_the_triples_own_std_and_vendor_with_the_lock() -> Bool {
+  let lines = w_lines()
+  any(lines, l => string_contains(s: l, pattern: "/r/stage/rust-x/rust-1.93.0-x86_64-unknown-linux-gnu/install.sh --prefix=/r/stage/bundle/fx-x/rust --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu --disable-ldconfig"))
+    && any(lines, l => string_contains(s: l, pattern: "CARGO_HOME=/r/stage/vendor-home cargo vendor --locked --versioned-dirs --manifest-path /r/stage/src/Cargo.toml /r/stage/vendor"))
+    && any(lines, l => l == "tar -C /r/stage/vendor --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf /r/stage/crates.tar .")
+    && any(lines, l => l == "rm -f /r/stage/bundle/fx-x/rust/lib/rustlib/manifest-rust-std-x86_64-unknown-linux-gnu")
+    && !any(lines, l => string_contains(s: l, pattern: "rust-std-aarch64"))
+}
+
+// THE CARGO CONFIGURATION IS THE HAND-BUILT BUNDLES' BYTES: rendered for each build's installed root, its SHA-256 is
+// the one each bundle's cargo-config.toml was measured at, so the recipe changes nothing the unit reads.
+// RED: the builder's own path in place of the installed one is another file.
+test fn the_cargo_configuration_is_the_built_bundles_bytes() -> Bool {
+  let x86 = restricted_compile_bundle_cargo_config_text(parts: RestrictedCompileBundleRecipeReadyParts { version: "v1-416a20162f34-x86_64-unknown-linux-gnu", rust_target: "x86_64-unknown-linux-gnu", dist_filename: "", installed_root: "/opt/gunbc-compile/bundle/v1-416a20162f34-x86_64-unknown-linux-gnu" })
+  let a64 = restricted_compile_bundle_cargo_config_text(parts: RestrictedCompileBundleRecipeReadyParts { version: "v1-416a20162f34", rust_target: "aarch64-unknown-linux-gnu", dist_filename: "", installed_root: "/opt/gunbc-compile/bundle/v1-416a20162f34" })
+  let builder = restricted_compile_bundle_cargo_config_text(parts: RestrictedCompileBundleRecipeReadyParts { version: "v1-416a20162f34", rust_target: "aarch64-unknown-linux-gnu", dist_filename: "", installed_root: "/r/stage/bundle/v1-416a20162f34" })
+  sha256_hex_of_text(text: x86 as String) == "143205d3911bf91cdb344a01150ed4a3da1e1cc77426895d8ef9933b1f611227"
+    && sha256_hex_of_text(text: a64 as String) == "04a86302285c3cde34cdb0e11f28b1c091b28d032b3638daa698aea60c5890b3"
+    && sha256_hex_of_text(text: builder as String) != "04a86302285c3cde34cdb0e11f28b1c091b28d032b3638daa698aea60c5890b3"
+}
+
+// ── THE MANIFEST ──────────────────────────────────────────────────────────────────────────────────────
+
+fn w_line(hex: String, path: String) -> String { join([hex, "  ", path], "") }
+
+// POSITIVE: a listing in find's order becomes the manifest in byte order of the path -- `./Cargo.lock` before
+// `./cargo-config.toml`, where the old script's locale put it after -- with the manifest's own line dropped and every
+// line ended. RED: a name sha256sum escaped refuses rather than enter the manifest.
+test fn the_manifest_is_in_byte_order_and_refuses_an_escaped_name() -> Bool {
+  let listing = join([w_line(hex: w_hex_a, path: "./rust/bin/rustc"), w_line(hex: w_hex_b, path: "./cargo-config.toml"), w_line(hex: w_hex_a, path: "./manifest.sha256"), w_line(hex: w_hex_b, path: "./Cargo.lock"), ""], "\n")
+  (match restricted_compile_bundle_manifest_of(listing: listing) {
+    RestrictedCompileBundleManifestText { text } => text == join([w_line(hex: w_hex_b, path: "./Cargo.lock"), w_line(hex: w_hex_b, path: "./cargo-config.toml"), w_line(hex: w_hex_a, path: "./rust/bin/rustc"), ""], "\n")
+    RestrictedCompileBundleManifestRefused { reason: _ } => false
+  })
+    && match restricted_compile_bundle_manifest_of(listing: concat("\\", w_line(hex: w_hex_a, path: "./odd\\nname"))) {
+      RestrictedCompileBundleManifestRefused { reason: _ } => true
+      RestrictedCompileBundleManifestText { text: _ } => false
+    }
+}
+
+// ── THE VERDICT AGAINST THE ROW ───────────────────────────────────────────────────────────────────────
+
+fn w_held(e: ProcessExit) -> Bool { match e { ExitSuccess => true  ExitFailure { code: _, reason: _ } => false } }
+fn w_reason(e: ProcessExit) -> String { match e { ExitSuccess => ""  ExitFailure { code: _, reason } => reason } }
+
+// POSITIVE: the digests the row records hold. RED: another archive refuses and names what was measured; and a row
+// built before the recipe refuses as unreproducible, never as a mismatch.
+test fn the_build_must_be_the_rows_digests() -> Bool {
+  let row = w_build(triple: w_x86_64, version: "fx-x")
+  let before = RestrictedCompileBundleBuild { triple: w_aarch64, version: "fx-a", digests: RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: w_d, archive_sha256: w_e, script: "hand" } }
+  w_held(e: restricted_compile_bundle_verdict(build: row, manifest_hex: w_hex_a, archive_hex: w_hex_b, archive: "/r/fx-x.tar"))
+    && string_contains(s: w_reason(e: restricted_compile_bundle_verdict(build: row, manifest_hex: w_hex_a, archive_hex: w_hex_a, archive: "/r/fx-x.tar")), pattern: concat("Measured: manifest.sha256 1111111111111111111111111111111111111111111111111111111111111111, /r/fx-x.tar ", w_hex_a))
+    && string_contains(s: w_reason(e: restricted_compile_bundle_verdict(build: before, manifest_hex: w_hex_a, archive_hex: w_hex_b, archive: "/r/fx-a.tar")), pattern: "built before the recipe")
+}
+
+// ── THE REAL PATH ─────────────────────────────────────────────────────────────────────────────────────
+
+// THE APPROVED ROW'S x86_64 BUILD IS A RECIPE BUILD ON THE x86_64 PIN, and its aarch64 build is the pin the guest
+// toolchain already holds -- one pin per triple, not a second spelling of the aarch64 one.
+test fn the_approved_x86_64_build_is_a_recipe_build_on_its_own_pin() -> Bool {
+  (match restricted_compile_bundle_recipe_for(approved: restricted_compile_approved_bundles, triple: w_x86_64) {
+    RestrictedCompileBundleRecipeReady { bundle, build, rust_target: _, dist } =>
+      (bundle.version as String) == "v1-416a20162f34-x86_64-unknown-linux-gnu" && dist == rust_dist_artifact_x86_64
+        && match build.digests { RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: _, archive_sha256: _ } => true  RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: _, archive_sha256: _, script: _ } => false }
+    RestrictedCompileBundleRecipeRefused { reason: _ } => false
+  })
+    && match rust_dist_artifact_for(triple: w_aarch64) { Present { value: a } => a == guest_toolchain_rust_dist_artifact  Absent => false }
+}

@@ -88,6 +88,16 @@ fn tar_create_reproducible_command(archive: String, from_directory: String) -> A
   )
 }
 
+// THE SAME REPRODUCIBLE ARCHIVE OF ONE NAMED MEMBER of the directory, so the archive's paths begin with that
+// member's name rather than `./`: an archive meant to be unpacked beside its siblings (a versioned folder
+// unpacked into its parent) carries its own top directory.
+fn tar_create_reproducible_member_command(archive: String, from_directory: String, member: String) -> ArgvCommand {
+  argv_command(
+    program: tar_program(),
+    arguments: ["-C", from_directory, "--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", archive, member],
+  )
+}
+
 // CREATE FROM AN EXPLICIT MEMBER LIST, AND NOTHING ELSE. -T names a file of member paths (one per
 // line, relative to -C's directory); --no-recursion stops a listed directory from pulling in members
 // the list did not name, so the archive's membership IS the list -- a caller that filtered the list

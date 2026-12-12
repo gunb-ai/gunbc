@@ -10,7 +10,7 @@ import std.checked_arithmetic { checked_int_to_nat }
 import std.content_hash { Sha256Digest }
 import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.exec.command { argv_words }
-import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, UnknownVendor, Linux, Gnu, architecture_diagnostic_name }
+import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, UnknownVendor, Linux, Gnu, architecture_diagnostic_name }
 import extdeps.rust.target_triple { render_rust_target_triple }
 import extdeps.rust.cargo_config { cargo_config_target_linker_env_name }
 import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
@@ -114,7 +114,17 @@ fn restricted_compile_empty_root() -> String { concat(restricted_compile_install
 type RestrictedCompileBundleBuild {
   triple: TargetTriple
   version: NonEmptyStr
+  digests: RestrictedCompileBundleDigests
 }
+
+// WHAT A BUILD'S FOLDER IS, BY ITS TWO DIGESTS: the manifest (the SHA-256 of every file, so the folder's content)
+// and the archive root unpacks (gunbc.compute.restricted_compile_bundle_recipe). They are recorded with the build
+// that produced them. A build the recipe produced is checked by the recipe on every run; a build made before the
+// recipe existed is a receipt of that run -- its manifest lists files in the hand script's locale order, so no
+// recipe run reproduces its bytes, and the recipe says so rather than report a mismatch.
+type RestrictedCompileBundleDigests
+  = RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: Sha256Digest, archive_sha256: Sha256Digest }
+  | RestrictedCompileBundleBuiltBeforeTheRecipe { manifest_sha256: Sha256Digest, archive_sha256: Sha256Digest, script: NonEmptyStr }
 
 type RestrictedCompileApprovedBundles {
   lockfile_sha256: Sha256Digest
@@ -329,14 +339,28 @@ fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
 // (gunbc.compute.restricted_compile_setup). The final limits live below the capacity ledger, which prices a
 // host's seats by them (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits).
 //
-// ONE ROW, ITS BUILDS PER TRIPLE. Only the aarch64 build is approved: an x86_64 build joins this list in the change
-// that approves it, and until then an x86_64 host has no bundle and refuses (restricted_compile_bundle_for).
+// ONE ROW, ITS BUILDS PER TRIPLE. The aarch64 build was made by hand before the recipe; the x86_64 build, approved
+// 2026-12-11 (gunbc.design_ruling remote_build_x86_bundle_operator_approved_2026_12_11), is the recipe's, from the
+// same Cargo.lock and the official 1.93.0 x86_64 dist. Its vendored crates are the aarch64 build's byte for byte.
 data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = Present { value: RestrictedCompileApprovedBundles {
   lockfile_sha256: Sha256Digest { hex: "d467657dbcfc419e0d240e8f072ea439dcd24982cb9732564beaf18b552a5105" },
   builds: [
     RestrictedCompileBundleBuild {
       triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
       version: "v1-416a20162f34",
+      digests: RestrictedCompileBundleBuiltBeforeTheRecipe {
+        manifest_sha256: Sha256Digest { hex: "9c9ad394034101196b0e4ed7cb6ee24eb0db7aefc2a7927e025049f22ae4416a" },
+        archive_sha256: Sha256Digest { hex: "8aa7302233f42146e4a1da60dd19fbf26d83fabae166878e6b54a90952b9397d" },
+        script: "the hand-run bundle preparation that approved v1-416a20162f34 (gunb-ai/gunbc#17789, 2026-12-11)",
+      },
+    },
+    RestrictedCompileBundleBuild {
+      triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+      version: "v1-416a20162f34-x86_64-unknown-linux-gnu",
+      digests: RestrictedCompileBundleBuiltByTheRecipe {
+        manifest_sha256: Sha256Digest { hex: "30c72a0b7cf095129a2e538de0c7f60f2f31096cd42652ef1799faf1c01751cc" },
+        archive_sha256: Sha256Digest { hex: "26265104e58fbaa320ef28a2636754e6a261babb8688f5bf30e3ba1e4a8663d8" },
+      },
     },
   ],
 } }

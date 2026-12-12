@@ -1883,6 +1883,7 @@ data census_node_replanned_root_delete_first_2026_12_11: DesignRuling = DesignRu
 
 fn design_rulings() -> List<DesignRuling> {
   [
+    remote_build_x86_bundle_operator_approved_2026_12_11,
     remote_build_x86_restricted_compile_operator_approved_2026_12_11,
     census_node_replanned_root_delete_first_2026_12_11,
     layer_zero_is_decoupled_from_its_keyed_read_prerequisites_2026_12_11,
@@ -2712,6 +2713,15 @@ data remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_appr
   decided: "2026-12-04",
   governs: decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "ruled_build_pool_reservations"),
   provenance: "Operator, 2026-12-04, relayed by the coordinating session (paraphrased, not verbatim). RULED: srv3 and srv4 keep the build-pool sizes their rulings set today (remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27 for srv3, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27 for srv4) when they move to the restricted compile route, so CI runner width does not change; once the route runs several builds at once, srv3 is expected to fit three restricted compiles and srv4 one. INTERPRETATION, NOT OPERATOR WORDS: the pool BYTES stay the rulings'; how many restricted compiles fit in them is derived from the restricted request's footprint and the host's CPU budget, not named here, and a derivation that does not reach three and one is a finding to bring back, not a reason to re-size the pool.",
+}
+
+// THE x86_64 RESTRICTED COMPILE BUNDLE, APPROVED 2026-12-11: the first build the direction above
+// (remote_build_x86_restricted_compile_operator_approved_2026_12_11) asked for, as one row of the approved set.
+data remote_build_x86_bundle_operator_approved_2026_12_11: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_x86_bundle_operator_approved_2026_12_11"),
+  decided: "2026-12-11",
+  governs: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_approved_bundles"),
+  provenance: "Operator decisions of 2026-12-11, relayed by the lead to the session implementing them. AS RELAYED: the x86 bundle is APPROVED, named v1-416a20162f34-x86_64-unknown-linux-gnu, from the official Rust 1.93.0 x86_64 download with its published sha256 verified, with the same crates and the same Cargo.lock as v1-416a20162f34; the vendor archive must be byte-identical to the aarch64 one and the toolchain's rustc must report host x86_64-unknown-linux-gnu. WHAT WAS CHECKED: the download's sha256 b9d9f01a96a2542852ccfddd82194276ba1c86bc76353309ff636b737fc0a772 is the one static.rust-lang.org publishes beside the archive and the xz_hash channel-rust-1.93.0.toml gives for x86_64-unknown-linux-gnu; the vendored crates archive is 4519317c3901453d16629b06ecd3649929393927206470d3f6b390d4252e9dab for both builds; the Cargo.lock is d467657dbcfc419e0d240e8f072ea439dcd24982cb9732564beaf18b552a5105 in both. THE rustc HOST WAS READ BY INSPECTION, NOT BY RUNNING IT: the builder is aarch64 and the only emulator on it (qemu-user 8.2.2) faults in its own /proc/self/maps emulation before rustc prints; the inspection read an x86-64 ELF rustc whose interpreter is /lib64/ld-linux-x86-64.so.2, one installed standard library, rust-std-x86_64-unknown-linux-gnu, and release 1.93.0 (254b59607 2026-01-19). The serving host's own toolchain check reads the host line for real before it keys any result (gunbc.compute.restricted_compile_serve restricted_compile_toolchain_decide refuses a rustc whose host is not the build's triple). THE ROW'S DIGESTS ARE THE RECIPE'S: gunbc.compute.restricted_compile_bundle_recipe restricted_compile_bundle_build_wet built the bundle in two different build roots with byte-identical results (manifest.sha256 30c72a0b7cf095129a2e538de0c7f60f2f31096cd42652ef1799faf1c01751cc, archive 26265104e58fbaa320ef28a2636754e6a261babb8688f5bf30e3ba1e4a8663d8), and a third build in a third root was accepted against the row. A copy of the hand-run aarch64 script also built it first and agrees on every file's bytes; its manifest and archive differ from the recipe's only because it orders the manifest by locale and keeps the installer's rustlib/manifest-* bookkeeping, which records the build root's absolute path. THE SAME RELAY ALSO DECIDED, recorded by the changes that implement them and not by this row: ken's build pool of two seats, and that ken refuses builds until its times are measured by its launch check, with no provisional factor.",
 }
 
 // X86 RESTRICTED COMPILE BUILDS, APPROVED 2026-12-11. SUPERSEDES remote_build_ken_retired_no_x86_remote_builds_2026_12_04
