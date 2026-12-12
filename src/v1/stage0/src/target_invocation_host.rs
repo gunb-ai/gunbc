@@ -2355,26 +2355,39 @@ fn interpreted_serve_boot(
     let stderr_pipe = child.stderr.take();
     let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let err = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    let out_reader = {
-        let out = std::sync::Arc::clone(&out);
+    // THE PIPES ARE DRAINED AS THEY FILL, not to end-of-stream. A door that has bound stays alive
+    // serving, so a reader that waits for EOF would leave the snapshot empty for the whole life of the
+    // run -- and the announcement, which is the fact that the door bound under the contract this run
+    // armed, arrives long before any close. Each chunk is appended as it arrives, so the snapshot is a
+    // prefix of what the door has printed so far, and the announcement is observable while the door
+    // still answers.
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>,
+                 buf: std::sync::Arc<std::sync::Mutex<String>>| {
         std::thread::spawn(move || {
-            if let Some(mut pipe) = stdout_pipe {
-                let mut sink = String::new();
-                let _ = pipe.read_to_string(&mut sink);
-                *out.lock().unwrap_or_else(|p| p.into_inner()) = sink;
+            if let Some(mut pipe) = pipe {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(read) => {
+                            let text = String::from_utf8_lossy(&chunk[..read]).to_string();
+                            let mut sink = buf.lock().unwrap_or_else(|p| p.into_inner());
+                            sink.push_str(&text);
+                        }
+                        Err(_) => break,
+                    }
+                }
             }
         })
     };
-    let err_reader = {
-        let err = std::sync::Arc::clone(&err);
-        std::thread::spawn(move || {
-            if let Some(mut pipe) = stderr_pipe {
-                let mut sink = String::new();
-                let _ = pipe.read_to_string(&mut sink);
-                *err.lock().unwrap_or_else(|p| p.into_inner()) = sink;
-            }
-        })
-    };
+    let out_reader = drain(
+        stdout_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        std::sync::Arc::clone(&out),
+    );
+    let err_reader = drain(
+        stderr_pipe.map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>),
+        std::sync::Arc::clone(&err),
+    );
     let snapshot = |buf: &std::sync::Arc<std::sync::Mutex<String>>| {
         buf.lock().unwrap_or_else(|p| p.into_inner()).clone()
     };
