@@ -846,14 +846,46 @@ fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.len
 // to the door), so a Node-riding projection cannot be reported as bounded. The old host_route above
 // dependency door is DELETED from this head (manager msg_d38feb5c, delete-first): the BEFORE twin
 // lives where it is measured - the 59cb tree and binary, whose host_route this door replaces.
-fn host_route_entry() -> std.process.ProcessExit {
-  let _tag = mark(field: "leg", value: "host_route_entry")
+fn declared_fill_probe(
+  importers: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  pool_roots: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  let seeds = v2.lens.module_graph.module_names_of(facts: importers)
+  let walked = v2.lens.module_graph.import_closure_bfs_walk(
+    state: v2.lens.module_graph.ImportClosureBfsState {
+      reached: seeds,
+      queue: seeds,
+      unresolved: v2.lens.module_graph.no_paths,
+      unreadable: v2.lens.module_graph.no_paths
+    },
+    neighbours: fn(name) {
+      v2.lens.module_graph.closure_step_for_module_minted(
+        module_name: name,
+        importer_names: seeds,
+        pool_roots: pool_roots,
+        mint: v2.lens.module_graph.observed_source_mint
+      )
+    }
+  )
+  let _walk_peak = mark_peak(stage: "closure_walk")
+  let _reached_line = mark(field: "walk_reached", value: to_string(value: std.algebra.length(xs: walked.reached)))
+  if is_empty(xs: walked.unresolved) && is_empty(xs: walked.unreadable) {
+    let facts = v2.lens.module_graph.facts_of_module_names(names: walked.reached, pool_roots: pool_roots)
+    let _facts_peak = mark_peak(stage: "facts_of")
+    let _facts_line = mark(field: "facts_count", value: to_string(value: std.algebra.length(xs: facts)))
+    v2.std.diagnostic.outcome_accepted(value: facts)
+  } else {
+    v2.lens.module_graph.closure_refusal(unanswered: walked.unresolved, unreadable: walked.unreadable)
+  }
+}
+
+fn host_route_entry() -> std.process.ProcessExit {  let _tag = mark(field: "leg", value: "host_route_entry")
   let importers = filter(
     xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
     predicate: fn(fact) { !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
   )
   let _imp_line = mark(field: "host_importers", value: to_string(value: std.algebra.length(xs: importers)))
-  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: full_roots) {
+  match declared_fill_probe(importers: importers, pool_roots: full_roots) {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "entry_mode_discovery")
       let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
