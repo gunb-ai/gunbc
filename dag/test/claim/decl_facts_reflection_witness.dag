@@ -735,18 +735,22 @@ test fn w_fn_body_local_bindings_do_not_gain_constructor_lexemes() -> Bool {
 // shapes, and it establishes CO-LOCATION ONLY (the labeled-edge field split: a node whose fields merely sit
 // beside `bind` is refused) -- it is never read as the resolved identity. The resolved half is the original
 // predicate on the compiler's own output over the real fixture: plain-record-projection class, the RESOLVED
-// parent "std.decl_ref.DeclarationRef", and `module_path` and `decl_name` as UNIQUE children under bind,
-// carrying the lexemes the fixture authored (dfi_bind_is_resolved_declaration_ref). The withheld probe that
-// stood here (dfi_p4) could not hold on the keyed read: it is this second conjunct that holds it now.
+// parent "std.decl_ref.DeclarationRef", and `module_path` and `decl_name` as UNIQUE children under bind
+// (dfi_bind_is_resolved_declaration_ref). What those two children ARE on this carrier is stated there, and it
+// is not the source text: a literal field value is a not-variant-value projection with no edges -- the same
+// node the host marshal mints for a value that is not a constructor
+// (src/v1/stage0/src/data_initializer_identity.rs marshal_value_identity_node,
+// DataInitializerValueResolution::NotVariantValue) -- so the resolved carrier is asked to be the compiler's
+// answer and not a second copy of the fixture's bytes. The literal lexemes stay claimed where they live: the
+// keyed read's structural pins in w_fixture_pool_decl_facts_nonempty. The withheld probe that stood here
+// (dfi_p4) could not hold on the keyed read: it is this second conjunct that holds it now.
 test fn w_declaration_ref_bind_fields_surface_in_scaffold_specimen() -> Bool {
   dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_shaped())
     && !dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_fields_misplaced())
     && dfi_bind_is_resolved_declaration_ref(
       rows: dfi_fixture_rows(),
       view: dfi_fixture_view,
-      name: "planted_scaffold_specimen",
-      module_path: dfi_fixture_module,
-      decl_name: "planted_scaffold_specimen"
+      name: "planted_scaffold_specimen"
     )
 }
 
@@ -900,11 +904,16 @@ fn dfi_probe_read(text: String, id: Symbol, path: String) -> DagSourceReadWitnes
   }
 }
 
+// THE INLINE FIXTURE'S MODULE SET: every module the fixture authors, each read at the path the layout derives
+// for its own name. Which one is the SUBJECT is a separate choice (dfi_probe_program / dfi_b_side_program /
+// dfi_relay_program), never a second copy of the bytes or a hand-matched path -- the assembly takes the entry's
+// import rows from the entry read's parsed module node, and extra reads in the ingest are simply unread.
 data dfi_probe_ingest: List<DagSourceReadWitness> = [
   dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: dfi_path_of(subject: dfi_probe_carrier)),
   dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: dfi_path_of(subject: dfi_probe_carrier_b)),
   dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: dfi_path_of(subject: dfi_probe_relay)),
   dfi_probe_read(text: dfi_subject_source, id: ^dfi_probe_subject_artifact, path: dfi_path_of(subject: dfi_probe_subject)),
+  dfi_probe_read(text: dfi_probe_b_side_source, id: ^dfi_probe_b_side_artifact, path: dfi_path_of(subject: dfi_probe_b_side)),
 ]
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -953,7 +962,7 @@ type DfiProgram {
 }
 
 // THE SUBJECT UNDER TEST, and the qualified identities its initializers' constructors declare. The REAL
-// fixture takes Disposition/ConstructionMechanism from std.disposition and DeclarationRef/DeclarationField from
+// fixture takes Disposition/ConstructionMechanism from std.disposition and DeclarationRef/DeclField from
 // std.decl_ref; the inline probe fixture declares the same shapes in its own module, so the same predicates can
 // be run there as a control over a fixture this module authors.
 type DfiSubjectView {
@@ -980,7 +989,7 @@ data dfi_fixture_view: DfiSubjectView = DfiSubjectView {
   subject: dfi_fixture_module,
   disposition: "std.disposition.Disposition",
   declaration_ref: "std.decl_ref.DeclarationRef",
-  declaration_field: "std.decl_ref.DeclarationField",
+  declaration_field: "std.decl_ref.DeclField",
   construction_mechanism: "std.disposition.ConstructionMechanism"
 }
 
@@ -1241,12 +1250,14 @@ fn dfi_absent(o: Optional<String>) -> Bool {
 // The six claims below are the projection-reading obligations withheld by layer 0 PR 6 — the same names, the
 // same subjects (test.fixture.decl_facts_reflection.specimens, read by key through the acquisition door above),
 // and the same qualified identities the original stated ("Scaffold", "Terminal", "SingleAuthority",
-// "std.decl_ref.DeclarationRef", "std.decl_ref.DeclarationField"). What changed is the INPUT and the STRENGTH:
+// "std.decl_ref.DeclarationRef", and the field's resolved variant label "NamedField"). What changed is the
+// INPUT and the STRENGTH:
 // they read the compiler's resolved output (the producer's carrier), not the keyed parse; and every grain is
 // read through a unique-match reader in v2.std.data_initializer_identity, never the PARTIAL first-match
 // predicate the withheld versions leaned on. The inline probe fixture re-runs the same predicates as a control
 // (w_inline_fixture_projection_identities_agree), so a red on the repository fixture cannot be an accident of
-// this module's own authoring.
+// this module's own authoring. The resolved DeclarationRef-typed field arm is read as its own identity too
+// ("std.decl_ref.DeclField", the std type the fixture imports), which the original did not name.
 // THE OUTER RECORD CONSTRUCTOR IDENTITY: the constructor's declaring parent and the arm it is, both resolved.
 // The original could only require the SPELLING to surface; this names the parent the compiler bound.
 fn dfi_outer_record_constructor_surfaces(
@@ -1289,15 +1300,15 @@ test fn w_outer_record_constructor_terminal_lexeme_surfaces() -> Bool {
 }
 
 // THE `bind` FIELD OF A SCAFFOLD: a plain-record projection of the RESOLVED DeclarationRef type, carrying
-// `module_path` and `decl_name` (the original's presence requirement, now unique rather than first-matched, and
-// with the lexemes the fixture authored) and a `field` child that is the resolved WholeDeclaration arm of the
-// RESOLVED DeclarationField.
+// `module_path` and `decl_name` as UNIQUE children (the original's presence requirement, now unique rather than
+// first-matched) whose value identities are the not-variant-value class -- the same class the host marshal
+// mints for a literal, which is all a literal field value can be on a projection tree -- and a `field` child
+// that is the resolved WholeDeclaration arm of the RESOLVED std.decl_ref.DeclField. The literal lexemes the
+// fixture authored are claimed where they are conserved: the keyed read's structural pins.
 fn dfi_bind_is_resolved_declaration_ref(
   rows: List<DeclFact>,
   view: DfiSubjectView,
-  name: String,
-  module_path: String,
-  decl_name: String
+  name: String
 ) -> Bool {
   match data_initializer_projection_row_for_qualified_name(
     facts: rows,
@@ -1310,8 +1321,18 @@ fn dfi_bind_is_resolved_declaration_ref(
         Present { value: bind } =>
           data_initializer_is_plain_record_projection(node: bind)
             && dfi_is(o: unique_plain_record_parent_qualified_name_optional(record: bind), want: view.declaration_ref)
-            && dfi_is(o: projection_unique_child_atom_lexeme(node: bind, label: "module_path"), want: module_path)
-            && dfi_is(o: projection_unique_child_atom_lexeme(node: bind, label: "decl_name"), want: decl_name)
+            && projection_named_child_is_unique_at(node: bind, label: "module_path")
+            && projection_named_child_is_unique_at(node: bind, label: "decl_name")
+            && match unique_record_field_projection_optional(record: bind, label: "module_path") {
+              Absent => false
+              Present { value: module_path } =>
+                dfi_is(o: projection_kind_lexeme_optional(node: module_path), want: "NotVariantValueProjection")
+            }
+            && match unique_record_field_projection_optional(record: bind, label: "decl_name") {
+              Absent => false
+              Present { value: decl_name } =>
+                dfi_is(o: projection_kind_lexeme_optional(node: decl_name), want: "NotVariantValueProjection")
+            }
             && match unique_record_field_projection_optional(record: bind, label: "field") {
               Absent => false
               Present { value: field } =>
@@ -1459,9 +1480,7 @@ test fn w_inline_fixture_projection_identities_agree() -> Bool {
     && dfi_bind_is_resolved_declaration_ref(
       rows: rows,
       view: view,
-      name: "planted_scaffold_specimen",
-      module_path: "p",
-      decl_name: "whole_anchor"
+      name: "planted_scaffold_specimen"
     )
     && dfi_named_field_declaration_ref_surfaces(
       rows: rows,
@@ -1804,15 +1823,8 @@ test fn w_producer_mints_each_projection_label_once() -> Bool {
 
 // THE RELAY MODULE, as a subject of its own: it declares no `data` at all, which is what the
 // "carries no declarations" refusal is for.
-data dfi_relay_ingest: SourceRootIngest = [
-  dfi_probe_read(text: dfi_carrier_source, id: ^dfi_probe_carrier_artifact, path: dfi_path_of(subject: dfi_probe_carrier)),
-  dfi_probe_read(text: dfi_carrier_b_source, id: ^dfi_probe_carrier_b_artifact, path: dfi_path_of(subject: dfi_probe_carrier_b)),
-  dfi_probe_read(text: dfi_relay_source, id: ^dfi_probe_relay_artifact, path: dfi_path_of(subject: dfi_probe_relay)),
-  dfi_probe_read(text: dfi_probe_b_side_source, id: ^dfi_probe_b_side_artifact, path: dfi_path_of(subject: dfi_probe_b_side)),
-]
-
 fn dfi_relay_program() -> Optional<DfiProgram> {
-  dfi_program_of(ingest: dfi_relay_ingest, subject_text: dfi_probe_relay)
+  dfi_program_of(ingest: dfi_probe_ingest, subject_text: dfi_probe_relay)
 }
 
 fn dfi_probe_program() -> Optional<DfiProgram> {
