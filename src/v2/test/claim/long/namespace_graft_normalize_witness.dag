@@ -9,7 +9,15 @@ import v2.test.claim.namespace_graft.normalize_graft_witness_helpers {
   ng_norm_normalize_applies_on_parsed_module_holds,
   ng_norm_normalize_output_has_zero_metadata_edges_holds,
   ng_norm_normalize_qn_round_trip_holds,
-  ng_norm_well_formed_after_manual_graft_holds
+  ng_norm_well_formed_after_manual_graft_holds,
+  rcc_kept_payload_is_not_a_module_body_holds,
+  rcc_repeated_resource_name_refuses_at_the_second_holds,
+  rcc_resource_capability_reaches_the_body_holds,
+  rcc_resource_contract_carries_authored_expiry_only_holds,
+  rcc_resource_contract_carries_every_admitted_entry_holds,
+  rcc_resource_module_grafts_holds,
+  rcc_service_interface_reaches_the_body_holds,
+  rcc_service_realization_mirror_still_arrives_holds
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -19,6 +27,13 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // receipts remain in namespace_graft graft_shape, marker_strip, and zero_metadata test files. Local
 // recipe: claim_batch --source-root dag --source-root src/v2 --entry
 // src/v2/test/claim/long/namespace_graft_normalize_witness.dag --functions csv.
+//
+// The rcc_* rows below are the same route on the resource-declaration shapes: a `resource` whose entries
+// were validated and not carried dissolved the graft of the module that declared it
+// (^namespace_graft_body_dissolved_refused on dag/std/realization_measurement.dag), and these rows hold the
+// contract arriving on the declaration's <resource-contract> mirror and the capability payload surviving
+// into the grafted body. They are long-lane for the same reason as their neighbours: the route is a real
+// tokenize→parse→normalize→graft, not a fixture of hand-built nodes.
 
 test fn namespace_graft_manual_graft_on_parsed_module_holds() -> Bool {
   ng_norm_manual_graft_on_parsed_module_holds()
@@ -50,4 +65,36 @@ test fn namespace_graft_normalize_qn_round_trip_holds() -> Bool {
 
 test fn namespace_graft_normalize_output_has_zero_metadata_edges_holds() -> Bool {
   ng_norm_normalize_output_has_zero_metadata_edges_holds()
+}
+
+test fn namespace_graft_resource_module_grafts_holds() -> Bool {
+  rcc_resource_module_grafts_holds()
+}
+
+test fn namespace_graft_resource_contract_carries_every_admitted_entry_holds() -> Bool {
+  rcc_resource_contract_carries_every_admitted_entry_holds()
+}
+
+test fn namespace_graft_resource_contract_carries_authored_expiry_only_holds() -> Bool {
+  rcc_resource_contract_carries_authored_expiry_only_holds()
+}
+
+test fn namespace_graft_resource_capability_reaches_the_body_holds() -> Bool {
+  rcc_resource_capability_reaches_the_body_holds()
+}
+
+test fn namespace_graft_service_interface_reaches_the_body_holds() -> Bool {
+  rcc_service_interface_reaches_the_body_holds()
+}
+
+test fn namespace_graft_service_realization_mirror_still_arrives_holds() -> Bool {
+  rcc_service_realization_mirror_still_arrives_holds()
+}
+
+test fn namespace_graft_kept_payload_is_not_a_module_body_holds() -> Bool {
+  rcc_kept_payload_is_not_a_module_body_holds()
+}
+
+test fn namespace_graft_repeated_resource_name_refuses_at_the_second_holds() -> Bool {
+  rcc_repeated_resource_name_refuses_at_the_second_holds()
 }

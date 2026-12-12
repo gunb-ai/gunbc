@@ -1,8 +1,17 @@
 module test.claim.named_argument_binding_two_route_witness
 
-import std.types { String, Bool, Int }
-import gunbc.compile_census_probe { census_verdict, total_blocking_census, census_exit, blocking_class_census}
-import std.process { ProcessExit }
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  selector_classes,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+}
 
 // WHAT THIS FILE ESTABLISHES, AND WHAT IT DELIBERATELY NO LONGER CLAIMS.
 //
@@ -45,8 +54,8 @@ import std.process { ProcessExit }
 //
 // ONE ARM PER ROUTE PER FIXTURE (review 70029): a conjunction would make one budget pay two compiles
 // and a red would not say which fixture regressed. THE v1 COUNT IS ASKED AS A TOTAL, NOT PER CLASS --
-// `total_blocking_count_for` returns -1 when the census is not runnable, so a census that never ran
-// cannot read as a clean compile, and asking for the TOTAL means an upstream refusal cannot satisfy
+// `selector_all_blocking` yields a count only when the fixture compiled and emitted rows; a fixture
+// the runner cannot measure surfaces as UNOBSERVED, so it cannot read as a clean compile, and asking for the TOTAL means an upstream refusal cannot satisfy
 // an arm by leaving the class it was looking for at zero.
 //
 // NO COUNT OF CORPUS CALL SITES IS CARRIED HERE (gunbc.design_argument::how_to_work: name the instrument, never
@@ -60,16 +69,16 @@ data nab_inorder_source: String = "module nab_inorder\n\nfn nab_pick(a: Int, b: 
 
 data nab_reordered_source: String = "module nab_reordered\n\nfn nab_pick(a: Int, b: Bool) -> Int \{\n  a\n}\n\nfn nab_use() -> Int \{\n  nab_pick(b: true, a: 1)\n}\n"
 
-test fn the_v1_routes_accept_the_declaration_order_call_which_is_their_positive_control() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: nab_inorder_source), holds: fn(n) { n == 0 }))
+test fn the_v1_routes_accept_the_declaration_order_call_which_is_their_positive_control() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nab_inorder_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn the_v1_routes_bind_out_of_declaration_order_by_name_which_is_the_contract() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: nab_reordered_source), holds: fn(n) { n == 0 }))
+test fn the_v1_routes_bind_out_of_declaration_order_by_name_which_is_the_contract() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nab_reordered_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
 data nab_wrong_label_source: String = "module nab_wrong_label\n\nfn nab_pick(a: Int, b: Bool) -> Int \{\n  a\n}\n\nfn nab_use() -> Int \{\n  nab_pick(a: 1, c: true)\n}\n"
 
-test fn the_v1_routes_refuse_a_label_the_callee_does_not_declare() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: nab_wrong_label_source, wanted_class: "CallArgumentNameUnknown"), holds: fn(n) { n > 0 }))
+test fn the_v1_routes_refuse_a_label_the_callee_does_not_declare() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nab_wrong_label_source)), selector: selector_classes(classes: ["CallArgumentNameUnknown"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
