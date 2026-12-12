@@ -1,97 +1,198 @@
 module test.claim.compute.test_selection_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import extdeps.bazel.label { render_label }
-import extdeps.bazel.target_pattern {
-  TargetPattern, SingleTarget, PackageTargets, SubtreeTargets, TargetPatternParsed, TargetPatternRefused,
-  parse_target_pattern, target_pattern_matches, render_target_pattern,
-}
+import std.types { String, Bool, List }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.process { ExitFailure }
 import gunbc.compute.test_selection {
-  witness_label_of_path, select_witness_files, test_function_names, module_path_of, classify_witness_module,
-  WitnessModuleSelected, WitnessModuleNotAWitness, WitnessPlanned, WitnessDeclined,
+  ClaimPatternAdmitted, ClaimPatternRefused,
+  ClaimPatternMalformed, ClaimPatternOnNativeRoute, ClaimPatternOutsideClaimUniverse,
+  admit_claim_pattern, claim_pattern_refusal_text, claim_candidate_paths, classify_claim_candidate, CandidateNotAModule,
+  TestSelection, TestSelectionMade, TestSelectionRefused,
+  SelectionNoModule, SelectionNoTestFunction, SelectionAllDeclined, SelectionModuleOffStoragePath,
+  select_test_claims, test_selection_refusal_text, module_path_of,
 }
+import gunbc.compute.remote_build_client { remote_build_operator_cli_dispatch }
 
-fn parsed(text: String) -> TargetPattern? {
-  match parse_target_pattern(text: text) {
-    TargetPatternParsed { pattern } => Present { value: pattern }
-    TargetPatternRefused { cause: _ } => none
-  }
-}
+// THE SELECTION `gunbc remote test` AND THE WORKER'S `test_pattern_cli` SHARE, at its one interface: a pattern, the
+// subject tree's listing and the candidate files' text, all SUPPLIED here as values (DESIGN §3, a witness discriminates
+// at one interface). The label space is `gunbc test`'s -- the declared module path and the test fn -- and the deleted
+// path-derived space (`//dag/test/claim:<file stem>`) is the RED these claims were written against (roadmap N4).
+// The real path's claim is the last one: the operator CLI's own dispatch, refusing the storage spelling before any effect.
 
-fn refused(text: String) -> Bool {
-  match parse_target_pattern(text: text) { TargetPatternRefused { cause: _ } => true  TargetPatternParsed { pattern: _ } => false }
-}
+// A SUPPLIED TREE: listing paths and the text of each .dag a pattern can reach. The cassette module carries the six
+// `test fn` declarations of dag/test/claim/cassette_partition_witness.dag, by name.
+data cassette_text: String = "module test.claim.cassette_partition_witness\n\nimport std.types { Bool }\n\ntest fn collins_uses_three_columns_without_exceeding_declared_print_envelopes() -> Bool { true }\ntest fn jade_uses_the_same_allocator_and_larger_brim_recomputes_collins() -> Bool { true }\ntest fn altra_keeps_equal_four_cells_and_unknown_board_refuses() -> Bool { true }\nfn helper() -> Bool { true }\ntest fn unequal_edge_capacity_can_fit_when_uniform_cells_cannot() -> Bool { true }\n// test fn commented_out() -> Bool { false }\ntest fn rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece() -> Bool { true }\ntest fn invalid_input_and_submicrometre_only_split_are_refused() -> Bool { true }\n"
 
-// The three set forms parse and render canonically; relative, repository-qualified, dotted and
-// :all-targets forms refuse (DISCRIMINATING against a parser that reads a pattern as a label).
-test fn the_pattern_grammar_admits_three_set_forms_and_refuses_the_rest() -> Bool {
-  (match parsed(text: "//dag/test/claim/roadmap/...") { Present { value: p } => render_target_pattern(pattern: p) == "//dag/test/claim/roadmap/..."  Absent => false })
-    && (match parsed(text: "//dag/test/claim/roadmap:all") { Present { value: p } => render_target_pattern(pattern: p) == "//dag/test/claim/roadmap:all"  Absent => false })
-    && (match parsed(text: "//dag/test/claim/roadmap:*") { Present { value: p } => render_target_pattern(pattern: p) == "//dag/test/claim/roadmap:all"  Absent => false })
-    && (match parsed(text: "//...") { Present { value: p } => render_target_pattern(pattern: p) == "//..."  Absent => false })
-    && (match parsed(text: "//dag/test/claim/roadmap:roadmap_launch_admission_witness_test") { Present { value: p } => render_target_pattern(pattern: p) == "//dag/test/claim/roadmap:roadmap_launch_admission_witness_test"  Absent => false })
-    && refused(text: "dag/test/claim/roadmap/...")
-    && refused(text: "@repo//dag/test:all")
-    && refused(text: "//dag/../test/...")
-    && refused(text: "//dag/test:all-targets")
-}
-
-data corpus: List<String> = [
-  "dag/test/claim/roadmap/roadmap_launch_admission_witness.dag",
-  "dag/test/claim/roadmap/roadmap_verify_witness.dag",
-  "dag/test/claim/harness_chat_shape.dag",
-  "dag/test/claim/compute/work_request_witness.dag",
-  "dag/gunbc/roadmap/roadmap_serve.dag",
-  "README.md",
+data cassette_functions: List<String> = [
+  "collins_uses_three_columns_without_exceeding_declared_print_envelopes",
+  "jade_uses_the_same_allocator_and_larger_brim_recomputes_collins",
+  "altra_keeps_equal_four_cells_and_unknown_board_refuses",
+  "unequal_edge_capacity_can_fit_when_uniform_cells_cannot",
+  "rounding_conserves_span_and_unused_joint_does_not_prevent_single_piece",
+  "invalid_input_and_submicrometre_only_split_are_refused",
 ]
 
-fn selected_paths(text: String) -> List<String> {
-  match parsed(text: text) {
-    Absent => []
-    Present { value: p } => map(select_witness_files(pattern: p, paths: corpus), f => f.path)
+type TreeFile {
+  path: String
+  content: String
+}
+
+data tree: List<TreeFile> = [
+  TreeFile { path: "dag/test/claim/cassette_partition_witness.dag", content: cassette_text },
+  TreeFile { path: "dag/test/claim/roadmap/roadmap_verify_witness.dag", content: "module test.claim.roadmap.roadmap_verify_witness\ntest fn verify_holds() -> Bool { true }\ntest data verify_row: Bool = true\n" },
+  TreeFile { path: "dag/test/claim/roadmap/nested/deep_witness.dag", content: "module test.claim.roadmap.nested.deep_witness\ntest fn deep_holds() -> Bool { true }\n" },
+  TreeFile { path: "dag/test/claim/roadmapper_witness.dag", content: "module test.claim.roadmapper_witness\ntest fn sibling_prefix() -> Bool { true }\n" },
+  TreeFile { path: "dag/test/claim/helpers/shared_values.dag", content: "module test.claim.helpers.shared_values\nfn value() -> Bool { true }\n" },
+  TreeFile { path: "dag/test/claim/long/slow_witness.dag", content: "module test.claim.long.slow_witness\ntest fn slow_one() -> Bool { true }\ntest fn slow_two() -> Bool { true }\n" },
+  TreeFile { path: "dag/test/claim/moved/stray_witness.dag", content: "module test.claim.elsewhere.stray_witness\ntest fn stray() -> Bool { true }\n" },
+  TreeFile { path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n" },
+  TreeFile { path: "dag/gunbc/compute/test_selection.dag", content: "module gunbc.compute.test_selection\n" },
+]
+
+fn tree_paths() -> List<String> {
+  concat(map(tree, f => f.path), ["README.md"])
+}
+
+// The selection the CLI computes, over the supplied tree: admission, the layout-bounded candidates, each read, then
+// the selection. Only candidates are read, exactly as read_claim_candidates reads them from a snapshot.
+fn selection_of(operand: String) -> TestSelection? {
+  match admit_claim_pattern(operand: operand) {
+    ClaimPatternRefused { operand: _, cause: _ } => none
+    ClaimPatternAdmitted { pattern } => {
+      let wanted = claim_candidate_paths(pattern: pattern, paths: tree_paths())
+      let read = flat_map(tree, f => if any(wanted, w => w == f.path) { [classify_claim_candidate(path: f.path, content: f.content)] } else { [] })
+      Present { value: select_test_claims(pattern: pattern, paths: tree_paths(), candidates: read) }
+    }
   }
 }
 
-// Selection follows the pattern: a subtree takes its packages and their children, :all takes exactly
-// one package, a single target takes one file; a non-.dag path is never a target and a sibling
-// package is never swept in by a shared prefix (RED against substring matching).
-test fn selection_follows_the_pattern_and_never_a_shared_prefix() -> Bool {
-  selected_paths(text: "//dag/test/claim/roadmap/...") == ["dag/test/claim/roadmap/roadmap_launch_admission_witness.dag", "dag/test/claim/roadmap/roadmap_verify_witness.dag"]
-    && selected_paths(text: "//dag/test/claim:all") == ["dag/test/claim/harness_chat_shape.dag"]
-    && selected_paths(text: "//dag/test/claim/...") == ["dag/test/claim/roadmap/roadmap_launch_admission_witness.dag", "dag/test/claim/roadmap/roadmap_verify_witness.dag", "dag/test/claim/harness_chat_shape.dag", "dag/test/claim/compute/work_request_witness.dag"]
-    && selected_paths(text: "//dag/test/claim/roadmap:roadmap_verify_witness_test") == ["dag/test/claim/roadmap/roadmap_verify_witness.dag"]
-    && selected_paths(text: "//dag/test/cla/...") == []
-    && count(selected_paths(text: "//...")) == 5
-    && (match witness_label_of_path(path: "README.md") { Absent => true  Present { value: _ } => false })
-    && (match witness_label_of_path(path: "dag/test/claim/x_test.dag") { Present { value: l } => render_label(l: l) == "//dag/test/claim:x_test"  Absent => false })
+fn selected(operand: String) -> List<String> {
+  match selection_of(operand: operand) {
+    Present { value: TestSelectionMade { modules } } => flat_map(modules, m => map(m.planned, f => join([m.module_path, ":", f], "")))
+    _ => []
+  }
 }
 
-data specimen: String = "module test.claim.roadmap.roadmap_specimen_test\n\nimport std.types { Bool }\n\ntest fn first_holds() -> Bool {\n  true\n}\n\n// test fn commented_out() -> Bool { false }\ndata note: String = \"test fn in_a_string() -> Bool\"\ntest fn second_holds() -> Bool { true }\n"
+fn refusal_text(operand: String) -> String {
+  match selection_of(operand: operand) {
+    Present { value: TestSelectionRefused { cause } } => test_selection_refusal_text(cause: cause)
+    _ => ""
+  }
+}
 
-// Test functions are read from declarations only; the module path from the module line; the floor's
-// own home policy classifies each function, and a required-gate module under test.claim is planned.
-test fn functions_and_module_are_read_from_declarations_and_classified_by_the_floor() -> Bool {
-  test_function_names(content: specimen) == ["first_holds", "second_holds"]
-    && (match module_path_of(content: specimen) { Present { value: m } => m == "test.claim.roadmap.roadmap_specimen_test"  Absent => false })
-    && (match module_path_of(content: "import std.types { Bool }\n") { Absent => true  Present { value: _ } => false })
-    && (match parsed(text: "//dag/test/claim/roadmap:roadmap_specimen_test") {
-      Absent => false
-      Present { value: p } =>
-        match select_witness_files(pattern: p, paths: ["dag/test/claim/roadmap/roadmap_specimen_test.dag"]).first() {
+// RED -> GREEN, THE REPORTED COMMAND. `gunbc remote test //test/claim/cassette_partition_witness:all` was refused with
+// "the pattern selected no planned claim" because the selection labelled files by path; in `gunbc test`'s label space
+// it selects the module's six test fns, in declaration order, and nothing else -- not the helper fn, not the
+// commented-out one, and no file of the module's siblings.
+test fn the_gunbc_test_label_selects_the_six_test_fns_of_the_module() -> Bool {
+  match selection_of(operand: "//test/claim/cassette_partition_witness:all") {
+    Present { value: TestSelectionMade { modules } } =>
+      count(modules) == 1
+        && match modules.first() {
+          Present { value: m } => m.path == "dag/test/claim/cassette_partition_witness.dag" && m.module_path == "test.claim.cassette_partition_witness" && m.planned == cassette_functions && count(m.declined) == 0
           Absent => false
-          Present { value: f } =>
-            match classify_witness_module(file: f, content: specimen) {
-              WitnessModuleSelected { path: _, label: _, module_path, planned, declined } => module_path == "test.claim.roadmap.roadmap_specimen_test" && planned == ["first_holds", "second_holds"] && count(declined) == 0
-              WitnessModuleNotAWitness { path: _, label: _, reason: _ } => false
-            }
         }
+    _ => false
+  }
+}
+
+// The set forms follow gunbc.design_ruling claim_selection_follows_bazel_target_patterns_2026_11_27 over MODULES: `:fn`
+// is one claim, `/...` the module and every module beneath it, a sibling sharing a name prefix is never swept in, a
+// `test data` claim is a claim as the claim route enrolls it, and a module with no test declaration contributes nothing.
+test fn the_set_forms_select_claims_by_module_and_never_by_a_shared_prefix() -> Bool {
+  selected(operand: "//test/claim/cassette_partition_witness:altra_keeps_equal_four_cells_and_unknown_board_refuses") == ["test.claim.cassette_partition_witness:altra_keeps_equal_four_cells_and_unknown_board_refuses"]
+    && selected(operand: "//test/claim/roadmap/...") == ["test.claim.roadmap.roadmap_verify_witness:verify_holds", "test.claim.roadmap.roadmap_verify_witness:verify_row", "test.claim.roadmap.nested.deep_witness:deep_holds"]
+    && selected(operand: "//test/claim/roadmap/roadmap_verify_witness:*") == ["test.claim.roadmap.roadmap_verify_witness:verify_holds", "test.claim.roadmap.roadmap_verify_witness:verify_row"]
+    && match admit_claim_pattern(operand: "//test/claim/roadmap/...") {
+      ClaimPatternAdmitted { pattern } => claim_candidate_paths(pattern: pattern, paths: tree_paths()) == ["dag/test/claim/roadmap/roadmap_verify_witness.dag", "dag/test/claim/roadmap/nested/deep_witness.dag"]
+      ClaimPatternRefused { operand: _, cause: _ } => false
+    }
+}
+
+// RED: THE DELETED SPELLING IS REFUSED AT ADMISSION, AND HANDED ITS MODULE FORM. `//dag/test/claim:cassette_partition_witness`
+// named the file; it is outside the claim universe, and the refusal names `//test/claim/cassette_partition_witness:all`
+// as a hint -- it is not rewritten into it. The package and subtree storage spellings get the subtree module form.
+test fn the_storage_path_spelling_refuses_with_its_module_form_as_a_hint() -> Bool {
+  (match admit_claim_pattern(operand: "//dag/test/claim:cassette_partition_witness") {
+    ClaimPatternRefused { operand, cause } =>
+      string_contains(s: claim_pattern_refusal_text(operand: operand, cause: cause), pattern: "//dag/test/claim:cassette_partition_witness is outside the claim universe //test/claim/...")
+        && string_contains(s: claim_pattern_refusal_text(operand: operand, cause: cause), pattern: "the module-form spelling of this storage path is //test/claim/cassette_partition_witness:all")
+        && match cause { ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: hint } } => hint == "//test/claim/cassette_partition_witness:all"  _ => false }
+    ClaimPatternAdmitted { pattern: _ } => false
+  })
+    && (match admit_claim_pattern(operand: "//dag/test/claim/roadmap/...") {
+      ClaimPatternRefused { operand: _, cause: ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: hint } } } => hint == "//test/claim/roadmap/..."
+      _ => false
     })
-    && (match parsed(text: "//dag/x:y") {
-      Absent => false
-      Present { value: p } =>
-        match select_witness_files(pattern: p, paths: ["dag/x/y.dag"]).first() {
-          Absent => false
-          Present { value: f } => match classify_witness_module(file: f, content: "module gunbc.x.y\nfn f() -> Bool { true }\n") { WitnessModuleNotAWitness { path: _, label: _, reason } => reason == "no test fn declarations"  WitnessModuleSelected { path: _, label: _, module_path: _, planned: _, declined: _ } => false }
-        }
+    && (match admit_claim_pattern(operand: "//dag/test/claim/huggingface:all") {
+      ClaimPatternRefused { operand: _, cause: ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Present { value: hint } } } => hint == "//test/claim/huggingface/..."
+      _ => false
     })
+}
+
+// CONTROL: A MALFORMED OR UNKNOWN OPERAND REFUSES; IT NEVER SELECTS NOTHING. A relative pattern and `:all-targets` are
+// the pattern grammar's own refusals, carried; a native-route operand names the route it belongs to; a registry
+// label outside both universes is outside the claim universe with no storage spelling to offer.
+test fn a_malformed_or_unknown_operand_refuses_rather_than_selecting_nothing() -> Bool {
+  (match admit_claim_pattern(operand: "test/claim/cassette_partition_witness:all") { ClaimPatternRefused { operand: _, cause: ClaimPatternMalformed { cause: _ } } => true  _ => false })
+    && (match admit_claim_pattern(operand: "//test/claim/cassette_partition_witness:all-targets") { ClaimPatternRefused { operand: _, cause: ClaimPatternMalformed { cause: _ } } => true  _ => false })
+    && (match admit_claim_pattern(operand: "//v2/test/claim/parse:all") { ClaimPatternRefused { operand: _, cause: ClaimPatternOnNativeRoute { pattern: _ } } => true  _ => false })
+    && (match admit_claim_pattern(operand: "//gunbc/instruments:self-host") { ClaimPatternRefused { operand: _, cause: ClaimPatternOutsideClaimUniverse { pattern: _, module_form: Absent } } => true  _ => false })
+    && match selection_of(operand: "//dag/test/claim:cassette_partition_witness") { Absent => true  Present { value: _ } => false }
+}
+
+// RED, ARM ONE: NO MODULE WHERE THE PATTERN POINTS. A misspelled module names where the layout would store it and the
+// nearest namespace that does hold modules.
+test fn a_pattern_naming_no_module_says_where_it_looked() -> Bool {
+  match selection_of(operand: "//test/claim/cassete_partition_witness:all") {
+    Present { value: TestSelectionRefused { cause: SelectionNoModule { pattern: _, storage_path, nearest_namespace } } } =>
+      storage_path == "dag/test/claim/cassete_partition_witness.dag"
+        && match nearest_namespace { Present { value: n } => n == "test.claim"  Absent => false }
+        && string_contains(s: refusal_text(operand: "//test/claim/cassete_partition_witness:all"), pattern: "no-module: ")
+    _ => false
+  }
+}
+
+// RED, ARM TWO: MODULES MATCHED, NO TEST FN NAMED. A function the module does not declare as a test, and a subtree of
+// helper modules, each name the modules reached and their `:all` forms.
+test fn modules_matched_but_no_test_fn_named_is_its_own_refusal() -> Bool {
+  (match selection_of(operand: "//test/claim/cassette_partition_witness:helper") {
+    Present { value: TestSelectionRefused { cause: SelectionNoTestFunction { pattern: _, modules, paths } } } => modules == ["test.claim.cassette_partition_witness"] && paths == ["dag/test/claim/cassette_partition_witness.dag"]
+    _ => false
+  })
+    && string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "no-test-fn: //test/claim/helpers/... reaches 1 module(s)")
+    && string_contains(s: refusal_text(operand: "//test/claim/helpers/..."), pattern: "//test/claim/helpers/shared_values:all")
+}
+
+// RED, ARM THREE: CLAIMS NAMED, EVERY ONE DECLINED BY THE HOME POLICY, named by policy with counts.
+test fn every_claim_declined_by_the_home_policy_is_its_own_refusal() -> Bool {
+  match selection_of(operand: "//test/claim/long/...") {
+    Present { value: TestSelectionRefused { cause: SelectionAllDeclined { pattern: _, long_home, fixture_home, cost_debt, declined } } } =>
+      long_home == 2 && fixture_home == 0 && cost_debt == 0 && count(declined) == 2
+        && string_contains(s: refusal_text(operand: "//test/claim/long/..."), pattern: "all-declined: the floor's home policy")
+    _ => false
+  }
+}
+
+// RED: A MODULE STORED OFF ITS LAYOUT PATH REFUSES. The wire names a claim by its entry path, so sending it would run a
+// label the pattern did not select; a file with no module line holds no claim and is not a module at all.
+test fn a_module_off_its_storage_path_refuses_and_a_moduleless_file_is_no_module() -> Bool {
+  (match selection_of(operand: "//test/claim/...") {
+    Present { value: TestSelectionRefused { cause: SelectionModuleOffStoragePath { path, module_path, storage_path } } } =>
+      path == "dag/test/claim/moved/stray_witness.dag" && module_path == "test.claim.elsewhere.stray_witness" && storage_path == "dag/test/claim/elsewhere/stray_witness.dag"
+    _ => false
+  })
+    && (match classify_claim_candidate(path: "dag/test/claim/notes.dag", content: "data no_module_line: Bool = true\n") { CandidateNotAModule { path: _ } => true  _ => false })
+    && match module_path_of(content: "import std.types { Bool }\n") { Absent => true  Present { value: _ } => false }
+}
+
+// THE REAL ROUTE, UP TO ITS FIRST EFFECT: the operator CLI's own dispatch (the `gunbc remote` verb's bound operation)
+// refuses the storage spelling with exit 2 and the module-form hint, before any snapshot, listing or host is touched.
+test fn the_remote_test_verb_refuses_the_storage_spelling_before_any_effect() -> Bool {
+  match remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:cassette_partition_witness", receipt_path: "/nonexistent/receipt.json", identity_file: "", host: "", isolation: "", wait_bound: "") {
+    ExitFailure { code: 2, reason: r } =>
+      string_contains(s: r, pattern: "gunbc remote test: the pattern is refused") && string_contains(s: r, pattern: "//test/claim/cassette_partition_witness:all")
+    _ => false
+  }
 }
