@@ -121,6 +121,17 @@ fn instrument_producer_rust(producer: TargetProducer) -> String {
       "TargetProducer::NativeServeProgram \{\n                entry: ",
       concat(rust_string_literal(value: entry), ",\n            }"),
     )
+    InterpretedServeProgramProducer { entry, probe } => concat(
+      "TargetProducer::InterpretedServeProgram \{\n                entry: ",
+      concat(rust_string_literal(value: entry), ",\n            }"),
+    )
+    InterpretedServeParityWitnessProducer { entry, fixture } => concat(
+      "TargetProducer::InterpretedServeParityWitness \{\n                entry: ",
+      concat(
+        rust_string_literal(value: entry),
+        concat(",\n                fixture: ", concat(rust_string_literal(value: fixture), ",\n            }")),
+      ),
+    )
     CliWireProgramProducer { target } => if target.declaration.field != WholeDeclaration {
       instrument_target_unrenderable_sentinel
     } else {

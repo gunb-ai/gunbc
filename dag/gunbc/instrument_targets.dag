@@ -3,6 +3,7 @@ module gunbc.instrument_targets
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target }
 import extdeps.bazel.label { Label, PackageName, PackagePath, TargetName }
 import gunbc.build_target { BuildTarget, TestRule }
+import gunbc.interpreted_serve_parity_probe_plan { InterpretedServeProbe }
 import gunbc.native_serve_probe_plan {
   NativeServeProbe, NativeServePhase, NativeServePeerInstance, NativeServeRefusedLaunch, NativeServeDeadlineExit, NativeServeUnixSocket,
   native_serve_phase_names, native_serve_declares_peer, native_serve_declares_refused_launch, native_serve_declares_deadline_exit, native_serve_declares_unix_socket,
@@ -15,9 +16,11 @@ import gunbc.target_binding {
   EmittedCrateWorkspaceProducer,
   NativeClaimProgramProducer,
   NativeServeProgramProducer,
+  InterpretedServeProgramProducer,
   CliWireProgramProducer,
   native_claim_deadline_if_entry,
   native_serve_probe_if_entry,
+  interpreted_serve_probe_if_entry,
   HeadsReadingDifferentialStanding,
   HeadsReadingDifferentialCompleted,
   HeadsReadingDifferentialSubjectUnreached,
@@ -40,7 +43,7 @@ import gunbc.target_invocation {
   route_target_invocation,
 }
 import std.types { String, Bool, NonEmptyStr }
-import std.integer { Int }
+import std.integer { Int, nat_to_int }
 import std.algebra { list_map }
 import std.measure { Millisecond, millisecond, millisecond_count }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
@@ -336,6 +339,227 @@ fn native_serve_roadmap_entry() -> String {
   "dag/gunbc/roadmap/roadmap_native_ingress.dag"
 }
 
+// THE INTERPRETED-SERVE PARITY INSTRUMENTS (roadmap node demand-serve-program-image, R5; leaf L4):
+// the served answer of the DEMANDED PROGRAM IMAGE, seen through the real serving route. Each boots
+// the interpreted door twice over one store directory, sends the reader's requests over real TCP, and
+// requires the restart to answer with the same status and body as the fresh start -- while its own
+// receipt says it reused the stored product and paid neither resolve nor typing. The reader is
+// gunbc.instruments.interpreted_serve_parity_probe; the shape of a run is
+// gunbc.interpreted_serve_parity_probe_plan. Run by name, not a merge gate.
+// `gunbc test //gunbc/instruments:interpreted-serve-parity-roadmap` and
+// `gunbc test //gunbc/instruments:interpreted-serve-parity-serve-seam` -- an instrument subject is one
+// registry binding run by its own producer, so the claim route's `--wet` is refused on it; the door
+// the producer spawns runs wet by the producer's own mode.
+fn interpreted_serve_parity_roadmap_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-roadmap" } }
+}
+
+fn interpreted_serve_parity_seam_label() -> Label {
+  Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-serve-seam" } }
+}
+
+fn interpreted_serve_parity_roadmap_binding() -> TargetBinding {
+  TargetBinding {
+    target: interpreted_serve_parity_roadmap_label()
+    producer: InterpretedServeProgramProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      probe: InterpretedServeProbe {
+        reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
+        admit_deadline: millisecond(count: 1800000)
+      }
+    }
+  }
+}
+
+fn interpreted_serve_parity_seam_binding() -> TargetBinding {
+  TargetBinding {
+    target: interpreted_serve_parity_seam_label()
+    producer: InterpretedServeProgramProducer {
+      entry: "dag/test/fixture/serve_seam_ingress.dag"
+      probe: InterpretedServeProbe {
+        reader: "dag/gunbc/instruments/interpreted_serve_parity_probe.dag"
+        // A cold boot resolves its own closure BEFORE it binds: the dashboard door measured 14.5 min
+        // from start to `http-ingress listening` on srv1 with a 1781-module closure, and this door's
+        // std closure is minutes on a loaded host. The deadline bounds the wait honestly; it does not
+        // pretend the wait is short.
+        admit_deadline: millisecond(count: 900000)
+      }
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (held): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_held_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-held" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "held"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-status): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_status_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-status" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-status"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-body): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_body_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-body" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-body"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-no-reuse-line): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_no_reuse_line_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-no-reuse-line" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-no-reuse-line"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-no-commit-line): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_no_commit_line_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-no-commit-line" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-no-commit-line"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-boot-exit): canned bytes of the two boots fed through the
+// SAME reader judgment the instrument runs, so the instrument's answer is shown to DISCRIMINATE.
+// The stem names the disagreement it carries; the verdict it must earn is canned_arm_expectation in
+// test.claim.serving.demand_serve_program_image_parity_wet_witness. None of them spawns a door.
+fn interpreted_serve_parity_red_boot_exit_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-boot-exit" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-boot-exit"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (freshness-409-fresh / -stored): the reader's one exception,
+// witnessed on BOTH arms. The freshness law of gunbc.roadmap.roadmap_served_observation replaces a served
+// response's STATUS and carries its body over unchanged, so two boots of one program can answer the same
+// bytes under 200 and under 409 when the instance's served-observation index trails its event carrier --
+// state both arms share and this instrument does not stage. Each stem puts the 409 on the arm its name
+// says; both are expected to HOLD, and the reader's own report line has to appear in the verdict, because
+// an exception accepted in silence would be indistinguishable from a difference never looked at.
+fn interpreted_serve_parity_freshness_fresh_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-freshness-409-fresh" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "freshness-409-fresh"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (freshness-409-stored): the mirror of -fresh, the 409 on the
+// stored product's arm. See the -fresh row for why both arms need their own witness.
+fn interpreted_serve_parity_freshness_stored_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-freshness-409-stored" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "freshness-409-stored"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-freshness-503): identical bytes under 200 and 503. The
+// exception is 200-against-409 ONLY, so this must not be accepted; it is the boundary of the exception,
+// and the reason it refuses is the gate that refuses a 5xx on a route the entry owes.
+fn interpreted_serve_parity_red_freshness_503_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-freshness-503" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-freshness-503"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-freshness-410): the same bytes under 200 and 410. A 5xx is
+// refused by the gate that checks each arm answered what the entry owes, before the arms are compared --
+// so the 503 stem cannot reach the reader's exception predicate. A 4xx passes that gate, and this stem
+// is the one that shows the exception is 200-against-409 and nothing else.
+fn interpreted_serve_parity_red_freshness_410_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-freshness-410" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-freshness-410"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (clock-only-differs): the one member the reader normalises,
+// witnessed on its own. /instance.json appends role_singleton_self_report, whose observed_at_unix_millis
+// is read from clock_unix_millis_read once per request, so two boots of one stored program answer that
+// document with different digits and equal length -- a difference in a clock, not in the program. The
+// stem is expected to HOLD, and the reader's own sentence about the normalisation has to appear in the
+// verdict: an exception accepted in silence would be indistinguishable from a difference never looked at,
+// and that is how a one-member rule quietly becomes a rule about everything.
+fn interpreted_serve_parity_clock_only_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-clock-only-differs" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "clock-only-differs"
+    }
+  }
+}
+
+// THE INTERPRETED-SERVE PARITY WITNESS (red-instance-other-member): the boundary of that rule. The same
+// document with a DIFFERENT member moved -- the instance reads its stage as dev in the stored boot while
+// the clock digits match the fresh start's. One member is normalised and nothing else, so this is a
+// divergence between the two products: it must refuse, and the verdict has to point at where the two
+// texts part company.
+fn interpreted_serve_parity_red_instance_other_member_binding() -> TargetBinding {
+  TargetBinding {
+    target: Label { package: instruments_package() target: TargetName { name: "interpreted-serve-parity-red-instance-other-member" } }
+    producer: InterpretedServeParityWitnessProducer {
+      entry: "dag/gunbc/roadmap/roadmap_ingress.dag"
+      fixture: "red-instance-other-member"
+    }
+  }
+}
+
 fn native_serve_roadmap_binding() -> TargetBinding {
   TargetBinding {
     target: native_serve_roadmap_label()
@@ -442,6 +666,34 @@ fn native_serve_probe_for_entry(entry: String) -> NativeServeProbe? {
       Absent => native_serve_probe_if_entry(producer: b.producer, want: entry)
     }
   )
+}
+
+// WHAT THE HOST READS OFF AN INTERPRETED-SERVE PARITY ROW: the reader module and the boot budget.
+// These are the ONLY two facts the host loads by itself -- from this module, the same home the native
+// instrument reads -- before it loads the reader and asks IT for everything else. A row whose entry
+// this instrument does not arm is the host's refusal, never a default. Both are projections of the
+// probe row the binding holds (gunbc.interpreted_serve_parity_probe_plan), so the numbers live once.
+fn interpreted_serve_probe_for_entry(entry: String) -> InterpretedServeProbe? {
+  fold(instrument_bindings(), init: optional_absent(), f: (acc, b) =>
+    match acc {
+      Present { value: p } => optional_present(value: p)
+      Absent => interpreted_serve_probe_if_entry(producer: b.producer, want: entry)
+    }
+  )
+}
+
+fn interpreted_serve_probe_reader_for_entry(entry: String) -> String? {
+  match interpreted_serve_probe_for_entry(entry: entry) {
+    Absent => optional_absent()
+    Present { value: p } => optional_present(value: p.reader)
+  }
+}
+
+fn interpreted_serve_probe_admit_deadline_ms_for_entry(entry: String) -> Int? {
+  match interpreted_serve_probe_for_entry(entry: entry) {
+    Absent => optional_absent()
+    Present { value: p } => optional_present(value: nat_to_int(n: millisecond_count(m: p.admit_deadline)))
+  }
 }
 
 fn dag_emit_real_grammar_round_trips_label() -> Label {
@@ -1114,7 +1366,7 @@ fn instrument_bindings() -> List<TargetBinding> {
     emitted_crate_workspace_binding(),
     native_crypto_vectors_binding(), native_app_attest_binding(), dag_emit_real_grammar_round_trips_binding(),
     native_materialization_store_closure_binding(),
-    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
+    native_emission_controls_binding(), fleet_convergence_verdict_route_binding(), native_allocation_observation_binding(), value_position_block_nests_binding(), roster_import_sweep_native_binding(), revision_request_native_binding(), native_serve_binding(), native_serve_device_crypto_binding(), native_serve_roadmap_binding(), interpreted_serve_parity_roadmap_binding(), interpreted_serve_parity_seam_binding(), interpreted_serve_parity_held_binding(), interpreted_serve_parity_red_status_binding(), interpreted_serve_parity_red_body_binding(), interpreted_serve_parity_red_no_reuse_line_binding(), interpreted_serve_parity_red_no_commit_line_binding(), interpreted_serve_parity_red_boot_exit_binding(), interpreted_serve_parity_freshness_fresh_binding(), interpreted_serve_parity_freshness_stored_binding(), interpreted_serve_parity_red_freshness_503_binding(), interpreted_serve_parity_red_freshness_410_binding(), interpreted_serve_parity_clock_only_binding(), interpreted_serve_parity_red_instance_other_member_binding(), native_serve_startup_refusal_binding(), native_serve_startup_slow_binding(), native_serve_startup_overrun_binding(), native_serve_unix_binding(), brand_mark_assets_binding(), router_proxy_falsifier_binding(), serving_benchmark_run_binding()
   ]
 }
 
