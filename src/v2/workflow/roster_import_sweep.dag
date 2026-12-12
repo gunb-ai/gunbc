@@ -5643,9 +5643,9 @@ fn roster_tag_ctx_scrutiny(parse_root: Node, spans: SpanIndex, call: String, to:
         Present { value: hr } => list_snoc_item(xs: acc, item: hr.start)
       }
     }),
-    param_atoms: fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
+    param_atoms: fold_list(xs: node_subtree_nodes(root: parse_root), empty: [] as List<RosterAtomPair>, cons: fn(acc, n) {
       if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) {
-        list_append(left: acc, right: fold_list(xs: node_subtree_nodes(root: n), empty: [], cons: fn(a2, x) {
+        list_append(left: acc, right: fold_list(xs: node_subtree_nodes(root: n), empty: [] as List<RosterAtomPair>, cons: fn(a2, x) {
           match roster_tag_ctx_atom_symbol(node: x) {
             Absent => a2
             Present { value: sym } =>
@@ -5669,7 +5669,7 @@ fn roster_tag_ctx_bare_name(node: Node, spans: SpanIndex) -> Optional<String> {
   match roster_tag_ctx_range(node: node, spans: spans) {
     Absent => Absent
     Present { value: nr } =>
-      let atoms = fold_list(xs: node_subtree_nodes(root: node), empty: [], cons: fn(a2, x) {
+      let atoms = fold_list(xs: node_subtree_nodes(root: node), empty: [] as List<RosterAtomPair>, cons: fn(a2, x) {
         match roster_tag_ctx_atom_symbol(node: x) {
           Absent => a2
           Present { value: sym } =>
