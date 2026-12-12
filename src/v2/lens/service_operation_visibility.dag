@@ -1,0 +1,217 @@
+module v2.lens.service_operation_visibility
+
+// THE SERVICE-OPERATION IDENTITY LENS: over a keyed read's home module plus its real import closure,
+// resolve the home through the compiler's own resolver and report each service operation the module
+// body invokes, identified by its DECLARING SERVICE (never by its terminal spelling alone). Two
+// operations of one service are told apart by their name within that declaring service; two
+// same-spelled operations of different services carry different declaring_service values and are never
+// confused. An unresolved operation is never credited as an admitted read.
+//
+// WHY THIS IS THE BOUNDARY (gunbc.design_argument::earliest_unjustified_boundary): the keyed read
+// (v2.compiler.module_file_read home_module_read, home_module_text_read) stops at normalization. A
+// service CALL is a qualified-name spine at that point -- it carries no operation identity until the
+// resolver stamps it with a DeclarationReferenceEdge (v2.std.qualified_name
+// declaration_reference_path_optional). The resolver's output is the narrowest boundary at which the
+// operation identity exists; this lens consumes it there and projects it as a named fact. The keyed
+// read itself stays parse-only; resolution runs HERE, on the consumer's side.
+//
+// WHY resolve_in_context over a root closure, not resolve_with_admission over the home alone (the
+// route's authority, and not name matching): resolving a module whose body or operation references a
+// name defined in another module (a std type, a transport, an imported fn) needs that module present in
+// the root population -- an admission with imports: Empty over the home tree alone refuses such a
+// reference resolve_reason_unbound_symbol (executed at this node's probe). The compiler's own resolve
+// entry over the home plus its import closure is what binds those names. The precedent is verbatim in
+// src/v2/test/claim/reference_closure.dag and src/v2/test/claim/compiler/
+// infer_application_argument_inhabitance_witness.dag: module_roots_from_source_root_ingest ->
+// resolve_in_context(resolution_context(...)) -> ResolvedTree, then read the markers off resolved.root.
+//
+// The reader is the one the infer door already uses (v2.compiler.infer
+// infer_service_operation_reference_diags): declaration_reference_path_optional for the resolver's mark,
+// symbol_index_declaring_path_of for the unique declaring path, symbol_index_operation_realization_at for
+// the realization record, symbol_index_declares_service_payload_at to tell a reference under a service
+// payload from one anywhere else. There is no second operation representation and no spelling table.
+
+import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item }
+import std.types { Bool, List }
+import std.optional { Absent, Present }
+import v2.std.text { String }
+import v2.std.qualified_name {
+  QualifiedName,
+  declaration_reference_path_optional,
+  qualified_name_init,
+  qualified_name_last_segment,
+  qualified_name_to_dotted_string
+}
+import v2.std.node {
+  DeclarationReferenceKind,
+  MarkedReference,
+  Node,
+  NodeFoldTopDown,
+  NotMarkedReference,
+  fold_node_topdown,
+  resolved_reference_body_kind,
+  symbol_lexeme
+}
+import v2.std.symbol_index {
+  MentionDeclaringContested,
+  MentionDeclaringUnavailable,
+  MentionDeclaringUnique,
+  OperationRealizable,
+  OperationUnrealizable,
+  SymbolIndex,
+  symbol_index_declares_service_payload_at,
+  symbol_index_declaring_path_of,
+  symbol_index_operation_realization_at
+}
+import v2.compiler.name_resolve {
+  Admission,
+  ResolutionSubject,
+  resolve_in_context,
+  resolution_context
+}
+import v2.compiler.normalized_tree { NormalizedTree }
+import v2.compiler.resolve { ResolvedTree }
+import v2.std.cross_tree.resolution { source_root_index_empty }
+import v2.std.resolution_policy { default_name_resolution_policy }
+import v2.extdeps.languages.dag { qualified_name_from_module_node }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_reason_lexemes }
+import v2.std.language_model { LanguageModel }
+
+// ONE SERVICE OPERATION the resolved home body invokes, reported as a CANDIDATE in a typed arm. Every
+// arm carries the operation's declaring path (declaring service + terminal) -- the identity the resolver
+// establishes through the symbol index -- so identity is CONSERVED whether or not the operation is
+// realizable. A candidate is a resolved reference under a service payload
+// (symbol_index_declares_service_payload_at), the same gate the infer call-site reader uses
+// (v2.compiler.infer infer_service_operation_declared_diags): a reference outside a service payload is a
+// plain fn or resource capability, not an operation, and is not enumerated. The three realization arms
+// mirror that reader exactly: OperationRealizable -> Established (the reader admits it, no diagnostic);
+// OperationUnrealizable -> Unrealizable (the reader refuses it, unrealizable); no record under a service
+// payload -> RealizationUnknown (the reader refuses it, realization_unknown). An Established read is the
+// admitted case; the other two are NOT credited as admitted reads -- an unresolved or unrealizable
+// operation is never counted as visible. Realizability (an Established arm over the home) is a frontier
+// this route does not reach: realizable transport operations bind only under the whole-program index, so
+// over resolve_in_context-with-supplied-roots they refuse unbound (gunbc frontier, named in the handback).
+type ServiceOperationCandidate
+  = Established { declaring_service: String, operation: String }
+  | RealizationUnknown { declaring_service: String, operation: String }
+  | Unrealizable { declaring_service: String, operation: String }
+
+// WHAT ONE RESOLVED KEYED READ ESTABLISHES about the service operations a module body invokes.
+// ReadComplete carries the CANDIDATES the route enumerated -- each operation under a service payload in
+// its realization arm -- so a nonzero candidate count is the proof the read ran and identified operations
+// (a broken read cannot produce a nonempty candidate list). NotEstablished is the honest LOUD arm:
+// resolution of the home refused (the cause names the resolve refusal, never an invented reason) or the
+// home carries no qualified name. It is read as 'the operation identity is NOT established', never as
+// 'the home has no operations'.
+type ModuleServiceOperationRead
+  = ReadComplete { candidates: List<ServiceOperationCandidate> }
+  | NotEstablished { cause: String }
+
+// The accumulator for the resolved-tree walk: the candidates identified so far.
+type ServiceOpWalkState {
+  candidates: List<ServiceOperationCandidate>
+}
+
+// The operation's terminal segment as text, for the candidate's identity (its declaring path is the pair
+// declaring_service + operation; the terminal alone is NOT an identity, which is why both are carried).
+fn candidate_operation_name(declaring: QualifiedName) -> String {
+  match qualified_name_last_segment(qn: declaring) {
+    Present { value: sym } => symbol_lexeme(sym: sym)
+    Absent => qualified_name_to_dotted_string(qn: declaring)
+  }
+}
+
+// MEET ONE NODE in the resolved tree. A node the resolver marked with a DeclarationReferenceEdge whose
+// unique declaring path sits under a service payload is a service operation the body invokes: it lands in
+// exactly one realization arm, carrying its declaring path. A reference outside a service payload is not
+// an operation and is not enumerated; a non-uniquely-resolving mention is the resolver's refusal, not
+// this lens's, and is not credited.
+fn service_op_walk_meet(node: Node, state: ServiceOpWalkState, bindings: SymbolIndex, declarations: SymbolIndex) -> ServiceOpWalkState {
+  match resolved_reference_body_kind(target: node) {
+    NotMarkedReference => state
+    MarkedReference { kind: DeclarationReferenceKind } =>
+      match declaration_reference_path_optional(node: node) {
+        Absent => state
+        Present { value: qn } =>
+          match symbol_index_declaring_path_of(index: bindings, target: qn) {
+            MentionDeclaringUnique { declaring: declaring } =>
+              if symbol_index_declares_service_payload_at(index: declarations, qualified_path: qualified_name_init(qn: declaring)) {
+                let service = qualified_name_to_dotted_string(qn: qualified_name_init(qn: declaring))
+                let operation = candidate_operation_name(declaring: declaring)
+                match symbol_index_operation_realization_at(index: declarations, qualified_path: declaring) {
+                  Present { value: OperationRealizable } =>
+                    ServiceOpWalkState { candidates: list_snoc_item(xs: state.candidates, item: Established { declaring_service: service, operation: operation }) }
+                  Present { value: OperationUnrealizable { reason: _, at: _ } } =>
+                    ServiceOpWalkState { candidates: list_snoc_item(xs: state.candidates, item: Unrealizable { declaring_service: service, operation: operation }) }
+                  Absent =>
+                    ServiceOpWalkState { candidates: list_snoc_item(xs: state.candidates, item: RealizationUnknown { declaring_service: service, operation: operation }) }
+                }
+              } else {
+                state
+              }
+            MentionDeclaringUnavailable => state
+            MentionDeclaringContested { claimants: _ } => state
+          }
+      }
+    MarkedReference { kind: _ } => state
+  }
+}
+
+// WALK a resolved tree with the one reader, no resolve here.
+fn service_op_walk(resolved: ResolvedTree) -> ServiceOpWalkState {
+  fold_node_topdown(
+    n: resolved.root,
+    ctx: 0,
+    algebra: NodeFoldTopDown {
+      init: fn(self, _c) {
+        service_op_walk_meet(node: self, state: ServiceOpWalkState { candidates: [] }, bindings: resolved.symbol_index, declarations: resolved.resolved_declarations)
+      },
+      child_context: fn(self, c, _e) { c },
+      step: fn(acc, _e, sub) {
+        ServiceOpWalkState { candidates: list_append(left: acc.candidates, right: sub.candidates) }
+      }
+    }
+  )
+}
+
+// THE PRODUCTION FUNCTION: resolve the home over the root population (the home plus its real import
+// closure) through the compiler's resolver, then project each service operation the body invokes,
+// identified by its declaring path through the compiler's own symbol-index readers. The whole
+// read -> resolve -> identity composition lives here; a witness supplies the roots and the home's
+// qualified name and asserts the typed answer -- it runs no resolve pipeline of its own.
+fn module_service_operation_identities_over_roots(
+  home: QualifiedName,
+  roots: FreeMonoid<NormalizedTree>,
+  lm: LanguageModel
+) -> ModuleServiceOperationRead {
+  match resolve_in_context(
+    context: resolution_context(
+      lm: lm,
+      roots: roots,
+      index: source_root_index_empty(),
+      active_roots: Empty,
+      policy: default_name_resolution_policy()
+    ),
+    admission: Admission {
+      subject: ResolutionSubject { name: home },
+      imports: Empty
+    }
+  ).resolved {
+    Rejected { diagnostics: diagnostics } =>
+      NotEstablished { cause: diagnostics_reason_lexemes(diagnostics: diagnostics) }
+    Accepted { value: resolved, diagnostics: _ } =>
+      ReadComplete { candidates: service_op_walk(resolved: resolved).candidates }
+  }
+}
+
+// THE SINGLE-ROOT CONVENIENCE: a module self-contained enough that resolving it against its own tree
+// binds everything it references (Int/Unit kernel builtins, no cross-module reference). For a home with
+// any imported or external reference this refuses loudly with the resolve cause, which the caller must
+// read as 'not established' -- never as 'no operations'.
+fn module_service_operation_identities(tree: NormalizedTree, lm: LanguageModel) -> ModuleServiceOperationRead {
+  match qualified_name_from_module_node(root: tree.root) {
+    Rejected { diagnostics: _ } => NotEstablished { cause: "module root carries no qualified name" }
+    Accepted { value: module_qn, diagnostics: _ } =>
+      module_service_operation_identities_over_roots(home: module_qn, roots: Cons { head: tree, tail: Empty }, lm: lm)
+  }
+}
