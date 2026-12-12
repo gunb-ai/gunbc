@@ -1,12 +1,6 @@
 module test.claim.optional_field_read_admission_gap_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, severity_blocking, cmp_eq, cmp_at_least }
 
 // A FIELD READ THROUGH AN OPTIONAL WAS ADMITTED WHERE AN OPTIONAL ARGUMENT WAS REFUSED; THE HOLE IS CLOSED. Class row:
 // gunbc.recurring_failure_mode.optional_admitted_where_a_required_value_is_declared judged the direct-call argument, the
@@ -24,26 +18,18 @@ import gunbc.compile_diagnostic_census {
 // consumes `.first()`: the field-read claim asserts the equality wall refuses it; the call-argument claim asserts the
 // neighbouring DeclaredTypeNotInhabited wall still refuses its own position.
 
-fn class_blocking_count(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: wanted)))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
 fn ofr_field_read_source() -> String {
   "module ofr.field_read\n\nimport std.types { Bool, List, String }\n\ntype Level {\n  id: String\n}\n\nfn levels() -> List<Level> {\n  [Level { id: \"l1\" }]\n}\n\nfn probe() -> Bool {\n  levels().first().id == \"l1\"\n}\n"
 }
 
-test fn a_field_read_through_first_compared_with_a_required_value_is_refused() -> Bool {
-  class_blocking_count(source: ofr_field_read_source(), wanted: "EqualityOptionalityMismatch") == 1
+test fn a_field_read_through_first_compared_with_a_required_value_is_refused() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_field_read_source())), selector: selector_classes(classes: ["EqualityOptionalityMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1)
 }
 
 fn ofr_call_arg_source() -> String {
   "module ofr.call_arg\n\nimport std.types { Bool, List, String }\n\ntype Level {\n  id: String\n}\n\nfn levels() -> List<Level> {\n  [Level { id: \"l1\" }]\n}\n\nfn level_id(l: Level) -> String {\n  l.id\n}\n\nfn probe() -> Bool {\n  level_id(l: levels().first()) == \"l1\"\n}\n"
 }
 
-test fn the_same_first_at_a_call_argument_is_refused() -> Bool {
-  class_blocking_count(source: ofr_call_arg_source(), wanted: "DeclaredTypeNotInhabited") >= 1
+test fn the_same_first_at_a_call_argument_is_refused() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: ofr_call_arg_source())), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
