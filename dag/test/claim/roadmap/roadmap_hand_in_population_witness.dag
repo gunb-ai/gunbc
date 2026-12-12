@@ -23,6 +23,7 @@ import std.content_hash {
   serialize_content_hash,
   sha256_hex_digest,
   as_content_hash_cryptographic,
+  Sha256Digest,
   ContentHash,
 }
 import extdeps.languages.json.emit {
@@ -159,8 +160,15 @@ import gunbc.roadmap.roadmap_belt_actuate {
   shared_computation_citations_of,
   shared_computation_reading_of_population,
   belt_claim_run_evidence,
+  belt_claim_run_evidence_of,
+  belt_claim_run_output,
+  BeltClaimRunOutput,
+  RunOutputPresent,
+  RunOutputAbsent,
+  RunOutputUnreadable,
   belt_claim_run_population,
   belt_claim_run_uncorroborated,
+  belt_covered_claims_all_passed_output,
   belt_verify_one_receipt_observation_of,
   belt_verify_one_gate,
   belt_verify_one_recorded_route,
@@ -187,16 +195,45 @@ import gunbc.compute.work_provider_local {
 }
 import gunbc.compute.work_request {
   work_outcome_wire_unresolved,
+  work_outcome_wire_refused_after_run,
+  work_outcome_ended_after_execution,
+  work_outcome_ended_log,
   work_default_build,
+  WorkOutcome,
+  WorkSucceeded,
+  WorkFailed,
   WorkRefusedByInfrastructure,
+  WorkCancelled,
+  WorkOutputMismatch,
+  WorkLeaseExpired,
+  WorkLeaseExpiryStage,
+  ExpiredWhileRunning,
   DependencyNotSucceeded,
+  ComputeCapacityLedgerUnavailable,
+  HostComputeCapacityFull,
+  HostBelowMemoryFloor,
+  DedicatedKernelRefused,
+  WorkSubject,
+  GitTreeProvenance,
   provider_refusal_observation,
   ProviderRefusalReported,
   ProviderRefusalNotReported,
   ProviderRefusalUnreadable,
   RefusalEstablishesNeverInvoked,
+  RefusalReportsWorkRan,
   RefusalLeavesInvocationUnestablished,
+  provider_refusal_reports_work_ran,
+  work_invocation_phase_decode,
+  WorkInvocationPhase,
+  PhaseNotStated,
+  PhaseBeforeInvocation,
+  PhaseAttemptRan,
+  PhaseUnreadable,
+  work_refusal_invocation_standing,
+  work_refusal_ambiguous_invocation_words,
+  work_refusal_ambiguously_follows_execution,
 }
+import extdeps.git.object_store { git_null_sha1_object_id }
 import gunbc.roadmap.roadmap_workflow_progress {
   verification_evidence_segment,
   handoff_verification_standing,
@@ -1089,10 +1126,20 @@ fn refusal_document(kind: String, detail: String) -> String {
 // half its claims unreported wrote a population that read as complete.
 test fn the_claim_run_population_is_decided_on_what_the_document_attests() -> Bool {
   let covered = covered_two()
-  let both_ran = claim_run_population_of(
-    document: join(["PASS alpha_holds", "PASS beta_holds"], "\n"),
+  // POSITIVE: the run's REFERENCED OUTPUT speaks of both claims, so both are in the population as
+  // executions. The output is supplied as the typed reading of the provider's log -- the envelope is
+  // never scanned for result lines (that read a real success as a silence and a JSON blob as a run).
+  let both_ran = belt_claim_run_population(
     prior: population_nothing_ran(),
-    covered: covered,
+    evidence: belt_claim_run_evidence_of(
+      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+      covered: covered,
+      command: one_execution().command,
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-witness\"}"),
   )
   let half_spoke = claim_run_population_of(
     document: "PASS alpha_holds",
@@ -1175,15 +1222,15 @@ test fn the_population_join_never_lets_a_nothing_ran_erase_a_ran_unit() -> Bool 
 test fn an_uncorroborated_claim_run_leaves_no_earlier_confidence() -> Bool {
   let cited_submission = belt_claim_run_population(
     prior: population_nothing_ran(),
-    evidence: belt_claim_run_evidence(
-      document: join(["PASS alpha_holds", "PASS beta_holds"], "\n"),
+    evidence: belt_claim_run_evidence_of(
+      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
       covered: covered_two(),
       command: one_execution().command,
       citation: present_citation(),
       record: HostRecordWritten,
       run_exit: 0,
     ),
-    refusal: provider_refusal_observation(document: "PASS alpha_holds\nPASS beta_holds"),
+    refusal: provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-cited\"}"),
   )
   let lost_citation = belt_claim_run_uncorroborated(
     prior: population_ran(),
@@ -1244,7 +1291,8 @@ test fn the_provider_document_is_read_as_the_refusal_it_is() -> Bool {
         && string_contains(s: detail, pattern: "build:release:gunbc")
         && (match standing {
           RefusalEstablishesNeverInvoked => true
-          RefusalLeavesInvocationUnestablished => false
+          RefusalReportsWorkRan { ended_as: _ } => false
+          RefusalLeavesInvocationUnestablished { reason: _ } => false
         })
     _ => false
   })
@@ -1291,7 +1339,8 @@ fn matches_never_invoked(document: String) -> Bool {
     ProviderRefusalReported { kind: _, detail: _, standing } =>
       match standing {
         RefusalEstablishesNeverInvoked => true
-        RefusalLeavesInvocationUnestablished => false
+        RefusalReportsWorkRan { ended_as: _ } => false
+        RefusalLeavesInvocationUnestablished { reason: _ } => false
       }
     _ => false
   }
@@ -1513,12 +1562,14 @@ fn gate_for(document: String) -> Bool {
   }
 }
 
-// A LEGACY RECEIPT AT THIS HEAD'S ADDRESS IS RE-ESTABLISHED, NOT REFUSED. This is the composition the
-// verify entry actually runs -- the file reader, the adapter, the gate -- over documents written in the
-// shapes the belt has to live with. A population-less v2 receipt, an attempt-level receipt and a v1
-// exact-head receipt were each read as "unreadable", which the gate answered by refusing; the address
-// kept a receipt nothing could act on and the re-establishment never ran. Now they answer Run, and the
-// shape key says which legacy it was.
+// A MATCHING POPULATION-LESS RECEIPT AT THIS HEAD'S ADDRESS IS RE-ESTABLISHED, NOT REFUSED. This is the
+// composition the verify entry actually runs -- the file reader, the adapter, the gate -- over documents
+// written in the shapes the belt has to live with. A population-less v2 receipt that names THIS subject
+// was read as "unreadable", which the gate answered by refusing; the address kept a receipt nothing
+// could act on and the re-establishment never ran. It alone answers Run now -- the shapes that cannot be
+// attributed to a v2 subject at all (an attempt-level receipt, a v1 exact-head receipt) stay refused,
+// because re-establishing one would overwrite a witness that is not this subject's. The shape key says
+// which shape the reader met either way.
 test fn the_matching_population_less_receipt_re_establishes_through_the_gate() -> Bool {
   // THE RECEIPT THAT IS THIS SUBJECT'S, AND SAYS NOTHING ABOUT WHAT RAN, IS RE-ESTABLISHED. It was read,
   // it parsed, it names this head and this change window, and its only defect is that it predates the
@@ -1758,4 +1809,308 @@ test fn the_recorded_route_answers_by_mode_through_the_gate() -> Bool {
       RecordedReruns => true
       RecordedAnswers { result: _ } => false
     })
+}
+
+// ================================================================= THE REFUSAL SAYS WHERE IT FELL
+//
+// A FINAL REFUSAL KIND IS NOT PROOF OF NON-INVOCATION. The capacity kinds (`host-capacity-full`,
+// `host-below-memory-floor`, `capacity-ledger-unavailable`) and `dedicated-kernel-refused` are the
+// refusals the provider emits on BOTH sides of execution: the release that could not discharge a
+// settled seat writes `capacity-ledger-unavailable` for work that already ended, and the ceiling-retry
+// reservation is refused after a first attempt ran. A kind that lives on both sides cannot establish
+// absence; only the provider's own PHASE member can say where the refusal fell, and its absence leaves
+// the invocation unestablished -- unreadable, never a nothing-ran. `dependency-not-succeeded` stays the
+// definitive before-launch case throughout: it is the control that keeps the nothing-ran side real.
+
+fn ambiguous_word_reads_unreadable(word: String) -> Bool {
+  let document = refusal_document(kind: word, detail: join(["the seat is STILL CHARGED and the ledger cannot discharge it: witness for ", word], ""))
+  let population = claim_run_population_of(document: document, prior: population_nothing_ran(), covered: covered_two())
+  executed_population_was_unreadable(population: population)
+    && !executed_population_establishes_nothing_ran(population: population)
+    && !executed_population_establishes_ran(population: population)
+}
+
+// A capacity refusal on its own establishes nothing. This is the case that used to read as an
+// established nothing-ran -- the settled seat whose release failed -- and the roster keeps it out of
+// the never-invoked set whatever detail it carries.
+test fn an_after_execution_capacity_refusal_never_establishes_a_nothing_ran() -> Bool {
+  all(work_refusal_ambiguous_invocation_words, word => ambiguous_word_reads_unreadable(word))
+    && all(work_refusal_ambiguous_invocation_words, w => work_refusal_ambiguously_follows_execution(word: w))
+    && !work_refusal_ambiguously_follows_execution(word: "dependency-not-succeeded")
+    && !work_refusal_ambiguously_follows_execution(word: "memory-grant-exceeded")
+}
+
+fn witness_subject() -> WorkSubject {
+  WorkSubject {
+    manifest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+    provenance: GitTreeProvenance { tree: git_null_sha1_object_id },
+  }
+}
+
+// THE ACTUAL POST-EXECUTION REFUSAL WRITER, driven the way the provider drives it: the operation ended
+// (`succeeded`), and this is the document its release-after-execution files beside the seat.
+fn after_run_refusal_document(ended_as: String, log_path: String) -> String {
+  work_outcome_wire_refused_after_run(
+    o: WorkRefusedByInfrastructure {
+      identity: "outcome-after-run",
+      cause: ComputeCapacityLedgerUnavailable { detail: "the seat for witness-ref is STILL CHARGED and this provider has no way to discharge it" },
+    },
+    subject: witness_subject(),
+    op: work_default_build(),
+    ended_as: ended_as,
+    log_path: log_path,
+  )
+}
+
+fn after_run_without_output_is_unreadable(document: String) -> Bool {
+  // The shape the boundary produces for a log that was never written -- witnessed as a REAL read
+  // (file absent, resolver dispatching Filesystem.Read) in the wet per-item consumer witness; here
+  // the population decision over that shape is what is under test, so the shape is given directly.
+  let population = belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: belt_claim_run_evidence_of(
+      output: RunOutputUnreadable {
+        path: "target/wb850-witness-never-written.log",
+        error: "the referenced log could not be read",
+      },
+      covered: covered_two(),
+      command: one_execution().command,
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: document),
+  )
+  executed_population_was_unreadable(population: population)
+    && !executed_population_establishes_nothing_ran(population: population)
+    && !executed_population_establishes_ran(population: population)
+}
+
+fn after_run_with_spoken_output_is_ran(document: String) -> Bool {
+  let population = belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: belt_claim_run_evidence_of(
+      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+      covered: covered_two(),
+      command: one_execution().command,
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: document),
+  )
+  executed_population_establishes_ran(population: population)
+    && (count(executed_ran_executions(population: population)) == 2)
+}
+
+// THE PROVIDER'S PHASE MEMBER IS THE EVIDENCE. A capacity refusal that reports what the attempt ended
+// as (1) reports a run to the refusal reader, (2) reads as the executions when the REFERENCED OUTPUT
+// speaks, and (3) reads as UNREADABLE -- never a nothing-ran -- when it cannot. The document here comes
+// from the provider's own writer, members and all.
+test fn the_provider_says_its_refusal_followed_a_run_and_the_reader_believes_it() -> Bool {
+  let document = after_run_refusal_document(ended_as: "succeeded", log_path: "target/wb850-witness-never-written.log")
+  (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: document)) {
+      Present { value: ended_as } => ended_as == "succeeded"
+      Absent => false
+    })
+    && (match provider_refusal_observation(document: document) {
+      ProviderRefusalReported { kind, detail: _, standing } =>
+        (kind == "capacity-ledger-unavailable")
+          && (match standing {
+            RefusalReportsWorkRan { ended_as } => ended_as == "succeeded"
+            _ => false
+          })
+      _ => false
+    })
+    && after_run_with_spoken_output_is_ran(document: document)
+    // The log path this document names was never written: the provider's word that the attempt ran
+    // keeps the population UNREADABLE -- it does not license a ran the output never established, and
+    // it forbids the nothing-ran that would deny the run the provider just reported.
+    && after_run_without_output_is_unreadable(document: document)
+}
+
+fn phase_value(extra: List<JsonKeyValue>) -> JsonValue {
+  json_object(members: concat([
+    json_kv(key: "ending", value: json_string(s: "refused_by_infrastructure")),
+    json_kv(key: "identity", value: json_string(s: "outcome-phase")),
+    json_kv(key: "refusal", value: json_string(s: "host-capacity-full")),
+    json_kv(key: "cause", value: json_string(s: "the pool had no seat for this request")),
+  ], extra))
+}
+
+fn phase_document(extra: List<JsonKeyValue>) -> String {
+  serialize_json(v: phase_value(extra: extra))
+}
+
+// THE PHASE IS READ AS EVIDENCE OR REFUSED -- IT IS NEVER GUESSED. Absence says nothing (not even
+// "before"); a word this vocabulary does not read is unreadable, not silence; `attempt-ran` without
+// what the attempt ended as is unreadable, not a run with an unnamed ending. And the standing function
+// settles whatever the kind says: the provider's phase outranks the roster in BOTH directions.
+test fn the_invocation_phase_member_is_read_as_the_evidence_it_is() -> Bool {
+  (match work_invocation_phase_decode(doc: phase_value(extra: [])) {
+    PhaseNotStated => true
+    _ => false
+  })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_string(s: "attempt-ran")),
+      json_kv(key: "attempt_ended_as", value: json_string(s: "failed")),
+    ])) {
+      PhaseAttemptRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_string(s: "attempt-ran")),
+    ])) {
+      PhaseUnreadable { reason } => string_contains(s: reason, pattern: "attempt_ended_as")
+      _ => false
+    })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_string(s: "attempt-ran")),
+      json_kv(key: "attempt_ended_as", value: json_string(s: "")),
+    ])) {
+      PhaseUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_string(s: "maybe-ran-ish")),
+    ])) {
+      PhaseUnreadable { reason } => string_contains(s: reason, pattern: "maybe-ran-ish")
+      _ => false
+    })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_string(s: "before-invocation")),
+    ])) {
+      PhaseBeforeInvocation => true
+      _ => false
+    })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_string(s: "attempt-ran")),
+      json_kv(key: "attempt_ended_as", value: json_string(s: "succeeded")),
+      json_kv(key: "invocation_phase", value: json_string(s: "before-invocation")),
+    ])) {
+      PhaseUnreadable { reason: _ } => true
+      _ => false
+    })
+    && (match work_invocation_phase_decode(doc: phase_value(extra: [
+      json_kv(key: "invocation_phase", value: json_int(n: 1)),
+    ])) {
+      PhaseUnreadable { reason: _ } => true
+      _ => false
+    })
+    // Standing: the provider's word outranks the kind word in both directions.
+    && (match work_refusal_invocation_standing(word: "host-capacity-full", phase: PhaseAttemptRan { ended_as: "failed" }) {
+      RefusalReportsWorkRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && (match work_refusal_invocation_standing(word: "brand-new-refusal-kind", phase: PhaseBeforeInvocation) {
+      RefusalEstablishesNeverInvoked => true
+      _ => false
+    })
+    && (match work_refusal_invocation_standing(word: "host-capacity-full", phase: PhaseNotStated) {
+      RefusalLeavesInvocationUnestablished { reason } => string_contains(s: reason, pattern: "host-capacity-full")
+      _ => false
+    })
+    && (match work_refusal_invocation_standing(word: "brand-new-refusal-kind", phase: PhaseUnreadable { reason: "the phase member is not a string" }) {
+      RefusalLeavesInvocationUnestablished { reason } => string_contains(s: reason, pattern: "not a string")
+      _ => false
+    })
+    // The full decision, through the real consumer: a capacity refusal the provider SAYS fell before
+    // the turn establishes the nothing-ran after all -- the phase is what the reader was missing.
+    && executed_population_establishes_nothing_ran(
+      population: claim_run_population_of(document: phase_document(extra: [
+        json_kv(key: "invocation_phase", value: json_string(s: "before-invocation")),
+      ]), prior: population_nothing_ran(), covered: covered_two()),
+    )
+    // And with no phase member at all, the same document keeps it unreadable (the pair that settles
+    // the phase is evidence and not decoration).
+    && executed_population_was_unreadable(
+      population: claim_run_population_of(document: phase_document(extra: []), prior: population_nothing_ran(), covered: covered_two()),
+    )
+}
+
+// AN ENDING ONLY REPORTS A RUN WHERE A UNIT HAD TO HAVE RUN. Outputs returned, an exit code returned,
+// outputs returned wrong, or the seat was evicted mid-work: those endings cannot happen to an
+// uninvoked operation. A refusal ending or a cancellation can precede the turn, so a provider holding
+// one files no phase -- unestablished, which reads as unreadable, never as nothing-ran.
+test fn an_ending_only_reports_a_run_when_a_unit_had_to_have_run() -> Bool {
+  work_outcome_ended_after_execution(o: WorkSucceeded { identity: "i", outputs: [], log_path: "target/wb850-settled.log" })
+    && work_outcome_ended_after_execution(o: WorkFailed { identity: "i", exit_code: 1, log_path: "target/wb850-failed.log" })
+    && work_outcome_ended_after_execution(o: WorkOutputMismatch { identity: "i", detail: "d" })
+    && work_outcome_ended_after_execution(o: WorkLeaseExpired { identity: "i", stage: ExpiredWhileRunning, detail: "d" })
+    && !work_outcome_ended_after_execution(o: WorkRefusedByInfrastructure { identity: "i", cause: ComputeCapacityLedgerUnavailable { detail: "d" } })
+    && !work_outcome_ended_after_execution(o: WorkCancelled { identity: "i", detail: "d" })
+    && work_outcome_ended_log(o: WorkSucceeded { identity: "i", outputs: [], log_path: "target/wb850-settled.log" }) == "target/wb850-settled.log"
+    && work_outcome_ended_log(o: WorkFailed { identity: "i", exit_code: 1, log_path: "target/wb850-failed.log" }) == "target/wb850-failed.log"
+    && work_outcome_ended_log(o: WorkOutputMismatch { identity: "i", detail: "d" }) == ""
+}
+
+// THE ENVELOPE IS NOT THE OUTPUT. A text that MIMICS result lines but is not a provider document is
+// not a run that reported: it is an output that cannot be read. This is the shape the old boundary
+// called a population -- scanning any document for `PASS` lines -- and the consumer refuses it now.
+test fn a_document_that_mimics_result_lines_attests_nothing() -> Bool {
+  let mimic = join(["not-an-envelope at all but PASS alpha_holds", "PASS beta_holds"], "\n")
+  let population = claim_run_population_of(document: mimic, prior: population_nothing_ran(), covered: covered_two())
+  !executed_population_establishes_ran(population: population)
+    && !executed_population_establishes_nothing_ran(population: population)
+    && executed_population_was_unreadable(population: population)
+    && (match belt_claim_run_output(document: mimic) {
+      RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+}
+
+// THE RESOLVER ANSWERS WHAT THE DOCUMENT POINTS AT, in three answers and not two: named and present,
+// named and unreadable, named nothing. A named-but-absent file is UNREADABLE (a missing log is not a
+// silence about the population), an empty or missing member says the document named no output at all,
+// and a duplicated or non-string member is unreadable rather than either.
+test fn the_output_resolver_reads_the_reference_not_the_envelope() -> Bool {
+  // The missing-log arm -- where the resolver actually dispatches a read -- is witnessed against a
+  // real absent file in the wet per-item consumer witness; the arms here are the parse-side shapes
+  // that never touch the filesystem.
+  (match belt_claim_run_output(document: "{\"ending\":\"refused_by_infrastructure\",\"identity\":\"o\"}") {
+      RunOutputAbsent { reason: _ } => true
+      _ => false
+    })
+    && (match belt_claim_run_output(document: "{\"ending\":\"succeeded\",\"log_path\":\"\"}") {
+      RunOutputAbsent { reason: _ } => true
+      _ => false
+    })
+    && (match belt_claim_run_output(document: "{\"log_path\":7}") {
+      RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+    && (match belt_claim_run_output(document: "[1, 2]") {
+      RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+    && (match belt_claim_run_output(document: "not json") {
+      RunOutputUnreadable { path: _, error: _ } => true
+      _ => false
+    })
+}
+
+// A PASS IS READ FROM THE OUTPUT AND NEVER FROM THE ENVELOPE. The verdict fork reads the referenced
+// text; an absent or unreadable output establishes no pass -- and the population side keeps that from
+// becoming a nothing-ran (belt_claim_run_population's own arms are witnessed above).
+test fn a_pass_is_read_from_the_output_and_never_from_the_envelope() -> Bool {
+  belt_covered_claims_all_passed_output(
+    covered: covered_two(),
+    output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+  )
+    && !belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "FAIL beta_holds"], "\n") },
+    )
+    && !belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: RunOutputPresent { path: "witness", text: "PASS alpha_holds" },
+    )
+    && !belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: RunOutputAbsent { reason: "the envelope names no log" },
+    )
+    && !belt_covered_claims_all_passed_output(
+      covered: covered_two(),
+      output: RunOutputUnreadable { path: "target/gone.log", error: "no such file" },
+    )
 }

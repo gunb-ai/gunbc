@@ -23,8 +23,11 @@ import std.content_hash {
   serialize_content_hash,
   sha256_hex_digest,
   as_content_hash_cryptographic,
+  Sha256Digest,
   ContentHash,
 }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.git.object_store { git_null_sha1_object_id }
 import extdeps.languages.json.emit {
   json_int,
   serialize_json,
@@ -148,6 +151,14 @@ import gunbc.roadmap.roadmap_belt_actuate {
   shared_computation_reading_of_population,
   belt_verify_one_receipt_observation_of,
   belt_verify_one_gate,
+  belt_claim_run_evidence,
+  belt_claim_run_output,
+  BeltClaimRunOutput,
+  RunOutputPresent,
+  RunOutputAbsent,
+  RunOutputUnreadable,
+  belt_claim_run_population,
+  belt_covered_claims_all_passed_output,
   belt_verify_one_recorded_route,
   VerifyOneReceiptAbsent,
   VerifyOneReceiptRecorded,
@@ -164,8 +175,34 @@ import gunbc.compute.work_request {
   work_outcome_wire_unresolved,
   work_default_build,
   WorkRefusedByInfrastructure,
+  WorkSucceeded,
   DependencyNotSucceeded,
+  ComputeCapacityLedgerUnavailable,
+  WorkSubject,
+  GitTreeProvenance,
+  provider_refusal_observation,
+  provider_refusal_reports_work_ran,
 }
+import gunbc.compute.work_provider_local {
+  ComputeLayout,
+  ComputeProducerLeasesUnready,
+  ComputeReservation,
+  ComputeReservationRefused,
+  ComputeReleaseRefused,
+  UnitTermination,
+  UnitAttemptCompleted,
+  compute_unreleased_record,
+  provide_result_document,
+  ProvideResult,
+  ProvideFresh,
+  HostRecordStatus,
+  HostRecordWritten,
+}
+import gunbc.compute.compute_work_records { compute_work_records }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import extdeps.shell
 import gunbc.roadmap.roadmap_workflow_progress {
   verification_evidence_segment,
   handoff_verification_standing,
@@ -552,4 +589,214 @@ fn hash_cause_decodes(document: String) -> Bool {
         Present { value: _ } => true
       }
   }
+}
+
+// ── THE CLAIM RUN'S POPULATION, DECIDED THROUGH THE PROVIDER'S OWN HANDOFF ─────────────
+//
+// The envelope is not the output. A claim validation runs as compute work; the provider writes the
+// run's stdout with its own writer (gunbc.compute.compute_work_records compute_work_log_write) and
+// files the OUTCOME as a small JSON envelope -- an ending, an identity, and a `log_path` reference.
+// The population decision must obtain THAT referenced output before deciding what attested: scanning
+// the envelope for result lines reads a real success as a silence (and once did, in this file's
+// favour), while scanning any old text for `PASS` lines reads a stranger's bytes as a run. These
+// controls drive the same boundary the belt's `belt_run_claim_through_compute` uses -- envelope in,
+// referenced output out, population decided -- with a real success, a missing log, no log at all,
+// and the ACTUAL post-execution refusal writer: the release that could not discharge a settled seat.
+
+fn consumer_claim(name: String) -> ValidationOperation {
+  GunbcClaimValidation {
+    entry: "dag/test/claim/roadmap/roadmap_verify_one_consumer_witness.dag" as FilePath,
+    function: name as NonEmptyStr,
+  }
+}
+
+fn consumer_covered() -> List<ValidationOperation> {
+  [consumer_claim(name: "alpha_holds"), consumer_claim(name: "beta_holds")]
+}
+
+fn nothing_prior() -> ExecutedPopulation {
+  ExecutedNothingRan { established_by: "witness: an earlier claim of this subject ran nothing" }
+}
+
+fn claim_population_of_envelope(document: String) -> ExecutedPopulation {
+  belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: belt_claim_run_evidence(
+      document: document,
+      covered: consumer_covered(),
+      command: one_execution().command,
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: document),
+  )
+}
+
+fn success_envelope(log_path: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "ending", value: json_string(s: "succeeded")),
+    json_kv(key: "identity", value: json_string(s: "outcome-real-run")),
+    json_kv(key: "outputs", value: json_array(elements: [])),
+    json_kv(key: "log_path", value: json_string(s: log_path)),
+  ]))
+}
+
+// THE REAL SUCCESS, ENVELOPE AND LOG SEPARATE AS THE PROVIDER WRITES THEM. The log is filed by the
+// provider's writer at the path the envelope references; the population decision reads what the log
+// attests -- two claims, two executions. On the boundary this leaf replaces, the envelope was the
+// only text ever scanned, this same run read as unreadable, and the nothing-ran arm stood one missing
+// roster entry away.
+test fn a_real_success_reads_as_ran_from_the_log_its_envelope_references() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_run.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = Filesystem.Write(path: log, content: join(["PASS alpha_holds", "PASS beta_holds", ""], "\n"))
+  let result = wrote.success
+    && executed_population_establishes_ran(population: claim_population_of_envelope(document: success_envelope(log_path: log)))
+    && (count(executed_ran_executions(population: claim_population_of_envelope(document: success_envelope(log_path: log)))) == 2)
+    && belt_covered_claims_all_passed_output(
+      covered: consumer_covered(),
+      output: belt_claim_run_output(document: success_envelope(log_path: log)),
+    )
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+// A MISSING LOG IS A MISSING OUTPUT, NOT A POPULATION OF ZERO. The envelope says succeeded and points
+// at a file that is not there; nothing becomes `ran`, nothing becomes an established nothing-ran --
+// the gap is named and chased, not swallowed.
+test fn a_success_whose_referenced_log_is_gone_stays_unreadable() -> Bool {
+  let document = success_envelope(log_path: "/tmp/gunbc_wb850_definitely_absent/run.log")
+  (match belt_claim_run_output(document: document) {
+    RunOutputUnreadable { path, error: _ } => path == "/tmp/gunbc_wb850_definitely_absent/run.log"
+    _ => false
+  })
+    && executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
+    && !belt_covered_claims_all_passed_output(
+      covered: consumer_covered(),
+      output: belt_claim_run_output(document: document),
+    )
+}
+
+// AN ENVELOPE THAT NAMES NO OUTPUT AT ALL SAYS SO -- and says nothing about the population. This is
+// the shape a refusal before the turn legitimately has; it is NOT a run whose log came back empty.
+test fn an_envelope_without_a_referenced_log_names_no_output() -> Bool {
+  let document = serialize_json(v: json_object(members: [
+    json_kv(key: "ending", value: json_string(s: "succeeded")),
+    json_kv(key: "identity", value: json_string(s: "outcome-no-log")),
+  ]))
+  (match belt_claim_run_output(document: document) {
+    RunOutputAbsent { reason: _ } => true
+    _ => false
+  })
+    && executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
+}
+
+// THE ACTUAL POST-EXECUTION REFUSAL WRITER, DRIVEN END TO END. The operation SUCCEEDED; the seat's
+// release could not be discharged (`ComputeReleaseRefused`), so the provider files its settled record
+// -- a `capacity-ledger-unavailable` refusal -- and that record IS what the belt then reads. The
+// writer knows the work ended succeeded and left its log; the population reader must read the log it
+// names: the claims that ran are the ones the log attests, and the capacity word gets no vote.
+fn settled_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "wb850-population-wet" as NonEmptyStr),
+    instance_id: "wb850-population-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18099,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+// THE ACTUAL WRITER OF THE SETTLED RECORD: the provider mints the layout it is holding when its
+// release fails; this witness supplies one of the same shape, records and all.
+fn settled_record(instance: HostDashboardInstance, ended_log: String) -> ProvideResult {
+  compute_unreleased_record(
+    layout: ComputeLayout {
+      root: "target/wb850-settle",
+      work_dir: "target/wb850-settle/work",
+      checkout: "target/wb850-settle/checkout",
+      out_dir: "target/wb850-settle/out",
+      leases: ComputeProducerLeasesUnready { detail: "witness: this record consults no lease directory" },
+      producer_hold: none,
+      identity_hex: "wb850settled",
+      staging_dir: "target/wb850-settle/staging",
+      target_dir: "target/wb850-settle/target",
+      records: compute_work_records(instance: instance, identity: "outcome-settled"),
+    },
+    identity: "outcome-settled",
+    subject: WorkSubject {
+      manifest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+      provenance: GitTreeProvenance { tree: git_null_sha1_object_id },
+    },
+    op: work_default_build(),
+    outcome: WorkSucceeded { identity: "outcome-settled", outputs: [], log_path: ended_log },
+    reservation: ComputeReservationRefused { detail: "witness: the reservation was held; this record reports its release" },
+    returned: ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
+    reference: "outcome-settled#w1" as NonEmptyStr,
+    termination: UnitAttemptCompleted { detail: "the unit reported its exit before the release was attempted" },
+  )
+}
+
+fn settled_record_document(r: ProvideResult) -> String {
+  provide_result_document(r: r)
+}
+
+test fn the_release_that_could_not_discharge_a_settled_seat_reads_what_actually_ran() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_settled.XXXXXX").path
+  let instance = settled_instance(root: dir as String)
+  let log = join([dir as String, "/settled-run.log"], "")
+  let record = settled_record(instance: instance, ended_log: log)
+  let document = settled_record_document(r: record)
+  let result = Filesystem.Write(path: log, content: join(["PASS alpha_holds", "PASS beta_holds", ""], "\n")).success
+    // The settled record is a fresh outcome with its host record, as the release path files it.
+    && (match record { ProvideFresh { host_record: HostRecordWritten } => true  _ => false })
+    // The provider's own word: the attempt ran, and it ended succeeded.
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: document)) {
+      Present { value: ended_as } => ended_as == "succeeded"
+      Absent => false
+    })
+    // And the population, read from the log the settled record names: the two claims RAN. Never the
+    // nothing-ran the capacity word used to establish on its own.
+    && executed_population_establishes_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && (count(executed_ran_executions(population: claim_population_of_envelope(document: document))) == 2)
+    // The same settled record with its log gone: the provider still reports a run, so the population
+    // is UNREADABLE -- not ran (the output spoke nothing), not nothing-ran (the run is reported).
+    && (match settled_record(instance: instance, ended_log: join([dir as String, "/never-written.log"], "")) {
+      ProvideFresh { document: after_run_document, host_record: HostRecordWritten } =>
+        executed_population_was_unreadable(population: claim_population_of_envelope(document: after_run_document))
+          && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: after_run_document))
+          && !executed_population_establishes_ran(population: claim_population_of_envelope(document: after_run_document))
+          && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: after_run_document)) {
+            Present { value: ended_as } => ended_as == "succeeded"
+            Absent => false
+          })
+      _ => false
+    })
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+// THE CONTROL THAT KEEPS THE NOTHING-RAN SIDE REAL, beside the release-failure controls: a refusal
+// whose dependency ended before this operation was ever submitted establishes an NOTHING RAN -- the
+// definitive before-launch case, unreadable's opposite and the reason the two arms exist.
+test fn a_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
+  let document = work_outcome_wire_unresolved(
+    o: WorkRefusedByInfrastructure {
+      identity: "outcome-dependency-refused",
+      cause: DependencyNotSucceeded { dependency_identity: "build:release:gunbc", ending: "failed" },
+    },
+    op: work_default_build(),
+  )
+  executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
+    && !executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
+    && string_contains(s: executed_population_text(population: claim_population_of_envelope(document: document)), pattern: "dependency-not-succeeded")
 }

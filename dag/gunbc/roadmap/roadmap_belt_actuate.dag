@@ -354,7 +354,7 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired , ProviderRefusalObservation, ProviderRefusalReported, ProviderRefusalNotReported, ProviderRefusalUnreadable, provider_refusal_observation, provider_refusal_establishes_never_invoked }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired , ProviderRefusalObservation, ProviderRefusalReported, ProviderRefusalNotReported, ProviderRefusalUnreadable, provider_refusal_observation, provider_refusal_establishes_never_invoked, provider_refusal_reports_work_ran }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.work_provider_local {
@@ -10351,6 +10351,19 @@ fn belt_covered_claims_all_passed(covered: List<ValidationOperation>, document: 
   })) == 0
 }
 
+// WHETHER EVERY COVERED CLAIM PASSED, read from the run's REFERENCED OUTPUT and never from the
+// envelope. A pass is only establishable from the text the provider's writer filed at `log_path`; an
+// envelope with no output, or one that cannot be read, establishes no pass for anyone -- the caller
+// keeps it as a run that did not all pass, and the POPULATION reader separately refuses to call that
+// a nothing-ran (belt_claim_run_population), which is the distinction this boundary exists to keep.
+fn belt_covered_claims_all_passed_output(covered: List<ValidationOperation>, output: BeltClaimRunOutput) -> Bool {
+  match output {
+    RunOutputPresent { path: _, text } => belt_covered_claims_all_passed(covered: covered, document: text)
+    RunOutputAbsent { reason: _ } => false
+    RunOutputUnreadable { path: _, error: _ } => false
+  }
+}
+
 // The one reading of a node's verification bound: the receipt line and the run share it (no second derivation).
 fn belt_verify_bound_of(validations: List<ValidationOperation>) -> VerifyRunBound {
   let entries = flat_map(belt_validation_units(validations: validations), v => match v {
@@ -10624,18 +10637,104 @@ fn belt_claim_attestation(
   }
 }
 
-// THE EVIDENCE THE DOCUMENT GIVES FOR THE COVERED POPULATION, as three answers and not two. All
-// attested is what a completed run looks like; none attested is what a run that never started looks
-// like; SOME attested is neither -- the unit stopped speaking mid-population, so what ran as a whole
-// is not readable, and a population of just the ones that did speak would be an empty-list-shaped
-// lie about the ones that did not.
+// THE EVIDENCE THE RUN'S OUTPUT GIVES FOR THE COVERED POPULATION, as four answers and not two. All
+// attested is what a completed run looks like; none attested is what a run that never started (or
+// never spoke) looks like; SOME attested is neither -- the unit stopped speaking mid-population, so
+// what ran as a whole is not readable, and a population of just the ones that did speak would be an
+// empty-list-shaped lie about the ones that did not. OUTPUT-UNREADABLE is its own answer: an output
+// that cannot be read is not a silence about the population, it is the absence of any reading, and
+// conflating it with none-attested is how a missing log would read as a nothing-ran.
 type BeltClaimRunEvidence
   = ClaimRunEvidenceAllAttested { executions: List<ValidationExecution> }
   | ClaimRunEvidencePartialAttestation { attested_count: Int, unattested: List<String> }
   | ClaimRunEvidenceNoneAttested { covered_count: Int }
+  | ClaimRunEvidenceOutputUnreadable { reason: String }
 
+// WHAT THE OUTCOME DOCUMENT POINTS AT FOR THE RUN'S OUTPUT. THE ENVELOPE IS NOT THE OUTPUT: it is an
+// ending, an identity and a REFERENCE -- `log_path` -- to the text the provider's own writer filed
+// (gunbc.compute.compute_work_records compute_work_log_write). The attestation decision reads that
+// referenced text, never the envelope: a real success carries its result lines in its log, and a
+// reader that scanned the JSON envelope for them would read a run that ran as a silence. Absent says
+// the document names no output at all -- the legitimate shape of a refusal written before the work
+// had a turn, and of nothing else; Unreadable says an output was named or existed but cannot be read,
+// which is never evidence that nothing ran.
+type BeltClaimRunOutput
+  = RunOutputPresent { path: String, text: String }
+  | RunOutputAbsent { reason: String }
+  | RunOutputUnreadable { path: String, error: String }
+
+data belt_claim_run_output_log_member: String = "log_path"
+
+fn belt_claim_run_output(document: String) -> BeltClaimRunOutput {
+  match parse_json_document(s: document) {
+    JsonDocumentParsed { value: doc } =>
+      match json_object_unique_member(v: doc, key: belt_claim_run_output_log_member) {
+        JsonMemberFound { value } =>
+          match value {
+            JsonString { value: path } =>
+              if path == "" {
+                RunOutputAbsent { reason: "the outcome document names an empty log path" }
+              } else {
+                let read = Filesystem.Read(path: path)
+                if read.success {
+                  RunOutputPresent { path: path, text: read.content }
+                } else {
+                  RunOutputUnreadable { path: path, error: read.error }
+                }
+              }
+            _ => RunOutputUnreadable { path: "", error: "the outcome document's log path is not a string" }
+          }
+        JsonMemberAbsent => RunOutputAbsent { reason: "the outcome document names no log path" }
+        JsonMemberDuplicated =>
+          RunOutputUnreadable { path: "", error: "the outcome document names its log path more than once" }
+        JsonMemberNotAnObject => RunOutputUnreadable { path: "", error: "the outcome document is not a JSON object" }
+      }
+    JsonDocumentUnreadable { gap } =>
+      RunOutputUnreadable { path: "", error: join(["the outcome document could not be parsed: ", gap], "") }
+  }
+}
+
+// THE EVIDENCE, TAKEN THROUGH THE ONLY HONEST ROUTE: the document is resolved to the output it
+// REFERENCES (belt_claim_run_output), and the attestation scan reads that output, never the envelope.
 fn belt_claim_run_evidence(
   document: String,
+  covered: List<ValidationOperation>,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimRunEvidence {
+  belt_claim_run_evidence_of(output: belt_claim_run_output(document: document), covered: covered, command: command, citation: citation, record: record, run_exit: run_exit)
+}
+
+fn belt_claim_run_evidence_of(
+  output: BeltClaimRunOutput,
+  covered: List<ValidationOperation>,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimRunEvidence {
+  match output {
+    RunOutputUnreadable { path, error } =>
+      ClaimRunEvidenceOutputUnreadable {
+        reason: join(
+          [
+            if path == "" { "the run's output could not be read" } else { join(["the run's output at ", path, " could not be read"], "") },
+            ": ",
+            error,
+          ],
+          "",
+        ),
+      }
+    RunOutputAbsent { reason: _ } => ClaimRunEvidenceNoneAttested { covered_count: count(covered) }
+    RunOutputPresent { path: _, text } =>
+      belt_claim_run_evidence_from_output(log: text, covered: covered, command: command, citation: citation, record: record, run_exit: run_exit)
+  }
+}
+
+fn belt_claim_run_evidence_from_output(
+  log: String,
   covered: List<ValidationOperation>,
   command: ModeledValidationCommand,
   citation: SharedComputationCitation?,
@@ -10645,7 +10744,7 @@ fn belt_claim_run_evidence(
   let attestations = map(
     covered,
     validation => belt_claim_attestation(
-      document: document,
+      document: log,
       validation: validation,
       command: command,
       citation: citation,
@@ -10706,6 +10805,10 @@ fn belt_claim_run_population(
       } else {
         ExecutedRan { ran: executions }
       }
+    ClaimRunEvidenceOutputUnreadable { reason } =>
+      ExecutedPopulationUnreadable {
+        reason: join(["the claim run's output could not be read, so what executed is not readable: ", reason], ""),
+      }
     ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
       ExecutedPopulationUnreadable {
         reason: join([
@@ -10717,7 +10820,27 @@ fn belt_claim_run_population(
         ], ""),
       }
     ClaimRunEvidenceNoneAttested { covered_count } =>
-      if provider_refusal_establishes_never_invoked(observation: refusal) {
+      // THE PROVIDER SAYING THE ATTEMPT RAN SETTLES IT RAN -- but running is not the same as the
+      // output establishing WHAT ran. An output that names no result for the covered population with
+      // the provider holding an ended attempt is unreadable, and it is the one shape that must NEVER
+      // read as a nothing-ran: the capacity release that could not discharge a settled seat, and the
+      // ceiling-retry reservation refused after a first attempt, both land here.
+      match provider_refusal_reports_work_ran(observation: refusal) {
+        Present { value: ended_as } =>
+          ExecutedPopulationUnreadable {
+            reason: join(
+              [
+                "the compute provider reports this operation's attempt ran and ended ",
+                ended_as,
+                ", but the run's output names no result for any of the ",
+                to_string(value: covered_count),
+                " claims the operation covered, so what ran as a whole is not readable",
+              ],
+              "",
+            ),
+          }
+        Absent =>
+          if provider_refusal_establishes_never_invoked(observation: refusal) {
         match refusal {
           ProviderRefusalReported { kind, detail, standing: _ } =>
             ExecutedNothingRan {
@@ -10770,6 +10893,7 @@ fn belt_claim_run_population(
               ),
             }
         }
+      }
       }
   }
   executed_population_join(earlier: prior, later: established)
@@ -10883,8 +11007,9 @@ fn belt_run_claim_through_compute(
     // this ending, and a `let` may not reach forward to a binding it has not seen yet.
     let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
     let refusal = provider_refusal_observation(document: document)
-    let claim_evidence = belt_claim_run_evidence(
-      document: document,
+    let run_output = belt_claim_run_output(document: document)
+    let claim_evidence = belt_claim_run_evidence_of(
+      output: run_output,
       covered: covered,
       command: command,
       citation: citation,
@@ -10923,7 +11048,7 @@ fn belt_run_claim_through_compute(
         Present { value: e } =>
           match e {
             WorkEndedSucceeded =>
-              if belt_covered_claims_all_passed(covered: covered, document: document) {
+              if belt_covered_claims_all_passed_output(covered: covered, output: run_output) {
                 BeltValidationRun {
                   executed: claim_population,
                   verdict: ValidationPassed {
