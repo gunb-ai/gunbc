@@ -295,7 +295,7 @@ fn wall_frontier_observation_matches_infer(nes: NonEmptyDiagnostics, o: ProbeObs
       refused: fn(_, _) { false },
       accepted_clean: false,
       accepted_counted: fn(cls, c) {
-        (cls as String) == (nes.head.reason as String)
+        (cls as String) == (v2.std.node.symbol_lexeme(sym: nes.head.reason))
           && c == non_empty_diagnostics_count_reason(nes: nes, reason: ^infer_grounding_not_derived)
       },
       diverged: fn(_) { false },
@@ -383,4 +383,124 @@ test fn wall_frontier_derived_green_receipt_joins_corpus_identity() -> Bool {
         Absent => false
       }
   }
+}
+
+// ---------------------------------------------------------------------------
+// THE FRONTIER FOLD (node://v2-self-grounding-frontier).
+//
+// WHAT THE FOLD DERIVES, AND FOR WHOM: the frontier node (wall_value_node) is the self-grounding
+// case the wall exists to catch -- its resolved-type is REFUSED at the real infer seam, yet it is
+// still COUNTED on the accepted infer->eval path. Neither observation is hand-built: the red
+// RefusedTyped is emitted by inferred_facts_resolved_type's Violates arm at the real seam, and the
+// green AcceptedCounted is emitted by probe_observation_from_accepted_infer_diagnostics over infer's
+// OWN diagnostics. Both carry the class infer_grounding_not_derived. path_evidence_from_receipts +
+// disposition_for_path then DERIVE the disposition (gunbc.design_argument::witness_one_interface: the
+// pair is one claim, the fold is its single deciding interface).
+//
+// The counterpart pins the fold's bite: replace the red with AcceptedClean -- the pre-#7485
+// self-certification, where the frontier's own resolved-type did not refuse -- and the SAME green,
+// and the fold answers BelowFloor. A class that proves itself (red silent, green counted) gets no
+// rung. That is the wall refusing to accept a self-grounding frontier, derived, not asserted.
+// ---------------------------------------------------------------------------
+
+fn wall_frontier_red_seam_observation(root: Node) -> gunbc.guarantee_measurement.ProbeObservation {
+  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: root)) {
+    Rejected { diagnostics: _ } => gunbc.guarantee_measurement.AcceptedClean
+    Accepted { value: tree, diagnostics: _ } =>
+      match inferred_facts_witness_for_node(tree: tree, node: root) {
+        Violates { diagnostic: _ } => gunbc.guarantee_measurement.AcceptedClean
+        Holds { value: facts } =>
+          match inferred_facts_resolved_type(facts: facts) {
+            Violates { diagnostic: d } =>
+              gunbc.guarantee_measurement.RefusedTyped {
+                diagnostic_class: v2.std.node.symbol_lexeme(sym: d.reason) as NonEmptyStr,
+                count: 1,
+              }
+            Holds { value: _ } => gunbc.guarantee_measurement.AcceptedClean
+          }
+      }
+  }
+}
+
+fn wall_frontier_green_observation(root: Node) -> gunbc.guarantee_measurement.ProbeObservation {
+  match infer(tree: claim_resolved_tree_without_declarations(root: root)) {
+    Rejected { diagnostics: _ } => gunbc.guarantee_measurement.AcceptedClean
+    Accepted { value: _, diagnostics: d } =>
+      probe_observation_from_accepted_infer_diagnostics(diagnostics: d)
+  }
+}
+
+fn wall_frontier_observation_class(o: gunbc.guarantee_measurement.ProbeObservation) -> String {
+  match o {
+    gunbc.guarantee_measurement.RefusedTyped { diagnostic_class: c, count: _ } => c as String
+    gunbc.guarantee_measurement.AcceptedCounted { diagnostic_class: c, count: _ } => c as String
+    _ => ""
+  }
+}
+
+// One anchor, two directions: class/path/subject/harness/probe-set are IDENTICAL (a pair must
+// measure one thing), the probes differ (one probe cannot be both red and its own control).
+fn wall_frontier_fold_join(
+  root: Node,
+  red_obs: gunbc.guarantee_measurement.ProbeObservation,
+  green_obs: gunbc.guarantee_measurement.ProbeObservation,
+) -> gunbc.guarantee_measurement.PathEvidenceJoin {
+  let anchor = gunbc.guarantee_measurement.MeasurementAnchor {
+    class: gunbc.guarantee_probe_corpus.v2_self_grounding_frontier_class,
+    path: gunbc.guarantee_probe_corpus.v2_infer_eval_path_id,
+    subject_revision: synthetic_infer_eval_subject_revision_from_node(node: root),
+    harness_revision: infer_wall_harness_revision(probe: gunbc.guarantee_probe_corpus.v2_frontier_red_probe),
+    probe_set_digest: gunbc.guarantee_measurement.probe_set_digest(
+      probe_ids: [
+        gunbc.guarantee_probe_corpus.v2_frontier_red_probe,
+        gunbc.guarantee_probe_corpus.v2_frontier_green_probe,
+      ],
+    ),
+  }
+  gunbc.guarantee_measurement.path_evidence_from_receipts(
+    red: gunbc.guarantee_measurement.GuaranteeMeasurementReceipt {
+      anchor: anchor,
+      probe: gunbc.guarantee_probe_corpus.v2_frontier_red_probe,
+      observed: red_obs,
+    },
+    green: gunbc.guarantee_measurement.GuaranteeMeasurementReceipt {
+      anchor: anchor,
+      probe: gunbc.guarantee_probe_corpus.v2_frontier_green_probe,
+      observed: green_obs,
+    },
+  )
+}
+
+test fn wall_frontier_folds_to_frontier_accepted() -> Bool {
+  let root = wall_value_node()
+  let frontier_class = v2.std.node.symbol_lexeme(sym: ^infer_grounding_not_derived)
+  let red_obs = wall_frontier_red_seam_observation(root: root)
+  let green_obs = wall_frontier_green_observation(root: root)
+  (wall_frontier_observation_class(o: red_obs) == frontier_class)
+    && (wall_frontier_observation_class(o: green_obs) == frontier_class)
+    && wall_resolved_type_refused(root: root)
+    && match wall_frontier_fold_join(root: root, red_obs: red_obs, green_obs: green_obs) {
+      gunbc.guarantee_measurement.PathEvidenceJoined { evidence: e } =>
+        match gunbc.guarantee_measurement.disposition_for_path(evidence: e) {
+          gunbc.guarantee_measurement.FrontierAccepted => true
+          _ => false
+        }
+      gunbc.guarantee_measurement.PathEvidenceRefused { cause: _ } => false
+    }
+}
+
+test fn wall_frontier_self_cert_counterpart_folds_below_floor() -> Bool {
+  let root = wall_value_node()
+  let frontier_class = v2.std.node.symbol_lexeme(sym: ^infer_grounding_not_derived)
+  let green_obs = wall_frontier_green_observation(root: root)
+  (wall_frontier_observation_class(o: green_obs) == frontier_class)
+    && wall_resolved_type_refused(root: root)
+    && match wall_frontier_fold_join(root: root, red_obs: gunbc.guarantee_measurement.AcceptedClean, green_obs: green_obs) {
+      gunbc.guarantee_measurement.PathEvidenceJoined { evidence: e } =>
+        match gunbc.guarantee_measurement.disposition_for_path(evidence: e) {
+          gunbc.guarantee_measurement.BelowFloor => true
+          _ => false
+        }
+      gunbc.guarantee_measurement.PathEvidenceRefused { cause: _ } => false
+    }
 }

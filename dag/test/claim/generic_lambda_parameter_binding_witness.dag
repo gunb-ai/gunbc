@@ -1,8 +1,19 @@
 module test.claim.generic_lambda_parameter_binding_witness
 
-import std.types { String, Bool, Int }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_exit, CensusVerdict, total_blocking_census, blocking_subject_census }
+import std.types { String, Int, List }
+import gunbc.instruments.multi_module_compile_fixture {
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  rows_all,
+  selector_all_blocking,
+  selector_classes,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+  CompileFixtureRow,
+}
 
 // A LAMBDA PARAMETER WHOSE DECLARED TYPE IS A TYPE VARIABLE MUST BIND THAT TYPE VARIABLE.
 //
@@ -35,8 +46,57 @@ import gunbc.compile_census_probe { blocking_class_census, census_verdict, censu
 // that as "no diagnostics" would let a broken harness satisfy every green above while making
 // the control unsatisfiable. CensusUnobserved is neither the 0 a green asserts nor the positive
 // count the control asserts, so a harness that stops working fails in both directions.
-fn blocking_verdict_for(source: String, wanted: String, holds: fn(Int) -> Bool) -> CensusVerdict {
-  census_verdict(census: blocking_class_census(source: source, wanted_class: wanted), holds: holds)
+// Census-free row-route replacements for the seed census helpers (L1 floor port). Each mirrors one
+// original predicate exactly: `blocking_verdict_for` == `blocking_class_census(wanted_class)` filtered
+// by class AND blocking, so `selector_classes([wanted], severity_blocking())`; the `total_blocking_census`
+// forms == `selector_all_blocking()` (the seed's blocking_census is blocking-only); the
+// `blocking_subject_census` form == `selector_located(class, subject, severity_blocking())` (the seed
+// filtered by class AND subject AND blocking). Eq selectors keep blocking-only severity as the original;
+// `census_verdict_all` compounds stay one `rows_all` identity; `census_exit`'s single-verdict unwrap is
+// just the row (Held -> green). CensusNotRunnable is the runner's typed non-run, never an empty count.
+fn blocking_verdict_eq(source: String, wanted: String, expected: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_classes(classes: [wanted], severity: severity_blocking()),
+    cmp: cmp_eq(),
+    k: expected
+  )
+}
+
+fn blocking_verdict_at_least(source: String, wanted: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_classes(classes: [wanted], severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: k
+  )
+}
+
+fn total_blocking_eq(source: String, expected: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: expected
+  )
+}
+
+fn total_blocking_at_least(source: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_at_least(),
+    k: k
+  )
+}
+
+fn subject_blocking_at_least(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: source)),
+    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: k
+  )
 }
 
 data record_field_lambda_source: String = "module probe_generic_record_lambda_field\nimport std.types { Int, List }\ntype Sink<R> {\n  emit: fn(R) -> Int\n  seed: R\n}\nfn use_sink<R>(s: Sink<R>) -> Int {\n  s.emit(s.seed)\n}\nfn asks() -> Int {\n  use_sink(s: Sink { emit: xs => xs |> count, seed: [1, 2, 3] })\n}\n"
@@ -71,27 +131,27 @@ data caller_partially_open_record_lambda_field_source: String = "module probe_ca
 
 data caller_partially_open_record_lambda_field_miss_source: String = "module probe_caller_partially_open_record_lambda_field_miss\nimport std.types { Int }\ntype BoxedRow<T> { n: Int, item: T }\ntype Hooks<A, B> { run: fn(A, B) -> Int }\nfn probe<T>() -> Hooks<Int, BoxedRow<T>> {\n  Hooks { run: fn(a, b) { b.missing } }\n}\n"
 
-test fn a_lambda_field_is_typed_under_the_callers_instantiation_before_its_siblings() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: caller_instantiated_record_lambda_field_source), holds: fn(n) { n == 0 }))
+test fn a_lambda_field_is_typed_under_the_callers_instantiation_before_its_siblings() -> CompileFixtureRow {
+  total_blocking_eq(source: caller_instantiated_record_lambda_field_source, expected: 0)
 }
 
-test fn a_lambda_field_under_the_callers_instantiation_still_refuses_an_undeclared_field() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: caller_instantiated_record_lambda_field_miss_source), holds: fn(n) { n >= 1 }))
+test fn a_lambda_field_under_the_callers_instantiation_still_refuses_an_undeclared_field() -> CompileFixtureRow {
+  total_blocking_at_least(source: caller_instantiated_record_lambda_field_miss_source, k: 1)
 }
 
-test fn a_lambda_field_of_a_generic_record_binds_the_type_its_sibling_field_determines() -> ProcessExit {
-  census_verdict_all([
-    blocking_verdict_for(source: record_field_lambda_source, wanted: "MethodExistenceUndecided", holds: fn(n) { n == 0 }),
-    blocking_verdict_for(source: record_field_lambda_source, wanted: "ReceiverTypeUnestablished", holds: fn(n) { n == 0 }),
-    blocking_verdict_for(source: record_field_lambda_source, wanted: "MethodNotFound", holds: fn(n) { n == 0 })
+test fn a_lambda_field_of_a_generic_record_binds_the_type_its_sibling_field_determines() -> CompileFixtureRow {
+  rows_all([
+    blocking_verdict_eq(source: record_field_lambda_source, wanted: "MethodExistenceUndecided", expected: 0),
+    blocking_verdict_eq(source: record_field_lambda_source, wanted: "ReceiverTypeUnestablished", expected: 0),
+    blocking_verdict_eq(source: record_field_lambda_source, wanted: "MethodNotFound", expected: 0)
   ])
 }
 
-test fn a_lambda_argument_binds_a_type_variable_a_later_argument_determines() -> ProcessExit {
-  census_verdict_all([
-    blocking_verdict_for(source: lambda_before_binder_source, wanted: "MethodExistenceUndecided", holds: fn(n) { n == 0 }),
-    blocking_verdict_for(source: lambda_before_binder_source, wanted: "ReceiverTypeUnestablished", holds: fn(n) { n == 0 }),
-    blocking_verdict_for(source: lambda_before_binder_source, wanted: "MethodNotFound", holds: fn(n) { n == 0 })
+test fn a_lambda_argument_binds_a_type_variable_a_later_argument_determines() -> CompileFixtureRow {
+  rows_all([
+    blocking_verdict_eq(source: lambda_before_binder_source, wanted: "MethodExistenceUndecided", expected: 0),
+    blocking_verdict_eq(source: lambda_before_binder_source, wanted: "ReceiverTypeUnestablished", expected: 0),
+    blocking_verdict_eq(source: lambda_before_binder_source, wanted: "MethodNotFound", expected: 0)
   ])
 }
 
@@ -100,42 +160,42 @@ test fn a_lambda_argument_binds_a_type_variable_a_later_argument_determines() ->
 // surface, this one reported "no field 'px' on type 'R'" -- the type variable reaching an
 // author-facing message by name, which is the clearest statement that nothing had bound it.
 // It is carried as InternalError because that is the class an inference_error mints.
-test fn a_lambda_parameter_bound_to_a_type_variable_can_reach_its_fields() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: lambda_field_access_source, wanted: "InternalError", holds: fn(n) { n == 0 }))
+test fn a_lambda_parameter_bound_to_a_type_variable_can_reach_its_fields() -> CompileFixtureRow {
+  blocking_verdict_eq(source: lambda_field_access_source, wanted: "InternalError", expected: 0)
 }
 
-test fn a_lambda_field_access_still_binds_when_caller_and_callee_share_a_generic_spelling() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: lambda_field_access_shared_generic_spelling_source, wanted: "InternalError", holds: fn(n) { n == 0 }))
+test fn a_lambda_field_access_still_binds_when_caller_and_callee_share_a_generic_spelling() -> CompileFixtureRow {
+  blocking_verdict_eq(source: lambda_field_access_shared_generic_spelling_source, wanted: "InternalError", expected: 0)
 }
 
-test fn a_lambda_field_access_still_binds_through_a_nested_generic_call() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: lambda_field_access_nested_call_source, wanted: "InternalError", holds: fn(n) { n == 0 }))
+test fn a_lambda_field_access_still_binds_through_a_nested_generic_call() -> CompileFixtureRow {
+  blocking_verdict_eq(source: lambda_field_access_nested_call_source, wanted: "InternalError", expected: 0)
 }
 
-test fn an_enclosing_value_param_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: enclosing_field_miss_under_callee_generic_homonymy_source, wanted: "InternalError", holds: fn(n) { n >= 1 }))
+test fn an_enclosing_value_param_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> CompileFixtureRow {
+  blocking_verdict_at_least(source: enclosing_field_miss_under_callee_generic_homonymy_source, wanted: "InternalError", k: 1)
 }
 
-test fn an_enclosing_let_alias_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: enclosing_field_miss_via_let_alias_under_callee_generic_homonymy_source, wanted: "InternalError", holds: fn(n) { n >= 1 }))
+test fn an_enclosing_let_alias_field_miss_refuses_when_a_callee_generic_shares_the_spelling() -> CompileFixtureRow {
+  blocking_verdict_at_least(source: enclosing_field_miss_via_let_alias_under_callee_generic_homonymy_source, wanted: "InternalError", k: 1)
 }
 
-test fn a_lambda_param_that_shadows_an_enclosing_value_param_still_binds_its_fields() -> ProcessExit {
-  census_exit(blocking_verdict_for(source: lambda_param_shadowing_enclosing_value_param_still_binds_source, wanted: "InternalError", holds: fn(n) { n == 0 }))
+test fn a_lambda_param_that_shadows_an_enclosing_value_param_still_binds_its_fields() -> CompileFixtureRow {
+  blocking_verdict_eq(source: lambda_param_shadowing_enclosing_value_param_still_binds_source, wanted: "InternalError", expected: 0)
 }
 
-test fn a_method_absent_from_the_bound_type_still_refuses_and_refuses_as_absent() -> ProcessExit {
-  census_verdict_all([
-    blocking_verdict_for(source: lambda_absent_method_source, wanted: "MethodNotFound", holds: fn(n) { n >= 1 }),
-    blocking_verdict_for(source: lambda_absent_method_source, wanted: "MethodExistenceUndecided", holds: fn(n) { n == 0 })
+test fn a_method_absent_from_the_bound_type_still_refuses_and_refuses_as_absent() -> CompileFixtureRow {
+  rows_all([
+    blocking_verdict_at_least(source: lambda_absent_method_source, wanted: "MethodNotFound", k: 1),
+    blocking_verdict_eq(source: lambda_absent_method_source, wanted: "MethodExistenceUndecided", expected: 0)
   ])
 }
 
-test fn a_lambda_field_keeps_a_callers_argument_whose_inner_position_is_open() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: caller_partially_open_record_lambda_field_source), holds: fn(n) { n == 0 }))
+test fn a_lambda_field_keeps_a_callers_argument_whose_inner_position_is_open() -> CompileFixtureRow {
+  total_blocking_eq(source: caller_partially_open_record_lambda_field_source, expected: 0)
 }
 
 // The refusal names BoxedRow: a seed that lost the receiver's type also refuses `b.missing`, but on `B`.
-test fn a_lambda_field_under_a_partially_open_argument_refuses_an_undeclared_field_of_its_known_type() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_subject_census(source: caller_partially_open_record_lambda_field_miss_source, wanted_class: "InternalError", wanted_subject: "no field 'missing' on type 'BoxedRow'"), holds: fn(n) { n >= 1 }))
+test fn a_lambda_field_under_a_partially_open_argument_refuses_an_undeclared_field_of_its_known_type() -> CompileFixtureRow {
+  subject_blocking_at_least(source: caller_partially_open_record_lambda_field_miss_source, diagnostic_class: "InternalError", subject_name: "no field 'missing' on type 'BoxedRow'", k: 1)
 }

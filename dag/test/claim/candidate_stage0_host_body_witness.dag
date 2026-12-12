@@ -21,13 +21,19 @@ import gunbc.instruments.multi_module_compile_fixture {
 //
 // STAGE 1 (finding 1) moved stage0_verb: the emitted candidate main.rs carries the SAME delegation the
 // retained seed host body does, `stage0_command::finish(stage0_command::stage0(self.dry_run,
-// Stage0Request{ operation_and_paths, source_roots, wet }))`, with CandidateCliHost carrying dry_run
-// (main() sets it from cli.dry_run), mirroring RetainedCliHost.
+// Stage0Request{ operation_and_paths, source_roots, wet }))`, with RetainedCliHost carrying dry_run
+// (main() sets it from cli.dry_run), the retained host's own type name.
 //
 // FINDING 2 moved invoke_bound_target_producer: the emitted candidate main.rs carries the SAME producer
 // hand-off the retained seed host body does, `cli_run::target_invocation_host::test_verb_checked` over
 // the bound fields and the Verdict/apply glue, byte-equal to the committed body (including its in-body
 // comment).
+//
+// FINDING E moved the seed main() instrumentation: the generated candidate main() now records the pre-entry
+// phase start, binds the seed build identity, and parses argv through `cli_command`/`parse_cli` that read
+// the commit stamp ONCE through `const GUNBC_BUILD_IDENTITY` and hand it to clap as the version -- the same
+// shape the retained seed `fn main` has (the comment blocks are finding B's). Witnessed by
+// w_candidate_renders_the_main_instrumentation_test.
 //
 // These rows observe the EMITTED candidate main.rs through the compile fixture (the instrument
 // unknown_pipeline_driver_refusal uses): the control rows require the delegation markers; the RED rows
@@ -46,20 +52,23 @@ import gunbc.instruments.multi_module_compile_fixture {
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // A compiler-pipeline crate whose entry driver is the retained-host CLI kernel. This is the driver that
-// makes the v1 emitter render the candidate CLI host (struct CandidateCliHost / impl CliDispatchHost)
+// makes the v1 emitter render the candidate CLI host (struct RetainedCliHost / impl CliDispatchHost)
 // in src/main.rs, where the host bodies live. The body fn is inert; the subject is the rendered main,
 // not the computation.
 data stage0_host_probe_source: String = "module stage0_host_probe\n\nimport std.compiler_entry { CompilerEntryDriver }\n\ndata compiler_pipeline_entry: CompilerEntryDriver = RetainedHostCliKernel\n\nfn probe_holds() -> Bool {\n  true\n}\n"
 
 // SANITY (so the delegation rows are not vacuous): the fixture really reaches the candidate CLI host
-// main, i.e. the emitter rendered the CandidateCliHost / CliDispatchHost boundary whose method bodies
+// main, i.e. the emitter rendered the RetainedCliHost / CliDispatchHost boundary whose method bodies
 // the delegation rows below read. Had the driver selected a different main, this row goes red and the
-// delegation rows would be reading the wrong file.
+// delegation rows would be reading the wrong file. FINDING F renamed the emitted host type
+// CandidateCliHost -> RetainedCliHost so the generated host carries the SAME type name the retained
+// seed host uses (main.rs:319); this row's includes now read RetainedCliHost, so it is red on a base
+// emitter that still renders CandidateCliHost and green once the emitter renders RetainedCliHost.
 test data w_candidate_renders_the_cli_dispatch_host_test: CompileFixtureRow =
   row_with_emitted_text(
     fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
     emitted_file: "src/main.rs",
-    includes: ["struct CandidateCliHost", "CliDispatchHost for CandidateCliHost"],
+    includes: ["struct RetainedCliHost", "CliDispatchHost for RetainedCliHost"],
     excludes: []
   )
 
@@ -155,6 +164,26 @@ test data w_candidate_qualifies_the_diagnostic_span_helpers_test: CompileFixture
     includes: [
       "v1_compiler::v1_std_core::render_span_location",
       "v1_compiler::v1_std_core::located_span_of"
+    ],
+    excludes: []
+  )
+
+// FINDING E (main() instrumentation). The seed main() does three things the generated candidate main()
+// was missing: it records the pre-entry phase start, binds the seed build identity, and parses argv through
+// helpers that read the commit stamp ONCE through the const GUNBC_BUILD_IDENTITY and hand it to clap as the
+// version. The emitted candidate now renders that structure (the retained host's own `fn main`, minus the
+// comment blocks finding B owns). Red before (the inline parse, no instrumentation), green after.
+test data w_candidate_renders_the_main_instrumentation_test: CompileFixtureRow =
+  row_with_emitted_text(
+    fixture: single_module_fixture(inline_fixture_module(stage0_host_probe_source)),
+    emitted_file: "src/main.rs",
+    includes: [
+      "v1_compiler::cli_run::pre_entry_phase::record_invocation_start();",
+      "v1_compiler::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);",
+      "let cli = parse_cli();",
+      "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");",
+      "fn cli_command() -> clap::Command {",
+      "fn parse_cli() -> v1_compiler::gunbc_cli_dispatch_generated::Cli {"
     ],
     excludes: []
   )

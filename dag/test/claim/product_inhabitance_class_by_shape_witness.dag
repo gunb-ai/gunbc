@@ -1,13 +1,6 @@
 module test.claim.product_inhabitance_class_by_shape_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_all_blocking, severity_blocking, cmp_eq }
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -22,20 +15,6 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // emits, and the OTHER class is asserted absent, so a reclassification is a red here rather than a
 // silently-vacuous probe elsewhere.
 
-fn blocking_of_class(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-fn blocking_total(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data local_return_red_source: String = "module probe_product_return_red\ntype A { x: Int }\ntype B { y: Int }\nfn h(t: A) -> B { t }\n"
 data local_return_green_source: String = "module probe_product_return_green\ntype A { x: Int }\ntype B { y: Int }\nfn h(t: B) -> B { t }\n"
 data local_argument_red_source: String = "module probe_product_argument_red\ntype A { x: Int }\ntype B { y: Int }\nfn needs(b: B) -> Int { 0 }\nfn c(t: A) -> Int { needs(b: t) }\n"
@@ -49,28 +28,32 @@ data local_argument_green_source: String = "module probe_product_argument_green\
 data imported_argument_red_source: String = "module v2.probe_product_argument_imported_red\nimport v2.compiler.inferred_tree { InferredTree, InferredFacts }\nfn needs(tree: InferredTree) -> Int { 0 }\nfn b(t: InferredFacts) -> Int { needs(tree: t) }\n"
 data imported_argument_green_source: String = "module v2.probe_product_argument_imported_green\nimport v2.compiler.inferred_tree { InferredTree, InferredFacts }\nfn needs(tree: InferredTree) -> Int { 0 }\nfn b(t: InferredTree) -> Int { needs(tree: t) }\n"
 
-test fn product_return_mismatch_refuses_as_type_mismatch() -> Bool {
-  blocking_of_class(source: local_return_red_source, wanted: "TypeMismatch") == 1
-    && blocking_of_class(source: local_return_red_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn product_return_mismatch_refuses_as_type_mismatch() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_return_red_source)), selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_return_red_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  ])
 }
 
-test fn product_return_green_is_clean() -> Bool {
-  blocking_total(source: local_return_green_source) == 0
+test fn product_return_green_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_return_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> Bool {
-  blocking_of_class(source: local_argument_red_source, wanted: "DeclaredTypeNotInhabited") == 1
-    && blocking_of_class(source: local_argument_red_source, wanted: "TypeMismatch") == 0
+test fn product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_argument_red_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_argument_red_source)), selector: selector_classes(classes: ["TypeMismatch"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+  ])
 }
 
-test fn product_argument_green_is_clean() -> Bool {
-  blocking_total(source: local_argument_green_source) == 0
+test fn product_argument_green_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: local_argument_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
-test fn imported_product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> Bool {
-  blocking_of_class(source: imported_argument_red_source, wanted: "DeclaredTypeNotInhabited") == 1
+test fn imported_product_argument_mismatch_refuses_as_declared_type_not_inhabited() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: imported_argument_red_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_blocking()), cmp: cmp_eq(), k: 1)
 }
 
-test fn imported_product_argument_green_is_clean() -> Bool {
-  blocking_total(source: imported_argument_green_source) == 0
+test fn imported_product_argument_green_is_clean() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: imported_argument_green_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
