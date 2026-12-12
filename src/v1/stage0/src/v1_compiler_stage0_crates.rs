@@ -38,14 +38,18 @@ pub use crate::gunbc_stage0_stage0_crate_partition_generated::{
     generated_partition_crate_rows, GeneratedPartitionCrateKind, GeneratedPartitionCrateRow,
 };
 pub use crate::gunbc_stage0_stage0_emitted_edge_admission::partition_module_owner_packages_over;
-pub use crate::gunbc_stage0_stage0_partition_package_graph::partition_package_dependency_names_over;
+pub use crate::gunbc_stage0_stage0_partition_package_graph::{
+    partition_package_dependency_names_over, stage0_host_shell_dependency_names,
+};
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 pub use crate::v1_compiler_emit_rust::{
     emit_cargo_dep, emit_cargo_dep_no_default_features, emit_cargo_features_section,
     emit_non_empty_wrappers, generated_rust_lint_relaxations,
 };
-pub use crate::v1_compiler_runtime_rust::rust_runtime_cargo_features;
+pub use crate::v1_compiler_runtime_rust::{
+    rt_text_lookup_work_counter_forward, rust_runtime_cargo_features,
+};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 pub use crate::v1_std_core::TextFile;
@@ -474,6 +478,7 @@ pub fn emitted_crate_dependencies(
                 "2".to_string(),
                 Rc::new(vec!["json".to_string()]),
             ),
+            emitted_crate_registry_dep("sha2".to_string(), "0.10".to_string(), Rc::new(vec![])),
         ]);
         let cli_deps = if demand.renders_clap_cli.clone() {
             Rc::new(vec![emitted_crate_registry_dep(
@@ -576,6 +581,14 @@ pub fn stage0_foundation_runtime_dependencies() -> Rc<Vec<Rc<CargoDependency>>> 
                 version: "0.1".to_string(),
                 default_features: true,
                 features: Rc::new(vec!["emoji".to_string()]),
+            }),
+        }),
+        Rc::new(CargoDependency {
+            name: "sha2".to_string(),
+            source: Rc::new(CargoDepSource::RegistryDep {
+                version: "0.10".to_string(),
+                default_features: true,
+                features: Rc::new(vec![]),
             }),
         }),
     ])
@@ -694,8 +707,100 @@ pub fn stage0_features_for_crate_kind(
 
 pub fn stage0_partition_row_features(
     row: Rc<GeneratedPartitionCrateRow>,
+    deps: Rc<Vec<Rc<CargoDependency>>>,
+    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
 ) -> Rc<Vec<Rc<CargoFeature>>> {
-    stage0_features_for_crate_kind(row.kind.clone())
+    match row.kind.clone() {
+        GeneratedPartitionCrateKind::GeneratedFoundationCrate => {
+            crate::v1_compiler_runtime_rust::rust_runtime_cargo_features()
+        }
+        GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => {
+            if stage0_partition_row_forwards_work_counter(row.clone(), deps, rows.clone()) {
+                Rc::new(vec![
+                    crate::v1_compiler_runtime_rust::rt_text_lookup_work_counter_forward(
+                        stage0_foundation_package_name(rows.clone()),
+                    ),
+                ])
+            } else {
+                Rc::new(vec![])
+            }
+        }
+        GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => Rc::new(vec![]),
+        GeneratedPartitionCrateKind::GeneratedFacadeCrate => Rc::new(vec![]),
+    }
+}
+
+pub fn stage0_partition_row_forwards_work_counter(
+    row: Rc<GeneratedPartitionCrateRow>,
+    deps: Rc<Vec<Rc<CargoDependency>>>,
+    rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>,
+) -> bool {
+    ((stage0_partition_row_is_layered_core(row.clone())
+        && stage0_list_contains_package(
+            crate::gunbc_stage0_stage0_partition_package_graph::stage0_host_shell_dependency_names(
+            ),
+            row.package_name.clone(),
+        ))
+        && stage0_deps_link_package(deps, stage0_foundation_package_name(rows)))
+}
+
+pub fn stage0_partition_row_is_layered_core(row: Rc<GeneratedPartitionCrateRow>) -> bool {
+    match row.kind.clone() {
+        GeneratedPartitionCrateKind::GeneratedFoundationCrate => false,
+        GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => true,
+        GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => false,
+        GeneratedPartitionCrateKind::GeneratedFacadeCrate => false,
+    }
+}
+
+pub fn stage0_foundation_package_name(rows: Rc<Vec<Rc<GeneratedPartitionCrateRow>>>) -> String {
+    rows.iter().cloned().fold(
+        "".to_string(),
+        |acc: String, row: Rc<GeneratedPartitionCrateRow>| {
+            if (acc.clone() != "".to_string()) {
+                acc.clone()
+            } else {
+                stage0_foundation_row_package_name(row.clone())
+            }
+        },
+    )
+}
+
+pub fn stage0_foundation_row_package_name(row: Rc<GeneratedPartitionCrateRow>) -> String {
+    match row.kind.clone() {
+        GeneratedPartitionCrateKind::GeneratedFoundationCrate => row.package_name.clone(),
+        GeneratedPartitionCrateKind::GeneratedLayeredCoreCrate => "".to_string(),
+        GeneratedPartitionCrateKind::GeneratedEmitCoreCrate => "".to_string(),
+        GeneratedPartitionCrateKind::GeneratedFacadeCrate => "".to_string(),
+    }
+}
+
+pub fn stage0_deps_link_package(deps: Rc<Vec<Rc<CargoDependency>>>, package_name: String) -> bool {
+    ((package_name.clone() != "".to_string())
+        && deps
+            .iter()
+            .cloned()
+            .fold(false, |acc: bool, dep: Rc<CargoDependency>| {
+                if acc {
+                    true
+                } else {
+                    (dep.name.clone() == package_name.clone())
+                }
+            }))
+}
+
+pub fn stage0_list_contains_package(names: Rc<Vec<String>>, package_name: String) -> bool {
+    ((package_name.clone() != "".to_string())
+        && names
+            .iter()
+            .cloned()
+            .fold(false, |acc: bool, name: String| {
+                if acc {
+                    true
+                } else {
+                    (name.clone() == package_name.clone())
+                }
+            }))
 }
 
 pub fn stage0_partition_row_to_spec_outcome(
@@ -728,7 +833,11 @@ pub fn stage0_partition_row_to_spec_outcome(
                     modules: row.modules.clone(),
                     reexport_packages: row.reexport_packages.clone(),
                     dependencies: deps.clone(),
-                    features: stage0_partition_row_features(row.clone()),
+                    features: stage0_partition_row_features(
+                        row.clone(),
+                        deps.clone(),
+                        rows.clone(),
+                    ),
                     carries_non_empty_wrappers: row.carries_non_empty_wrappers.clone(),
                     package_idents: package_idents.clone(),
                     partition_rows: rows.clone(),

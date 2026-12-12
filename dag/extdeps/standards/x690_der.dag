@@ -1,7 +1,6 @@
 module extdeps.standards.x690_der
 
 import std.types { Int, String, List }
-import std.logic { Bool }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.algebra { collection_count_shape, collection_map_shape, collection_join_shape, list_push }
@@ -266,6 +265,19 @@ fn der_unsigned_integer(octets: List<Int>, e: DerElement) -> DerUnsigned {
   }
 }
 
+// THE CEILING ON AN OID ARC'S VALUE. §8.19.2 bounds how a subidentifier is ENCODED -- fewest octets,
+// first octet never 0x80 -- and puts no ceiling on its VALUE, so a fold with no ceiling turns an
+// element's contents into whatever magnitude the caller's patience allows. Int carries integers
+// exactly only to 2^53 (the bound rfc_8949 refuses beyond for the same reason), so past that point
+// the dotted string this fold renders is no longer the name of a number: it is the name the whole
+// reader works against -- rfc_5280 compares a signature algorithm, a curve and an extension by their
+// dotted strings, and app_attest looks its nonce extension up by one -- and a name nothing outside
+// this parser could have produced is not a refusal, it is a wrong answer. 2^32 - 1 because the
+// registries these certificates' names come from assign 32-bit quantities (RFC 5280's signature
+// algorithms, curves and extensions, and the IANA and ITU registries behind those names); the largest
+// arc in Apple's own attestation certificates is 113635, in their nonce OID 1.2.840.113635.100.8.2.
+data der_oid_arc_bound: Int = 4294967295
+
 // OBJECT IDENTIFIER (§8.19): the first subidentifier encodes the first two components as
 // 40 * X + Y; each subidentifier is base-128 with bit 8 as continuation. Rendered dotted, which is
 // how RFC 5280 and the IANA registries name them.
@@ -280,9 +292,13 @@ type DerOidFold {
 // §8.19.2: each subidentifier is encoded in the fewest octets, so its first octet is never 0x80
 // -- a leading continuation octet carrying zero would give one value two encodings, which is
 // exactly what DER forbids (review 69597 of gunbc#11975). Refused at the octet, before it folds.
+// An arc whose value would pass der_oid_arc_bound refuses the same way, and the decision is made on
+// `pending` and the incoming low bits ALONE -- the multiply below is never reached for an arc already
+// too long, so the fold never produces a magnitude and then discovers it cannot be named.
 fn der_oid_step(f: DerOidFold, o: Int) -> DerOidFold {
   if f.malformed { f }
   else if !f.in_progress && o == 128 { DerOidFold { components: f.components, pending: 0, in_progress: false, first: f.first, malformed: true } }
+  else if f.pending > (der_oid_arc_bound - (o % 128)) / 128 { DerOidFold { components: f.components, pending: 0, in_progress: false, first: f.first, malformed: true } }
   else {
     let value = f.pending * 128 + (o % 128)
     if o >= 128 {

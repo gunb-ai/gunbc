@@ -63,6 +63,51 @@ pub fn record_source_chars_index_lookup() {
 #[cfg(not(feature = "text_lookup_work_counter"))]
 pub fn record_source_chars_index_lookup() {}
 
+// CONVERSIONS, not walks: the walkers above count work done ON a character list somebody
+// already converted, and none of them can see the conversion itself. This is the work the
+// seed pays once per source file at its lex (`v1_compiler.tokenize::tokenize_artifact`) and,
+// since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline
+// index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of
+// converting the text again here. A route that converts a file it already converted raises
+// this above the file count, which is how `parse_witness source_chars` reads one conversion per
+// file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks
+// a lex performs are the same either way and would only blur the number.
+
+#[cfg(feature = "text_lookup_work_counter")]
+thread_local! {
+    static HOST_TEXT_CHARS_CONVERSIONS: Cell<u64> = Cell::new(0);
+}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn reset_host_text_chars_conversions() {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(0));
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn reset_host_text_chars_conversions() {}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn take_host_text_chars_conversions() -> u64 {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| {
+        let converted = c.get();
+        c.set(0);
+        converted
+    })
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn take_host_text_chars_conversions() -> u64 {
+    0
+}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn record_host_text_chars_conversion() {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn record_host_text_chars_conversion() {}
+
 /// Read-only silent-pick telemetry for resolution divergence census slice 2.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalBareLcpPickSite {
@@ -1222,6 +1267,16 @@ pub fn rc_list_concat<T: Clone>(a: Rc<Vec<T>>, b: Rc<Vec<T>>) -> Rc<Vec<T>> {
 // OrdSet — one realization with the interpreter's Value::Map/List/Set), so
 // make_mut's clone arm is O(1) structural sharing and each update copies an
 // O(log n) node path — a designed update, never a degradation arm.
+// KEY-RETENTION DISPOSITION (DP-M6 #17729, narrowed ruling B): the hidden parameter a
+// generic frame carries per key-supplying binder, decided at the call site where the
+// instantiation IS resolved. It selects ONLY the retention behaviour of an admitted-key
+// insert; comparison and hash never travel -- the K: Eq + Hash bounds of the binder realize those.
+#[derive(Clone, Copy)]
+pub enum KeyRetention {
+    AdmittedRetention,
+    OrdinaryInsert,
+}
+
 pub fn rc_map_insert<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
     map: Rc<HashMap<K, V>>,
     key: K,
@@ -1262,16 +1317,6 @@ pub fn rc_map_merge<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
 // kernel-spelled keys take the Structural arm -- so code must not ship without a consumer.
 // A future admitted merge, when a consumer exists, CONSUMES this insert authority (the fold shape
 // the retention control pins), never a second retention implementation.
-// KEY-RETENTION DISPOSITION (DP-M6 #17729, narrowed ruling B): the hidden parameter a
-// generic frame carries per key-supplying binder, decided at the call site where the
-// instantiation IS resolved. It selects ONLY the retention behaviour of an admitted-key
-// insert; comparison and hash never travel -- the K: Eq + Hash bounds of the binder realize those.
-#[derive(Clone, Copy)]
-pub enum KeyRetention {
-    AdmittedRetention,
-    OrdinaryInsert,
-}
-
 pub fn rc_map_insert_admitted<K: std::cmp::Eq + std::hash::Hash + Clone, V: Clone>(
     map: Rc<HashMap<K, V>>,
     key: K,
@@ -1890,6 +1935,18 @@ pub fn bytes_identity_hash(bytes: &[u8]) -> Hash {
 
 pub fn atom_identity_hash(s: String) -> Hash {
     bytes_identity_hash(s.as_bytes())
+}
+
+/// std.content_hash sha256_hex_of_text: the declaration's three steps -- the text's UTF-8 octets
+/// (a Rust `String` is UTF-8, so `as_bytes` is the encoding), their FIPS 180-4 SHA-256 digest by
+/// RustCrypto sha2, rendered as 64 lowercase hex digits. The interpreter's free_call arm answers
+/// through this body, and extdeps.crypto.sha2's pure fold is its differential oracle.
+pub fn sha256_hex_of_text(text: String) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|octet| format!("{:02x}", octet))
+        .collect()
 }
 
 pub fn hash_combine(a: Hash, b: Hash) -> Hash {

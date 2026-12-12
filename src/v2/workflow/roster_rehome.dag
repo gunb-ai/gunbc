@@ -220,7 +220,7 @@ type RehomeBindingLookup
 fn rehome_sole_binding(read: HomeModuleRead, name: String) -> RehomeBindingLookup {
   match read {
     HomeModuleUnread { home: _, file: _, cause: c } => RehomeBindingRefused { reason: RehomeContractUnestablishedRefusal { cause: c } }
-    HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _ } =>
+    HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _, tree: _ } =>
       match home_module_bindings_named(read: read, name: name) {
         Empty => RehomeBindingRefused { reason: RehomeTargetUnresolved { qualified_name: h + "." + name } }
         Cons { head: b, tail: Empty } => RehomeBindingFound { binding: b }
@@ -253,7 +253,7 @@ fn rehome_contracts_verdict(a: RehomeContract, b: RehomeContract) -> RehomePairV
 fn rehome_contract_of(read: HomeModuleRead, name: String) -> RehomeContract {
   match read {
     HomeModuleUnread { home: _, file: _, cause: c } => RehomeContractUnestablished { cause: c }
-    HomeModuleParsed { home: h, file: _, root: root, imported: imported, bindings: _ } => rehome_contract_in(home: h, name: name, root: root, imported: imported)
+    HomeModuleParsed { home: h, file: _, root: root, imported: imported, bindings: _, tree: _ } => rehome_contract_in(home: h, name: name, root: root, imported: imported)
   }
 }
 

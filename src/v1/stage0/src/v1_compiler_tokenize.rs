@@ -87,6 +87,7 @@ pub enum ScanStep {
 pub struct V1LexArtifact {
     pub tokens: Rc<Vec<Rc<Token>>>,
     pub annotations: Rc<Vec<Rc<UnboundAnnotationCapture>>>,
+    pub source_chars: Rc<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -311,6 +312,7 @@ pub fn tokenize_artifact(
     env: Rc<ParseEnvironment>,
 ) -> Rc<V1LexArtifact> {
     {
+        let _ = v1_rt::record_host_text_chars_conversion();
         let c = Rc::new(source.clone().chars().map(|c| c as i64).collect::<Vec<_>>());
         let src = Rc::new(SourceRef {
             file: file.clone(),
@@ -342,6 +344,7 @@ pub fn tokenize_artifact(
                 make_token("".to_string(), eof_span, TokenShape::ShEof),
             ),
             annotations: final_state.annotations.clone(),
+            source_chars: src.source_chars.clone(),
         })
     }
 }
