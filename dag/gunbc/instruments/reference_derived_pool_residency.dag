@@ -1318,6 +1318,19 @@ fn bounded_mint_row(
   }
 }
 
+fn minted_unreachable() -> Minted {
+  let dummy_diag = v2.std.diagnostic.diagnostics_fatal(
+    d: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.std.diagnostic.Diagnostic {
+        reason: ^rdpr_mint_unused,
+        at: v2.std.diagnostic.Textual { file: ^rdpr_mint_unused, extent: v2.std.diagnostic.WholeFile },
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+      }
+    )
+  )
+  Minted { ok: false, refusal: dummy_diag, path: ^minted_unreachable, qn: std.optional.Absent, tree: std.optional.Absent }
+}
+
 // THE ITEMS, MINTED ONCE: the population comes from production's OWN batch doors, called exactly as
 // located_over calls them (source_refs_from_declared over the whole declared list -> batch ingest ->
 // batch locate), so the minted multiset is identical to the production twin's items BY CONSTRUCTION,
