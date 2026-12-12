@@ -18,6 +18,7 @@ import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
 import extdeps.mikrotik.routeros
 import extdeps.mikrotik.routeros {
   RouterOsEthernetWire, RouterOsWireBool, WireBoolTrue, WireBoolFalse, WireBoolUnmodelled, routeros_wire_bool,
+  routeros_factory_admin_username,
 }
 import extdeps.network.mikrotik_rb5009 { rb5009_facts, rb5009_factory_internet_port, rb5009_factory_setup_address }
 import gunbc.fleet.fleet_asset_identity { router_01 }
@@ -33,8 +34,8 @@ import gunbc.auth.secret_ref_credential {
 
 // A SITE ROUTER AS A CONVERGENCE SUBJECT: the observe and assess stages of the cycle
 // (gunbc.design_argument::selection_precedes_convergence), bound to std.goal_assessment. The decision
-// and the actuation are a declared frontier: nothing here writes to a router, and the read credential
-// cannot (a RouterOS group with only read policy).
+// and the actuation are a declared frontier: nothing here writes to a router. Every operation it calls
+// is a GET, though the credential it reads with is the factory admin's, which could write.
 
 // ================= THE GOAL =================
 //
@@ -201,15 +202,13 @@ fn inspect_site_router(router: PhysicalAssetIdentity, read: SiteRouterRead) -> S
   )
 }
 
-// ================= THE READ CREDENTIAL =================
+// ================= THE CREDENTIAL =================
 //
-// A RouterOS user in a group whose only policies read: the operator creates it on the router and
-// stores its password as the secret's first version. The username is ours, the same on every router.
-data site_router_rest_read_username: NonEmptyStr = "gunbc-read"
-
-fn site_router_rest_read_password_ref(router: PhysicalAssetIdentity) -> SecretRef {
+// The factory admin (operator, 2026-12-12): the username is RouterOS's, and the operator stores the
+// unit's sticker password as the secret's first version.
+fn site_router_admin_password_ref(router: PhysicalAssetIdentity) -> SecretRef {
   secret_ref_pin_version(
-    ref: fleet_secret_ref(secret_id: concat(router as String, "-rest-read-password") as NonEmptyStr),
+    ref: fleet_secret_ref(secret_id: concat(router as String, "-admin-password") as NonEmptyStr),
     version: "1",
   )
 }
@@ -225,15 +224,15 @@ fn site_router_credential(router: PhysicalAssetIdentity) -> SiteRouterCredential
     AccessTokenEnsureRefused { reason: reason } =>
       SiteRouterCredentialRefused { cause: concat("NO GCP ACCESS TOKEN: ", reason as String) as NonEmptyStr }
     AccessTokenReady { token: gcp_token } =>
-      match fetch_secret_ref_credential_with_token(secret_ref: site_router_rest_read_password_ref(router: router), access_token: gcp_token) {
+      match fetch_secret_ref_credential_with_token(secret_ref: site_router_admin_password_ref(router: router), access_token: gcp_token) {
         SecretCredentialAccessUpsertRequired { plan: _ } =>
-          SiteRouterCredentialRefused { cause: "THE ROUTER READ PASSWORD COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as NonEmptyStr }
+          SiteRouterCredentialRefused { cause: "THE ROUTER ADMIN PASSWORD COULD NOT BE READ: the access ensure requires an interactive authentication this run cannot perform" as NonEmptyStr }
         SecretCredentialFetchRefused { reason: reason } =>
-          SiteRouterCredentialRefused { cause: concat("THE ROUTER READ PASSWORD COULD NOT BE READ: ", reason as String) as NonEmptyStr }
+          SiteRouterCredentialRefused { cause: concat("THE ROUTER ADMIN PASSWORD COULD NOT BE READ: ", reason as String) as NonEmptyStr }
         SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
-          SiteRouterCredentialRefused { cause: "THE ROUTER READ PASSWORD COULD NOT BE READ: the access response did not decode" as NonEmptyStr }
+          SiteRouterCredentialRefused { cause: "THE ROUTER ADMIN PASSWORD COULD NOT BE READ: the access response did not decode" as NonEmptyStr }
         SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
-          SiteRouterCredentialRefused { cause: join(["THE ROUTER READ PASSWORD READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as NonEmptyStr }
+          SiteRouterCredentialRefused { cause: join(["THE ROUTER ADMIN PASSWORD READ ANSWERED ABOUT ANOTHER VERSION: asked for ", requested, ", answered about ", resolved], "") as NonEmptyStr }
         SecretCredentialReady { credential: password, resolved_version: _ } => SiteRouterCredentialReady { password: password }
       }
   }
@@ -270,7 +269,7 @@ fn inspect_router_01() -> ProcessExit uses net: Network {
     SiteRouterCredentialReady { password: p } => {
       let inspection = inspect_site_router(
         router: router_01,
-        read: read_site_router(base: router_01_lan_rest_base as String, username: site_router_rest_read_username as String, password: p),
+        read: read_site_router(base: router_01_lan_rest_base as String, username: routeros_factory_admin_username as String, password: p),
       )
       match inspection {
         GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => ExitSuccess
