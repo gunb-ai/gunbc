@@ -103,6 +103,8 @@ import gunbc.actions_run_binding { actions_variable_read, ActionsVariablePresent
 import extdeps.access.posix { PosixUser, LoginShellObserved, LoginShellUnobserved }
 import extdeps.ssh.keys { SshPublicKey, SshKeyAlgorithm, Ed25519, Rsa, EcdsaP256, ssh_key_algorithm_token }
 import std.list { first_where }
+import extdeps.ssh.openssh_server_commands { SshdConnectionSpec, sshd_effective_config_for_connection_argv, sshd_effective_config_value, SshConnectionEnvironment, ssh_connection_environment_of }
+import extdeps.sudo.elevation { sudo_elevate }
 
 // READ-ONLY measurement (parent msg_e767a783): before anyone grants new access, measure
 // whether the fleet key is already enrolled for SOME pre-existing account on srv3/srv4.
@@ -885,10 +887,13 @@ fn spark_managed_access_standing_with_verified_credential(
 // ==================================================================================================
 // THE ADMINISTRATOR ACCESS READ (operator decision D2a, 2026-12-11): the fleet-repeatable read of one
 // subject's host-administrator account, so a host's key-login admission can cite a receipt the fleet
-// produced rather than a hand probe. READ-ONLY: five legs over the subject's anchored administrator
+// produced rather than a hand probe. READ-ONLY: six legs over the subject's anchored administrator
 // target (gunbc.runner.runner_host_file_converge administrator_ssh_target) with the in-run fleet key --
-// the account's passwd row, the ssh directory listing, the authorized_keys file, and the effective sshd
-// configuration read under `sudo -n` (whose exit is also the privileged probe). The legs are folded into
+// the account's passwd row, the ssh directory listing, the authorized_keys file, the host's own
+// fingerprints of it, the connection this read arrived on (SSH_CONNECTION), and the effective sshd policy
+// for the administrator login IN THAT CONNECTION, `sudo -n sshd -T -C user=..,host=..,addr=..,laddr=..,
+// lport=..` (sshd(8): without -C, Match blocks are not applied; the sudo exit is the privileged probe).
+// The verdict is therefore scoped to that one connection context, and the receipt says so. The legs are folded into
 // a PosixAccessObservation and grounded by gunbc.host.host_authorized_keys_reconcile ground_host_access
 // against the host's administrator allocation; the reconcile plan is reported beside the verdict.
 // ==================================================================================================
@@ -901,14 +906,66 @@ data administrator_access_read_attempt_raw: String = "administrator-access-read-
 // AuthorizedKeysCommand, admits keys this read does not see, so the read refuses there.
 data administrator_access_default_authorized_keys_files: String = ".ssh/authorized_keys .ssh/authorized_keys2"
 
-// The leg outputs, the interface a witness supplies: everything the fold reads, nothing it computes.
+// The leg outputs, the interface a witness supplies: everything the fold reads, nothing it computes. The
+// policy leg carries the argv it ran, so the fold can refuse a policy read that was not taken for the
+// connection context it reports (a plain `sshd -T` reads the configuration with every Match block
+// unapplied, and would ground a host whose exception is exactly for this login or this source).
 type AdministratorAccessLegs {
   passwd_line: String
   ssh_directory_listing: String
   authorized_keys_text: String
   key_fingerprint_listing: String
+  connection_text: String
+  sshd_probe_argv: List<String>
   privileged_exit: Int
   sshd_effective_text: String
+}
+
+// The effective-policy read for one login on the connection this read arrived on (ssh(1) ENVIRONMENT,
+// SSH_CONNECTION), elevated through extdeps.sudo.elevation. sshd -C evaluates every Match criterion
+// sshd_config(5) documents for this build -- User, Group (from the user), Host, LocalAddress, LocalPort,
+// Address -- for exactly that context. host= is the client address because the fold also requires UseDNS
+// no, under which "only addresses and not host names may be used in ... sshd_config Match Host
+// directives" (sshd_config(5) UseDNS).
+fn administrator_sshd_policy_argv(login: String, context: SshConnectionEnvironment) -> List<String> {
+  let inv = sudo_elevate(command: sshd_effective_config_for_connection_argv(spec: SshdConnectionSpec {
+    user: login as NonEmptyStr,
+    host: context.client_address,
+    addr: context.client_address,
+    laddr: context.server_address,
+    lport: context.server_port,
+  }))
+  list_append(left: [inv.bin_path], right: inv.args)
+}
+
+// THE POLICY THE KEY POPULATION IS THE WHOLE OF. Each row is an sshd_config(5) keyword whose effective value
+// must be exactly `required`, or the population read from authorized_keys is not every way in. A missing
+// line is refused too: absence is not the default here, because sshd -T prints every keyword it knows.
+// Decided and NOT rows, with the reason: AuthorizedPrincipalsFile / AuthorizedPrincipalsCommand only scope
+// certificates, which this policy already refuses at their two sources (TrustedUserCAKeys below, and
+// `cert-authority` lines, which the authorized_keys parse refuses as option lines); KerberosAuthentication
+// validates the password of PasswordAuthentication, which grounding already requires off; PermitRootLogin
+// governs root, not this account; PubkeyAcceptedAlgorithms, RevokedKeys and AuthenticationMethods can only
+// narrow who logs in, never admit a key outside the population. PasswordAuthentication and
+// KbdInteractiveAuthentication stay the login-posture leg of ground_host_access, read from the same
+// contextual readout.
+type SshdRequiredSetting {
+  keyword: String
+  required: String
+  admits: String
+}
+
+data administrator_sshd_required_settings: List<SshdRequiredSetting> = [
+  SshdRequiredSetting { keyword: "authorizedkeysfile", required: administrator_access_default_authorized_keys_files, admits: "keys from a file this read does not see" },
+  SshdRequiredSetting { keyword: "authorizedkeyscommand", required: "none", admits: "keys a command prints, which this read does not see" },
+  SshdRequiredSetting { keyword: "trustedusercakeys", required: "none", admits: "certificate keys signed by a user CA, outside authorized_keys" },
+  SshdRequiredSetting { keyword: "hostbasedauthentication", required: "no", admits: "host-based login, which needs no key in authorized_keys" },
+  SshdRequiredSetting { keyword: "gssapiauthentication", required: "no", admits: "GSSAPI login, which needs no key in authorized_keys" },
+  SshdRequiredSetting { keyword: "usedns", required: "no", admits: "Match Host evaluated against a resolved name this read did not supply" },
+]
+
+fn administrator_sshd_policy_finding(text: String) -> SshdRequiredSetting? {
+  first_where(xs: administrator_sshd_required_settings, keep: r => sshd_effective_config_value(text: text, keyword: r.keyword as NonEmptyStr) != Present { value: r.required })
 }
 
 type AdministratorAccessRead
@@ -917,10 +974,12 @@ type AdministratorAccessRead
       account: PosixUser,
       observed_keys: List<ObservedAuthorizedKey>,
       password_login_refused: Bool,
+      scope: SshConnectionEnvironment,
       verdict: HostAccessOutcome,
       read_at: NonEmptyStr,
     }
   | AdministratorAccessRefused { host: HostIdentity, reason: String }
+  | AdministratorAccessPolicyRefused { host: HostIdentity, setting: String, observed: String?, admits: String }
 
 type AuthorizedKeysParse
   = AuthorizedKeysParsed { keys: List<SshPublicKey> }
@@ -1055,14 +1114,6 @@ fn posix_user_of_passwd_line(line: String) -> PosixUser? {
   }
 }
 
-// `sshd -T` prints one lowercase "keyword value" line per effective setting.
-fn sshd_effective_value(text: String, keyword: String) -> String? {
-  match first_where(xs: map(split(s: text, delimiter: "\n"), ln => trim(ln)), keep: ln => starts_with(s: ln, prefix: concat(keyword, " "))) {
-    Absent => none
-    Present { value: ln } => Present { value: trim(substring(s: ln, start: length(keyword) + 1, end: length(ln))) }
-  }
-}
-
 fn administrator_access_refused(host: HostIdentity, why: String) -> AdministratorAccessRead {
   AdministratorAccessRefused { host: host, reason: concat("administrator_access_read: ", why) }
 }
@@ -1082,18 +1133,21 @@ fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAc
             match pair_authorized_key_fingerprints(keys: keys, listing: legs.key_fingerprint_listing) {
               Absent => administrator_access_refused(host: host, why: "ssh-keygen -lf printed a different key population than the file parses to")
               Present { value: observed_keys } =>
-            if legs.privileged_exit != 0 {
-              administrator_access_refused(host: host, why: concat("sudo -n sshd -T exited ", concat(to_string(legs.privileged_exit), ": privilege not proven, so the effective sshd configuration is unobserved")))
+            match ssh_connection_environment_of(text: legs.connection_text) {
+              Absent => administrator_access_refused(host: host, why: "the connection context (SSH_CONNECTION) did not parse, so the policy for this connection cannot be established")
+              Present { value: context } =>
+            if join(legs.sshd_probe_argv, " ") != join(administrator_sshd_policy_argv(login: user.name as String, context: context), " ") {
+              administrator_access_refused(host: host, why: "the sshd policy was not read with -C for this read's own login and connection, so its Match blocks were not applied")
+            } else if legs.privileged_exit != 0 {
+              administrator_access_refused(host: host, why: concat("sudo -n sshd -T -C exited ", concat(to_string(legs.privileged_exit), ": privilege not proven, so the effective sshd policy is unobserved")))
             } else {
-              let files = sshd_effective_value(text: legs.sshd_effective_text, keyword: "authorizedkeysfile")
-              let command = sshd_effective_value(text: legs.sshd_effective_text, keyword: "authorizedkeyscommand")
-              let password = sshd_effective_value(text: legs.sshd_effective_text, keyword: "passwordauthentication")
-              let keyboard = sshd_effective_value(text: legs.sshd_effective_text, keyword: "kbdinteractiveauthentication")
-              if files != Present { value: administrator_access_default_authorized_keys_files } {
-                administrator_access_refused(host: host, why: "sshd names an authorized keys file other than the default, which this read does not see")
-              } else if command != Present { value: "none" } {
-                administrator_access_refused(host: host, why: "sshd names an authorized keys command, whose keys this read does not see")
-              } else if password == none || keyboard == none {
+              let password = sshd_effective_config_value(text: legs.sshd_effective_text, keyword: "passwordauthentication")
+              let keyboard = sshd_effective_config_value(text: legs.sshd_effective_text, keyword: "kbdinteractiveauthentication")
+              match administrator_sshd_policy_finding(text: legs.sshd_effective_text) {
+                Present { value: r } =>
+                  AdministratorAccessPolicyRefused { host: host, setting: r.keyword, observed: sshd_effective_config_value(text: legs.sshd_effective_text, keyword: r.keyword as NonEmptyStr), admits: r.admits }
+                Absent =>
+              if password == none || keyboard == none {
                 administrator_access_refused(host: host, why: "sshd -T printed no password or keyboard-interactive setting")
               } else {
                 let refused = password == Present { value: "no" } && keyboard == Present { value: "no" }
@@ -1114,6 +1168,7 @@ fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAc
                   account: user,
                   observed_keys: observed_keys,
                   password_login_refused: refused,
+                  scope: context,
                   verdict: ground_host_access(
                     intent: fleet_principal_intent(key: FleetAccountHostAdministrator),
                     standing: host_administrator_allocation_standing(host: host),
@@ -1122,6 +1177,8 @@ fn administrator_access_read_from_legs(host: HostIdentity, legs: AdministratorAc
                   read_at: read_at,
                 }
               }
+              }
+            }
             }
             }
         }
@@ -1174,7 +1231,9 @@ fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
   match read {
     AdministratorAccessRefused { host: h, reason: why } =>
       join(["administrator-access host=", h as String, " outcome=refused reason=", why, "\n"], "")
-    AdministratorAccessObserved { host: h, account: user, observed_keys: observed, password_login_refused: refused, verdict: verdict, read_at: at } => {
+    AdministratorAccessPolicyRefused { host: h, setting: k, observed: o, admits: a } =>
+      join(["administrator-access host=", h as String, " outcome=refused sshd-policy setting=", k, " observed=", match o { Present { value: v } => v  Absent => "absent" }, " admits=", a, "\n"], "")
+    AdministratorAccessObserved { host: h, account: user, observed_keys: observed, password_login_refused: refused, scope: ctx, verdict: verdict, read_at: at } => {
       let keys = map(observed, o => o.key)
       let tally = membership_tally(plan: host_authorized_keys_reconcile(observed: keys))
       join([
@@ -1182,6 +1241,7 @@ fn administrator_access_receipt_text(read: AdministratorAccessRead) -> String {
         join(map(observed, o => administrator_access_observed_key_line(o: o)), ""),
         join(map(authorized_keys_for_account(account: FleetAccountHostAdministrator), e => administrator_access_missing_key_line(observed: keys, e: e)), ""),
         "plan adds=", to_string(tally.adds), " changes=", to_string(tally.changes), " removals=", to_string(tally.removals), " refusals=", to_string(tally.refusals), "\n",
+        "scope user=", user.name as String, " addr=", ctx.client_address as String, " laddr=", ctx.server_address as String, " lport=", ctx.server_port as String, " (the effective sshd policy for this login on this connection only; other source addresses, local addresses and ports, and any Match RDomain block, are unexamined)\n",
         "password_login_refused=", if refused { "true" } else { "false" }, " privileged_probe=true\n",
         "verdict=", host_access_outcome_wire(outcome: verdict), "\n",
       ], "")
@@ -1234,21 +1294,33 @@ fn administrator_access_read_over_ssh(host: HostIdentity, target: SshTarget, con
               match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/usr/bin/ssh-keygen", "-lf", ".ssh/authorized_keys"]), what: "ssh-keygen -lf .ssh/authorized_keys") {
                 AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
                 AdministratorAccessLegSucceeded { stdout: fingerprint_listing } =>
-              match administrator_access_leg(target: target, context: context, argv: ["/usr/bin/sudo", "-n", "/usr/sbin/sshd", "-T"]) {
-                AdministratorAccessLegNotRun { reason: why } => administrator_access_refused(host: host, why: concat("sudo -n sshd -T: ", why))
-                AdministratorAccessLegOutput { exit_code: code, stdout: sshd_text } =>
-                  administrator_access_read_from_legs(
-                    host: host,
-                    legs: AdministratorAccessLegs {
-                      passwd_line: passwd_line,
-                      ssh_directory_listing: listing,
-                      authorized_keys_text: keys_text,
-                      key_fingerprint_listing: fingerprint_listing,
-                      privileged_exit: code,
-                      sshd_effective_text: sshd_text,
-                    },
-                    read_at: read_at,
-                  )
+              match administrator_access_leg_stdout(leg: administrator_access_leg(target: target, context: context, argv: ["/usr/bin/printenv", "SSH_CONNECTION"]), what: "printenv SSH_CONNECTION") {
+                AdministratorAccessLegFailed { reason: e } => administrator_access_refused(host: host, why: e)
+                AdministratorAccessLegSucceeded { stdout: connection_text } =>
+              match ssh_connection_environment_of(text: connection_text) {
+                Absent => administrator_access_refused(host: host, why: "the connection context (SSH_CONNECTION) did not parse, so the policy for this connection cannot be established")
+                Present { value: connection } => {
+                  let policy_argv = administrator_sshd_policy_argv(login: login, context: connection)
+                  match administrator_access_leg(target: target, context: context, argv: policy_argv) {
+                    AdministratorAccessLegNotRun { reason: why } => administrator_access_refused(host: host, why: concat("sudo -n sshd -T -C: ", why))
+                    AdministratorAccessLegOutput { exit_code: code, stdout: sshd_text } =>
+                      administrator_access_read_from_legs(
+                        host: host,
+                        legs: AdministratorAccessLegs {
+                          passwd_line: passwd_line,
+                          ssh_directory_listing: listing,
+                          authorized_keys_text: keys_text,
+                          key_fingerprint_listing: fingerprint_listing,
+                          connection_text: connection_text,
+                          sshd_probe_argv: policy_argv,
+                          privileged_exit: code,
+                          sshd_effective_text: sshd_text,
+                        },
+                        read_at: read_at,
+                      )
+                  }
+                }
+              }
               }
               }
           }
@@ -1291,8 +1363,9 @@ fn administrator_access_read_ci_wet() -> ProcessExit {
     exit_failure(reason: join(["administrator_access_read: receipt write failed: ", w.error, "\n", text], ""))
   } else {
     match read {
-      AdministratorAccessRefused { host: _, reason: why } => exit_failure(reason: concat(text, ""))
-      AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, verdict: v, read_at: _ } =>
+      AdministratorAccessRefused { host: _, reason: _ } => exit_failure(reason: text)
+      AdministratorAccessPolicyRefused { host: _, setting: _, observed: _, admits: _ } => exit_failure(reason: text)
+      AdministratorAccessObserved { host: _, account: _, observed_keys: _, password_login_refused: _, scope: _, verdict: v, read_at: _ } =>
         if host_access_outcome_is_grounded(outcome: v) { ExitSuccess } else { exit_failure(reason: text) }
     }
   }
