@@ -162,7 +162,12 @@ fn interpreted_serve_probe_subject_templates_for_entry(entry: String) -> List<St
   if entry == interpreted_serve_parity_seam_entry() {
     []
   } else {
-    roadmap_entry_cases(specs: roadmap_serve_route_specs()) |> case_subject_templates
+    // AN EXPLICIT CALL. A pipe's right-hand side is resolved as a METHOD on the receiver, and a list of
+    // records answers no method by this module's own function name -- the reader then dies at resolve with
+    // "method 'case_subject_templates' not found on receiver type Container(List,Product(RoadmapEntryCase))".
+    // std's combinators (map, filter, all, first) are spelled as methods and pipe fine; a module-local
+    // function on a record list is called by name.
+    case_subject_templates(cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()))
   }
 }
 
