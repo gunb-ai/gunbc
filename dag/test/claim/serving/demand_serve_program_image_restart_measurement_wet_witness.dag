@@ -194,6 +194,30 @@ fn w_recorded_pre_entry_ms(stderr: String) -> Int {
   fold(phases, init: 0, f: (acc, l) => acc + w_number(stderr: l, key: " ms="))
 }
 
+// THE ROUTE AN ARM TOOK, AS A STRUCTURAL FACT OF ITS OWN RECEIPT (lives once; claims (1), (2) and (3)
+// all read it). The restart arm says it reused when it did: it names the reused key, prints the loaded
+// line with neither resolve nor typing, and its receipt carries NEITHER of the two phases that cost the
+// fill start its minutes. WHY THE COST CLAIMS REQUIRE IT BESIDE THEIR ORDERS: measured on the real
+// closure with a build that resolves in both arms, an order between two identical resolves is decided by
+// noise -- the restart peaked 3 MB below the fill start out of ~7.27 GB, and its summed phases landed
+// 0.5% to 7% above or below depending on which receipt you read. A strict order on cost is therefore
+// evidence of the route only when the route is asserted structurally; without that, the two cost claims
+// test the answer and not the route, which is what they did until this note.
+fn w_restart_took_the_reuse_route(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] reuse key=")
+    && string_contains(s: stderr, pattern: "resolve 0 modules, typing 0 functions")
+    && !string_contains(s: stderr, pattern: "phase=closure_typecheck")
+    && !string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+}
+
+// THE OTHER ARM PAID THE WORK, so the order below is an order between a start that paid and a restart
+// that did not, and not between two refusals or two absences of receipt.
+fn w_start_paid_the_resolve(stderr: String) -> Bool {
+  string_contains(s: stderr, pattern: "[resolved-program] committed entry key=")
+    && string_contains(s: stderr, pattern: "phase=resolve_entry_graph_inclusive")
+    && string_contains(s: stderr, pattern: "phase=closure_typecheck")
+}
+
 // Both arms of one measurement, from one directory: the first start pays resolve and typing and
 // commits the product; the restart from that stored product is expected to pay neither. "" from
 // `w_bin` refuses both spawns, so no arm can silently run another binary.
@@ -286,29 +310,28 @@ fn w_pair(label: String) -> WPair {
 // (1) THE RESTART PAYS NEITHER RESOLVE NOR TYPING, and the receipt says so. The fill start records
 // the resolve stages on its receipt and commits an entry; the restart names the reused key, prints
 // the loaded line with no resolve and no typing, and its receipt carries NEITHER of the two phases
-// that cost the fill start its minutes. RED: on the probe that drops the reuse receipt and resolves
-// anyway, the restart carries both phases and the reuse line never appears.
+// that cost the fill start its minutes. RED: on the probe that keeps the whole reuse log and the L5
+// receipt rows and then resolves and types anyway, the restart carries both phases back -- so the
+// claim refuses a receipt that PROMISES the reuse while showing the work, not merely a missing line.
 test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
   let p = w_pair(label: "phases")
   p.staged
     && p.receipted
     && p.fill.code == p.restart.code
     && p.fill.code == 0
-    && string_contains(s: p.fill.stderr, pattern: "[resolved-program] committed entry key=")
-    && string_contains(s: p.fill.stderr, pattern: "phase=resolve_entry_graph_inclusive")
-    && string_contains(s: p.fill.stderr, pattern: "phase=closure_typecheck")
-    && string_contains(s: p.restart.stderr, pattern: "[resolved-program] reuse key=")
-    && string_contains(s: p.restart.stderr, pattern: "resolve 0 modules, typing 0 functions")
-    && !string_contains(s: p.restart.stderr, pattern: "phase=closure_typecheck")
-    && !string_contains(s: p.restart.stderr, pattern: "phase=resolve_entry_graph_inclusive")
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
 }
 
-// (2) THE RESTART PAYS LESS RECORDED PRE-ENTRY TIME. The quantity is the sum of the arm's recorded
-// `[pre-entry]` phase rows (the header names what that is and what it is not), read beside the
-// process_cpu row taken at the same sampling point. A restart that skipped nothing could not be
-// strictly cheaper than the start that paid resolve and typing at the same revision, on the same host,
-// through the same binary and the same store directory. RED: the resolve-anyway probe puts both arms
-// inside the same resolve and both strict orders fail.
+// (2) THE RESTART PAYS LESS RECORDED PRE-ENTRY TIME, AND ITS RECEIPT SAYS IT TOOK THE REUSE ROUTE. The
+// quantity is the sum of the arm's recorded `[pre-entry]` phase rows (the header names what that is and
+// what it is not), read beside the process_cpu row taken at the same sampling point. A restart that
+// skipped nothing could not be strictly cheaper than the start that paid resolve and typing at the same
+// revision, on the same host, through the same binary and the same store directory. The order alone is
+// NOT the evidence: on a build that resolves in both arms the two orders sat 0.5% to 7% apart in
+// identical work, so one run could call that cheaper and the next more expensive. The route assertion
+// (`w_restart_took_the_reuse_route`, and the fill arm having paid the work) is what makes the order mean
+// something, and it is what refuses the resolve-anyway build -- for a structural reason, not by chance.
 test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_start() -> Bool {
   let p = w_pair(label: "pre-entry-time")
   let fresh_ms = w_recorded_pre_entry_ms(stderr: p.fill.stderr)
@@ -319,6 +342,8 @@ test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_star
     && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
     && fresh_ms > 0
     && restart_ms > 0
     && restart_ms < fresh_ms
@@ -327,12 +352,14 @@ test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_star
     && restart_cpu_ms < fresh_cpu_ms
 }
 
-// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT. `max_rss_kib` is the PEAK RSS at
-// the pre-entry sampling point (getrusage RUSAGE_SELF) -- a peak at a point, never a resting size.
-// The resolve arm builds and types the graph the stored arm reads as a finished product, and a start
-// that skipped the work cannot have peaked higher. This is the peak AT THE SAMPLING POINT, not a
-// resting size -- see the header for who owes the resident figure. RED: the resolve-anyway probe
-// samples both arms inside the same resolve, and the order fails.
+// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT, ON THE REUSE ROUTE. `max_rss_kib` is
+// the PEAK RSS at the pre-entry sampling point (getrusage RUSAGE_SELF) -- a peak at a point, never a
+// resting size. The resolve arm builds and types the graph the stored arm reads as a finished product,
+// and a start that skipped the work cannot have peaked higher. This is the peak AT THE SAMPLING POINT,
+// not a resting size -- see the header for who owes the resident figure. The order is read beside the
+// same structural route assertion: measured on a build that resolved in both arms, the restart peaked
+// 3 MB below the fill start out of ~7.27 GB, which is noise between two identical resolves and not the
+// fact this claim is for.
 test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
   let p = w_pair(label: "rss")
   let fresh_rss = w_number(stderr: p.fill.stderr, key: "max_rss_kib=")
@@ -341,6 +368,8 @@ test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
     && p.receipted
     && p.fill.code == 0
     && p.restart.code == 0
+    && w_start_paid_the_resolve(stderr: p.fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
     && fresh_rss > 0
     && restart_rss > 0
     && restart_rss < fresh_rss
