@@ -10,9 +10,14 @@ module test.claim.roadmap.roadmap_served_provenance_witness
 // refused (the #17829 finding); a source the tick did not read is a refusal, never an empty field; and
 // a response that cannot state what it read is not served as if it could.
 //
-// NO HOST IS READ. The clock is a supplied instant (ClockUnixMillisRead), the plan is supplied, and the
-// index is a fixture. The one route witness drives the served entry over the srv2 preview instance —
-// never the deployed srv1 instance, whose pin belongs to R3 (gunbc.roadmap.roadmap_serve).
+// NO HOST IS READ HERE. The clock is a supplied instant (ClockUnixMillisRead), the plan is supplied, and
+// the index is a fixture: these twenty-two claims discriminate at one interface each, per
+// gunbc.design_argument::witness_one_interface. THE ROUTE ITSELF is claimed once, by
+// test.claim.roadmap.roadmap_served_provenance_route_wet_witness, which is WET because the served route
+// reads the stored snapshot directory (a Filesystem.List the hermetic boundary refuses, as it must) and
+// the fact under test is an account of that read. It runs on the local-repo wet lane with one label, and
+// this module deliberately holds no second version of it: two claims of one fact, one of them supplied,
+// is how a route goes unclaimed while its module looks covered.
 
 import std.types { String, Int, Bool, List }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -21,11 +26,9 @@ import extdeps.http.server {
   application_json_utf8,
 }
 import std.host_text { replace }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
 import std.measure { second_count }
-import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_page {
@@ -34,8 +37,6 @@ import gunbc.roadmap.roadmap_page {
   RoadmapRenderSource, RenderSourceRecorded, RenderSourceUnrecorded,
   roadmap_render_source_text,
 }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
-import gunbc.auth.request_authentication { IngressUnattested }
 import gunbc.roadmap.roadmap_served_observation {
   DailyPage, StandingsJson, ProjectionJson,
   ServedObservationSurface, ServedObservationSnapshot,
@@ -456,13 +457,15 @@ fn served_provenance_attach_response_fixture() -> ServeHttpResponse {
 // (gunbc.design_argument::witness_one_interface): what this claim discriminates is attach's own
 // contract -- a marked response keeps the status and body it was handed and gains exactly the mark's
 // lines -- while the twelve names, the horizon value and the account's contents are pinned by the
-// claims that own them (the field-set claim above, and the real-route claim below, which reads the
-// horizon and the source off the served answer). Folding all twelve fields here paid 352,697 eval
-// steps to re-derive, inside a second boundary, facts this module already states once.
+// claims that own them: the field-set claim above for the names, and the wet real-route claim of
+// test.claim.roadmap.roadmap_served_provenance_route_wet_witness, which reads all twelve off the served
+// answer. The second field was dropped when the cost was measured at 80,374 steps for two: the wire gate
+// (extdeps.http.server http_extension_field_name) charges about 29,000 steps per name, so this claim now
+// pays it once. TWELVE RIDING TOGETHER is not lost — the real-route claim is where twelve ride, and it
+// is the claim that must pay for it because there the numbers are the fact, not a re-derivation.
 test fn the_fields_ride_the_served_response_and_keep_its_status() -> Bool {
   let mark = served_provenance_headers(fields: [
     ServedProvenanceField { field: served_provenance_age_field, value: "120" },
-    ServedProvenanceField { field: served_provenance_verdict_field, value: "current" },
   ])
   let r = served_provenance_attach(response: served_provenance_attach_response_fixture(), mark: mark)
   match mark {
@@ -470,9 +473,8 @@ test fn the_fields_ride_the_served_response_and_keep_its_status() -> Bool {
     ProvenanceMarked { headers: _ } =>
       r.status == 200
         && r.body == "{}"
-        && count(r.headers) == 2
+        && count(r.headers) == 1
         && marked_header_value(mark: mark, name: served_provenance_age_field) == "120"
-        && marked_header_value(mark: mark, name: served_provenance_verdict_field) == "current"
   }
 }
 
@@ -525,34 +527,3 @@ test fn a_daily_page_rendered_without_a_recorded_source_says_so() -> Bool {
     && string_contains(s: roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }), pattern: "no recorded source")
 }
 
-// ── THE REAL ROUTE ────────────────────────────────────────────────────────────────────────────────
-// The served entry, over the srv2 PREVIEW instance (never the deployed srv1 instance: its pin is R3's).
-// `/standings.json` is answered from stored bytes; whatever the instance has, the answer now carries
-// the account — the field set is present on the real route, with the standing word naming what the
-// instance could read. The semantics of each arm are pinned by the supplied-value claims above.
-test fn the_served_stored_surface_route_carries_the_account() -> Bool {
-  let r = roadmap_serve_handle_over(
-    instance: srv2_preview_dashboard_instance(),
-    plan: fn() { fixture_plan() },
-    daily_body: DailyBodyRenderedUnderThisPlan,
-    method: "GET",
-    path: "/standings.json",
-    body: "",
-    tailscale_identity: "",
-    ingress: IngressUnattested,
-    request_headers: [],
-    release_revision: deploy_witness_release_revision,
-  )
-  wire_header_value(headers: r.headers, name: served_provenance_surface_field) == served_observation_kind_key(kind: StandingsJson)
-    && wire_header_value(headers: r.headers, name: served_provenance_standing_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_source_head_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_release_identity_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_acceptance_log_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_age_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_age_verdict_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_horizon_field) == to_string(horizon_secs())
-    && wire_header_value(headers: r.headers, name: served_provenance_verdict_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_verdict_cause_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_observed_at_field) != ""
-    && wire_header_value(headers: r.headers, name: served_provenance_identity_field) != ""
-}
