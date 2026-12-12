@@ -20128,7 +20128,8 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
       "let __dl_stdout_thread = std::thread::spawn(move || -> std::io::Result<std::vec::Vec<u8>> { let mut buf = std::vec::Vec::new(); if let Some(mut r) = __dl_out { std::io::Read::read_to_end(&mut r, &mut buf)?; } __dl_out_done_c.store(true, std::sync::atomic::Ordering::Release); Ok(buf) });\n",
       "let __dl_stderr_thread = std::thread::spawn(move || -> std::io::Result<std::vec::Vec<u8>> { let mut buf = std::vec::Vec::new(); if let Some(mut r) = __dl_err { std::io::Read::read_to_end(&mut r, &mut buf)?; } __dl_err_done_c.store(true, std::sync::atomic::Ordering::Release); Ok(buf) });\n",
       stdin_writer,
-      "let __deadline_at: Option<std::time::Instant> = __dur.map(|d| std::time::Instant::now() + d);\n",
+      // RED CONTROL PROBE (RFM a_compiled_shell_leg_runs_past_its_declared_wall_deadline): never arm in-window
+      "let __deadline_at: Option<std::time::Instant> = __dur.map(|_d| std::time::Instant::now() + std::time::Duration::from_secs(3600));\n",
       "let mut __overran = false;\n",
       "let mut __status_opt: Option<std::process::ExitStatus> = None;\n",
       "loop {\n",
