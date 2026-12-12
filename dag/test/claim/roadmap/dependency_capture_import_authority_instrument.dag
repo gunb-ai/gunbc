@@ -147,10 +147,15 @@ fn delimiter_evidence(repo_root: String, revision: String) -> String {
 fn quote_line(source: String) -> String {
   let lines = split(s: source, delimiter: "\n")
   let hits = filter(lines, l => string_contains(s: l, pattern: "witness.target"))
-  match hits {
-    [h] => escape_whitespace(h)
-    _ => "<no line mentions witness.target>"
+  if count(hits) == 1 {
+    escape_whitespace(first_of(hits))
+  } else {
+    "<no single line mentions witness.target>"
   }
+}
+
+fn first_of(xs: List<String>) -> String {
+  fold_list(xs, "", (acc, x) => if acc == "" { x } else { acc })
 }
 
 fn escape_whitespace(s: String) -> String {
