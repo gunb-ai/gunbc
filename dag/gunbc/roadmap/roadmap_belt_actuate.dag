@@ -10775,6 +10775,17 @@ fn belt_claim_run_population(
   executed_population_join(earlier: prior, later: established)
 }
 
+// A RUN THE PROVIDER RESULT CANNOT CORROBORATE LEAVES NO CONFIDENCE BEHIND. Each arm of the compute
+// result that leaves the run's executions uncorroborated -- a citation that could not be built, a host
+// record that was not written, an ending this vocabulary does not read -- joins its gap through here,
+// so the arm writes what its evidence says (a population that cannot be read, naming the gap) rather
+// than keeping the earlier arm's population or reading a silence as an established nothing-ran. It is
+// a function rather than three copies of a join because a decision the belt makes and the witness does
+// not call is a decision nobody has checked.
+fn belt_claim_run_uncorroborated(prior: ExecutedPopulation, gap: String) -> ExecutedPopulation {
+  executed_population_join(earlier: prior, later: ExecutedPopulationUnreadable { reason: gap })
+}
+
 // A CLAIM VALIDATION IS SHARED COMPUTATION. It runs as the compute family's RunClaims over the
 // verified head's exact tree (gunbc.compute.work_provider_local compute_provide): a capped unit, the
 // head's own build shared with every other request for that tree, and the outcome filed under the
@@ -10883,11 +10894,9 @@ fn belt_run_claim_through_compute(
     let claim_population = belt_claim_run_population(prior: acc.executed, evidence: claim_evidence, refusal: refusal)
     if match citation { Present { value: _ } => false  Absent => true } {
       BeltValidationRun {
-        executed: executed_population_join(
-          earlier: acc.executed,
-          later: ExecutedPopulationUnreadable {
-            reason: "the claim ran as compute work but its shared computation could not be cited (no subject tree or identity in the outcome), so what ran is not readable",
-          },
+        executed: belt_claim_run_uncorroborated(
+          prior: acc.executed,
+          gap: "the claim ran as compute work but its shared computation could not be cited (no subject tree or identity in the outcome), so what ran is not readable",
         ),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
@@ -10898,11 +10907,9 @@ fn belt_run_claim_through_compute(
       }
     } else if !host_record_was_written(h: record) {
       BeltValidationRun {
-        executed: executed_population_join(
-          earlier: acc.executed,
-          later: ExecutedPopulationUnreadable {
-            reason: join(["the claim run ended ", ending, " without a written host record, so its executions could not be recorded"], ""),
-          },
+        executed: belt_claim_run_uncorroborated(
+          prior: acc.executed,
+          gap: join(["the claim run ended ", ending, " without a written host record, so its executions could not be recorded"], ""),
         ),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
@@ -10958,11 +10965,9 @@ fn belt_run_claim_through_compute(
           }
         Absent =>
           BeltValidationRun {
-            executed: executed_population_join(
-              earlier: acc.executed,
-              later: ExecutedPopulationUnreadable {
-                reason: join(["the claim run reported ending ", ending, ", which the compute ending vocabulary does not read, so no execution of this run can be corroborated"], ""),
-              },
+            executed: belt_claim_run_uncorroborated(
+              prior: acc.executed,
+              gap: join(["the claim run reported ending ", ending, ", which the compute ending vocabulary does not read, so no execution of this run can be corroborated"], ""),
             ),
             verdict: ValidationRefused {
               cause: ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: ending, document: document) },
@@ -11992,6 +11997,7 @@ type VerifyOneReceiptObservation
   = VerifyOneReceiptAbsent
   | VerifyOneReceiptRecorded { verdict_key: String, detail: String }
   | VerifyOneReceiptLegacyAtThisAddress { shape_key: String, reason: String }
+  | VerifyOneReceiptNotAttributable { shape_key: String, reason: String }
   | VerifyOneReceiptUnreadable { reason: String }
 
 data belt_verify_one_legacy_shape_attempt_level_word: String = "attempt_level"
@@ -12006,7 +12012,12 @@ fn belt_verify_one_gate(observation: VerifyOneReceiptObservation) -> VerifyOneGa
   match observation {
     VerifyOneReceiptAbsent => VerifyOneRun
     VerifyOneReceiptRecorded { verdict_key, detail } => VerifyOneNoOp { verdict_key: verdict_key, detail: detail }
+    // A recognised legacy shape belonging to THIS subject is the belt's cue to run the validation
+    // again and write the receipt afresh; it is not a verdict and not a corruption.
     VerifyOneReceiptLegacyAtThisAddress { shape_key: _, reason: _ } => VerifyOneRun
+    // Bytes the belt cannot attribute to this subject -- a legacy shape that names something else, or
+    // bytes no reader could take the meaning of -- are refused and left exactly where they are.
+    VerifyOneReceiptNotAttributable { shape_key: _, reason } => VerifyOneRefuse { reason: reason }
     VerifyOneReceiptUnreadable { reason } => VerifyOneRefuse { reason: reason }
   }
 }
@@ -12040,18 +12051,21 @@ fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) ->
           VerifyOneReceiptUnreadable {
             reason: join(["the receipt at this head's address does not decode: ", reason], ""),
           }
-        // LEGACY SHAPES RE-ESTABLISH: they were read, they are this address's, and they carry no
-        // executed population -- the exact condition this node requires the belt to replace by running
-        // the validation again. Their shape_key travels with them so no reader guesses which legacy.
+        // THE SHAPE THIS ADDRESS CANNOT BE RESPONSIBLE FOR. An attempt-level receipt names an attempt,
+        // not this head; a v1 exact-head receipt carries no change_window_identity at all, so it cannot
+        // be matched to a v2 subject. Neither can be recognised as THIS subject's receipt, so neither is
+        // re-established: the belt refuses and leaves the bytes alone, exactly as the exact-head
+        // decision function (`belt_verification_decision`) has always done. The shape is named, so the
+        // reader says which one it met instead of guessing.
         VerificationEvidenceLegacyAttemptLevel { record: _ } =>
-          VerifyOneReceiptLegacyAtThisAddress {
+          VerifyOneReceiptNotAttributable {
             shape_key: belt_verify_one_legacy_shape_attempt_level_word as String,
-            reason: "the receipt at this head's address is an attempt-level legacy receipt, which predates the executed population; the belt re-establishes it as an exact-subject v2 receipt",
+            reason: "the receipt at this head's address is an attempt-level legacy receipt, which names an attempt rather than this head, so the belt cannot recognise it as this subject's and will not overwrite it",
           }
         VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
-          VerifyOneReceiptLegacyAtThisAddress {
+          VerifyOneReceiptNotAttributable {
             shape_key: belt_verify_one_legacy_shape_v1_exact_head_word as String,
-            reason: "the receipt at this head's address is a v1 exact-head legacy receipt, which predates the executed population; the belt re-establishes it as an exact-subject v2 receipt",
+            reason: "the receipt at this head's address is a v1 exact-head receipt, which carries no change-window identity, so it cannot be recognised as this v2 subject's and will not be overwritten",
           }
       }
   }
@@ -12100,6 +12114,31 @@ fn belt_verify_one_recorded_route(mode: BeltVerifyMode, verdict_key: String, det
   }
 }
 
+// WHAT THE GATE AND THE RECORDED ROUTE DECIDE TOGETHER, apart from the machine they run on: the
+// continuation the per-item verify takes. `belt_verify_one_gated` follows exactly this, and `ContinueRun`
+// is the only continuation that reaches the writer -- so a receipt the belt cannot attribute to this
+// subject is never overwritten, and that is a decision a claim can read rather than a property a reader
+// has to trust from a match inside an I/O function.
+type BeltVerifyOneContinuation
+  = ContinueRun
+  | ContinueAnswers { result: BeltVerifyOneResult }
+
+fn belt_verify_one_continuation(
+  gate: VerifyOneGate,
+  mode: BeltVerifyMode,
+  source: VerificationReceiptFileSource,
+) -> BeltVerifyOneContinuation {
+  match gate {
+    VerifyOneRun => ContinueRun
+    VerifyOneRefuse { reason } => ContinueAnswers { result: VerifyOneRefused { reason: reason } }
+    VerifyOneNoOp { verdict_key, detail } =>
+      match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: source) {
+        RecordedAnswers { result } => ContinueAnswers { result: result }
+        RecordedReruns => ContinueRun
+      }
+  }
+}
+
 fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
@@ -12124,16 +12163,15 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAtte
             VerificationSubjectObserved { subject } =>
               {
                 let receipt_source = belt_verification_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, selection: selection)
-                match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
-                  evidence: verification_file_evidence_for(expected: subject, source: receipt_source)
-                )) {
-                  VerifyOneNoOp { verdict_key, detail } =>
-                    match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: receipt_source) {
-                      RecordedAnswers { result } => result
-                      RecordedReruns => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
-                    }
-                  VerifyOneRefuse { reason } => VerifyOneRefused { reason: reason }
-                  VerifyOneRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
+                match belt_verify_one_continuation(
+                  gate: belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+                    evidence: verification_file_evidence_for(expected: subject, source: receipt_source)
+                  )),
+                  mode: mode,
+                  source: receipt_source,
+                ) {
+                  ContinueAnswers { result } => result
+                  ContinueRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
                 }
               }
           }

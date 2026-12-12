@@ -1,0 +1,555 @@
+module test.claim.roadmap.roadmap_verify_one_consumer_witness
+
+// THE HAND-IN SAYS WHAT RAN, AND A REFUSAL SAYS WHY -- AS FIELDS, READ BY THE READERS.
+//
+// A verification hand-in used to carry its executions as a LIST. An empty list answered two different
+// questions at once -- "nothing ran" and "I could not tell what ran" -- and a reader could not tell
+// which it had been handed; a receipt refused by its infrastructure used to be able to carry the word
+// `refused` with no cause, and the reader that must fork on the cause (retry to a bound, or leave it
+// with the operator) had to walk back to the run that wrote it, or guess. These witnesses are read at
+// the consumers the node names: the hand-in reader (`belt_hand_in_executed_population`), the belt's
+// verify decision and refusal reader (`belt_verification_decision`, `belt_verification_refused_cause`),
+// the file-evidence reader (`verification_file_evidence_for`), the shared-computation reader
+// (`shared_computation_reading_of_population`), and the operator's renderer (`verification_evidence_segment`).
+//
+// The discriminating pair throughout is NOTHING RAN versus COULD NOT BE READ. They agree on everything
+// an empty list ever said -- no executions to show -- and differ on the only thing a reader acts on:
+// one is an absence the hand-in established, the other is a fault to chase.
+
+import std.types { Bool, String, NonEmptyStr, CommitSha }
+import std.optional { Present, Absent }
+import std.content_hash {
+  content_hash_of_value,
+  serialize_content_hash,
+  sha256_hex_digest,
+  as_content_hash_cryptographic,
+  ContentHash,
+}
+import extdeps.languages.json.emit {
+  json_int,
+  serialize_json,
+  json_object,
+  json_array,
+  json_kv,
+  json_string,
+  JsonValue,
+  JsonKeyValue,
+}
+import extdeps.languages.json.parse {
+  parse_json_document,
+  JsonDocumentParsed,
+  JsonDocumentUnreadable,
+}
+import gunbc.roadmap.roadmap_validation_oracle {
+  ValidationVerdict,
+  ValidationNotRun,
+  ValidationPassed,
+  ValidationRefused,
+  ValidationRefusalCause,
+  ValidationContractUnspecified,
+  ValidationContractClosesNothing,
+  ValidationOracleUnpinnable,
+  ValidationOracleMissing,
+  ValidationOracleAmbiguous,
+  ValidationOracleUnpinnedDependency,
+  ValidationOracleMoved,
+  ValidationOracleCrossFamilyIdentityIncomparable,
+  ValidationOraclePinUnrecorded,
+  ValidationPinReceiptUnreadable,
+  ValidationCommandUnrealized,
+  ValidationSubjectUnnameable,
+  ValidationCommandRefused,
+  ValidationComputeInfrastructureRefused,
+  ValidationChangeWindowRefused,
+  ValidationNotAgentWork,
+  validation_refusal_cause_key,
+  validation_refusal_cause_detail,
+  validation_refusal_cause_fields,
+  validation_refusal_cause_decode,
+  validation_receipt_json,
+  validation_receipt_decode,
+  ValidationReceiptDecoded,
+  ValidationReceiptUndecodable,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
+  legacy_attempt_refusal_cause,
+  validation_receipt_schema,
+  LegacyAttemptRefused,
+}
+import gunbc.roadmap.roadmap_execution_contract {
+  OperatorExclusiveMode,
+  GunbcClaimValidation,
+  ValidationOperation,
+  ModeledValidationCommand,
+}
+import std.types { FilePath }
+import gunbc.roadmap.roadmap_verification_receipt {
+  VerificationReceipt,
+  ValidationExecution,
+  SharedComputationCitation,
+  ComputationComputed,
+  ExactVerificationReceiptAbsent,
+  ExactVerificationReceiptPresent,
+  ExactVerificationReceiptUnreadable,
+  ExactVerificationReceiptSource,
+  VerificationReceiptPresent,
+  VerificationReceiptAbsent,
+  VerificationReceiptFileSource,
+  VerificationFileDecoded,
+  VerificationFileUnreadable,
+  VerificationEvidenceLegacyAttemptLevel,
+  VerificationEvidenceV1LegacyExactHead,
+  LegacyExactHeadVerificationReceipt,
+  verification_file_evidence_for,
+  HandInPopulationAbsent,
+  HandInPopulationUnreadable,
+  belt_hand_in_executed_population,
+  hand_in_population_establishes_nothing_ran,
+  hand_in_population_was_unreadable,
+  hand_in_executed_population_text,
+  ExecutedPopulation,
+  ExecutedRan,
+  ExecutedNothingRan,
+  ExecutedPopulationUnreadable,
+  executed_population_key,
+  executed_population_text,
+  executed_population_establishes_ran,
+  executed_population_establishes_nothing_ran,
+  executed_population_was_unreadable,
+  executed_ran_executions,
+  executed_population_ran_one,
+  executed_population_join,
+  executed_population_json,
+  executed_population_member,
+  executed_population_state_member,
+  executed_population_unreadable_word,
+  executed_ran_word,
+  executed_ran_member,
+  executed_nothing_ran_word,
+  verification_receipt_json,
+  verification_receipt_decode,
+  VerificationReceiptDecoded,
+  VerificationReceiptUndecodable,
+  verification_receipt_text_classify,
+  VerificationReceiptTextUndecodable,
+  verification_subject_json,
+  verification_receipt_schema,
+  belt_verification_decision,
+  BeltVerificationRun,
+  BeltVerificationDefer,
+  BeltVerificationRefuse,
+  belt_verification_refused_cause,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  SharedComputationPopulationCitations,
+  SharedComputationPopulationEstablishesNone,
+  SharedComputationPopulationUnreadable,
+  shared_computation_citations_of,
+  shared_computation_reading_of_population,
+  belt_verify_one_receipt_observation_of,
+  belt_verify_one_gate,
+  belt_verify_one_recorded_route,
+  VerifyOneReceiptAbsent,
+  VerifyOneReceiptRecorded,
+  VerifyOneReceiptUnreadable,
+  VerifyOneRun,
+  VerifyOneNoOp,
+  VerifyOneRefuse,
+  RecordedAnswers,
+  RecordedReruns,
+  VerifyAsBelt,
+  VerifyAsOperatorResume,
+}
+import gunbc.compute.work_request {
+  work_outcome_wire_unresolved,
+  work_default_build,
+  WorkRefusedByInfrastructure,
+  DependencyNotSucceeded,
+}
+import gunbc.roadmap.roadmap_workflow_progress {
+  verification_evidence_segment,
+  handoff_verification_standing,
+  VerificationSubjectObservation,
+  VerificationSubjectObserved,
+  HandoffVerificationStanding,
+  VerificationOutstanding,
+}
+import test.claim.roadmap.roadmap_verification_receipt_witness {
+  head_a,
+  subject_at,
+  exact_head_receipt,
+}
+
+// ── the real verify-one gate, at the address the belt reads it ───────────────────
+
+fn present_file(text: String) -> VerificationReceiptFileSource {
+  VerificationReceiptPresent { text: text }
+}
+
+fn one_execution() -> ValidationExecution {
+  ValidationExecution {
+    validation: GunbcClaimValidation {
+      entry: "dag/test/claim/exact_head_test.dag" as FilePath,
+      function: "exact_head_holds" as NonEmptyStr,
+    },
+    command: ModeledValidationCommand {
+      label: "gunbc-claim" as NonEmptyStr,
+      program: "/opt/gunbc/bin/gunbc" as FilePath,
+      args: ["test", "--source-root", "dag"],
+    },
+    exit_code: 0,
+    stdout: "true\n",
+    stderr: "",
+    computation: none,
+  }
+}
+
+fn infrastructure_refusal() -> ValidationVerdict {
+  ValidationRefused {
+    cause: ValidationComputeInfrastructureRefused {
+      reason: "the claim run ended refused_by_infrastructure: dependency <build:release:gunbc,claim_batch> ended failed",
+    },
+  }
+}
+
+fn population_ran() -> ExecutedPopulation {
+  exact_head_receipt(head: head_a).executed
+}
+
+fn receipt_at(
+  head: CommitSha,
+  population: ExecutedPopulation,
+  verdict: ValidationVerdict,
+) -> VerificationReceipt {
+  VerificationReceipt {
+    subject: subject_at(head: head),
+    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+    executed: population,
+    verdict: verdict,
+  }
+}
+
+fn text_at(
+  head: CommitSha,
+  population: ExecutedPopulation,
+  verdict: ValidationVerdict,
+) -> String {
+  verification_receipt_json(receipt: receipt_at(head: head, population: population, verdict: verdict))
+}
+
+fn passed_v2_text() -> String {
+  text_at(head: head_a, population: population_ran(), verdict: ValidationPassed {
+    command: "gunbc test //test/claim/roadmap/roadmap_consumer_probe:all",
+    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+  })
+}
+
+fn refused_v2_text() -> String {
+  text_at(head: head_a, population: population_ran(), verdict: infrastructure_refusal())
+}
+
+fn populationless_document_at(head: CommitSha) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: "roadmap-verification-receipt/v2")),
+    json_kv(key: "subject", value: verification_subject_json(subject: subject_at(head: head))),
+    json_kv(
+      key: "oracle_identity",
+      value: json_string(s: serialize_content_hash(hash: content_hash_of_value(value: "pinned-oracle")) as String),
+    ),
+    json_kv(key: "executions", value: json_array(elements: [])),
+  ]))
+}
+
+fn attempt_level_document() -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "schema", value: json_string(s: validation_receipt_schema as String)),
+    json_kv(key: "verdict", value: json_string(s: "refused")),
+    json_kv(key: "detail", value: json_string(s: "the oracle was not pinned")),
+    json_kv(key: "cause_kind", value: json_string(s: "pin-receipt-unreadable")),
+    json_kv(key: "cause_detail", value: json_string(s: "the pin file could not be read")),
+    json_kv(
+      key: "cause_fields",
+      value: json_object(members: [
+        json_kv(key: "detail", value: json_string(s: "the pin file could not be read")),
+      ]),
+    ),
+  ]))
+}
+
+fn gate_refuses(document: String, expecting: String) -> Bool {
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    VerifyOneRefuse { reason } => expecting == "" || string_contains(s: reason, pattern: expecting)
+    _ => false
+  }
+}
+
+fn gate_run(document: String) -> Bool {
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    VerifyOneRun => true
+    _ => false
+  }
+}
+
+// THE REAL GATE, AT THE ADDRESS THE BELT READS. A population-less v2 receipt that names THIS subject
+// settles nothing about what ran, and the only thing that can move the address is the belt re-establishing
+// it -- so a gate that refuses it leaves the receipt stranded and the re-establishment never runs. A shape
+// the belt cannot attribute to this subject (another head's receipt, an attempt-level receipt, a v1 receipt
+// with no change-window identity) is the opposite case: re-establishing THAT overwrites a witness that is
+// not ours to replace.
+test fn the_real_gate_re_establishes_a_matching_population_less_receipt() -> Bool {
+  gate_run(document: populationless_document_at(head: head_a))
+}
+
+test fn the_real_gate_refuses_an_attempt_level_receipt() -> Bool {
+  // An attempt-level receipt names an attempt, not this head: it cannot be recognised as this subject's,
+  // so the belt refuses it and leaves the bytes alone -- the same answer the exact-head decision function
+  // (`belt_verification_decision`) has always given.
+  gate_refuses(document: attempt_level_document(), expecting: "attempt-level")
+}
+
+test fn the_real_gate_refuses_a_population_less_receipt_of_another_subject() -> Bool {
+  // The population-less shape is re-established only for the subject it answers. One head over, it is a
+  // foreign receipt, and a gate that re-established it would overwrite that subject's only witness.
+  gate_refuses(document: populationless_document_at(head: head_b), expecting: "another subject")
+}
+
+
+test fn the_real_gate_refuses_a_v1_exact_head_receipt() -> Bool {
+  // A v1 exact-head receipt carries no change-window identity, so it cannot be matched to a v2 subject at
+  // all. Refused, not re-established.
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: VerificationFileDecoded {
+      evidence: VerificationEvidenceV1LegacyExactHead {
+        legacy: LegacyExactHeadVerificationReceipt {
+          subject: subject_at(head: head_a),
+          oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+          executions: [one_execution()],
+          verdict: ValidationPassed {
+            command: "gunbc test",
+            oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+          },
+        },
+      },
+    },
+  )) {
+    VerifyOneRefuse { reason } =>
+      string_contains(s: reason, pattern: "v1 exact-head") && string_contains(s: reason, pattern: "change-window identity")
+    _ => false
+  }
+}
+
+// THE CONTROLS THAT MUST NOT MOVE. An empty address runs; bytes no hand can read are refused without
+// being overwritten; a recorded verdict answers already-recorded, and only a recorded refusal earns a
+// re-run, and only from the operator's resume.
+test fn the_real_gate_still_refuses_bytes_it_cannot_read() -> Bool {
+  (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: "hand written by another hand"),
+    ),
+  )) {
+    VerifyOneRefuse { reason: _ } => true
+    _ => false
+  })
+    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: VerificationReceiptAbsent,
+      ),
+    )) {
+      VerifyOneRun => true
+      _ => false
+    })
+}
+
+test fn the_recorded_route_answers_a_recorded_pass_at_once_in_both_modes() -> Bool {
+  let passed = passed_v2_text()
+  (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: present_file(text: passed),
+      ),
+    )) {
+      VerifyOneNoOp { verdict_key, detail: _ } => verdict_key == "passed"
+      _ => false
+    })
+    && (match belt_verify_one_recorded_route(
+      mode: VerifyAsBelt,
+      verdict_key: "passed",
+      detail: "gunbc test",
+      source: present_file(text: passed),
+    ) {
+      RecordedAnswers { result: _ } => true
+      RecordedReruns => false
+    })
+    && (match belt_verify_one_recorded_route(
+      mode: VerifyAsOperatorResume,
+      verdict_key: "passed",
+      detail: "gunbc test",
+      source: present_file(text: passed),
+    ) {
+      RecordedAnswers { result: _ } => true
+      RecordedReruns => false
+    })
+}
+
+test fn the_recorded_route_reruns_a_recorded_refusal_only_for_the_operator() -> Bool {
+  let refused = refused_v2_text()
+  (match belt_verify_one_recorded_route(
+      mode: VerifyAsBelt,
+      verdict_key: "refused",
+      detail: "the claim run ended refused_by_infrastructure",
+      source: present_file(text: refused),
+    ) {
+      RecordedAnswers { result: _ } => true
+      RecordedReruns => false
+    })
+    && (match belt_verify_one_recorded_route(
+      mode: VerifyAsOperatorResume,
+      verdict_key: "refused",
+      detail: "the claim run ended refused_by_infrastructure",
+      source: present_file(text: refused),
+    ) {
+      RecordedReruns => true
+      RecordedAnswers { result: _ } => false
+    })
+}
+// ------------------------------------------------------------------ THE CAUSE'S FIELDS ARE AN OBJECT
+
+fn cause_decodes(kind: String, fields_text: String) -> Bool {
+  match parse_json_document(s: fields_text) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(cause_kind: kind, cause_fields: fields) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+// EVERY ARM'S FIELDS MUST BE AN OBJECT, FIELDLESS ONES INCLUDED. `null`, a string and an array each
+// carry no fields, and a cause whose fields were lost is not a cause that had none: the difference is
+// whether the reader can tell a fieldless cause from a truncated one. CONTROL on the right of each: the
+// same kind with the object it really carries -- an empty one for a fieldless cause -- parses.
+test fn a_refusal_cause_whose_fields_are_not_an_object_does_not_parse() -> Bool {
+  !cause_decodes(kind: "contract-unspecified", fields_text: "null")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "\"fields\"")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "[]")
+    && !cause_decodes(kind: "contract-unspecified", fields_text: "[1, 2]")
+    && cause_decodes(kind: "contract-unspecified", fields_text: "{}")
+    && !cause_decodes(kind: "compute-infrastructure-refused", fields_text: "null")
+    && !cause_decodes(kind: "pin-receipt-unreadable", fields_text: "\"the pin file is empty\"")
+    && cause_decodes(kind: "pin-receipt-unreadable", fields_text: "{\"detail\": \"the pin file is empty\"}")
+}
+
+// THE IMPORTS FIELD IS THE LIST OR THE CAUSE REFUSES. Three imports come back as three imports -- a
+// reader never has to guess whether an empty list means "no unpinned imports" or "the field was lost".
+// Missing, string-shaped, holding a non-string, or duplicated each refuse the whole cause.
+test fn the_unpinned_imports_field_is_the_list_it_was_or_the_cause_refuses() -> Bool {
+  let cause = ValidationOracleUnpinnedDependency {
+    entry: "dag/test/claim/x_test.dag",
+    imports: ["std.types", "gunbc.std.map", "extdeps.pin"],
+  }
+  let wire = serialize_json(v: validation_refusal_cause_fields(cause: cause))
+  (match parse_json_document(s: wire) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(
+        cause_kind: validation_refusal_cause_key(cause: cause),
+        cause_fields: fields,
+      ) {
+        Absent => false
+        Present { value: read_back } =>
+          match read_back {
+            ValidationOracleUnpinnedDependency { entry: e, imports } =>
+              (e == "dag/test/claim/x_test.dag")
+                && (count(imports) == 3)
+                && (count(filter(imports, i => i == "std.types")) == 1)
+                && (count(filter(imports, i => i == "gunbc.std.map")) == 1)
+                && (count(filter(imports, i => i == "extdeps.pin")) == 1)
+            _ => false
+          }
+      }
+  })
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+    ])))
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+      json_kv(key: "imports", value: json_string(s: "std.types\ngunbc.std.map")),
+    ])))
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+      json_kv(key: "imports", value: json_array(elements: [json_string(s: "std.types"), json_int(n: 1)])),
+    ])))
+    && !unpinned_cause_decodes(serialize_json(v: json_object(members: [
+      json_kv(key: "entry", value: json_string(s: "dag/test/claim/x_test.dag")),
+      json_kv(key: "imports", value: json_array(elements: [json_string(s: "std.types")])),
+      json_kv(key: "imports", value: json_array(elements: [json_string(s: "extdeps.pin")])),
+    ])))
+}
+
+fn unpinned_cause_decodes(document: String) -> Bool {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(cause_kind: "oracle-unpinned-dependency", cause_fields: fields) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}
+
+// A MOVED ORACLE CARRIES WHATEVER FAMILY ITS HASHES ARE. The wire is `serialize_content_hash`'s, which
+// writes a sha256 with its prefix and a structural fingerprint as bare hex; a reader that only knew the
+// sixteen-hex family would turn the cryptographic side into nothing -- or, worse, into a guess. This
+// specimen is genuinely cross-family: one side sha256, the other the structural family.
+test fn a_moved_cause_carries_both_hash_families_over_the_wire() -> Bool {
+  match sha256_hex_digest(hex: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") {
+    Absent => false
+    Present { value: digest } => {
+      let cause = ValidationOracleMoved {
+        expected: as_content_hash_cryptographic(digest: digest),
+        observed: content_hash_of_value(value: "observed-structural-oracle"),
+      }
+      let wire = serialize_json(v: validation_refusal_cause_fields(cause: cause))
+      string_contains(s: wire, pattern: "sha256:")
+        && (match parse_json_document(s: wire) {
+          JsonDocumentUnreadable { gap: _ } => false
+          JsonDocumentParsed { value: fields } =>
+            match validation_refusal_cause_decode(cause_kind: "oracle-moved", cause_fields: fields) {
+              Absent => false
+              Present { value: read_back } =>
+                serialize_json(v: validation_refusal_cause_fields(cause: read_back)) == wire
+            }
+        })
+        // CONTROL on the malformed side: a hash that is not a hash refuses the cause rather than
+        // becoming a hash of no family.
+        && !hash_cause_decodes(serialize_json(v: json_object(members: [
+          json_kv(key: "expected", value: json_string(s: "not-a-hash")),
+          json_kv(key: "observed", value: json_string(s: "0123456789abcdef")),
+        ])))
+    }
+  }
+}
+
+fn hash_cause_decodes(document: String) -> Bool {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: _ } => false
+    JsonDocumentParsed { value: fields } =>
+      match validation_refusal_cause_decode(cause_kind: "oracle-moved", cause_fields: fields) {
+        Absent => false
+        Present { value: _ } => true
+      }
+  }
+}

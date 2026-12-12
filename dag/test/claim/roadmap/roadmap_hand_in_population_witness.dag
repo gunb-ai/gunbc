@@ -149,6 +149,8 @@ import gunbc.roadmap.roadmap_verification_receipt {
   BeltVerificationDefer,
   BeltVerificationRefuse,
   belt_verification_refused_cause,
+  SharedComputationCitation,
+  ComputationComputed,
 }
 import gunbc.roadmap.roadmap_belt_actuate {
   SharedComputationPopulationCitations,
@@ -158,9 +160,14 @@ import gunbc.roadmap.roadmap_belt_actuate {
   shared_computation_reading_of_population,
   belt_claim_run_evidence,
   belt_claim_run_population,
+  belt_claim_run_uncorroborated,
   belt_verify_one_receipt_observation_of,
   belt_verify_one_gate,
   belt_verify_one_recorded_route,
+  belt_verify_one_continuation,
+  belt_verify_one_legacy_shape_attempt_level_word,
+  ContinueRun,
+  ContinueAnswers,
   VerifyOneReceiptAbsent,
   VerifyOneReceiptRecorded,
   VerifyOneReceiptLegacyAtThisAddress,
@@ -1157,6 +1164,75 @@ test fn the_population_join_never_lets_a_nothing_ran_erase_a_ran_unit() -> Bool 
     && executed_population_was_unreadable(population: unreadable_then_ran)
 }
 
+// THE ARMS THAT CANNOT CORROBORATE A RUN DECIDE THE POPULATION IN THIS FUNCTION. The compute result has
+// three arms that leave a run's executions uncorroborated -- a citation that could not be built, a host
+// record that was not written, an ending the ending vocabulary does not read -- and each joins its gap
+// through `belt_claim_run_uncorroborated`, which the belt itself calls. A run that submitted, then lost
+// its citation, does not keep the population the submission seemed to establish: the gap makes the
+// population unreadable and names itself, and neither an earlier established nothing-ran nor an earlier
+// ran survives it. The cited submission is read here too, so the two halves of the same decision --
+// citation present, citation absent -- are witnessed side by side.
+test fn an_uncorroborated_claim_run_leaves_no_earlier_confidence() -> Bool {
+  let cited_submission = belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: belt_claim_run_evidence(
+      document: join(["PASS alpha_holds", "PASS beta_holds"], "\n"),
+      covered: covered_two(),
+      command: one_execution().command,
+      citation: present_citation(),
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: "PASS alpha_holds\nPASS beta_holds"),
+  )
+  let lost_citation = belt_claim_run_uncorroborated(
+    prior: population_ran(),
+    gap: "the claim ran as compute work but its shared computation could not be cited (no subject tree or identity in the outcome), so what ran is not readable",
+  )
+  let lost_host_record = belt_claim_run_uncorroborated(
+    prior: population_nothing_ran(),
+    gap: "the claim run ended refused_by_infrastructure without a written host record, so its executions could not be recorded",
+  )
+  let unreadable_ending = belt_claim_run_uncorroborated(
+    prior: population_ran(),
+    gap: "the claim run reported ending banana, which the compute ending vocabulary does not read, so no execution of this run can be corroborated",
+  )
+  // A submission the provider cites is read as what it ran -- the citation does not have to be guessed
+  // at, and its absence (below) does not turn the submission back into a nothing-ran.
+  executed_population_establishes_ran(population: cited_submission)
+    && (count(executed_ran_executions(population: cited_submission)) == 2)
+    && all(
+      executed_ran_executions(population: cited_submission),
+      e => match e.computation {
+        Present { value: c } =>
+          (c.outcome_identity == "outcome-cited")
+            && ((c.request_key as String) == "request-key-cited")
+            && ((c.subject_tree as String) == "tree-cited")
+        Absent => false
+      },
+    )
+    && executed_population_was_unreadable(population: lost_citation)
+    && !executed_population_establishes_ran(population: lost_citation)
+    && !executed_population_establishes_nothing_ran(population: lost_citation)
+    && string_contains(s: executed_population_text(population: lost_citation), pattern: "could not be cited")
+    && executed_population_was_unreadable(population: lost_host_record)
+    && !executed_population_establishes_nothing_ran(population: lost_host_record)
+    && string_contains(s: executed_population_text(population: lost_host_record), pattern: "without a written host record")
+    && executed_population_was_unreadable(population: unreadable_ending)
+    && string_contains(s: executed_population_text(population: unreadable_ending), pattern: "does not read")
+}
+
+fn present_citation() -> SharedComputationCitation? {
+  Present {
+    value: SharedComputationCitation {
+      request_key: "request-key-cited" as NonEmptyStr,
+      outcome_identity: "outcome-cited",
+      subject_tree: "tree-cited" as NonEmptyStr,
+      origin: ComputationComputed,
+    },
+  }
+}
+
 // WHAT THE PROVIDER'S DOCUMENT REPORTS ABOUT ITS OWN REFUSAL, as five different answers. A refusal
 // whose cause is missing, duplicated or not a string is UNREADABLE -- it never becomes "a refusal with
 // an empty cause", which is the empty host record wearing a cause's clothes. An unknown kind never
@@ -1413,6 +1489,18 @@ fn attempt_level_document() -> String {
   ]))
 }
 
+fn gate_refuses(document: String, expecting: String) -> Bool {
+  match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+    evidence: verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: document),
+    ),
+  )) {
+    VerifyOneRefuse { reason } => expecting == "" || string_contains(s: reason, pattern: expecting)
+    _ => false
+  }
+}
+
 fn gate_for(document: String) -> Bool {
   match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
     evidence: verification_file_evidence_for(
@@ -1431,9 +1519,88 @@ fn gate_for(document: String) -> Bool {
 // exact-head receipt were each read as "unreadable", which the gate answered by refusing; the address
 // kept a receipt nothing could act on and the re-establishment never ran. Now they answer Run, and the
 // shape key says which legacy it was.
-test fn the_verify_one_gate_re_establishes_every_legacy_shape_at_its_address() -> Bool {
+test fn the_matching_population_less_receipt_re_establishes_through_the_gate() -> Bool {
+  // THE RECEIPT THAT IS THIS SUBJECT'S, AND SAYS NOTHING ABOUT WHAT RAN, IS RE-ESTABLISHED. It was read,
+  // it parsed, it names this head and this change window, and its only defect is that it predates the
+  // executed population -- so the gate sends the belt to run the validation again rather than refusing a
+  // document whose bytes are perfectly good. Through the chain the belt uses, not a hand-written
+  // observation: `verification_file_evidence_for` -> `belt_verify_one_receipt_observation_of` ->
+  // `belt_verify_one_gate`.
   gate_for(document: populationless_document_at(head: head_a))
-    && gate_for(document: attempt_level_document())
+    // The reader says WHAT IT MET rather than that it could not read it: the file reader's own answer is
+    // the legacy shape, named by key, with a reason that says the document belongs to THIS subject.
+    && (match verification_file_evidence_for(
+      expected: subject_at(head: head_a),
+      source: present_file(text: populationless_document_at(head: head_a)),
+    ) {
+      VerificationFileLegacyShape { shape_key, reason } =>
+        shape_key == (verification_file_legacy_shape_without_population_word as String)
+          && string_contains(s: reason, pattern: "THIS subject")
+      _ => false
+    })
+    // The shape travels with the decision into the belt's own observation, so no reader guesses which
+    // legacy the belt met, and the belt's reason says what is missing rather than that it failed.
+    && (match belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: present_file(text: populationless_document_at(head: head_a)),
+      ),
+    ) {
+      VerifyOneReceiptLegacyAtThisAddress { shape_key, reason } =>
+        shape_key == (verification_file_legacy_shape_without_population_word as String)
+          && string_contains(s: reason, pattern: "no executed population")
+      _ => false
+    })
+    // An empty address runs too -- the legacy shape joins it rather than being refused beside it.
+    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: VerificationReceiptAbsent,
+      ),
+    )) {
+      VerifyOneRun => true
+      _ => false
+    })
+    // And a receipt that is not this subject's is not re-established: the same document one head over is
+    // a foreign receipt, which the subject match settles before any shape is trusted.
+    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: present_file(text: populationless_document_at(head: head_b)),
+      ),
+    )) {
+      VerifyOneRefuse { reason } => string_contains(s: reason, pattern: "another subject")
+      _ => false
+    })
+}
+test fn the_verify_one_gate_refuses_every_shape_it_cannot_attribute_without_overwrite() -> Bool {
+  // FOREIGN AND UNREADABLE BYTES REFUSE. A receipt bound to another head is not this head's receipt;
+  // bytes no reader could take the meaning of are the one witness to why the address is wrong.
+  (gate_refuses(document: text_at(head: head_b, population: population_ran(), verdict: ValidationPassed {
+    command: "gunbc test",
+    oracle_identity: content_hash_of_value(value: "pinned-oracle"),
+  }), expecting: "another subject"))
+    && (gate_refuses(document: "{\"schema\": ", expecting: ""))
+    // A LEGACY SHAPE IS NOT A LICENSE TO OVERWRITE. The population-less shape is re-established only
+    // when its own subject matches; the same shape answering another head is refused exactly as a
+    // current receipt bound to that head is, because overwriting it destroys the only witness that
+    // subject has.
+    && (gate_refuses(document: populationless_document_at(head: head_b), expecting: "another subject"))
+    // THE SHAPES THAT CANNOT BE ATTRIBUTED TO THIS HEAD AT ALL: an attempt-level receipt names an
+    // attempt, and a v1 exact-head receipt carries no change-window identity, so neither can be
+    // recognised as this v2 subject's. They refuse -- as the exact-head decision function has always
+    // refused them -- and the shape is named, so the reader says which one it met.
+    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+      evidence: verification_file_evidence_for(
+        expected: subject_at(head: head_a),
+        source: present_file(text: attempt_level_document()),
+      ),
+    )) {
+      VerifyOneRefuse { reason } =>
+        string_contains(s: reason, pattern: "attempt-level")
+          && string_contains(s: reason, pattern: "will not overwrite it")
+      _ => false
+    })
     && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
       evidence: VerificationFileDecoded {
         evidence: VerificationEvidenceV1LegacyExactHead {
@@ -1449,71 +1616,94 @@ test fn the_verify_one_gate_re_establishes_every_legacy_shape_at_its_address() -
         },
       },
     )) {
-      VerifyOneRun => true
+      VerifyOneRefuse { reason } =>
+        string_contains(s: reason, pattern: "v1 exact-head") && string_contains(s: reason, pattern: "change-window identity")
       _ => false
     })
-    // An empty address runs too -- the legacy shapes join it rather than being refused beside it.
-    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
-      evidence: verification_file_evidence_for(
-        expected: subject_at(head: head_a),
-        source: VerificationReceiptAbsent,
-      ),
-    )) {
-      VerifyOneRun => true
-      _ => false
-    })
-    // The adapter carries the shape key with it, so no reader has to infer which legacy this is.
+    // The observation names the family, so a reader never has to infer it from a reason string alone.
     && (match belt_verify_one_receipt_observation_of(
       evidence: verification_file_evidence_for(
         expected: subject_at(head: head_a),
-        source: present_file(text: populationless_document_at(head: head_a)),
+        source: present_file(text: attempt_level_document()),
       ),
     ) {
-      VerifyOneReceiptLegacyAtThisAddress { shape_key, reason: _ } =>
-        shape_key == (verification_file_legacy_shape_without_population_word as String)
-      _ => false
-    })
-    && (match belt_verify_one_receipt_observation_of(
-      evidence: VerificationFileDecoded {
-        evidence: VerificationEvidenceLegacyAttemptLevel {
-          record: LegacyAttemptRefused {
-            cause: ValidationComputeInfrastructureRefused { reason: "the build did not succeed" },
-          },
-        },
-      },
-    ) {
-      VerifyOneReceiptLegacyAtThisAddress { shape_key: _, reason } =>
-        string_contains(s: reason, pattern: "attempt-level")
+      VerifyOneReceiptNotAttributable { shape_key, reason: _ } =>
+        shape_key == (belt_verify_one_legacy_shape_attempt_level_word as String)
       _ => false
     })
 }
 
-// FOREIGN AND UNREADABLE RECEIPTs STILL REFUSE, AND NOTHING IS WRITTEN OVER THEM. A receipt bound to
-// another head is not this head's receipt; bytes no reader could take the meaning of are the one witness
-// to why the address is wrong. Overwriting either -- which is what a Run would do -- destroys it.
-test fn the_verify_one_gate_refuses_a_foreign_or_unreadable_receipt_without_overwrite() -> Bool {
-  (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
-    evidence: verification_file_evidence_for(
-      expected: subject_at(head: head_a),
-      source: present_file(text: text_at(head: head_b, population: population_ran(), verdict: ValidationPassed {
-        command: "gunbc test",
-        oracle_identity: content_hash_of_value(value: "pinned-oracle"),
-      })),
-    ),
-  )) {
-    VerifyOneRefuse { reason } => string_contains(s: reason, pattern: "another subject")
-    _ => false
+// THE COMPOSED DECISION IS WHERE "NO OVERWRITE" LIVES. `belt_verify_one_gated` follows
+// `belt_verify_one_continuation`, and `ContinueRun` is the only continuation that reaches the writer; so
+// the refusal above is not a courtesy -- it is the arm that keeps the bytes. A claim reads the
+// composition itself rather than a reader trusting a match buried in an I/O function.
+test fn the_composed_continuation_is_the_only_road_to_the_writer() -> Bool {
+  let refused_source = present_file(text: refused_v2_text())
+  let passed_source = present_file(text: passed_v2_text())
+  // A receipt the belt cannot attribute refuses, and the continuation does not run.
+  (match belt_verify_one_continuation(
+    gate: belt_verify_one_gate(observation: VerifyOneReceiptNotAttributable {
+      shape_key: belt_verify_one_legacy_shape_attempt_level_word as String,
+      reason: "an attempt-level receipt names an attempt",
+    }),
+    mode: VerifyAsBelt,
+    source: refused_source,
+  ) {
+    ContinueAnswers { result: VerifyOneRefused { reason: _ } } => true
+    ContinueAnswers { result: _ } => false
+    ContinueRun => false
   })
-    && (match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
-      evidence: verification_file_evidence_for(
-        expected: subject_at(head: head_a),
-        source: present_file(text: "{\"schema\": "),
-      ),
-    )) {
-      VerifyOneRefuse { reason: _ } => true
+    && (match belt_verify_one_continuation(
+      gate: belt_verify_one_gate(observation: VerifyOneReceiptUnreadable { reason: "malformed" }),
+      mode: VerifyAsOperatorResume,
+      source: refused_source,
+    ) {
+      ContinueAnswers { result: VerifyOneRefused { reason: _ } } => true
+      ContinueRun => false
+      _ => false
+    })
+    // A recognised legacy shape of this subject is the one case that re-establishes: it runs.
+    && (match belt_verify_one_continuation(
+      gate: belt_verify_one_gate(observation: VerifyOneReceiptLegacyAtThisAddress {
+        shape_key: verification_file_legacy_shape_without_population_word as String,
+        reason: "population-less for this subject",
+      }),
+      mode: VerifyAsBelt,
+      source: refused_source,
+    ) {
+      ContinueRun => true
+      _ => false
+    })
+    // A recorded pass answers both modes without running; a recorded refusal re-runs only for the
+    // operator's resume.
+    && (match belt_verify_one_continuation(
+      gate: belt_verify_one_gate(observation: VerifyOneReceiptRecorded { verdict_key: "passed", detail: "gunbc test" }),
+      mode: VerifyAsOperatorResume,
+      source: passed_source,
+    ) {
+      ContinueAnswers { result: VerifyOneAlreadyRecorded { verdict_key, detail: _ } } => verdict_key == "passed"
+      ContinueRun => false
+      _ => false
+    })
+    && (match belt_verify_one_continuation(
+      gate: belt_verify_one_gate(observation: VerifyOneReceiptRecorded { verdict_key: "refused", detail: "the claim run ended refused_by_infrastructure" }),
+      mode: VerifyAsOperatorResume,
+      source: refused_source,
+    ) {
+      ContinueRun => true
+      _ => false
+    })
+    && (match belt_verify_one_continuation(
+      gate: belt_verify_one_gate(observation: VerifyOneReceiptRecorded { verdict_key: "refused", detail: "the claim run ended refused_by_infrastructure" }),
+      mode: VerifyAsBelt,
+      source: refused_source,
+    ) {
+      ContinueAnswers { result: VerifyOneAlreadyRecorded { verdict_key, detail: _ } } => verdict_key == "refused"
+      ContinueRun => false
       _ => false
     })
 }
+
 
 // THE COMPOSED DECISION, PER MODE. The gate and the recorded route decide together: a recorded pass or
 // fail answers the belt and the operator alike that the head is settled, and only a recorded REFUSAL

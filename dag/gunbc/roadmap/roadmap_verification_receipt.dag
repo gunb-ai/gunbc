@@ -2013,15 +2013,32 @@ fn verification_file_evidence_for(
           VerificationFileDecoded {
             evidence: VerificationEvidenceV1LegacyExactHead { legacy: legacy },
           }
-        VerificationReceiptTextExactHeadWithoutPopulation { legacy: _ } =>
-          // A LEGACY SHAPE, NOT AN UNREADABLE FILE. The file was read, the document parsed, and what
-          // it says is that it predates the executed population -- which settles nothing about this
-          // head and is the belt's cue to re-establish the receipt, not a corruption to refuse. Reading
-          // it as unreadable strands it: the verify-one gate refuses, the re-establishment never runs,
-          // and the address keeps a receipt nothing can act on.
-          VerificationFileLegacyShape {
-            shape_key: verification_file_legacy_shape_without_population_word as String,
-            reason: "the verification receipt at this path is of the population-less shape, so it establishes nothing about what executed; the belt re-runs the validation for this subject",
+        VerificationReceiptTextExactHeadWithoutPopulation { legacy } =>
+          // A LEGACY SHAPE, NOT AN UNREADABLE FILE -- but only for the subject it answers. The file was
+          // read, the document parsed, and what it says is that it predates the executed population,
+          // which settles nothing about this head and is the belt's cue to re-establish the receipt.
+          // Reading it as unreadable strands it: the verify-one gate refuses, the re-establishment never
+          // runs, and the address keeps a receipt nothing can act on. Re-establishing it *blind* would be
+          // worse: the belt would overwrite another subject's only witness. So the subject the document
+          // declares is matched, exactly as a current receipt's is, and a mismatch is the foreign-subject
+          // refusal rather than a re-establishment.
+          match verification_subject_match(
+            expected: expected,
+            found: legacy.subject,
+          ) {
+            VerificationSubjectDiffers { field, expected: e, found: f } =>
+              VerificationFileDecoded {
+                evidence: VerificationEvidenceForAnotherSubject {
+                  field: field,
+                  expected: e,
+                  found: f,
+                },
+              }
+            VerificationSubjectMatches =>
+              VerificationFileLegacyShape {
+                shape_key: verification_file_legacy_shape_without_population_word as String,
+                reason: "the verification receipt at this path is of the population-less shape for THIS subject, so it establishes nothing about what executed; the belt re-runs the validation and writes the receipt afresh",
+              }
           }
         VerificationReceiptTextExactHead { receipt } =>
           VerificationFileDecoded {
