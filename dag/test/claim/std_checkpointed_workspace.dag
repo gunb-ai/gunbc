@@ -544,13 +544,22 @@ test fn a_policy_must_order_target_deadline_and_window() -> Bool {
 // was 2. The positive control is the round trip through the mints: what this module writes, it reads
 // back -- and the value it reads back is a writer that the attempt, key and generation derivations
 // admitted, not a field literal.
-test fn the_deleted_int_epoch_encoding_is_never_read_back_as_an_owner() -> Bool {
+//
+// ONE LEG PER LABEL, so a red's failure is ATTRIBUTED and not merely observed. This used to be one
+// label conjoining six assertions: a red that stopped the derivations refusing could then make the
+// label fail through the hostile-part leg while the old-format legs were never separately shown to
+// flip. Four labels now, each judging one class of body; the old-format label flips under a red that
+// touches the old-format guard alone (see the PR's second red branch), and the hostile-part label
+// under the guard that admits a scanned text.
+
+// THE POSITIVE CONTROL OF THE WHOLE GROUP: a revision this module wrote decodes back to the writer its
+// derivations admitted, at the same generation, with the same entry, and re-encodes to its own bytes.
+test fn a_committed_revision_decodes_back_to_the_writer_its_derivations_admitted() -> Bool {
   match witness_writers() {
     Absent => false
     Present { value: fx } => {
       let rev1 = rev_on(w: fx.ops1)
-      let line = workspace_entry_line(entry: WorkspaceEntry { path: "src/main.rs", chunk: FabricBlobAddress { key: chunk_digest() }, size: byte_size(count: 12) })
-      let reads_back = match workspace_head_entry_decode(object: obj(e: rev1)) {
+      match workspace_head_entry_decode(object: obj(e: rev1)) {
         Absent => false
         Present { value: decoded } => match decoded {
           WorkspaceRevision { writer: w, parent: _, entries: es } =>
@@ -561,39 +570,52 @@ test fn the_deleted_int_epoch_encoding_is_never_read_back_as_an_owner() -> Bool 
           _ => false
         }
       }
-      // The old revision body: same kind literal, same entry line, the writer spelled the way S5 deleted.
-      let old_revision_body = join(["workspace.revision;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";", line], "")
-      let old_revision = match workspace_head_entry_decode(object: FabricObject { links: [], body: old_revision_body as NonEmptyStr }) {
-        Absent => true
-        Present { value: _ } => false
-      }
-      let old_fence_body = join(["workspace.fence;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";"], "")
-      let old_fence = match workspace_head_entry_decode(object: FabricObject { links: [], body: old_fence_body as NonEmptyStr }) {
-        Absent => true
-        Present { value: _ } => false
-      }
-      // A body that DOES carry the new key tag but declares a length its text does not fill, or a
-      // generation with no digits, is the same absence: the reader never invents a shorter key or a
-      // generation of one.
-      let key_length_overruns = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K9:opsS6:worker;g1;" as NonEmptyStr }) {
-        Absent => true
-        Present { value: _ } => false
-      }
-      let generation_without_digits = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K15:A3:opsS6:worker;g;" as NonEmptyStr }) {
-        Absent => true
-        Present { value: _ } => false
-      }
-      // A body whose writer spells a HOSTILE part -- a subject carrying a path separator and a slot
-      // that is the parent directory -- is framed correctly (the declared length matches its text and
-      // the generation is a digit), so the only thing that can refuse it is the derivation that would
-      // have minted the identity. THE RED COMMIT hands the scanned text straight to the identity and
-      // this arm reads an owner back.
-      let hostile_part = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K13:A3:a/bS4:../x;g1;" as NonEmptyStr }) {
-        Absent => true
-        Present { value: _ } => false
-      }
-      reads_back && old_revision && old_fence && key_length_overruns && generation_without_digits && hostile_part
     }
+  }
+}
+
+// THE DELETED ENCODING, AND NOTHING ELSE, IS WHAT THIS LABEL REFUSES. Both old bodies -- a revision
+// and a fence -- carry the SAME entry line and length prefixes a live body carries and differ only in
+// the writer field (`W<len>:<workspace>;epoch=<n>`, the S5-deleted spelling). Each is absence. A red
+// that lets the reader accept the old `W` tag again flips THIS label and no other.
+test fn the_deleted_int_epoch_body_decodes_to_no_owner() -> Bool {
+  let line = workspace_entry_line(entry: WorkspaceEntry { path: "src/main.rs", chunk: FabricBlobAddress { key: chunk_digest() }, size: byte_size(count: 12) })
+  let old_revision_body = join(["workspace.revision;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";", line], "")
+  let old_revision = match workspace_head_entry_decode(object: FabricObject { links: [], body: old_revision_body as NonEmptyStr }) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let old_fence_body = join(["workspace.fence;W", to_string(length("ops")), ":", "ops", ";epoch=", to_string(2), ";"], "")
+  let old_fence = match workspace_head_entry_decode(object: FabricObject { links: [], body: old_fence_body as NonEmptyStr }) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  old_revision && old_fence
+}
+
+// A body that DOES carry the new key tag but declares a length its text does not fill, or a generation
+// with no digits, is the same absence: the reader never invents a shorter key or a generation of one.
+test fn a_key_field_overrunning_its_length_or_a_digitless_generation_decodes_to_no_owner() -> Bool {
+  let key_length_overruns = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K9:opsS6:worker;g1;" as NonEmptyStr }) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  let generation_without_digits = match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K15:A3:opsS6:worker;g;" as NonEmptyStr }) {
+    Absent => true
+    Present { value: _ } => false
+  }
+  key_length_overruns && generation_without_digits
+}
+
+// A body whose writer spells a HOSTILE part -- a subject carrying a path separator and a slot that is
+// the parent directory -- is framed correctly (the declared length matches its text and the generation
+// is a digit), so the only thing that can refuse it is the derivation that would have minted the
+// identity. THE RED COMMIT hands the scanned text straight to the identity and THIS arm reads an owner
+// back.
+test fn a_body_whose_writer_spells_a_hostile_part_decodes_to_no_owner() -> Bool {
+  match workspace_head_entry_decode(object: FabricObject { links: [], body: "workspace.revision;K13:A3:a/bS4:../x;g1;" as NonEmptyStr }) {
+    Absent => true
+    Present { value: _ } => false
   }
 }
 

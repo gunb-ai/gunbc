@@ -341,6 +341,13 @@ fn reusable_computation_key_eq(left: ReusableComputationKey, right: ReusableComp
 // std.durable_compare_and_set `cas_generation`, which refuses a generation below the family's first.
 // That closes, at this boundary, what std.durable_compare_and_set declares as its own deferred rung:
 // a writer holding generation zero has no fence to present, and here it gets no writer.
+//
+// THE GENERATION IS SUPPLIED HERE, AND NOTHING IN THIS MODULE CLAIMS WHERE IT CAME FROM. Every form
+// above is derived from the key; the generation is the writer's one input, and what establishes that
+// it is the NEXT generation of this attempt's durable counter is the durable binding's job (S5 leaves
+// L2 and L3), not this declaration's. A caller that supplies a generation the counter does not
+// authorize is caught by the shared compare-and-set at the head (std.checkpointed_workspace's advance carries
+// `fence_admits_current` and the successor rule), not by a provenance claim here.
 
 // The counter family this carrier's fences belong to. Named from its own identity, as every form in
 // std.durable_fence's declared roster does.

@@ -74,19 +74,52 @@ import std.fabric_storage {
 // store-side walk. Chunk addresses live in the body: they name blob-plane objects, which are not
 // metadata-plane objects and so are not links the metadata store may walk (std.fabric_blob).
 //
-// CONSUMERS, A DECLARED FRONTIER (gunbc.design_argument::consumption). Executed today only by test.claim.std_checkpointed_workspace
-// over supplied values. The real-path consumers are, by name:
+// CONSUMERS (gunbc.design_argument::consumption). Executed by test.claim.std_checkpointed_workspace over supplied
+// values, and by one real-path consumer:
 //   * the demo stage-1 restore entry (create, edit, barrier, destroy, recreate):
 //     gunbc.fabric.workspace_checkpoint_instrument workspace_checkpoint_restore_wet, which commits
 //     through workspace_advance_plan, workspace_commit_classify and workspace_state_after_commit and
 //     restores through workspace_head_entry_decode, workspace_stored_entry_of and
-//     workspace_restore_point over the R2 head's closure. It is the pairing claim the witness rule
-//     demands, and it REFUSES before any advance until the R2 head's CAS ground is cited
-//     (gunbc.fabric.fabric_storage_r2_head r2_head_cas_admission) and the workspace credentials are pinned
-//     (gunbc.cloudflare.r2_origin fabric_workspace_standing); until both hold the supplied-value
-//     witnesses remain the only execution of the commit and restore arms;
+//     workspace_restore_point over the R2 head's closure. Its head CAS ground IS admitted today:
+//     gunbc.fabric.fabric_storage_r2_head r2_head_cas_ground supplies
+//     extdeps.cloudflare.r2 r2_put_object_conditional_standing (CitedToAuthority) and
+//     gunbc.cloudflare.r2_conditional_put_race_probe r2_conditional_put_linearizability_ground, which judges the
+//     committed 200-round race receipt to ObservedByReceipt -- both owe no read, so
+//     r2_head_cas_admission answers R2HeadCasAdmittedArm and the admitted branch of
+//     workspace_instrument_commit_admitted puts the object and advances the head. The bucket's standing is
+//     likewise allocated with both credentials pinned (gunbc.cloudflare.r2_origin fabric_workspace_standing,
+//     OriginCredentialPinned read and write). A supplied R2HeadCasNotGrounded still refuses before any
+//     byte moves -- that arm is what test.claim.workspace_checkpoint_instrument exercises;
 //   * the control-plane reconciler that publishes WorkspaceFence entries (docs/plans/
 //     workspace-control-plane.md, gunbc#13084). TRIGGER: the same head realization on main.
+
+// THE OLD HEAD NAME AND THE OLD ENTRY TAG ARE GONE, AND WHAT THEY LEFT IS DISPOSABLE (S5 leaf
+// L1, node attempt-workspace-keyed-and-fenced; the disposition the reviewer asked for). This leaf
+// replaced the head name (workspace_head_name now carries the structured key, not a free spelling)
+// and the entry encoding (workspace_head_entry_decode admits `K<len>:<key>` and never the old
+// `W<len>:<ws>;epoch=<n>`). Nothing here migrates or reads the old shapes, and the reason is a
+// DISPOSITION, not an impossibility claim: the only code in this repository that ever wrote a
+// workspace head or entry object is the instrument. The census, at b40e639c933 over `git grep` of
+// `dag/`: `workspace_head_name` is turned into a stored key in exactly one place,
+// gunbc.fabric.workspace_checkpoint_instrument workspace_head_key (`heads/` + that name), and the only
+// writer of those keys and of entry objects is
+// gunbc.fabric.workspace_checkpoint_instrument workspace_instrument_commit_admitted, which puts
+// `workspace_plan_object` and advances that head -- and that instrument's writer is MINTED from a run
+// identity (workspace_instrument_writer: subject `<stage>-<run>`, the one declared slot
+// "checkpoint-worker"), so every object it ever wrote is a stage-0/stage-1 RUN'S OWN artifact under a
+// run-named attempt. gunbc.instruments.workspace_entry_decode_scaling builds the same object in memory and
+// reaches no store (its only host call is a monotonic reading), and the blob plane writes a DIFFERENT
+// key family -- content-addressed chunk/source keys
+// (gunbc.fabric.fabric_blob_r2 fabric_workspace_chunk_key, fabric_workspace_source_key) whose names carry no
+// encoding to migrate. So any old head or entry bytes that exist are run-owned instrument residue, and
+// the disposition is: DISPOSABLE, not read, not migrated, deliberately not listed -- the live
+// `gunbai-fabric-workspace` bucket is a real store and reading it is not needed for this disposition.
+// WHAT REMAINS UNKNOWN, stated plainly: this census covers this repository's code, not the bucket. A
+// write made outside these sources with the bucket's pinned credentials, or a run of an older
+// revision, is outside what `git grep` can see; nothing here asserts the bucket is empty, and nothing
+// here reads it to find out. If a retained workspace ever has to be read, it must be re-created under
+// the keyed identity (an attempt's workspace is reproducible from its own writes; a workspace nobody
+// can re-create was never an attempt's).
 
 // THE WRITER IS THE WORKSPACE'S KEY PLUS ITS FENCE, and it has no constructor here: it is minted by
 // std.attempt_workspace_identity workspace_writer_of / workspace_writer_of_generation, which are the
@@ -346,6 +379,13 @@ fn workspace_body_scan(cps: List<Int>, kind: WorkspaceBodyKind) -> WorkspaceBody
   }
 }
 
+// THE DECODER ADMITS THE KEYED BODY AND NOTHING ELSE: `workspace.revision;K<len>:<key>;g<gen>;…` or
+// `workspace.fence;…`, never the deleted `W<len>:<ws>;epoch=<n>` shape this node replaced, and never a
+// body whose key parts the identity derivations would refuse (workspace_body_writer below). This is
+// the read side of the OLD-ENCODING DISPOSITION recorded in this module's header: the old bytes are
+// run-owned instrument artifacts, disposable, deliberately not read and not migrated -- and this
+// decoder is where that choice would bite if it were ever wrong, so the census that supports it is
+// written there rather than left to be re-derived.
 fn workspace_head_entry_decode(object: FabricObject) -> WorkspaceHeadEntry? {
   let parent = match object.links {
     Empty => Present { value: none }
