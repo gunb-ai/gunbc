@@ -241,7 +241,12 @@ test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window
 // omitted reviewer's defect brought back with the reason that reviewer gave.
 // ------------------------------------------------------------------------------------------
 
-data real_candidate_repository: String = "/home/briansrls/.worktrees/gunbc/fierce-stag-796"
+// The repository the real-window claims run IN, asked of the host at evaluation time (`git rev-parse
+// --show-toplevel` from the working directory) instead of remembered from the machine where the claim was
+// first written: a pinned path is green only on that machine, and a green claim must be re-establishable
+// anywhere the tree is checked out. The two shas below are merged commits, so any checkout of main holds
+// them, and `real_candidate_objects_are_present` is what refuses rather than fakes when they are not.
+data real_candidate_repository: String = git_out(dir: ".", args: ["rev-parse", "--show-toplevel"])
 data real_candidate_base: String = "40ca8e765aaeb2b8cec3540ad6c0f6fa0fcd675e"
 data real_candidate_head: String = "9bd11dc70d4363aa2df3a893c6de4a871d4e3776"
 data real_candidate_node: String = "node://derived-reviewers-skip-only-on-established-reach"
