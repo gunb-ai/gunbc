@@ -9,7 +9,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_all_blocking,
   severity_blocking,
   cmp_at_least,
-  cmp_eq,
+  cmp_eq, measure_occurrences,
 }
 
 import std.types { String, Bool, Int }
@@ -48,9 +48,9 @@ data list_product_at_list_string_source: String = "module probe_list_typed_value
 data list_product_converted_to_string_source: String = "module probe_list_typed_value_converted\nimport std.types { String, List, Int }\ntype RunProp { name: String, value: String }\nfn write(unit_properties: List<String>) -> Int { 1 }\nfn assignment(p: RunProp) -> String { concat(p.name, concat(\"=\", p.value)) }\nfn props() -> List<RunProp> { [RunProp { name: \"MemoryMax\", value: \"1\" }] }\nfn probe() -> Int { write(unit_properties: map(props(), p => assignment(p))) }\n"
 
 test fn a_list_of_product_at_a_list_of_string_argument_is_refused() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(list_product_at_list_string_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_blocking()), cmp_at_least(), 1)
+  row_count(single_module_fixture(inline_fixture_module(list_product_at_list_string_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn mapping_each_product_to_a_string_at_a_list_of_string_argument_is_accepted() -> CompileFixtureRow {
-  row_count(single_module_fixture(inline_fixture_module(list_product_converted_to_string_source)), selector_all_blocking(), cmp_eq(), 0)
+  row_count(single_module_fixture(inline_fixture_module(list_product_converted_to_string_source)), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }

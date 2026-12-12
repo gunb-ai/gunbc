@@ -23,7 +23,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_completed_emission,
   rows_all,
   manifest_fixture,
-  inline_fixture_module_at
+  inline_fixture_module_at,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -101,15 +102,15 @@ data nested_declared_argument_eq_green_source: String = "module eq_probe_nested_
 data nested_routed_argument_eq_red_source: String = "module eq_probe_nested_routed_argument\nimport v2.std.node { Node }\ntype Inner<K> {\n  key: K\n}\ntype Outer<K> {\n  inner: Inner<K>\n}\ntype Carrier {\n  outer: Outer<Node>\n  tag: String\n}\nfn same(a: Carrier, b: Carrier) -> Bool { a == b }\n"
 
 test fn nested_own_parameter_equality_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(nested_own_param_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(nested_own_param_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn nested_declared_by_target_argument_equality_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(nested_declared_argument_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(nested_declared_argument_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn nested_routed_argument_equality_still_refuses_blocking() -> CompileFixtureRow {
-  row_count(eq_census_fixture(nested_routed_argument_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(nested_routed_argument_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 // THE BOUNDARY, AND THE CONTROL THAT DISCRIMINATES IT. An applied generic argument is judged where it is WRITTEN:
@@ -134,7 +135,7 @@ test fn nested_routed_argument_equality_still_refuses_blocking() -> CompileFixtu
 data nested_structural_argument_eq_source: String = "module eq_probe_nested_structural_argument\nimport std.types { Map, Int, String }\ntype Ident { name: String }\ntype Entry<V> {\n  identity: Ident\n  weight: Int\n  value: Optional<V>\n}\ntype Engine<V> {\n  entries: Map<Ident, Entry<V>>\n  ready: List<Ident>\n}\ntype LeafTag { label: Ident }\ntype LeafVal\n  = Plain { tag: LeafTag }\n  | Weighted { tag: LeafTag, weight: Int }\ntype Carrier {\n  engine: Engine<LeafVal>\n  tag: String\n}\nfn same(a: Carrier, b: Carrier) -> Bool { a == b }\n"
 
 test fn nested_structural_argument_equality_admits_at_the_use() -> CompileFixtureRow {
-  row_count(eq_census_fixture(nested_structural_argument_eq_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(nested_structural_argument_eq_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // THE OTHER SIDE OF THE SAME RULE, executing rather than prose. The arm the repair adds reads the DECLARED parameter
@@ -147,14 +148,14 @@ test fn nested_structural_argument_equality_admits_at_the_use() -> CompileFixtur
 data unresolved_name_eq_red_source: String = "module eq_probe_unresolved_name\ntype Holder {\n  v: NotAType\n}\nfn same(a: Holder, b: Holder) -> Bool { a == b }\n"
 
 test fn an_unresolved_type_name_still_refuses_blocking() -> CompileFixtureRow {
-  row_count(eq_census_fixture(unresolved_name_eq_red_source), selector_all_blocking(), cmp_at_least(), 1)
+  row_count(eq_census_fixture(unresolved_name_eq_red_source), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())
 }
 test fn interpretation_algebra_equality_refuses_blocking() -> CompileFixtureRow {
-  row_count(eq_census_fixture(interpretation_algebra_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(interpretation_algebra_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn runtime_value_equality_admits_on_the_finite_map_model() -> CompileFixtureRow {
-  row_count(eq_census_fixture(runtime_value_eq_model_derived_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(runtime_value_eq_model_derived_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn fn_member_record_equality_refuses_blocking() -> CompileFixtureRow {
@@ -170,15 +171,15 @@ test fn partial_function_equality_refuses_blocking() -> CompileFixtureRow {
 }
 
 test fn peano_nat_equality_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(peano_nat_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(peano_nat_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn local_recursive_coproduct_equality_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(local_recursive_coproduct_eq_green_source), selector_all_rows(), cmp_eq(), 0)
+  row_count(eq_census_fixture(local_recursive_coproduct_eq_green_source), selector_all_rows(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn structural_record_equality_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(structural_record_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(structural_record_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // An Edge carries provenance (Edge.declaration) that derived == compares and the erasure routes do not:
@@ -190,7 +191,7 @@ test fn edge_equality_refuses_blocking() -> CompileFixtureRow {
 // Below the root an Edge member is a value: the record compares it through its route
 // (node_edge_equal_ignoring_provenance), member by member, so the record is admitted.
 test fn edge_reached_through_a_record_is_admitted_through_its_route() -> CompileFixtureRow {
-  row_count(eq_census_fixture(edge_in_record_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(edge_in_record_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // Node reaches Edge through its children: derived == on a Node compares occurrence ids and
@@ -200,7 +201,7 @@ test fn node_equality_refuses_blocking() -> CompileFixtureRow {
 }
 
 test fn node_erasure_routes_stay_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(node_erasure_route_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(node_erasure_route_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // DERIVED EQUALITY WITH ROUTED LEAVES (std.operator_realization EqualityPlan): a composite reaching Node is
@@ -208,15 +209,15 @@ test fn node_erasure_routes_stay_admitted() -> CompileFixtureRow {
 // occurrence; a NodeOccurrence is itself comparable at the root, a bare Node or Edge is not. What each
 // comparison answers is exercised by execution in v2.test.claim.derived_equality_routes.
 test fn composite_reaching_node_is_admitted_through_the_plan() -> CompileFixtureRow {
-  row_count(eq_census_fixture(composite_reaching_node_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(composite_reaching_node_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn composite_reaching_node_and_node_occurrence_is_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(composite_reaching_node_occurrence_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(composite_reaching_node_occurrence_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn node_occurrence_root_is_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(node_occurrence_root_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(node_occurrence_root_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // THE RESIDUAL'S CENSUS ROWS ARE NEVER A VERDICT (gunbc.rung_drop derived_equality_residual_field_equality,
@@ -225,7 +226,7 @@ test fn node_occurrence_root_is_admitted() -> CompileFixtureRow {
 test fn generic_eq_census_row_is_present_and_the_program_stays_accepted() -> CompileFixtureRow {
   let f = eq_census_fixture(generic_eq_census_row_source)
   rows_all([
-    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_count(f, selector_all_blocking(), cmp_eq(), 0, measure_occurrences()),
     row_classes_at_least(f, ["EqualityInstantiationBlindGenericSite"], severity_either(), 1)
   ])
 }
@@ -233,7 +234,7 @@ test fn generic_eq_census_row_is_present_and_the_program_stays_accepted() -> Com
 test fn collection_key_census_row_is_present_and_the_program_stays_accepted() -> CompileFixtureRow {
   let f = eq_census_fixture(collection_key_census_row_source)
   rows_all([
-    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_count(f, selector_all_blocking(), cmp_eq(), 0, measure_occurrences()),
     row_classes_at_least(f, ["CollectionKeyReachesEqualityRoute"], severity_either(), 1)
   ])
 }
@@ -249,7 +250,7 @@ test fn collection_key_census_row_is_present_and_the_program_stays_accepted() ->
 test fn inferred_collection_key_census_row_is_present_and_the_program_stays_accepted() -> CompileFixtureRow {
   let f = eq_census_fixture(collection_key_inferred_census_row_source)
   rows_all([
-    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_count(f, selector_all_blocking(), cmp_eq(), 0, measure_occurrences()),
     row_classes_at_least(f, ["CollectionKeyReachesEqualityRoute"], severity_either(), 1)
   ])
 }
@@ -261,7 +262,7 @@ data collection_key_inferred_control_source: String = "module eq_probe_collectio
 test fn inferred_collection_key_census_control_reports_nothing() -> CompileFixtureRow {
   let f = eq_census_fixture(collection_key_inferred_control_source)
   rows_all([
-    row_count(f, selector_all_blocking(), cmp_eq(), 0),
+    row_count(f, selector_all_blocking(), cmp_eq(), 0, measure_occurrences()),
     row_classes_eq(f, ["CollectionKeyReachesEqualityRoute"], severity_either(), 0)
   ])
 }
@@ -325,27 +326,27 @@ data sugar_optional_fn_eq_red_source: String = "module eq_probe_sugar_optional_f
 data sugar_optional_int_eq_green_source: String = "module eq_probe_sugar_optional_int\ntype Holder {\n  f: Int?\n}\nfn same(a: Holder, b: Holder) -> Bool { a == b }\n"
 
 test fn sugar_optional_function_payload_refuses_blocking() -> CompileFixtureRow {
-  row_count(eq_census_fixture(sugar_optional_fn_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(sugar_optional_fn_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn sugar_optional_int_payload_is_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(sugar_optional_int_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(sugar_optional_int_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn qualified_optional_function_payload_refuses_blocking() -> CompileFixtureRow {
-  row_count(eq_census_fixture(qualified_optional_fn_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(qualified_optional_fn_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn qualified_optional_int_payload_is_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(qualified_optional_int_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(qualified_optional_int_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn aliased_optional_function_payload_refuses_blocking() -> CompileFixtureRow {
-  row_count(eq_census_fixture(aliased_optional_fn_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(aliased_optional_fn_eq_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn aliased_optional_int_payload_is_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(aliased_optional_int_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(aliased_optional_int_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // (A plan exists only where a routed member such as Node is reachable; without one `==` is the target structural equality and needs no function.)
@@ -407,7 +408,7 @@ test data nested_containers_over_a_routed_leaf_still_define_their_derived_equali
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.deq_nested_container_green\nimport v2.std.node { Node }\nimport std.types { List }\ntype DeqNestFacts { at: Node }\ntype DeqNestAcc { facts: List<DeqNestFacts> }\ntype DeqNestArm { settled: DeqNestAcc  n: Node }\ntype DeqNestHold { held: List<DeqNestArm> }\nfn same(a: DeqNestHold, b: DeqNestHold) -> Bool { a == b }\n")), "src/test_claim_deq_nested_container_green.rs", ["fn equality_derived_deq_nest_hold(", "fn equality_derived_deq_nest_arm(", "fn equality_derived_deq_nest_facts("], [])
 
 test fn presence_test_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(presence_test_green_source), selector_all_rows(), cmp_eq(), 0)
+  row_count(eq_census_fixture(presence_test_green_source), selector_all_rows(), cmp_eq(), 0, measure_occurrences())
 }
 
 // T? == T (gunbc.recurring_failure_mode optional_compared_with_required_value). Before the arm
@@ -442,15 +443,15 @@ test fn required_compared_with_optional_value_refuses_blocking() -> CompileFixtu
 }
 
 test fn explicit_present_comparison_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(optionality_explicit_present_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(optionality_explicit_present_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn explicit_match_on_optional_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(optionality_explicit_match_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(optionality_explicit_match_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn optional_compared_with_optional_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(optionality_both_optional_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(optionality_both_optional_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // C5 (gunbc.recurring_failure_mode bare_value_admitted_where_optional_is_declared), AT THE DECLARED RETURN: a fn declared `-> T?` whose body produces a bare T. No
@@ -475,11 +476,11 @@ test fn required_body_at_optional_return_refuses_blocking() -> CompileFixtureRow
 }
 
 test fn explicit_present_return_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(return_explicit_present_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(return_explicit_present_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn absent_return_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(return_absent_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(return_absent_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 data return_lift_match_arm_red_source: String = "module ret_probe_arm\nfn g(s: String) -> String? {\n  match s {\n    \"a\" => s\n    _ => none\n  }\n}\n"
@@ -509,11 +510,11 @@ data present_payload_arm_narrow_red_source: String = "module present_payload_pro
 data present_payload_arm_disjoint_red_source: String = "module present_payload_probe_disjoint\nfn g(x: Int?) -> String {\n  match x {\n    Absent => \"s\"\n    Present { value: r } => r\n  }\n}\n"
 
 test fn present_payload_arm_disjoint_from_sibling_still_refuses() -> CompileFixtureRow {
-  row_count(eq_census_fixture(present_payload_arm_disjoint_red_source), selector_located("InternalError", "match arms produce proven-disjoint types: Primitive(String) vs Primitive(Int)", severity_blocking()), cmp_eq(), 1)
+  row_count(eq_census_fixture(present_payload_arm_disjoint_red_source), selector_located("InternalError", "match arms produce proven-disjoint types: Primitive(String) vs Primitive(Int)", severity_blocking()), cmp_eq(), 1, measure_occurrences())
 }
 
 test fn present_payload_binding_arm_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(present_payload_arm_control_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(present_payload_arm_control_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn present_pattern_arm_with_other_bare_value_still_refuses() -> CompileFixtureRow {
@@ -540,7 +541,7 @@ test fn bare_data_initializer_at_optional_row_refuses_blocking() -> CompileFixtu
 }
 
 test fn present_spelled_data_initializer_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(data_row_present_spelled_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(data_row_present_spelled_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // THE TABLE IS KEYED BY DECLARATION IDENTITY, NOT BY NAME (review of gunbc#15175, condition 1). Two modules declare a type named
@@ -569,7 +570,7 @@ data dk_hold_b_compares_source: String = "module dk.hold_b\nimport dk.box { DkBo
 
 
 test fn the_table_answers_the_holder_of_the_function_member_cell_by_identity() -> CompileFixtureRow {
-  rows_all(rows: [row_classes_at_least(dk_manifest(true, false), ["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_either(), 1), row_count(dk_manifest(true, false), selector_all_blocking(), cmp_at_least(), 1)])
+  rows_all(rows: [row_classes_at_least(dk_manifest(true, false), ["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_either(), 1), row_count(dk_manifest(true, false), selector_all_blocking(), cmp_at_least(), 1, measure_occurrences())])
 }
 
 test fn the_table_admits_the_holder_of_the_same_named_plain_cell_by_identity() -> CompileFixtureRow {
@@ -674,19 +675,19 @@ data plain_alias_eq_green_source: String = "module eq_probe_alias_plain\ntype Ce
 data local_generic_plain_alias_eq_green_source: String = "module eq_probe_alias_local_generic_plain\ntype Cell<T> {\n  value: T\n}\ntype CellInt = Cell<Int>\nfn same(a: CellInt, b: CellInt) -> Bool { a == b }\n"
 
 test fn alias_operand_of_equality_refuses_by_expansion() -> CompileFixtureRow {
-  row_count(eq_census_fixture(alias_fn_record_eq_red_source), selector_located("EqualityOnFunctionMember", "OpsAlias", severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(alias_fn_record_eq_red_source), selector_located("EqualityOnFunctionMember", "OpsAlias", severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn alias_held_by_record_operand_refuses_by_expansion() -> CompileFixtureRow {
-  row_count(eq_census_fixture(alias_holder_of_alias_eq_red_source), selector_located("EqualityOnFunctionMember", "OpsAlias", severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(alias_holder_of_alias_eq_red_source), selector_located("EqualityOnFunctionMember", "OpsAlias", severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn plain_non_function_alias_operand_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(plain_alias_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(plain_alias_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn local_generic_plain_alias_operand_stays_admitted() -> CompileFixtureRow {
-  row_count(eq_census_fixture(local_generic_plain_alias_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(local_generic_plain_alias_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 // AN APPLIED ARGUMENT IS JUDGED WHERE IT IS WRITTEN, not where its parameter happens to be used. The walk judges the
@@ -710,19 +711,19 @@ data generic_nested_green_source: String = "module eq_probe_nested\ntype EqCause
 data generic_nested_fn_red_source: String = "module eq_probe_nested_red\ntype EqCause<K> = EqPost | EqKeyed { key: K }\ntype EqShape<K> = EqRead | EqCreate { cause: EqCause<K> }\ntype EqFnKey = EqFn { f: fn(Int) -> Int }\ntype EqEvidence = EqLattice { shape: EqShape<EqFnKey> }\nfn same(a: EqEvidence, b: EqEvidence) -> Bool { a == b }\n"
 
 test fn a_function_typed_argument_refuses_even_in_a_phantom_position() -> CompileFixtureRow {
-  row_count(eq_census_fixture(generic_phantom_fn_refuses_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(generic_phantom_fn_refuses_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn a_parameter_that_occurs_in_the_body_and_binds_a_function_type_refuses() -> CompileFixtureRow {
-  row_count(eq_census_fixture(generic_phantom_fn_occurring_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(generic_phantom_fn_occurring_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 test fn a_nested_application_over_the_parents_parameter_is_admitted_at_a_by_target_argument() -> CompileFixtureRow {
-  row_count(eq_census_fixture(generic_nested_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(generic_nested_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn a_nested_application_over_the_parents_parameter_refuses_at_a_function_bearing_argument() -> CompileFixtureRow {
-  row_count(eq_census_fixture(generic_nested_fn_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(generic_nested_fn_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 // THE E0369 SHAPE, AS AN EXECUTING RED (gunbc#15175, v2-bootstrap run 42414168425): the self-host lane
@@ -741,11 +742,11 @@ data demand_shape_nested_declared_arg_green_source: String = "module eq_probe_de
 data demand_shape_nested_declared_arg_red_source: String = "module eq_probe_demand_red\nimport std.types { List }\ntype DqEntry<V> { value: V }\ntype DqEngine<V> { entries: List<DqEntry<V>> }\ntype DqResolution { handler: fn(Int) -> Int }\ntype DqValue { resolution: DqResolution }\nfn same(a: DqEngine<DqValue>, b: DqEngine<DqValue>) -> Bool { a == b }\n"
 
 test fn a_parameter_occurring_only_inside_an_applied_member_admits_a_by_target_argument() -> CompileFixtureRow {
-  row_count(eq_census_fixture(demand_shape_nested_declared_arg_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(demand_shape_nested_declared_arg_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn a_parameter_occurring_only_inside_an_applied_member_refuses_a_transitively_function_bearing_argument() -> CompileFixtureRow {
-  row_count(eq_census_fixture(demand_shape_nested_declared_arg_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1)
+  row_count(eq_census_fixture(demand_shape_nested_declared_arg_red_source), selector_classes(["EqualityOnFunctionMember", "EqualityMemberUnjudgeable"], severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 // HELPER BINDING IS DECLARING IDENTITY (integration concern
@@ -814,7 +815,7 @@ data nested_skipped_sibling_via_container_red_source: String = "module eq_probe_
 // two single_module_fixture operands directly; see the ported test below.)
 
 test fn container_holder_stays_admitted_with_no_helper_import_by_identity() -> CompileFixtureRow {
-  row_count(eq_census_fixture(identity_same_module_container_eq_green_source), selector_all_blocking(), cmp_eq(), 0)
+  row_count(eq_census_fixture(identity_same_module_container_eq_green_source), selector_all_blocking(), cmp_eq(), 0, measure_occurrences())
 }
 
 test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container_member() -> CompileFixtureRow {
@@ -843,20 +844,20 @@ test fn sibling_with_function_member_refuses_at_its_own_name_through_a_container
       single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
       selector_located("EqualityOnFunctionMember", "Broken", severity_blocking()),
       cmp_at_least(),
-      1
-    ),
+      1,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(nested_skipped_sibling_via_container_red_source)),
       selector_not_located("EqualityOnFunctionMember", "Broken", severity_blocking()),
       cmp_eq(),
-      0
-    ),
+      0,
+    measure_occurrences()),
     row_count(
       single_module_fixture(inline_fixture_module(nested_skipped_sibling_paired_green_source)),
       selector_all_blocking(),
       cmp_eq(),
-      0
-    )
+      0,
+    measure_occurrences())
   ])
 }
 

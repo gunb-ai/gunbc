@@ -13,7 +13,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_resolved_rust_fn_lacking,
   selector_all_rows,
   cmp_eq,
-  rows_all
+  rows_all,
+  measure_occurrences
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -66,7 +67,7 @@ fn without_marker_manifest() -> RunnerFixtureManifest {
 test fn resolved_rust_fn_projection_reports_present_parameter() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(with_marker_manifest()),
-    row_count(with_marker_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(with_marker_manifest(), selector_all_rows(), cmp_eq(), 0, measure_occurrences()),
     row_resolved_rust_fn_containing(with_marker_manifest(), "proj.obs", "observed", "marker"),
   ])
 }
@@ -80,7 +81,7 @@ test fn resolved_rust_fn_projection_reports_present_parameter() -> CompileFixtur
 test fn resolved_rust_fn_projection_reports_absent_parameter_on_clean_sibling() -> CompileFixtureRow {
   rows_all(rows: [
     row_completed_emission(without_marker_manifest()),
-    row_count(without_marker_manifest(), selector_all_rows(), cmp_eq(), 0),
+    row_count(without_marker_manifest(), selector_all_rows(), cmp_eq(), 0, measure_occurrences()),
     row_resolved_rust_fn_lacking(without_marker_manifest(), "proj.obs", "observed", "marker"),
   ])
 }

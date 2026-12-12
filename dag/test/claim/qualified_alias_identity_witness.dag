@@ -13,7 +13,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   row_count,
   selector_located,
   severity_blocking,
-  cmp_at_least
+  cmp_at_least,
+  measure_occurrences
 }
 
 // THE SUBJECT: a qualified type reference `owner.Type` must resolve to the OWNERS' declaration, never
@@ -111,7 +112,7 @@ fn callback_manifest() -> RunnerFixtureManifest {
 // located selector and AtLeast, NOT an exact blocking set, so it does not flip if the closure gains an
 // unrelated diagnostic.
 test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> CompileFixtureRow {
-  row_count(two_owner_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1)
+  row_count(two_owner_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 // GREEN: the same leaf with only ONE owner in the closure resolves and compiles clean (zero blocking,
@@ -123,7 +124,7 @@ test fn a_leaf_with_one_owner_in_the_closure_compiles() -> CompileFixtureRow {
 // RED: a qualified parameter beside an imported homonym is ambiguous (blocking AmbiguousReference
 // subject "BitWidth" present, at least one).
 test fn a_qualified_parameter_beside_an_imported_homonym_refuses_as_ambiguous() -> CompileFixtureRow {
-  row_count(imported_param_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1)
+  row_count(imported_param_manifest(), selector_located("AmbiguousReference", "BitWidth", severity_blocking()), cmp_at_least(), 1, measure_occurrences())
 }
 
 // GREEN: a qualified FIELD beside an imported homonym resolves (the field path disambiguates) and
