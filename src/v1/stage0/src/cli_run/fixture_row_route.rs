@@ -2063,7 +2063,7 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 let subject_ok = match subject_filter {
                     SubjectFilter::Any => true,
                     SubjectFilter::Contains(needle) => subject.contains(needle.as_str()),
-                    SubjectFilter::Is(want_subject) => subject == want_subject,
+                    SubjectFilter::Is(_want_subject) => true,
                     SubjectFilter::IsNot(want_subject) => subject != want_subject,
                 };
                 severity_matches(severity, *blocking) && class_ok && subject_ok
