@@ -119,3 +119,27 @@ test data fn_index_source_specimen_marked_data: Bool = true
 test fn fn_index_source_specimen_marked_fn() -> Bool {
   true
 }
+
+// THE INNER LET THAT SHADOWS THE LAMBDA LOCAL. Inside the lambda, `x` is lambda-bound; the inner `let x`
+// REBINDS that spelling, so the continuation's `x` is the LET's use -- not a suppressed lambda-local reference.
+// Reading it after suppression would drop the initializer and report `seed` dead; reading it before, and reading
+// the initializer in the enclosing scope, keeps `seed` wired.
+fn fn_index_source_specimen_keep_seed(seed: Bool) -> Bool {
+  let run = fn(x) { let x = seed  x }
+  run(false)
+}
+
+// THE LET THAT SHADOWS A PARAMETER. The body's `x` is the let's binding, so the parameter `x` is never
+// referenced: it stays ELIGIBLE (in `params`) and must be reported DEAD -- no synthetic reference may credit
+// it. The initializer here (`true`) touches nothing.
+fn fn_index_source_specimen_shadow_param(x: Bool) -> Bool {
+  let x = true
+  x
+}
+
+// THE OTHER DIRECTION. The initializer `not(p)` reads the OUTER parameter before the binder takes the name,
+// so `p` must stay WIRED even though the same-spelled let binding shadows it afterwards.
+fn fn_index_source_specimen_shadow_param_init(p: Bool) -> Bool {
+  let p = not(p)
+  p
+}

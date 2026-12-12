@@ -471,3 +471,40 @@ fn any_child_reads_head(children: List<Edge>, wanted: String) -> Bool {
     cons: fn(acc, e) { acc || skeleton_reads_head(node: e.target, wanted: wanted) }
   )
 }
+
+// A let whose binder shadows a lambda-local still uses its initializer: the continuation's use of the name
+// belongs to the LET, so it is read BEFORE any lambda-local suppression -- otherwise the initializer drops out
+// of the skeleton and the parameter it wires (`seed`) reads dead.
+test fn an_inner_let_rebinding_a_lambda_local_keeps_its_initializer_wired() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_keep_seed") {
+    Present { value: d } =>
+      has_name(names: param_names(decl: d), wanted: "seed")
+        && !has_name(names: dead_wire_names(decl: d), wanted: "seed")
+    Absent => false
+  }
+}
+
+// A let binding that shadows a PARAMETER is not that parameter: the body's reference belongs to the binding,
+// and nothing may credit the outer wire -- the parameter stays eligible and DEAD.
+test fn a_let_binding_shadowing_a_parameter_does_not_credit_it() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_shadow_param") {
+    Present { value: d } =>
+      has_name(names: param_names(decl: d), wanted: "x")
+        && has_name(names: dead_wire_names(decl: d), wanted: "x")
+    Absent => false
+  }
+}
+
+// The other direction: the initializer reads the OUTER parameter before the binder takes the spelling, so the
+// parameter stays WIRED even though a same-spelled binding shadows it afterwards.
+test fn a_shadowing_let_whose_initializer_reads_the_parameter_keeps_it_wired() -> Bool {
+  let decls: List<FnArrowDecl> = fn_index_source_declared_of_subject()
+  match declared_from(decls: decls, name: "fn_index_source_specimen_shadow_param_init") {
+    Present { value: d } =>
+      has_name(names: param_names(decl: d), wanted: "p")
+        && !has_name(names: dead_wire_names(decl: d), wanted: "p")
+    Absent => false
+  }
+}
