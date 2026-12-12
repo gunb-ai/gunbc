@@ -1,0 +1,506 @@
+module test.claim.roadmap.roadmap_population_probe_wb850
+
+// THE POPULATION PRODUCER'S DECISION, PROBED AT THE SHARED BOUNDARY. These claims are written in the
+// vocabulary BOTH sides of the fix share -- `belt_claim_run_evidence`, `belt_claim_run_population`,
+// `provider_refusal_observation`, `compute_unreleased_record` -- so the file parses and runs on the
+// pre-fix head, where they FAIL (red), and on the fixed head, where they hold (green). A witness that
+// only exists after the fix cannot be its own red: these are the defects the review named, stated
+// where the belt actually decides what ran.
+//
+//  1. The capacity words are emitted at points where a unit MAY ALREADY HAVE RUN (the release that
+//     could not discharge a settled seat; the ceiling-retry reservation after an attempt ran). A
+//     refusal naming one must not, on its own, establish an executed NOTHING RAN.
+//  2. `dependency-not-succeeded` is the definitive before-launch case and DOES establish it -- the
+//     control that keeps arm one from collapsing into "everything is unreadable".
+//  3. A real success: the provider writes the run's stdout with `compute_work_log_write` and files an
+//     ENVELOPE referencing it. The population reads the referenced log; scanning the envelope read a
+//     real success as silence (and used to).
+//  4. The settled record itself: the release path files a capacity refusal over work that ended
+//     succeeded. Reading it as a nothing-ran denies a run the provider's own record reports.
+
+import std.types { Bool, String, Int, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.git.object_store { git_null_sha1_object_id }
+import extdeps.languages.json.emit {
+  json_object, json_kv, json_string, json_array, serialize_json,
+}
+import std.content_hash { Sha256Digest }
+import gunbc.roadmap.roadmap_execution_contract {
+  GunbcClaimValidation,
+  ValidationOperation,
+  ModeledValidationCommand,
+}
+import gunbc.roadmap.roadmap_verification_receipt {
+  ValidationExecution,
+  ExecutedPopulation,
+  ExecutedNothingRan,
+  executed_population_establishes_ran,
+  executed_population_establishes_nothing_ran,
+  executed_population_was_unreadable,
+  executed_ran_executions,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_claim_run_evidence,
+  belt_claim_run_population,
+  BeltClaimRunEvidence,
+  ClaimRunEvidenceNoneAttested,
+  ClaimRunEvidenceAllAttested,
+  ClaimRunEvidenceOutputUnreadable,
+}
+import gunbc.compute.work_request {
+  work_default_build,
+  WorkSucceeded,
+  WorkFailed,
+  WorkOutcome,
+  WorkLeaseExpired,
+  ExpiredBeforeLaunch,
+  ExpiredBeforeStart,
+  ExpiredWhileRunning,
+  WorkSubject,
+  GitTreeProvenance,
+  provider_refusal_observation,
+  provider_refusal_reports_work_ran,
+  work_invocation_phase_decode,
+  WorkInvocationPhase,
+  PhaseNotStated,
+  PhaseAttemptRan,
+  PhaseUnreadable,
+}
+import extdeps.languages.json.parse {
+  parse_json_document,
+  json_document_gap_text,
+  JsonDocumentParsed,
+  JsonDocumentUnreadable,
+}
+import gunbc.compute.work_provider_local {
+  ComputeLayout,
+  ComputeProducerLeasesUnready,
+  ComputeReservationRefused,
+  ComputeReleaseRefused,
+  UnitAttemptCompleted,
+  compute_unreleased_record,
+  provide_result_document,
+  ProvideResult,
+  ProvideFresh,
+  HostRecordStatus,
+  HostRecordWritten,
+}
+import gunbc.compute.compute_work_records { compute_work_records }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import extdeps.shell
+
+// ── fixtures, in the shared vocabulary ──────────────────────────────────────────
+
+fn probe_claim(name: String) -> ValidationOperation {
+  GunbcClaimValidation {
+    entry: "dag/test/claim/roadmap/roadmap_population_probe_wb850.dag" as FilePath,
+    function: name as NonEmptyStr,
+  }
+}
+
+fn probe_covered() -> List<ValidationOperation> {
+  [probe_claim(name: "alpha_holds"), probe_claim(name: "beta_holds")]
+}
+
+fn probe_command() -> ModeledValidationCommand {
+  ModeledValidationCommand {
+    label: "gunbc-claim" as NonEmptyStr,
+    program: "/opt/gunbc/bin/gunbc" as FilePath,
+    args: ["test", "--source-root", "dag"],
+  }
+}
+
+fn nothing_prior() -> ExecutedPopulation {
+  ExecutedNothingRan { established_by: "probe: an earlier claim of this subject ran nothing" }
+}
+
+// A provider refusal document, written by hand in the shape `provider_refusal_observation` reads.
+fn probe_refusal_document(kind: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "ending", value: json_string(s: "refused_by_infrastructure")),
+    json_kv(key: "identity", value: json_string(s: "outcome-probe")),
+    json_kv(key: "refusal", value: json_string(s: kind)),
+    json_kv(key: "cause", value: json_string(s: "the probe names its cause")),
+  ]))
+}
+
+fn probe_evidence_none() -> BeltClaimRunEvidence {
+  ClaimRunEvidenceNoneAttested { covered_count: 2 }
+}
+
+fn probe_population_of(refusal_document: String) -> ExecutedPopulation {
+  belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: probe_evidence_none(),
+    refusal: provider_refusal_observation(document: refusal_document),
+  )
+}
+
+// THE RUNNER'S REAL GRAMMAR. A claim batch runs through `gunbc test`; its fold prints one line per
+// admitted claim -- FULL label, the verdict word HELD / DID-NOT-HOLD / UNOBSERVED, `outcome=<kind>`.
+// The fixture claims live at THIS file's entry; the readers match on exactly these identities. The
+// retired `PASS fn` grammar belongs to no reader on this path.
+fn probe_alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_population_probe_wb850:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+fn probe_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_population_probe_wb850:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+fn probe_beta_unobserved_line() -> String {
+  "//test/claim/roadmap/roadmap_population_probe_wb850:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
+}
+// The SAME function name under ANOTHER module's label: a stranger's line, no identity here.
+fn probe_foreign_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_belt_actuate_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+
+fn probe_envelope(log_path: String) -> String {
+  serialize_json(v: json_object(members: [
+    json_kv(key: "ending", value: json_string(s: "succeeded")),
+    json_kv(key: "identity", value: json_string(s: "outcome-probe-run")),
+    json_kv(key: "outputs", value: json_array(elements: [])),
+    json_kv(key: "log_path", value: json_string(s: log_path)),
+  ]))
+}
+
+// ── the probes ───────────────────────────────────────────────────────────────────
+
+// CONTROL (red on the pre-fix head): the four words the provider emits AFTER a unit may have run --
+// the ledger release that failed for settled work, the ceiling-retry reservation refusals, the lost
+// dedicated-kernel readback -- must not, by word alone, establish that nothing ran. On the pre-fix
+// head every one of these reads as an established nothing-ran.
+test fn a_capacity_refusal_emitted_after_execution_never_establishes_a_nothing_ran() -> Bool {
+  let words = [
+    "capacity-ledger-unavailable",
+    "host-capacity-full",
+    "host-below-memory-floor",
+    "dedicated-kernel-refused",
+  ]
+  let verdicts = fold(
+    words,
+    init: true,
+    f: fn(acc, w) {
+            let population = probe_population_of(probe_refusal_document(w))
+      acc
+        && !executed_population_establishes_nothing_ran(population: population)
+        && !executed_population_establishes_ran(population: population)
+        && executed_population_was_unreadable(population: population)
+    },
+  )
+  verdicts
+}
+
+// CONTROL (green on both heads): the definitive before-launch word still establishes the nothing-ran.
+// This is the positive control that keeps the arm above from being "refusals say nothing at all".
+test fn the_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
+  executed_population_establishes_nothing_ran(
+    population: probe_population_of(probe_refusal_document("dependency-not-succeeded"))
+  )
+}
+
+// CONTROL (red on the pre-fix head): a real success. The provider wrote the run's stdout at this path
+// and filed an envelope referencing it -- the population is decided from the REFERENCED OUTPUT, not
+// from the envelope's own text. On the pre-fix head the envelope is scanned for result lines, finds
+// none, and the two executed claims read as unreadable.
+test fn a_real_success_is_read_from_the_log_its_envelope_references() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([probe_alpha_line(), probe_beta_line(), ""], "\n"),
+  )
+  let document = probe_envelope(log_path: log)
+  let evidence = belt_claim_run_evidence(
+    document: document,
+    covered: probe_covered(),
+    command: probe_command(),
+    citation: none,
+    record: HostRecordWritten,
+    run_exit: 0,
+  )
+  let all_attested = match evidence {
+    ClaimRunEvidenceAllAttested { executions } => count(executions) == 2
+    _ => false
+  }
+  let population = belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: evidence,
+    refusal: provider_refusal_observation(document: document),
+  )
+  let result = wrote.success
+    && all_attested
+    && executed_population_establishes_ran(population: population)
+    && (count(executed_ran_executions(population: population)) == 2)
+    && !executed_population_establishes_nothing_ran(population: population)
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+// CONTROL (red on the pre-fix head): THE ACTUAL POST-EXECUTION REFUSAL WRITER. The operation ended
+// succeeded; the seat's release could not be discharged, so the provider files its settled record --
+// a capacity-ledger refusal over work that ran. Reading that record must never establish a
+// nothing-ran, with the log present or absent. (With the log present the population is a ran; the
+// probe only requires the lie is gone, so this claim isolates the classification the pre-fix head got
+// wrong.)
+test fn the_settled_release_record_is_not_an_established_nothing_ran() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe_settled.XXXXXX").path
+  let instance = isolated_dashboard_instance(
+    deployment: deployment_id(name: "wb850-probe-wet" as NonEmptyStr),
+    instance_id: "wb850-probe-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: dir as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+  let log = join([dir as String, "/settled.log"], "")
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([probe_alpha_line(), probe_beta_line(), ""], "\n"),
+  )
+  let record = compute_unreleased_record(
+    layout: ComputeLayout {
+      root: join([dir as String, "/layout"], ""),
+      work_dir: join([dir as String, "/layout/work"], ""),
+      checkout: join([dir as String, "/layout/checkout"], ""),
+      out_dir: join([dir as String, "/layout/out"], ""),
+      leases: ComputeProducerLeasesUnready { detail: "probe: this record consults no lease directory" },
+      producer_hold: none,
+      identity_hex: "wb850probe",
+      staging_dir: join([dir as String, "/layout/staging"], ""),
+      target_dir: join([dir as String, "/layout/target"], ""),
+      records: compute_work_records(instance: instance, identity: "outcome-probe-settled"),
+    },
+    identity: "outcome-probe-settled",
+    subject: WorkSubject {
+      manifest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+      provenance: GitTreeProvenance { tree: git_null_sha1_object_id },
+    },
+    op: work_default_build(),
+    outcome: WorkSucceeded { identity: "outcome-probe-settled", outputs: [], log_path: log },
+    reservation: ComputeReservationRefused { detail: "probe: the reservation was held; this record reports its release" },
+    returned: ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
+    reference: "outcome-probe-settled#w1" as NonEmptyStr,
+    termination: UnitAttemptCompleted { detail: "the unit reported its exit before the release was attempted" },
+  )
+  let document = provide_result_document(r: record)
+  let fresh_with_record = match record { ProvideFresh { host_record: HostRecordWritten } => true  _ => false }
+  let population = probe_population_of(document)
+  let result = wrote.success
+    && fresh_with_record
+    && !executed_population_establishes_nothing_ran(population: population)
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}
+
+// CONTROL (red at the pre-fix head): the referenced log carries only shapes the route never printed
+// for THIS identity -- one claim's line where two are covered, the same function name under another
+// module's label, an UNOBSERVED located line -- and each leaves the population unreadable, never a
+// ran, never an established nothing-ran. A printed label is not a known execution; a stranger's line
+// is not this claim's line.
+fn probe_written_log_reads(lines: List<String>) -> ExecutedPopulation {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe_neg.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = Filesystem.Write(path: log, content: join(concat(lines, [""]), "\n")).success
+  let document = probe_envelope(log_path: log)
+  let population = belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: belt_claim_run_evidence(
+      document: document,
+      covered: probe_covered(),
+      command: probe_command(),
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: document),
+  )
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  if wrote && gone.success { population } else {
+    // The fixture itself failed: read it as the gap it cannot distinguish -- never as a ran.
+    belt_claim_run_population(
+      prior: nothing_prior(),
+      evidence: ClaimRunEvidenceOutputUnreadable { reason: "probe: the fixture log could not be written" },
+      refusal: provider_refusal_observation(document: document),
+    )
+  }
+}
+
+test fn a_log_the_route_never_printed_for_this_identity_establishes_no_population() -> Bool {
+  let one_line = probe_written_log_reads(lines: [probe_alpha_line()])
+  let stranger = probe_written_log_reads(lines: [probe_alpha_line(), probe_foreign_beta_line()])
+  let unattempted = probe_written_log_reads(lines: [probe_alpha_line(), probe_beta_unobserved_line()])
+  !executed_population_establishes_ran(population: one_line)
+    && !executed_population_establishes_nothing_ran(population: one_line)
+    && !executed_population_establishes_ran(population: stranger)
+    && !executed_population_establishes_nothing_ran(population: stranger)
+    && !executed_population_establishes_ran(population: unattempted)
+    && !executed_population_establishes_nothing_ran(population: unattempted)
+}
+
+// CONTROL (red at the pre-fix head): LEASE EXPIRY IS THREE ENDINGS, AND TWO NEVER GOT A UNIT. The
+// ACTUAL settled-release writer (`compute_unreleased_record`) is driven over each expiry stage with a
+// failed seat release -- the exact path compute_run_and_settle takes -- and the record it files is
+// decoded by the phase reader. Expired-before-launch submitted no unit; expired-before-start skipped
+// the command; neither may report a run (the pre-fix head filed `invocation_phase=attempt-ran` for
+// every expiry stage). While-running evicted a seated command and DOES report its turn, beside the
+// plain failure. The log is written complete on disk: the two early records name no log, and the
+// population may not answer what the provider refused to answer.
+fn probe_instance(dir: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "wb850-probe-wet" as NonEmptyStr),
+    instance_id: "wb850-probe-wet" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: dir as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18098,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn probe_record(
+  instance: HostDashboardInstance,
+  dir: String,
+  identity: String,
+  outcome: WorkOutcome,
+) -> ProvideResult {
+  compute_unreleased_record(
+    layout: ComputeLayout {
+      root: join([dir as String, "/layout"], ""),
+      work_dir: join([dir as String, "/layout/work"], ""),
+      checkout: join([dir as String, "/layout/checkout"], ""),
+      out_dir: join([dir as String, "/layout/out"], ""),
+      leases: ComputeProducerLeasesUnready { detail: "probe: this record consults no lease directory" },
+      producer_hold: none,
+      identity_hex: "wb850probe",
+      staging_dir: join([dir as String, "/layout/staging"], ""),
+      target_dir: join([dir as String, "/layout/target"], ""),
+      records: compute_work_records(instance: instance, identity: identity),
+    },
+    identity: identity,
+    subject: WorkSubject {
+      manifest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
+      provenance: GitTreeProvenance { tree: git_null_sha1_object_id },
+    },
+    op: work_default_build(),
+    outcome: outcome,
+    reservation: ComputeReservationRefused { detail: "probe: the reservation was held; this record reports its release" },
+    returned: ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
+    reference: "outcome-probe-settled#w1" as NonEmptyStr,
+    termination: UnitAttemptCompleted { detail: "the unit reported its exit before the release was attempted" },
+  )
+}
+
+fn probe_phase(document: String) -> WorkInvocationPhase {
+  match parse_json_document(s: document) {
+    JsonDocumentParsed { value } => work_invocation_phase_decode(doc: value)
+    JsonDocumentUnreadable { gap } => PhaseUnreadable { reason: json_document_gap_text(gap: gap) }
+  }
+}
+
+fn probe_document_population(document: String) -> ExecutedPopulation {
+  belt_claim_run_population(
+    prior: nothing_prior(),
+    evidence: belt_claim_run_evidence(
+      document: document,
+      covered: probe_covered(),
+      command: probe_command(),
+      citation: none,
+      record: HostRecordWritten,
+      run_exit: 0,
+    ),
+    refusal: provider_refusal_observation(document: document),
+  )
+}
+
+test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_probe_expiry.XXXXXX").path
+  let instance = probe_instance(dir: dir as String)
+  let log = join([dir as String, "/expiry-run.log"], "")
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([probe_alpha_line(), probe_beta_line(), ""], "\n"),
+  ).success
+  let launch_doc = provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-expired-launch",
+      outcome: WorkLeaseExpired {
+        identity: "outcome-probe-expired-launch",
+        stage: ExpiredBeforeLaunch,
+        detail: "the seat's term ended before the unit was submitted",
+      },
+    ),
+  )
+  let start_doc = provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-expired-start",
+      outcome: WorkLeaseExpired {
+        identity: "outcome-probe-expired-start",
+        stage: ExpiredBeforeStart,
+        detail: "the unit started; the command was skipped at its start check",
+      },
+    ),
+  )
+  let running_doc = provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-expired-running",
+      outcome: WorkLeaseExpired {
+        identity: "outcome-probe-expired-running",
+        stage: ExpiredWhileRunning,
+        detail: "the manager stopped the unit at its RuntimeMaxSec",
+      },
+    ),
+  )
+  let failed_doc = provide_result_document(
+    r: probe_record(
+      instance: instance,
+      dir: dir as String,
+      identity: "outcome-probe-failed",
+      outcome: WorkFailed { identity: "outcome-probe-failed", exit_code: 1, log_path: log },
+    ),
+  )
+  let result = wrote
+    && (match probe_phase(document: launch_doc) { PhaseNotStated => true  _ => false })
+    && (match probe_phase(document: start_doc) { PhaseNotStated => true  _ => false })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: launch_doc)) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: start_doc)) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    && !executed_population_establishes_nothing_ran(population: probe_document_population(document: launch_doc))
+    && !executed_population_establishes_nothing_ran(population: probe_document_population(document: start_doc))
+    && !executed_population_establishes_ran(population: probe_document_population(document: launch_doc))
+    && !executed_population_establishes_ran(population: probe_document_population(document: start_doc))
+    && (match probe_phase(document: running_doc) {
+      PhaseAttemptRan { ended_as } => ended_as == "lease_expired"
+      _ => false
+    })
+    && (match probe_phase(document: failed_doc) {
+      PhaseAttemptRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && !executed_population_establishes_nothing_ran(population: probe_document_population(document: running_doc))
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: failed_doc)) {
+      Present { value: ended_as } => ended_as == "failed"
+      Absent => false
+    })
+    && executed_population_establishes_ran(population: probe_document_population(document: failed_doc))
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
+}

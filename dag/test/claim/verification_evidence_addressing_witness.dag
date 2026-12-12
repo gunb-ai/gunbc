@@ -9,7 +9,12 @@ import gunbc.roadmap.roadmap_refused_retry {
 }
 import gunbc.compute.work_request { work_ending_wire, WorkEndedRefusedByInfrastructure, WorkEndedFailed, WorkEndedCancelled }
 import gunbc.roadmap.roadmap_validation_oracle { validation_verdict_detail, validation_refusal_cause_detail }
-import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_cause }
+import gunbc.roadmap.roadmap_verification_receipt {
+  belt_verification_refused_cause,
+  ExecutedPopulation,
+  ExecutedNothingRan,
+}
+import test.claim.roadmap.roadmap_verification_receipt_witness { exact_head_receipt }
 import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
 import gunbc.roadmap.roadmap_submission {
   CaptureAbsent, CaptureForHead, SubmissionCapture, SubmissionCaptureObservation, SubmissionCaptureRootBound,
@@ -172,8 +177,23 @@ fn fixture_receipt(
   VerificationReceipt {
     subject: fixture_subject(window: window),
     oracle_identity: content_hash_of_value(value: "oracle-fixture"),
-    executions: [],
+    executed: fixture_population(verdict: verdict),
     verdict: verdict,
+  }
+}
+
+// THE FIXTURE'S EXECUTED POPULATION, stated rather than inferred. These witnesses address WHERE a
+// receipt lives and what its verdict does to the lamp, so the population is the honest one for the
+// verdict being carried: a receipt written at dispatch established that nothing had run, and a receipt
+// carrying a run verdict carries the one command the shared fixture ran. It is never an empty list,
+// which is the shape that used to stand for both "nothing ran" and "could not be read".
+fn fixture_population(verdict: ValidationVerdict) -> ExecutedPopulation {
+  match verdict {
+    ValidationNotRun =>
+      ExecutedNothingRan {
+        established_by: "the fixture receipt was written at dispatch, before any validation command was submitted",
+      }
+    _ => exact_head_receipt(head: fixture_head).executed
   }
 }
 
@@ -825,7 +845,7 @@ test fn wrong_subject_document_at_exact_path_refuses() -> Bool {
           oracle_identity: as_content_hash_structural(
             structural: content_hash_atom(value: "oracle-fixture"),
           ),
-          executions: [],
+          executed: exact_head_receipt(head: fixture_head).executed,
           verdict: ValidationPassed {
             command: "fixture-command",
             oracle_identity: content_hash_of_value(value: "oracle-fixture"),

@@ -45,6 +45,7 @@ import gunbc.roadmap.roadmap_verification_receipt {
   VerificationSubjectObserved,
   VerificationReceipt,
   ValidationExecution,
+  ExecutedRan,
   VerificationReceiptAbsent,
   VerificationReceiptPresent,
   verification_receipt_json,
@@ -90,6 +91,7 @@ import gunbc.roadmap.roadmap_validation_oracle {
   ValidationPassed,
   ValidationFailed,
   ValidationRefused,
+  ValidationComputeInfrastructureRefused,
   ValidationNotRun,
   validation_oracle_source_identity,
   validation_oracle_declaration_count,
@@ -107,6 +109,14 @@ import gunbc.roadmap.roadmap_validation_oracle {
   validation_receipt_decode,
   ValidationReceiptDecoded,
   ValidationReceiptUndecodable,
+  LegacyAttemptReceiptRecord,
+  LegacyAttemptRefused,
+  legacy_attempt_record_key,
+  legacy_attempt_record_detail,
+  legacy_attempt_refusal_cause,
+  validation_refusal_cause_fields,
+  validation_refusal_cause_decode,
+  ValidationRefusalCause,
 }
 
 // The fixtures model the exact situation this lane exists for: ONE attempt, whose diff touches a
@@ -594,11 +604,11 @@ test fn refusal_quoting_passed_does_not_decode_as_passed() -> Bool {
   )
   string_contains(s: forgery, pattern: "passed")
     && match validation_receipt_decode(receipt: forgery) {
-      ValidationReceiptDecoded { verdict_key } => verdict_key == "refused"
+      ValidationReceiptDecoded { record } => legacy_attempt_record_key(record: record) == "refused"
       ValidationReceiptUndecodable { reason: _ } => false
     }
     && match validation_receipt_decode(receipt: genuine) {
-      ValidationReceiptDecoded { verdict_key } => verdict_key == "passed"
+      ValidationReceiptDecoded { record } => legacy_attempt_record_key(record: record) == "passed"
       ValidationReceiptUndecodable { reason: _ } => false
     }
 }
@@ -636,14 +646,14 @@ test fn truncated_receipt_with_passed_prefix_is_not_passed() -> Bool {
 
 fn decodes_as(receipt: String, expected: String) -> Bool {
   match validation_receipt_decode(receipt: receipt) {
-    ValidationReceiptDecoded { verdict_key } => verdict_key == expected
+    ValidationReceiptDecoded { record } => legacy_attempt_record_key(record: record) == expected
     ValidationReceiptUndecodable { reason: _ } => false
   }
 }
 
 fn is_undecodable(receipt: String) -> Bool {
   match validation_receipt_decode(receipt: receipt) {
-    ValidationReceiptDecoded { verdict_key: _ } => false
+    ValidationReceiptDecoded { record: _ } => false
     ValidationReceiptUndecodable { reason: _ } => true
   }
 }
@@ -659,11 +669,25 @@ test fn a_receipt_decodes_regardless_of_member_order() -> Bool {
     )
 }
 
+// A `refused` WORD IS NOT A REFUSAL. The word alone was main's whole requirement, which is how a
+// receipt could say refused by infrastructure with an empty host record and no cause; the causeless
+// document now refuses at parse, and the refusal the emitter writes -- with its cause's kind, its
+// rendering and its fields -- still decodes.
 test fn a_second_verdict_member_refuses_rather_than_picking_one() -> Bool {
-  decodes_as(
+  is_undecodable(
     receipt: "\{\"schema\": \"roadmap-validation-receipt/v1\", \"verdict\": \"refused\"}",
-    expected: "refused",
   )
+    && decodes_as(
+      receipt: validation_receipt_json(
+        verdict: ValidationRefused {
+          cause: ValidationComputeInfrastructureRefused {
+            reason: "the claim run ended refused_by_infrastructure: dependency <build:release:gunbc,claim_batch> ended failed",
+          },
+        },
+        observations: [],
+      ),
+      expected: "refused",
+    )
     && is_undecodable(
       receipt: "\{\"schema\": \"roadmap-validation-receipt/v1\", \"verdict\": \"refused\", \"verdict\": \"passed\"}",
     )
@@ -773,7 +797,7 @@ test fn foreign_receipt_document_is_undecodable() -> Bool {
   match validation_receipt_decode(
     receipt: "{\"schema\": \"something-else/v1\", \"verdict\": \"passed\"}",
   ) {
-    ValidationReceiptDecoded { verdict_key: _ } => false
+    ValidationReceiptDecoded { record: _ } => false
     ValidationReceiptUndecodable { reason: _ } => true
   }
 }
@@ -916,7 +940,7 @@ fn receipt_for(verdict: ValidationVerdict) -> String {
     receipt: VerificationReceipt {
       subject: verify_fixture_subject(),
       oracle_identity: pinned_identity(),
-      executions: [
+      executed: ExecutedRan { ran: [
         ValidationExecution {
           validation: GunbcClaimValidation {
             entry: "dag/test/claim/roadmap/roadmap_validation_oracle_witness.dag" as FilePath,
@@ -941,7 +965,7 @@ fn receipt_for(verdict: ValidationVerdict) -> String {
           },
           computation: none,
         },
-      ],
+      ] },
       verdict: verdict,
     },
   )
