@@ -43,13 +43,14 @@ import gunbc.compute.remote_build_hosts {
 }
 import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 import gunbc.compute.remote_build {
-  RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement,
+  RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement, remote_build_host_route_placement_on,
   remote_build_request_words, remote_build_request_work,
   remote_build_execution_requirements_isolated,
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
@@ -886,6 +887,29 @@ fn w_claims_of(r: RemoteBuildRequest) -> RemoteBuildRequest {
     snapshot: r.snapshot, source: r.source,
     operation: RemoteRunClaims { modules: [RemoteClaimModule { entry: "dag/test/claim/a_witness.dag", functions: ["f" as NonEmptyStr] }] },
     requirements: r.requirements,
+  }
+}
+
+// RED: A HOST IN ITS MEASURING STANDING IS NOT OFFERED TO A CLIENT, even when it stands on the restricted row and the
+// request is one its door would serve (gunbc.design_ruling remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12).
+// ken's real standing is measuring (its architecture's work is unread); the row it would be on is supplied, since the
+// cutover row may not name it. GREEN: an aarch64 host on its real standing, supplied the same way, is offered the
+// same request, and ken off the row is answered by its door as before.
+test fn a_host_in_its_measuring_standing_is_not_offered_to_a_client() -> Bool {
+  match w_route_request(dedicated: false) {
+    Absent => false
+    Present { value: compile } => {
+      let measuring = match remote_build_host_route_placement_on(request: compile, host: operator_host_e2d4b7, restricted: true, work: restricted_compile_host_work(host: operator_host_e2d4b7)) {
+        Present { value: HostRouteDoesNotServe { detail } } => string_contains(s: detail, pattern: "MEASURING STANDING") && string_contains(s: detail, pattern: "X86_64")
+        _ => false
+      }
+      let measured = match remote_build_host_route_placement_on(request: compile, host: operator_host_srv14, restricted: true, work: restricted_compile_host_work(host: operator_host_srv14)) {
+        Absent => true
+        Present { value: _ } => false
+      }
+      let off_the_row = w_client_offers(r: compile, host: operator_host_e2d4b7)
+      measuring && measured && off_the_row
+    }
   }
 }
 

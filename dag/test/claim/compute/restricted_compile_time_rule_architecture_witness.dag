@@ -1,0 +1,142 @@
+module test.claim.compute.restricted_compile_time_rule_architecture_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.measure { clock_tick_count, second_count, hertz_count }
+import std.nat { nat_ceil_div }
+import std.algebra { string_contains }
+import product.host_identity { HostIdentity }
+import extdeps.toolchain.types { Aarch64, X86_64 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_e2d4b7 }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_restricted_compile_intended_hosts }
+import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
+import gunbc.compute.restricted_compile_time_rule {
+  restricted_compile_work_by_architecture, restricted_compile_build_work, restricted_compile_setup_work,
+  RestrictedCompileArchitectureWorkRow, RestrictedCompileWorkMeasured, RestrictedCompileWorkUnmeasured, RestrictedCompileWorkRead,
+  restricted_compile_host_work, restricted_compile_host_work_in, RestrictedCompileHostMeasured, RestrictedCompileHostMeasuring, RestrictedCompileHostWorkUndeclared,
+  restricted_compile_request_seconds_over, restricted_compile_build_seconds_for, restricted_compile_times_for,
+  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnmeasured,
+  RestrictedCompileTimesDerived, RestrictedCompileTimesMeasuring, RestrictedCompileTimesRefused,
+  restricted_compile_seconds_refusal, restricted_compile_host_clock,
+}
+import gunbc.fabric.fabric_executor_class { HostArchitectureUnclassified, executor_host_architecture }
+
+// THE TIME RULE PER ARCHITECTURE (gunbc.design_ruling remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12).
+// Every claim here runs the rule's own functions over the real executor class and the real clocks; the supplied value
+// is the WORK TABLE or the HOST LIST, so a measured x86_64 and an x86_64 host on the cutover row can be asked about
+// before either exists. The real table and the real rows are read by the first claim.
+
+data w_aarch64_row: RestrictedCompileArchitectureWorkRow = RestrictedCompileArchitectureWorkRow { architecture: Aarch64, work: RestrictedCompileWorkMeasured { build: restricted_compile_build_work, setup: restricted_compile_setup_work } }
+
+// A measured x86_64 read the witness supplies: 400 Gcycles of build, 500 Gcycles outside it.
+data w_x86_measured_row: RestrictedCompileArchitectureWorkRow = RestrictedCompileArchitectureWorkRow {
+  architecture: X86_64,
+  work: RestrictedCompileWorkMeasured {
+    build: RestrictedCompileWorkRead { cycles: clock_tick_count(count: 400000000000), read: "witness" },
+    setup: RestrictedCompileWorkRead { cycles: clock_tick_count(count: 500000000000), read: "witness" },
+  },
+}
+
+data w_unclassified_host: HostIdentity = "witness-host-the-executor-class-does-not-classify"
+
+// THE REAL TABLE, BY EXECUTION: the aarch64 hosts are measured on the 2026-12-07 reads and ken is in its measuring
+// standing as X86_64, with the read obligation the table names. A host the executor class does not classify has no
+// work at all.
+test fn each_host_stands_on_its_own_architectures_work() -> Bool {
+  let aarch64 = all([operator_host_srv14, operator_host_srv4, operator_host_srv3], h => match restricted_compile_host_work(host: h) {
+    RestrictedCompileHostMeasured { host: _, architecture, build, setup } => architecture == Aarch64 && build.cycles == restricted_compile_build_work.cycles && setup.cycles == restricted_compile_setup_work.cycles
+    _ => false
+  })
+  let ken = match restricted_compile_host_work(host: operator_host_e2d4b7) {
+    RestrictedCompileHostMeasuring { host, architecture, read_obligation } => host as String == operator_host_e2d4b7 as String && architecture == X86_64 && string_contains(s: read_obligation as String, pattern: "launch check")
+    _ => false
+  }
+  let unclassified = match restricted_compile_host_work(host: w_unclassified_host) {
+    RestrictedCompileHostWorkUndeclared { host: _, reason } => string_contains(s: reason, pattern: "has not classified host")
+    _ => false
+  }
+  aarch64 && ken && unclassified
+}
+
+// AN ARCHITECTURE WITH NO ROW, OR TWO, IS NOT TIMED: no x86_64 row leaves ken undeclared rather than borrowing
+// aarch64's work, and two aarch64 rows refuse rather than take the first.
+test fn an_architecture_without_exactly_one_row_is_not_timed() -> Bool {
+  let missing = match restricted_compile_host_work_in(table: [w_aarch64_row], host: operator_host_e2d4b7, architecture: executor_host_architecture(host: operator_host_e2d4b7)) {
+    RestrictedCompileHostWorkUndeclared { host: _, reason } => string_contains(s: reason, pattern: "no work row is declared for X86_64")
+    _ => false
+  }
+  let twice = match restricted_compile_host_work_in(table: [w_aarch64_row, w_aarch64_row], host: operator_host_srv4, architecture: executor_host_architecture(host: operator_host_srv4)) {
+    RestrictedCompileHostWorkUndeclared { host: _, reason } => string_contains(s: reason, pattern: "two work rows are declared for")
+    _ => false
+  }
+  let once = match restricted_compile_host_work_in(table: [w_aarch64_row], host: operator_host_srv4, architecture: executor_host_architecture(host: operator_host_srv4)) {
+    RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => true
+    _ => false
+  }
+  missing && twice && once
+}
+
+// RED: AN UNMEASURED X86_64 HOST ON THE CUTOVER ROW REFUSES THE CLIENT'S CEILING, wherever it stands in the row, and
+// the refusal names the host and its architecture. GREEN: the real cutover row derives today's 2135 s.
+test fn an_unmeasured_host_on_the_cutover_row_refuses_the_client_ceiling() -> Bool {
+  let last = match restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: [operator_host_srv14, operator_host_srv4, operator_host_e2d4b7]) {
+    RestrictedCompileSecondsUnmeasured { host, architecture, read_obligation: _ } => host as String == operator_host_e2d4b7 as String && architecture == X86_64
+    _ => false
+  }
+  let first = match restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: [operator_host_e2d4b7, operator_host_srv4]) {
+    RestrictedCompileSecondsUnmeasured { host: _, architecture: _, read_obligation: _ } => true
+    _ => false
+  }
+  let said = match restricted_compile_seconds_refusal(name: "the client request ceiling", derived: restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: [operator_host_srv4, operator_host_e2d4b7])) {
+    Present { value: r } => string_contains(s: r, pattern: "is X86_64, whose build work is unmeasured")
+    Absent => false
+  }
+  let today = match restricted_compile_request_seconds_over(table: restricted_compile_work_by_architecture, cutover: remote_build_restricted_compile_hosts()) {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135
+    _ => false
+  }
+  last && first && said && today
+}
+
+// GREEN: AN UNMEASURED X86_64 HOST DOES NOT MOVE OR BLOCK AARCH64 SETUP. With ken among the intended hosts, every
+// aarch64 host still derives today's 932 s and 2135 s. ken itself is in the measuring standing, typed as such, with
+// the lease-derived per-command maximum as both times.
+test fn an_unmeasured_host_leaves_aarch64_times_unchanged_and_stands_measuring() -> Bool {
+  let intended = concat(remote_build_restricted_compile_intended_hosts(), [operator_host_e2d4b7])
+  let aarch64 = all(remote_build_restricted_compile_intended_hosts(), h => match restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: intended, cutover: remote_build_restricted_compile_hosts(), host: h) {
+    RestrictedCompileTimesDerived { times } => times.command_seconds == 932 && second_count(s: times.leg_ceiling) == 2135
+    _ => false
+  })
+  let max = restricted_compile_command_seconds_maximum()
+  let ken = match restricted_compile_times_for(table: restricted_compile_work_by_architecture, intended: intended, cutover: remote_build_restricted_compile_hosts(), host: operator_host_e2d4b7) {
+    RestrictedCompileTimesMeasuring { times, host, architecture, read_obligation: _ } =>
+      (times.command_seconds as Int) == max && (second_count(s: times.leg_ceiling) as Int) == max && host as String == operator_host_e2d4b7 as String && architecture == X86_64
+    _ => false
+  }
+  aarch64 && ken
+}
+
+// A MEASURED X86_64 TAKES ITS OWN WORK OVER ITS OWN CLOCK and does not join the aarch64 hosts' unit time: with the
+// supplied read, ken's build time is 2 x 400 Gcycles over ken's own clock (the one the rule holds ken to), srv4's
+// stays 932 s, and a cutover row naming both takes the longer request.
+test fn a_measured_x86_64_is_timed_on_its_own_work_and_clock() -> Bool {
+  let table = [w_aarch64_row, w_x86_measured_row]
+  let intended = concat(remote_build_restricted_compile_intended_hosts(), [operator_host_e2d4b7])
+  let expected = match restricted_compile_host_clock(host: operator_host_e2d4b7) {
+    Absent => none
+    Present { value: c } => nat_ceil_div(a: 800000000000, b: hertz_count(h: c))
+  }
+  let ken = match restricted_compile_build_seconds_for(table: table, intended: intended, host: operator_host_e2d4b7) {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => match expected { Present { value: e } => seconds == (e as Int) && seconds != 932  Absent => false }
+    _ => false
+  }
+  let srv4 = match restricted_compile_build_seconds_for(table: table, intended: intended, host: operator_host_srv4) {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 932
+    _ => false
+  }
+  let request = match restricted_compile_request_seconds_over(table: table, cutover: [operator_host_e2d4b7, operator_host_srv4]) {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds == 2135
+    _ => false
+  }
+  ken && srv4 && request
+}
