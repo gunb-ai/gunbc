@@ -7,6 +7,7 @@ import v2.std.integer { Int }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import v2.compiler.native_test_vocabulary {
   NativeTestStage, NativeTestStagePrepare, NativeTestStageContext, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
   NativeRouteTestIdentity, native_route_identity_eq, native_route_identity_qualified
 }
 import std.content_hash { Fnv1a64Structural, Fnv1a64StructuralDigestHex, structural_content_hash, content_hash_eq_structural }
@@ -462,6 +463,11 @@ fn native_stage_rank(stage: NativeTestStage) -> Int {
     NativeTestStageContext => 1
     NativeTestStageEntry => 2
     NativeTestStageEval => 3
+    // The cut stops at TYPED: an execution-unavailable refusal means the route reached typing and
+    // refused BEFORE executing. It is ranked with entry (not at eval) so that a head whose members now
+    // stop at the cut can never read as having ADVANCED to the eval rung -- reaching the interpreter
+    // was never progress this route should claim after the ruling.
+    NativeTestStageExecutionUnavailable => 2
   }
 }
 

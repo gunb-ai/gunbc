@@ -18,7 +18,10 @@ import gunbc.native_route_universe {
 }
 import v2.compiler.native_test_vocabulary {
   NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
+  NativeTestTyped,
   NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
+  NativeTestStageExecutionUnavailable,
+  native_test_execution_owner_reason, native_test_execution_class_reason,
   NativeTestFileRefusal, native_test_file_refusal_fatal_reason, native_test_verdict_text, native_test_stage_eq,
   NativeRouteTestIdentity, NativeRouteMemberRow, native_route_identity_qualified, native_route_identity_eq,
   native_route_identity_member, native_route_identities_unique, native_route_member_row_text
@@ -60,8 +63,13 @@ import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags 
 // expectation that pairing consumes.
 
 // THE JOB IDENTITY IS ONE ROW. The workflow job materialization, the receipt, and the witnesses
-// all cite this declaration; no second spelling of the job name anywhere.
-data required_v2_native_job_name: String = "required-v2-native"
+// all cite this declaration; no second spelling of the job name anywhere. RENAMED
+// (required_v2_native_job_name -> native_route_job_name) and VALUE-CHANGED under
+// gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12: the route is NOT
+// a required job (the required-v2-native CI job was deleted by #11003), so it no longer carries the
+// "required-" prefix. The historical string "required-v2-native" stays verbatim in recorded readings,
+// deleted-lane rosters and prose history (those are history, not a live value read).
+data native_route_job_name: String = "v2-native"
 
 // THE UNIVERSE IS THE MARKED DECLARATIONS OF THE MODULES THE ROUTE ACQUIRES, NOT A NAMESPACE AND NOT A
 // ROSTER. A test is a declaration carrying the authored `test` marker and nothing else, so the
@@ -273,6 +281,11 @@ fn classify_native_refusal(stage: NativeTestStage, reason: Symbol) -> NativeRout
         Present { value: _ } => CompilerFrontierAttributed { reason: reason }
         Absent => UnattributedRefusal { reason: reason }
       }
+    // THE CUT'S REFUSAL IS NEVER A CLASSIFIED (GREEN-KEEPING) EXCLUSION. A member that reached typed
+    // and was refused only at execution is refused by the ruling, not by an owned frontier cause;
+    // reading it as CompilerFrontierAttributed would let an identity the route never executed keep
+    // qualification green. It classifies as unattributed, so the admission refuses it by name.
+    NativeTestStageExecutionUnavailable => UnattributedRefusal { reason: reason }
   }
 }
 
@@ -295,6 +308,7 @@ type NativeRouteDisposition
   = NativeAgreementPass
   | NativeAgreementExpectedRed
   | NativeAgreementRouteGap
+  | NativeTypedNotExecuted
   | NativeExclusion { cause: NativeRouteExclusionCause }
   | NativeDivergence { cause: NativeRouteDivergenceCause }
 
@@ -303,6 +317,13 @@ fn native_route_disposition(
   reference: NativeRouteReference
 ) -> NativeRouteDisposition {
   match verdict {
+    // TYPED, NOT EXECUTED (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12).
+    // A member the route stopped at typing is a real observation (it typed) but claims NO execution
+    // verdict, so it is not an agreement with the floor's pass/red expectation and it is not a
+    // divergence (nothing contradicted the floor -- the route simply did not reach one). Its execution
+    // verdict belongs to native-test-verdict-realization. This arm is reference-independent on purpose:
+    // a typed member does not answer the floor's execution question in any reference.
+    NativeTestTyped => NativeTypedNotExecuted
     NativeTestPassed =>
       match reference {
         FloorExpectedPass => NativeAgreementPass
@@ -331,6 +352,8 @@ fn native_route_disposition(
               NativeTestStageContext => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
               NativeTestStagePrepare => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
               NativeTestStageEntry => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
+              NativeTestStageExecutionUnavailable =>
+                NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
             }
           FloorExpectedPass => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
           FloorExpectedRed => NativeExclusion { cause: classify_native_refusal(stage: stage, reason: reason) }
@@ -352,6 +375,11 @@ type NativeRouteCensus {
   excluded_entry_limit: Int
   excluded_eval_boundary: Int
   excluded_unattributed: Int
+  // TYPED BUT NOT EXECUTED: a member the route stopped at typing (NativeTestTyped). It is neither an
+  // agreement with the floor nor an exclusion of a frontier cause nor a divergence, so it gets its own
+  // count and keeps none of the others -- it never claims a pass, and never counts as a classified
+  // refusal that would keep qualification green.
+  typed_not_executed: Int
   divergences: Int
 }
 
@@ -370,6 +398,7 @@ fn native_route_census(
       excluded_entry_limit: 0,
       excluded_eval_boundary: 0,
       excluded_unattributed: 0,
+      typed_not_executed: 0,
       divergences: 0
     },
     cons: fn(acc, row) {
@@ -387,6 +416,7 @@ fn native_route_census(
           excluded_entry_limit: acc.excluded_entry_limit,
           excluded_eval_boundary: acc.excluded_eval_boundary,
           excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
           divergences: acc.divergences
         }
         NativeAgreementExpectedRed => NativeRouteCensus {
@@ -397,6 +427,7 @@ fn native_route_census(
           excluded_entry_limit: acc.excluded_entry_limit,
           excluded_eval_boundary: acc.excluded_eval_boundary,
           excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
           divergences: acc.divergences
         }
         NativeAgreementRouteGap => NativeRouteCensus {
@@ -407,6 +438,7 @@ fn native_route_census(
           excluded_entry_limit: acc.excluded_entry_limit,
           excluded_eval_boundary: acc.excluded_eval_boundary,
           excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
           divergences: acc.divergences
         }
         NativeExclusion { cause: cause } =>
@@ -419,6 +451,7 @@ fn native_route_census(
               excluded_entry_limit: acc.excluded_entry_limit,
               excluded_eval_boundary: acc.excluded_eval_boundary,
               excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
               divergences: acc.divergences
             }
             NativeEntryResolutionLimit { reason: _ } => NativeRouteCensus {
@@ -429,6 +462,7 @@ fn native_route_census(
               excluded_entry_limit: acc.excluded_entry_limit + 1,
               excluded_eval_boundary: acc.excluded_eval_boundary,
               excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
               divergences: acc.divergences
             }
             NativeEvalBoundary { reason: _ } => NativeRouteCensus {
@@ -439,6 +473,7 @@ fn native_route_census(
               excluded_entry_limit: acc.excluded_entry_limit,
               excluded_eval_boundary: acc.excluded_eval_boundary + 1,
               excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
               divergences: acc.divergences
             }
             UnattributedRefusal { reason: _ } => NativeRouteCensus {
@@ -449,9 +484,21 @@ fn native_route_census(
               excluded_entry_limit: acc.excluded_entry_limit,
               excluded_eval_boundary: acc.excluded_eval_boundary,
               excluded_unattributed: acc.excluded_unattributed + 1,
+              typed_not_executed: acc.typed_not_executed,
               divergences: acc.divergences
             }
           }
+        NativeTypedNotExecuted => NativeRouteCensus {
+          agreement_pass: acc.agreement_pass,
+          agreement_expected_red: acc.agreement_expected_red,
+          agreement_route_gap: acc.agreement_route_gap,
+          excluded_compiler_frontier: acc.excluded_compiler_frontier,
+          excluded_entry_limit: acc.excluded_entry_limit,
+          excluded_eval_boundary: acc.excluded_eval_boundary,
+          excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed + 1,
+          divergences: acc.divergences
+        }
         NativeDivergence { cause: _ } => NativeRouteCensus {
           agreement_pass: acc.agreement_pass,
           agreement_expected_red: acc.agreement_expected_red,
@@ -460,6 +507,7 @@ fn native_route_census(
           excluded_entry_limit: acc.excluded_entry_limit,
           excluded_eval_boundary: acc.excluded_eval_boundary,
           excluded_unattributed: acc.excluded_unattributed,
+          typed_not_executed: acc.typed_not_executed,
           divergences: acc.divergences + 1
         }
       }
@@ -650,7 +698,7 @@ type NativeRouteClauseCheck {
 }
 
 fn native_route_job_name_matches(receipt: NativeRouteReceipt) -> Bool {
-  receipt.job == required_v2_native_job_name
+  receipt.job == native_route_job_name
 }
 
 fn native_route_tested_tree_recorded(receipt: NativeRouteReceipt) -> Bool {
@@ -767,6 +815,7 @@ fn native_route_required_passes_hold(
         NativeAgreementPass => true
         NativeAgreementExpectedRed => false
         NativeAgreementRouteGap => false
+        NativeTypedNotExecuted => false
         NativeExclusion { cause: _ } => false
         NativeDivergence { cause: _ } => false
       }
@@ -904,7 +953,9 @@ fn native_route_context_refusals_backed(receipt: NativeRouteReceipt) -> Bool {
           NativeTestStagePrepare => false
           NativeTestStageEntry => false
           NativeTestStageEval => false
+          NativeTestStageExecutionUnavailable => false
         }
+      NativeTestTyped => false
       NativeTestPassed => false
       NativeTestReturnedFalse => false
       NativeTestReturnedOther => false
@@ -965,7 +1016,25 @@ type NativeRouteLivePairStanding
 // -- no longer has a producer, which is why leaving the pin standing was not an option: an
 // expecting-red probe pinned to an unproducible cause can never match, reads as a moved wall for
 // every future head, and can never be retired by its own trigger.
-data native_route_live_pair_standing: NativeRouteLivePairStanding = LivePairRequired
+//
+// RE-ENROLLED AS EXPECTING-RED 2026-12-12 (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12;
+// operator go via fierce-dove-781). This is HISTORY-PRESERVING, not a rewrite of the 2026-09-22 flip
+// above: the pair WAS observed and REQUIRED from #12009 until the ruling cut this route's own use of
+// the evaluator for a verdict. After the cut the route stops at typed -- the controls request an
+// EXECUTION verdict and REFUSE at NativeTestStageExecutionUnavailable with a reason naming
+// native-test-verdict-realization as the owner of the verdict -- so the pair can no longer be
+// OBSERVED by this route and the Required clause would refuse every receipt for a cause no lane
+// change on this route can move (the evaluator call is gone; realizing the verdict is another lane's
+// job). That is exactly the case the enrolled-red arm exists for: pin the refusal, keep the clause
+// mechanical, refuse a moved wall as not-observed and an observed control as the flip. The pin is now
+// the cut's OWN refusal (the execution-unavailable stage, the owner fatal, the class tag), so it can
+// match, and its trigger names the CAPABILITY -- not this route's evaluator -- that retires it.
+data native_route_live_pair_standing: NativeRouteLivePairStanding = LivePairExpectedRed {
+  stage: NativeTestStageExecutionUnavailable,
+  fatal_reason: native_test_execution_owner_reason,
+  class_reason: native_test_execution_class_reason,
+  trigger: "a false test fails and a true test passes under cargo test over v2-emitted Rust (native-test-verdict-realization's first slice)"
+}
 
 // A CONTROL MATCHES THE ENROLLMENT ONLY AS THE PINNED REFUSAL, ON ALL THREE AXES: the stage, the
 // FATAL reason (`diagnostics_fatal_reason` -- the last diagnostic, never the head, which is
@@ -988,6 +1057,7 @@ fn native_route_control_is_pinned_red(
           native_test_stage_eq(a: s, b: stage)
             && diagnostics_fatal_reason(d: d) == fatal_reason
             && diagnostics_has_reason(d: Some { diagnostics: d }, reason: class_reason)
+        NativeTestTyped => false
         NativeTestPassed => false
         NativeTestReturnedFalse => false
         NativeTestReturnedOther => false
@@ -1025,6 +1095,7 @@ fn native_route_false_control_holds(receipt: NativeRouteReceipt) -> Bool {
     Present { value: v } =>
       match v {
         NativeTestReturnedFalse => true
+        NativeTestTyped => false
         NativeTestPassed => false
         NativeTestReturnedOther => false
         NativeTestRefused { stage: _, diagnostics: _ } => false
@@ -1038,6 +1109,7 @@ fn native_route_true_control_holds(receipt: NativeRouteReceipt) -> Bool {
     Present { value: v } =>
       match v {
         NativeTestPassed => true
+        NativeTestTyped => false
         NativeTestReturnedFalse => false
         NativeTestReturnedOther => false
         NativeTestRefused { stage: _, diagnostics: _ } => false

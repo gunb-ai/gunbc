@@ -10,6 +10,7 @@ import v2.compiler.source_root_eval {
   native_infer_advisory_count_for,
   native_test_context_from_ingest,
   native_test_eval_one,
+  native_test_exec_one,
   native_test_infer_resolved,
   native_test_resolve_module,
   NativeTestPreparedModule,
@@ -19,8 +20,13 @@ import v2.compiler.source_root_eval {
 import v2.compiler.native_test_vocabulary {
   NativeTestObservation,
   NativeTestPassed,
+  NativeTestTyped,
   NativeTestRefused,
   NativeTestStageEntry,
+  NativeTestStageExecutionUnavailable,
+  native_test_stage_eq,
+  native_test_execution_owner_reason,
+  native_test_execution_class_reason,
   NativeTestStagePrepare
 }
 import v2.compiler.resolve { ResolvedTree }
@@ -31,7 +37,7 @@ import v2.test.claim.name_resolve.admission_fail_closed { fc_duplicate_roots }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, Some, diagnostics_fatal_reason, diagnostics_has_reason }
 import std.algebra { fold_list, length }
 import v2.std.node { Symbol }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
@@ -192,13 +198,34 @@ fn observation_is_entry_not_found(observation: NativeTestObservation) -> Bool {
   }
 }
 
-test fn the_requested_declaration_is_selected_and_evaluated() -> Bool {
+// THE ROUTE STOPS AT TYPED (gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12). A well-typed
+// test identity now reports its OWN typing success, NativeTestTyped -- not a pass. This is a PRODUCER-level
+// control: it runs the changed native_test_eval_one over a real prepared module, not a hand-built verdict.
+test fn the_requested_declaration_is_selected_and_typed() -> Bool {
   match collision_prepared() {
     Absent => false
     Present { value: prepared } =>
       let observation = native_test_eval_one(prepared: prepared, declaration: ^real_test)
       match observation.verdict {
-        NativeTestPassed => true
+        NativeTestTyped => true
+        _ => false
+      }
+  }
+}
+
+// THE EXECUTION REQUEST REFUSES, PRODUCER-LEVEL. native_lane_controls asks this route for a runtime
+// true/false; after the cut that request refuses at execution-unavailable (fatal = the owner reason,
+// class tag in the chain) rather than descending into the evaluator. Real prepared module, not a value.
+test fn the_execution_request_refuses_at_the_cut() -> Bool {
+  match collision_prepared() {
+    Absent => false
+    Present { value: prepared } =>
+      let observation = native_test_exec_one(prepared: prepared, declaration: ^real_test)
+      match observation.verdict {
+        NativeTestRefused { stage: stage, diagnostics: d } =>
+          native_test_stage_eq(a: stage, b: NativeTestStageExecutionUnavailable)
+            && diagnostics_fatal_reason(d: d) == native_test_execution_owner_reason
+            && diagnostics_has_reason(d: Some { diagnostics: d }, reason: native_test_execution_class_reason)
         _ => false
       }
   }
