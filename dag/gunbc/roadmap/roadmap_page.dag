@@ -2819,7 +2819,15 @@ fn issue_detail_page_for(
       roadmap_daily_workspace_page_for_projection_observed_stale(
         proj: proj, attempts: attempts, attempts_refused: attempts_refused,
         standings: standings, launch: launch, stale_nodes: stale_nodes, profiles: profiles,
-      memberships: memberships, source: source)
+        // THE ISSUE DETAIL PAGE IS NOT A TICK SURFACE. It is rendered per request from the plan that
+        // entry was given, so no belt tick ever recorded a source for it, and borrowing the tick's
+        // source (which the daily entries carry) would stamp bytes this process just rendered with an
+        // observation moment it never had. The footer says so rather than leaving the reader to infer
+        // it from a silence -- the same law that makes an absent snapshot say `unrecorded` (L1).
+        memberships: memberships,
+        source: RenderSourceUnrecorded {
+          reason: "the issue detail page is rendered per request, not by the belt tick, which is the only party that records a render source",
+        })
     RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       let nodes = doc_all_nodes(doc: doc)
       let edges = doc_all_edges(doc: doc)
@@ -3114,6 +3122,14 @@ fn roadmap_render_source_unrecorded() -> RoadmapRenderSource {
   RenderSourceUnrecorded { reason: "the caller supplied no render source" }
 }
 
+// THE FOOTER THAT STATES THE RENDER SOURCE, as one fold the page's own markup calls. Not a second
+// spelling beside the page: the page's footer IS this fold, so the sentence cannot exist in the page
+// and be absent here, and a claim can read what an operator reads at the interface that produces it
+// instead of rendering the whole workspace to find one line.
+fn roadmap_daily_workspace_footer(source: RoadmapRenderSource) -> Fragment {
+  el_class("footer", activity_located_reason_class, [ txt(roadmap_render_source_text(source: source)) ])
+}
+
 fn roadmap_render_source_text(source: RoadmapRenderSource) -> String {
   match source {
     RenderSourceRecorded { observed_at, source_head, release_identity, acceptance_log } =>
@@ -3177,7 +3193,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
     profiles: profiles,
       memberships: memberships, include_all: true)
   site_document(title: "gunbc — daily workspace", heading: "workspace", styles: stylesheet, content: [
-    el_attrs("main", [attr(name: "class", value: "daily-workspace"), attr(name: "data-observation-banners", value: "off")], concat(main_prefix, [workspace_markup(ws: ws, edges: doc_all_edges(doc: doc), memberships: memberships), el_class("footer", activity_located_reason_class, [ txt(roadmap_render_source_text(source: source)) ]) ])),
+    el_attrs("main", [attr(name: "class", value: "daily-workspace"), attr(name: "data-observation-banners", value: "off")], concat(main_prefix, [workspace_markup(ws: ws, edges: doc_all_edges(doc: doc), memberships: memberships), roadmap_daily_workspace_footer(source: source) ])),
     dispatch_client_script()
   ])
 }

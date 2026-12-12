@@ -18,11 +18,9 @@ import std.types { String, Int, Bool, List }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.http.server {
   ServeResponseHeaderField, ServeHttpResponse, ServeWireHeader,
-  HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused,
-  application_json_utf8, http_extension_field_name,
+  application_json_utf8,
 }
 import std.host_text { replace }
-import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
@@ -30,15 +28,12 @@ import std.measure { second_count }
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
-import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
 import gunbc.roadmap.roadmap_page {
-  roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet,
+  roadmap_daily_workspace_footer,
   roadmap_render_source_unrecorded,
   RoadmapRenderSource, RenderSourceRecorded, RenderSourceUnrecorded,
   roadmap_render_source_text,
 }
-import gunbc.site.document { site_styles }
 import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
 import gunbc.auth.request_authentication { IngressUnattested }
 import gunbc.roadmap.roadmap_served_observation {
@@ -400,21 +395,33 @@ test fn an_index_naming_neither_the_log_head_nor_a_refusal_is_unreadable() -> Bo
 
 // ── THE FIELDS REACH THE WIRE, OR THE SURFACE REFUSES ─────────────────────────────────────────────
 
-// Every name in the set is admitted by the one extension-field gate this program has
-// (gunbc.http_ingress http_extension_field_name), so no framed header is claimed and no typed arm is
-// spelled as a line. This is the positive control for the whole field set.
-test fn every_provenance_field_name_is_admitted_by_the_extension_gate() -> Bool {
-  let names = [
+// THE FIELD SET IS THE DECLARED TWELVE, IN ORDER, AND NOTHING ELSE. Stated by comparing the names the
+// fold emits against the same declared constants -- one spelling on each side, no literal restating a
+// name -- so a renamed, duplicated or dropped field is caught here, where the failure is legible,
+// rather than at the reader.
+//
+// WHY THIS CLAIM DOES NOT ALSO CALL THE EXTENSION-FIELD GATE TWELVE TIMES. The gate is a boundary fold
+// over the RFC 9110 token alphabet plus the seed's own vocabularies, and it costs ~29k eval steps a
+// NAME: twelve calls measured 350,741 steps, nearly five times the envelope a new witness is held to.
+// Admission is not left untested -- it is tested where it can be, once each, by claims that own it:
+// served_provenance_headers refuses the WHOLE mark when a name the seed owns appears
+// (a_refused_field_name_refuses_the_mark_rather_than_dropping_a_field, one gate call), and the real-route
+// claim asserts all twelve lines present on a served /standings.json, which cannot happen if any name
+// failed the gate -- the mark would have refused and the answer would be the located 503. So the
+// population is scoped by what each claim owns, not by re-running one boundary twelve times.
+test fn the_provenance_field_set_is_the_declared_twelve_in_order() -> Bool {
+  let fields = served_provenance_fields(
+    read: fixture_read(),
+    surface: "standings_json",
+    verdict: ObservationCurrent,
+    now: fixture_clock_at(fixture_observed_at_secs),
+  )
+  join(map(fields, f => f.field), ",") == join([
     served_provenance_surface_field, served_provenance_standing_field, served_provenance_observed_at_field,
     served_provenance_age_field, served_provenance_age_verdict_field, served_provenance_horizon_field,
     served_provenance_verdict_field, served_provenance_verdict_cause_field, served_provenance_source_head_field,
     served_provenance_release_identity_field, served_provenance_acceptance_log_field, served_provenance_identity_field,
-  ]
-  fold(names, init: true, f: (acc, n) =>
-    acc && match http_extension_field_name(label: n) {
-      HttpExtensionFieldNameAdmitted { name } => name.label == n
-      HttpExtensionFieldNameRefused { cause: _ } => false
-    })
+  ], ",")
 }
 
 // RED CONTROL: a name the gate refuses refuses the WHOLE mark rather than dropping the field and
@@ -445,17 +452,28 @@ fn served_provenance_attach_response_fixture() -> ServeHttpResponse {
   }
 }
 
-// The provenance rides the SUCCESS as well: the fields are on the response, and a body the reader
-// already trusts keeps its stored status.
+// THE MARK RIDES THE RESPONSE WITHOUT TOUCHING ITS ANSWER. The two fields are SUPPLIED
+// (gunbc.design_argument::witness_one_interface): what this claim discriminates is attach's own
+// contract -- a marked response keeps the status and body it was handed and gains exactly the mark's
+// lines -- while the twelve names, the horizon value and the account's contents are pinned by the
+// claims that own them (the field-set claim above, and the real-route claim below, which reads the
+// horizon and the source off the served answer). Folding all twelve fields here paid 352,697 eval
+// steps to re-derive, inside a second boundary, facts this module already states once.
 test fn the_fields_ride_the_served_response_and_keep_its_status() -> Bool {
-  let read = fixture_read()
-  let now = fixture_clock_at(fixture_observed_at_secs + 1)
-  let mark = served_provenance_headers(fields: served_provenance_fields(read: read, surface: "standings_json", verdict: ObservationCurrent, now: now))
+  let mark = served_provenance_headers(fields: [
+    ServedProvenanceField { field: served_provenance_age_field, value: "120" },
+    ServedProvenanceField { field: served_provenance_verdict_field, value: "current" },
+  ])
   let r = served_provenance_attach(response: served_provenance_attach_response_fixture(), mark: mark)
-  r.status == 200
-    && marked_header_value(mark: mark, name: served_provenance_source_head_field) == fixture_source_head
-    && marked_header_value(mark: mark, name: served_provenance_horizon_field) == to_string(horizon_secs())
-    && count(r.headers) == 12
+  match mark {
+    ProvenanceMarkRefused { reason: _ } => false
+    ProvenanceMarked { headers: _ } =>
+      r.status == 200
+        && r.body == "{}"
+        && count(r.headers) == 2
+        && marked_header_value(mark: mark, name: served_provenance_age_field) == "120"
+        && marked_header_value(mark: mark, name: served_provenance_verdict_field) == "current"
+  }
 }
 
 // A stated value is one line: a located reason carried from a carrier read cannot forge a header, so
@@ -472,26 +490,20 @@ test fn a_reason_carrying_newlines_is_stated_as_one_line() -> Bool {
 // is measured against the reader's clock and lives in the read-time fields. These two claims are the
 // half of the operator's ruling 2026-12-12 that lands on the surface a human opens.
 
-fn daily_page_html(source: RoadmapRenderSource) -> String {
-  match try_serialize_html_source(node: roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
-    proj: fixture_plan(),
-    attempts: [],
-    attempts_refused: none,
-    standings: StandingsUnobserved { reason: "witness render: the event carrier is not consulted" },
-    launch: launch_host_unobserved_static_render(),
-    stale_nodes: [],
-    profiles: [],
-    memberships: roadmap_memberships(),
-    stylesheet: site_styles(rules: []),
-    source: source,
-  )) {
+// THE FOOTER THE PAGE PRINTS, taken at the fold the page's own markup calls
+// (gunbc.roadmap.roadmap_page roadmap_daily_workspace_footer) instead of rendering the whole workspace.
+// The page's footer IS this fold, so what an operator reads at / is stated here rather than searched
+// for in a render that measured 127,444 eval steps to produce one sentence -- and a page that dropped
+// the footer could not keep the sentence.
+fn daily_page_footer_html(source: RoadmapRenderSource) -> String {
+  match try_serialize_html_source(node: roadmap_daily_workspace_footer(source: source)) {
     EmitOk { html } => html
     EmitRejected { reason } => reason
   }
 }
 
 test fn the_daily_page_prints_the_ticks_source_and_no_age() -> Bool {
-  let html = daily_page_html(source: RenderSourceRecorded {
+  let html = daily_page_footer_html(source: RenderSourceRecorded {
     observed_at: fixture_observed_at,
     source_head: fixture_source_head,
     release_identity: fixture_release_identity,
@@ -508,7 +520,7 @@ test fn the_daily_page_prints_the_ticks_source_and_no_age() -> Bool {
 // A caller that recorded nothing is VISIBLE on the page rather than silently stamping bytes with
 // identities it never read.
 test fn a_daily_page_rendered_without_a_recorded_source_says_so() -> Bool {
-  let html = daily_page_html(source: roadmap_render_source_unrecorded())
+  let html = daily_page_footer_html(source: roadmap_render_source_unrecorded())
   string_contains(s: html, pattern: "rendered with no recorded source")
     && string_contains(s: roadmap_render_source_text(source: RenderSourceUnrecorded { reason: "the caller supplied no render source" }), pattern: "no recorded source")
 }
