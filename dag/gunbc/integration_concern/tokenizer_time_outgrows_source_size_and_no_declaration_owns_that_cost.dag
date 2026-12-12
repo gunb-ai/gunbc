@@ -1,0 +1,71 @@
+module gunbc.integration_concern.tokenizer_time_outgrows_source_size_and_no_declaration_owns_that_cost
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+// A COST SHAPE NOBODY OWNS, SEEN ONLY BECAUSE AN INSTRUMENT STARTED WORKING. Leaf
+// gunbc.roadmap::v1-source-chars-converted-once forwarded the `text_lookup_work_counter` cargo feature down
+// the partition chain (its named prerequisite), which made the perf suite of the host-physics witness
+// (src/v1/stage0/src/bin/parse_witness.rs) get past its counter assertions for the first time. Two claims
+// later it reached a claim that had therefore never executed, and that claim refused on one timing ratio.
+// This row records the GAP THAT LET THAT HAPPEN -- not a defect claim about the tokenizer's complexity, and
+// not a fix. The ratio alone does not establish one, and nothing in the model can currently tell anyone
+// whether it does.
+//
+// THE READING, ONE RUN, UNCHANGED COMMAND (`GUNBC_PARSE_WITNESS_PERF=1 target/release/parse_witness --suite
+// perf`, release build, a loaded host -- load average was above 20 all session and the same host produced
+// the tokenizer's own ascii/non-ascii ratio swinging between 0.7x and 1.2x on repeated runs of the same
+// fixture): small fixture 41,052 B / 7,091 tokens at 0.035 s, large fixture 419,847 B / 87,284 tokens at
+// 2.962 s, medians of 5 -- size ratio 10.2x, time ratio 85.7x, against the claim's ceiling of 32.7x. So the
+// reading is `tokenization appears super-linear: size ratio 10.2x but time ratio 85.7x (expected < 32.7x)`
+// at src/v1/stage0/src/bin/parse_witness.rs:677 in `tokenizer_scales_linearly_with_file_size`.
+//
+// WHY THAT IS A CAPABILITY GAP AND NOT A BUG REPORT. The claim asserts a cost shape -- "one index op each"
+// upstream of this point, and a time bound downstream of it -- while no declaration on the tokenize route
+// states what tokenization costs per character or per token, or where that cost is allowed to come from:
+// v1.compiler.tokenize `tokenize_artifact` converts its source to characters (its conversion is now
+// counted, by this leaf's instrument, through the `record_host_text_chars_conversion` row of that same registry) and hands the list to a character walk, and nothing declares whether
+// the walk is one pass or a fold whose passes grow with the input. So a single ratio can neither be accepted
+// as a defect nor dismissed as noise: there is no declared shape to compare it to, no repeated-measurement
+// rung the claim can climb to, and no owner the reading points at. A ratio 8.4x over a bound on a loaded
+// host deserves a rung that decides it, and this layer does not have one.
+//
+// WHAT THIS ROW IS NOT. No measurement campaign was run for it and none is asked for here: the two readings
+// above are the ones the prerequisite produced anyway, and the row says which reading would decide it.
+
+data tokenizer_time_outgrows_source_size_and_no_declaration_owns_that_cost: IntegrationConcern = IntegrationConcern {
+  identity: "tokenizer_time_outgrows_source_size_and_no_declaration_owns_that_cost",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact"),
+    requirement: "Tokenizing a source file has a declared cost shape, so a measurement of its time against the file's size can be admitted or refused against that shape and, when it refuses, points at the declaration that owes the explanation. The host-physics witness already asserts the two halves of such a shape -- `tokenizer_text_lookup_flat_in_file_size` (one index operation per lookup, counted through the `record_source_chars_index_lookup` row of v1.compiler.infer_method `builtin_function_registry`) and `tokenizer_scales_linearly_with_file_size` (a time bound against the size ratio) -- but no declaration on the route states the cost: v1.compiler.tokenize `tokenize_artifact` converts its source to characters and walks them, and neither the conversion nor the walk carries a cost claim that the bound could be checked against. What the model is missing is the rung between the two: a way to say what tokenize is allowed to cost per character, so that a time ratio over the claim's ceiling becomes either a located defect or a refused measurement, instead of a panic on one run of a host.",
+    standing: RequirementUnestablished {
+      decided_by: "The claim's own reading, taken more than once and off a loaded host: repeated runs of `GUNBC_PARSE_WITNESS_PERF=1 parse_witness --suite perf` on the same two fixtures (41,052 B / 7,091 tokens and 419,847 B / 87,284 tokens). If the time ratio holds well above 32.7x across runs while the lookup counter reads one op per lookup, the super-linearity is in the tokenizer's walk and this becomes a defect against the claim; if the ratio moves with load and settles near the bound, the claim needs a measurement rung (repetitions, an idle host, a stated ceiling derivation) rather than a tokenizer change. One ratio, which is all that exists today, decides neither.",
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact"),
+    tail: [
+      decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars"),
+      decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index"),
+      decl_ref(module_path: "v1.compiler.tokenize", decl_name: "V1LexArtifact"),
+      decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry"),
+    ],
+  },
+  question: "Which declaration owns tokenization's per-character cost, and what rung turns a time ratio into a verdict? The claim names a ceiling (32.7x on a 10.2x size ratio) that nothing derives: where does the allowance come from, and is it one pass over the characters plus a constant, or a per-token scan whose repeated work the existing counter does not see? Whoever answers decides whether the 85.7x reading indicts the tokenizer's walk, the claim's own construction, or the host it ran on -- and the row's own leaf cannot, because this leaf's boundary is which conversion feeds the newline index, and the out-of-scope line forbids it from touching token semantics.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "e5ba4dbc2c887722d4cc491796fb2d226590a2e8",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry") },
+        ],
+      },
+      account: "Found by leaf v1-source-chars-converted-once (roadmap, debt-payoff, owner parse) as a side effect of its named prerequisite, which forwarded text_lookup_work_counter down the partition chain so the instrument feature reached the package that compiles v1_rt.rs. Before that commit the perf suite aborted at `tokenizer_text_lookup_flat_in_file_size` (`assertion left == right failed: head lookups should be one index op each / left: 0 / right: 1000`, src/v1/stage0/src/bin/parse_witness.rs:573) and never reached this claim; after it, the counters read real values (head=1000 tail=1000 on the 419,847 B fixture) and the suite advanced to `tokenizer_scales_linearly_with_file_size`, which refused: small 41,052 B, 7,091 tokens, 0.035 s; large 419,847 B, 87,284 tokens, 2.962 s (medians of 5); size ratio 10.2x against time ratio 85.7x, expected < 32.7x (src/v1/stage0/src/bin/parse_witness.rs:677). Both readings are posted in the PR that carries this row. It is recorded rather than fixed because the leaf's boundary is the ingest route's conversion count and its out_of_scope is token or index semantics; the manager's ruling on this finding was to keep it visible as a concern and run no further perf. No CI lane executes perf (dag/gunbc/instruments/parse_witness_transport.dag `run_parse_witness_perf` has no caller in dag/ or .github/, and the path is gated behind GUNBC_PARSE_WITNESS_PERF=1), so nothing gates on this row today.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}
