@@ -1135,9 +1135,20 @@ data control_plane_probe_bytes: ByteSize = byte_size(2147483648)
 // acceptable to pretend the coverage is identical.
 test fn the_control_plane_reaches_the_commitment_only_where_memory_still_binds() -> Bool {
   admitted_width_is_unestablished(host: operator_host_srv2, control_plane: control_plane_probe_bytes)
-    && a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv1)
+    && a_full_slot_charge_costs_a_slot_without_refusing(host: operator_host_srv1)
     && a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv3)
     && a_full_slot_charge_costs_exactly_one_slot(host: operator_host_srv4)
+}
+
+// srv1 IS ASKED THE WEAKER FORM SINCE THE 2026-12-12 SESSIONS RULING, and the reason is structural rather
+// than a tolerance. The exact law reads width as floor(available / each), which holds while the top of
+// the committed prefix is a fleet-row slot. srv1's 200 GiB sessions allowance leaves its envelope ONE
+// fleet-row slot (the deploy slot srv1-02), charged before the remainder-sized transitional srv1-01 at
+// the top of the prefix; a full-slot charge removes srv1-02 and with it the srv1-01 above it, so the
+// search answers uncharged - 2. What still holds there is the direction and that the search resolves.
+fn a_full_slot_charge_costs_a_slot_without_refusing(host: HostIdentity) -> Bool {
+  let charged = admitted_width_charging(host: host, control_plane: gunbc_runner_slot_desired().memory_max)
+  charged >= 0 && charged < admitted_width_charging(host: host, control_plane: byte_size(0))
 }
 
 fn a_full_slot_charge_costs_exactly_one_slot(host: HostIdentity) -> Bool {
