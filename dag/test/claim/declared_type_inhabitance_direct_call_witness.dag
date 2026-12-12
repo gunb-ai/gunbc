@@ -10,8 +10,10 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   selector_classes,
   selector_located,
+  selector_not_located,
   severity_either,
   severity_blocking,
+  severity_advisory,
   cmp_eq,
   cmp_at_least,
   census_relation_count_delta,
@@ -710,5 +712,18 @@ test fn w_a_collection_at_a_list_element_of_record_type_is_refused() -> CompileF
 // argument does not satisfy the list-element predicate, so the claim above cannot green through
 // PositionDirectCallArgument.
 test fn w_a_direct_call_refusal_does_not_satisfy_the_list_element_route() -> CompileFixtureRow {
-  rows_all([row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: cmp_at_least(), k: 1), row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_blocking()), cmp: cmp_eq(), k: 0)])
+  // T > E STRICT: at least one DeclaredTypeNotInhabited row NOT at 'list element' (a direct-call
+  // refusal), and NO advisory row at 'list element' (so 'not located at list element' == T > E
+  // under 00_core.dag:1031's always-blocking disposition; if that ever changes this row REDs).
+  rows_all([row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_not_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_either()), cmp: cmp_at_least(), k: 1), row_count(fixture: single_module_fixture(inline_fixture_module(list_value_at_record_formal_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_advisory()), cmp: cmp_eq(), k: 0)])
 }
+
+// THE MIXED CONTROL: one direct-call refusal AND one list-element refusal in the same module.
+// The original T>0 && !(E>0 && T==E) holds here (T=2, E=1, so T != E); a naive T>=1 && E==0 port
+// would wrongly reject it. The not-located-at-'list element' row sees the direct-call refusal.
+data mixed_direct_and_list_element_source: String = "module probe_inhabit_mixed_direct_and_list_element\nimport std.types { Int, String, List }\ntype Rec { a: String }\nfn takes_rec(r: Rec) -> Int { 1 }\nfn takes_recs(rs: List<Rec>) -> Int { 1 }\nfn a_list() -> List<String> { [\"--quiet\"] }\nfn probe_direct() -> Int { takes_rec(r: a_list()) }\nfn probe_list_elem() -> Int { takes_recs(rs: [a_list()]) }\n"
+
+test fn w_a_direct_call_and_list_element_refusals_together_satisfy_the_route_filter() -> CompileFixtureRow {
+  rows_all([row_count(fixture: single_module_fixture(inline_fixture_module(mixed_direct_and_list_element_source)), selector: selector_not_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_either()), cmp: cmp_at_least(), k: 1), row_count(fixture: single_module_fixture(inline_fixture_module(mixed_direct_and_list_element_source)), selector: selector_located(diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "list element", severity: severity_advisory()), cmp: cmp_eq(), k: 0)])
+}
+
