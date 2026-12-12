@@ -70,6 +70,12 @@ type ScanStep
 type V1LexArtifact {
   tokens: List<Token>
   annotations: List<UnboundAnnotationCapture>
+  // THE CONVERTED CHARACTERS, carried out rather than left behind. The lex obtained them by
+  // converting `source` once (v1-source-chars-converted-once); the newline index is the other
+  // consumer of exactly that list, so a caller that builds the index from this field converts the
+  // file once instead of twice. Dropping it here would make every ingested file pay the conversion
+  // twice -- see `newline_index_from_chars` in v1.std.core, its consumer on the ingest route.
+  source_chars: List<Int>
 }
 
 type TokPos {
@@ -197,6 +203,14 @@ fn render_span_location_in_stream(
 }
 
 fn tokenize_artifact(source: String, file: String, env: ParseEnvironment) -> V1LexArtifact {
+  // THE ONE CONVERSION OF THIS SOURCE. The list it produces is not thrown away: the artifact carries
+  // it as source_chars and the newline index on the ingest route is folded over that same list
+  // (newline_index_from_chars), which is what node://v1-source-chars-converted-once hands back.
+  // Counted here, at the site, rather than inferred from above: this is the one conversion of
+  // this source that the ingest route pays, and `parse_witness source_chars` reads the count to
+  // refuse a route that converts a file it has already converted. Zero effect unless the seed is
+  // built with the text_lookup_work_counter feature (src/v1/runtime_rust.dag).
+  let _ = record_host_text_chars_conversion()
   let c = chars(source)
   let src = SourceRef { file: file, text: source, source_chars: c }
   let initial = TokPos { pos: 0, interp_depth: [] }
@@ -229,7 +243,11 @@ fn tokenize_artifact(source: String, file: String, env: ParseEnvironment) -> V1L
   }
   V1LexArtifact {
     tokens: list_push(final_state.tokens, make_token(text: "", span: eof_span, shape: ShEof)),
-    annotations: final_state.annotations
+    annotations: final_state.annotations,
+    // The list the lex already converted at the top of this function, handed out rather than
+    // dropped: the newline index is its other consumer. `src` and this field are the same
+    // conversion of `source`; there is no second one on the ingest route.
+    source_chars: src.source_chars
   }
 }
 

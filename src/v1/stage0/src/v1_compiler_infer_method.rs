@@ -484,6 +484,10 @@ pub fn builtin_function_registry() -> Rc<HashMap<String, Rc<BuiltinSignature>>> 
         params: Rc::new(vec![]),
         returns: unit_type(),
     }));
+                __m.insert("record_host_text_chars_conversion".to_string(), Rc::new(BuiltinSignature {
+        params: Rc::new(vec![]),
+        returns: unit_type(),
+    }));
                 __m.insert("resolution_silent_pick_is_enabled".to_string(), Rc::new(BuiltinSignature {
         params: Rc::new(vec![]),
         returns: bool_type(),
