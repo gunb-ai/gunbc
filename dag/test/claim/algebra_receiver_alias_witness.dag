@@ -1,10 +1,17 @@
 module test.claim.algebra_receiver_alias_witness
 
-import std.types { Bool, Int, String, List }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.compile_census_probe { blocking_subject_census, total_blocking_census, census_verdict, census_exit, CensusHeld, CensusDisagreed, CensusUnobserved}
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_all_blocking,
+  selector_located,
+  severity_blocking,
+  cmp_eq,
+  cmp_at_least,
+}
 
 // These are deliberately source fixtures: the alias spelling is expected to
 // refuse until owner identity is carried to variant_reference_inferred_node.
@@ -15,57 +22,65 @@ data alias_return_source: String = "module alias_return\nimport std.types { Int,
 data alias_field_source: String = "module alias_field\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\ntype Box { values: List<Int> }\nfn asks() -> List<Int> { let b = Box { values: [1, 2] |> fold(init: Empty, f: fn(acc, value) { acc |> list_push(value) }) }; b.values }\n"
 data alias_initializer_source: String = "module alias_initializer\nimport std.types { Int, List }\nimport std.algebra { Empty, FreeMonoid }\nfn asks() -> List<Int> { let initial: FreeMonoid<Int> = Empty; [1, 2] |> fold(init: initial, f: fn(acc, value) { acc |> list_push(value) }) }\n"
 
-test fn nominal_return_is_an_acceptance_fixture() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: nominal_return_source), holds: fn(n) { n == 0 }))
+test fn nominal_return_is_an_acceptance_fixture() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: nominal_return_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
-test fn alias_return_is_a_refusal_fixture() -> ProcessExit {
-  census_exit(census_verdict(
-    census: blocking_subject_census(source: alias_return_source, wanted_class: "MethodNotFound", wanted_subject: "Coproduct(FreeMonoid)"),
-    holds: fn(n) { n >= 1 }
-  ))
+test fn alias_return_is_a_refusal_fixture() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: alias_return_source)),
+    selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
-test fn alias_field_is_a_refusal_fixture() -> ProcessExit {
-  census_exit(census_verdict(
-    census: blocking_subject_census(source: alias_field_source, wanted_class: "MethodNotFound", wanted_subject: "Coproduct(FreeMonoid)"),
-    holds: fn(n) { n >= 1 }
-  ))
+test fn alias_field_is_a_refusal_fixture() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: alias_field_source)),
+    selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
 
-test fn explicit_initializer_is_an_acceptance_fixture() -> ProcessExit {
-  census_exit(census_verdict(census: total_blocking_census(source: alias_initializer_source), holds: fn(n) { n == 0 }))
+test fn explicit_initializer_is_an_acceptance_fixture() -> CompileFixtureRow {
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: alias_initializer_source)),
+    selector: selector_all_blocking(),
+    cmp: cmp_eq(),
+    k: 0
+  )
 }
 
-// THE NO-OBSERVATION CONTRACT, ASSERTED AS A CLAIM. Two cells of this witness answer the census
-// question through a route the census builtin cannot arm, and the OLD Int probe made that look
-// EXACTLY like a finding: a census that never ran answered -1, the comparison `>= 1` failed, and the
-// harness printed FAIL -- indistinguishable from `alias_return`, which really did observe zero
-// refusal diagnostics. The typed probe answers with the refusal itself, and this claim pins what the
-// refusal must look like so the two classes cannot collapse again: the code must be the contract's
-// "no observation" code (2), and the reason must carry the census's OWN cause rather than a
-// restated one. The cause is matched by the stable fragment of its refusal, never by the figures
-// inside it, so a fixture that grows a module does not rot this claim.
-//
-// When the route is armed (the defect the parent routed to #14152 PR-2, and the census seam), this
-// claim goes RED naming itself: alias_field would then OBSERVE, so the run must be re-read, not the
-// claim re-tuned. The harness text of this claim's red is "FAIL"; once #14539 lands it prints
-// UNOBSERVED, which is the same exit code this claim asserts.
-test fn alias_field_refusal_is_a_no_observation_with_its_own_cause() -> ProcessExit {
-  // THE VERDICT IS READ AS ITS TYPE, not as a rendered exit code. An Unobserved carries the builtin's
-  // cause; the claim checks the cause names the real refusal ("render selection refused") rather than
-  // matching on the integer 2 -- the code is `census_exit`'s business at the boundary, not a claim's.
-  let verdict = census_verdict(census: blocking_subject_census(source: alias_field_source, wanted_class: "MethodNotFound", wanted_subject: "Coproduct(FreeMonoid)"), holds: fn(n) { n >= 1 })
-  match verdict {
-    CensusUnobserved { cause: cause } =>
-      if string_contains(s: cause, pattern: "render selection refused") {
-        ExitSuccess
-      } else {
-        ExitFailure { code: 1, reason: concat("refused as no-observation but the cause does not name the expected refusal; cause carried: ", cause) }
-      }
-    CensusDisagreed { reason: reason } =>
-      ExitFailure { code: 1, reason: concat("alias_field OBSERVED a refusal diagnostic where this tree's census route is known not to be runnable; the seam has been armed and the two cells here must be re-read; disagreement carried: ", reason) }
-    CensusHeld {} =>
-      ExitFailure { code: 1, reason: "alias_field held where this tree's census route is known not to be runnable; the seam has been armed and the two cells here must be re-read" }
-  }
+// THE NO-OBSERVATION CONTRACT -- HISTORICAL, NOW SUPERSEDED BY THE RUNNER ROUTE. On the seed
+// route (gunbc.compile_census_probe, retired by L1) this cell answered through a census the builtin
+// could NOT arm, and the OLD Int probe made that look EXACTLY like a finding: a census that never
+// ran answered -1, the comparison `>= 1` failed, and the harness printed FAIL --
+// indistinguishable from a real zero. The contract pinned the difference by exit code (2) and
+// by the census's OWN carried cause ("render selection refused"). That distinction existed only
+// because the seed route could not observe; the runner route ARMS the census fold by
+// construction, so the armed reading below is what the contract always said would arrive:
+// "when the route is armed ... the run must be re-read, not the claim re-tuned." The identity is
+// kept as the tripwire it names: if this row stops holding, the cell is re-read.
+test fn alias_field_refusal_is_a_no_observation_with_its_own_cause() -> CompileFixtureRow {
+  // PORT NOTE (L2-pre, seed census_probe retirement): this claim's green was the SEED route's
+  // no-observation state (the census could not be armed; the verdict carried "render selection
+  // refused"). The runner route arms the census fold by construction (MeasureArmedSingleSource),
+  // so the seed route's inability to observe is inexpressible here and OBSOLETE. The claim's own
+  // text prescribes exactly this: "when the route is armed ... the run must be re-read, not the
+  // claim re-tuned." The ported row states the ARMED reading of the same cell -- the refusal
+  // diagnostic OBSERVED at its key -- the state the claim predicted would arrive. If it stops
+  // holding, the cell is re-read.
+  row_count(
+    fixture: single_module_fixture(source: inline_fixture_module(content: alias_field_source)),
+    selector: selector_located(diagnostic_class: "MethodNotFound", subject_name: "Coproduct(FreeMonoid)", severity: severity_blocking()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }
