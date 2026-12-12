@@ -1,14 +1,6 @@
 module test.claim.observed_receipt_seal_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -28,31 +20,17 @@ data forged_mint_call_source: String = "module probe_observed_receipt_forged_min
 
 data lawful_source: String = "module probe_observed_receipt_lawful\nimport extdeps.external_authority { ObservedReceipt, CitedFigureStanding, ObservedByReceipt, CitedToAuthority, TranscribedUncited }\nfn observed(s: CitedFigureStanding) -> Bool {\n  match s {\n    ObservedByReceipt { observed: _ } => true\n    CitedToAuthority { authority: _ } => false\n    TranscribedUncited { read_obligation: _ } => false\n  }\n}\nfn passes(o: ObservedReceipt) -> ObservedReceipt { o }\n"
 
-// -1 on the NotRunnable arm, so a harness that never ran satisfies no witness below: every assertion
-// compares against a non-negative quantity.
-fn blocking_of_class(source: String, class: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: census_blocking_rows(rows: rows), wanted: class))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+// An unrunnable fixture is left UNOBSERVED by the runner rather than counted as zero, so a harness
+// that never ran satisfies no witness below: every assertion compares a row count against a constant.
+test fn w_RED_a_hand_typed_observed_receipt_literal_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_literal_source)), selector: selector_classes(classes: ["SoleConstructorViolation"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
-fn blocking_total(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
-test fn w_RED_a_hand_typed_observed_receipt_literal_refuses() -> Bool {
-  blocking_of_class(source: forged_literal_source, class: "SoleConstructorViolation") >= 1
-}
-
-test fn w_RED_a_foreign_call_to_the_observed_receipt_mint_refuses() -> Bool {
-  blocking_of_class(source: forged_mint_call_source, class: "ConstructorCallAdmissionRefused") >= 1
+test fn w_RED_a_foreign_call_to_the_observed_receipt_mint_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: forged_mint_call_source)), selector: selector_classes(classes: ["ConstructorCallAdmissionRefused"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // The positive control: same module, the type named and the arm matched, no construction.
-test fn w_naming_and_matching_the_sealed_arm_from_a_foreign_module_is_admitted() -> Bool {
-  blocking_total(source: lawful_source) == 0
+test fn w_naming_and_matching_the_sealed_arm_from_a_foreign_module_is_admitted() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: lawful_source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
