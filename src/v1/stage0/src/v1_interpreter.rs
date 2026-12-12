@@ -1165,6 +1165,278 @@ impl Hash for CanonKey {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// MAP KEY ESTABLISHMENT (routed-carrier-key-equality-realization, #17642, interpreter seam).
+//
+// A map's VALUE identity is structural and stays that way: `CanonKey` above answers with
+// `Value::PartialEq` and `value_hash`, and nothing here changes them. What this adds is the
+// relation the map's KEYS are looked up and overwritten by, which for an admitted carrier is the
+// program's DECLARED comparison and hash (v1.compiler.infer key_realization_judgment), not the
+// derived field equality. Rust never becomes an authority for occurrence equality: the declared
+// comparison and hash are EVALUATED, per operation, as the program's own functions.
+//
+// Three states, and the third pair is the point (side-chat ruling 2026-12-08 on this PR):
+//   * `Unbound`     - nobody has ever established this map's key relation. NOT the same as
+//                     Structural: it is absence of an answer, so a later key op must not read it
+//                     as "the program said structural".
+//   * `Structural`  - an ESTABLISHED answer: a declared position named a key type that carries no
+//                     admitted carrier (or the judgment answered NotAdmitted). Structural is never
+//                     a provisional default that later quietly becomes Admitted.
+//   * `Admitted`    - the carrier's declaration identity, the comparison and hash it was admitted
+//                     with, and the bucket index the declared hash keys.
+// Establishment is EMPTY-ONLY and MONOTONE: an established map's realization never changes, a
+// different established identity refuses, and a populated map that is not yet established REFUSES
+// rather than being re-keyed - a structural lookup may already have answered it wrongly, and "no
+// collision from now on" says nothing about that history.
+//
+// `buckets` lives with the admitted state because the two change together: every admitted
+// operation writes a new entries spine AND a new bucket spine. It is not a cache: with
+// `CanonKey`'s hash being structural, the declared hash cannot index `entries`, so candidate
+// discovery would otherwise be a full scan per operation.
+// ---------------------------------------------------------------------------------------------
+
+/// The declared comparison and hash a map key is realized by, plus the bucket index the declared
+/// hash keys. `carrier_identity` is the carrier's DECLARATION identity (`node_declaration_identity`
+/// spelling), never a path and never a leaf spelling.
+#[derive(Debug, Clone)]
+pub(crate) struct AdmittedKeyRealization {
+    pub(crate) carrier_identity: RcStr,
+    /// (module path, function name) of the declared comparison the equality route names.
+    pub(crate) comparison: (RcStr, RcStr),
+    /// (module path, function name) of the hash the admission names.
+    pub(crate) hash: (RcStr, RcStr),
+    /// declared hash -> the ORIGINAL keys inserted under it, insertion-ordered. Original keys are
+    /// what enumeration and serialization answer with; an equivalent key never replaces the
+    /// representative already stored under it.
+    pub(crate) buckets: Rc<HamtMap<u64, im::Vector<Value>>>,
+}
+
+impl AdmittedKeyRealization {
+    /// Identity equality of two admitted realizations: the same carrier established by the same
+    /// declared comparison and hash. Deliberately NOT derived from `buckets`, which is state.
+    pub(crate) fn same_authority(&self, other: &AdmittedKeyRealization) -> bool {
+        self.carrier_identity == other.carrier_identity
+            && self.comparison == other.comparison
+            && self.hash == other.hash
+    }
+}
+
+/// Who has answered "what relation does this map's keys compare by", and with what.
+#[derive(Debug, Clone)]
+pub(crate) enum MapKeyEstablishment {
+    /// No declared position has ever established this map. A key op that can tell its key value is
+    /// a value of an admitted carrier must refuse here rather than answer structurally
+    /// (gunbc.design_argument::fail_closed) - the answer is refused, not defaulted.
+    Unbound,
+    /// Established structural: the declared key type carries no admitted carrier.
+    Structural,
+    /// Established admitted, by the ONE key_realization_judgment's answer.
+    Admitted(Rc<AdmittedKeyRealization>),
+}
+
+/// Which answer was given, as a stable tag for value identity. Deliberately coarse: the declared
+/// comparison/hash pair is authority, not content, and the bucket index is derived evidence.
+fn establishment_tag(e: &MapKeyEstablishment) -> u8 {
+    match e {
+        MapKeyEstablishment::Unbound => 0,
+        MapKeyEstablishment::Structural => 1,
+        MapKeyEstablishment::Admitted(r) => {
+            let mut h: u64 = 0;
+            for part in [
+                r.carrier_identity.as_ref(),
+                r.comparison.0.as_ref(),
+                r.comparison.1.as_ref(),
+                r.hash.0.as_ref(),
+                r.hash.1.as_ref(),
+            ] {
+                h = h
+                    .wrapping_mul(0x100000001b3)
+                    .wrapping_add(part.len() as u64);
+                for b in part.as_bytes() {
+                    h = h.wrapping_mul(0x100000001b3).wrapping_add(*b as u64);
+                }
+            }
+            2 + (h % 254) as u8
+        }
+    }
+}
+
+/// A map's persistent value: the structural entry spine, and who established its key relation.
+///
+/// `pub` because `Value::Map` carries one and `Value` is public; the FIELDS stay private and every
+/// operation is `pub(crate)`, so nothing outside this module can read the spine or the establishment
+/// except through the doors the seam owns.
+#[derive(Debug, Clone)]
+pub struct MapCarrier {
+    entries: HamtMap<CanonKey, Value>,
+    establishment: MapKeyEstablishment,
+}
+
+impl MapCarrier {
+    /// Read-only ENUMERATION of the structural spine: `len`, `is_empty`, `iter`, `keys`, `values`.
+    ///
+    /// Deliberately NOT a `Deref`. A `Deref` to `HamtMap` would hand every key-resolving method
+    /// (`get`, `contains_key`, `update`, `union`) to any call site that merely wanted a count, and
+    /// on an admitted map each of those answers by the WRONG relation - the bypass this seam exists
+    /// to make impossible. Key-resolving operations go through `op_*` below instead, where the
+    /// established relation is consulted (gunbc.design_argument::consumption: one place decides).
+    #[inline]
+    pub(crate) fn spine(&self) -> &HamtMap<CanonKey, Value> {
+        &self.entries
+    }
+
+    #[inline]
+    pub(crate) fn establishment(&self) -> &MapKeyEstablishment {
+        &self.establishment
+    }
+
+    /// Whether two carriers answer their keys by the SAME established relation. Unbound and
+    /// Structural are distinct answers, so they are never "the same"; two admitted carriers agree
+    /// only on the same carrier identity, comparison and hash (never on their bucket state).
+    pub(crate) fn same_establishment_as(&self, other: &MapCarrier) -> bool {
+        match (&self.establishment, &other.establishment) {
+            (MapKeyEstablishment::Unbound, MapKeyEstablishment::Unbound) => true,
+            (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => true,
+            (MapKeyEstablishment::Admitted(a), MapKeyEstablishment::Admitted(b)) => {
+                a.same_authority(b)
+            }
+            _ => false,
+        }
+    }
+
+    /// WHY THE STRUCTURAL SPINE IS NOT A SECOND ADMISSION AUTHORITY (side-chat concern D.1).
+    /// The declared relation for an admitted carrier is COARSER than structural equality:
+    /// `node_occurrence_eq` (src/v2/std/node.dag) compares kind and edges (label + target) and
+    /// ignores `Edge.declaration`, while `Value::PartialEq` compares every field. So
+    /// structurally-equal implies declared-equal, and contrapositively two keys the declared
+    /// relation DISTINGUISHS can never collide in the spine: no entry the admitted relation
+    /// separates is ever collapsed by `HamtMap<CanonKey, _>`'s structural resolution.
+    ///
+    /// The converse (declared-equal, structurally-distinct keys) is exactly what the spine must NOT
+    /// be allowed to store twice, and it is not: every write resolves its key through `op_insert`,
+    /// which settles the candidate bucket with the DECLARED comparison first and updates the entry
+    /// that is already there, retaining its original key. An entry therefore enters the spine only
+    /// after the declared relation has said no other key stands for the same occurrence.
+    ///
+    /// This is a derivation, not an assumption: the enrolled equivalent-key overwrite and
+    /// distinct-occurrence controls (dag/test/fixture/key_realization_lookup.dag and the
+    /// //gunbc/instruments:key-realization-lookup arm) are what make it observable.
+    #[inline]
+    fn admitted_refusal(op: &str) -> InterpError {
+        InterpError::TypeError {
+            msg: format!(
+                "map {op}: this map's key relation is established admitted, and an admitted map never answers a key operation by the structural spine"
+            ),
+        }
+    }
+
+    /// Insert or overwrite, resolving the key by the ESTABLISHED relation. Overwrite keeps the
+    /// EXISTING key and takes the new value, matching the emitted `rc_map_insert` /
+    /// `HashMap::insert` the native route realizes.
+    pub(crate) fn op_insert(&self, key: CanonKey, value: Value) -> InterpResult<MapCarrier> {
+        match &self.establishment {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => Ok(MapCarrier {
+                entries: self.entries.update(key, value),
+                establishment: self.establishment_borrowed(),
+            }),
+            MapKeyEstablishment::Admitted(_) => Err(Self::admitted_refusal("insert")),
+        }
+    }
+
+    /// Resolve a key by the ESTABLISHED relation.
+    pub(crate) fn op_lookup(&self, key: &CanonKey) -> InterpResult<Option<Value>> {
+        match &self.establishment {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
+                Ok(self.entries.get(key).cloned())
+            }
+            MapKeyEstablishment::Admitted(_) => Err(Self::admitted_refusal("lookup")),
+        }
+    }
+
+    pub(crate) fn op_contains(&self, key: &CanonKey) -> InterpResult<bool> {
+        match &self.establishment {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
+                Ok(self.entries.contains_key(key))
+            }
+            MapKeyEstablishment::Admitted(_) => Err(Self::admitted_refusal("contains_key")),
+        }
+    }
+
+    pub(crate) fn op_remove(&self, key: &CanonKey) -> InterpResult<MapCarrier> {
+        match &self.establishment {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => Ok(MapCarrier {
+                entries: self.entries.without(key),
+                establishment: self.establishment_borrowed(),
+            }),
+            MapKeyEstablishment::Admitted(_) => Err(Self::admitted_refusal("remove")),
+        }
+    }
+
+    /// Overlay union (overlay entries win), every key resolved by the ESTABLISHED relation. Two
+    /// carriers that disagree about the relation refuse: one map cannot be the union of two key
+    /// semantics.
+    pub(crate) fn op_union(&self, overlay: &MapCarrier) -> InterpResult<MapCarrier> {
+        if !self.same_establishment_as(overlay) {
+            return Err(InterpError::TypeError {
+                msg: "map merge: the base and the overlay do not agree on a key relation"
+                    .to_string(),
+            });
+        }
+        match &self.establishment {
+            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => Ok(MapCarrier {
+                entries: overlay.entries.clone().union(self.entries.clone()),
+                establishment: self.establishment_borrowed(),
+            }),
+            MapKeyEstablishment::Admitted(_) => Err(Self::admitted_refusal("merge")),
+        }
+    }
+
+    /// Carry the established relation into a derived carrier. Private: the ONLY way a carrier gains
+    /// an establishment is `MapCarrier::structural` / `MapCarrier::admitted` at a construction
+    /// boundary that holds checker evidence.
+    #[inline]
+    fn establishment_borrowed(&self) -> MapKeyEstablishment {
+        match &self.establishment {
+            MapKeyEstablishment::Unbound => MapKeyEstablishment::Unbound,
+            MapKeyEstablishment::Structural => MapKeyEstablishment::Structural,
+            MapKeyEstablishment::Admitted(r) => MapKeyEstablishment::Admitted(Rc::clone(r)),
+        }
+    }
+}
+
+impl MapCarrier {
+    pub(crate) fn unbound(entries: HamtMap<CanonKey, Value>) -> Self {
+        MapCarrier {
+            entries,
+            establishment: MapKeyEstablishment::Unbound,
+        }
+    }
+
+    pub(crate) fn structural(entries: HamtMap<CanonKey, Value>) -> Self {
+        MapCarrier {
+            entries,
+            establishment: MapKeyEstablishment::Structural,
+        }
+    }
+
+    pub(crate) fn admitted(
+        entries: HamtMap<CanonKey, Value>,
+        realization: Rc<AdmittedKeyRealization>,
+    ) -> Self {
+        MapCarrier {
+            entries,
+            establishment: MapKeyEstablishment::Admitted(realization),
+        }
+    }
+
+    pub(crate) fn admitted_realization(&self) -> Option<&Rc<AdmittedKeyRealization>> {
+        match &self.establishment {
+            MapKeyEstablishment::Admitted(r) => Some(r),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) fn value_hash_public(v: &Value) -> u64 {
     value_hash(v)
 }
@@ -1230,8 +1502,13 @@ fn value_hash(v: &Value) -> u64 {
             }
             Value::Map(m) => {
                 8u8.hash(&mut h);
+                // Two maps whose entries agree but whose key relations were established
+                // differently are DIFFERENT values (they answer lookups differently), so the tag
+                // enters the hash where equality already discriminates. The bucket index is
+                // derived evidence and deliberately never enters it.
+                establishment_tag(&m.establishment()).hash(&mut h);
                 let mut acc: u64 = 0;
-                for (k, val) in m.iter() {
+                for (k, val) in m.spine().iter() {
                     let mut eh = DefaultHasher::new();
                     value_hash(&k.key).hash(&mut eh);
                     value_hash(val).hash(&mut eh);
@@ -1287,7 +1564,7 @@ pub enum Value {
     Float(f64),
     Str(RcStr),
     List(Rc<RrbVector<Value>>),
-    Map(Rc<HamtMap<CanonKey, Value>>),
+    Map(Rc<MapCarrier>),
     Set(Rc<OrdSet<String>>),
     Record {
         type_name: Symbol,
@@ -1428,7 +1705,15 @@ pub(crate) fn process_termination_label(status: &std::process::ExitStatus) -> St
 }
 
 pub(crate) fn map_value(entries: HamtMap<CanonKey, Value>) -> Value {
-    Value::Map(Rc::new(entries))
+    Value::Map(Rc::new(MapCarrier::unbound(entries)))
+}
+
+/// Wrap a carrier an `op_*` already produced, so an operation's result keeps the establishment the
+/// operand was established with. There is no other way to build a `Value::Map` with a realization:
+/// `map_value` answers Unbound, and only a construction boundary holding checker evidence may call
+/// `MapCarrier::structural` / `MapCarrier::admitted`.
+pub(crate) fn map_value_from(carrier: MapCarrier) -> Value {
+    Value::Map(Rc::new(carrier))
 }
 
 fn optional_present(value: Value, ctx: &InterpContext) -> Value {
@@ -1552,8 +1837,9 @@ impl fmt::Debug for Value {
             Value::Map(entries) => {
                 // Debug renders in the same canonical order as Display: a debug dump that
                 // differs per process is a host-order path too.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
+                let ordered =
+                    canonical_entries(entries.spine().iter().map(|(k, v)| (&k.key, v)).collect())
+                        .map_err(|_| fmt::Error)?;
                 f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
@@ -1606,8 +1892,9 @@ impl fmt::Display for Value {
                 // Canonical content order, never `HamtMap` iteration order (which is
                 // per-process RandomState). Keys are reflexive, so no key holds a closure and
                 // the order is total over every renderable map.
-                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
-                    .map_err(|_| fmt::Error)?;
+                let ordered =
+                    canonical_entries(entries.spine().iter().map(|(k, v)| (&k.key, v)).collect())
+                        .map_err(|_| fmt::Error)?;
                 write!(f, "{{")?;
                 for (i, (k, v)) in ordered.into_iter().enumerate() {
                     if i > 0 {
@@ -1743,7 +2030,7 @@ impl Drop for Value {
 
 thread_local! {
     static EMPTY_LIST_CARRIER: Rc<RrbVector<Value>> = Rc::new(RrbVector::new());
-    static EMPTY_MAP_CARRIER: Rc<HamtMap<CanonKey, Value>> = Rc::new(HamtMap::new());
+    static EMPTY_MAP_CARRIER: Rc<MapCarrier> = Rc::new(MapCarrier::unbound(HamtMap::new()));
 }
 
 fn empty_list_carrier() -> Rc<RrbVector<Value>> {
@@ -1752,10 +2039,10 @@ fn empty_list_carrier() -> Rc<RrbVector<Value>> {
         .unwrap_or_else(|_| Rc::new(RrbVector::new()))
 }
 
-fn empty_map_carrier() -> Rc<HamtMap<CanonKey, Value>> {
+fn empty_map_carrier() -> Rc<MapCarrier> {
     EMPTY_MAP_CARRIER
         .try_with(Rc::clone)
-        .unwrap_or_else(|_| Rc::new(HamtMap::new()))
+        .unwrap_or_else(|_| Rc::new(MapCarrier::unbound(HamtMap::new())))
 }
 
 const VALUE_DROP_INLINE_DEPTH: u32 = 64;
@@ -1865,15 +2152,18 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
         Value::Map(entries) if detach_carriers => {
             if let Some(entries) = Rc::get_mut(entries) {
                 #[cfg(test)]
-                DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + entries.len() as u64));
-                pending.extend(std::mem::take(entries).into_iter().map(|(_, v)| v));
+                DROP_DETACHED_CARRIER_MEMBERS
+                    .with(|c| c.set(c.get() + entries.spine().len() as u64));
+                let taken = std::mem::replace(entries, MapCarrier::unbound(HamtMap::new()));
+                pending.extend(taken.spine().clone().into_iter().map(|(_, v)| v));
             } else if Rc::strong_count(entries) == 1 {
-                let carrier = std::mem::replace(entries, Rc::new(HamtMap::new()));
+                let carrier = std::mem::replace(entries, empty_map_carrier());
                 match Rc::try_unwrap(carrier) {
                     Ok(owned) => {
                         #[cfg(test)]
-                        DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + owned.len() as u64));
-                        pending.extend(owned.into_iter().map(|(_, v)| v));
+                        DROP_DETACHED_CARRIER_MEMBERS
+                            .with(|c| c.set(c.get() + owned.spine().len() as u64));
+                        pending.extend(owned.spine().clone().into_iter().map(|(_, v)| v));
                     }
                     Err(restored) => *entries = restored,
                 }
@@ -1915,7 +2205,14 @@ impl PartialEq for Value {
                 (Value::Str(a), Value::Str(b)) => a == b,
                 (Value::Unit, Value::Unit) => true,
                 (Value::List(a), Value::List(b)) => a == b,
-                (Value::Map(a), Value::Map(b)) => a == b,
+                // Two maps are the same VALUE when their entries agree AND nobody has answered
+                // their key relation differently: an Unbound map is not equal to a Structural one,
+                // and two admitted maps are equal only under the same declared authority. Entry
+                // equality alone would let two identically-shaped empty maps with different
+                // behaviour stand equal (side-chat concern E).
+                (Value::Map(a), Value::Map(b)) => {
+                    Rc::ptr_eq(a, b) || (a.same_establishment_as(b) && a.spine() == b.spine())
+                }
                 (Value::Set(a), Value::Set(b)) => a == b,
                 (
                     Value::Variant {
@@ -2910,7 +3207,7 @@ impl CanonicalContent for Value {
             Value::Float(f) => ContentView::Float(*f),
             Value::Str(s) => ContentView::Str(s.as_ref()),
             Value::List(items) => ContentView::List(items.iter().collect()),
-            Value::Map(m) => ContentView::Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
+            Value::Map(m) => ContentView::Map(m.spine().iter().map(|(k, v)| (&k.key, v)).collect()),
             Value::Set(members) => ContentView::Set(members.iter().map(|m| m.as_str()).collect()),
             Value::Record { type_name, fields } => ContentView::Record {
                 type_name: type_name.0,
@@ -3052,8 +3349,8 @@ fn portable_value_from_ctx_at(
                 PortableValue::List(out)
             }
             Value::Map(m) => {
-                let mut out = Vec::with_capacity(m.len());
-                for (k, v) in m.iter() {
+                let mut out = Vec::with_capacity(m.spine().len());
+                for (k, v) in m.spine().iter() {
                     out.push((
                         descend!(".<map-key>".to_string(), &k.key),
                         descend!(".<map-value>".to_string(), v),
@@ -6793,7 +7090,7 @@ enum EvalRecomputeArgKey {
 enum CompositeWeak {
     List(std::rc::Weak<RrbVector<Value>>),
     Fields(std::rc::Weak<Vec<(Symbol, Value)>>),
-    Map(std::rc::Weak<HamtMap<CanonKey, Value>>),
+    Map(std::rc::Weak<MapCarrier>),
     Set(std::rc::Weak<OrdSet<String>>),
 }
 
@@ -7598,11 +7895,11 @@ fn account_value(
                 }
                 acc.add_unique(
                     label,
-                    (entries.len()
+                    (entries.spine().len()
                         * (std::mem::size_of::<CanonKey>() + std::mem::size_of::<Value>()))
                         as u64,
                 );
-                for (k, v) in entries.iter() {
+                for (k, v) in entries.spine().iter() {
                     account_value(&k.key, visited, acc);
                     account_value(v, visited, acc);
                 }
@@ -14867,7 +15164,7 @@ enum EvalRecomputeFrameKind {
         field_name_hashes: Vec<u64>,
     },
     Map {
-        rc: Rc<HamtMap<CanonKey, Value>>,
+        rc: Rc<MapCarrier>,
         key_hashes: Vec<u64>,
         values: Vec<Value>,
     },
@@ -15202,9 +15499,9 @@ fn eval_recompute_value_hash(
                     match eval_recompute_memo_get(memo, ptr) {
                         Some(ev) => EvalRecomputeStep::Have(ev.content_hash()),
                         _ => {
-                            let mut key_hashes = Vec::with_capacity(m.len());
-                            let mut values = Vec::with_capacity(m.len());
-                            for (k, v) in m.iter() {
+                            let mut key_hashes = Vec::with_capacity(m.spine().len());
+                            let mut values = Vec::with_capacity(m.spine().len());
+                            for (k, v) in m.spine().iter() {
                                 key_hashes.push(eval_recompute_canon_key_hash(k));
                                 values.push(v.clone());
                             }
@@ -15440,7 +15737,7 @@ fn eval_list_evidence_of(
 /// a hash collision recomputes rather than serves a wrong value.
 fn eval_recompute_extend_insert_hash(
     ctx: &InterpContext,
-    parent: &Rc<HamtMap<CanonKey, Value>>,
+    parent: &Rc<MapCarrier>,
     key: &CanonKey,
     value: &Value,
     inserted: &Value,
@@ -15454,8 +15751,19 @@ fn eval_recompute_extend_insert_hash(
     };
     let interner = ctx.symbols.borrow();
     let key_h = eval_recompute_canon_key_hash(key);
+    // The delta below is a STRUCTURAL derivation: it removes the entry the spine resolves for
+    // `key` and adds the new one. An admitted map's insert resolves through the declared relation
+    // and reports its own delta at that boundary, so it never reaches here (its `op_insert`
+    // refuses first). Stated rather than assumed: arriving with an admitted parent would be a
+    // wired-wrong call site, not a supported case.
+    if !matches!(
+        parent.establishment(),
+        MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural
+    ) {
+        return;
+    }
     let mut sum = eval_recompute_map_sum_from_hash(parent_h.content_hash());
-    if let Some(replaced) = parent.get(key) {
+    if let Some(replaced) = parent.spine().get(key) {
         let Some(replaced_h) = eval_recompute_value_hash(&mut memo, &interner, replaced) else {
             return;
         };
@@ -16427,11 +16735,16 @@ fn value_fast_eq(a: &Value, b: &Value) -> bool {
             (Value::List(xs), Value::List(ys)) => {
                 xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(x, y)| value_fast_eq(x, y))
             }
+            // Two maps are the same value only when nobody answered their key relation
+            // differently, and entry correspondence is then settled structurally -- the finer
+            // relation, so it can only under-report equality, never over-report it.
             (Value::Map(xm), Value::Map(ym)) => {
-                xm.len() == ym.len()
+                xm.same_establishment_as(ym)
+                    && xm.spine().len() == ym.spine().len()
                     && xm
+                        .spine()
                         .iter()
-                        .all(|(k, v)| ym.get(k).is_some_and(|w| value_fast_eq(v, w)))
+                        .all(|(k, v)| ym.spine().get(k).is_some_and(|w| value_fast_eq(v, w)))
             }
             _ => a == b,
         }
@@ -17749,7 +18062,7 @@ macro_rules! v1_algebra_method_arms {
                 None => match free_monoid_to_vec(&$receiver) {
                     Some(items) => Ok(Value::Int(items.len() as i64)),
                     None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Int(m.len() as i64)),
+                        Value::Map(m) => Ok(Value::Int(m.spine().len() as i64)),
                         _ => Err(InterpError::TypeError {
                             msg: format!("cannot get length of {}", $receiver.type_label()),
                         }),
@@ -17765,7 +18078,7 @@ macro_rules! v1_algebra_method_arms {
                 None => match free_monoid_to_vec(&$receiver) {
                     Some(items) => Ok(Value::Bool(items.is_empty())),
                     None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Bool(m.is_empty())),
+                        Value::Map(m) => Ok(Value::Bool(m.spine().is_empty())),
                         _ => Err(InterpError::TypeError {
                             msg: format!("cannot check is_empty of {}", $receiver.type_label()),
                         }),
@@ -17838,7 +18151,7 @@ macro_rules! v1_algebra_method_arms {
                         msg: "contains requires a key argument".to_string(),
                     })?;
                     match CanonKey::new(key.clone()) {
-                        Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
+                        Some(ck) => m.op_contains(&ck).map(Value::Bool),
                         None => Ok(Value::Bool(false)),
                     }
                 }
@@ -17909,19 +18222,19 @@ macro_rules! v1_algebra_method_arms {
             // `v2.compiler.eval`, after which per-builtin arms stop being hand-Rust here.
             arm "method_call.map_keys" { "map_keys" } => {
                 let m = expect_map(&$receiver, "map_keys")?;
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                 Ok(list_value((keys)))
             },
 
             arm "method_call.sorted_map_keys" { "sorted_map_keys" } => {
                 let m = expect_map(&$receiver, "sorted_map_keys")?;
-                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                 Ok(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
             },
 
             arm "method_call.map_values" { "map_values" } => {
                 let m = expect_map(&$receiver, "map_values")?;
-                let vals: Vec<Value> = m.values().cloned().collect();
+                let vals: Vec<Value> = m.spine().values().cloned().collect();
                 Ok(list_value((vals)))
             },
 
@@ -17931,14 +18244,14 @@ macro_rules! v1_algebra_method_arms {
                     msg: "map_contains_key requires a key argument".to_string(),
                 })?;
                 match CanonKey::new(key.clone()) {
-                    Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
+                    Some(ck) => m.op_contains(&ck).map(Value::Bool),
                     None => Ok(Value::Bool(false)),
                 }
             },
 
             arm "method_call.map_is_empty" { "map_is_empty" } => {
                 let m = expect_map(&$receiver, "map_is_empty")?;
-                Ok(Value::Bool(m.is_empty()))
+                Ok(Value::Bool(m.spine().is_empty()))
             },
 
             arm "method_call.insert" { "insert" | "map_insert" } => {
@@ -17957,7 +18270,7 @@ macro_rules! v1_algebra_method_arms {
                 let mut counters = $ctx.mutation_counters.borrow_mut();
                 counters.map_insert_calls += 1;
                 drop(counters);
-                let inserted = map_value(m.update(ck.clone(), val.clone()));
+                let inserted = map_value_from(m.op_insert(ck.clone(), val.clone())?);
                 eval_recompute_extend_insert_hash($ctx, &m, &ck, &val, &inserted);
                 Ok(inserted)
             },
@@ -17968,7 +18281,7 @@ macro_rules! v1_algebra_method_arms {
                 let mut counters = $ctx.mutation_counters.borrow_mut();
                 counters.map_merge_calls += 1;
                 drop(counters);
-                Ok(map_value((*overlay).clone().union((*base).clone())))
+                Ok(map_value_from(base.op_union(&overlay)?))
             },
 
             arm "method_call.replace" { "replace" } => {
@@ -24766,17 +25079,23 @@ fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
-fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> Option<&'a Value> {
+fn mapped_member(
+    mapped: &Value,
+    authored: &str,
+    ctx: &InterpContext,
+) -> InterpResult<Option<Value>> {
     match mapped {
-        Value::Record { fields, .. } => fields
+        Value::Record { fields, .. } => Ok(fields
             .iter()
             .find(|(name, _)| ctx.resolve(*name) == authored)
-            .map(|(_, value)| value),
-        Value::Map(entries) => {
-            let key = CanonKey::new(str_value(authored))?;
-            entries.get(&key)
-        }
-        _ => None,
+            .map(|(_, value)| value.clone())),
+        // Resolving a member BY KEY is a semantic key operation, so it goes through the carrier's
+        // one realization-aware door and never through the structural spine directly (ruling D).
+        Value::Map(entries) => match CanonKey::new(str_value(authored)) {
+            Some(key) => entries.op_lookup(&key),
+            None => Ok(None),
+        },
+        _ => Ok(None),
     }
 }
 
@@ -24891,13 +25210,21 @@ fn rest_declared_type_uninhabited_members(
             format!("{path}.{member_name}")
         };
         let nullable = rest_declared_member_is_nullable(member, ctx);
-        match mapped_member(value, &member_name, ctx) {
+        // A diagnostic walk reads only a member relation it can actually resolve. A map this host
+        // presented is built by this host and is never admitted; were it ever admitted, the walk
+        // has no key relation to read a member by, and it STOPS rather than guessing -- the rule
+        // this wall already states about shapes it has not been told how to read.
+        let found_member = match mapped_member(value, &member_name, ctx) {
+            Ok(found) => found,
+            Err(_) => return,
+        };
+        match found_member {
             None if nullable => {}
             None => out.push(RestMemberPath::Declared(member_path)),
             Some(Value::Null) if nullable => {}
             Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
             Some(presented) => {
-                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
+                rest_declared_field_uninhabited_members(member, &presented, &member_path, ctx, out)
             }
         }
     }
@@ -24942,13 +25269,15 @@ fn rest_declared_uninhabited_member_paths(
         let member_name = authored_name_at(ctx.si(), child.clone());
         // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
         // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name, ctx) else {
+        let Some(presented) = mapped_member(mapped, &member_name, ctx).ok().flatten() else {
+            // Unresolvable key relation is "cannot read this shape", the same answer as an absent
+            // member for a walk whose only job is to report members it DID read as null.
             continue;
         };
         if matches!(presented, Value::Null) {
             continue;
         }
-        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
+        rest_declared_field_uninhabited_members(child, &presented, &member_name, ctx, &mut out);
     }
     out
 }
@@ -27962,7 +28291,7 @@ macro_rules! v1_builtin_arms {
                         let mut counters = $ctx.mutation_counters.borrow_mut();
                         counters.map_insert_calls += 1;
                         drop(counters);
-                        let inserted = map_value(m.update(ck.clone(), (*v).clone()));
+                        let inserted = map_value_from(m.op_insert(ck.clone(), (*v).clone())?);
                         eval_recompute_extend_insert_hash($ctx, m, &ck, v, &inserted);
                         Ok(Some(inserted))
                     }
@@ -27986,7 +28315,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_keys" { "map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                    let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value((keys))))
                 }
                 _ => Ok(None),
@@ -27994,7 +28323,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
+                    let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?))))
                 }
                 _ => Ok(None),
@@ -28002,7 +28331,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_values" { "map_values" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let vals: Vec<Value> = m.values().cloned().collect();
+                    let vals: Vec<Value> = m.spine().values().cloned().collect();
                     Ok(Some(list_value((vals))))
                 }
                 _ => Ok(None),
@@ -28010,14 +28339,14 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_contains_key" { "map_contains_key" | "map_has" } => match $positional.as_slice() {
                 [Value::Map(m), k] => match CanonKey::new((*k).clone()) {
-                    Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
+                    Some(ck) => m.op_contains(&ck).map(|b| Some(Value::Bool(b))),
                     None => Ok(Some(Value::Bool(false))),
                 },
                 _ => Ok(None),
             },
 
             arm "free_call.map_is_empty" { "map_is_empty" } => match $positional.as_slice() {
-                [Value::Map(m)] => Ok(Some(Value::Bool(m.is_empty()))),
+                [Value::Map(m)] => Ok(Some(Value::Bool(m.spine().is_empty()))),
                 _ => Ok(None),
             },
 
@@ -28031,7 +28360,7 @@ macro_rules! v1_builtin_arms {
                     let mut counters = $ctx.mutation_counters.borrow_mut();
                     counters.map_merge_calls += 1;
                     drop(counters);
-                    Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
+                    base.op_union(overlay).map(|c| Some(map_value_from(c)))
                 }
                 _ => Ok(None),
             },
@@ -29431,7 +29760,7 @@ pub fn eval_profile_reset() {
 pub(crate) fn native_len(val: &Value) -> Option<i64> {
     match val {
         Value::List(items) => Some(items.len() as i64),
-        Value::Map(m) => Some(m.len() as i64),
+        Value::Map(m) => Some(m.spine().len() as i64),
         Value::Set(s) => Some(s.len() as i64),
         // Method-call `.length()` on a native `Value::Str` must not fall through to
         // `free_monoid_to_vec` (one `Value` per codepoint). JSON parsing alone calls
@@ -29974,7 +30303,7 @@ fn raw_map_lookup(
     match map {
         Value::Map(m) => match CanonKey::new(key.clone()) {
             Some(ck) => Ok(RawMapLookup::NeedsWrap(
-                m.get(&ck).cloned().unwrap_or(Value::Null),
+                m.op_lookup(&ck)?.unwrap_or(Value::Null),
             )),
             None => Ok(RawMapLookup::NeedsWrap(Value::Null)),
         },
@@ -30010,7 +30339,7 @@ fn raw_map_lookup(
     }
 }
 
-fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<HamtMap<CanonKey, Value>>> {
+fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<MapCarrier>> {
     match val {
         Value::Map(m) => Ok(m.clone()),
         _ => Err(InterpError::TypeError {
@@ -33067,7 +33396,7 @@ mod value_str_rc_semantic_parity_tests {
             panic!("expected Map");
         };
         let ck = CanonKey::new(k2).expect("lookup key");
-        assert_eq!(stored.get(&ck), Some(&str_value("v")));
+        assert_eq!(stored.spine().get(&ck), Some(&str_value("v")));
     }
 
     #[test]
@@ -33863,13 +34192,7 @@ mod push_hash_extension_tests {
 
     /// THROUGH THE PRODUCTION ARMS: even `i` is the free `map_insert` (`eval_builtin`), odd is the
     /// method `insert`, so deleting the extension from either arm turns the property red.
-    fn insert(
-        ctx: &InterpContext,
-        m: &Rc<HamtMap<CanonKey, Value>>,
-        k: Value,
-        v: Value,
-        i: u64,
-    ) -> Value {
+    fn insert(ctx: &InterpContext, m: &Rc<MapCarrier>, k: Value, v: Value, i: u64) -> Value {
         let receiver = Value::Map(m.clone());
         if i % 2 == 0 {
             eval_builtin("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
@@ -33887,7 +34210,7 @@ mod push_hash_extension_tests {
     #[test]
     fn inserted_map_hash_is_the_full_fold_under_insert_and_overwrite() {
         let ctx = test_ctx();
-        let empty = Value::Map(Rc::new(HamtMap::new()));
+        let empty = map_value(HamtMap::new());
         let Value::Map(ref rc0) = empty.clone() else {
             unreachable!()
         };
@@ -33925,7 +34248,10 @@ mod push_hash_extension_tests {
             let Value::Map(ref rc) = acc.clone() else {
                 unreachable!()
             };
-            if rc.contains_key(&CanonKey::new(key.clone()).expect("key")) {
+            if rc
+                .spine()
+                .contains_key(&CanonKey::new(key.clone()).expect("key"))
+            {
                 overwrites += 1;
             }
             acc = insert(&ctx, &rc, key, value, i);
@@ -33968,7 +34294,7 @@ mod push_hash_extension_tests {
                 list_value(vec![Value::Int(i), str_value(format!("e{i}"))]),
             );
         }
-        let shared = Value::Map(Rc::new(big));
+        let shared = map_value(big);
         let t1 = record(
             &ctx,
             vec![("entries", shared.clone()), ("hits", Value::Int(1))],
@@ -34010,7 +34336,7 @@ mod push_hash_extension_tests {
             }
             record(
                 &ctx,
-                vec![("entries", Value::Map(Rc::new(m))), ("hits", Value::Int(0))],
+                vec![("entries", map_value(m)), ("hits", Value::Int(0))],
             )
         };
         let (a, b, c) = (deep(63), deep(63), deep(-1));
@@ -34063,7 +34389,7 @@ mod value_depth_walker_tests {
         free_monoid_symbol_value_to_dotted_string, json_to_value, list_value, map_value,
         optional_absent, portable_value_digest, portable_value_eq, portable_value_from_ctx_at,
         portable_value_size_bytes, value_fast_eq, value_from_portable_ctx, value_hash, CanonKey,
-        ExecutionMode, InterpContext, MemoryAccounting, Value,
+        ExecutionMode, InterpContext, MapCarrier, MemoryAccounting, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -34176,7 +34502,7 @@ mod value_depth_walker_tests {
                 CanonKey::new(Value::Int(level as i64)).expect("reflexive key"),
                 value,
             );
-            let carrier = Rc::new(entries);
+            let carrier = Rc::new(MapCarrier::unbound(entries));
             weaks.push(Rc::downgrade(&carrier));
             value = Value::Map(carrier);
         }

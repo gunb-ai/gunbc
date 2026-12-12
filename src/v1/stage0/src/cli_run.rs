@@ -22792,7 +22792,7 @@ pub fn value_to_wire_json(
             v1_interpreter::Value::Map(m) => {
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
-                for (k, v) in m.iter() {
+                for (k, v) in m.spine().iter() {
                     let key = match k.value_ref() {
                         Value::Str(s) => s.to_string(),
                         other => {
