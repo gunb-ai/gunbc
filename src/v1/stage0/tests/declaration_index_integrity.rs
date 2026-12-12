@@ -174,40 +174,39 @@ fn import_member_present_stays_clean() {
     assert_eq!(findings_over(&dir), Vec::new());
 }
 
-// ARM 1's DECLARED HOLE, HELD OPEN ON PURPOSE AND HELD COUNTABLE.
+// ARM 1's DECLARED HOLE, NARROWED TO `std.types`, HELD OPEN THERE AND HELD COUNTABLE.
 //
-// `v1.03_resolve` `get_exported_names` appends every `kernel_type_set` key to every module's
-// export surface, so `import m { Int }` is admitted whatever `m` declares. The index must admit
-// it too — refusing source the seed accepts is not this change's to do, and editing
-// `get_exported_names` is `NewLanguageBehavior`, which the v1 freeze refuses. What the index
-// MAY do is refuse to hide it.
-//
-// So this pair asserts the hole's SHAPE, not its absence: the planted claim produces NO finding
-// (the seed's rule, mirrored) and a count of exactly one. The count is the point: a bare
-// `continue` would satisfy the first assertion and zero the second — the absorbing-fallback
-// shape gunbc.design_argument::fail_closed names, the deficit's frequency zeroed by construction so it never ranks for
-// fixing. This test goes RED if anyone re-silences it, a red no corpus measurement could
-// produce, since the corpus is exactly where the class is invisible.
+// `v1.03_resolve` `get_exported_names` appends every `kernel_type_set` key to the export surface
+// of `std.types` alone (`module_exports_kernel_spellings`), the module that declares that set.
+// So `import std.types { Int }` is admitted though `std.types` declares no `Int`, and the index
+// must admit it too or refuse source the seed accepts. What the index MAY do is refuse to hide
+// it: the planted claim produces NO finding (the seed's rule, mirrored) and a count of exactly
+// one. A bare `continue` would satisfy the first assertion and zero the second — the
+// absorbing-fallback shape gunbc.design_argument::fail_closed names.
 #[test]
 fn kernel_named_import_member_is_admitted_but_counted() {
     let dir = scratch_root("kernel_named");
-    author(&dir, "authority.dag", AUTHORITY);
+    author(
+        &dir,
+        "types.dag",
+        "module std.types\n\ndata real_declaration: Bool = true\n",
+    );
     author(
         &dir,
         "claimant.dag",
-        "module probe.claimant\n\nimport probe.authority { Int }\n\n\
+        "module probe.claimant\n\nimport std.types { Int }\n\n\
          data claimant_present: Bool = true\n",
     );
     let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
     // PRECONDITION: the claim reached the decision rather than being skipped as target-absent.
-    plant_import_target_resolves(&sweep.index, "probe.claimant", "probe.authority");
+    plant_import_target_resolves(&sweep.index, "probe.claimant", "std.types");
     assert_eq!(
         index_findings(&sweep.index)
             .into_iter()
             .map(|f| (f.kind, f.message))
             .collect::<Vec<_>>(),
         Vec::new(),
-        "the seed compiler admits a kernel-named member from any module; the index must not \
+        "the seed compiler admits a kernel-named member from std.types; the index must not \
          refuse source the compiler accepts"
     );
     assert_eq!(
@@ -215,6 +214,49 @@ fn kernel_named_import_member_is_admitted_but_counted() {
         1,
         "admitted is not the same as unobserved: the escape must be counted, or its \
          frequency is zero by construction and the class never ranks for repair"
+    );
+}
+
+// THE RED THE NARROWING EXISTS FOR, on the corpus specimen. `std.logic` declares no `Bool` and
+// imports none; the seed now refuses `import std.logic { Bool }` with `MissingExport`, so the
+// index reports it as an ordinary absent member and does NOT count it as the kernel escape.
+// Before the narrowing this produced no finding and a count of one, and the Rust emitter turned
+// the admitted clause into `use crate::std_logic::Bool` (E0432).
+#[test]
+fn kernel_named_import_member_outside_std_types_is_refused() {
+    let dir = scratch_root("kernel_named_foreign");
+    author(
+        &dir,
+        "logic.dag",
+        "module std.logic\n\ntype Classical = True | False\n",
+    );
+    author(
+        &dir,
+        "claimant.dag",
+        "module probe.claimant\n\nimport std.logic { Bool }\n\n\
+         data claimant_present: Bool = true\n",
+    );
+    let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
+    plant_import_target_resolves(&sweep.index, "probe.claimant", "std.logic");
+    let found = index_findings(&sweep.index)
+        .into_iter()
+        .map(|f| (f.kind, f.message))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        found.len(),
+        1,
+        "exactly the planted claim must refuse, got {found:?}"
+    );
+    assert_eq!(found[0].0, DeclarationIntegrityKind::ImportMemberAbsent);
+    assert!(
+        found[0].1.contains("`Bool`") && found[0].1.contains("std.logic"),
+        "the refusal must name the member and the module it claimed it from: {}",
+        found[0].1
+    );
+    assert_eq!(
+        index_population(&sweep.index).import_members_kernel_named,
+        0,
+        "a refused member is not the kernel escape and must not be counted as one"
     );
 }
 
@@ -239,59 +281,48 @@ fn a_declared_member_does_not_count_as_kernel_named() {
 
 // KERNEL-NAMED AND DECLARED ARE INDEPENDENT AXES, AND THE COUNTER MUST SPLIT THEM.
 //
-// The arm that decides whether the counter measures anything. `kernel_type_set` has eight
-// keys; over `std.types` — the module 'import std.types { Int }' names — FIVE are genuinely
-// declared (`Bool`, `Secret`, `Json`, `Unit`, `Bytes`) and THREE exist only as string keys of
-// the map (`Int`, `String`, `Float`). So `import std.types { Bool }` is TRUE and
-// `import std.types { Int }` is FALSE; a counter rendering them identically reports "this name
-// appears in kernel_type_set", which needs no census.
+// `kernel_type_set` has eight keys; over `std.types` FIVE are genuinely declared (`Bool`,
+// `Secret`, `Json`, `Unit`, `Bytes`) and THREE exist only as string keys of the map (`Int`,
+// `String`, `Float`). So `import std.types { Unit }` is TRUE and `import std.types { Int }` is
+// FALSE; a counter rendering them identically reports "this name appears in kernel_type_set",
+// which needs no census.
 //
-// The predicate splits them by ORDER — `!import_surface_has` FIRST, then the kernel set — but
-// an ordering is an implementation detail until asserted. This test asserts it: one module
-// declaring a kernel-NAMED type for real, one not, both imported under the same name, and the
-// counter must answer 1 not 2. Reversing the two conjuncts leaves every other test green and
-// turns this one red.
+// The predicate splits them by ORDER — `!import_surface_has` before the kernel set — and this
+// test asserts it: one `std.types` that declares `Unit` for real and not `Int`, both imported,
+// and the counter must answer 1 not 2. Reversing the conjuncts turns this one red.
 #[test]
 fn kernel_named_counter_splits_declared_from_undeclared() {
     let dir = scratch_root("kernel_named_split");
-    // Declares `Unit` for real — the `std.types` `Bool` case.
     author(
         &dir,
-        "declares.dag",
-        "module probe.declares\n\ntype Unit = OnlyInhabitant | OtherInhabitant\n",
-    );
-    // Declares no `Unit` — the `std.types` `Int` case.
-    author(
-        &dir,
-        "silent.dag",
-        "module probe.silent\n\ndata real_declaration: Bool = true\n",
+        "types.dag",
+        "module std.types\n\ntype Unit = OnlyInhabitant | OtherInhabitant\n",
     );
     author(
         &dir,
         "claimant.dag",
-        "module probe.claimant\n\nimport probe.declares { Unit }\n\
-         import probe.silent { Unit }\n\ndata claimant_present: Bool = true\n",
+        "module probe.claimant\n\nimport std.types { Unit, Int }\n\n\
+         data claimant_present: Bool = true\n",
     );
     let sweep = run_dag_parse_sweep(&dir, &["probe_root"]).expect("fixture must parse");
-    // PRECONDITION: both plants are well-formed and both claims REACHED the decision. Otherwise
-    // a wrong module header makes the claim target-absent, the counter reads 0, and the failure
+    // PRECONDITION: the plant is well-formed and the claim REACHED the decision. Otherwise a
+    // wrong module header makes the claim target-absent, the counter reads 0, and the failure
     // is indistinguishable from a broken predicate — which is what happened.
-    plant_declares(&sweep.index, "probe.declares", "Unit");
-    plant_import_target_resolves(&sweep.index, "probe.claimant", "probe.declares");
-    plant_import_target_resolves(&sweep.index, "probe.claimant", "probe.silent");
+    plant_declares(&sweep.index, "std.types", "Unit");
+    plant_import_target_resolves(&sweep.index, "probe.claimant", "std.types");
     assert_eq!(
         index_findings(&sweep.index)
             .into_iter()
             .map(|f| (f.kind, f.message))
             .collect::<Vec<_>>(),
         Vec::new(),
-        "both claims are admitted by the seed compiler; neither may be a finding"
+        "both members are admitted by the seed compiler; neither may be a finding"
     );
     assert_eq!(
         index_population(&sweep.index).import_members_kernel_named,
         1,
-        "the TRUE claim over a module that really declares `Unit` must not be counted as \
-         an escape; only the FALSE one is"
+        "the TRUE claim of a `Unit` std.types really declares must not be counted as an \
+         escape; only the FALSE `Int` one is"
     );
 }
 
