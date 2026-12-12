@@ -21043,14 +21043,94 @@ fn emit_cli_dispatch_host_method(sub: CliSubcommandRow, method: String) -> Strin
 fn emit_candidate_cli_host_method(sub: CliSubcommandRow, method: String) -> String {
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
-  match sub.realization {
-    CliRetainedHostKernel => emit_candidate_compile_host_method(params: params)
-    _ => concat(
-      "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
-      "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ", sub.verb, "\");\n",
-      "        std::process::exit(2);\n",
-      "    }\n")
+  // THE SELECTOR IS THE HOST METHOD NAME, NOT THE REALIZATION VARIANT. cli_dispatch_host_method_name
+  // is the one authority that maps EVERY realization to the host method it dispatches to (or none),
+  // and emit_candidate_cli_host already renders a body only for the Present arm -- so `method` here is
+  // that uniform name. Keying the body on `method` is what makes the delegating bodies peers whatever
+  // their variant: stage0_verb arrives from CliDelegatesToHostFn { symbol: "stage0_verb" } and
+  // invoke_bound_target_producer from CliInvokesBoundTargetProducer (which carries no payload, so its
+  // method name is fixed), and a body is emitted exactly when its method name has a renderer. run_verb
+  // is ALSO a CliDelegatesToHostFn, so the variant cannot be the discriminator; it has no renderer yet
+  // and falls to the located refusal. Adding the next moved body is one sibling arm here, not a new
+  // `if symbol == ...` branch -- this is the root-generalization that the second delegation triggers.
+  match method {
+    "retained_host_kernel" => emit_candidate_compile_host_method(params: params)
+    "stage0_verb" => emit_candidate_stage0_host_method(sub: sub, method: method)
+    "invoke_bound_target_producer" => emit_candidate_invoke_bound_host_method(sub: sub, method: method)
+    _ => emit_candidate_refusal_host_method(method: method, params: params, verb: sub.verb)
   }
+}
+
+// THE stage0_verb HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs, stage 1).
+// It is emitted verbatim so the candidate main.rs carries the SAME delegation the retained seed
+// host body does: `stage0_command::finish(stage0_command::stage0(self.dry_run, Stage0Request{...}))`
+// over the bound fields, which the one generated grammar authority declares as
+// operation_and_paths, source_roots, wet. The field names and types come from
+// modeled_subcommand_bound_fields / cli_dispatch_field_type, so host and surface cannot drift, and
+// the rendered text is byte-equal (modulo formatting) to the retained host body in main.rs. The
+// dry_run is plumbed the way the committed body does: CandidateCliHost carries it and main() sets
+// it from cli.dry_run, mirroring RetainedCliHost. `stage0_command` is brought into scope by
+// emit_retained_host_main_mod_uses, exactly as the retained host main imports it.
+fn emit_candidate_stage0_host_method(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let request_fields = fields |> map(field => concat("                ", concat(field, ",\n"))) |> join(separator: "")
+  concat(
+    "    fn ", method, "(\n",
+    "        &self,\n",
+    sig_fields,
+    "    ) -> ! {\n",
+    "        stage0_command::finish(stage0_command::stage0(\n",
+    "            self.dry_run,\n",
+    "            stage0_command::Stage0Request {\n",
+    request_fields,
+    "            },\n",
+    "        ))\n",
+    "    }\n")
+}
+
+// THE invoke_bound_target_producer HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs,
+// finding 2). It is emitted verbatim so the candidate main.rs carries the SAME producer hand-off the
+// retained seed host body does: `cli_run::target_invocation_host::test_verb_checked` over the bound
+// fields -- which the one generated grammar authority declares as operands, hermetic, wet, record,
+// fixture_store, source_roots, eval_step_standing -- and the Verdict/apply glue, byte-equal (modulo
+// formatting) to the committed body including the in-body comment the hand-off carries. Field names and
+// types come from modeled_subcommand_bound_fields / cli_dispatch_field_type, so host and surface cannot
+// drift.
+fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let request_fields = fields |> map(field => concat("                ", concat(field, ",\n"))) |> join(separator: "")
+  concat(
+    "    fn ", method, "(\n",
+    "        &self,\n",
+    sig_fields,
+    "    ) -> ! {\n",
+    "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
+    "        // added to a request that named none (the route applies the default pair), and no mode\n",
+    "        // word is spelled for a request that named none (the route's default is hermetic).\n",
+    "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n",
+    "            &cli_run::target_invocation_host::TestInvocationOptions {\n",
+    request_fields,
+    "            },\n",
+    "        );\n",
+    "        Verdict {\n",
+    "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n",
+    "            message: Some(outcome.message),\n",
+    "        }\n",
+    "        .apply()\n",
+    "    }\n")
+}
+
+// The candidate host bodies that are not yet moved behind an emitted boundary keep their located
+// refusal and exit 2. run_verb renders through here unchanged (it is also a CliDelegatesToHostFn but
+// has no emitted renderer yet -- a later finding).
+fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
+  concat(
+    "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
+    "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ", verb, "\");\n",
+    "        std::process::exit(2);\n",
+    "    }\n")
 }
 
 // The compiler entry point is a host boundary, but its DECISION is not hand-authored here:
@@ -21114,7 +21194,7 @@ fn emit_candidate_cli_host(crate_name: String) -> String {
     Absent => []
   }) |> join(separator: "")
   concat(
-    "struct CandidateCliHost;\n\n",
+    "struct CandidateCliHost {\n    dry_run: bool,\n}\n\n",
     "impl ", crate_name, "::gunbc_cli_dispatch_generated::CliDispatchHost for CandidateCliHost {\n",
     methods,
     "}\n\n")
@@ -22216,7 +22296,7 @@ fn emit_main_rs(modules: List<TypedModule>, has_services: Bool, crate_name: Stri
       "        Ok(cli) => cli,\n",
       "        Err(error) => error.format(&mut command).exit(),\n",
       "    };\n",
-      "    let host = CandidateCliHost;\n",
+      "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n",
       "    ", crate_name, "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n",
       "}\n"), "\n",
     emit_main_diagnostic_fns(crate_name: crate_name)
@@ -22237,7 +22317,8 @@ fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String)
     "    byte_to_line_col, source_line_at, NewlineIndex, render_span_location, located_span_of,\n",
     "    CompilerDiagnostic,\n",
     "}", ";\n",
-    "use ", crate_name, "::cli_run;\n")
+    "use ", crate_name, "::cli_run;\n",
+    "use ", crate_name, "::cli_run::stage0_command;\n")
 }
 
 // THE DRIVER FOR A SELF-EMITTED COMPILER, AND WHY IT IS A SHIM RATHER THAN A PROGRAM.
@@ -24306,7 +24387,6 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "            \"parse_calls\": phase_calls,", "\n",
       "            \"normalize_calls\": phase_calls,", "\n",
       "            \"absorb_calls\": phase_calls,", "\n",
-      "            \"front_end_prepare_calls\": 1,", "\n",
       "            \"tokens\": token_total,", "\n",
 
       "            \"bytes\": byte_total,", "\n",
