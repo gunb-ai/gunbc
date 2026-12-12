@@ -1232,7 +1232,7 @@ fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
 // ONE FIELD OF THE CAUSE. Absent, not-a-string, duplicated or not-an-object are all the same answer
 // to this reader -- the cause's field is not there, and a cause whose field is not there is not a
 // cause (validation_refusal_cause_decode refuses it rather than filling a placeholder).
-fn validation_cause_fields_are_object(fields: JsonValue) -> bool {
+fn validation_cause_fields_are_object(fields: JsonValue) -> Bool {
   match fields {
     JsonObject { members: _ } => true
     _ => false
@@ -1256,8 +1256,8 @@ fn validation_refusal_cause_field(
 // not become a list nobody asked for).
 fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
   match json_object_unique_member(v: fields, key: "imports") {
-    JsonMemberFound { value: JsonArray { items } } =>
-      validation_refusal_cause_import_items(items: items)
+    JsonMemberFound { value: JsonArray { elements } } =>
+      validation_refusal_cause_import_items(elements: elements)
     _ => none
   }
 }
@@ -1265,12 +1265,12 @@ fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
 // Every element must be a string. The count guard is what makes the unreachable arm below harmless:
 // an element that is not a string keeps the filtered list shorter than the input, and a shorter list is
 // `none` -- no reader ever sees the filler, because no filler is ever read.
-fn validation_refusal_cause_import_items(items: List<JsonValue>) -> List<String>? {
+fn validation_refusal_cause_import_items(elements: List<JsonValue>) -> List<String>? {
   let texts = map(
-    filter(items, i => match i { JsonString { value: _ } => true  _ => false }),
+    filter(elements, i => match i { JsonString { value: _ } => true  _ => false }),
     i => match i { JsonString { value: text } => text  _ => "" },
   )
-  if count(texts) == count(items) {
+  if count(texts) == count(elements) {
     Present { value: texts }
   } else {
     none
@@ -1290,9 +1290,8 @@ fn validation_refusal_cause_decode(
   cause_fields: JsonValue,
 ) -> ValidationRefusalCause? {
   if !validation_cause_fields_are_object(fields: cause_fields) {
-    return none
-  }
-  if cause_kind == "contract-unspecified" {
+    none
+  } else if cause_kind == "contract-unspecified" {
     Present { value: ValidationContractUnspecified }
   } else if cause_kind == "contract-closes-nothing" {
     Present { value: ValidationContractClosesNothing }
@@ -1416,11 +1415,15 @@ fn validation_refusal_cause_decode(
           match validation_refusal_cause_field(fields: cause_fields, key: "entry") {
             Absent => none
             Present { value: entry } =>
-              Present {
-                value: ValidationOracleUnpinnedDependency {
-                  entry: entry,
-                  imports: validation_refusal_cause_imports(fields: cause_fields),
-                },
+              match validation_refusal_cause_imports(fields: cause_fields) {
+                Absent => none
+                Present { value: imports } =>
+                  Present {
+                    value: ValidationOracleUnpinnedDependency {
+                      entry: entry,
+                      imports: imports,
+                    },
+                  }
               }
           }
         } else if cause_kind == "oracle-pin-unrecorded" {

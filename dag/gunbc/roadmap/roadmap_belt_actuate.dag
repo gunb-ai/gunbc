@@ -310,6 +310,7 @@ import gunbc.roadmap.roadmap_execution_contract {
   ClaimSourceRootLayout,
   ValidationOperation,
   ModeledValidationCommand,
+  GunbcClaimValidation,
   ValidationOperationCommandResult,
   ValidationCommandBuilt,
   ValidationCommandCapabilityUnrealized,
@@ -353,12 +354,13 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired , ProviderRefusalObservation, ProviderRefusalReported, ProviderRefusalNotReported, ProviderRefusalUnreadable, provider_refusal_observation, provider_refusal_establishes_never_invoked }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.work_provider_local {
   compute_provide, compute_shared_os_isolation, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
   provide_result_host_record, host_record_was_written, host_record_wire,
+  HostRecordStatus,
   compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
 }
 import gunbc.gunbc_cli_command { WetBatch, gunbc_test_batch_invocation_words }
@@ -382,7 +384,16 @@ import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_ca
   ValidationExecution,
   VerificationReceipt,
   ExecutedPopulation,
+  executed_population_join,
   executed_population_ran_one,
+  ExecutedRan,
+  ExecutedNothingRan,
+  ExecutedPopulationUnreadable,
+  VerificationFileLegacyShape,
+  VerificationEvidenceForAnotherSubject,
+  VerificationEvidenceLegacyAttemptLevel,
+  VerificationEvidenceUnreadable,
+  VerificationEvidenceV1LegacyExactHead,
   executed_population_ran_all,
   executed_ran_executions,
   executed_population_was_unreadable,
@@ -10590,7 +10601,7 @@ fn belt_claim_attestation(
   validation: ValidationOperation,
   command: ModeledValidationCommand,
   citation: SharedComputationCitation?,
-  record: HostRecord,
+  record: HostRecordStatus,
   run_exit: Int,
 ) -> BeltClaimAttestation {
   match validation {
@@ -10628,7 +10639,7 @@ fn belt_claim_run_evidence(
   covered: List<ValidationOperation>,
   command: ModeledValidationCommand,
   citation: SharedComputationCitation?,
-  record: HostRecord,
+  record: HostRecordStatus,
   run_exit: Int,
 ) -> BeltClaimRunEvidence {
   let attestations = map(
