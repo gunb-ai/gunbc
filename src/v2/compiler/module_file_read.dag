@@ -364,6 +364,67 @@ fn read_one_source_file(
   }
 }
 
+// THE ONE-STEP ACQUISITION: presence, read and the admitted reading in a single pass, with the
+// OUTCOMES KEPT APART BY KIND, not by cause text (review of #17875, node://
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read). A consumer that must distinguish
+// 'the home has no file there, established by a listing that enumerated the directory' from
+// 'the file failed to read, tokenize, parse or normalize' cannot ask HomeModuleUnread -- one arm
+// conflates them -- and must not pattern-match `cause` prose. This route answers the four states:
+//   HomeModuleAcquired       -- listed, read, and admitted by home_module_text_read; carries the
+//                               bindings, exactly as the keyed read does;
+//   HomeModuleFileAbsent     -- the presence listing spoke. `established: true` means the listing
+//                               enumerated the parent directory and did not contain the entry (the
+//                               same established/indeterminate split v2.std.witness_module_source and
+//                               module_source_read carry); `established: false` means the listing
+//                               could not tell -- which is NOT absence;
+//   HomeModuleRefused        -- everything else that stopped the acquisition: the name derives no
+//                               file, the listing refused, the read failed (IO/permission), or the
+//                               text was refused by tokenize/parse/header/normalize. A refusal is
+//                               neither presence nor absence: it establishes nothing.
+// ONE front-end preparation per home: unlike calling module_source_read and then home_module_read
+// (two preparations per home), this route lists once, reads once, and parses once through the very
+// same admitted reading home_module_text_read gives the keyed read (gunbc.design_ruling::
+// keyed-module-reads-prepare-the-front-end-once-per-run).
+type HomeModuleAcquisition
+  = HomeModuleAcquired { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding> }
+  | HomeModuleFileAbsent { home: String, path: String, established: Bool, cause: String }
+  | HomeModuleRefused { home: String, cause: String }
+
+fn home_module_acquire(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleAcquisition {
+  match module_file(layout: repository_storage_layout(), name: home) {
+    ModuleNameUnderivable { name: n, cause: c } =>
+      HomeModuleRefused { home: home, cause: concat("no-derived-file for ", n, ": ", c) }
+    ModuleFileDerived { file: f } => {
+      let path = repository_path_of_module_file(file: f)
+      let presence = listed_entry_presence(directory: parent_directory_of(path: path), name: final_path_segment_of(path: path))
+      match presence {
+        FilesystemEntryListed { directory: _, name: _ } => {
+          let read = Filesystem.Read(path: path)
+          if !read.success {
+            HomeModuleRefused { home: home, cause: concat("unreadable ", path, ": ", read.error) }
+          } else {
+            match home_module_text_read(home: home, file: path, text: read.content, prepared: prepared, lex: lex) {
+              HomeModuleParsed { home: h, file: fl, root: r, imported: i, bindings: b } =>
+                HomeModuleAcquired { home: h, file: fl, root: r, imported: i, bindings: b }
+              HomeModuleUnread { home: _, file: _, cause: c } => HomeModuleRefused { home: home, cause: c }
+            }
+          }
+        }
+        FilesystemEntryAbsent(established) => HomeModuleFileAbsent {
+          home: home,
+          path: path,
+          established: true,
+          cause: filesystem_established_absence_detail(absence: established)
+        }
+        FilesystemEntryPresenceIndeterminate { cause: c } =>
+          HomeModuleFileAbsent { home: home, path: path, established: false, cause: c }
+        FilesystemEntrySubjectRefused { directory: _, name: _, cause: c } =>
+          HomeModuleRefused { home: home, cause: concat("presence refused for ", path, ": ", c) }
+      }
+    }
+  }
+}
+
 // THE ADMITTED READING FOR THE NAME-KEYED ROUTE, REACHABLE WITH SUPPLIED TEXT. The name-keyed route
 // calls this with the bytes it just read; a witness calls it directly with planted text, the same
 // shape home_module_text_read gives the roster home reader. The layout law makes a mis-headed file
