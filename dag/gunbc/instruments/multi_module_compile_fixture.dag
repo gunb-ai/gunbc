@@ -494,6 +494,8 @@ type CensusDeltaCmp
 type CensusPredicate
   = ExactBlocking { rows: List<ExpectedCensusRow> }
   | Count { selector: CensusSelector, cmp: CensusCmp, k: Int }
+  | SelectorCountsEq { selector_a: CensusSelector, cmp: CensusCmp, selector_b: CensusSelector }
+  | PrimaryBlockingClass { expected_class: NonEmptyStr }
 
 // THE SEVERITY partition a selector sums over. `any_class_census` (a class filter with NO severity
 // filter) is `Either`; the blocking projections are `Blocking`; an advisory-only wall is `Advisory`. It
@@ -932,6 +934,25 @@ fn count_predicate(
   Count { selector: selector, cmp: cmp, k: k }
 }
 
+// `count(sel_a) cmp count(sel_b)` over ONE fixture. Both selectors are summed over the SAME observed
+// rows of a single compile (never a second fold), so this is the shape for "the number of rows of class
+// X equals the number located at key Y" and its `>=` twin, expressed without a literal count.
+fn selector_counts_eq_predicate(
+  selector_a: CensusSelector,
+  cmp: CensusCmp,
+  selector_b: CensusSelector
+) -> CensusPredicate {
+  SelectorCountsEq { selector_a: selector_a, cmp: cmp, selector_b: selector_b }
+}
+
+// The primary-blocking-class predicate: the census's FIRST blocking row has `diagnostic_class ==
+// expected_class`. Mirrors `guarantee_probe_corpus::observation_is_blocking_refusal` (via
+// `census_primary_observation`, which picks the first blocking row); count ignored, other classes
+// allowed after the primary, no blocking row means not-a-refusal (DidNotHold).
+fn primary_blocking_class_predicate(expected_class: NonEmptyStr) -> CensusPredicate {
+  PrimaryBlockingClass { expected_class: expected_class }
+}
+
 fn selector_all_blocking() -> CensusSelector {
   AllBlocking
 }
@@ -1003,6 +1024,42 @@ fn row_count(
   compile_fixture_row_for(
     fixture: fixture,
     expectation: CensusExpected { predicate: count_predicate(selector: selector, cmp: cmp, k: k) }
+  )
+}
+
+// A single-fixture selector-to-selector count comparison. `count(fixture, sel_a) cmp count(fixture,
+// sel_b)`, both sums off the SAME compile's observed rows -- no second fold, no literal count. Mirrors
+// row_count's shape (a CensusExpected row over the fixture), carrying the SelectorCountsEq predicate.
+fn row_selector_counts_eq(
+  fixture: RunnerFixtureManifest,
+  selector_a: CensusSelector,
+  cmp: CensusCmp,
+  selector_b: CensusSelector
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: CensusExpected {
+      predicate: selector_counts_eq_predicate(
+        selector_a: selector_a,
+        cmp: cmp,
+        selector_b: selector_b
+      )
+    }
+  )
+}
+
+// A single-fixture PRIMARY-blocking-class row: holds iff the fixture compile's first blocking row is
+// `expected_class`. This is the runner-route replacement for a guarantee probe's
+// ExpectBlockingRefusal{c} premise, which the count selectors cannot express (they sum, no order).
+fn row_primary_blocking_class(
+  fixture: RunnerFixtureManifest,
+  expected_class: NonEmptyStr
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: CensusExpected {
+      predicate: primary_blocking_class_predicate(expected_class: expected_class)
+    }
   )
 }
 

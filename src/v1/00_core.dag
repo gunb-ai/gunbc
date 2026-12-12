@@ -2891,12 +2891,35 @@ type NewlineIndex {
   char_codes: List<Int>
 }
 
-fn build_newline_index(file: String, source: String) -> NewlineIndex {
-  let char_codes = source |> chars
+// THE ONE NEWLINE-INDEX CONSTRUCTOR. It consumes CHARACTERS, never text: the offsets it folds and
+// the char_codes it carries are both read off the list it is handed, so nothing here converts. That
+// is what lets the ingest route build its index from the tokenizer's converted characters instead of
+// converting the same source a second time (roadmap row v1-source-chars-converted-once, whose
+// carrier v1.compiler.tokenize carries those characters out on `V1LexArtifact`). A caller holding
+// only text converts ONCE itself and passes the result: that is what the wrapper below does, and it
+// is the only place the conversion for an index happens.
+fn newline_index_from_chars(file: String, char_codes: List<Int>) -> NewlineIndex {
   let offsets = char_codes |> enumerate |> fold(init: [], f: (acc, pair) =>
     if pair.second == 10 { list_push(acc, pair.first) } else { acc }
   )
   NewlineIndex { file: file, offsets: offsets, char_codes: char_codes }
+}
+
+// The text-side wrapper over the ONE constructor above: it converts the source and hands the
+// characters down, doing no index work of its own. Correct for a caller that holds text and nothing
+// else -- v1.compiler.infer's synthetic kernel entries, and the claim fixtures that build a single
+// file's index. A caller on the ingest route must NOT reach for it: the tokenizer has already
+// converted those bytes, and converting them again is the repeated work
+// gunbc.roadmap::v1-source-chars-converted-once removes.
+fn build_newline_index(file: String, source: String) -> NewlineIndex {
+  // THE THIN TEXT-INPUT WRAPPER: it converts because it is handed text, then delegates to the one
+  // constructor. The ingest route does not go through here -- it hands the lex's own characters to
+  // newline_index_from_chars, which converts nothing (node://v1-source-chars-converted-once).
+  // Counted at the site: a caller that reaches for this wrapper on a source whose lex already
+  // converted it pays a second conversion, and that is what the ingest route must not do.
+  // Zero effect unless the seed is built with the text_lookup_work_counter feature.
+  let _ = record_host_text_chars_conversion()
+  newline_index_from_chars(file: file, char_codes: chars(source))
 }
 
 fn byte_to_line_col(index: NewlineIndex, offset: Int) -> LineCol {

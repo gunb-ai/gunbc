@@ -904,6 +904,11 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
         passes_by_ref: false,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
+        primitive: crate::std_primitive_projection::primitive_identity_slug("record_host_text_chars_conversion".to_string()),
+        bridge_name: "record_host_text_chars_conversion".to_string(),
+        passes_by_ref: false,
+        wraps_result: false,
+    }), Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("resolution_silent_pick_is_enabled".to_string()),
         bridge_name: "resolution_silent_pick_is_enabled".to_string(),
         passes_by_ref: false,

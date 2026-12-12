@@ -1,0 +1,69 @@
+module gunbc.integration_concern.pool_acquire_builds_the_newline_index_before_any_lex_exists
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+
+// THE SECOND DOUBLE CONVERSION, FOUND WHILE DELETING THE FIRST. Leaf
+// gunbc.roadmap::v1-source-chars-converted-once removed the repeated source-to-characters conversion
+// from the front-end ingest route (v1.compiler.compile `parse_frontend_files` and
+// `parse_revision_declarations_with_environment` now fold each file's newline index over the
+// characters the lex converted, carried out on v1.compiler.tokenize `V1LexArtifact`). The pool that
+// acquires the same bytes for the whole-process acquisition cache converts them twice still, and its
+// OWNERSHIP ORDER is the reason a second leaf cannot simply do the same thing there: this is a
+// suspected capability gap, recorded on operator direction, not a defect claim and not a fix.
+//
+// THE ORDER, at src/v1/stage0/src/cli_run/pool_acquire.rs `acquire`: the `NewlineIndex` is built
+// EAGERLY, at acquisition, by v1.std.core `build_newline_index` -- which converts the text -- while
+// the `V1LexArtifact` is held in `Acquired::artifact` as a `RefCell<Option<..>>` and is filled
+// LAZILY by `retained_artifact` only once a full-parse consumer demands tokens. So the index exists
+// before any lex of those bytes does, and "the newline index consumes the tokenizer's converted
+// characters" cannot be written at this route without making every acquisition lex first. The
+// retention note beside `Acquired::artifact` records WHY it does not: pinning every pool file's
+// tokens kept a whole-pool population alive for a closure-scale consumer, the shared index build
+// reached 6.62 GiB VmRSS over 10,149 files, and the 8 GiB memcg killed the run 14 s later (the
+// c16038d attempt, #16038 comment 6723422964). That decision is not being relitigated here; what is
+// recorded is that the two consumers of one file's characters are acquired at different times, so
+// the one conversion this leaf established has no home at this route yet.
+//
+// WHAT IS AT STAKE, SCOPED: for a file whose heads are read AND whose tokens are later demanded, the
+// pool pays the conversion twice -- one conversion of the file's whole character list per demand
+// kind, on bytes that are, by the pool's own contract, identical. A file demanded by only one kind
+// pays once. Nothing here counts how many files a run pays twice; the row is the suspicion, and the
+// measurement is owed to whoever takes it.
+
+data pool_acquire_builds_the_newline_index_before_any_lex_exists: IntegrationConcern = IntegrationConcern {
+  identity: "pool_acquire_builds_the_newline_index_before_any_lex_exists",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire"),
+    requirement: "One ingested source file reaches both of its character-list consumers through ONE conversion to characters. At the front-end ingest route this now holds (v1.compiler.compile `parse_frontend_files` folds the index over v1.compiler.tokenize `V1LexArtifact`'s characters). At the acquisition pool it does not, and the model cannot express it as it stands: `acquire` builds the `NewlineIndex` eagerly with v1.std.core `build_newline_index` (which converts the text itself) while `Acquired::artifact` stays `None` until a full-parse consumer arrives, so the consumer that could have supplied the characters does not exist yet when the index is made. What the model is missing is a way for the later consumer to hand its conversion back to the earlier one -- a deferred index, or a conversion both demands read -- without reverting to pinning every pool file's lexical artifact for the life of the process, which is what the retention note beside `Acquired::artifact` measured and refused on #16038.",
+    standing: RequirementEstablished {
+      by: CitesDeclaration { declaration: decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars") },
+    },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire"),
+    tail: [
+      decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index"),
+      decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars"),
+      decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact"),
+      decl_ref(module_path: "v1.compiler.compile", decl_name: "parse_frontend_files"),
+    ],
+  },
+  question: "Where does the pool's one conversion live, once the acquisition order is what peak memory chose? The candidates all cost something the retention note already priced: lex at acquisition and fold the index from those characters (pays a lex for files whose tokens are never demanded -- the population #16038 measured); defer the index to first demand and take it from a lex that may or may not have happened (which needs the acquisition to hold a conversion neither consumer has asked for yet); or share the character list across the two demands behind one acquisition-owned cell, which is a lifetime decision this layer says it cannot make. The row asks which of those is the home, and which files the answer obliges to change.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "7a34b6ecb217de0295aff1bc5081bdb791dfcf69",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact") },
+        ],
+      },
+      account: "Found by leaf v1-source-chars-converted-once (roadmap, debt-payoff, owner parse) while it converted-once-ified the front-end ingest route. Reading `acquire` for the same defect: `newline_index` is built unconditionally there with `build_newline_index(file, content)`, whose emitted body converts `content` to characters, while `artifact` is a lazily filled `RefCell<Option<Rc<V1LexArtifact>>>` that `retained_artifact` populates on the first full-parse demand through `tokenize_artifact`, which converts the same `content` again. `provider_acquire.rs` and `entry_resolve.rs` are the pair-consumers: each takes `artifact_for(path, content)` and `newline_index_for(path, content)` for the same bytes, so those files' bytes are converted twice on that route. It was left out of that leaf because the leaf's first slice names the ingest route, the change would edit hand-maintained seed Rust, and the ordering question above is a decision about the pool's retention contract rather than a deletion. Recorded on operator direction; `pool_acquire.rs` is untouched by the leaf that found it.",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}
