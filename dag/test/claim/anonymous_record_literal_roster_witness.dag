@@ -10,6 +10,7 @@ import gunbc.instruments.multi_module_compile_fixture {
   selector_all_blocking,
   cmp_eq,
 }
+import std.process { ProcessExit }
 import std.types { Bool, String }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -72,7 +73,7 @@ test data an_anonymous_data_initializer_with_the_full_roster_compiles_test: Comp
 
 data arlz_omitted_defaulted_field_source: String = "module arlz_default_ctl\ntype ZzArlzSpec1 {\n  a: Int\n  b: Int = 2\n}\n\ndata s: ZzArlzSpec1 = { a: 1 }\n\nfn f() -> Int {\n  s.a\n}\n"
 
-data arlz_omitted_required_field_source: String = "module arlz_default_red\ntype ZzArlzSpec2 {\n  a: Int\n  b: Int = 2\n}\n\ndata s: ZzArlzSpec2 = { b: 2 }\n\nfn f() -> Int {\n  s.b\n}\n"
+data arlz_omitted_required_field_source: String = "module arlz_default_red // RED-CONTROL l2pre-mb2-omit-nothing: the required field is supplied, so MissingField(a) no longer fires; the paired claim must DNH, siblings held.\ntype ZzArlzSpec2 {\n  a: Int\n  b: Int = 2\n}\n\ndata s: ZzArlzSpec2 = { a: 1, b: 2 }\n\nfn f() -> Int {\n  s.b\n}\n"
 
 data arlz_named_literal_omitted_defaulted_field_source: String = "module arlz_default_named_ctl\ntype ZzArlzSpec3 {\n  a: Int\n  b: Int = 2\n}\n\ndata s: ZzArlzSpec3 = ZzArlzSpec3 { a: 1 }\n\nfn f() -> Int {\n  s.a\n}\n"
 
