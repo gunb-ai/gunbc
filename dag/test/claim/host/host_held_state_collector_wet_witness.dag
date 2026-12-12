@@ -253,34 +253,54 @@ test fn a_record_inside_its_retention_is_kept_and_left_in_place() -> Bool {
 
 // ── CONTROL 3, ON THE REAL ROUTE: AN ENTRY THE HOST WILL NOT ADMIT IS REPORTED, NEVER REMOVED ────
 //
-// ON THE ROOT THE COLLECTOR ACTUALLY READS, NOT OVER A ROOT THIS FILE MINTED. `stat -c %Y --` is an lstat: the
+// ON THE ROOT THE COLLECTOR ACTUALLY READS, AND OVER AN ENTRY THIS CLAIM OWNS. `stat -c %Y --` is an lstat: the
 // modeled age carrier states a dangling link's OWN modification time, so a fixture cannot manufacture "the host
 // will not state this entry" by hanging a link at nothing -- it would be read, aged and released like any other
-// entry, which is exactly what a first draft of this claim found by running. What the real route does refuse,
-// over a directory full of other people's state, is an ADMISSION: a name that is not the shape the carrier
-// declares. This claim runs the snapshot pass over the root the carrier names and holds the collector to the
-// other half of the same control -- an entry it will not admit is REPORTED, and no effect is issued against it.
-// The stat-refusal half of the control is carried hermetically, where the reading is injected rather than
-// coaxed out of a filesystem
-// (`host_held_state_retention_witness::an_unreadable_entry_is_reported_and_never_removed`, whose discriminator is
-// red-control/host-held-state-a).
+// entry, which is what a first draft of this claim found by running. What the real route does refuse is an
+// ADMISSION: a name that is not the shape the carrier declares. So this claim mints its own foreigner in the
+// root the carrier names -- a directory the carrier never declared, whose name it knows because it named it --
+// and holds the collector to the other half of the third control over the real host: that name is REPORTED, no
+// effect is issued against it, and it is still there afterwards.
+//
+// THE FOREIGNER IS THE CLAIM'S OWN, AND THAT IS THE POINT. An earlier draft counted however many foreign names
+// the host's /tmp happened to hold, which made the verdict depend on what other processes had left behind: green
+// on a busy host, red on a clean one. A claim reads the host, but it must not lean on it.
+// (gunbc.design_argument::witness_one_interface.)
 test fn an_entry_the_host_will_not_admit_is_reported_and_never_removed() -> Bool {
+  let root = host_held_state_snapshot_root()
+  let foreigner = wet_foreigner_name()
+  let foreigner_path = join([root, "/", foreigner], "")
+  let made = shell.Mkdir.Parents(path: foreigner_path as FilePath).success
   let pass = host_held_state_snapshot_drain(
-    root_dir: host_held_state_snapshot_root(),
+    root_dir: root,
     now: wet_instant_ahead_of_the_clock(days: 0),
     mode: HostStateDryRun,
   )
   let actions = wet_actions(pass: pass)
-  let reported = filter(actions, a => match a {
-    HostStateUnreadableAction { entry: _, reason } =>
-      string_contains(s: reason, pattern: "not the private event-snapshot shape the carrier declares")
+  let mine_reported = any(actions, a => match a {
+    HostStateUnreadableAction { entry, reason } =>
+      entry == foreigner && string_contains(s: reason, pattern: "not the private event-snapshot shape the carrier declares")
     HostStateReleaseAction { entry: _, age_seconds: _, effect: _ } => false
     HostStateKeepAction { entry: _, reason: _ } => false
     HostStateCapAction { entry: _, age_seconds: _, reason: _ } => false
   })
-  // at least one, or the claim has proven nothing: the root the carrier names is a world-readable directory
-  // full of state this collector does not own, so a pass over it that reported nothing read nothing.
-  wet_pass_ran(pass: pass) && count(reported) >= 1 && wet_no_effect_ran(actions: actions)
+  // the pass was allowed no effect, so the entry the claim made has to be where it left it; and the claim removes
+  // its own foreigner afterwards, so the root it borrowed is left as it was found.
+  let still_there = shell.Test.IsDirectory(path: foreigner_path as FilePath).is_directory
+  let cleaned = shell.Remove.RecursiveForce(path: foreigner_path as FilePath).success
+  made && wet_pass_ran(pass: pass) && mine_reported && wet_no_effect_ran(actions: actions)
+    && still_there && cleaned
+}
+
+// THE CLAIM'S OWN FOREIGNER: a name in the root the carrier names that is not the carrier's shape, named by this
+// file and removable by this file. The instant is in it so two runs do not reach for the same name; a run that
+// finds it already there is a run that made it a moment ago.
+fn wet_foreigner_name() -> String {
+  let stamp = match now_epoch_seconds() {
+    Present { value: now } => now as Int
+    Absent => 0
+  }
+  join(["gunbc-host-held-state-notsnapshot-", to_string(value: stamp)], "")
 }
 
 // EVERY NAME THIS PASS RELEASES IS ONE THE CARRIER DECLARES ITS OWN. This is the wet discriminator of leaf D:
