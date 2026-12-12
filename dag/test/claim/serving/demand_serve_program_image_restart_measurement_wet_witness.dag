@@ -36,24 +36,41 @@ module test.claim.serving.demand_serve_program_image_restart_measurement_wet_wit
 // (gunbc.resolved_program_store_root) -- is that directory and nothing else. No flag and no
 // environment variable names the store.
 //
-// WHAT THE COMPARISON IS, AND WHAT IT IS NOT. `max_rss_kib` is the peak RSS at the pre-entry
-// sampling point (getrusage RUSAGE_SELF), not a resident worker's resting memory: a bounded claim
-// child has no resting phase to sample, and no modeled effect reads another process's memory. The
-// resident figure is owed where the store is provisioned onto the units themselves
-// (node://instances-deploy-only-through-the-release-pair-route), and this file says so rather than
-// naming a peak a resting number.
+// WHAT EACH FIGURE IS, AND WHO OWES IT. This leaf owes BOTH quantities its roadmap row names --
+// "restart time and resting memory before and after" (node://demand-serve-program-image) -- and this
+// file is where both are measured; neither is reassigned to another node. `max_rss_kib` below is the
+// PEAK RSS at the pre-entry sampling point (getrusage RUSAGE_SELF) of a run that terminates: a peak at
+// a point, never presented as a resting size. The two door figures are read on the leaf's own door
+// boots -- one standalone door per arm, its own store directory, roadmap_ingress as its entry, no
+// deployed unit touched, its reads of /opt/gunbc the same named limit as the parity instrument's arm:
+// the wall from launch to the door's first 200 on its readiness endpoint, and VmRSS read from
+// /proc/<pid>/status after that readiness plus a fixed idle wait named in the receipt, with no request
+// in flight. A phase sum is a bounded comparison inside the recorded phases and never replaces
+// launch-to-ready; a peak at a sampling point is never the resting figure.
 //
-// RED: with the reuse arm neutered so it resolves and types anyway, the restart claim and both order
-// claims go DID-NOT-HOLD while the arms still answer identically; with a store lookup that misses on
+// WHAT THE COST CLAIMS COMPARE, SINCE THE ROWS ARE INCLUSIVE. `[pre-entry]` rows are printed INCLUSIVE
+// with their own parent and depth (src/v1/stage0/src/cli_run/pre_entry_phase.rs: "a reader computes
+// exclusive time as parent.ms - sum of children.ms ... No row is netted"), so an arm's rows may not be
+// added: the inclusive `resolve_entry_graph_inclusive` window already contains `demand_layout_acquire`
+// and the eight `closure_*` stage rows. The claims read two DEFINED INTERVALS -- the fresh arm's
+// resolve window, and the reuse arm's lookup-plus-load -- and keep the nested rows in the receipt as
+// ATTRIBUTION ONLY. `w_fresh_interval_ms` and `w_reuse_interval_ms` name them, with their endpoints and
+// why the endpoints are the reuse arm's disadvantage, not the fresh arm's.
+//
+// RED: with the reuse arm neutered so it resolves and types anyway -- its reuse lines and its receipt
+// rows still printed -- the restart claim and BOTH order claims go DID-NOT-HOLD for a structural
+// reason (the route facts), while the arms still answer identically; with a store lookup that misses on
 // a corrupted entry, the restart claim goes DID-NOT-HOLD because the run resolves past it. The probe
-// branches red-control/demand-serve-program-image carry these.
+// branches red-control/demand-serve-program-image carry these. Claim (5) is the parser's own control,
+// run on canned bytes: the same receipt with its `stored_program_lookup` row removed refuses.
 
-import std.types { Bool, Int, String, List, FilePath }
+import std.types { Bool, Int, String, List, FilePath, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import extdeps.gunbc
 import extdeps.git.inspect
 import extdeps.rust.cargo { cargo_default_release_dir }
+import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.resolved_program_store_root { resolved_program_store_root }
@@ -123,11 +140,21 @@ type WChild {
   code: Int
   stdout: String
   stderr: String
+  truncated: Bool
 }
 
+// A TRUNCATED TAIL IS NOT A RECEIPT. `gunbc.WitnessBin.Run` keeps stderr to a bounded tail
+// (extdeps/gunbc.dag `WitnessStderrCapturePolicy`, 16384 bytes by default) and says so in
+// `stderr_truncated`. A receipt whose tail was cut may be missing rows that no reader of these strings
+// can see missing, so an arm that reports truncation refuses: the claims never order a partial receipt.
 fn w_run(bin: String, args: List<String>) -> WChild {
   let result = gunbc.WitnessBin.Run(workdir: git.Inspect.Toplevel().path, bin_path: bin as FilePath, args: args)
-  WChild { code: result.exit_code, stdout: result.stdout, stderr: result.stderr }
+  WChild {
+    code: result.exit_code,
+    stdout: result.stdout,
+    stderr: result.stderr,
+    truncated: result.stderr_truncated,
+  }
 }
 
 fn w_built_binary() -> String {
@@ -185,13 +212,106 @@ fn w_number(stderr: String, key: String) -> Int {
   }
 }
 
-// THE SUM OF AN ARM'S RECORDED `[pre-entry]` PHASE ROWS, in ms: every row the run printed under
-// `[pre-entry] phase=` that carries an `ms=` count, added. A renamed key contributes 0, so a receipt
-// that stopped reporting fails the strict orders below instead of flattering the restart.
-fn w_recorded_pre_entry_ms(stderr: String) -> Int {
-  let phases = stderr.split(sep: "\n")
-    |> filter(l => string_contains(s: l, pattern: "[pre-entry] phase=") && string_contains(s: l, pattern: " ms="))
-  fold(phases, init: 0, f: (acc, l) => acc + w_number(stderr: l, key: " ms="))
+fn w_first_line(rows: List<String>) -> String {
+  match rows |> first {
+    Present { value: l } => l
+    Absent => ""
+  }
+}
+
+// ONE ROW, ONE NAME, ONE NUMBER. The wire format is `[pre-entry] phase=<name> ms=<n> scale=<...>`
+// (src/v1/stage0/src/cli_run/pre_entry_phase.rs `take_lines`, whose own doc calls that format a
+// contract because other readers forward and parse it). A claim may read a row only when the arm
+// printed it EXACTLY ONCE with a number that parsed: a name printed twice is a receipt that recorded
+// the same work twice, and a renamed, missing or unparseable row is a receipt that stopped reporting.
+// Either way the row reads -1 and the claim refuses, where the old all-row sum read a missing row as 0
+// and let an unreported phase look like a cheap arm.
+fn w_row_lines(stderr: String, name: String) -> List<String> {
+  let needle = concat("[pre-entry] phase=", concat(name, " ms="))
+  stderr.split(sep: "\n") |> filter(l => string_contains(s: l, pattern: needle))
+}
+
+fn w_row_once_ms(stderr: String, name: String) -> Int {
+  let rows = w_row_lines(stderr: stderr, name: name)
+  if count(rows) != 1 {
+    -1
+  } else {
+    w_number(stderr: w_first_line(rows: rows), key: " ms=")
+  }
+}
+
+fn w_row_once_valid(stderr: String, name: String) -> Bool {
+  w_row_once_ms(stderr: stderr, name: name) >= 0
+}
+
+// THE SAMPLING-POINT ROW, read the same way: exactly one, with both of its numbers valid. It is
+// printed once per arm by `report_pre_entry_populations_and_cpu` beside the population counts, so a
+// second one is a different receipt, not a second sample.
+fn w_cpu_row_once_valid(stderr: String) -> Bool {
+  let rows =
+    stderr.split(sep: "\n") |> filter(l => string_contains(s: l, pattern: "[pre-entry] process_cpu user_ms="))
+  let line = w_first_line(rows: rows)
+  count(rows) == 1
+    && w_number(stderr: line, key: " user_ms=") >= 0
+    && w_number(stderr: line, key: " max_rss_kib=") >= 0
+}
+
+// THE FRESH ARM'S INTERVAL. `resolve_entry_graph_inclusive` is timed from `resolve_started`
+// (src/v1/stage0/src/cli_run.rs:14499) to the end of the resolve window, and reported by
+// `report_pre_entry_phases` (:14709). It is the whole paid work: `demand_layout_acquire`
+// (timed inside the acquired-layout path, cli_run/demand_acquire.rs:531), `closure_load`,
+// `closure_parse`, `closure_resolve`, `closure_normalize`, `closure_typecheck` (:14687) and the rest
+// sit inside it as its children. So the interval is the window itself, and nothing is added to it.
+fn w_fresh_interval_ms(stderr: String) -> Int {
+  w_row_once_ms(stderr: stderr, name: "resolve_entry_graph_inclusive")
+}
+
+// THE REUSE ARM'S INTERVAL: lookup plus load, all the reuse paid. `stored_program_lookup` is timed
+// FROM THE SAME ORIGIN `resolve_started` (cli_run.rs:14558, recorded at :14736) and carries the scope
+// fold, the read-set check that re-reads and digests every file the recorded resolve read, and the read
+// and decode of the stored product; `stored_program_load` (:14740) then hands that graph to the
+// evaluator. The two are disjoint in time, so their sum is an interval. Neither borrows a resolve name,
+// and no zeroed row stands in for work that did not happen (cli_run.rs's own note on these two).
+//
+// THE ENDPOINTS, AND WHICH WAY THEY ARE UNEVEN. Both intervals start at the same instant,
+// `resolve_started` -- not two clocks. Their ends are uneven AGAINST THE REUSE ARM: the fresh arm's
+// window closes before its store publication and before its evaluator context is built, while the
+// reuse arm's interval includes handing the loaded graph to the evaluator. The restart is charged work
+// the fresh arm's compared interval does not carry, so the order is conservative rather than
+// flattering. This is a bounded comparison inside the recorded phases; the launch-to-ready figure is a
+// different quantity, taken on the door boots, and no phase sum stands in for it.
+fn w_reuse_interval_ms(stderr: String) -> Int {
+  let lookup = w_row_once_ms(stderr: stderr, name: "stored_program_lookup")
+  let load = w_row_once_ms(stderr: stderr, name: "stored_program_load")
+  if lookup < 0 || load < 0 {
+    -1
+  } else {
+    lookup + load
+  }
+}
+
+// WHAT AN ARM'S RECEIPT MUST CARRY BEFORE ANY ORDER IS READ. The rows its claims name, each exactly
+// once with a valid number; the sampling-point row likewise; and neither arm's stderr tail truncated.
+// The route facts (below) stay the single statement of what the reuse arm must and must not carry --
+// completeness here does not re-state them.
+fn w_fresh_receipt_complete(stderr: String) -> Bool {
+  w_row_once_valid(stderr: stderr, name: "resolve_entry_graph_inclusive")
+    && w_row_once_valid(stderr: stderr, name: "demand_layout_acquire")
+    && w_row_once_valid(stderr: stderr, name: "closure_typecheck")
+    && w_cpu_row_once_valid(stderr: stderr)
+}
+
+fn w_reuse_receipt_complete(stderr: String) -> Bool {
+  w_row_once_valid(stderr: stderr, name: "stored_program_lookup")
+    && w_row_once_valid(stderr: stderr, name: "stored_program_load")
+    && w_cpu_row_once_valid(stderr: stderr)
+}
+
+fn w_arms_complete(fill: WChild, restart: WChild) -> Bool {
+  !fill.truncated
+    && !restart.truncated
+    && w_fresh_receipt_complete(stderr: fill.stderr)
+    && w_reuse_receipt_complete(stderr: restart.stderr)
 }
 
 // THE ROUTE AN ARM TOOK, AS A STRUCTURAL FACT OF ITS OWN RECEIPT (lives once; claims (1), (2) and (3)
@@ -240,18 +360,83 @@ type WPair {
 // the arms did not print -- and the two sums are named as the witness's own, which is exactly what the
 // cost claim orders. The run's operator quotes these files in the handback; no plan carrier takes them
 // (gunbc.design_argument::plans_are_intentions).
-fn w_receipt(label: String, fill: WChild, restart: WChild) -> Bool {
+// WHAT RAN, NAMED BESIDE THE NUMBERS: the checkout's own HEAD (extdeps.git.inspect
+// git.Inspect.HeadCommit), the binary's bytes digested through the modeled sha256sum reading
+// (extdeps.tools.sha256sum sha256sum.Sha256.DigestFile -- the tool's own reading, which is why it is a
+// receipt line and not a claim: under the hermetic envelope it replays one constant), and the store as
+// the run names it -- the directory beside the linked binary (gunbc.resolved_program_store_root), since
+// no flag and no environment variable names a store. A revision or a digest that cannot be read makes
+// the receipt unattributable, so the write refuses rather than recording "unreadable".
+fn w_revision() -> String {
+  let head = git.Inspect.HeadCommit()
+  if head.success {
+    head.sha
+  } else {
+    ""
+  }
+}
+
+fn w_binary_sha256() -> String {
+  match sha256sum_file_digest_via_shell(path: w_built_binary() as NonEmptyStr) {
+    Sha256FileDigest { digest: x } => x.hex as String
+    Sha256FileDigestUnavailable { path: _, reason: _ } => ""
+  }
+}
+
+fn w_receipt(label: String, bin: String, fill: WChild, restart: WChild) -> Bool {
   let path = concat(git.Inspect.Toplevel().path, "/target/demand-serve-measure.", label, ".receipt")
-  let rows = concat(
-    concat(w_arm_rows(arm: "fill", stderr: fill.stderr), w_arm_rows(arm: "restart", stderr: restart.stderr)),
-    [
-      concat("fill exit=", to_string(value: fill.code)),
-      concat("restart exit=", to_string(value: restart.code)),
-      concat("fill recorded_pre_entry_ms_sum=", to_string(value: w_recorded_pre_entry_ms(stderr: fill.stderr))),
-      concat("restart recorded_pre_entry_ms_sum=", to_string(value: w_recorded_pre_entry_ms(stderr: restart.stderr))),
-    ],
-  )
-  Filesystem.Write(path: path as FilePath, content: w_join(rows: rows)).success
+  let revision = w_revision()
+  let digest = w_binary_sha256()
+  if revision == "" || digest == "" {
+    false
+  } else {
+    let rows = concat(
+      concat(w_arm_rows(arm: "fill", stderr: fill.stderr), w_arm_rows(arm: "restart", stderr: restart.stderr)),
+      [
+        concat("revision=", revision),
+        concat("binary=", w_built_binary()),
+        concat("binary_sha256=", digest),
+        concat("store_directory=", resolved_program_store_root(serve_binary: bin as FilePath) as String),
+        concat("fill exit=", to_string(value: fill.code)),
+        concat("restart exit=", to_string(value: restart.code)),
+        concat("fill stderr_truncated=", to_string(value: fill.truncated)),
+        concat("restart stderr_truncated=", to_string(value: restart.truncated)),
+        // THE INTERVALS THE CLAIMS ORDER, and the nested rows kept beside them as attribution only.
+        concat("fill interval resolve_entry_graph_inclusive ms=", to_string(value: w_fresh_interval_ms(stderr: fill.stderr))),
+        concat(
+          "fill endpoints resolve_started..resolve_window_end (cli_run.rs report_pre_entry_phases)",
+        ),
+        concat(
+          "fill attribution demand_layout_acquire ms=",
+          to_string(value: w_row_once_ms(stderr: fill.stderr, name: "demand_layout_acquire")),
+        ),
+        concat(
+          "fill attribution closure_typecheck ms=",
+          to_string(value: w_row_once_ms(stderr: fill.stderr, name: "closure_typecheck")),
+        ),
+        concat(
+          "restart interval stored_program_lookup+stored_program_load ms=",
+          to_string(value: w_reuse_interval_ms(stderr: restart.stderr)),
+        ),
+        concat(
+          "restart endpoints resolve_started..stored_program_load_end (cli_run.rs report_reuse_pre_entry_phases); the reuse interval includes the evaluator handoff the fresh window excludes",
+        ),
+        concat(
+          "restart attribution stored_program_lookup ms=",
+          to_string(value: w_row_once_ms(stderr: restart.stderr, name: "stored_program_lookup")),
+        ),
+        concat(
+          "restart attribution stored_program_load ms=",
+          to_string(value: w_row_once_ms(stderr: restart.stderr, name: "stored_program_load")),
+        ),
+        concat("fill sampling_point pre_entry getrusage RUSAGE_SELF (cli_run.rs report_pre_entry_populations_and_cpu) user_ms=", to_string(value: w_number(stderr: fill.stderr, key: " user_ms="))),
+        concat("fill sampling_point max_rss_kib=", to_string(value: w_number(stderr: fill.stderr, key: " max_rss_kib="))),
+        concat("restart sampling_point pre_entry getrusage RUSAGE_SELF (cli_run.rs report_pre_entry_populations_and_cpu) user_ms=", to_string(value: w_number(stderr: restart.stderr, key: " user_ms="))),
+        concat("restart sampling_point max_rss_kib=", to_string(value: w_number(stderr: restart.stderr, key: " max_rss_kib="))),
+      ],
+    )
+    Filesystem.Write(path: path as FilePath, content: w_join(rows: rows)).success
+  }
 }
 
 fn w_arm_rows(arm: String, stderr: String) -> List<String> {
@@ -278,8 +463,8 @@ fn w_pair(label: String) -> WPair {
   let restart_answer_path = concat(dir, "/answer-restart.txt")
   if bin == "" || !wrote.success {
     WPair {
-      fill: WChild { code: -1, stdout: "", stderr: "" },
-      restart: WChild { code: -1, stdout: "", stderr: "" },
+      fill: WChild { code: -1, stdout: "", stderr: "", truncated: false },
+      restart: WChild { code: -1, stdout: "", stderr: "", truncated: false },
       staged: false,
       fill_answer: "",
       restart_answer: "",
@@ -294,7 +479,7 @@ fn w_pair(label: String) -> WPair {
     let restart_answer =
       if restart.code == 0 { Filesystem.Read(path: restart_answer_path as FilePath).content } else { "" }
     // The record is written while the arms' bytes are in hand, before the staging is removed.
-    let receipted = w_receipt(label: label, fill: fill, restart: restart)
+    let receipted = w_receipt(label: label, bin: bin, fill: fill, restart: restart)
     let cleaned = w_cleanup(dirs: [dir, bins])
     WPair {
       fill: fill,
@@ -317,29 +502,34 @@ test fn the_stored_restart_records_neither_resolve_nor_typing() -> Bool {
   let p = w_pair(label: "phases")
   p.staged
     && p.receipted
+    && w_arms_complete(fill: p.fill, restart: p.restart)
     && p.fill.code == p.restart.code
     && p.fill.code == 0
     && w_start_paid_the_resolve(stderr: p.fill.stderr)
     && w_restart_took_the_reuse_route(stderr: p.restart.stderr)
 }
 
-// (2) THE RESTART PAYS LESS RECORDED PRE-ENTRY TIME, AND ITS RECEIPT SAYS IT TOOK THE REUSE ROUTE. The
-// quantity is the sum of the arm's recorded `[pre-entry]` phase rows (the header names what that is and
-// what it is not), read beside the process_cpu row taken at the same sampling point. A restart that
-// skipped nothing could not be strictly cheaper than the start that paid resolve and typing at the same
-// revision, on the same host, through the same binary and the same store directory. The order alone is
-// NOT the evidence: on a build that resolves in both arms the two orders sat 0.5% to 7% apart in
-// identical work, so one run could call that cheaper and the next more expensive. The route assertion
-// (`w_restart_took_the_reuse_route`, and the fill arm having paid the work) is what makes the order mean
-// something, and it is what refuses the resolve-anyway build -- for a structural reason, not by chance.
+// (2) THE RESTART PAYS LESS THAN THE FRESH START PAID, AND ITS RECEIPT SAYS IT TOOK THE REUSE ROUTE.
+// The quantity is a comparison of two DEFINED INTERVALS, not a sum of rows: the fresh arm's inclusive
+// resolve window (`w_fresh_interval_ms`) against the reuse arm's lookup-plus-load (`w_reuse_interval_ms`),
+// both timed from `resolve_started`, with their endpoints and the unevenness against the reuse arm stated
+// where the helpers are defined and printed in the receipt. The nested rows -- `demand_layout_acquire`,
+// `closure_typecheck` and the rest -- are attribution in the receipt and are NOT added to their own
+// inclusive parent: an all-row sum counted the same seconds twice, and when a build resolved in both arms
+// the two sums sat 0.5% to 7% apart in identical work, which is noise deciding a claim. So the order is
+// read beside the route facts (`w_restart_took_the_reuse_route`, and the fill arm having paid the work),
+// and it is those facts that refuse the resolve-anyway build for a structural reason. The `user_ms` row
+// is the CPU the run itself recorded at the same sampling point, kept as it was: an order on it is read
+// only when both arms printed it exactly once with a valid number and neither tail was truncated.
 test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_start() -> Bool {
   let p = w_pair(label: "pre-entry-time")
-  let fresh_ms = w_recorded_pre_entry_ms(stderr: p.fill.stderr)
-  let restart_ms = w_recorded_pre_entry_ms(stderr: p.restart.stderr)
+  let fresh_ms = w_fresh_interval_ms(stderr: p.fill.stderr)
+  let restart_ms = w_reuse_interval_ms(stderr: p.restart.stderr)
   let fresh_cpu_ms = w_number(stderr: p.fill.stderr, key: "user_ms=")
   let restart_cpu_ms = w_number(stderr: p.restart.stderr, key: "user_ms=")
   p.staged
     && p.receipted
+    && w_arms_complete(fill: p.fill, restart: p.restart)
     && p.fill.code == 0
     && p.restart.code == 0
     && w_start_paid_the_resolve(stderr: p.fill.stderr)
@@ -352,20 +542,21 @@ test fn the_stored_restart_pays_less_recorded_pre_entry_time_than_the_fresh_star
     && restart_cpu_ms < fresh_cpu_ms
 }
 
-// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT, ON THE REUSE ROUTE. `max_rss_kib` is
-// the PEAK RSS at the pre-entry sampling point (getrusage RUSAGE_SELF) -- a peak at a point, never a
-// resting size. The resolve arm builds and types the graph the stored arm reads as a finished product,
-// and a start that skipped the work cannot have peaked higher. This is the peak AT THE SAMPLING POINT,
-// not a resting size -- see the header for who owes the resident figure. The order is read beside the
-// same structural route assertion: measured on a build that resolved in both arms, the restart peaked
-// 3 MB below the fill start out of ~7.27 GB, which is noise between two identical resolves and not the
-// fact this claim is for.
+// (3) THE RESTART PEAKS BELOW THE FRESH START AT THE SAMPLING POINT, ON THE REUSE ROUTE. `max_rss_kib`
+// is the PEAK RSS at the pre-entry sampling point (getrusage RUSAGE_SELF) -- a peak at a point, never a
+// resting size, and never the door's resident figure, which the door boots take (header). The resolve arm
+// builds and types the graph the stored arm reads as a finished product, and a start that skipped that
+// work cannot have peaked higher. The order is read beside the same structural route assertion, because
+// between two identical resolves it is noise: measured on a build that resolved in both arms, the restart
+// peaked under 1 MB below the fill start out of ~7.27 GB. On the reuse route the green margin is ~1.2 GB
+// (5.9 GB against 7.3 GB), so the order and the route facts together are the claim.
 test fn the_stored_restart_peaks_below_the_fresh_start() -> Bool {
   let p = w_pair(label: "rss")
   let fresh_rss = w_number(stderr: p.fill.stderr, key: "max_rss_kib=")
   let restart_rss = w_number(stderr: p.restart.stderr, key: "max_rss_kib=")
   p.staged
     && p.receipted
+    && w_arms_complete(fill: p.fill, restart: p.restart)
     && p.fill.code == 0
     && p.restart.code == 0
     && w_start_paid_the_resolve(stderr: p.fill.stderr)
@@ -384,9 +575,76 @@ test fn both_arms_answer_the_same_call() -> Bool {
   let p = w_pair(label: "answer")
   p.staged
     && p.receipted
+    && w_arms_complete(fill: p.fill, restart: p.restart)
     && p.fill.code == 0
     && p.restart.code == 0
     && p.fill_answer == p.restart_answer
     && p.fill_answer != ""
     && string_contains(s: p.fill_answer, pattern: "200|")
+}
+
+// THE CANNED RECEIPTS, verbatim in the wire format of the two report functions
+// (src/v1/stage0/src/cli_run.rs report_pre_entry_phases and report_reuse_pre_entry_phases, plus the
+// `[resolved-program]` lines the two paths print). Only the population rows a claim never reads are
+// left out. These are the parser's subject, not a run: no child starts here, so the receipt format is
+// tested on the claim lane at no cost, which is where a renamed or duplicated row gets caught.
+fn canned_fill_receipt() -> String {
+  concat(
+    "[resolved-program] committed entry key=abc123\n",
+    "[pre-entry] phase=demand_layout_acquire ms=125289 scale=closure\n",
+    "[pre-entry] phase=closure_load ms=900 scale=closure\n",
+    "[pre-entry] phase=closure_parse ms=3100 scale=closure\n",
+    "[pre-entry] phase=closure_typecheck ms=10 scale=closure\n",
+    "[pre-entry] phase=resolve_entry_graph_inclusive ms=591848 scale=closure\n",
+    "[pre-entry] process_cpu user_ms=9 sys_ms=1 max_rss_kib=7267068\n",
+  )
+}
+
+fn canned_restart_receipt(with_lookup: Bool) -> String {
+  let lookup_row =
+    if with_lookup {
+      "[pre-entry] phase=stored_program_lookup ms=18415 scale=closure\n"
+    } else {
+      ""
+    }
+  concat(
+    "[resolved-program] reuse key=abc123 compiler=def closure=ghi scope=jk read_set_facts=1781 path=/tmp/stored\n",
+    "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions\n",
+    lookup_row,
+    "[pre-entry] phase=stored_program_load ms=1601 scale=closure\n",
+    "[pre-entry] process_cpu user_ms=9 sys_ms=1 max_rss_kib=6032020\n",
+  )
+}
+
+fn canned_child(receipt: String) -> WChild {
+  WChild { code: 0, stdout: "", stderr: receipt, truncated: false }
+}
+
+// WHAT CLAIMS (2) AND (3) REQUIRE OF A PAIR OF ARMS, lifted so it can be read off bytes without a
+// spawn: the same predicates, no second copy of the parsing anywhere.
+fn w_cost_reads(fill: WChild, restart: WChild) -> Bool {
+  w_arms_complete(fill: fill, restart: restart)
+    && w_start_paid_the_resolve(stderr: fill.stderr)
+    && w_restart_took_the_reuse_route(stderr: restart.stderr)
+    && w_fresh_interval_ms(stderr: fill.stderr) > 0
+    && w_reuse_interval_ms(stderr: restart.stderr) > 0
+    && w_reuse_interval_ms(stderr: restart.stderr) < w_fresh_interval_ms(stderr: fill.stderr)
+}
+
+// (5) THE RECEIPT PARSER REFUSES AN INCOMPLETE RECEIPT. The rows the cost claims order are read through
+// `w_row_once_ms`, so an arm whose `stored_program_lookup` row is gone must refuse outright -- not read as
+// an interval of just its load row, and not as a cheaper restart. One fixture, the same bytes with the
+// row and without it, adjudicated by the predicates claims (2) and (3) actually read: whole reads as a
+// paid resolve against a reuse interval of 20016 ms; the same receipt with the lookup row removed reads
+// -1, is incomplete, and refuses. This is the parser's red control on canned bytes -- the reds that
+// refuse a real run's receipts are the red-control/demand-serve-program-image probe branches.
+test fn the_receipt_parser_refuses_a_receipt_missing_the_lookup_row() -> Bool {
+  let fill = canned_child(receipt: canned_fill_receipt())
+  let whole = canned_restart_receipt(with_lookup: true)
+  let lost = canned_restart_receipt(with_lookup: false)
+  w_cost_reads(fill: fill, restart: canned_child(receipt: whole))
+    && !w_cost_reads(fill: fill, restart: canned_child(receipt: lost))
+    && w_reuse_interval_ms(stderr: lost) < 0
+    && !w_reuse_receipt_complete(stderr: lost)
+    && w_reuse_interval_ms(stderr: whole) == 20016
 }
