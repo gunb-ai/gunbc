@@ -19,6 +19,7 @@ import std.algebra { trim }
 import extdeps.access.posix_acl { setfacl_program }
 import std.measure { kibibyte }
 import extdeps.systemd { systemd_service_unit_name, SystemdUnitNameAdmitted, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong }
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 import gunbc.roadmap.roadmap_dashboard_instance {
   dashboard_instance_worker_user,
   HostDashboardInstance, srv1_live_dashboard_instance, srv1_lab_dashboard_instance,
@@ -143,8 +144,12 @@ test fn the_worker_account_holds_no_root_equivalent_group() -> Bool {
 }
 
 // CLAIM 3 (control): the worker can still write what it needs; the service user keeps owning it.
-test fn the_lab_attempt_directories_are_shared_with_the_worker() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_worker_attempt_directories_are_shared_with_the_worker() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let group = fleet_posix_worker_shared_group_name as String
   declared_owner_group(t: dashboard_instance_dispatch_worktree_directory(instance: lab)) == group
     && declared_owner_group(t: dashboard_instance_dispatch_attempt_state_directory(instance: lab)) == group
@@ -160,8 +165,12 @@ test fn the_lab_attempt_directories_are_shared_with_the_worker() -> Bool {
 // provider's own auth/config/session state), and grouping it to the shared attempt group is required,
 // not incidental. The declared mode is DirectoryOwnerGroupWritableSetgid (02770): owner rwx, group rwx,
 // NO other bits -- so the regroup hands the attempt group access and nothing to any other account.
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
 test fn the_provider_credential_directory_is_the_attempt_home_and_admits_only_the_group() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+  let lab = dedicated_worker_probe_instance()
   let provider_dir = dashboard_instance_provider_state_directory(instance: lab)
   (owned_path_text(t: provider_dir) == (dashboard_instance_provider_state_root(instance: lab) as String))
     && declared_owner_group(t: provider_dir) == (fleet_posix_worker_shared_group_name as String)
@@ -193,8 +202,12 @@ test fn the_worker_ids_collide_with_no_other_declared_or_observed_account() -> B
 // as gunbc-attempt group-writable setgid -- objects/ at the STICKY arm (3770) and refs/ and logs/ at the
 // plain one (2770), each derived from the single mode authority rather than pinned to one flat constant --
 // and not .git itself, hooks, config or info; the staged prod arm declares none.
-test fn the_lab_git_carve_outs_are_group_writable_setgid_and_nothing_wider() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_worker_git_carve_outs_are_group_writable_setgid_and_nothing_wider() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let dirs = dashboard_instance_worker_git_directories(instance: lab)
   length(dirs) == 3
     && length(dashboard_instance_worker_git_directories(instance: srv1_live_dashboard_instance())) == 0
@@ -270,8 +283,20 @@ test fn the_review_audit_and_supervisor_units_carry_the_worker_confinement() -> 
 // CLAIM 3: the lab worker's User= is derived as gunbc-worker and applied on the system-manager path;
 // the admission claims above execute attempt_system_unit_start_admitted, which is the only launcher
 // that sets User= (the belt's SystemdUnitContainer arm enqueues through attempt_system_unit_enqueue_start).
-test fn the_lab_system_launch_applies_the_dedicated_user() -> Bool {
-  admits_user(instance: srv1_lab_dashboard_instance(), user: fleet_posix_worker_user.name)
+// The lab system-manager launch, post-2aaa88e4b5e: the worker IS the service user, so the
+// launcher admits the service user and no longer the dedicated account. (The dedicated account
+// own launch stays asserted on the probe, right below.)
+test fn the_lab_system_launch_applies_the_service_user() -> Bool {
+  let lab = srv1_lab_dashboard_instance()
+  admits_user(instance: lab, user: lab.directory_owner.user)
+    && !admits_user(instance: lab, user: fleet_posix_worker_user.name)
+}
+
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe. The lab-carried form was
+// the_lab_system_launch_applies_the_dedicated_user; the lab moved to the service user with
+// lab-branch commit 2aaa88e4b5e, so the dedicated launch stays asserted here, on the probe.
+test fn the_dedicated_account_system_launch_applies_the_dedicated_user() -> Bool {
+  admits_user(instance: dedicated_worker_probe_instance(), user: fleet_posix_worker_user.name)
 }
 
 // ==============================================================================================
@@ -448,8 +473,12 @@ fn lab_granted_git_paths(instance: HostDashboardInstance) -> List<String> {
 // and NOTHING inside .git itself is covered by one. The second half is the confinement half of the same
 // derivation: a grant that reached .git itself would make the first half trivially true and this claim
 // worthless, so both halves are one claim about one write-set.
-test fn the_lab_worker_commit_write_set_is_fully_granted_and_nothing_in_the_git_directory_itself() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_worker_commit_write_set_is_fully_granted_and_nothing_in_the_git_directory_itself() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let grants = lab_granted_git_paths(instance: lab)
   let writes = lab_commit_write_paths(instance: lab)
   let git = join([lab.repo_root as String, "/.git"], "")
@@ -791,8 +820,12 @@ fn objects_pruned_path(instance: HostDashboardInstance, name: String) -> String 
   concat(lab_subtree_target(instance: instance, child: ".git/objects" as NonEmptyStr), concat("/", name))
 }
 
-test fn the_existing_subtree_is_covered_by_the_declared_migration() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_existing_subtree_is_covered_by_the_declared_migration() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   // THE PRODUCTION TOKEN, BOUND BY THE CLAIM THE WAY PRODUCTION BINDS IT -- the same row the plan site
   // passes (the leg (h) below reads the plan and asserts that). A claim that substituted some other group
   // here would be testing a route nothing runs; the wet witness is the caller allowed to substitute, and
@@ -1104,8 +1137,12 @@ test fn the_existing_subtree_is_covered_by_the_declared_migration() -> Bool {
 // One measured fact shapes the seeding too: git SILENTLY RENAMES an entry that already exists (probe
 // becomes probe1), so the model does not pre-create it -- the root-owned add names it and the grant
 // follows.
-test fn the_per_attempt_git_entry_is_granted_where_the_attempt_key_lives() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_per_attempt_git_entry_is_granted_where_the_attempt_key_lives() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let worktree = lab_worktree(instance: lab, key: "dispatch-attempt-claim-entry")
   let entry = dispatch_attempt_private_git_dir(instance: lab, attempt_worktree: worktree)
   let dirs = dispatch_attempt_worker_git_entry_directories(instance: lab, attempt_worktree: worktree)
@@ -1159,8 +1196,12 @@ test fn the_per_attempt_git_entry_is_granted_where_the_attempt_key_lives() -> Bo
 // closed, together with the ruling that the automatic sweep is DEFERRED TO A NAMED ROOT JOB rather than
 // granted. gunbc.design_argument::consumption: a deferred trigger with no owner is a cost-shape defect, so the owner is named in
 // the model and its count is part of this claim.
-test fn the_worker_never_rewrites_packed_refs_and_the_repack_has_one_named_owner() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_worker_never_rewrites_packed_refs_and_the_repack_has_one_named_owner() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let worktree = lab_worktree(instance: lab, key: "dispatch-attempt-claim-packed")
   let paths = dispatch_worker_git_writable_paths(instance: lab, attempt_worktree: worktree)
   let git = join([lab.repo_root as String, "/.git"], "")
@@ -1206,8 +1247,12 @@ test fn the_worker_never_rewrites_packed_refs_and_the_repack_has_one_named_owner
 // writable list contains no sibling attempt's worktree and no sibling attempt's private entry. This is
 // the claim that would fail if the grant had been widened to .git, or if the entry grant had been made
 // against .git/worktrees as a whole.
-test fn the_confined_git_interior_and_sibling_isolation_survive_the_subtree_grant() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_confined_git_interior_and_sibling_isolation_survive_the_subtree_grant() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let mine = lab_worktree(instance: lab, key: "dispatch-attempt-claim-mine")
   let sibling = lab_worktree(instance: lab, key: "dispatch-attempt-claim-sibling")
   let writable = dispatch_worker_writable_path_list(
@@ -1254,8 +1299,12 @@ test fn the_confined_git_interior_and_sibling_isolation_survive_the_subtree_gran
 // this instance's own repo root, must appear exactly once, and must sit before the provider
 // verification that begins the serving half of the apply -- so no attempt can be admitted while the
 // repository is still configured to create its own state unreadable to the attempt group.
-test fn the_shared_repository_posture_runs_before_the_attempt_worktree_is_added() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_shared_repository_posture_runs_before_the_attempt_worktree_is_added() -> Bool {
+  let lab = dedicated_worker_probe_instance()
   let plan = dashboard_instance_provision_plan(instance: lab)
   // (a) exactly one posture op, naming this instance's repo root...
   count(filter(xs: plan, predicate: op => match op {
@@ -1317,31 +1366,40 @@ test fn the_shared_repository_posture_runs_before_the_attempt_worktree_is_added(
 // declared plan for both arms, so adding any of these to the prod arm fails here rather than on the
 // host, and it reads the maintenance unit's principal from the instance so the two authorities for
 // "who owns the repo" cannot drift apart.
+// THE PRODUCTION INVARIANT, production-carried (deployment-stage-ladder R1 split): srv1-live's plan
+// carries NEITHER the shared-repository posture NOR the worker-subtree migration -- the two steps the
+// dedicated account needs and the service user never does. The dedicated contrast (a plan that DOES
+// carry one of each) is the_dedicated_plan_carries_the_shared_posture_and_subtree_migration_once,
+// carried by the probe, so this label now goes red only when PRODUCTION changes.
 test fn the_production_instance_carries_none_of_the_worker_writable_git_steps() -> Bool {
   let prod_plan = dashboard_instance_provision_plan(instance: srv1_live_dashboard_instance())
-  let lab_plan = dashboard_instance_provision_plan(instance: srv1_lab_dashboard_instance())
-  let carries_posture = any(xs: prod_plan, predicate: op => match op {
+  !any(xs: prod_plan, predicate: op => match op {
     DashboardEnsureGitSharedRepositoryPosture { repo: _ } => true
     _ => false
   })
-  let carries_migration = any(xs: prod_plan, predicate: op => match op {
-    DashboardMigrateGitWorkerSubtree { repo: _ } => true
-    _ => false
-  })
-  let lab_posture = count(filter(xs: lab_plan, predicate: op => match op {
-    DashboardEnsureGitSharedRepositoryPosture { repo } => repo == srv1_lab_dashboard_instance().repo_root
+    && !any(xs: prod_plan, predicate: op => match op {
+      DashboardMigrateGitWorkerSubtree { repo: _ } => true
+      _ => false
+    })
+}
+
+// THE DEDICATED CONTRAST, probe-carried (was the lab legs of the production claim): the dedicated
+// route's plan carries exactly one shared-repository posture and one subtree migration, and the
+// maintenance step runs as the repo owner named from the instance -- never as the worker.
+test fn the_dedicated_plan_carries_the_shared_posture_and_subtree_migration_once() -> Bool {
+  let probe = dedicated_worker_probe_instance()
+  let plan = dashboard_instance_provision_plan(instance: probe)
+  let posture = count(filter(xs: plan, predicate: op => match op {
+    DashboardEnsureGitSharedRepositoryPosture { repo } => repo == probe.repo_root
     _ => false
   }))
-  let lab_migration = count(filter(xs: lab_plan, predicate: op => match op {
-    DashboardMigrateGitWorkerSubtree { repo } => repo == srv1_lab_dashboard_instance().repo_root
+  let migration = count(filter(xs: plan, predicate: op => match op {
+    DashboardMigrateGitWorkerSubtree { repo } => repo == probe.repo_root
     _ => false
   }))
-  // The maintenance step runs as the repo owner, named from the instance -- never as the worker, and
-  // never as a uid the model did not derive.
-  let principal = dashboard_git_maintenance_principal(instance: srv1_lab_dashboard_instance())
-  !carries_posture && !carries_migration
-    && lab_posture == 1 && lab_migration == 1
-    && principal == srv1_lab_dashboard_instance().directory_owner.user
+  let principal = dashboard_git_maintenance_principal(instance: probe)
+  posture == 1 && migration == 1
+    && principal == probe.directory_owner.user
 }
 
 // THE ONE LEFT-TO-RIGHT PASS THAT SAYS WHERE AN OP SITS: `found` is the index of the FIRST op the
@@ -1429,11 +1487,15 @@ fn last_is_provider_verification(plan: List<DashboardInstanceProvisionOp>) -> Bo
 // grant with the same declared row the spawn binds at its sole production call site (asserted by
 // the_per_attempt_git_entry_is_granted_where_the_attempt_key_lives, which builds the argv from the
 // declared row), and the wet witness drives the gate itself.
-test fn the_production_route_names_the_declared_group_in_every_grant_command() -> Bool {
+// CARRIER (deployment-stage-ladder R1): the dedicated-account probe
+// (test.claim.roadmap.dedicated_worker_probe), NOT the lab row -- this PR lands the lab
+// branch commit 2aaa88e4b5e and the lab worker is now the service user. The assertions
+// are unchanged from the lab-carried form.
+test fn the_dedicated_route_names_the_declared_group_in_every_grant_command() -> Bool {
   // THE LAB ROW, the one this witness uses everywhere its claims need a WorkerDedicatedAccount instance.
   // The pairing claim reads production's BINDING off the plan; it does not choose an instance shape, it
   // asks what the plan for this instance carries.
-  let lab = srv1_lab_dashboard_instance()
+  let lab = dedicated_worker_probe_instance()
   let plan = dashboard_instance_provision_plan(instance: lab)
   match only_migration_group(plan: plan, repo: lab.repo_root) {
     Absent => false

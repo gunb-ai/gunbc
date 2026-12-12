@@ -457,8 +457,11 @@ test fn the_launcher_derives_the_exit_hook_from_the_attempt_identity() -> Bool {
   }
 }
 
-// User= is the instance WORKER user (WorkerIdentity arm), not the service user: on the srv1 lab the worker is the
-// dedicated account (#14246), and the launcher refuses any User= other than dashboard_instance_worker_user.
+// User= is the instance WORKER user (WorkerIdentity arm), not the service-user identity of the daemon: the
+// launcher refuses any User= other than dashboard_instance_worker_user. On the srv1 lab that user is now the
+// service user itself (deployment-stage-ladder R1 moved the lab row to WorkerIsServiceUser); on a dedicated row it
+// is the dedicated account (#14246). The claim reads the instance's own worker user, so it pins the launcher to
+// the row's declared identity for either shape.
 test fn the_launcher_derives_the_user_and_paths_from_the_attempt_identity() -> Bool {
   let inst = srv1_lab_dashboard_instance()
   let node = "n1"

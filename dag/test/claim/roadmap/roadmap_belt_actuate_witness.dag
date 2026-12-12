@@ -315,7 +315,7 @@ import gunbc.roadmap.roadmap_dispatch_actuator {
   DispatchSpawnCommands, DispatchWorkerGitEntryGrant, dispatch_attempt_worker_git_entry_grant,
   dispatch_attempt_worker_git_entry_readback_command, dispatch_git_owned_host_step_argv,
 }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
+import test.claim.roadmap.dedicated_worker_probe { dedicated_worker_probe_instance }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_worker_shared_group_name }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -3486,7 +3486,8 @@ test fn a_service_user_spawn_carries_no_entry_grant_and_passes_the_readback_step
 }
 
 // A DEDICATED-ACCOUNT SPAWN OWES THE READBACK, BESIDE THE GRANT IT MAKES. The producer the spawn calls carries the
-// grant and its proof together for the lab row (WorkerDedicatedAccount): the readback is the production walk over
+// grant and its proof together for a dedicated-account row (the dedicated probe, a Prod-stage
+// fixture carrying WorkerDedicatedAccount, since this PR moved the lab row to the service user): the readback is the production walk over
 // the attempt's private entry, and the belt turns the grant commands into worker-git-entry-grant steps. The bundle
 // is the production service-user bundle with only this grant set, so the one difference the belt sees is the
 // grant. The gate's EXECUTION over a present readback is not hermetic (it runs the walk) and is executed by
@@ -3494,7 +3495,7 @@ test fn a_service_user_spawn_carries_no_entry_grant_and_passes_the_readback_step
 // the_spawn_grants_the_attempt_entry_and_refuses_to_start_the_unit_without_it, which hands the gate this same
 // optional.
 test fn a_dedicated_spawn_owes_its_entry_readback_beside_its_grant() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+  let lab = dedicated_worker_probe_instance()
   let worktree = "/wt/attempts/n-ak"
   match service_user_spawn_commands() {
     none => false
