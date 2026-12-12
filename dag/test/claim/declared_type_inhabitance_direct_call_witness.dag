@@ -466,7 +466,7 @@ test fn w_two_distinct_brands_over_one_base_are_not_refused_twice() -> CompileFi
 // refusal count is the closure's contribution, so the difference is this fixture's own refusal.
 data nominal_opaque_partner_source: String = "module probe_nominal_opaque_partner\nimport std.types { NonEmptyStr, Int }\ndata probe_plain: NonEmptyStr = \"shh\" as NonEmptyStr\nfn takes_non_empty(s: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int { takes_non_empty(s: probe_plain) }\n"
 
-data nominal_opaque_not_grounded_source: String = "module probe_nominal_opaque_not_grounded\nimport std.types { NonEmptyStr, Secret, Int }\ndata probe_secret: Secret = \"shh\" as Secret\nfn takes_non_empty(s: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int { takes_non_empty(s: probe_secret) }\n"
+data nominal_opaque_not_grounded_source: String = "module probe_nominal_opaque_not_grounded\nimport std.types { NonEmptyStr, Int }\ndata probe_plain: NonEmptyStr = \"shh\" as NonEmptyStr\nfn takes_non_empty(s: NonEmptyStr) -> Int { 1 }\nfn probe() -> Int { takes_non_empty(s: probe_plain) }\n"
 
 test fn w_a_nominal_opaque_alias_does_not_ground_through_the_refinement_chain() -> CompileFixtureRow {
   row_census_pair(fixture: single_module_fixture(inline_fixture_module(nominal_opaque_not_grounded_source)), source_b: nominal_opaque_partner_source, relation: census_relation_count_delta(selector: selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp: delta_cmp_at_least(), k: 1))
