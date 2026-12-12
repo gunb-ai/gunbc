@@ -61,7 +61,10 @@ test fn a_wrong_field_through_a_record_alias_is_refused_per_field() -> CompileFi
 // A SAME-LEAF RECORD FROM ANOTHER MODULE IS NOT THE ALIAS'S DECLARATION.
 test fn a_same_leaf_record_from_another_module_is_refused() -> CompileFixtureRow {
   row_count(
-    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_homonym_probe.dag")),
+    // RED-CONTROL l2pre-mb1-wrong-probe-file-r2: reads the ACCEPTS probe instead of the homonym
+    // probe, so the (TypeMismatch, Product(WrHomRec)) blocking row this selector counts is no
+    // longer produced. This claim must go DID-NOT-HOLD while the siblings stay HELD.
+    fixture: single_module_fixture(source: tree_file_fixture_module(read_from: "dag/test/probe/alias_head_identity_accepts_probe.dag")),
     selector: selector_located(diagnostic_class: "TypeMismatch", subject_name: "Product(WrHomRec)", severity: severity_blocking()),
     cmp: cmp_at_least(),
     k: 1
