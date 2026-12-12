@@ -1929,6 +1929,7 @@ data remote_build_bandwidth_replan_2026_12_12: DesignRuling = DesignRuling {
 
 fn design_rulings() -> List<DesignRuling> {
   [
+    remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12,
     native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12,
     remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12,
     remote_build_bandwidth_replan_2026_12_12,
@@ -2774,6 +2775,15 @@ data remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_appr
 // the history of the retirement; this one lifts it. It governs the bundle model, because the first consequence is one
 // approved bundle per target triple over one Cargo.lock; ken's return to the host rows is a later change, each step
 // with its own approval.
+// THE X86 TIME RULE: MEASURE FIRST, 2026-12-11/12. The time rule's work becomes a read per architecture, and an
+// architecture with no read is a typed measuring standing rather than a scaled guess.
+data remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_x86_time_rule_measure_first_operator_approved_2026_12_12"),
+  decided: "2026-12-12",
+  governs: decl_ref(module_path: "gunbc.compute.restricted_compile_time_rule", decl_name: "restricted_compile_work_by_architecture"),
+  provenance: "Operator decisions relayed by the lead to the session implementing the x86_64 restricted remote builds. AS RELAYED, 2026-12-11: \"x86 time rule: MEASURE FIRST. ken refuses builds until its times are measured in its launch check; no provisional factor.\" AS RELAYED, 2026-12-12, choosing between the designs the session put (option A, the lead's words): \"go with option A. It is what the operator's 'measure first' ruling means. The aarch64 rendered times stay byte-identical, and an unmeasured x86 can't block aarch64 setup. ken can't be cut over or take a client build until it's measured. During the measuring launch check the units carry the existing lease-derived per-command maximum, which is the outer bound every derived time must already be under, not a factor.\" with four requirements: the measuring standing is visible and typed (a host in it is not admitted, and the client ceiling refuses it), never only a different number; the change states plainly that the measuring standing uses the outer bound and why that is not a provisional factor; controls -- a red where an unmeasured x86 host on the cutover row refuses the client ceiling, a red where a measuring-standing host is offered to a client, and a green where aarch64 times are unchanged; and committing ken's measured read is its own small change after the launch check, which needs operator approval to run on ken. RULED, as implemented: work is read per architecture (gunbc.compute.restricted_compile_time_rule restricted_compile_work_by_architecture), aarch64 keeps its 2026-12-07 reads and x86_64 is unmeasured with that read obligation; the build unit time is the longest over the intended hosts of the host's own architecture, the client ceiling the longest over the cutover row; a host of an unmeasured architecture stands in the measuring standing, whose units carry the lease-derived per-command maximum, whose launch check carries a finding that does not hold, and which the client's route placement does not offer.",
+}
+
 data remote_build_x86_restricted_compile_operator_approved_2026_12_11: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_x86_restricted_compile_operator_approved_2026_12_11"),
   decided: "2026-12-11",

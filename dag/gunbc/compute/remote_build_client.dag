@@ -992,8 +992,11 @@ fn remote_build_walk_waiting(context: FleetSshExecutionContext, worktree: String
 // whose window is longer than the host's installed ceiling can re-send after the host's work was evicted, and so
 // start a second production; one whose window is shorter ends outcome-unknown sooner. The named follow-up that
 // removes the skew is the host returning its rendered ceiling in its probe answer, which the client then reads.
-// A rule that refuses (a host with no clock, or above the lease maximum) adds nothing: the window is the seat's term
-// alone, which errs toward ending sooner, never toward a duplicate, and setup refuses on that host anyway.
+// A rule that refuses (a host with no clock, above the lease maximum, or a host on the cutover row whose
+// architecture's work is unmeasured or undeclared) adds nothing: the window is the seat's term alone, which errs
+// toward ending sooner, never toward a duplicate. Setup refuses on a host with no clock or above the maximum; a host
+// of an unmeasured architecture stands measuring instead -- its units carry the outer bound, its check does not hold,
+// and the route does not offer it to a client (gunbc.compute.restricted_compile_time_rule RestrictedCompileTimesMeasuring).
 fn remote_build_pre_seat_budget() -> Second {
   match restricted_compile_request_seconds() {
     RestrictedCompileSecondsDerived { seconds, clock: _ } =>

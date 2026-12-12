@@ -42,6 +42,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
 }
 import gunbc.compute.remote_build_hosts { remote_build_serving_hosts, remote_build_host_is_restricted_compile }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, RestrictedCompileHostWork, RestrictedCompileHostMeasured, RestrictedCompileHostMeasuring, RestrictedCompileHostWorkUndeclared, restricted_compile_measuring_line }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance, RemoteBuildHostRow }
 import gunbc.compute.remote_build_wire {
   remote_build_word_opens_claim_module,
@@ -965,13 +966,30 @@ fn remote_build_host_placement(
 // Absent means the walk tries the host as it always has; this adds a refusal, never a permission the roster did not
 // already give.
 fn remote_build_host_route_placement(request: RemoteBuildRequest, host: HostIdentity) -> RemoteBuildHostAnswer? {
-  if !remote_build_host_is_restricted_compile(host: host) {
+  remote_build_host_route_placement_on(request: request, host: host, restricted: remote_build_host_is_restricted_compile(host: host), work: restricted_compile_host_work(host: host))
+}
+
+// THE SAME QUESTION OVER SUPPLIED FACTS: whether the host is on the restricted row, and its standing under the time
+// rule (gunbc.compute.restricted_compile_time_rule restricted_compile_host_work). A restricted host whose
+// architecture's work is unmeasured is in its measuring standing and is not offered to a client, whatever the
+// request; nor is one the rule cannot time at all. The cutover row may not name either, and this answers the client
+// before any word is sent if it does.
+fn remote_build_host_route_placement_on(request: RemoteBuildRequest, host: HostIdentity, restricted: Bool, work: RestrictedCompileHostWork) -> RemoteBuildHostAnswer? {
+  if !restricted {
     none
   } else {
-    match remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit))) {
-      Absent => none
-      Present { value: reason } => Present { value: HostRouteDoesNotServe { detail: concat("this host serves only the restricted compile request: ", reason) } }
+    match work {
+      RestrictedCompileHostMeasuring { host: h, architecture, read_obligation } => Present { value: HostRouteDoesNotServe { detail: restricted_compile_measuring_line(host: h, architecture: architecture, read_obligation: read_obligation) } }
+      RestrictedCompileHostWorkUndeclared { host: _, reason } => Present { value: HostRouteDoesNotServe { detail: concat("the restricted compile time rule cannot time this host: ", reason) } }
+      RestrictedCompileHostMeasured { host: _, architecture: _, build: _, setup: _ } => remote_build_host_route_words_placement(request: request)
     }
+  }
+}
+
+fn remote_build_host_route_words_placement(request: RemoteBuildRequest) -> RemoteBuildHostAnswer? {
+  match remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit))) {
+    Absent => none
+    Present { value: reason } => Present { value: HostRouteDoesNotServe { detail: concat("this host serves only the restricted compile request: ", reason) } }
   }
 }
 
