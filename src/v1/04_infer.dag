@@ -24374,9 +24374,12 @@ fn build_value_ref_graph_info(modules: List<TypedModule>, registry: Map<String, 
   }
 }
 
-fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
-  let built = emit_graph_info_build_state(modules)
-  let all_recursive = modules |> fold(init: empty_set(), f: (acc, m) =>
+// THE RECURSIVE-TYPE SET, factored out so the SAME set serves the carrier (build_emit_graph_info) and
+// the (1b) consistency guard in the pre-emission diagnostic channel -- both must read the one
+// definition of "recursive" or is_type_constant (which keys on this set) would make the marking rule
+// answer differently in the two places, and the guard could disagree with the carrier it guards.
+fn compute_emit_recursive_type_set(modules: List<TypedModule>) -> Set<String> {
+  modules |> fold(init: empty_set(), f: (acc, m) =>
     fold(map_keys(m.type_env.recursive_type_set), init: acc, f: (inner, ident) =>
       let recursive_name = intern_str(table: m.type_env.intern_table, id: ident)
       if env_name_is_kernel_grounded_carrier(name: recursive_name, env: m.type_env) {
@@ -24386,6 +24389,11 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
       }
     )
   )
+}
+
+fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemInfo>) -> EmitGraphInfo {
+  let built = emit_graph_info_build_state(modules)
+  let all_recursive = compute_emit_recursive_type_set(modules: modules)
   let variant_shapes = build_enum_variant_shape_sets(modules: modules, type_summaries: built.type_summaries)
   let vtoe = derive_variant_to_enum(type_summaries: built.type_summaries)
   EmitGraphInfo {
@@ -24401,7 +24409,7 @@ fn build_emit_graph_info(modules: List<TypedModule>, registry: Map<String, ItemI
     recursive_type_set: all_recursive,
     fielded_variants: variant_shapes.fielded,
     positional_payload_variants: variant_shapes.positional_payload,
-    shared_types: empty_set(),
+    shared_types: v1.compiler.infer_emit_info.empty_shared_types(),
     ownership_index: empty_map(),
     moved_argument_index: empty_map(),
     movable: empty_set(),
