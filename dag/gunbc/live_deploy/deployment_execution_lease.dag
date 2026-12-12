@@ -943,13 +943,22 @@ type DeploymentExecutionLeaseBind
   = LeaseBound {}
   | BindRefused { cause: NonEmptyStr }
 
+// ACQUISITION IS ACQUIRE-ONLY (operator ruling 2026-12-12, retraction lease adoption). The writers of a
+// deployment — the apply transaction, the retraction transaction, the pair-delivery timer — ACQUIRE the
+// published claim; NONE of them creates it. An absent lock at acquisition is a LOCATED REFUSAL, not a
+// licence to mint: the lock's first publication rides the deployment setup's existing install privileges
+// (deployment_execution_lease_publish_claim, consumed by the release-pair delivery entry BEFORE it wraps —
+// the one setup leg that necessarily runs lease-free, because publishing the claim is not executing the
+// deployment). This ordering is the guarantee the manager's condition asked for: the selector flips to
+// PairDelivered only inside the pair-delivery body, which the same entry wraps AFTER the claim is
+// published, so any PairDelivered apply/retraction finds the claim; one that does not is a broken or
+// tampered setup and refuses, located, unlocked, with zero effects.
 fn deployment_execution_lease_bind(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
   deployment_name: NonEmptyStr,
   instance_id: NonEmptyStr,
   base_root: String,
-  mint_token: NonEmptyStr,
   allowed_base_root_owners: List<NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBind {
   match deployment_execution_lease_identity_values(
@@ -984,13 +993,70 @@ fn deployment_execution_lease_bind(
               // had flock exit 0 for this writer while the old shell mint exited 91).
               deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
             PathNameAbsent {} =>
-              // THE ONLY CREATION ARM. The probe established absence; the stage name is private to THIS
-              // invocation's pid; both effects are create-only through the modeled authority; an occupied
-              // destination at publication time is the race arm, decided by the same verify the existing
-              // path takes — never by parsing an error message, never by unlinking anything.
+              // THE ACQUISITION NEVER MINTS. Absence is the deployment-setup-not-complete arm, written down
+              // with the remedy: the pair-delivery entry publishes the claim through the existing install
+              // privileges before anything PairDelivered can run. Minting here would let an unprivileged
+              // writer silently self-authorize its own lease, or die at exit 91 in a root-owned 0755 base
+              // root — the reviewer's reproduction. Neither is acquisition's business.
+              BindRefused {
+                cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the pair-delivery install arm publishes it through the existing install privileges, and acquisition never mints (fail-closed, nothing was created)")) as NonEmptyStr
+              }
+          }
+      }
+    }
+  }
+}
+
+// THE CLAIM PUBLICATION — the setup arm that rides the deployment's EXISTING install privileges (operator
+// ruling 2026-12-12: no new privileged effect, no one-time root step). Consumed by the release-pair
+// delivery entry BEFORE it builds any wrap: publication precedes the flip that makes PairDelivered the
+// lease-bearing mode, so every later acquisition (apply transaction, retraction transaction, the timer's
+// own bind) finds a published claim and takes THIS inode. Idempotent by judgment, not by luck: an
+// already-published claim is decided by the same verify the acquisition takes — the same row admits
+// (re-install, second publisher), a foreign row refuses, a directory or other object refuses by kernel
+// type, and nothing is ever unlinked or overwritten. Creation is the established-absence arm only:
+// private stage named by THIS invocation's validated pid, create-only through the modeled filesystem
+// authority, an occupied destination decided by the same verify — never by parsing an error message.
+fn deployment_execution_lease_publish_claim(
+  lock_path: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  base_root: String,
+  mint_token: NonEmptyStr,
+  allowed_base_root_owners: List<NonEmptyStr>,
+) -> DeploymentExecutionLeaseBind {
+  match deployment_execution_lease_identity_values(
+    host_identity: host_identity,
+    deployment_name: deployment_name,
+    instance_id: instance_id,
+    base_root: base_root,
+  ) {
+    IdentityValuesRefused { cause: cause } => BindRefused { cause: cause }
+    IdentityValuesAdmitted {} => {
+      let row = deployment_execution_lease_binding_row(
+        host_identity: host_identity,
+        deployment_name: deployment_name,
+        instance_id: instance_id,
+        base_root: base_root,
+      )
+      match deployment_execution_lease_base_root_guard(
+        read: run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: base_root), transport: LocalExec),
+        base_root: base_root,
+        allowed_owners: allowed_base_root_owners,
+      ) {
+        BaseRootRefused { cause: cause } => BindRefused { cause: cause }
+        BaseRootAdmitted {} =>
+          match deployment_execution_lease_path_probe(
+            read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+          ) {
+            ProbeUnobservable { cause: cause } => BindRefused { cause: cause }
+            PathPresentObserved { inode_identity: _, kind: _ } =>
+              deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+            PathNameAbsent {} =>
               if !deployment_execution_lease_fd_digits(s: mint_token as String) {
                 BindRefused {
-                  cause: concat("the mint token is outside the kernel-digit shape (it is the outer's validated pid — nothing else may name a private stage): ", mint_token as String) as NonEmptyStr
+                  cause: concat("the mint token is outside the kernel-digit shape (it is the publishing entry's validated pid — nothing else may name a private stage): ", mint_token as String) as NonEmptyStr
                 }
               } else {
                 match deployment_execution_lease_publish_lock(
@@ -1771,7 +1837,6 @@ fn deployment_execution_lease_entry_gate(
                     deployment_name: deployment_name,
                     instance_id: instance_id,
                     base_root: base_root as String,
-                    mint_token: pid,
                     allowed_base_root_owners: allowed_base_root_owners,
                   ) {
                     BindRefused { cause: cause } => EntryRefused { cause: cause }

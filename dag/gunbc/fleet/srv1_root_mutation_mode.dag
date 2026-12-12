@@ -32,6 +32,7 @@ type Srv1RootMutationMode
   | ApprovalBrokerDarkInstall
   | MicrovmControllerInstall
   | ApprovalNtfyRetire
+  | Retraction
 
 // THE WIRE NAME, SPELLED ONCE. The dispatch's `mode` input takes these values, and
 // gunbc.fleet.fleet_converge_workflow fleet_converge_workflow_mode_wire DELEGATES to this fn for the
@@ -42,6 +43,7 @@ fn srv1_root_mutation_mode_wire(mode: Srv1RootMutationMode) -> String {
     ApprovalBrokerDarkInstall => "approval_broker_dark_install"
     MicrovmControllerInstall => "microvm_controller_install"
     ApprovalNtfyRetire => "approval_ntfy_retire"
+    Retraction => "retraction"
   }
 }
 
@@ -52,6 +54,7 @@ fn srv1_root_mutation_mode_job_id(mode: Srv1RootMutationMode) -> String {
     ApprovalBrokerDarkInstall => "approval-broker-dark-install"
     MicrovmControllerInstall => "microvm-controller-install"
     ApprovalNtfyRetire => "approval-ntfy-retire"
+    Retraction => "deployment-retraction"
   }
 }
 
@@ -81,6 +84,10 @@ fn srv1_root_mutation_mode_authority(mode: Srv1RootMutationMode) -> Srv1RootMuta
       destructive: true,
       purpose_note: "Run one srv1 ntfy retirement on the selection below: it stops and disables the gunbc-ntfy unit BY NAME, removes the gunbc-ntfy ACCOUNT and the gunbc-ntfy GROUP the account leaves behind, deletes the unit file, the config directory /etc/gunbc-ntfy, the state root /var/lib/gunbc-ntfy and the hand-installed binary /usr/local/bin/ntfy, and takes the tailscale front door off 8443; these deletions are not undone by any later step of this run." as NonEmptyStr,
     }
+    Retraction => Srv1RootMutationModeAuthority {
+      destructive: true,
+      purpose_note: "Run one srv1 deployment retraction on the selection below: holding the deployment-execution lease that excludes the apply transaction and the pair-delivery timer for its whole run, it takes the selected deployment down — tailscale serve off for the deployment endpoint, stop and disable the deployment's units where loaded, remove the unit files, the deployment's staged files and the revision trees the retract plan names, reload systemd and read back that the units are gone; it publishes no replacement, these deletions are not undone by any later step of this run, and the deployment stays down until an operator deploys again." as NonEmptyStr,
+    }
   }
 }
 
@@ -93,6 +100,7 @@ data srv1_root_mutation_modes: List<Srv1RootMutationMode> = [
   ApprovalBrokerDarkInstall,
   MicrovmControllerInstall,
   ApprovalNtfyRetire,
+  Retraction,
 ]
 
 type Srv1RootMutationModeRead

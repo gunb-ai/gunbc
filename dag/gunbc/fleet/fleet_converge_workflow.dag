@@ -15,7 +15,7 @@ import gunbc.runner.runner_qualification_ci_step { gunbc_ci_qualification_attemp
 import product.fabric.flex_template_ci_step { gunbc_ci_flex_template_ensure_invoke }
 import gunbc.fabric.fabric_ci_step { gunbc_ci_fabric_writer_identity_observe_invoke }
 import gunbc.auth.auth_ci_step { gunbc_ci_branch_run_grant_apply_invoke, gunbc_ci_branch_run_grant_await_invoke, gunbc_ci_branch_run_grant_request_invoke, gunbc_ci_gcp_iam_bootstrap_delta_apply_invoke, gunbc_ci_gcp_iam_bootstrap_delta_request_invoke, gunbc_ci_gcp_iam_converge_apply_invoke, gunbc_ci_gcp_iam_converge_request_invoke, gunbc_ci_srv15_bmc_secret_versions_read_invoke }
-import gunbc.live_deploy.live_deploy_ci_step { gunbc_ci_assert_dashboard_deploy_receipts_invoke, gunbc_ci_live_deploy_apply_srv1_invoke, gunbc_ci_live_deploy_transaction_invoke, gunbc_ci_microvm_controller_install_admission_invoke, gunbc_ci_microvm_controller_install_invoke, gunbc_ci_record_plan_serve_entry_verdict_invoke }
+import gunbc.live_deploy.live_deploy_ci_step { gunbc_ci_assert_dashboard_deploy_receipts_invoke, gunbc_ci_live_deploy_apply_srv1_invoke, gunbc_ci_live_deploy_transaction_invoke, gunbc_ci_live_deploy_retraction_invoke, gunbc_ci_microvm_controller_install_admission_invoke, gunbc_ci_microvm_controller_install_invoke, gunbc_ci_record_plan_serve_entry_verdict_invoke }
 import gunbc.fleet.fleet_plan_apply_ci_step { gunbc_ci_admit_apply_run_pointer_invoke, gunbc_ci_admit_dashboard_deploy_inputs_invoke, gunbc_ci_admit_plan_run_pointer_invoke, gunbc_ci_fleet_converge_allocation_store_plan_invoke, gunbc_ci_fleet_converge_apply_invoke, gunbc_ci_fleet_converge_checkout_verify_invoke, gunbc_ci_fleet_converge_launch_environment_plan_invoke, gunbc_ci_fleet_converge_plan_artifact_hash_env_name, gunbc_ci_fleet_converge_plan_invoke, gunbc_ci_fleet_converge_plan_revision_invoke, gunbc_ci_fleet_converge_workspace_commissioning_plan_invoke, gunbc_ci_workspace_allocation_plan_invoke }
 import gunbc.roadmap.roadmap_launch_deployment_ci_step { gunbc_ci_rlm_launch_deployment_receipt_invoke }
 import gunbc.spark.spark_ci_step { gunbc_ci_spark_bootstrap_invoke, gunbc_ci_spark_grant_install_invoke, gunbc_ci_spark_grants_observe_invoke, gunbc_ci_spark_native_serving_apply_invoke, gunbc_ci_spark_runtime_image_probe_invoke, gunbc_ci_spark_serving_apply_invoke, gunbc_ci_spark_wireless_link_converge_invoke }
@@ -571,6 +571,7 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
       wire: srv1_root_mutation_mode_wire(mode: mode),
       scope: match mode {
           DashboardDeploy => Present { value: LiveDeploy }
+          Retraction => Present { value: LiveDeploy }
           ApprovalBrokerDarkInstall => none
           ApprovalNtfyRetire => none
           MicrovmControllerInstall => none
@@ -725,7 +726,8 @@ fn fleet_converge_spark_target_description() -> String {
 // asserted: since the realization row landed it is a COMPILE refusal at the call, carried by
 // test.claim.nullary_row_realization_witness.witness_nullary_row_refuses_a_payload_bearing_sum, which
 // refuses a probe sum shaped like this one. The day the language grows the enumeration, this becomes a map.
-data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), Srv1RootMutation(Retraction), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+>>>>>>> e9849f07a0e (live_deploy(deploy): adopt the deployment-execution lease on the retraction route (operator ruling 2026-12-12))
 // WHICH RELEASE PRODUCT A MODE'S JOB RUNS, NAMED PER MODE WITH NO WILDCARD (as the scope and fleet-key
 // matches above name theirs). A mode whose steps run only gunbc and claim_executor declares the
 // compiler pair (gunbc.fleet.fleet_release_bins_key compiler_pair_release_product): its build job then
@@ -2139,6 +2141,12 @@ data fleet_converge_spark_grants_observe_step_if: String = fleet_converge_mode_s
 data fleet_converge_srv1_root_mutation_environment: NonEmptyStr = srv1_production_environment_name
 
 data fleet_converge_dashboard_deploy_step_if: String = fleet_converge_srv1_root_mutation_job_if(mode: Srv1RootMutation(DashboardDeploy))
+
+// THE RETRACTION MODE'S GATE (operator approval 2026-12-12, escalation msg_8c6002d2): a mode of the
+// srv1 root-mutation family, gated like every sibling. Nothing here re-spells the wire name or the
+// job id — both come from gunbc.fleet.srv1_root_mutation_mode, and the total matches there refuse an
+// unspoken mode.
+data fleet_converge_deployment_retraction_step_if: String = fleet_converge_srv1_root_mutation_job_if(mode: Srv1RootMutation(Retraction))
 
 data fleet_converge_rlm_receipt_step_if: String = fleet_converge_mode_step_if(mode: RlmLaunchDeploymentReceipt)
 
@@ -5942,6 +5950,89 @@ fn fleet_converge_dashboard_deploy_job() -> Outcome<Job> {
   )
 }
 
+// THE RETRACTION STEP (operator approval 2026-12-12): dispatches the receipted RETRACTION transaction
+// entry — the same shared lease gate as the apply transaction, the retraction's own receipt name. Its
+// budget references the SIBLING'S named terms with nothing raised (the step timeout is the same named
+// term the dashboard step uses; the job backstop the same class backstop). env is none: retraction
+// installs no candidate, so it names no expected revision and reads no plan/apply provenance — the
+// selection comes from srv1's own desired state, the run binding from the runner's own environment,
+// and neither is an input a dispatch could falsify.
+fn fleet_converge_deployment_retraction_step() -> Outcome<Step> {
+  bind_outcome(
+    o: gunbc_ci_live_deploy_retraction_invoke(),
+    f: fn(zesty_run) {
+      outcome_accepted(value: RunStep {
+    name: Present { value: "Retract the srv1 deployment (live_deploy_retract_prod_role_transaction_wet, lease-fenced)" },
+    id: Present { value: "deployment_retraction" },
+    run: zesty_run,
+    shell: none,
+    env: none,
+    working_directory: none,
+    if_condition: none,
+    continue_on_error: none,
+    timeout_minutes: Present { value: gunbc_ci_dashboard_deploy_step_timeout_minutes }
+  })
+    }
+  )
+}
+
+// THE RETRACTION JOB (operator approval 2026-12-12, escalation msg_8c6002d2): a member of the srv1
+// root-mutation class through the SAME generator function shape as its siblings — same runner spec,
+// same environment, same job env, same concurrency group, same permissions, the class's named budget
+// terms with nothing raised. It carries no plan/apply provenance steps because the retraction reads
+// none (its decision is the dispatch's approval plus srv1's desired state), and no receipt ASSERTION
+// step because a successful retraction publishes no apply-shaped document: the run's own exit code is
+// the verdict, refusals land their named receipt through the fold, and the upload carries whatever the
+// transaction wrote. selects is empty: there is no provenance field this mode could name.
+fn fleet_converge_deployment_retraction_job() -> Outcome<Job> {
+  bind_outcome(
+      o: sequence_outcome(xs: concat(
+          lift_steps(fleet_converge_consumer_prelude_steps()),
+          [
+          outcome_accepted(value: ci_release_bins_download_step()),
+          outcome_accepted(value: ci_release_bins_unpack_verify_step()),
+        ],
+          fleet_converge_srv1_root_mutation_approval_steps(selects: []),
+          [
+          fleet_converge_checkout_verify_step(if_condition: none),
+          fleet_converge_host_budget_preflight_step(),
+          fleet_converge_deployment_retraction_step(),
+          outcome_accepted(value: fleet_converge_receipt_upload_step(
+          id: "retraction_receipt_upload",
+          name: "Upload live-deploy retraction receipt documents",
+          artifact: gunbc_live_deploy_receipt_artifact_name,
+          path: gunbc_live_deploy_receipt_artifact_dir,
+          if_condition: "always()",
+        )),
+        ],
+        ), policy: StageDiagnosticPolicy { accumulation: ShortCircuit }),
+      f: fn(zesty_steps) {
+        outcome_accepted(value: Job {
+    id: fleet_converge_mode_job_id(mode: Srv1RootMutation(Retraction)) as String,
+    name: none,
+    runner: fleet_converge_host_pinned_runner_spec(),
+    environment: Present { value: fleet_converge_srv1_root_mutation_environment as String },
+    steps: zesty_steps,
+    needs: fleet_converge_job_needs(id: fleet_converge_mode_job_id(mode: Srv1RootMutation(Retraction))),
+    env: Present { value: fleet_converge_srv1_root_mutation_job_env() },
+    outputs: none,
+    if_condition: Present { value: fleet_converge_deployment_retraction_step_if },
+    timeout_minutes: Present { value: gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes() },
+    continue_on_error: none,
+    concurrency: Present {
+      value: ConcurrencyMappingQueueNotMax {
+        group: fleet_host_mutation_concurrency_group_expression,
+        cancel_in_progress: Present { value: CancelInProgressBool { value: false } },
+        explicit_single: none
+      }
+    },
+    permissions: Present { value: fleet_converge_srv1_root_mutation_job_permissions },
+  }
+      )
+    }
+  )
+}
+
 // ── THE APPROVAL BROKER'S DARK INSTALL (cutover stage 1) ────────────────────────────────────
 // WHY THIS MODE EXISTS AT ALL: gunbc.live_deploy.apply approval_broker_dark_install_wet binds
 // ci_deploy_srv1_access, whose expected principal is ghrunner. An operator invoking the same fold
@@ -7459,6 +7550,7 @@ data fleet_converge_job_edges: List<FleetConvergeJobEdge> = [
   FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: HostResetReturn), needs: [fleet_converge_release_bins_job_id as String] },
   FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: HostnameConverge), needs: [fleet_converge_release_bins_job_id as String] },
   FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: Srv1RootMutation(DashboardDeploy)), needs: [fleet_converge_release_bins_job_id as String] },
+  FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: Srv1RootMutation(Retraction)), needs: [fleet_converge_release_bins_job_id as String] },
   FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: Srv1RootMutation(ApprovalBrokerDarkInstall)), needs: [fleet_converge_release_bins_job_id as String] },
   FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: Srv1RootMutation(ApprovalNtfyRetire)), needs: [fleet_converge_release_bins_job_id as String] },
   FleetConvergeJobEdge { id: fleet_converge_mode_job_id(mode: Srv1RootMutation(MicrovmControllerInstall)), needs: [fleet_converge_release_bins_job_id as String] },
@@ -7522,6 +7614,7 @@ fn fleet_converge_jobs() -> List<Outcome<Job>> {
     fleet_converge_host_reset_return_job(),
     fleet_converge_hostname_converge_job(),
     fleet_converge_dashboard_deploy_job(),
+    fleet_converge_deployment_retraction_job(),
     fleet_converge_approval_broker_dark_install_job(),
     fleet_converge_approval_ntfy_retire_job(),
     fleet_converge_microvm_controller_install_job(),

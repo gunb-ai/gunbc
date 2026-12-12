@@ -62,6 +62,7 @@ import gunbc.fleet.fleet_converge_workflow {
   fleet_converge_dashboard_deploy_selected_inputs, fleet_converge_microvm_controller_install_selected_inputs,
   fleet_converge_approval_broker_dark_install_selected_inputs,
   fleet_converge_approval_ntfy_retire_job, fleet_converge_approval_ntfy_retire_selected_inputs,
+  fleet_converge_deployment_retraction_job,
   fleet_converge_workflow_mode_wire, fleet_converge_printer_job, Srv1RootMutation, fleet_converge_mode_job_id,
 }
 import gunbc.live_deploy.apply { live_deploy_desired_apply_selection, DesiredApplySelection, DesiredApplySelected, DesiredApplyRefused, ci_deploy_srv1_access }
@@ -100,6 +101,7 @@ test fn every_root_mutation_job_hands_its_mode_to_every_step() -> Bool {
     && job_binds_its_mode_at_job_level(o: fleet_converge_approval_broker_dark_install_job())
     && job_binds_its_mode_at_job_level(o: fleet_converge_microvm_controller_install_job())
     && job_binds_its_mode_at_job_level(o: fleet_converge_approval_ntfy_retire_job())
+    && job_binds_its_mode_at_job_level(o: fleet_converge_deployment_retraction_job())
     && !job_binds_its_mode_at_job_level(o: fleet_converge_printer_job())
 }
 
@@ -134,6 +136,9 @@ test fn every_srv1_root_mutation_job_runs_the_gate_before_its_root_step() -> Boo
     && gated_before(o: fleet_converge_approval_broker_dark_install_job(), root_step: "approval_broker_dark_install")
     && gated_before(o: fleet_converge_microvm_controller_install_job(), root_step: "microvm_controller_install")
     && gated_before(o: fleet_converge_approval_ntfy_retire_job(), root_step: "approval_ntfy_retire")
+    // THE RETRACTION MODE, rostered 2026-12-12 (operator approval, escalation msg_8c6002d2), is
+    // bound by the same four laws as its siblings -- its root step runs only behind the approval gate.
+    && gated_before(o: fleet_converge_deployment_retraction_job(), root_step: "deployment_retraction")
 }
 
 fn kv_strings(kvs: List<YamlKeyValue>?) -> List<String> {
@@ -200,6 +205,7 @@ test fn a_non_srv1_dispatch_never_reaches_the_credential_steps() -> Bool {
     && job_admits_srv1_only(o: fleet_converge_approval_broker_dark_install_job())
     && job_admits_srv1_only(o: fleet_converge_microvm_controller_install_job())
     && job_admits_srv1_only(o: fleet_converge_approval_ntfy_retire_job())
+    && job_admits_srv1_only(o: fleet_converge_deployment_retraction_job())
 }
 
 fn step_name_of(st: Step) -> String {
