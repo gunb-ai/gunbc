@@ -1,6 +1,6 @@
 module test.claim.module_graph.import_closure_live
 
-import std.algebra { FreeMonoid, contains, fold_list, for_all, list_snoc_item }
+import std.algebra { FreeMonoid, contains, fold_list, for_all, list_snoc_item, string_contains }
 import v2.lens.module_graph {
   KeyedImportFoldComplete,
   KeyedImportFoldRefused,
@@ -47,8 +47,6 @@ data chain_closure: FreeMonoid<String> = [chain_root, chain_mid_a, chain_mid_b, 
 data bogus_never_imported: String = "dag/test/claim/module_graph/__closure_chain_bogus__.dag"
 data reference_only_consumer_path: String = "dag/test/claim/module_graph/reference_only_consumer.dag"
 data reference_only_provider_path: String = "dag/test/claim/module_graph/reference_only_provider.dag"
-data disagree_consumer: String = "dag/test/claim/module_graph/disagree_consumer.dag"
-data disagree_provider_module: String = "test.claim.module_graph.disagree_provider"
 
 fn string_eq(a: String, b: String) -> Bool {
   a == b
@@ -108,17 +106,17 @@ test fn the_live_keyed_join_equals_the_declared_golden() -> Bool {
   }
 }
 
-// THE FOLD REFUSES A MISMATCHED MODULE (P1-3c). disagree_consumer imports the file at the
-// path the name `disagree_provider` derives, and that file's header declares a DIFFERENT
-// module. The keyed door answers ModuleFileDisagrees; the fold must stop and name the
-// module -- it used to mark the file visited, drop its edges and hand back a
-// successful-looking list missing everything behind the mismatch.
-test fn the_live_keyed_fold_refuses_a_module_that_disagrees() -> Bool {
-  match import_closure_live(entry_path: disagree_consumer, pool_roots: []) {
-    KeyedImportFoldRefused { module: m, cause: _ } => m == disagree_provider_module
-    KeyedImportFoldComplete { paths: _ } => false
-  }
-}
+// (P1-3c fail-closed is executed as
+// `the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name`, at the bottom of this
+// module.) SCOPE, stated plainly: the door-level MISMATCH / NO-DECLARATION / UNREAD arms of
+// the walk are UNREACHABLE on a layout-clean tree -- the required-job census (check-layout
+// over the live roots) refuses any file whose header declares another module, so no such
+// fixture can sit in the governed trees (an earlier provider fixture whose header declared
+// another module was deleted for exactly that: it broke the v2-native-cli structural step).
+// Those arms are defense in depth; their refusals ARE executed at the reader they delegate
+// to: the module_source_read witness
+// `the_reader_refuses_a_file_that_declares_another_module` (supplied text, both names in the
+// typed verdict), green by execution at this head.
 
 // THE PRODUCER ITSELF, AGAINST A DECLARED POPULATION, ON THE CONTROLLED FIXTURE (P1-3a/b).
 // This entry CONTAINS the seam call, so the compiled-in list the compiler hands the
@@ -192,4 +190,13 @@ test fn dag_import_closure_fold_over_supplied_adjacency_holds() -> Bool {
 // can only come from somewhere else.
 test fn dag_import_closure_supplied_adjacency_excludes_the_bogus_member() -> Bool {
   !contains(xs: fixture_closure(), item: bogus_never_imported, eq: string_eq)
+}
+
+// THE FOLD REFUSES AN ENTRY THE LAYOUT LAW CANNOT NAME: refusal, not empty success.
+test fn the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name() -> Bool {
+  match import_closure_live(entry_path: "dag/test/claim/module_graph/not_a_module.txt", pool_roots: []) {
+    KeyedImportFoldRefused { module: m, cause: c } =>
+      m == "dag/test/claim/module_graph/not_a_module.txt" && string_contains(s: c, pattern: "names no module")
+    KeyedImportFoldComplete { paths: _ } => false
+  }
 }
