@@ -1,12 +1,17 @@
 module test.claim.declared_type_inhabitance_list_element_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_rows_of_class,
-  census_total_count
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  rows_all,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  severity_either,
+  cmp_at_least,
+  cmp_eq,
 }
+
 import std.types { String, Bool, Int }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -41,12 +46,6 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // element -- but that is a consequence of where the wall sits, not a second measurement, and
 // it is not claimed as one.
 
-fn violation_count(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
 
 // RED ARM ONE -- the plain kernel at a structured declared type. This is the floor case, and it
 // is in this file because the FIRST wiring of the carrier ACCEPTED it: the relation consulted
@@ -56,8 +55,8 @@ fn violation_count(source: String, wanted: String) -> Int {
 // deleting the kernel route from the relation goes red rather than quiet.
 data kernel_at_structured_source: String = "module probe_inhabit_nega\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [7] }\n"
 
-test fn w_plain_kernel_at_declared_list_element_is_refused() -> Bool {
-  violation_count(source: kernel_at_structured_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn w_plain_kernel_at_declared_list_element_is_refused() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(kernel_at_structured_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1)
 }
 
 // RED ARM TWO -- an arm's PAYLOAD type standing where the PARENT coproduct is declared. The
@@ -66,8 +65,8 @@ test fn w_plain_kernel_at_declared_list_element_is_refused() -> Bool {
 // nothing about the other.
 data payload_at_parent_source: String = "module probe_inhabit_negb\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn mk_inner() -> Inner { Inner { v: 1 } }\nfn probe() -> List<Rel> { [mk_inner()] }\n"
 
-test fn w_arm_payload_where_parent_declared_is_refused() -> Bool {
-  violation_count(source: payload_at_parent_source, wanted: "DeclaredTypeNotInhabited") >= 1
+test fn w_arm_payload_where_parent_declared_is_refused() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(payload_at_parent_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_at_least(), 1)
 }
 
 // GREEN ARM -- the control that stops the wall being a wrecking ball. A genuine member of the
@@ -76,8 +75,8 @@ test fn w_arm_payload_where_parent_declared_is_refused() -> Bool {
 // and the reds would establish nothing.
 data inhabiting_member_source: String = "module probe_inhabit_pos\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn probe() -> List<Rel> { [SameRev] }\n"
 
-test fn w_declared_coproduct_member_is_accepted() -> Bool {
-  violation_count(source: inhabiting_member_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn w_declared_coproduct_member_is_accepted() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(inhabiting_member_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0)
 }
 
 // REACHABILITY -- an undefined name at the same position must refuse whether or not the
@@ -108,22 +107,18 @@ data undefined_name_source: String = "module probe_inhabit_reach\nimport std.typ
 // artifact of the probe rather than evidence about the name.
 data defined_name_source: String = "module probe_inhabit_reach_ok\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn mk() -> Rel { SameRev }\nfn probe() -> List<Rel> { [mk()] }\n"
 
-test fn w_undefined_name_at_the_list_element_position_still_refuses() -> Bool {
-  match compile_dag_diagnostic_census(undefined_name_source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: rows, wanted: "InternalError")) > 0
-        && census_total_count(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
+test fn w_undefined_name_at_the_list_element_position_still_refuses() -> CompileFixtureRow {
+  rows_all([
+    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_at_least(), 1),
+    row_count(single_module_fixture(inline_fixture_module(undefined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0),
+  ])
 }
 
-test fn w_reachability_control_discriminates_on_the_name() -> Bool {
-  match compile_dag_diagnostic_census(defined_name_source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_rows_of_class(rows: rows, wanted: "InternalError")) == 0
-        && census_total_count(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")) == 0
-    CensusNotRunnable { cause: _ } => false
-  }
+test fn w_reachability_control_discriminates_on_the_name() -> CompileFixtureRow {
+  rows_all([
+    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["InternalError"], severity_either()), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(defined_name_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0),
+  ])
 }
 
 // UNDECIDABLE IS A PROPERTY OF THE FACTS, NEVER OF THE WIRING. An optional carrier at the
@@ -135,6 +130,6 @@ test fn w_reachability_control_discriminates_on_the_name() -> Bool {
 // mean "unimplemented" this is the arm that notices.
 data optional_carrier_source: String = "module probe_inhabit_opt\nimport std.types { Int }\ntype Inner { v: Int }\ntype Rel = | Wrapped(Inner) | SameRev\nfn maybe() -> Rel? { none }\nfn probe() -> List<Rel?> { [maybe()] }\n"
 
-test fn w_optional_carrier_is_undecidable_not_refused() -> Bool {
-  violation_count(source: optional_carrier_source, wanted: "DeclaredTypeNotInhabited") == 0
+test fn w_optional_carrier_is_undecidable_not_refused() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(optional_carrier_source)), selector_classes(["DeclaredTypeNotInhabited"], severity_either()), cmp_eq(), 0)
 }
