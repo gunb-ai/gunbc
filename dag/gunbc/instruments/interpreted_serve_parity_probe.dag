@@ -214,23 +214,26 @@ fn entry_case(
 fn disposition_of(spec: ServedRouteSpec<RoadmapServeHandler>) -> ServedCaseDisposition {
   match spec.handler {
     AllocationGetHandler =>
-      ComparedWithSubject {
+      compared_or_missing_source(
         slot: "allocation_id",
-        source_route: allocation_list_route,
         subject_key: "allocation_id",
-      }
+        document: AllocationLedger,
+        document_words: "the allocation ledger",
+      )
     IssueDetailPageHandler =>
-      ComparedWithSubject {
+      compared_or_missing_source(
         slot: "node_id",
-        source_route: dispatch_json_route,
         subject_key: "node_id",
-      }
+        document: DispatchProjection,
+        document_words: "the dispatch projection",
+      )
     IssueAssignmentContextHandler =>
-      ComparedWithSubject {
+      compared_or_missing_source(
         slot: "node_id",
-        source_route: dispatch_json_route,
         subject_key: "node_id",
-      }
+        document: DispatchProjection,
+        document_words: "the dispatch projection",
+      )
     handler =>
       match deferral_of(handler: handler) {
         Present { value: reason } => NotRun { reason: reason }
@@ -244,11 +247,151 @@ fn disposition_of(spec: ServedRouteSpec<RoadmapServeHandler>) -> ServedCaseDispo
   }
 }
 
-// THE ROUTES A SUBJECT IS READ FROM, named here because the instrument reads a subject only out of a
-// document this same arm already fetched from the served state -- never out of a file it opened itself and
-// never out of an id it made up.
-data dispatch_json_route: String = "/dispatch.json"
-data allocation_list_route: String = "/allocations.json"
+// THE ROUTES A SUBJECT IS READ FROM, READ OFF THE MOUNTED TABLE ITSELF by the handler that answers the
+// document. The instrument reads a subject only out of a document this same arm already fetched from the
+// served state -- never out of a file it opened itself and never out of an id it made up -- so a source this
+// module names has to be a route the door actually mounts. Naming the source by its HANDLER is what keeps
+// that true. The first shape of this reader pinned the literals "/dispatch.json" and "/allocations.json";
+// the table mounts `roadmap_site_dispatch_url_path` ("/target/roadmap-dispatch.json"), and the srv1 run of
+// 2026-12-13 reported the issue cases NOT RUN with R3 blamed for coverage a stale literal path had lost --
+// the dispatch document the same run had just compared. A rename now moves this reader with the server, and
+// a source that is not a mounted GET is refused below as a defect of THIS instrument, never reported as a
+// fact about the served state.
+type SubjectDocument
+  = AllocationLedger
+  | DispatchProjection
+
+fn source_route_of(document: SubjectDocument) -> Optional<String> {
+  source_route_scan(specs: roadmap_serve_route_specs(), document: document)
+}
+
+fn source_route_scan(
+  specs: List<ServedRouteSpec<RoadmapServeHandler>>,
+  document: SubjectDocument,
+) -> Optional<String> {
+  match specs {
+    Cons { head: spec, tail: rest } =>
+      if answers_subject_document(document: document, handler: spec.handler) {
+        optional_present(value: spec.raw)
+      } else {
+        source_route_scan(specs: rest, document: document)
+      }
+    Empty => optional_absent()
+  }
+}
+
+// THE DISPOSITION OF A SUBJECT CASE, with its source read off the table. When the table mounts no GET that
+// answers the document, the case keeps its compared-subject shape and carries that sentence as its source:
+// the judge's own gate then refuses the run, located, because the instrument cannot claim coverage of a
+// document it cannot fetch -- and it never prints the deferred-case owner (R3) for what is this module's own
+// missing name.
+fn compared_or_missing_source(
+  slot: String,
+  subject_key: String,
+  document: SubjectDocument,
+  document_words: String,
+) -> ServedCaseDisposition {
+  match source_route_of(document: document) {
+    Present { value: route } =>
+      ComparedWithSubject { slot: slot, source_route: route, subject_key: subject_key }
+    Absent =>
+      ComparedWithSubject {
+        slot: slot,
+        source_route: concat("no mounted GET answers ", document_words),
+        subject_key: subject_key,
+      }
+  }
+}
+
+// WHICH HANDLER ANSWERS THE DOCUMENT THE SUBJECTS ARE READ FROM. The handler constructor is matched, not its
+// rendering: `handler_words` names only the mutating handlers and lets every read handler fall to "a handler
+// this instrument does not name", which is no key to look a row up by.
+fn answers_subject_document(document: SubjectDocument, handler: RoadmapServeHandler) -> Bool {
+  match document {
+    AllocationLedger => answers_allocation_list(handler: handler)
+    DispatchProjection => answers_dispatch_json(handler: handler)
+  }
+}
+
+fn answers_allocation_list(handler: RoadmapServeHandler) -> Bool {
+  match handler {
+    AllocationListHandler => True
+    other => False
+  }
+}
+
+fn answers_dispatch_json(handler: RoadmapServeHandler) -> Bool {
+  match handler {
+    DispatchJsonHandler => True
+    other => False
+  }
+}
+
+// IS A NAMED SOURCE STILL A ROUTE THE DOOR MOUNTS, as a GET. The judge refuses on this (see the reasons
+// below), so a compared-subject disposition can never quietly point at a document nobody serves.
+fn source_is_mounted(source_route: String) -> Bool {
+  mounted_row(specs: roadmap_serve_route_specs(), source_route: source_route)
+}
+
+fn mounted_row(
+  specs: List<ServedRouteSpec<RoadmapServeHandler>>,
+  source_route: String,
+) -> Bool {
+  match specs {
+    Cons { head: spec, tail: rest } =>
+      if spec.raw == source_route && is_get(method: spec.method) {
+        True
+      } else {
+        mounted_row(specs: rest, source_route: source_route)
+      }
+    Empty => False
+  }
+}
+
+// WHY A COMPARED SUBJECT CASE WOULD BE UNRUNNABLE BECAUSE *THIS MODULE* IS WRONG, in the report's words. The
+// owner named here is this leaf, not R3: nothing about the served state is being claimed. An empty string
+// means every source this module names is a mounted GET.
+fn unmounted_subject_source_reasons() -> String {
+  unmounted_subject_source_fold(
+    cases: roadmap_entry_cases(specs: roadmap_serve_route_specs()),
+    so_far: "",
+  )
+}
+
+fn unmounted_subject_source_fold(
+  cases: List<RoadmapEntryCase>,
+  so_far: String,
+) -> String {
+  match cases {
+    Cons { head: case, tail: rest } =>
+      match case.disposition {
+        ComparedWithSubject { slot: _, source_route: source_route, subject_key: _ } =>
+          unmounted_subject_source_fold(
+            cases: rest,
+            so_far:
+              if source_is_mounted(source_route: source_route) {
+                so_far
+              } else {
+                let note = join(
+                  [
+                    "the reader names ",
+                    source_route,
+                    " as the document the subject of ",
+                    case.raw,
+                    " is read from, and the mounted table carries no such GET: this is a defect in this",
+                    " instrument, not a fact about the served state (owner: this leaf,",
+                    " node://demand-serve-program-image; completion: the reader names the source the table mounts)",
+                  ],
+                  "",
+                )
+                if so_far == "" { note } else { join([so_far, "\n  ", note], "") }
+              },
+          )
+        other => unmounted_subject_source_fold(cases: rest, so_far: so_far)
+      }
+    Empty => so_far
+  }
+}
 
 // THE DEFERRALS THIS LEAF OWES BY NAME, each with the reason read from the handler that answers the route
 // (side chat disposition, 2026-12-12). A handler not listed here is not deferred by name; the fold above
@@ -449,9 +592,9 @@ fn interpreted_serve_probe_subject_refusal(template: String) -> String {
         [
           "NOT RUN ",
           template,
-          " -- no "",
+          " -- no ",
           spec.subject_key,
-          "" member was served on ",
+          " member was served on ",
           spec.source_route,
           " by either arm, so no existing ",
           spec.slot,
@@ -496,7 +639,10 @@ fn first_string_member(body: String, key: String) -> Optional<String> {
 // table spells it, and what this arm did with it -- compared, compared with a bound subject, or NOT RUN with
 // the reason the handler gave. The host prints these verbatim beside the comparison, so a route that was not
 // asked is as visible in the run's own output as one that was.
-fn interpreted_serve_probe_disposition_rows(entry: String) -> List<String> {
+fn interpreted_serve_probe_disposition_rows(
+  entry: String,
+  bound: List<String>,
+) -> List<String> {
   if entry == interpreted_serve_parity_seam_entry() {
     [
       "GET /seam-a -- compared (the seam probe's echoing route, named by test.fixture.serve_seam_probe)",
@@ -504,11 +650,19 @@ fn interpreted_serve_probe_disposition_rows(entry: String) -> List<String> {
     ]
   } else {
     roadmap_entry_cases(specs: roadmap_serve_route_specs())
-      |> map(c => disposition_row(case: c))
+      |> map(c => disposition_row(case: c, bound: bound))
   }
 }
 
-fn disposition_row(case: RoadmapEntryCase) -> String {
+// ONE CASE, ONE DISPOSITION, AND IT COMES FROM WHAT THE HOST ACTUALLY DID. A compared-subject row used to be
+// written from the disposition alone, so the report could say "compared with one bound allocation_id read
+// from /allocations.json" in the same breath as the host's own "NOT RUN: no allocation_id member was served"
+// (srv1, 2026-12-13). The host now carries what it bound -- one row per template, `{template}|{path sent}`
+// for a subject it read, `{template}|` for one the served state did not carry, `{template}|canned` for the
+// arms a canned label invents no door for -- and this row, and only this row, decides what the report says
+// about that case. The refusal words are the same function the host's binder uses, so the two can no longer
+// disagree, and a template the host never attempted is reported as a defect in the instrument.
+fn disposition_row(case: RoadmapEntryCase, bound: List<String>) -> String {
   join(
     [
       method_word(method: case.method),
@@ -518,20 +672,69 @@ fn disposition_row(case: RoadmapEntryCase) -> String {
       match case.disposition {
         ComparedPlain => "compared"
         ComparedWithSubject { slot: slot, source_route: source_route, subject_key: _ } =>
-          join(
-            [
-              "compared with one bound ",
-              slot,
-              " read from the served state on ",
-              source_route,
-            ],
-            "",
-          )
+          match bound_row_for(template: case.raw, bound: bound) {
+            Absent =>
+              join(
+                [
+                  "NOT RUN: the host never attempted this subject case, which is a defect in this instrument",
+                  " and not a fact about the served state (owner: this leaf, node://demand-serve-program-image)",
+                ],
+                "",
+              )
+            Present { value: value } =>
+              if value == "" {
+                interpreted_serve_probe_subject_refusal(template: case.raw)
+              } else {
+                if value == canned_binding_marker {
+                  join(
+                    [
+                      "NOT RUN on a canned arm: a subject is read from a document a live arm fetched, and a",
+                      " canned arm starts no door; the bound case belongs to the real arm, which sends the same",
+                      " bound path to both boots",
+                    ],
+                    "",
+                  )
+                } else {
+                  join(
+                    [
+                      "compared with one bound ",
+                      slot,
+                      ": the arm sent ",
+                      value,
+                      ", read from the served state on ",
+                      source_route,
+                      "; the same path went to both arms",
+                    ],
+                    "",
+                  )
+                }
+              }
+          }
         NotRun { reason: reason } => join(["NOT RUN: ", reason, "; owner ", deferred_case_owner, ", completion ", deferred_case_trigger], "")
       },
     ],
     "",
   )
+}
+
+// WHAT THE HOST SAYS ABOUT A TEMPLATE IT COULD NOT BIND ON A CANNED ARM, where no door ran and no subject
+// could be read. Named here and in the host, once, so the reader's sentence and the host's row cannot drift.
+data canned_binding_marker: String = "canned"
+
+fn bound_row_for(template: String, bound: List<String>) -> Optional<String> {
+  bound_row_scan(rows: bound, needle: join([template, "|"], ""))
+}
+
+fn bound_row_scan(rows: List<String>, needle: String) -> Optional<String> {
+  match rows {
+    Cons { head: row, tail: rest } =>
+      if starts_with(text: row, prefix: needle) {
+        optional_present(value: replace(s: row, from: needle, to: ""))
+      } else {
+        bound_row_scan(rows: rest, needle: needle)
+      }
+    Empty => optional_absent()
+  }
 }
 
 // THE METHOD, spelled the way the mounted table spells it. This is the one place the report says what a row
@@ -709,7 +912,57 @@ fn interpreted_serve_probe_announces(line: String) -> Bool {
 // normally what a refusal says about itself, and it is the only thing that tells two arms that
 // disagree about a STATUS apart from two arms that disagree about the ANSWER.
 // `arms` is host-supplied and never compared: it is a verdict's context, not a judgment input.
+// THE INSTRUMENT'S OWN GATE, RUN BEFORE ANY VERDICT IS READ OFF THE TWO BOOTS. A compared-subject case names
+// the document its subject is read from; if that document is not a mounted GET, the run would be comparing
+// nothing that was ever fetched, and the fault is this module's, not the served state's. It refuses (exit 2,
+// SUBJECT-UNREACHED) rather than judging, because no judgment about the program can be read from a case the
+// instrument could not set up -- and because the alternative, the old behaviour, reported such a case as NOT
+// RUN with R3 blamed for coverage a stale literal had lost (srv1, 2026-12-13).
 fn interpreted_serve_parity_judge(
+  entry: String,
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot1_receipt: String,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  boot2_receipt: String,
+  fresh_lines: List<String>,
+  reuse_lines: List<String>,
+  arms: String,
+) -> ProcessExit {
+  match first_unmounted_subject_source() {
+    Present { value: cause } => ExitFailure {
+      code: 2,
+      reason: concat("interpreted-serve-parity: SUBJECT-UNREACHED ", cause),
+    }
+    Absent =>
+      parity_verdict(
+        entry: entry,
+        requests: requests,
+        boot1_statuses: boot1_statuses,
+        boot1_bodies: boot1_bodies,
+        boot1_receipt: boot1_receipt,
+        boot2_statuses: boot2_statuses,
+        boot2_bodies: boot2_bodies,
+        boot2_receipt: boot2_receipt,
+        fresh_lines: fresh_lines,
+        reuse_lines: reuse_lines,
+        arms: arms,
+      )
+  }
+}
+
+fn first_unmounted_subject_source() -> Optional<String> {
+  let reasons = unmounted_subject_source_reasons()
+  if reasons == "" {
+    optional_absent()
+  } else {
+    optional_present(value: reasons)
+  }
+}
+
+fn parity_verdict(
   entry: String,
   requests: List<String>,
   boot1_statuses: List<Int>,

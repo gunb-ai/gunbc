@@ -2003,7 +2003,12 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         return outcome;
     }
     let mut bound: Vec<String> = Vec::new();
-    let mut unbound: Vec<String> = Vec::new();
+    // ONE ROW PER TEMPLATE, handed to the reader with the disposition request: `{template}|{path}` when the
+    // subject was read from a document this arm fetched, `{template}|` when the served state carried no
+    // subject of the right kind. The reader's disposition row for a compared-subject case is written from
+    // THIS and nothing else, so the report cannot say a case was compared and also that it could not be
+    // bound -- which is what the two independent derivations did on srv1 on 2026-12-13.
+    let mut binding_rows: Vec<String> = Vec::new();
     for template in &templates {
         let source = match one_string(
             need!(ask_one_arg(SUBJECT_SOURCE, template)),
@@ -2024,10 +2029,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             None => None,
         };
         match answer {
-            None => unbound.push(need!(one_string(
-                need!(ask_one_arg(SUBJECT_REFUSAL, template)),
-                "the subject refusal line",
-            ))),
+            None => binding_rows.push(format!("{template}|")),
             Some(body) => {
                 let binding = crate::v1_interpreter::run_in_context_with_args(
                     &ctx,
@@ -2055,11 +2057,11 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                         };
                     }
                     Ok(value) => match present_value(&ctx, &value).and_then(|v| text(v)) {
-                        Some(path) => bound.push(path),
-                        None => unbound.push(need!(one_string(
-                            need!(ask_one_arg(SUBJECT_REFUSAL, template)),
-                            "the subject refusal line",
-                        ))),
+                        Some(path) => {
+                            bound.push(path.clone());
+                            binding_rows.push(format!("{template}|{path}"));
+                        }
+                        None => binding_rows.push(format!("{template}|")),
                     },
                 }
             }
@@ -2099,8 +2101,33 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let _ = std::fs::remove_dir_all(&stage_dir);
+    // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
+    // row from the host's own binding result (one `{template}|{path}` row per template, `{template}|` when no
+    // subject of the right kind was served), so a case is reported as compared exactly when a path was bound
+    // and sent to both arms, and as NOT RUN exactly when it was not -- the two independent derivations that
+    // contradicted each other on srv1 (2026-12-13) are gone with this argument.
     let disposition_rows = need!(a_string_list(
-        need!(ask_entry(DISPOSITION_ROWS)),
+        need!(crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            DISPOSITION_ROWS,
+            &[
+                (
+                    Some("entry".to_string()),
+                    crate::v1_interpreter::str_value(entry),
+                ),
+                (
+                    Some("bound".to_string()),
+                    crate::v1_interpreter::list_value(
+                        binding_rows
+                            .iter()
+                            .map(|r| crate::v1_interpreter::str_value(r))
+                            .collect(),
+                    ),
+                ),
+            ],
+            true,
+        )
+        .map_err(|cause| format!("{READER} {DISPOSITION_ROWS} failed: {cause}"))),
         "the disposition rows"
     ));
     let coverage = need!(one_string(
@@ -2234,7 +2261,6 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     coverage_lines.push(attribution1);
     coverage_lines.push(attribution2);
     coverage_lines.extend(disposition_rows.iter().cloned());
-    coverage_lines.extend(unbound.iter().cloned());
     coverage_lines.push(coverage);
     let coverage_note = coverage_lines
         .iter()
@@ -2468,6 +2494,9 @@ fn run_interpreted_serve_parity_witness(
     } else {
         String::new()
     };
+    // WHAT THE ARM'S TRANSPORT REFUSED, if it refused: the one sentence the held message has to carry so a
+    // run that expected the truncation says WHY it refused and not merely that it did.
+    let transport: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
     let canned_boot = |arm: &str| -> Result<Option<InterpretedServeBoot>, InvocationOutcome> {
         let canned = match ask_witness(CANNED, vec![("arm", crate::v1_interpreter::str_value(arm))])
         {
@@ -2499,8 +2528,10 @@ fn run_interpreted_serve_parity_witness(
                 // what the canned door's head block declared -- its status and its content-length -- and the
                 // body that followed it, and `interpreted_serve_framed_response` decides what the arm
                 // answered: a declared count that is not the body's own octet count is the truncated-response
-                // case, and it is refused as a transport failure rather than handed to the reader as a body
-                // that might happen to compare equal. One rule, one route, no second transport to drift.
+                // case, and it is reported as an exchange that never completed -- no boot, nothing to compare --
+                // rather than handed to the reader as a body that might happen to compare equal. A stem that
+                // expects that refusal (red-transport-truncated) is judged like every other stem. One rule, one
+                // route, no second transport to drift.
                 let (head, body) = match rest.split_once('|') {
                     Some((head, body)) => (head, body),
                     None => {
@@ -2530,12 +2561,15 @@ fn run_interpreted_serve_parity_witness(
                         bodies.push(framed);
                     }
                     Err(cause) => {
-                        // THE SUBJECT WAS NEVER REACHED, not judged: an exchange whose declared body never
-                        // arrived in full answered nothing, and the witness owes a verdict over ANSWERS.
-                        // This is the same disposition the real door's exchange gets for the same fault.
-                        return Err(unreached(format!(
+                        // THE EXCHANGE NEVER COMPLETED, which is an OBSERVATION the stem can expect: the
+                        // instrument must refuse rather than compare, and a stem that expects exactly that
+                        // (red-transport-truncated) is judged like every other stem, not refused before its
+                        // expectation is read. The cause is kept so the held message says what the transport
+                        // refused, and the same disposition -- no boot -- is what the caller judges.
+                        *transport.borrow_mut() = Some(format!(
                             "the canned arm's exchange did not complete: {cause}"
-                        )));
+                        ));
+                        return Ok(None);
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("R ") {
@@ -2557,14 +2591,18 @@ fn run_interpreted_serve_parity_witness(
         Err(outcome) => return outcome,
         Ok(Some(boot)) => boot,
         Ok(None) => {
+            let why = transport
+                .borrow()
+                .clone()
+                .unwrap_or_else(|| "the door died before exchanging".to_string());
             return if expectation == 2 {
                 InvocationOutcome {
                     termination: Termination::ObservationHeld,
-                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the door died before exchanging, and the instrument is required to refuse rather than compare"),
+                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
                 }
             } else {
                 unreached(format!(
-                    "the canned door died before exchanging, which the stem {fixture} does not expect"
+                    "the canned arm produced no exchange ({why}), which the stem {fixture} does not expect"
                 ))
             };
         }
@@ -2573,14 +2611,18 @@ fn run_interpreted_serve_parity_witness(
         Err(outcome) => return outcome,
         Ok(Some(boot)) => boot,
         Ok(None) => {
+            let why = transport
+                .borrow()
+                .clone()
+                .unwrap_or_else(|| "the door died before exchanging".to_string());
             return if expectation == 2 {
                 InvocationOutcome {
                     termination: Termination::ObservationHeld,
-                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the door died before exchanging, and the instrument is required to refuse rather than compare"),
+                    message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
                 }
             } else {
                 unreached(format!(
-                    "the canned door died before exchanging, which the stem {fixture} does not expect"
+                    "the canned arm produced no exchange ({why}), which the stem {fixture} does not expect"
                 ))
             };
         }
@@ -2792,6 +2834,17 @@ fn run_interpreted_serve_parity_witness(
         .unwrap_or("")
         .trim()
         .to_string();
+    // WHAT THE CANNED ARMS SAY ABOUT THE SUBJECT CASES. A canned arm starts no door, so it reads no subject
+    // from a served document: the row for every template carries the reader's own `canned_binding_marker`
+    // (gunbc.instruments.interpreted_serve_parity_probe, `canned_binding_marker`), and the reader's
+    // disposition row says so in its own words. A canned green therefore shows the subject cases reported as
+    // belonging to the real arm -- never as bound, and never as a fact about the served state.
+    let canned_binding_rows: Vec<crate::v1_interpreter::Value> = templates
+        .split(" | ")
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .map(|t| crate::v1_interpreter::str_value(format!("{t}|canned")))
+        .collect();
     let mut surface: Vec<String> = vec![
         format!("{SUBJECT_TEMPLATES} = {templates}"),
         match ask_surface(
@@ -2828,7 +2881,13 @@ fn run_interpreted_serve_parity_witness(
         },
         match ask_surface(
             DISPOSITION_ROWS,
-            vec![("entry", crate::v1_interpreter::str_value(entry))],
+            vec![
+                ("entry", crate::v1_interpreter::str_value(entry)),
+                (
+                    "bound",
+                    crate::v1_interpreter::list_value(canned_binding_rows.clone()),
+                ),
+            ],
         ) {
             Ok(text) => format!("{DISPOSITION_ROWS} = {text}"),
             Err(outcome) => return outcome,
