@@ -1,8 +1,16 @@
 module test.claim.algebra_expansion_evidence_witness
 
-import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { any_class_census, census_verdict, census_exit}
-import std.process { ProcessExit }
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  selector_classes,
+  severity_either,
+  cmp_eq,
+  cmp_at_least,
+}
 
 // THE EXECUTING EVIDENCE for gunbc.guarantee_stall.algebra_expansion_positional_argument_stall.
 // It replaces two witnesses this branch first wrote under src/v1/tests/claim/, which call the
@@ -16,11 +24,11 @@ import std.process { ProcessExit }
 // The subject is asked through the same source-string surface the sibling probes use, so it
 // runs on the roots ordinary discovery walks.
 //
-// WHY THE ORACLE IS any_class_count_for AND NOT THE BLOCKING ONE. The diagnostic is carried at
-// SeverityNonError, so it never enters the blocking projection: an assertion written through
-// blocking_subject_count_for would read 0 here and green by vacancy no matter what the
-// compiler did. The severity is the stall row's subject, so the oracle must be able to see a
-// diagnostic that does not block.
+// WHY THE SELECTOR IS severity_either AND NOT severity_blocking. The diagnostic is carried at
+// SeverityNonError, so it never enters the blocking projection: the zero-count control below
+// written through selector_classes(..., severity_blocking()) would read 0 and pass by vacancy no
+// matter what the compiler did. The severity is the stall row's subject, so the selector must be
+// able to see a diagnostic that does not block.
 
 data expansion_receiver_source: String = "module test.claim.expansion_receiver_probe\nimport std.types { Bool }\nimport std.algebra { Cons, Empty }\nimport v2.std.node { Symbol }\nfn has(xs: List<Symbol>, s: Symbol) -> Bool { match xs { Empty => false  Cons { head: h, tail: t } => if h == s { true } else { has(xs: t, s: s) } } }\nfn probe(hits: List<Symbol>, accepted: List<Symbol>) -> Bool { match hits { Empty => false  Cons { head: first_hit, tail: rest_hits } => fold(Cons { head: first_hit, tail: rest_hits }, init: true, f: fn(acc, a) { acc && has(xs: accepted, s: a) }) } }\n"
 
@@ -32,8 +40,8 @@ data nominal_receiver_source: String = "module test.claim.nominal_receiver_probe
 // diagnostic must be raised. It goes red if the diagnostic stops being raised, which is the
 // regression this stall exists to prevent -- including the regression of narrowing the wall's
 // predicate to dodge this shape.
-test fn expansion_receiver_raises_the_evidence_diagnostic() -> ProcessExit {
-  census_exit(census_verdict(census: any_class_census(source: expansion_receiver_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n >= 1 }))
+test fn expansion_receiver_raises_the_evidence_diagnostic() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: expansion_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_at_least(), k: 1)
 }
 
 // ACCEPTED POSITIVE CONTROL, enrolled beside the red per gunbc.design_argument::guarantee_ladder (dissolution on climb). Same fold, same lambda,
@@ -42,6 +50,6 @@ test fn expansion_receiver_raises_the_evidence_diagnostic() -> ProcessExit {
 // there is nothing to recover positionally. A zero here means the diagnostic is specific to
 // the expansion rather than firing on every fold, which is what makes the cell above mean
 // "this construct" instead of "this compiler".
-test fn nominal_receiver_raises_no_evidence_diagnostic() -> ProcessExit {
-  census_exit(census_verdict(census: any_class_census(source: nominal_receiver_source, wanted_class: "AlgebraApplicationEvidenceUnavailable"), holds: fn(n) { n == 0 }))
+test fn nominal_receiver_raises_no_evidence_diagnostic() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: nominal_receiver_source)), selector: selector_classes(classes: ["AlgebraApplicationEvidenceUnavailable"], severity: severity_either()), cmp: cmp_eq(), k: 0)
 }
