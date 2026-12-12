@@ -2865,7 +2865,7 @@ pub fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTar
         if ((c.clone() == ShellResultChannel::ShellChanOverran)
             || (c.clone() == ShellResultChannel::ShellChanWallDeadlineSeconds))
         {
-            false
+            target_is_rust(target.clone())
         } else {
             target_renders_shell_transport(target.clone())
         }

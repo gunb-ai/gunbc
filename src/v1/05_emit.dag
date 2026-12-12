@@ -1435,8 +1435,15 @@ fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTarget)
   if shell_channel_is_capture_accounting(c: c) {
     target_is_rust(target: target)
   } else if c == ShellChanOverran || c == ShellChanWallDeadlineSeconds {
+    // NOW REALIZED ON THE RUST TARGET. The compiled shell lowering arms a per-leg
+    // process-group kill on the declared `wall_deadline` through the single-authority
+    // runtime wait (`v1_interpreter::bounded_shell_host_drain::wait_child_honoring_leg_deadline`),
+    // so `overran` is a value and `wall_deadline_seconds` echoes the declared ceiling,
+    // mirroring the interpreter's `map_shell_outputs`. A non-rust target has no route to
+    // that runtime (the group-kill primitives live in the stage0 crate), so it stays
+    // unrealized there and the emit gate still refuses it loudly.
     // @ref(gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall::compiled_shell_leg_deadline_enforcement_stall)
-    false
+    target_is_rust(target: target)
   } else {
     target_renders_shell_transport(target: target)
   }

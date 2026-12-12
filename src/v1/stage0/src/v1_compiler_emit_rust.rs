@@ -69,7 +69,7 @@ pub use crate::v1_compiler_rest_cause_text::{rest_body_read_refused_cause_text, 
 pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_cargo_features};
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
 pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_shared_codec_impls_source, v1_trait_derive_refuse, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
-pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
+pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
 use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
 use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
@@ -44233,6 +44233,7 @@ pub fn emit_exit_code_handling(
     op_node: Rc<Node>,
     result_fields: Rc<Vec<Rc<ShellResultField>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    deadline_taken: bool,
 ) -> String {
     {
         let exit_props = Rc::new({
@@ -44248,7 +44249,7 @@ pub fn emit_exit_code_handling(
             __result
         });
         if ((exit_props.clone().len() as i64) == 0) {
-            emit_shell_return(result_fields.clone())
+            emit_shell_return(result_fields.clone(), deadline_taken.clone())
         } else {
             {
                 let has_nonzero = {
@@ -44272,6 +44273,7 @@ pub fn emit_exit_code_handling(
                             p.clone(),
                             result_fields.clone(),
                             source_indices.clone(),
+                            deadline_taken.clone(),
                         ));
                     }
                     __result
@@ -44315,6 +44317,7 @@ pub fn emit_exit_arm(
     prop: Rc<Node>,
     result_fields: Rc<Vec<Rc<ShellResultField>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    deadline_taken: bool,
 ) -> String {
     {
         let name =
@@ -44337,7 +44340,7 @@ pub fn emit_exit_arm(
                         v1_rt::concat("    ".to_string(), pattern.clone()),
                         " => { ".to_string(),
                     ),
-                    emit_shell_return(result_fields.clone()),
+                    emit_shell_return(result_fields.clone(), deadline_taken),
                 ),
                 " },".to_string(),
             )
@@ -44566,22 +44569,51 @@ pub fn emit_shell_call(
             __result
         });
         let wd_line = "    .current_dir(self.working_dir.as_deref().unwrap_or(\".\"))".to_string();
+        let deadline_taken = {
+            let mut __found = false;
+            for f in result_fields.iter().cloned() {
+                if match f.channel.clone() {
+                    ShellResultChannel::ShellChanOverran => true,
+                    ShellResultChannel::ShellChanWallDeadlineSeconds => true,
+                    _ => false,
+                } {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        };
         let return_line = emit_exit_code_handling(
             op_node.clone(),
             result_fields.clone(),
             source_indices.clone(),
+            false,
         );
-        if needs_capture.clone() {
+        if deadline_taken.clone() {
             {
-                let policy_bind = emit_shell_stderr_policy_binding(op_node.clone(), env.clone());
-                let input_line = if (file_input.clone() == "".to_string()) {
-                    "    .stdin(std::process::Stdio::piped())".to_string()
+                let stdin_line = if (file_input.clone() == "".to_string()) {
+                    if has_stdin.clone() {
+                        "    .stdin(std::process::Stdio::piped())".to_string()
+                    } else {
+                        "    .stdin(std::process::Stdio::null())".to_string()
+                    }
                 } else {
                     file_input.clone()
                 };
-                let spawn_line = v1_rt::concat(input_line.clone(), "\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())".to_string());
-                let spawn_exec = "    .spawn()?;".to_string();
-                let stdin_thread = if has_stdin.clone() {
+                let cmd_stmt = v1_rt::replace(
+                    v1_rt::replace(
+                        cmd_line.clone(),
+                        "let mut output = std::process::Command::new".to_string(),
+                        "let mut __cmd = std::process::Command::new".to_string(),
+                    ),
+                    "let output = std::process::Command::new".to_string(),
+                    "let mut __cmd = std::process::Command::new".to_string(),
+                );
+                let dur_decode = match crate::v1_std_core::transport_wall_deadline(transport.clone(), source_indices.clone()) {
+    Some(v) => v1_rt::concat(v1_rt::concat("let __wall_deadline_param = ".to_string(), crate::v1_compiler_emit::emit_simple_expr(v.clone(), RenderTarget::Rust, source_indices.clone())), ";\nlet __dur: Option<std::time::Duration> = __wall_deadline_param.as_ref().map(|s| std::time::Duration::from_secs(s.count as u64));".to_string()),
+    std::option::Option::None => v1_rt::concat(v1_rt::concat("let __wall_deadline_param = ".to_string(), emit_rust_compile_error_expr("shell leg declares overrun channels but declares no wall_deadline".to_string())), ";\nlet __dur: Option<std::time::Duration> = None;".to_string()),
+};
+                let stdin_writer = if has_stdin.clone() {
                     {
                         let stdin_expr = crate::v1_std_core::transport_stdin(
                             transport.clone(),
@@ -44605,105 +44637,199 @@ pub fn emit_shell_call(
                                 source_indices.clone(),
                             ),
                         };
-                        v1_rt::concat(v1_rt::concat("let mut stdin_pipe = output.stdin.take();\nlet __stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    if let Some(mut stdin) = stdin_pipe {\n        stdin.write_all(".to_string(), stdin_var.clone()), ".as_bytes())?;\n    }\n    Ok(())\n});\n".to_string())
+                        v1_rt::concat(v1_rt::concat("let __dl_stdin = __child.stdin.take();\nlet __dl_stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    if let Some(mut s) = __dl_stdin { s.write_all(".to_string(), stdin_var.clone()), ".as_bytes())?; }\n    Ok(())\n});\n".to_string())
                     }
                 } else {
-                    "let mut stdin_pipe = output.stdin.take();\nlet __stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    drop(stdin_pipe);\n    Ok(())\n});\n".to_string()
+                    "".to_string()
                 };
-                let capture_lines = v1_rt::concat(
-                    v1_rt::concat(shell_capture_drain_start(), stdin_thread.clone()),
-                    shell_capture_join_project(),
+                let stdin_join = if has_stdin.clone() {
+                    "__dl_stdin_thread.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, \"stdin write thread panicked\"))??;\n".to_string()
+                } else {
+                    "".to_string()
+                };
+                let setup = v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        v1_rt::concat(
+                                                            v1_rt::concat(
+                                                                cmd_stmt.clone(),
+                                                                ";\n".to_string(),
+                                                            ),
+                                                            "__cmd\n".to_string(),
+                                                        ),
+                                                        arg_lines.clone().join(&"\n".to_string()),
+                                                    ),
+                                                    "\n".to_string(),
+                                                ),
+                                                env_lines.clone().join(&"\n".to_string()),
+                                            ),
+                                            "\n".to_string(),
+                                        ),
+                                        wd_line.clone(),
+                                    ),
+                                    "\n".to_string(),
+                                ),
+                                stdin_line.clone(),
+                            ),
+                            "\n".to_string(),
+                        ),
+                        "    .stdout(std::process::Stdio::piped())\n".to_string(),
+                    ),
+                    "    .stderr(std::process::Stdio::piped());\n".to_string(),
                 );
+                let wait = v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(dur_decode.clone(), "\n".to_string()), "if __dur.is_some() { std::os::unix::process::CommandExt::process_group(&mut __cmd, 0); }\n".to_string()), "let mut __child = __cmd.spawn()?;\n".to_string()), stdin_writer.clone()), "let __deadline_wait = bounded_shell_host_drain::wait_child_honoring_leg_deadline(__child, bounded_shell_host_drain::default_shell_stdout_capture_policy(), bounded_shell_host_drain::default_shell_stderr_capture_policy(), __dur, None);\n".to_string()), "let __overran = matches!(__deadline_wait, bounded_shell_host_drain::LegWait::Overrun { .. });\n".to_string()), "let __wall_deadline_seconds = if __overran { __wall_deadline_param } else { None };\n".to_string()), "let output = match __deadline_wait { ".to_string()), "bounded_shell_host_drain::LegWait::Exited { captured } => std::process::Output { status: captured.exit_status, stdout: captured.stdout.retained, stderr: captured.stderr.retained }, ".to_string()), "bounded_shell_host_drain::LegWait::Overrun { captured: Some(c) } => std::process::Output { status: c.exit_status, stdout: c.stdout.retained, stderr: c.stderr.retained }, ".to_string()), "bounded_shell_host_drain::LegWait::Overrun { captured: None } => std::process::Output { status: std::os::unix::process::ExitStatusExt::from_raw(9), stdout: Vec::new(), stderr: Vec::new() }, ".to_string()), "bounded_shell_host_drain::LegWait::KillRefused { refusal } => return Err(format!(\"compiled shell leg group kill refused: {}\", refusal).into()), ".to_string()), "bounded_shell_host_drain::LegWait::OuterElapsed => return Err(\"compiled shell leg exceeded its outer budget\".into()), ".to_string()), "bounded_shell_host_drain::LegWait::WaitFailed { .. } => return Err(\"compiled shell leg wait failed\".into()) };\n".to_string()), stdin_join.clone()), "let stdout = String::from_utf8_lossy(&output.stdout).to_string();\n".to_string()), "if __overran { ".to_string()), emit_shell_return(result_fields.clone(), true)), " } else { ".to_string()), emit_exit_code_handling(op_node.clone(), result_fields.clone(), source_indices.clone(), true)), " }\n".to_string());
                 v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat(
-                            Rc::new(vec![policy_bind.clone(), cmd_line.clone()]),
-                            arg_lines.clone(),
-                        ),
-                        env_lines.clone(),
+                        v1_rt::concat(Rc::new(vec![setup.clone(), wait.clone()]), Rc::new(vec![])),
+                        Rc::new(vec![]),
                     ),
-                    Rc::new(vec![
-                        wd_line.clone(),
-                        spawn_line.clone(),
-                        spawn_exec.clone(),
-                        capture_lines.clone(),
-                        return_line.clone(),
-                    ]),
+                    Rc::new(vec![]),
                 )
-                .join(&"\n".to_string())
+                .join(&"".to_string())
             }
         } else {
-            if has_stdin.clone() {
+            if needs_capture.clone() {
                 {
-                    let stdin_expr = crate::v1_std_core::transport_stdin(
-                        transport.clone(),
-                        source_indices.clone(),
-                    )
-                    .clone()
-                    .unwrap();
-                    let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
-                        ExprData::ExprVar {
-                            binding_kind: _, ..
-                        } => crate::v1_compiler_emit::emit_ident(
-                            crate::v1_std_core::expr_var_name_at(
-                                stdin_expr.clone(),
-                                source_indices.clone(),
-                            ),
-                            RenderTarget::Rust,
-                        ),
-                        _ => crate::v1_compiler_emit::emit_simple_expr(
-                            stdin_expr.clone(),
-                            RenderTarget::Rust,
-                            source_indices.clone(),
-                        ),
+                    let policy_bind =
+                        emit_shell_stderr_policy_binding(op_node.clone(), env.clone());
+                    let input_line = if (file_input.clone() == "".to_string()) {
+                        "    .stdin(std::process::Stdio::piped())".to_string()
+                    } else {
+                        file_input.clone()
                     };
-                    let spawn_line = "    .stdin(std::process::Stdio::piped())\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())".to_string();
+                    let spawn_line = v1_rt::concat(input_line.clone(), "\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())".to_string());
                     let spawn_exec = "    .spawn()?;".to_string();
-                    let write_block = v1_rt::concat(v1_rt::concat("{\n    use std::io::Write;\n    if let Some(mut stdin) = output.stdin.take() {\n        stdin.write_all(".to_string(), stdin_var.clone()), ".as_bytes())?;\n    }\n}".to_string());
-                    let wait_line = "let output = output.wait_with_output()?;".to_string();
-                    let check_line =
-                        "let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
-                            .to_string();
+                    let stdin_thread = if has_stdin.clone() {
+                        {
+                            let stdin_expr = crate::v1_std_core::transport_stdin(
+                                transport.clone(),
+                                source_indices.clone(),
+                            )
+                            .clone()
+                            .unwrap();
+                            let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
+                                ExprData::ExprVar {
+                                    binding_kind: _, ..
+                                } => crate::v1_compiler_emit::emit_ident(
+                                    crate::v1_std_core::expr_var_name_at(
+                                        stdin_expr.clone(),
+                                        source_indices.clone(),
+                                    ),
+                                    RenderTarget::Rust,
+                                ),
+                                _ => crate::v1_compiler_emit::emit_simple_expr(
+                                    stdin_expr.clone(),
+                                    RenderTarget::Rust,
+                                    source_indices.clone(),
+                                ),
+                            };
+                            v1_rt::concat(v1_rt::concat("let mut stdin_pipe = output.stdin.take();\nlet __stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    if let Some(mut stdin) = stdin_pipe {\n        stdin.write_all(".to_string(), stdin_var.clone()), ".as_bytes())?;\n    }\n    Ok(())\n});\n".to_string())
+                        }
+                    } else {
+                        "let mut stdin_pipe = output.stdin.take();\nlet __stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    drop(stdin_pipe);\n    Ok(())\n});\n".to_string()
+                    };
+                    let capture_lines = v1_rt::concat(
+                        v1_rt::concat(shell_capture_drain_start(), stdin_thread.clone()),
+                        shell_capture_join_project(),
+                    );
                     v1_rt::concat(
                         v1_rt::concat(
-                            v1_rt::concat(Rc::new(vec![cmd_line.clone()]), arg_lines.clone()),
+                            v1_rt::concat(
+                                Rc::new(vec![policy_bind.clone(), cmd_line.clone()]),
+                                arg_lines.clone(),
+                            ),
                             env_lines.clone(),
                         ),
                         Rc::new(vec![
                             wd_line.clone(),
                             spawn_line.clone(),
                             spawn_exec.clone(),
-                            write_block.clone(),
-                            wait_line.clone(),
-                            check_line.clone(),
+                            capture_lines.clone(),
                             return_line.clone(),
                         ]),
                     )
                     .join(&"\n".to_string())
                 }
             } else {
-                {
-                    let output_line = if (file_input.clone() == "".to_string()) {
-                        "    .output()?;".to_string()
-                    } else {
-                        v1_rt::concat(file_input.clone(), "\n    .output()?;".to_string())
-                    };
-                    let check_line =
-                        "let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
-                            .to_string();
-                    v1_rt::concat(
+                if has_stdin.clone() {
+                    {
+                        let stdin_expr = crate::v1_std_core::transport_stdin(
+                            transport.clone(),
+                            source_indices.clone(),
+                        )
+                        .clone()
+                        .unwrap();
+                        let stdin_var = match (*stdin_expr.expr_data.clone()).clone() {
+                            ExprData::ExprVar {
+                                binding_kind: _, ..
+                            } => crate::v1_compiler_emit::emit_ident(
+                                crate::v1_std_core::expr_var_name_at(
+                                    stdin_expr.clone(),
+                                    source_indices.clone(),
+                                ),
+                                RenderTarget::Rust,
+                            ),
+                            _ => crate::v1_compiler_emit::emit_simple_expr(
+                                stdin_expr.clone(),
+                                RenderTarget::Rust,
+                                source_indices.clone(),
+                            ),
+                        };
+                        let spawn_line = "    .stdin(std::process::Stdio::piped())\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())".to_string();
+                        let spawn_exec = "    .spawn()?;".to_string();
+                        let write_block = v1_rt::concat(v1_rt::concat("{\n    use std::io::Write;\n    if let Some(mut stdin) = output.stdin.take() {\n        stdin.write_all(".to_string(), stdin_var.clone()), ".as_bytes())?;\n    }\n}".to_string());
+                        let wait_line = "let output = output.wait_with_output()?;".to_string();
+                        let check_line =
+                            "let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
+                                .to_string();
                         v1_rt::concat(
-                            v1_rt::concat(Rc::new(vec![cmd_line.clone()]), arg_lines.clone()),
-                            env_lines.clone(),
-                        ),
-                        Rc::new(vec![
-                            wd_line.clone(),
-                            output_line.clone(),
-                            check_line.clone(),
-                            return_line.clone(),
-                        ]),
-                    )
-                    .join(&"\n".to_string())
+                            v1_rt::concat(
+                                v1_rt::concat(Rc::new(vec![cmd_line.clone()]), arg_lines.clone()),
+                                env_lines.clone(),
+                            ),
+                            Rc::new(vec![
+                                wd_line.clone(),
+                                spawn_line.clone(),
+                                spawn_exec.clone(),
+                                write_block.clone(),
+                                wait_line.clone(),
+                                check_line.clone(),
+                                return_line.clone(),
+                            ]),
+                        )
+                        .join(&"\n".to_string())
+                    }
+                } else {
+                    {
+                        let output_line = if (file_input.clone() == "".to_string()) {
+                            "    .output()?;".to_string()
+                        } else {
+                            v1_rt::concat(file_input.clone(), "\n    .output()?;".to_string())
+                        };
+                        let check_line =
+                            "let stdout = String::from_utf8_lossy(&output.stdout).to_string();"
+                                .to_string();
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(Rc::new(vec![cmd_line.clone()]), arg_lines.clone()),
+                                env_lines.clone(),
+                            ),
+                            Rc::new(vec![
+                                wd_line.clone(),
+                                output_line.clone(),
+                                check_line.clone(),
+                                return_line.clone(),
+                            ]),
+                        )
+                        .join(&"\n".to_string())
+                    }
                 }
             }
         }
@@ -45140,31 +45266,47 @@ pub fn shell_capture_join_project() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
-pub fn emit_shell_return(result_fields: Rc<Vec<Rc<ShellResultField>>>) -> String {
+pub fn emit_shell_return(
+    result_fields: Rc<Vec<Rc<ShellResultField>>>,
+    deadline_taken: bool,
+) -> String {
     v1_rt::concat(
         v1_rt::concat(
             v1_rt::concat(
                 shell_stderr_prelude(result_fields.clone()),
                 "Ok(".to_string(),
             ),
-            shell_projection_value(result_fields.clone()),
+            shell_projection_value(result_fields.clone(), deadline_taken),
         ),
         ")".to_string(),
     )
 }
 
-pub fn shell_projection_value(result_fields: Rc<Vec<Rc<ShellResultField>>>) -> String {
+pub fn shell_projection_value(
+    result_fields: Rc<Vec<Rc<ShellResultField>>>,
+    deadline_taken: bool,
+) -> String {
     {
         let n = (result_fields.clone().len() as i64);
         if (n.clone() == 0) {
-            emit_shell_channel_expr(ShellResultChannel::ShellChanStdout, false)
+            emit_shell_channel_expr(
+                ShellResultChannel::ShellChanStdout,
+                false,
+                deadline_taken.clone(),
+            )
         } else {
             if (n.clone() == 1) {
                 match result_fields.clone().first().cloned() {
-                    Some(f) => emit_shell_channel_expr(f.channel.clone(), f.optional.clone()),
-                    std::option::Option::None => {
-                        emit_shell_channel_expr(ShellResultChannel::ShellChanStdout, false)
-                    }
+                    Some(f) => emit_shell_channel_expr(
+                        f.channel.clone(),
+                        f.optional.clone(),
+                        deadline_taken.clone(),
+                    ),
+                    std::option::Option::None => emit_shell_channel_expr(
+                        ShellResultChannel::ShellChanStdout,
+                        false,
+                        deadline_taken.clone(),
+                    ),
                 }
             } else {
                 {
@@ -45174,6 +45316,7 @@ pub fn shell_projection_value(result_fields: Rc<Vec<Rc<ShellResultField>>>) -> S
                             __result.push(emit_shell_channel_expr(
                                 f.channel.clone(),
                                 f.optional.clone(),
+                                deadline_taken.clone(),
                             ));
                         }
                         __result
@@ -45215,14 +45358,28 @@ pub fn shell_stderr_prelude(result_fields: Rc<Vec<Rc<ShellResultField>>>) -> Str
     }
 }
 
-pub fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: bool) -> String {
+pub fn emit_shell_channel_expr(
+    channel: ShellResultChannel,
+    is_optional: bool,
+    deadline_taken: bool,
+) -> String {
     {
         let base = match channel.clone() {
             ShellResultChannel::ShellChanStdout => "stdout.clone()".to_string(),
             ShellResultChannel::ShellChanStderr => "stderr.clone()".to_string(),
-            ShellResultChannel::ShellChanExitSuccess => "output.status.success()".to_string(),
+            ShellResultChannel::ShellChanExitSuccess => {
+                if deadline_taken.clone() {
+                    "if __overran { false } else { output.status.success() }".to_string()
+                } else {
+                    "output.status.success()".to_string()
+                }
+            }
             ShellResultChannel::ShellChanExitCode => {
-                "(output.status.code().unwrap_or(-1) as i64)".to_string()
+                if deadline_taken.clone() {
+                    "(if __overran { (-1i64) } else { (output.status.code().unwrap_or(-1) as i64) })".to_string()
+                } else {
+                    "(output.status.code().unwrap_or(-1) as i64)".to_string()
+                }
             }
             ShellResultChannel::ShellChanStdoutLines => rust_shared_wrap_ctor(
                 "stdout.lines().filter(|l| !l.is_empty()).map(|l| l.trim().to_string()).collect()"
@@ -45232,12 +45389,46 @@ pub fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: bool) -
             ShellResultChannel::ShellChanStderrTotalBytes => "stderr_total_bytes".to_string(),
             ShellResultChannel::ShellChanStderrRetainedBytes => "stderr_retained_bytes".to_string(),
             ShellResultChannel::ShellChanOverran => {
-                emit_unrealizable_shell_channel(ShellResultChannel::ShellChanOverran)
+                if deadline_taken.clone() {
+                    "__overran".to_string()
+                } else {
+                    emit_unrealizable_shell_channel(ShellResultChannel::ShellChanOverran)
+                }
             }
             ShellResultChannel::ShellChanWallDeadlineSeconds => {
-                emit_unrealizable_shell_channel(ShellResultChannel::ShellChanWallDeadlineSeconds)
+                if deadline_taken.clone() {
+                    "__wall_deadline_seconds".to_string()
+                } else {
+                    emit_unrealizable_shell_channel(
+                        ShellResultChannel::ShellChanWallDeadlineSeconds,
+                    )
+                }
             }
         };
+        if deadline_taken.clone() {
+            match channel.clone() {
+                ShellResultChannel::ShellChanOverran => "__overran".to_string(),
+                ShellResultChannel::ShellChanWallDeadlineSeconds => {
+                    "__wall_deadline_seconds".to_string()
+                }
+                _ => default_shell_channel_wrapper(
+                    channel.clone(),
+                    is_optional.clone(),
+                    base.clone(),
+                ),
+            }
+        } else {
+            default_shell_channel_wrapper(channel.clone(), is_optional.clone(), base.clone())
+        }
+    }
+}
+
+pub fn default_shell_channel_wrapper(
+    channel: ShellResultChannel,
+    is_optional: bool,
+    base: String,
+) -> String {
+    {
         let captured_stream = match channel.clone() {
             ShellResultChannel::ShellChanStdout => true,
             ShellResultChannel::ShellChanStderr => true,

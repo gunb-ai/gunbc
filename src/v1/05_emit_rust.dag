@@ -68,7 +68,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   UnlistedImportUse, ReferenceDerivedImportProviderUnknown, ReferenceDerivedImportExportUnproven, NativeEffectRealizationRefused, NativeIngressProgramRefused, AmbiguousAnonymousRecordLiteral, EffectfulSelfRecursionUnrealized, AmbiguousReference, SourceSpan, resource_use_resource, UnaryOpKind, Not, Neg, unaryop_operand, StringPart, Text,
   Interpolation, transport_base_url, transport_has_auth, transport_auth_token,
   transport_auth_header_name, transport_headers, transport_env, transport_method,
-  transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file,
+  transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_wall_deadline,
   transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth,
   service_config_auth_input, service_config_auth_source, service_config_endpoint,
   expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at,
@@ -19971,13 +19971,13 @@ fn has_exit_prefix(name: String) -> Bool {
   else { substring(s: name, start: 0, end: 5) == "exit_" }
 }
 
-fn emit_exit_code_handling(op_node: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>) -> String {
+fn emit_exit_code_handling(op_node: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>, deadline_taken: Bool) -> String {
   let exit_props = op_node.properties |> filter(p => has_exit_prefix(name: field_init_node_name_at(n: p, source_indices: source_indices)))
   if exit_props |> count == 0 {
-    emit_shell_return(result_fields: result_fields)
+    emit_shell_return(result_fields: result_fields, deadline_taken: deadline_taken)
   } else {
     let has_nonzero = exit_props |> any(p => field_init_node_name_at(n: p, source_indices: source_indices) == "exit_nonzero")
-    let exit_arms = exit_props |> map(p => emit_exit_arm(prop: p, result_fields: result_fields, source_indices: source_indices))
+    let exit_arms = exit_props |> map(p => emit_exit_arm(prop: p, result_fields: result_fields, source_indices: source_indices, deadline_taken: deadline_taken))
     let default_arm = if has_nonzero { "" }
       else { concat("\n    _ => { ", shell_error_stderr_binding(result_fields: result_fields), " ", emit_rust_boxed_error_return(message_expr: "stderr"), " },") }
     concat(
@@ -19989,7 +19989,7 @@ fn emit_exit_code_handling(op_node: Node, result_fields: List<ShellResultField>,
   }
 }
 
-fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>) -> String {
+fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indices: Map<String, NewlineIndex>, deadline_taken: Bool) -> String {
   let name = field_init_node_name_at(n: prop, source_indices: source_indices)
   let code_str = substring(s: name, start: 5, end: string_length(s: name))
   let pattern = if code_str == "nonzero" { "_" }
@@ -20004,7 +20004,7 @@ fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indic
   let declares_answer = authored_name_at(source_indices: source_indices, node: field_init_node_value(n: prop)) == "Unit"
   let is_success = code_str == "0" || declares_answer
   if is_success {
-    concat("    ", pattern, " => { ", emit_shell_return(result_fields: result_fields), " },")
+    concat("    ", pattern, " => { ", emit_shell_return(result_fields: result_fields, deadline_taken: deadline_taken), " },")
   } else {
     concat("    ", pattern, " => { ", shell_error_stderr_binding(result_fields: result_fields), " ", emit_rust_boxed_error_return(message_expr: "stderr"), " },")
   }
@@ -20062,8 +20062,69 @@ fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemI
     concat("    .env(\"", field_init_node_name_at(n: e, source_indices: source_indices), "\", ", emit_simple_expr(expr: field_init_node_value(n: e), target: Rust, source_indices: source_indices), ")")
   )
   let wd_line = "    .current_dir(self.working_dir.as_deref().unwrap_or(\".\"))"
-  let return_line = emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices)
-  if needs_capture {
+  let deadline_taken = result_fields |> any(f => match f.channel {
+    ShellChanOverran => true
+    ShellChanWallDeadlineSeconds => true
+    _ => false
+  })
+  let return_line = emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices, deadline_taken: false)
+  // A leg whose result channels carry the overrun/wall-deadline result pair is realized on the SAME
+  // per-leg deadline authority the interpreter uses (bounded_shell_host_drain::wait_child_honoring_leg_deadline):
+  // one timer from the declared wall_deadline, a process-group kill when it fires, `overran = true`
+  // only when the kill fired. The declaration makes overran and wall_deadline_seconds RESULT fields,
+  // so an overrun is reported IN THE RETURNED RECORD (the manager's ruling): returning the nonzero
+  // error arm instead would make overran = true unreachable. A leg with NO overrun pair in its result
+  // channels keeps the three arms below byte-for-byte.
+  if deadline_taken {
+    let stdin_line = if file_input == "" {
+      if has_stdin { "    .stdin(std::process::Stdio::piped())" } else { "    .stdin(std::process::Stdio::null())" }
+    } else { file_input }
+    let cmd_stmt = replace(s: cmd_line, from: "let mut output = std::process::Command::new", to: "let mut __cmd = std::process::Command::new")
+      |> replace(from: "let output = std::process::Command::new", to: "let mut __cmd = std::process::Command::new")
+    let dur_decode = match transport_wall_deadline(t: transport, source_indices: source_indices) {
+      Present { value: v } => concat("let __wall_deadline_param = ", emit_simple_expr(expr: v, target: Rust, source_indices: source_indices), ";\nlet __dur: Option<std::time::Duration> = __wall_deadline_param.as_ref().map(|s| std::time::Duration::from_secs(s.count as u64));")
+      Absent => concat("let __wall_deadline_param = ", emit_rust_compile_error_expr(message: "shell leg declares overrun channels but declares no wall_deadline"), ";\nlet __dur: Option<std::time::Duration> = None;")
+    }
+    let stdin_writer = if has_stdin {
+      let stdin_expr = transport_stdin(t: transport, source_indices: source_indices).value
+      let stdin_var = match stdin_expr.expr_data {
+        ExprVar { binding_kind: _ } => emit_ident(name: expr_var_name_at(texpr: stdin_expr, source_indices: source_indices), target: Rust)
+        _ => emit_simple_expr(expr: stdin_expr, target: Rust, source_indices: source_indices)
+      }
+      concat("let __dl_stdin = __child.stdin.take();\nlet __dl_stdin_thread = std::thread::spawn(move || -> std::io::Result<()> {\n    use std::io::Write;\n    if let Some(mut s) = __dl_stdin { s.write_all(", stdin_var, ".as_bytes())?; }\n    Ok(())\n});\n")
+    } else { "" }
+    let stdin_join = if has_stdin { "__dl_stdin_thread.join().map_err(|_| std::io::Error::new(std::io::ErrorKind::Other, \"stdin write thread panicked\"))??;\n" } else { "" }
+    let setup = concat(
+      cmd_stmt, ";\n",
+      "__cmd\n",
+      (arg_lines |> join(separator: "\n")), "\n",
+      (env_lines |> join(separator: "\n")), "\n",
+      wd_line, "\n",
+      stdin_line, "\n",
+      "    .stdout(std::process::Stdio::piped())\n",
+      "    .stderr(std::process::Stdio::piped());\n"
+    )
+    let wait = concat(
+      dur_decode, "\n",
+      "if __dur.is_some() { std::os::unix::process::CommandExt::process_group(&mut __cmd, 0); }\n",
+      "let mut __child = __cmd.spawn()?;\n",
+      stdin_writer,
+      "let __deadline_wait = bounded_shell_host_drain::wait_child_honoring_leg_deadline(__child, bounded_shell_host_drain::default_shell_stdout_capture_policy(), bounded_shell_host_drain::default_shell_stderr_capture_policy(), __dur, None);\n",
+      "let __overran = matches!(__deadline_wait, bounded_shell_host_drain::LegWait::Overrun { .. });\n",
+      "let __wall_deadline_seconds = if __overran { __wall_deadline_param } else { None };\n",
+      "let output = match __deadline_wait { ",
+      "bounded_shell_host_drain::LegWait::Exited { captured } => std::process::Output { status: captured.exit_status, stdout: captured.stdout.retained, stderr: captured.stderr.retained }, ",
+      "bounded_shell_host_drain::LegWait::Overrun { captured: Some(c) } => std::process::Output { status: c.exit_status, stdout: c.stdout.retained, stderr: c.stderr.retained }, ",
+      "bounded_shell_host_drain::LegWait::Overrun { captured: None } => std::process::Output { status: std::os::unix::process::ExitStatusExt::from_raw(9), stdout: Vec::new(), stderr: Vec::new() }, ",
+      "bounded_shell_host_drain::LegWait::KillRefused { refusal } => return Err(format!(\"compiled shell leg group kill refused: {}\", refusal).into()), ",
+      "bounded_shell_host_drain::LegWait::OuterElapsed => return Err(\"compiled shell leg exceeded its outer budget\".into()), ",
+      "bounded_shell_host_drain::LegWait::WaitFailed { .. } => return Err(\"compiled shell leg wait failed\".into()) };\n",
+      stdin_join,
+      "let stdout = String::from_utf8_lossy(&output.stdout).to_string();\n",
+      "if __overran { ", emit_shell_return(result_fields: result_fields, deadline_taken: true), " } else { ", emit_exit_code_handling(op_node: op_node, result_fields: result_fields, source_indices: source_indices, deadline_taken: true), " }\n"
+    )
+    concat([setup, wait], [], [], []) |> join(separator: "")
+  } else if needs_capture {
     let policy_bind = emit_shell_stderr_policy_binding(op_node: op_node, env: env)
     let input_line = if file_input == "" { "    .stdin(std::process::Stdio::piped())" } else { file_input }
     let spawn_line = concat(input_line, "\n    .stdout(std::process::Stdio::piped())\n    .stderr(std::process::Stdio::piped())")
@@ -20329,22 +20390,22 @@ data shell_capture_join_project: String = "let status = output.wait()?;\n__stdin
 // signature, which is the evidence the cut happened: there is no path here on
 // which a channel could be re-decided, and no default arm to answer a key the
 // binding did not model.
-fn emit_shell_return(result_fields: List<ShellResultField>) -> String {
+fn emit_shell_return(result_fields: List<ShellResultField>, deadline_taken: Bool) -> String {
   concat(shell_stderr_prelude(result_fields: result_fields),
-    "Ok(", shell_projection_value(result_fields: result_fields), ")")
+    "Ok(", shell_projection_value(result_fields: result_fields, deadline_taken: deadline_taken), ")")
 }
 
-fn shell_projection_value(result_fields: List<ShellResultField>) -> String {
+fn shell_projection_value(result_fields: List<ShellResultField>, deadline_taken: Bool) -> String {
   let n = result_fields |> count
   if n == 0 {
-    emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false)
+    emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false, deadline_taken: deadline_taken)
   } else if n == 1 {
     match result_fields |> first {
-      Present { value: f } => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional)
-      Absent => emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false)
+      Present { value: f } => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional, deadline_taken: deadline_taken)
+      Absent => emit_shell_channel_expr(channel: ShellChanStdout, is_optional: false, deadline_taken: deadline_taken)
     }
   } else {
-    let field_exprs = result_fields |> map(f => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional))
+    let field_exprs = result_fields |> map(f => emit_shell_channel_expr(channel: f.channel, is_optional: f.optional, deadline_taken: deadline_taken))
     concat("(", field_exprs |> join(separator: ", "), ")")
   }
 }
@@ -20369,26 +20430,51 @@ fn shell_stderr_prelude(result_fields: List<ShellResultField>) -> String {
 // `exit_code` renders the same convention the interpreter answers it with
 // (`result.exit_code as i64`), so the two directions of one procedure agree by
 // derivation rather than by two people writing the same expression.
-fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: Bool) -> String {
+fn emit_shell_channel_expr(channel: ShellResultChannel, is_optional: Bool, deadline_taken: Bool) -> String {
   let base = match channel {
     ShellChanStdout => "stdout.clone()"
     ShellChanStderr => "stderr.clone()"
-    ShellChanExitSuccess => "output.status.success()"
-    ShellChanExitCode => "(output.status.code().unwrap_or(-1) as i64)"
+    ShellChanExitSuccess =>
+      if deadline_taken { "if __overran { false } else { output.status.success() }" }
+      else { "output.status.success()" }
+    ShellChanExitCode =>
+      if deadline_taken { "(if __overran { (-1i64) } else { (output.status.code().unwrap_or(-1) as i64) })" }
+      else { "(output.status.code().unwrap_or(-1) as i64)" }
     ShellChanStdoutLines =>
       rust_shared_wrap_ctor(inner_expr: "stdout.lines().filter(|l| !l.is_empty()).map(|l| l.trim().to_string()).collect()")
     ShellChanStderrTruncated => "stderr_truncated"
     ShellChanStderrTotalBytes => "stderr_total_bytes"
     ShellChanStderrRetainedBytes => "stderr_retained_bytes"
-    // THE TWO DEADLINE CHANNELS ARE NOT REALIZED ON THIS TARGET. They are NOT given a placeholder
-    // value and not swept into a wildcard: they route through the SAME typed refusal the emit gate
-    // uses, so a compiled body that ever reached here would carry the error expression naming the
-    // channel and the target rather than an answer. What sits below its ceiling here, why, and what
-    // would close it is a row, not a comment:
+    // THE TWO DEADLINE CHANNELS are realized on this target ONLY on a leg that declares the
+    // overrun/wall-deadline result pair (deadline_taken), where they read the per-leg wait's own
+    // bindings -- `__overran` is true only when the timer fired and the group kill succeeded, and
+    // `__wall_deadline_seconds` echoes the declared ceiling. When NOT on such a leg they keep the
+    // SAME typed refusal the emit gate uses -- no placeholder, no wildcard. Ceiling, cause and what
+    // closes it are a row, not a comment:
     // @ref(gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall::compiled_shell_leg_deadline_enforcement_stall)
-    ShellChanOverran => emit_unrealizable_shell_channel(channel: ShellChanOverran)
-    ShellChanWallDeadlineSeconds => emit_unrealizable_shell_channel(channel: ShellChanWallDeadlineSeconds)
+    // `overran` is a non-optional Bool read from the wait; `wall_deadline_seconds` is the declared
+    // Optional<Second> ceiling echoed back (the interpreter echoes `second.clone()`), so it is read
+    // from the wait's own Option<Second> binding -- NOT wrapped again by the optional-stream wrapper.
+    ShellChanOverran =>
+      if deadline_taken { "__overran" } else { emit_unrealizable_shell_channel(channel: ShellChanOverran) }
+    ShellChanWallDeadlineSeconds =>
+      if deadline_taken { "__wall_deadline_seconds" } else { emit_unrealizable_shell_channel(channel: ShellChanWallDeadlineSeconds) }
   }
+  // The overrun/wall-deadline pair read the wait's own bindings and carry their own presence/absence,
+  // so they bypass the optional-stream wrapper entirely (`wall_deadline_seconds` is already
+  // Option<Second>; wrapping it in Some would make it always-present).
+  if deadline_taken {
+    match channel {
+      ShellChanOverran => "__overran"
+      ShellChanWallDeadlineSeconds => "__wall_deadline_seconds"
+      _ => default_shell_channel_wrapper(channel: channel, is_optional: is_optional, base: base)
+    }
+  } else {
+    default_shell_channel_wrapper(channel: channel, is_optional: is_optional, base: base)
+  }
+}
+
+fn default_shell_channel_wrapper(channel: ShellResultChannel, is_optional: Bool, base: String) -> String {
   // An optional stdout or stderr field is present only when the command succeeded, as the
   // interpreter's map_shell_outputs reads it: a declared answer arm for a non-zero status (above) has
   // no captured value to offer, so it is None rather than the text the failed command printed.

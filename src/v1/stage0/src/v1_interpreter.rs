@@ -21108,10 +21108,9 @@ fn kill_shell_process_group(pid: u32) -> Result<(), crate::process_group::Unsign
 
 /// A group kill that was REFUSED is not a killed group: the child is still ours and running, so the
 /// leg cannot report an overrun as if its group had died. Typed and located, never a widened signal.
-fn shell_group_kill_refused(
-    argv0: &str,
-    refusal: crate::process_group::UnsignalablePid,
-) -> InterpError {
+/// The `refusal` is the `UnsignalablePid` display, carried as a `str` so the caller reaches it
+/// through the shared wait helper's outcome (the runtime layer does not name that `pub(crate)` type).
+fn shell_group_kill_refused(argv0: &str, refusal: &str) -> InterpError {
     InterpError::TypeError {
         msg: format!("wall-deadline kill of '{argv0}' refused: {refusal}"),
     }
@@ -21140,7 +21139,11 @@ fn wait_child_honoring_wall_deadline(
     stderr_policy: bounded_shell_host_drain::StreamCapturePolicy,
     leg_deadline: Option<std::time::Duration>,
 ) -> InterpResult<(Option<bounded_shell_host_drain::ShellCaptureResult>, bool)> {
-    // Neither bound armed: plain bounded capture, never an overrun.
+    // Neither bound armed: plain bounded capture, never an overrun. The child was
+    // left in the caller's foreground group (no `process_group(0)` was armed,
+    // because `configure_shell_process_group_for_wall_kill` arms a group only when
+    // a ceiling exists), so Ctrl-C still reaches it and its ssh/sshpass children —
+    // the exact behavior from before the per-leg deadline existed.
     if leg_deadline.is_none() && ctx.witness_wall_deadline.get().is_none() {
         return bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy)
             .map(|output| (Some(output), false))
@@ -21149,95 +21152,54 @@ fn wait_child_honoring_wall_deadline(
             });
     }
 
-    let pid = child.id();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || {
-        let result =
-            bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy);
-        let _ = tx.send(result);
-    });
-
-    // The per-leg clock starts when the child is ours, independent of the outer budget.
-    let leg_start = std::time::Instant::now();
-
-    loop {
-        // OUTER bound: still a refusal, never a per-leg overrun.
-        if let Some(err) = ctx.wall_deadline_exceeded_error() {
-            if let Err(refusal) = kill_shell_process_group(pid) {
-                // No signal was sent, so the drain cannot be expected to end: detach it and
-                // refuse with the located cause rather than waiting on a child nobody killed.
-                drop(worker);
-                return Err(shell_group_kill_refused(argv0, refusal));
-            }
-            // The settlement is BOUNDED, under the same contract as the per-leg trip below. A
-            // descendant that escaped the group with `setsid` can hold a stream open, so the
-            // drain worker may never return; the unconditional `worker.join()` that followed the
-            // 2s grace waited forever, delaying the outer refusal without changing it. Settle on
-            // the grace, and if the worker has not returned, detach it.
-            if rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok() {
-                let _ = worker.join();
-            } else {
-                drop(worker);
-            }
-            return Err(err);
+    // At least one bound is armed: hand the whole wait to the ONE shared
+    // authoring (`bounded_shell_host_drain::wait_child_honoring_leg_deadline`),
+    // which sequences the reused primitives — `capture_child_output` for the
+    // concurrent bounded drain and `process_group::signal_process_group` for the
+    // SIGKILL of the group — into the rule, and returns a structured outcome that
+    // keeps an overrun (a VALUE), a refused kill (NOT a value), an outer refusal
+    // (NOT an overrun) and a wait failure (an ERROR) from ever being conflated.
+    // The outer whole-receipt witness budget arrives as a closure so `InterpContext`
+    // never crosses the runtime seam; every `InterpError` below is the interpreter's
+    // own phrasing, preserved byte-for-byte from before the extraction.
+    let mut outer_poll = || -> bounded_shell_host_drain::OuterPoll {
+        if ctx.wall_deadline_exceeded_error().is_some() {
+            return bounded_shell_host_drain::OuterPoll::Elapsed;
         }
-        // PER-LEG bound: its trip is a value. Kill the group, drain, report overran.
-        if let Some(leg) = leg_deadline {
-            if leg_start.elapsed() >= leg {
-                if let Err(refusal) = kill_shell_process_group(pid) {
-                    // An overrun is a value only when the group was killed; this one was not.
-                    drop(worker);
-                    return Err(shell_group_kill_refused(argv0, refusal));
-                }
-                // The drain worker returns once the killed child's pipes close.
-                let captured = match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-                    Ok(Ok(output)) => {
-                        let _ = worker.join();
-                        Some(output)
-                    }
-                    _ => {
-                        // Drain did not return within the grace period. Detach the worker: it
-                        // holds a reference to the (killed) child's pipes and may never finish
-                        // (e.g. a setsid daemon holding stderr). Dropping the JoinHandle
-                        // detaches; the thread is cleaned up when the process exits.
-                        drop(worker);
-                        // An overrun is a VALUE, not an error. The streams are empty because
-                        // the drain never returned; the caller sees overran=true with the
-                        // deadline intact, never an InterpError.
-                        None
-                    }
-                };
-                return Ok((captured, true));
-            }
+        bounded_shell_host_drain::OuterPoll::Wait(std::time::Duration::from_millis(
+            ctx.wall_deadline_remaining_ms().unwrap_or(u64::MAX),
+        ))
+    };
+    match bounded_shell_host_drain::wait_child_honoring_leg_deadline(
+        child,
+        stdout_policy,
+        stderr_policy,
+        leg_deadline,
+        Some(&mut outer_poll),
+    ) {
+        bounded_shell_host_drain::LegWait::Exited { captured } => Ok((Some(captured), false)),
+        bounded_shell_host_drain::LegWait::Overrun { captured } => Ok((captured, true)),
+        bounded_shell_host_drain::LegWait::OuterElapsed => {
+            // The interpreter owns the typed outer refusal; the poll reported
+            // Elapsed precisely because the witness budget is exceeded, so ask for
+            // the very error the outer bound produced before the extraction.
+            Err(ctx
+                .wall_deadline_exceeded_error()
+                .expect("outer poll reported Elapsed, so the witness budget is exceeded"))
         }
-        // Poll at min(outer remaining, leg remaining, 250ms) so neither bound is overslept.
-        let outer_ms = ctx.wall_deadline_remaining_ms().unwrap_or(u64::MAX);
-        let leg_ms = leg_deadline.map_or(u64::MAX, |d| {
-            let total = d.as_millis() as u64;
-            let elapsed = leg_start.elapsed().as_millis() as u64;
-            total.saturating_sub(elapsed)
-        });
-        let budget = outer_ms.min(leg_ms);
-        let poll = std::time::Duration::from_millis(budget.min(250).max(1));
-        match rx.recv_timeout(poll) {
-            Ok(Ok(output)) => {
-                let _ = worker.join();
-                return Ok((Some(output), false));
-            }
-            Ok(Err(e)) => {
-                let _ = worker.join();
-                return Err(InterpError::TypeError {
-                    msg: format!("failed to wait on '{}': {}", argv0, e),
-                });
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = worker.join();
-                return Err(InterpError::TypeError {
-                    msg: format!("shell wait worker for '{}' disconnected", argv0),
-                });
-            }
+        bounded_shell_host_drain::LegWait::KillRefused { refusal } => {
+            Err(shell_group_kill_refused(argv0, &refusal))
         }
+        bounded_shell_host_drain::LegWait::WaitFailed(
+            bounded_shell_host_drain::WaitFailedCause::Io(cause),
+        ) => Err(InterpError::TypeError {
+            msg: format!("failed to wait on '{}': {}", argv0, cause),
+        }),
+        bounded_shell_host_drain::LegWait::WaitFailed(
+            bounded_shell_host_drain::WaitFailedCause::Disconnected,
+        ) => Err(InterpError::TypeError {
+            msg: format!("shell wait worker for '{}' disconnected", argv0),
+        }),
     }
 }
 
