@@ -1,15 +1,10 @@
 module test.claim.fsf_spelling_resolves_as_kernel_keyed_container_witness
 
-import std.types { String, Bool, Int, List }
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  fixture_source,
-  compile_fixture
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture, row_completed_emission
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -22,32 +17,29 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // The fixture supplies its own FinitelySupportedFunction declaration (a manifest has no corpus
 // roots). The function dispatches the map_keys method on a parameter annotated with the spelling:
 // it compiles only if the annotation resolved as the keyed container.
+//
+// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the
+// port hands the same bytes to the tested runner realization through a hermetic manifest
+// (family B). `fsk_completed_clean` (Completed arm: no diagnostics, emitted files, positive
+// module count) becomes `row_completed_emission`, which asserts that same completed-emission
+// bracket — and the claim is no longer satisfied by the mere absence of a refusal.
 
 data fsk_definer_source: String = "module fsk.definer\n\ntype FinitelySupportedFunction<key, value> {\n  support: List<key>\n  codomain: List<value>\n}\n"
 
 data fsk_user_source: String = "module fsk.user\n\nimport fsk.definer { FinitelySupportedFunction }\n\nfn fsk_keys(m: FinitelySupportedFunction<String, Int>) -> List<String> {\n  m |> map_keys\n}\n"
 
-fn fsk_run() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("fsk/definer.dag", fsk_definer_source),
-      fixture_source("fsk/user.dag", fsk_user_source)
+fn fsk_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "fsk/definer.dag", content: fsk_definer_source),
+      inline_fixture_module_at(path: "fsk/user.dag", content: fsk_user_source)
     ],
     entry: "fsk/user.dag"
-  })
-}
-
-fn fsk_completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, resolved_rust_functions: _, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(rows) == 0 && count(files) > 0 && n > 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+  )
 }
 
 // THE DISCRIMINATING RED/GREEN: without the resolver rule the receiver is a struct and map_keys
 // does not dispatch (refused); with it the compile is clean.
-test fn a_directly_spelled_finitely_supported_function_receiver_dispatches_map_keys() -> Bool {
-  fsk_completed_clean(fsk_run())
+test fn a_directly_spelled_finitely_supported_function_receiver_dispatches_map_keys() -> CompileFixtureRow {
+  row_completed_emission(fsk_manifest())
 }
