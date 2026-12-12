@@ -335,22 +335,49 @@ fn rfm_read_entry_home() -> HomeModuleRead {
   }
 }
 
-// THE INHABITANCE CLAIM: the real entry home's declared test functions ARE the functions the
-// freeze lists for that path ARE the functions both run sightings carry. An unread home answers
-// the empty list and is NOT credited -- a read that refused cannot agree with a nonempty
-// sighting (absence is not agreement), and the non-emptyness conjunct refuses a vacuous join.
+// THE INHABITANCE CLAIM, corrected shape (review 17909 round 2): the two FrozenResolverRunSighting
+// records are HISTORICAL — at 898378e1133c and be2338796663 the entry really declared all six
+// functions, so their carriers keep the six-function historical populations and the pair relation
+// above stays on those historical subjects. What the REAL home declares TODAY is the CURRENT
+// SURVIVING POPULATION, derived separately through the one keyed read and joined to the CURRENT
+// freeze ledger: the declared functions are exactly what the freeze lists for the entry path, they
+// are non-empty (an unread home answers [] and is not credited), and every survivor is a name both
+// historical sightings carry (survival, not invention).
+fn contains_name(names: List<String>, name: String) -> Bool {
+  fold_list(
+    xs: names,
+    empty: false,
+    cons: (acc, n) => if acc { true } else { n == name },
+  )
+}
+
+fn current_survivors(carried: List<String>, declared: List<String>) -> List<String> {
+  fold_list(
+    xs: carried,
+    empty: [],
+    cons: (acc, n) => if contains_name(declared, n) { list_snoc_item(xs: acc, item: n) } else { acc },
+  )
+}
+
+// THE SUPPLIED CURRENT DECLARED LIST, shaped like the keyed read's output. The inhabitance claim
+// alone touches the real home; these supplied inputs let the survivor predicate run under test in
+// the controls below. The list equals what the real read returns at this revision — the inhabitance
+// claim is what pins that (it joins the real read to the same freeze list these controls use).
+fn rfm_supplied_current_declared() -> List<String> {
+  ["decl_ref_refuses_ambiguous_binding"]
+}
+
 test fn the_entry_home_read_carries_exactly_the_sighting_functions() -> Bool {
   let declared = rfm_home_fn_names(read: rfm_read_entry_home())
   let frozen_run = declaration_reference_cites_a_declaration_nothing_resolved_frozen_run
   let restored_run = declaration_reference_cites_a_declaration_nothing_resolved_restored_run
   length(xs: declared) > 0
     && lists_agree(left: declared, right: frozen_functions_for(entry_file: frozen_run.entry_file))
-    && lists_agree(left: declared, right: frozen_run.functions)
-    && lists_agree(left: declared, right: restored_run.functions)
+    && all(declared, f => contains_name(names: frozen_run.functions, name: f))
+    && all(declared, f => contains_name(names: restored_run.functions, name: f))
 }
 
-// THE FROZEN SIDE: the entry is carried by the freeze, and the frozen run sighting claims
-// exactly the functions the freeze lists for that path. (Verbatim from 3839fd3e9b7^.)
+// THE FROZEN SIDE: the entry is carried by the freeze (verbatim from 3839fd3e9b7^).
 test fn the_frozen_run_sighting_names_an_entry_the_freeze_actually_carries() -> Bool {
   length(
     xs: frozen_functions_for(
@@ -359,46 +386,59 @@ test fn the_frozen_run_sighting_names_an_entry_the_freeze_actually_carries() -> 
   ) > 0
 }
 
+// THE FROZEN SIDE, survivor grain: of what the historical frozen sighting claims, the functions
+// that STILL EXIST in the real home are exactly the functions the current freeze lists for the
+// path. Re-subjected from the verbatim body (which compared carrier to ledger across revisions and
+// was the recorded red at commit 1: six historical names against a one-name post-deletion ledger):
+// history is kept on its own subjects; only survivors join the current grain.
 test fn the_frozen_run_sighting_claims_exactly_the_functions_the_freeze_lists() -> Bool {
+  let frozen_run = declaration_reference_cites_a_declaration_nothing_resolved_frozen_run
   lists_agree(
-    left: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions,
-    right: frozen_functions_for(
-      entry_file: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.entry_file,
-    ),
+    left: current_survivors(carried: frozen_run.functions, declared: rfm_supplied_current_declared()),
+    right: frozen_functions_for(entry_file: frozen_run.entry_file),
   )
 }
 
-// DISCRIMINATING PAIR against a claim that drifts from the ledger: a function the freeze does
-// not list for that entry refuses the comparison, so the carrier cannot grow a parked function
-// of its own. (Verbatim from 3839fd3e9b7^.)
-test fn a_function_the_freeze_does_not_list_refuses_that_sighting() -> Bool {
-  let invented = [
-    "decl_ref_resolves_node_kind_authority",
-    "decl_ref_resolves_decl_ref_constructor",
-    "decl_ref_refuses_module_absent",
-    "decl_ref_refuses_declaration_absent",
-    "decl_ref_refuses_ambiguous_binding",
-    "decl_ref_refuses_named_field_absent",
-    "decl_ref_refuses_a_name_that_was_never_written",
-  ]
-  lists_agree(
-    left: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions,
-    right: frozen_functions_for(entry_file: "dag/test/claim/long/decl_ref_resolution_witness.dag"),
-  )
-    && !(lists_agree(
-      left: invented,
-      right: frozen_functions_for(entry_file: "dag/test/claim/long/decl_ref_resolution_witness.dag"),
-    ))
-}
-
-// THE RESTORED (AFTER) SIDE of the same instrument fact. (Verbatim from 3839fd3e9b7^.)
+// THE RESTORED (AFTER) SIDE, same survivor grain (re-subjected from the verbatim body for the same
+// recorded reason).
 test fn the_restored_run_sighting_claims_exactly_the_functions_the_freeze_lists() -> Bool {
+  let restored_run = declaration_reference_cites_a_declaration_nothing_resolved_restored_run
   lists_agree(
-    left: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.functions,
-    right: frozen_functions_for(
-      entry_file: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.entry_file,
-    ),
+    left: current_survivors(carried: restored_run.functions, declared: rfm_supplied_current_declared()),
+    right: frozen_functions_for(entry_file: restored_run.entry_file),
   )
+}
+
+// DISCRIMINATING PAIR against a claim that drifts from the ledger: the survivor projection agrees
+// with the freeze, and adding a function the freeze does not list — the never-written name, plus
+// the five names that died with the layer-0 deletion — refuses the same comparison. The five lost
+// names must also be absent from the current projection: survival, not memory.
+test fn a_function_the_freeze_does_not_list_refuses_that_sighting() -> Bool {
+  let frozen_run = declaration_reference_cites_a_declaration_nothing_resolved_frozen_run
+  let survivors = current_survivors(carried: frozen_run.functions, declared: rfm_supplied_current_declared())
+  let ledger = frozen_functions_for(entry_file: frozen_run.entry_file)
+  lists_agree(left: survivors, right: ledger)
+    && !(lists_agree(
+      left: list_snoc_item(xs: survivors, item: "decl_ref_refuses_a_name_that_was_never_written"),
+      right: ledger,
+    ))
+    && !(contains_name(names: survivors, name: "decl_ref_resolves_node_kind_authority"))
+    && !(contains_name(names: survivors, name: "decl_ref_resolves_decl_ref_constructor"))
+    && !(contains_name(names: survivors, name: "decl_ref_refuses_module_absent"))
+    && !(contains_name(names: survivors, name: "decl_ref_refuses_declaration_absent"))
+    && !(contains_name(names: survivors, name: "decl_ref_refuses_named_field_absent"))
+}
+
+// SUPPLIED NEGATIVE: a sighting whose survivors match nothing current cannot agree with a ledger
+// that lists the surviving grain — the empty projection refuses. (Shaped like the home-deletion
+// day: carriers that remember only dead names agree with no current ledger.)
+test fn a_sighting_whose_survivors_match_nothing_refuses_the_join() -> Bool {
+  let stale_home = ["a_test_function_the_home_no_longer_declares"]
+  current_survivors(carried: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions, declared: stale_home) == []
+    && !(lists_agree(
+      left: current_survivors(carried: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions, declared: stale_home),
+      right: frozen_functions_for(entry_file: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.entry_file),
+    ))
 }
 
 // A run record whose entry no deferral carries refuses the identity join: the empty ledger
