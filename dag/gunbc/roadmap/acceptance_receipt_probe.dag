@@ -24,8 +24,19 @@ module gunbc.roadmap.acceptance_receipt_probe
 
 import std.types { String, Bool, List, NonEmptyStr }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.content_hash { serialize_content_hash, Fnv1a64 }
-import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, node_criteria_digest }
+import std.algebra { trim }
+import std.content_hash { serialize_content_hash, Fnv1a64, Fnv1a64Structural, Fnv1a64StructuralDigestHex }
+import gunbc.roadmap.roadmap_model {
+  RoadmapNode, RoadmapNodeId, node_criteria_digest, RoadmapAcceptanceReceipt,
+}
+import gunbc.roadmap.roadmap_status {
+  RedControlEvidence, HandbackEvidence, RedControlExecuted, HandbackDelivered,
+  RedObservation, RedProbe, RedObservedOnMain,
+}
+import gunbc.roadmap.roadmap_operator_acceptance {
+  roadmap_operator_acceptance_receipt_line, roadmap_operator_acceptance_line_parse,
+  RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused,
+}
 import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
 
 fn probe_id(s: String) -> RoadmapNodeId {
@@ -97,5 +108,100 @@ fn criteria_digest_check_cli(node: String, expected: String) -> ProcessExit {
           "criteria_digest_check_cli: ", node,
           " has one matched row but it did not project a head; no digest comparison is made"], "") }
     }
+  }
+}
+
+// ---- The canonical acceptance line, written by gunbc's OWN writer ---------------------------------
+
+// The digest authority's own value for the declared row; a row with no ticket line gets the zeros, which
+// makes the writer's line refuse rather than close on an unhashable criteria.
+fn digest_of(node: String) -> Fnv1a64Structural {
+  match first(rows_named(id: node)) {
+    Present { value: rn } => match node_criteria_digest(rn: rn) {
+      Present { value: d } => d
+      Absent => Fnv1a64Structural { digest: "0000000000000000" as Fnv1a64StructuralDigestHex }
+    }
+    Absent => Fnv1a64Structural { digest: "0000000000000000" as Fnv1a64StructuralDigestHex }
+  }
+}
+
+fn further_list(joined: String) -> List<NonEmptyStr> {
+  map(filter(split(s: joined, delimiter: "|"), s => trim(s) != ""), s => trim(s) as NonEmptyStr)
+}
+
+// The receipt is BUILT, never dictated: the criteria_digest comes from node_criteria_digest over the row
+// gunbc.roadmap.roadmap_authority declares, so the line cannot carry a retyped or stale digest.
+fn receipt_for(
+  node: String, witness_module: String, witness_fn: String, executed_on: String,
+  red_kind: String, red_at: String, red_base: String, green_at: String, probe_ref: String,
+  first_artifact: String, further_artifacts: String, accepted_by: String, accepted_on: String
+) -> RoadmapAcceptanceReceipt {
+  let observation = if red_kind == "probe" {
+    RedProbe {
+      red_at: red_at, red_base: red_base, green_at: green_at, probe_ref: probe_ref as NonEmptyStr }
+  } else {
+    RedObservedOnMain { red_at: red_at, green_at: green_at }
+  }
+  RoadmapAcceptanceReceipt {
+    node: probe_id(s: node),
+    criteria_digest: digest_of(node: node),
+    red_control: RedControlExecuted {
+      witness_module: witness_module as NonEmptyStr,
+      witness_fn: witness_fn as NonEmptyStr,
+      executed_on: executed_on as NonEmptyStr,
+      observation: observation,
+    },
+    handback: HandbackDelivered {
+      first_artifact: first_artifact as NonEmptyStr,
+      further_artifacts: further_list(joined: further_artifacts),
+    },
+    accepted_by: accepted_by as NonEmptyStr,
+    accepted_on: accepted_on as NonEmptyStr,
+  }
+}
+
+// PRINTS the canonical line, emitted by gunbc.roadmap.roadmap_operator_acceptance::
+// roadmap_operator_acceptance_receipt_line — the same member builder the event log nests its receipt with,
+// so member order and spelling are the writer's, not this probe's.
+fn acceptance_line_print_cli(
+  node: String, witness_module: String, witness_fn: String, executed_on: String,
+  red_kind: String, red_at: String, red_base: String, green_at: String, probe_ref: String,
+  first_artifact: String, further_artifacts: String, accepted_by: String, accepted_on: String
+) -> ProcessExit {
+  let line = roadmap_operator_acceptance_receipt_line(
+    receipt: receipt_for(
+      node: node, witness_module: witness_module, witness_fn: witness_fn, executed_on: executed_on,
+      red_kind: red_kind, red_at: red_at, red_base: red_base, green_at: green_at, probe_ref: probe_ref,
+      first_artifact: first_artifact, further_artifacts: further_artifacts,
+      accepted_by: accepted_by, accepted_on: accepted_on))
+  if line == "" {
+    ExitFailure {
+      code: 1,
+      reason: join(["acceptance_line_print_cli: ", node,
+        " has no closable line — the writer refuses an evidence-free receipt (empty red control or undelivered handback)"], "") }
+  } else {
+    ExitFailure { code: 1, reason: line }
+  }
+}
+
+// READS it back through the event log's OWN reader: exit 0 only when
+// roadmap_operator_acceptance_line_parse admits the line as AcceptanceLineParsed.
+fn acceptance_line_check_cli(
+  node: String, witness_module: String, witness_fn: String, executed_on: String,
+  red_kind: String, red_at: String, red_base: String, green_at: String, probe_ref: String,
+  first_artifact: String, further_artifacts: String, accepted_by: String, accepted_on: String
+) -> ProcessExit {
+  let line = roadmap_operator_acceptance_receipt_line(
+    receipt: receipt_for(
+      node: node, witness_module: witness_module, witness_fn: witness_fn, executed_on: executed_on,
+      red_kind: red_kind, red_at: red_at, red_base: red_base, green_at: green_at, probe_ref: probe_ref,
+      first_artifact: first_artifact, further_artifacts: further_artifacts,
+      accepted_by: accepted_by, accepted_on: accepted_on))
+  match roadmap_operator_acceptance_line_parse(text: line) {
+    AcceptanceLineParsed { line: _ } => ExitSuccess
+    AcceptanceLineRefused { reason: why } => ExitFailure {
+      code: 1,
+      reason: join(["acceptance_line_check_cli: the log's reader refused its own writer's line for ",
+        node, ": ", why as String, " || line=", line], "") }
   }
 }
