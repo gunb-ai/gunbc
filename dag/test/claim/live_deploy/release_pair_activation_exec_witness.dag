@@ -183,7 +183,7 @@ import gunbc.live_deploy.apply_receipt {
   live_deploy_transaction_refusal_schema,
   live_deploy_transaction_refusal_json,
   live_deploy_apply_receipt_dir_for,
-  live_deploy_apply_receipt_artifact_path_for,
+  live_deploy_transaction_refusal_path_for,
 }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.release_pair_activation {
@@ -2887,7 +2887,7 @@ test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt
   }
   let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
   let docs = filter(listing.split("\n"), n => n != "")
-  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_apply_receipt_artifact_path_for(instance_id: instance_id)]))
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
   let classified = length(docs) == 1 &&
     (match classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
       ReceiptDocumentRefusal { name: _ } => true
@@ -2917,7 +2917,7 @@ test fn witness_retraction_fold_entry_refusal_refuses_with_no_effects() -> Bool 
         && string_contains(s: r, pattern: "no lease, no effects")
     ExitSuccess => false
   }
-  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_apply_receipt_artifact_path_for(instance_id: instance_id)]))
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   ok && string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet")
 }
@@ -2932,11 +2932,20 @@ test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_th
   let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
-  let child_doc = live_deploy_apply_receipt_artifact_path_for(instance_id: instance_id)
-  let planted = w_exec_ok(w_argv(
-    program: w_uncataloged(name: "sh"),
-    arguments: ["-c", "printf '%s\\n' '{\"schema\":\"gunbc.live-deploy-receipt/1\",\"kind\":\"apply\"}' > \"$1\"", "sh", child_doc],
-  ))
+  let child_doc = join([dir, "/live_deploy_receipt.json"], "")
+  let planted = Filesystem.Write(
+    path: child_doc,
+    content: serialize_json(v: live_deploy_transaction_refusal_json(r: LiveDeployTransactionRefusalReceipt {
+      schema: live_deploy_transaction_refusal_schema,
+      transaction: "live_deploy_retract_prod_role_transaction_wet",
+      target: "srv1",
+      instance_id: instance_id,
+      arm: "ChildRefusal",
+      detail: "the child decided NotConverged and said so itself",
+      completed_at: "1970-01-01T00:00:00Z",
+      receipt_identity: "",
+    })),
+  )
   let e = live_deploy_retraction_gate_verdict_exit(
     deployment: deployment,
     verdict: OuterFailed { exit_code: 9, stderr: "boom" },
@@ -2949,8 +2958,10 @@ test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_th
     ExitSuccess => false
   }
   let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [child_doc]))
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
   let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
-  planted && ok && string_contains(s: body, pattern: "gunbc.live-deploy-receipt/1")
+  planted.success && ok && string_contains(s: body, pattern: "ChildRefusal") && length(docs) == 1
 }
 
 test fn witness_pair_deliver_observe_refuses_an_unaddressable_repo_root() -> Bool {
