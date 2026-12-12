@@ -1,9 +1,11 @@
 module gunbc.roadmap.roadmap_validation_oracle
 
 import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
+import std.algebra { trim }
 import std.content_hash {
   ContentHash,
   Fnv1a64Structural,
+  parse_content_hash,
   content_hash_atom,
   content_hash_combine_structural,
   content_hash_tagged_structural,
@@ -77,6 +79,8 @@ import extdeps.languages.json.parse {
   JsonDocumentUnreadable,
   json_document_gap_text,
   json_object_unique_member,
+  JsonArray,
+  JsonObject,
   JsonMemberFound,
   JsonMemberAbsent,
   JsonMemberDuplicated,
@@ -873,82 +877,620 @@ fn validation_refusal_cause_detail(cause: ValidationRefusalCause) -> String {
   }
 }
 
+// THE CHANGE-WINDOW REFUSAL, WRITTEN AND READ BACK ARM FOR ARM. A change-window refusal is where a
+// verification receipt most often carries its cause -- the affected-set window is prepared just before
+// the command is submitted -- and the four arms ask for four different remedies (re-observe the merge
+// base, re-derive the target generation, re-resolve the head object id, re-write the window receipt),
+// so the arm is the fact and the rendered sentence is only its display. The two observation-carrying
+// arms carry their observation's own arm and scalar fields; the OBSERVED arm of each observation sum
+// is refused at the parse, because an observation that succeeded is not a refusal -- which is the same
+// stance change_window_preparation_refusal_detail takes when it labels that arm unreachable.
+fn git_merge_base_observation_fields(observation: GitMergeBaseObservation) -> JsonValue {
+  match observation {
+    GitMergeBaseObserved { target: _, target_generation: _, base: _, head: _ } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "observed")),
+      ])
+    GitMergeBaseProgramUnavailable { program, reason } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "program-unavailable")),
+        json_kv(key: "program", value: json_string(s: program)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ])
+    GitMergeBaseExecutionFailed { program, exit_code, stdout, stderr } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "execution-failed")),
+        json_kv(key: "program", value: json_string(s: program)),
+        json_kv(key: "exit_code", value: json_string(s: to_string(exit_code))),
+        json_kv(key: "stdout", value: json_string(s: stdout)),
+        json_kv(key: "stderr", value: json_string(s: stderr)),
+      ])
+    GitMergeBaseOutputMalformed { stdout } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "output-malformed")),
+        json_kv(key: "stdout", value: json_string(s: stdout)),
+      ])
+  }
+}
+
+fn git_target_generation_observation_fields(observation: GitTargetGenerationObservation) -> JsonValue {
+  match observation {
+    GitTargetGenerationObserved { generation: _ } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "observed")),
+      ])
+    GitTargetGenerationProgramUnavailable { program, reason } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "program-unavailable")),
+        json_kv(key: "program", value: json_string(s: program)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ])
+    GitTargetGenerationExecutionFailed { program, exit_code, stdout, stderr } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "execution-failed")),
+        json_kv(key: "program", value: json_string(s: program)),
+        json_kv(key: "exit_code", value: json_string(s: to_string(exit_code))),
+        json_kv(key: "stdout", value: json_string(s: stdout)),
+        json_kv(key: "stderr", value: json_string(s: stderr)),
+      ])
+    GitTargetGenerationOutputMalformed { stdout } =>
+      json_object(members: [
+        json_kv(key: "observation_kind", value: json_string(s: "output-malformed")),
+        json_kv(key: "stdout", value: json_string(s: stdout)),
+      ])
+  }
+}
+
+fn git_merge_base_observation_decode(fields: JsonValue) -> GitMergeBaseObservation? {
+  match validation_refusal_cause_field(fields: fields, key: "observation_kind") {
+    Absent => none
+    Present { value: kind } =>
+      if kind == "program-unavailable" {
+        match validation_refusal_cause_field(fields: fields, key: "program") {
+          Absent => none
+          Present { value: program } =>
+            match validation_refusal_cause_field(fields: fields, key: "reason") {
+              Absent => none
+              Present { value: reason } =>
+                Present {
+                  value: GitMergeBaseProgramUnavailable { program: program, reason: reason },
+                }
+            }
+        }
+      } else if kind == "execution-failed" {
+        match validation_refusal_cause_field(fields: fields, key: "program") {
+          Absent => none
+          Present { value: program } =>
+            match validation_refusal_cause_field(fields: fields, key: "exit_code") {
+              Absent => none
+              Present { value: exit_code_text } =>
+                match parse_int(s: exit_code_text) {
+                  Absent => none
+                  Present { value: exit_code } =>
+                    match validation_refusal_cause_field(fields: fields, key: "stdout") {
+                      Absent => none
+                      Present { value: stdout } =>
+                        match validation_refusal_cause_field(fields: fields, key: "stderr") {
+                          Absent => none
+                          Present { value: stderr } =>
+                            Present {
+                              value: GitMergeBaseExecutionFailed {
+                                program: program,
+                                exit_code: exit_code,
+                                stdout: stdout,
+                                stderr: stderr,
+                              },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+      } else if kind == "output-malformed" {
+        match validation_refusal_cause_field(fields: fields, key: "stdout") {
+          Absent => none
+          Present { value: stdout } =>
+            Present { value: GitMergeBaseOutputMalformed { stdout: stdout } }
+        }
+      } else {
+        // "observed" and any word nobody emits: a merge base that WAS observed is not a refusal.
+        none
+      }
+  }
+}
+
+fn git_target_generation_observation_decode(fields: JsonValue) -> GitTargetGenerationObservation? {
+  match validation_refusal_cause_field(fields: fields, key: "observation_kind") {
+    Absent => none
+    Present { value: kind } =>
+      if kind == "program-unavailable" {
+        match validation_refusal_cause_field(fields: fields, key: "program") {
+          Absent => none
+          Present { value: program } =>
+            match validation_refusal_cause_field(fields: fields, key: "reason") {
+              Absent => none
+              Present { value: reason } =>
+                Present {
+                  value: GitTargetGenerationProgramUnavailable { program: program, reason: reason },
+                }
+            }
+        }
+      } else if kind == "execution-failed" {
+        match validation_refusal_cause_field(fields: fields, key: "program") {
+          Absent => none
+          Present { value: program } =>
+            match validation_refusal_cause_field(fields: fields, key: "exit_code") {
+              Absent => none
+              Present { value: exit_code_text } =>
+                match parse_int(s: exit_code_text) {
+                  Absent => none
+                  Present { value: exit_code } =>
+                    match validation_refusal_cause_field(fields: fields, key: "stdout") {
+                      Absent => none
+                      Present { value: stdout } =>
+                        match validation_refusal_cause_field(fields: fields, key: "stderr") {
+                          Absent => none
+                          Present { value: stderr } =>
+                            Present {
+                              value: GitTargetGenerationExecutionFailed {
+                                program: program,
+                                exit_code: exit_code,
+                                stdout: stdout,
+                                stderr: stderr,
+                              },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+      } else if kind == "output-malformed" {
+        match validation_refusal_cause_field(fields: fields, key: "stdout") {
+          Absent => none
+          Present { value: stdout } =>
+            Present { value: GitTargetGenerationOutputMalformed { stdout: stdout } }
+        }
+      } else {
+        none
+      }
+  }
+}
+
+fn change_window_preparation_refusal_fields(refusal: ChangeWindowPreparationRefusal) -> JsonValue {
+  match refusal {
+    ChangeWindowMergeBaseRefused { observation } =>
+      json_object(members: [
+        json_kv(key: "refusal_kind", value: json_string(s: "merge-base-refused")),
+        json_kv(
+          key: "observation",
+          value: git_merge_base_observation_fields(observation: observation),
+        ),
+      ])
+    ChangeWindowTargetGenerationRefused { observation } =>
+      json_object(members: [
+        json_kv(key: "refusal_kind", value: json_string(s: "target-generation-refused")),
+        json_kv(
+          key: "observation",
+          value: git_target_generation_observation_fields(observation: observation),
+        ),
+      ])
+    ChangeWindowHeadObjectIdRefused { head_hex } =>
+      json_object(members: [
+        json_kv(key: "refusal_kind", value: json_string(s: "head-object-id-refused")),
+        json_kv(key: "head_hex", value: json_string(s: head_hex)),
+      ])
+    ChangeWindowPersistenceRefused { path, cause } =>
+      json_object(members: [
+        json_kv(key: "refusal_kind", value: json_string(s: "persistence-refused")),
+        json_kv(key: "path", value: json_string(s: path)),
+        json_kv(key: "reason", value: json_string(s: cause)),
+      ])
+  }
+}
+
+fn change_window_preparation_refusal_decode(
+  fields: JsonValue,
+) -> ChangeWindowPreparationRefusal? {
+  match validation_refusal_cause_field(fields: fields, key: "refusal_kind") {
+    Absent => none
+    Present { value: kind } =>
+      if kind == "merge-base-refused" || kind == "target-generation-refused" {
+        match json_object_unique_member(v: fields, key: "observation") {
+          JsonMemberFound { value: observation_fields } =>
+            if kind == "merge-base-refused" {
+              match git_merge_base_observation_decode(fields: observation_fields) {
+                Absent => none
+                Present { value: observation } =>
+                  Present {
+                    value: ChangeWindowMergeBaseRefused { observation: observation },
+                  }
+              }
+            } else {
+              match git_target_generation_observation_decode(fields: observation_fields) {
+                Absent => none
+                Present { value: observation } =>
+                  Present {
+                    value: ChangeWindowTargetGenerationRefused { observation: observation },
+                  }
+              }
+            }
+          _ => none
+        }
+      } else if kind == "head-object-id-refused" {
+        match validation_refusal_cause_field(fields: fields, key: "head_hex") {
+          Absent => none
+          Present { value: head_hex } =>
+            if head_hex == "" {
+              none
+            } else {
+              Present { value: ChangeWindowHeadObjectIdRefused { head_hex: head_hex } }
+            }
+        }
+      } else if kind == "persistence-refused" {
+        match validation_refusal_cause_field(fields: fields, key: "path") {
+          Absent => none
+          Present { value: path } =>
+            match validation_refusal_cause_field(fields: fields, key: "reason") {
+              Absent => none
+              Present { value: reason } =>
+                Present {
+                  value: ChangeWindowPersistenceRefused { path: path, cause: reason },
+                }
+            }
+        }
+      } else {
+        none
+      }
+  }
+}
+
+// THE CAUSE'S OWN FIELDS, written beside the cause's kind. A cause is NOT its rendering: the reader
+// that forks on WHICH refusal it is (gunbc.roadmap.roadmap_refused_retry refused_retry_run, the belt's
+// verification reason) needs the fields the cause carries, and a rendered sentence cannot be parsed
+// back into them without guessing -- the old decoder filled a `ValidationCommandRefused` with
+// program "unknown" and an oracle cause with entry "unknown", which reads as a refusal whose fields
+// several hops away might once have named. So the emitter writes each arm's own fields, and
+// validation_refusal_cause_decode reads exactly those back. A refused document whose fields do not
+// carry what its kind carries does not parse.
+fn validation_refusal_cause_fields(cause: ValidationRefusalCause) -> JsonValue {
+  match cause {
+    ValidationContractUnspecified => json_object(members: [])
+    ValidationContractClosesNothing => json_object(members: [])
+    ValidationCommandUnrealized => json_object(members: [])
+    ValidationNotAgentWork { mode } =>
+      json_object(members: [
+        json_kv(key: "mode", value: json_string(s: non_agent_work_mode_label(mode: mode))),
+      ])
+    ValidationOracleUnpinnable { validation_label, reason } =>
+      json_object(members: [
+        json_kv(key: "validation_label", value: json_string(s: validation_label)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ])
+    ValidationOracleMissing { entry, function, detail } =>
+      json_object(members: [
+        json_kv(key: "entry", value: json_string(s: entry)),
+        json_kv(key: "function", value: json_string(s: function)),
+        json_kv(key: "detail", value: json_string(s: detail)),
+      ])
+    ValidationOracleAmbiguous { entry, function, declaration_count } =>
+      json_object(members: [
+        json_kv(key: "entry", value: json_string(s: entry)),
+        json_kv(key: "function", value: json_string(s: function)),
+        json_kv(key: "declaration_count", value: json_string(s: to_string(declaration_count))),
+      ])
+    ValidationOracleUnpinnedDependency { entry, imports } =>
+      json_object(members: [
+        json_kv(key: "entry", value: json_string(s: entry)),
+        json_kv(
+          key: "imports",
+          value: json_array(elements: map(imports, i => json_string(s: i) as JsonValue)),
+        ),
+      ])
+    ValidationOracleMoved { expected, observed } =>
+      json_object(members: [
+        json_kv(key: "expected", value: json_string(s: serialize_content_hash(hash: expected) as String)),
+        json_kv(key: "observed", value: json_string(s: serialize_content_hash(hash: observed) as String)),
+      ])
+    ValidationOracleCrossFamilyIdentityIncomparable { expected, observed } =>
+      json_object(members: [
+        json_kv(key: "expected", value: json_string(s: serialize_content_hash(hash: expected) as String)),
+        json_kv(key: "observed", value: json_string(s: serialize_content_hash(hash: observed) as String)),
+      ])
+    ValidationOraclePinUnrecorded { channel } =>
+      json_object(members: [
+        json_kv(key: "channel", value: json_string(s: channel as String)),
+      ])
+    ValidationPinReceiptUnreadable { detail } =>
+      json_object(members: [
+        json_kv(key: "detail", value: json_string(s: detail)),
+      ])
+    ValidationSubjectUnnameable { entry, function, reason } =>
+      json_object(members: [
+        json_kv(key: "entry", value: json_string(s: entry)),
+        json_kv(key: "function", value: json_string(s: function)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ])
+    ValidationCommandRefused { program, reason } =>
+      json_object(members: [
+        json_kv(key: "program", value: json_string(s: program as String)),
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ])
+    ValidationComputeInfrastructureRefused { reason } =>
+      json_object(members: [
+        json_kv(key: "reason", value: json_string(s: reason)),
+      ])
+    ValidationChangeWindowRefused { cause } =>
+      json_object(members: [
+        json_kv(
+          key: "refusal",
+          value: change_window_preparation_refusal_fields(refusal: cause),
+        ),
+      ])
+  }
+}
+
+// ONE FIELD OF THE CAUSE. Absent, not-a-string, duplicated or not-an-object are all the same answer
+// to this reader -- the cause's field is not there, and a cause whose field is not there is not a
+// cause (validation_refusal_cause_decode refuses it rather than filling a placeholder).
+fn validation_cause_fields_are_object(fields: JsonValue) -> Bool {
+  match fields {
+    JsonObject { members: _ } => true
+    _ => false
+  }
+}
+
+fn validation_refusal_cause_field(
+  fields: JsonValue,
+  key: String,
+) -> String? {
+  match json_object_unique_member(v: fields, key: key) {
+    JsonMemberFound { value: JsonString { value: v } } => Present { value: v }
+    _ => none
+  }
+}
+
+// THE IMPORTS FIELD IS THE LIST ON THE WIRE, AS THE LIST IT IS -- a JSON array, one string per
+// element. Absent, not-an-array, or a non-string element is `none`: inventing an empty import list
+// for a cause that never carried one would be the empty host record of the cause world, a value
+// that reads as present while carrying no fact (a refused import list refuses the receipt, it does
+// not become a list nobody asked for).
+fn validation_refusal_cause_imports(fields: JsonValue) -> List<String>? {
+  match json_object_unique_member(v: fields, key: "imports") {
+    JsonMemberFound { value: JsonArray { elements } } =>
+      validation_refusal_cause_import_items(elements: elements)
+    _ => none
+  }
+}
+
+// Every element must be a string. The count guard is what makes the unreachable arm below harmless:
+// an element that is not a string keeps the filtered list shorter than the input, and a shorter list is
+// `none` -- no reader ever sees the filler, because no filler is ever read.
+fn validation_refusal_cause_import_items(elements: List<JsonValue>) -> List<String>? {
+  let texts = map(
+    filter(elements, i => match i { JsonString { value: _ } => true  _ => false }),
+    i => match i { JsonString { value: text } => text  _ => "" },
+  )
+  if count(texts) == count(elements) {
+    Present { value: texts }
+  } else {
+    none
+  }
+}
+
+// THE CAUSE, READ BACK AS THE CLOSED SUM IT IS. Every arm of ValidationRefusalCause the emitter can
+// write is reconstructed here from its own fields; anything else -- an unknown kind word, a kind
+// missing a field it carries, fields that are not an object at all, an unparseable hash -- is
+// `none`, which the receipt reader reports as "this refusal does not parse". There is no arm that
+// yields a refusal with placeholder fields: a placeholder is the empty host record of the cause
+// world, a value that reads as present while carrying no fact. THE CAUSE FIELDS MUST BE AN OBJECT
+// FOR EVERY ARM, even the fieldless ones -- a cause carrying `null` where its fields belong is not
+// a fieldless cause, it is a cause whose fields were lost.
 fn validation_refusal_cause_decode(
   cause_kind: String,
-  cause_detail: String,
+  cause_fields: JsonValue,
 ) -> ValidationRefusalCause? {
-  if cause_kind == "contract-unspecified" {
+  if !validation_cause_fields_are_object(fields: cause_fields) {
+    none
+  } else if cause_kind == "contract-unspecified" {
     Present { value: ValidationContractUnspecified }
   } else if cause_kind == "contract-closes-nothing" {
     Present { value: ValidationContractClosesNothing }
+  } else if cause_kind == "command-unrealized" {
+    Present { value: ValidationCommandUnrealized }
   } else {
     match non_agent_work_mode_from_label(label: cause_kind) {
       Present { value: mode } =>
-        Present { value: ValidationNotAgentWork { mode: mode } }
+        match validation_refusal_cause_field(fields: cause_fields, key: "mode") {
+          Present { value: written } =>
+            if written == non_agent_work_mode_label(mode: mode) {
+              Present { value: ValidationNotAgentWork { mode: mode } }
+            } else {
+              none
+            }
+          Absent => none
+        }
       Absent =>
-        if cause_kind == "command-unrealized" {
-          Present { value: ValidationCommandUnrealized }
-        } else if cause_kind == "pin-receipt-unreadable" {
-          Present {
-            value: ValidationPinReceiptUnreadable { detail: cause_detail },
+        if cause_kind == "pin-receipt-unreadable" {
+          match validation_refusal_cause_field(fields: cause_fields, key: "detail") {
+            Present { value: detail } => Present { value: ValidationPinReceiptUnreadable { detail: detail } }
+            Absent => none
           }
         } else if cause_kind == "command-refused" {
-          Present {
-            value: ValidationCommandRefused {
-              program: "unknown",
-              reason: cause_detail,
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "program") {
+            Absent => none
+            Present { value: program } =>
+              match validation_refusal_cause_field(fields: cause_fields, key: "reason") {
+                Absent => none
+                Present { value: reason } =>
+                  if program == "" {
+                    none
+                  } else {
+                    Present {
+                      value: ValidationCommandRefused {
+                        program: program as FilePath,
+                        reason: reason,
+                      },
+                    }
+                  }
+              }
           }
         } else if cause_kind == "compute-infrastructure-refused" {
-          Present {
-            value: ValidationComputeInfrastructureRefused {
-              reason: cause_detail,
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "reason") {
+            Present { value: reason } =>
+              Present { value: ValidationComputeInfrastructureRefused { reason: reason } }
+            Absent => none
           }
         } else if cause_kind == "change-window-refused" {
-          Present {
-            value: ValidationChangeWindowRefused {
-              cause: ChangeWindowPersistenceRefused {
-                path: "",
-                cause: cause_detail,
-              },
-            },
+          match json_object_unique_member(v: cause_fields, key: "refusal") {
+            JsonMemberFound { value: refusal_fields } =>
+              match change_window_preparation_refusal_decode(fields: refusal_fields) {
+                Absent => none
+                Present { value: refusal } =>
+                  Present {
+                    value: ValidationChangeWindowRefused { cause: refusal },
+                  }
+              }
+            _ => none
           }
         } else if cause_kind == "oracle-unpinnable" {
-          Present {
-            value: ValidationOracleUnpinnable {
-              validation_label: "unknown",
-              reason: cause_detail,
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "validation_label") {
+            Absent => none
+            Present { value: validation_label } =>
+              match validation_refusal_cause_field(fields: cause_fields, key: "reason") {
+                Absent => none
+                Present { value: reason } =>
+                  Present {
+                    value: ValidationOracleUnpinnable {
+                      validation_label: validation_label,
+                      reason: reason,
+                    },
+                  }
+              }
           }
         } else if cause_kind == "oracle-missing" {
-          Present {
-            value: ValidationOracleMissing {
-              entry: "unknown",
-              function: "unknown",
-              detail: cause_detail,
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "entry") {
+            Absent => none
+            Present { value: entry } =>
+              match validation_refusal_cause_field(fields: cause_fields, key: "function") {
+                Absent => none
+                Present { value: function } =>
+                  match validation_refusal_cause_field(fields: cause_fields, key: "detail") {
+                    Absent => none
+                    Present { value: detail } =>
+                      Present {
+                        value: ValidationOracleMissing {
+                          entry: entry,
+                          function: function,
+                          detail: detail,
+                        },
+                      }
+                  }
+              }
           }
         } else if cause_kind == "oracle-ambiguous" {
-          Present {
-            value: ValidationOracleAmbiguous {
-              entry: "unknown",
-              function: "unknown",
-              declaration_count: 0,
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "entry") {
+            Absent => none
+            Present { value: entry } =>
+              match validation_refusal_cause_field(fields: cause_fields, key: "function") {
+                Absent => none
+                Present { value: function } =>
+                  match validation_refusal_cause_field(fields: cause_fields, key: "declaration_count") {
+                    Absent => none
+                    Present { value: count_text } =>
+                      match parse_int(s: count_text) {
+                        Present { value: declaration_count } =>
+                          Present {
+                            value: ValidationOracleAmbiguous {
+                              entry: entry,
+                              function: function,
+                              declaration_count: declaration_count,
+                            },
+                          }
+                        Absent => none
+                      }
+                  }
+              }
           }
         } else if cause_kind == "oracle-unpinned-dependency" {
-          Present {
-            value: ValidationOracleUnpinnedDependency {
-              entry: "unknown",
-              imports: [],
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "entry") {
+            Absent => none
+            Present { value: entry } =>
+              match validation_refusal_cause_imports(fields: cause_fields) {
+                Absent => none
+                Present { value: imports } =>
+                  Present {
+                    value: ValidationOracleUnpinnedDependency {
+                      entry: entry,
+                      imports: imports,
+                    },
+                  }
+              }
           }
         } else if cause_kind == "oracle-pin-unrecorded" {
-          Present {
-            value: ValidationOraclePinUnrecorded {
-              channel: cause_detail as NonEmptyStr as VersionIdentity,
-            },
+          match validation_refusal_cause_field(fields: cause_fields, key: "channel") {
+            Absent => none
+            Present { value: channel } =>
+              if channel == "" {
+                none
+              } else {
+                Present {
+                  value: ValidationOraclePinUnrecorded {
+                    channel: channel as NonEmptyStr as VersionIdentity,
+                  },
+                }
+              }
+          }
+        } else if cause_kind == "oracle-moved" || cause_kind == "oracle-cross-family-incomparable" {
+          match validation_refusal_cause_field(fields: cause_fields, key: "expected") {
+            Absent => none
+            Present { value: expected_text } =>
+              match validation_refusal_cause_field(fields: cause_fields, key: "observed") {
+                Absent => none
+                Present { value: observed_text } =>
+                  match parse_content_hash(wire: expected_text) {
+                    Absent => none
+                    Present { value: expected } =>
+                      match parse_content_hash(wire: observed_text) {
+                        Absent => none
+                        Present { value: observed } =>
+                          if cause_kind == "oracle-moved" {
+                            Present {
+                              value: ValidationOracleMoved {
+                                expected: expected,
+                                observed: observed,
+                              },
+                            }
+                          } else {
+                            Present {
+                              value: ValidationOracleCrossFamilyIdentityIncomparable {
+                                expected: expected,
+                                observed: observed,
+                              },
+                            }
+                          }
+                      }
+                  }
+              }
+          }
+        } else if cause_kind == "subject-unnameable" {
+          match validation_refusal_cause_field(fields: cause_fields, key: "entry") {
+            Absent => none
+            Present { value: entry } =>
+              match validation_refusal_cause_field(fields: cause_fields, key: "function") {
+                Absent => none
+                Present { value: function } =>
+                  match validation_refusal_cause_field(fields: cause_fields, key: "reason") {
+                    Absent => none
+                    Present { value: reason } =>
+                      Present {
+                        value: ValidationSubjectUnnameable {
+                          entry: entry,
+                          function: function,
+                          reason: reason,
+                        },
+                      }
+                  }
+              }
           }
         } else {
           none
@@ -1186,6 +1728,39 @@ fn validation_receipt_json(
       key: "detail",
       value: json_string(s: validation_verdict_detail(verdict: verdict)),
     ),
+    // THE CAUSE TRAVELS WITH THE REFUSAL. A reader of this document asks WHICH refusal, because the
+    // remedies fork on it, and a verdict word plus a rendered detail string is not a cause: the detail
+    // is prose and no consumer parses it back (gunbc.roadmap.roadmap_verification_receipt
+    // verification_receipt_text_classify refuses a refused verdict that carries neither member). So
+    // the emitter writes the cause's own kind and detail beside the word -- written here, at the one
+    // place that knows the typed cause, rather than left for a producer to remember.
+    json_kv(
+      key: "cause_kind",
+      value: json_string(s: match verdict {
+        ValidationRefused { cause } => validation_refusal_cause_key(cause: cause)
+        ValidationNotRun => ""
+        ValidationPassed { command: _, oracle_identity: _ } => ""
+        ValidationFailed { command: _, exit_code: _, detail: _ } => ""
+      }),
+    ),
+    json_kv(
+      key: "cause_detail",
+      value: json_string(s: match verdict {
+        ValidationRefused { cause } => validation_refusal_cause_detail(cause: cause)
+        ValidationNotRun => ""
+        ValidationPassed { command: _, oracle_identity: _ } => ""
+        ValidationFailed { command: _, exit_code: _, detail: _ } => ""
+      }),
+    ),
+    json_kv(
+      key: "cause_fields",
+      value: match verdict {
+        ValidationRefused { cause } => validation_refusal_cause_fields(cause: cause)
+        ValidationNotRun => json_object(members: [])
+        ValidationPassed { command: _, oracle_identity: _ } => json_object(members: [])
+        ValidationFailed { command: _, exit_code: _, detail: _ } => json_object(members: [])
+      },
+    ),
     json_kv(
       key: "oracles",
       value: json_array(elements: map(
@@ -1196,8 +1771,56 @@ fn validation_receipt_json(
   ]))
 }
 
+// WHAT THE LEGACY ATTEMPT-LEVEL RECEIPT RECORDS, as a field. The verdict word alone is two facts
+// collapsed into one string: for a refusal the fact that matters is WHICH refusal, and the word
+// `refused` says nothing about it. This is the same closed sum the live verdict uses, reached through
+// the cause the document names -- so a receipt that says `refused` and carries no cause does not
+// parse (see validation_receipt_decode_document), rather than reaching its reader as a refusal whose
+// cause several hops away might once have named.
+// The document's `detail` member is NOT part of this record. It is presentation the emitter writes
+// and no consumer parses back (the same rule gunbc.roadmap.roadmap_verification_receipt states for
+// its own receipt); carrying it here would let a rendered sentence stand in for the typed fact.
+type LegacyAttemptReceiptRecord
+  = LegacyAttemptNotRun
+  | LegacyAttemptPassed
+  | LegacyAttemptFailed
+  | LegacyAttemptRefused { cause: ValidationRefusalCause }
+
+fn legacy_attempt_record_key(record: LegacyAttemptReceiptRecord) -> String {
+  match record {
+    LegacyAttemptNotRun => "not_run"
+    LegacyAttemptPassed => "passed"
+    LegacyAttemptFailed => "failed"
+    LegacyAttemptRefused { cause: _ } => "refused"
+  }
+}
+
+fn legacy_attempt_record_detail(record: LegacyAttemptReceiptRecord) -> String {
+  match record {
+    LegacyAttemptNotRun => "the attempt was dispatched and no validation has run for it"
+    LegacyAttemptPassed => "the attempt-level run passed"
+    LegacyAttemptFailed => "the attempt-level run failed"
+    LegacyAttemptRefused { cause } =>
+      join([
+        "refused: ",
+        validation_refusal_cause_key(cause: cause),
+        " -- ",
+        validation_refusal_cause_detail(cause: cause),
+      ], "")
+  }
+}
+
+// THE CAUSE, IF THIS RECORD IS A REFUSAL. The reader that forks on it (the belt's bounded retry, the
+// operator's reason) asks here; it never recovers a cause from rendered text.
+fn legacy_attempt_refusal_cause(record: LegacyAttemptReceiptRecord) -> ValidationRefusalCause? {
+  match record {
+    LegacyAttemptRefused { cause } => Present { value: cause }
+    _ => Absent
+  }
+}
+
 type ValidationReceiptDecode
-  = ValidationReceiptDecoded { verdict_key: String }
+  = ValidationReceiptDecoded { record: LegacyAttemptReceiptRecord }
   | ValidationReceiptUndecodable { reason: String }
 
 fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode {
@@ -1220,14 +1843,81 @@ fn validation_receipt_decode_document(doc: JsonValue) -> ValidationReceiptDecode
           ValidationReceiptMemberUnreadable { reason: r } =>
             ValidationReceiptUndecodable { reason: r }
           ValidationReceiptMemberRead { value: verdict } =>
-            if count(filter(validation_receipt_verdict_keys, k => k == verdict)) > 0 {
-              ValidationReceiptDecoded { verdict_key: verdict }
-            } else {
+            if count(filter(validation_receipt_verdict_keys, k => k == verdict)) == 0 {
               ValidationReceiptUndecodable {
                 reason: concat(
                   "validation receipt verdict ",
                   concat(verdict, " is not one this emitter writes"),
                 ),
+              }
+            } else if verdict != "refused" {
+              ValidationReceiptDecoded {
+                record: match verdict {
+                  "passed" => LegacyAttemptPassed
+                  "failed" => LegacyAttemptFailed
+                  _ => LegacyAttemptNotRun
+                },
+              }
+            } else {
+              // A REFUSAL WITHOUT ITS CAUSE DOES NOT PARSE. This is the node's red control at the
+              // reader that actually consumes this document (gunbc.roadmap.roadmap_verification_receipt
+              // verification_receipt_text_classify, which hands the record to the belt and to the
+              // verification segment). Before this, `{"schema": ..., "verdict": "refused"}` -- with no
+              // cause member at all, and with an empty host record behind it -- decoded, and the belt
+              // could only refuse the document without ever saying WHICH refusal it was refusing. The
+              // cause is read through the closed set of kinds the emitter writes
+              // (validation_refusal_cause_decode), so a cause word nobody produces is not a cause.
+              match validation_receipt_string_member(doc: doc, key: "cause_kind") {
+                ValidationReceiptMemberUnreadable { reason: r } =>
+                  ValidationReceiptUndecodable {
+                    reason: concat(
+                      "a validation receipt refused by its infrastructure must name its cause: ",
+                      r,
+                    ),
+                  }
+                ValidationReceiptMemberRead { value: cause_kind } =>
+                  match validation_receipt_string_member(doc: doc, key: "cause_detail") {
+                    ValidationReceiptMemberUnreadable { reason: r } =>
+                      ValidationReceiptUndecodable {
+                        reason: concat(
+                          "a validation receipt refused by its infrastructure must name its cause: ",
+                          r,
+                        ),
+                      }
+                    ValidationReceiptMemberRead { value: cause_detail } =>
+                      if trim(cause_detail) == "" {
+                        ValidationReceiptUndecodable {
+                          reason: concat(
+                            "a validation receipt refused by its infrastructure carries an empty cause (",
+                            concat(cause_kind, "); the word refused without its cause is not a refusal a reader can act on"),
+                          ),
+                        }
+                      } else {
+                        match json_object_unique_member(v: doc, key: "cause_fields") {
+                          JsonMemberFound { value: cause_fields } =>
+                            match validation_refusal_cause_decode(
+                              cause_kind: cause_kind,
+                              cause_fields: cause_fields,
+                            ) {
+                              Absent =>
+                                ValidationReceiptUndecodable {
+                                  reason: concat(
+                                    "a validation receipt names refusal cause ",
+                                    concat(cause_kind, ", which is not a cause this emitter writes"),
+                                  ),
+                                }
+                              Present { value: cause } =>
+                                ValidationReceiptDecoded {
+                                  record: LegacyAttemptRefused { cause: cause },
+                                }
+                            }
+                          _ =>
+                            ValidationReceiptUndecodable {
+                              reason: "a validation receipt refused by its infrastructure carries no cause_fields object to read its cause from",
+                            }
+                        }
+                      }
+                  }
               }
             }
         }

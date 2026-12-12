@@ -774,6 +774,117 @@ fn stored_outcome_decode(text: String) -> StoredOutcomeRead {
   }
 }
 
+// WHETHER A PROVIDER REFUSAL ESTABLISHES THAT THE OPERATION WAS NEVER INVOKED. The hand-in asks what
+// RAN, and the compute provider's own refusal is the only account of that at this seam: a refusal
+// rendered before the operation got its turn (no dependency, no checkout, no launch) establishes that
+// nothing of the operation ran, while a refusal after the unit started -- a memory grant exceeded, an
+// ending no classifier could read -- leaves "what ran" unread rather than empty. THE DEFAULT IS
+// UNESTABLISHED, NEVER INVOKED: a kind word this list has not read cannot make a nothing-ran claim, it
+// makes the population unreadable, which is the direction a missing entry can be forgiven in.
+// The words are the ones work_refusal_kind_word writes; the two with data constants read them from the
+// constant rather than restating the spelling.
+type ProviderRefusalInvocationStanding
+  = RefusalEstablishesNeverInvoked
+  | RefusalLeavesInvocationUnestablished
+
+data work_refusal_never_invoked_words: List<String> = [
+  "producer-in-flight",
+  "host-capacity-full",
+  "host-below-memory-floor",
+  "capacity-ledger-unavailable",
+  "checkout-unavailable",
+  "materialization-store-undeclared",
+  "toolchain-unobserved",
+  "dependency-not-succeeded",
+  "subject-unresolved",
+  "claim-subject-unnameable",
+  "toolchain-mismatch",
+  "unit-launch-refused",
+  "seat-stop-observation-unrenderable",
+  "seat-lease-unrenderable",
+  "isolation-unrealized",
+  "isolation-requirement-duplicated",
+  "dedicated-kernel-refused",
+  "provider-closed-on-restricted-host",
+]
+
+fn work_refusal_establishes_never_invoked(word: String) -> Bool {
+  count(filter(work_refusal_never_invoked_words, w => w == word)) > 0
+    || word == work_refusal_claim_module_not_run_word as String
+}
+
+fn work_refusal_invocation_standing(word: String) -> ProviderRefusalInvocationStanding {
+  if work_refusal_establishes_never_invoked(word: word) {
+    RefusalEstablishesNeverInvoked
+  } else {
+    RefusalLeavesInvocationUnestablished
+  }
+}
+
+// WHAT THE OUTCOME DOCUMENT REPORTS ABOUT THE PROVIDER'S REFUSAL, read at the seam that has only the
+// document (an attached result carries text, never the typed outcome). Absent, duplicated, non-object
+// and non-string are four different answers and are reported as four: "the provider reported no refusal"
+// is a fact about the document, while "the refusal member is unreadable" is the loss of one -- and the
+// reader of a population must not be handed the first when the second is what happened.
+type ProviderRefusalObservation
+  = ProviderRefusalReported { kind: String, detail: String, standing: ProviderRefusalInvocationStanding }
+  | ProviderRefusalNotReported
+  | ProviderRefusalUnreadable { reason: String }
+
+fn provider_refusal_observation(document: String) -> ProviderRefusalObservation {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap } =>
+      ProviderRefusalUnreadable { reason: join(["the outcome document is not readable as JSON: ", json_document_gap_text(gap: gap)], "") }
+    JsonDocumentParsed { value: doc } =>
+      match json_object_unique_member(v: doc, key: "refusal") {
+        JsonMemberAbsent => ProviderRefusalNotReported
+        JsonMemberDuplicated => ProviderRefusalUnreadable { reason: "the outcome document carries its `refusal` member more than once" }
+        JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+        JsonMemberFound { value } =>
+          match value {
+            JsonString { value: kind } =>
+              if kind == "" {
+                ProviderRefusalUnreadable { reason: "the outcome document names an empty refusal kind" }
+              } else {
+                match json_object_unique_member(v: doc, key: "cause") {
+                  JsonMemberFound { value: cause } =>
+                    match cause {
+                      JsonString { value: detail } =>
+                        ProviderRefusalReported {
+                          kind: kind,
+                          detail: detail,
+                          standing: work_refusal_invocation_standing(word: kind),
+                        }
+                      _ => ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but its `cause` is not a string"], "") }
+                    }
+                  JsonMemberAbsent =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " but carries no `cause`"], "") }
+                  JsonMemberDuplicated =>
+                    ProviderRefusalUnreadable { reason: join(["the outcome document names refusal ", kind, " with its `cause` member duplicated"], "") }
+                  JsonMemberNotAnObject => ProviderRefusalUnreadable { reason: "the outcome document is not a JSON object" }
+                }
+              }
+            _ => ProviderRefusalUnreadable { reason: "the outcome document's `refusal` member is not a string" }
+          }
+      }
+  }
+}
+
+// Whether the document, read whole, establishes that the operation was never invoked. Anything the
+// document itself cannot be read as is NOT an establishment: only a reported refusal whose kind this
+// file's own vocabulary classifies as before-the-turn says nothing ran.
+fn provider_refusal_establishes_never_invoked(observation: ProviderRefusalObservation) -> Bool {
+  match observation {
+    ProviderRefusalReported { kind: _, detail: _, standing } =>
+      match standing {
+        RefusalEstablishesNeverInvoked => true
+        RefusalLeavesInvocationUnestablished => false
+      }
+    ProviderRefusalNotReported => false
+    ProviderRefusalUnreadable { reason: _ } => false
+  }
+}
+
 fn stored_outcome_is_success(r: StoredOutcomeRead) -> Bool {
   match r {
     StoredOutcomeFound { ending, identity: _, document: _ } => ending == "succeeded"

@@ -310,6 +310,7 @@ import gunbc.roadmap.roadmap_execution_contract {
   ClaimSourceRootLayout,
   ValidationOperation,
   ModeledValidationCommand,
+  GunbcClaimValidation,
   ValidationOperationCommandResult,
   ValidationCommandBuilt,
   ValidationCommandCapabilityUnrealized,
@@ -353,12 +354,13 @@ import gunbc.roadmap.roadmap_publish_observe {
   WorktreeBoundToRepository, WorktreeBoundElsewhere, WorktreeRemoteUnreadable,
   observe_worktree_repository_binding,
 }
-import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired }
+import gunbc.compute.work_request { TargetIsExecutingHost, WorkOperation, WorkRefusedByInfrastructure, HostComputeCapacityFull, RunClaims, ClaimDiffWindow, stored_outcome_subject_tree, work_ending_decode, WorkEndedSucceeded, WorkEndedFailed, WorkEndedRefusedByInfrastructure, WorkEndedCancelled, WorkEndedOutputMismatch, WorkEndedLeaseExpired , ProviderRefusalObservation, ProviderRefusalReported, ProviderRefusalNotReported, ProviderRefusalUnreadable, provider_refusal_observation, provider_refusal_establishes_never_invoked }
 import gunbc.compute.attempt_lifecycle { AttemptOwner, DispatchOwned, attempt_record_json, AttemptTransition, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused, unit_lifecycle_ended }
 import gunbc.compute.host_capacity { compute_capacity_subject, ComputeSubjectResolved, ComputeSubjectHostUnresolved }
 import gunbc.compute.work_provider_local {
   compute_provide, compute_shared_os_isolation, ProvideResult, ProvideAttached, ProvideFresh, provide_result_document, provide_result_identity, provide_result_ending,
   provide_result_host_record, host_record_was_written, host_record_wire,
+  HostRecordStatus,
   compute_claim_operands, ComputeClaimOperandsBuilt, ComputeClaimOperandsRefused,
 }
 import gunbc.gunbc_cli_command { WetBatch, gunbc_test_batch_invocation_words }
@@ -381,6 +383,21 @@ import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_ca
   VerificationSubjectUnobserved,
   ValidationExecution,
   VerificationReceipt,
+  ExecutedPopulation,
+  executed_population_join,
+  executed_population_ran_one,
+  ExecutedRan,
+  ExecutedNothingRan,
+  ExecutedPopulationUnreadable,
+  VerificationFileLegacyShape,
+  VerificationEvidenceForAnotherSubject,
+  VerificationEvidenceLegacyAttemptLevel,
+  VerificationEvidenceUnreadable,
+  VerificationEvidenceV1LegacyExactHead,
+  executed_population_ran_all,
+  executed_ran_executions,
+  executed_population_was_unreadable,
+  executed_population_text,
   VerificationReceiptFileSource,
   VerificationReceiptAbsent,
   VerificationReceiptPresent,
@@ -6993,6 +7010,42 @@ type SharedComputationObservation
   | SharedComputationAbsent { absence: SharedComputationAbsence }
   | SharedComputationRefused { cause: String }
 
+// WHAT THE RECEIPT'S POPULATION SAYS ABOUT THE SHARED COMPUTATION, read off the field. Three answers
+// and no fourth: the executions that carry a citation, a population that ESTABLISHES nothing ran (which
+// is an absence the receipt states), and a population that could not be read (which states nothing and
+// is a refusal, never an absence). The empty list used to answer the last two with one value.
+type SharedComputationPopulationReading
+  = SharedComputationPopulationCitations { citations: List<SharedComputationCitation> }
+  | SharedComputationPopulationEstablishesNone
+  | SharedComputationPopulationUnreadable { reason: String }
+
+fn shared_computation_citations_of(population: ExecutedPopulation) -> List<SharedComputationCitation> {
+  fold(executed_ran_executions(population: population), init: [], f: (acc, e) => match e.computation {
+    Present { value: c } => acc |> append(c)
+    Absent => acc
+  })
+}
+
+fn shared_computation_reading_of_population(
+  population: ExecutedPopulation,
+) -> SharedComputationPopulationReading {
+  if executed_population_was_unreadable(population: population) {
+    SharedComputationPopulationUnreadable {
+      reason: join([
+        "the receipt's executed population could not be read: ",
+        executed_population_text(population: population),
+      ], ""),
+    }
+  } else {
+    let citations = shared_computation_citations_of(population: population)
+    if count(citations) == 0 {
+      SharedComputationPopulationEstablishesNone
+    } else {
+      SharedComputationPopulationCitations { citations: citations }
+    }
+  }
+}
+
 // DECLARED FRONTIER (gunbc.design_argument::consumption): this reader's consumer is the dogfood route's
 // shared-computation stage, gunbc.roadmap.roadmap_dogfood_route DogfoodRouteReceipt (gunbc#13077), which is not
 // on this change's base.
@@ -7022,17 +7075,23 @@ fn shared_computation_observe_for_attempt(
         ExactVerificationReceiptPresent { text } =>
           match verification_receipt_decode(receipt: text) {
             VerificationReceiptUndecodable { reason } => SharedComputationRefused { cause: reason }
-            VerificationReceiptDecoded { receipt } => {
-              let citations = fold(receipt.executions, init: [], f: (acc, e) => match e.computation {
-                Present { value: c } => acc |> append(c)
-                Absent => acc
-              })
-              if count(citations) == 0 {
-                SharedComputationAbsent { absence: ReceiptRecordsNoSharedComputation }
-              } else {
-                SharedComputationObserved { head_sha: head as String, window_identity: window_identity, citations: citations }
+            VerificationReceiptDecoded { receipt } =>
+              match shared_computation_reading_of_population(population: receipt.executed) {
+                SharedComputationPopulationUnreadable { reason } =>
+                  // THE POPULATION COULD NOT BE READ. This is not the same observation as "nothing
+                  // ran", and the reader that conflates them reports an absence it did not observe:
+                  // a receipt whose population is unreadable may have run the work and lost the
+                  // record of it, which is a fault to chase, not an absence to bill.
+                  SharedComputationRefused { cause: reason }
+                SharedComputationPopulationEstablishesNone =>
+                  SharedComputationAbsent { absence: ReceiptRecordsNoSharedComputation }
+                SharedComputationPopulationCitations { citations } =>
+                  SharedComputationObserved {
+                    head_sha: head as String,
+                    window_identity: window_identity,
+                    citations: citations,
+                  }
               }
-            }
           }
       }
   }
@@ -9968,8 +10027,13 @@ type BeltVerifyOutcome
   | VerifyEvidenceUnreadable { node_id: String, detail: String }
   | VerifyRefused { node_id: String, cause: String }
 
+// WHAT ONE ATTEMPT'S VERIFY PASS DID. `executed` is the pass's executed POPULATION, not a list of
+// what happened to be recorded: the arm that says nothing ran is what the pass says it with, and the
+// arm that says it could not tell is never collapsed into either of the others. `verdict` is the
+// pass's verdict. A refusal carries its cause in its own typed field (roadmap_validation_oracle), and
+// the population says what ran alongside it -- both are required, and neither is read off the other.
 type BeltValidationRun {
-  executions: List<ValidationExecution>
+  executed: ExecutedPopulation
   verdict: ValidationVerdict
 }
 
@@ -10332,7 +10396,9 @@ fn belt_run_validation_operations(
       belt_run_bounded_validation_units(instance: instance, subject: subject, validations: validations, worktree: worktree, oracle_identity: oracle_identity, diff_window_path: diff_window_path, source_roots: source_roots)
     VerifyRunOverCeiling { entries: n, ceiling } =>
       BeltValidationRun {
-        executions: [],
+        executed: ExecutedNothingRan {
+          established_by: join(["no run started: the node verifies ", to_string(value: n), " entries, past the declared per-attempt ceiling of ", to_string(value: ceiling)], ""),
+        },
         verdict: ValidationRefused { cause: ValidationCommandRefused {
           program: "gunbc-verify-bound",
           reason: join(["the node verifies ", to_string(value: n), " entries, past the declared per-attempt ceiling of ", to_string(value: ceiling), "; no run started"], ""),
@@ -10340,7 +10406,9 @@ fn belt_run_validation_operations(
       }
     VerifyRunUnsampled { entry } =>
       BeltValidationRun {
-        executions: [],
+        executed: ExecutedNothingRan {
+          established_by: join(["no run started: entry ", entry, " has no recorded compile sample, so its run bound cannot be derived"], ""),
+        },
         verdict: ValidationRefused { cause: ValidationCommandRefused {
           program: "gunbc-verify-bound",
           reason: join(["entry ", entry, " has no recorded compile sample, so its run bound cannot be derived; no run started"], ""),
@@ -10361,7 +10429,9 @@ fn belt_run_bounded_validation_units(
   fold(
     belt_validation_units(validations: validations),
     init: BeltValidationRun {
-      executions: [],
+      executed: ExecutedNothingRan {
+        established_by: "the belt submitted no validation operation for this attempt",
+      },
       verdict: ValidationPassed {
         command: "",
         oracle_identity: oracle_identity,
@@ -10393,12 +10463,17 @@ fn belt_run_bounded_validation_units(
           ) {
             ValidationCommandCapabilityUnrealized =>
               BeltValidationRun {
-                executions: acc.executions,
+                executed: acc.executed,
                 verdict: ValidationRefused { cause: ValidationCommandUnrealized },
               }
             ValidationCommandSubjectUnnameable { entry: e, function: f, reason: r } =>
               BeltValidationRun {
-                executions: acc.executions,
+                executed: executed_population_join(
+                  earlier: acc.executed,
+                  later: ExecutedNothingRan {
+                    established_by: join(["nothing ran for entry ", e, ": its claim ", f, " is not a claim of the claim universe (", r, ")"], ""),
+                  },
+                ),
                 verdict: ValidationRefused {
                   cause: ValidationSubjectUnnameable { entry: e, function: f, reason: r },
                 },
@@ -10448,7 +10523,7 @@ fn belt_run_bounded_validation_units(
               match exec_outcome {
                 ExecOk { stdout } =>
                   BeltValidationRun {
-                    executions: acc.executions |> append(ValidationExecution {
+                    executed: executed_population_ran_one(population: acc.executed, execution: ValidationExecution {
                       validation: validation,
                       command: command,
                       exit_code: 0,
@@ -10467,7 +10542,7 @@ fn belt_run_bounded_validation_units(
                   }
                 ExecFailed { program: _, exit_code, stderr } =>
                   BeltValidationRun {
-                    executions: acc.executions |> append(ValidationExecution {
+                    executed: executed_population_ran_one(population: acc.executed, execution: ValidationExecution {
                       validation: validation,
                       command: command,
                       exit_code: exit_code,
@@ -10486,7 +10561,7 @@ fn belt_run_bounded_validation_units(
                   }
                 ExecRefused { program, reason } =>
                   BeltValidationRun {
-                    executions: acc.executions,
+                    executed: acc.executed,
                     verdict: ValidationRefused {
                       cause: if program == "gunbc-diff-window" {
                         ValidationChangeWindowRefused {
@@ -10510,6 +10585,205 @@ fn belt_run_bounded_validation_units(
       }
     },
   )
+}
+
+// WHAT THE OUTCOME DOCUMENT ATTESTS ABOUT ONE COVERED CLAIM. A PASS line and a FAIL line are both
+// attestations -- the document speaks of the claim and says how it ended. NO LINE AT ALL IS NOT A
+// FAILURE; it is the document not speaking, and a population written from what does not speak states
+// work nobody observed. This is the reading the executed population is for: the request names what
+// was ASKED for, only the document says what RAN.
+type BeltClaimAttestation
+  = ClaimAttested { execution: ValidationExecution }
+  | ClaimNotAttested { validation: ValidationOperation }
+
+fn belt_claim_attestation(
+  document: String,
+  validation: ValidationOperation,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimAttestation {
+  match validation {
+    GunbcClaimValidation { entry: _, function } =>
+      if count(belt_claim_lines(document: document, function: function)) == 0 {
+        ClaimNotAttested { validation: validation }
+      } else {
+        ClaimAttested {
+          execution: ValidationExecution {
+            validation: validation,
+            command: command,
+            exit_code: if run_exit == 0 && belt_claim_passed(document: document, function: function) { 0 } else { 1 },
+            stdout: belt_claim_stdout(document: document, function: function),
+            stderr: if host_record_was_written(h: record) { "" } else { host_record_wire(h: record) },
+            computation: citation,
+          },
+        }
+      }
+    _ => ClaimNotAttested { validation: validation }
+  }
+}
+
+// THE EVIDENCE THE DOCUMENT GIVES FOR THE COVERED POPULATION, as three answers and not two. All
+// attested is what a completed run looks like; none attested is what a run that never started looks
+// like; SOME attested is neither -- the unit stopped speaking mid-population, so what ran as a whole
+// is not readable, and a population of just the ones that did speak would be an empty-list-shaped
+// lie about the ones that did not.
+type BeltClaimRunEvidence
+  = ClaimRunEvidenceAllAttested { executions: List<ValidationExecution> }
+  | ClaimRunEvidencePartialAttestation { attested_count: Int, unattested: List<String> }
+  | ClaimRunEvidenceNoneAttested { covered_count: Int }
+
+fn belt_claim_run_evidence(
+  document: String,
+  covered: List<ValidationOperation>,
+  command: ModeledValidationCommand,
+  citation: SharedComputationCitation?,
+  record: HostRecordStatus,
+  run_exit: Int,
+) -> BeltClaimRunEvidence {
+  let attestations = map(
+    covered,
+    validation => belt_claim_attestation(
+      document: document,
+      validation: validation,
+      command: command,
+      citation: citation,
+      record: record,
+      run_exit: run_exit,
+    ),
+  )
+  let attested = fold(
+    attestations,
+    init: [],
+    f: fn(acc, a) {
+      match a {
+        ClaimAttested { execution: e } => concat(acc, [e])
+        ClaimNotAttested { validation: _ } => acc
+      }
+    },
+  )
+  let unattested = fold(
+    attestations,
+    init: [],
+    f: fn(acc, a) {
+      match a {
+        ClaimAttested { execution: _ } => acc
+        ClaimNotAttested { validation: GunbcClaimValidation { entry: _, function } } => concat(acc, [function as String])
+        ClaimNotAttested { validation: _ } => concat(acc, ["a validation this run does not name"])
+      }
+    },
+  )
+  if count(unattested) == 0 {
+    ClaimRunEvidenceAllAttested { executions: attested }
+  } else if count(attested) == 0 {
+    ClaimRunEvidenceNoneAttested { covered_count: count(covered) }
+  } else {
+    ClaimRunEvidencePartialAttestation { attested_count: count(attested), unattested: unattested }
+  }
+}
+
+// THE POPULATION OF A CLAIM RUN, decided by the document's evidence and by the compute provider's own
+// reported refusal -- never by the request that asked. Three facts can be established here, and each
+// says only what its evidence says: the document attests every covered claim, so those ran; the
+// provider refused before the operation got its turn AND the document attests nothing, so nothing ran
+// (established_by names the refusal that established it); anything else -- partial attestation, an
+// unreadable document, a refusal whose kind this vocabulary does not place before the turn -- is
+// UNREADABLE, which the hand-in reader keeps distinct from nothing-ran and which an earlier confident
+// unit cannot overwrite. Joining, not replacing: an unreadable reading of one run of this subject
+// makes the subject's whole population unreadable, because a part that cannot be read is not nothing.
+fn belt_claim_run_population(
+  prior: ExecutedPopulation,
+  evidence: BeltClaimRunEvidence,
+  refusal: ProviderRefusalObservation,
+) -> ExecutedPopulation {
+  let established = match evidence {
+    ClaimRunEvidenceAllAttested { executions } =>
+      if count(executions) == 0 {
+        ExecutedNothingRan {
+          established_by: "the claim operation covered no validation, so nothing was handed to the compute provider to run",
+        }
+      } else {
+        ExecutedRan { ran: executions }
+      }
+    ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
+      ExecutedPopulationUnreadable {
+        reason: join([
+          "the outcome document attests ",
+          to_string(value: attested_count),
+          " of this run's claims and is silent on ",
+          join(unattested, ", "),
+          ", so what ran as a whole is not readable",
+        ], ""),
+      }
+    ClaimRunEvidenceNoneAttested { covered_count } =>
+      if provider_refusal_establishes_never_invoked(observation: refusal) {
+        match refusal {
+          ProviderRefusalReported { kind, detail, standing: _ } =>
+            ExecutedNothingRan {
+              established_by: join(
+                [
+                  "the compute provider refused this operation before its turn (",
+                  kind,
+                  ": ",
+                  detail,
+                  ") and its outcome document carries no result line for any of the ",
+                  to_string(value: covered_count),
+                  " claims the operation covered",
+                ],
+                "",
+              ),
+            }
+          _ =>
+            ExecutedPopulationUnreadable {
+              reason: "the outcome document attests none of this run's claims and no provider refusal is readable from it",
+            }
+        }
+      } else {
+        match refusal {
+          ProviderRefusalUnreadable { reason } =>
+            ExecutedPopulationUnreadable {
+              reason: join(["the outcome document attests none of this run's claims and its provider refusal cannot be read: ", reason], ""),
+            }
+          ProviderRefusalReported { kind, detail: _, standing: _ } =>
+            ExecutedPopulationUnreadable {
+              reason: join(
+                [
+                  "the outcome document attests none of this run's ",
+                  to_string(value: covered_count),
+                  " claims and reports refusal ",
+                  kind,
+                  ", which does not establish that the operation was never invoked",
+                ],
+                "",
+              ),
+            }
+          ProviderRefusalNotReported =>
+            ExecutedPopulationUnreadable {
+              reason: join(
+                [
+                  "the outcome document attests none of this run's ",
+                  to_string(value: covered_count),
+                  " claims and reports no provider refusal, so what ran is not readable",
+                ],
+                "",
+              ),
+            }
+        }
+      }
+  }
+  executed_population_join(earlier: prior, later: established)
+}
+
+// A RUN THE PROVIDER RESULT CANNOT CORROBORATE LEAVES NO CONFIDENCE BEHIND. Each arm of the compute
+// result that leaves the run's executions uncorroborated -- a citation that could not be built, a host
+// record that was not written, an ending this vocabulary does not read -- joins its gap through here,
+// so the arm writes what its evidence says (a population that cannot be read, naming the gap) rather
+// than keeping the earlier arm's population or reading a silence as an established nothing-ran. It is
+// a function rather than three copies of a join because a decision the belt makes and the witness does
+// not call is a decision nobody has checked.
+fn belt_claim_run_uncorroborated(prior: ExecutedPopulation, gap: String) -> ExecutedPopulation {
+  executed_population_join(earlier: prior, later: ExecutedPopulationUnreadable { reason: gap })
 }
 
 // A CLAIM VALIDATION IS SHARED COMPUTATION. It runs as the compute family's RunClaims over the
@@ -10538,7 +10812,15 @@ fn belt_run_claim_through_compute(
   let window_path = match diff_window_path { Present { value: p } => p  Absent => "" }
   if window_path == "" {
     BeltValidationRun {
-      executions: acc.executions,
+      // NOTHING WAS HANDED TO THE PROVIDER, and that is established rather than merely unobserved:
+      // the run refuses on its window before any compute operation is submitted, so this claim's
+      // population is an established nothing-ran -- joined onto whatever an earlier claim ran.
+      executed: executed_population_join(
+        earlier: acc.executed,
+        later: ExecutedNothingRan {
+          established_by: "the claim refused on its affected-set diff window before any compute operation was submitted, so nothing of it ran",
+        },
+      ),
       verdict: ValidationRefused {
         cause: ValidationChangeWindowRefused {
           cause: ChangeWindowPersistenceRefused {
@@ -10592,24 +10874,30 @@ fn belt_run_claim_through_compute(
     }
     let ending = provide_result_ending(r: result)
     let record = provide_result_host_record(r: result)
+    // THE POPULATION IS DECIDED ON WHAT THE DOCUMENT ATTESTS, not on what was requested: the
+    // attestation evidence and the provider's own reported refusal are read once here and every arm
+    // below joins its decision through belt_claim_run_population. An arm may not write a ran unit for
+    // a claim the document does not speak of, and an uncitable or unreadable reading never inherits an
+    // earlier arm's confidence.
+    // THE ENDING IS READ FIRST: the population below is decided from the document, the host record and
+    // this ending, and a `let` may not reach forward to a binding it has not seen yet.
     let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
-    let executions = map(covered, validation => ValidationExecution {
-      validation: validation,
+    let refusal = provider_refusal_observation(document: document)
+    let claim_evidence = belt_claim_run_evidence(
+      document: document,
+      covered: covered,
       command: command,
-      exit_code: match validation {
-        GunbcClaimValidation { entry: _, function: f } => if run_exit == 0 && belt_claim_passed(document: document, function: f) { 0 } else { 1 }
-        _ => 1
-      },
-      stdout: match validation {
-        GunbcClaimValidation { entry: _, function: f } => belt_claim_stdout(document: document, function: f)
-        _ => document
-      },
-      stderr: if host_record_was_written(h: record) { "" } else { host_record_wire(h: record) },
-      computation: citation,
-    })
+      citation: citation,
+      record: record,
+      run_exit: run_exit,
+    )
+    let claim_population = belt_claim_run_population(prior: acc.executed, evidence: claim_evidence, refusal: refusal)
     if match citation { Present { value: _ } => false  Absent => true } {
       BeltValidationRun {
-        executions: acc.executions,
+        executed: belt_claim_run_uncorroborated(
+          prior: acc.executed,
+          gap: "the claim ran as compute work but its shared computation could not be cited (no subject tree or identity in the outcome), so what ran is not readable",
+        ),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
             program: "gunbc-compute",
@@ -10619,7 +10907,10 @@ fn belt_run_claim_through_compute(
       }
     } else if !host_record_was_written(h: record) {
       BeltValidationRun {
-        executions: concat(acc.executions, executions),
+        executed: belt_claim_run_uncorroborated(
+          prior: acc.executed,
+          gap: join(["the claim run ended ", ending, " without a written host record, so its executions could not be recorded"], ""),
+        ),
         verdict: ValidationRefused {
           cause: ValidationCommandRefused {
             program: "gunbc-compute",
@@ -10634,7 +10925,7 @@ fn belt_run_claim_through_compute(
             WorkEndedSucceeded =>
               if belt_covered_claims_all_passed(covered: covered, document: document) {
                 BeltValidationRun {
-                  executions: concat(acc.executions, executions),
+                  executed: claim_population,
                   verdict: ValidationPassed {
                     command: if prior == "" { wire } else { join([prior, "; ", wire], "") },
                     oracle_identity: oracle_identity,
@@ -10642,39 +10933,42 @@ fn belt_run_claim_through_compute(
                 }
               } else {
                 BeltValidationRun {
-                  executions: concat(acc.executions, executions),
+                  executed: claim_population,
                   verdict: ValidationFailed { command: wire, exit_code: 1, detail: document },
                 }
               }
             WorkEndedFailed =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationFailed { command: wire, exit_code: 1, detail: document },
               }
             WorkEndedRefusedByInfrastructure =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedCancelled =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedOutputMismatch =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
             WorkEndedLeaseExpired =>
               BeltValidationRun {
-                executions: concat(acc.executions, executions),
+                executed: claim_population,
                 verdict: ValidationRefused { cause: compute_refusal_cause(ending: e, document: document) },
               }
           }
         Absent =>
           BeltValidationRun {
-            executions: concat(acc.executions, executions),
+            executed: belt_claim_run_uncorroborated(
+              prior: acc.executed,
+              gap: join(["the claim run reported ending ", ending, ", which the compute ending vocabulary does not read, so no execution of this run can be corroborated"], ""),
+            ),
             verdict: ValidationRefused {
               cause: ValidationCommandRefused { program: compute_refusal_program, reason: compute_refusal_reason(ending: ending, document: document) },
             },
@@ -11449,7 +11743,9 @@ fn belt_verify_run_and_persist(
   )
   if worktree == "" {
     let run = BeltValidationRun {
-      executions: [],
+      executed: ExecutedNothingRan {
+        established_by: "the attempt has no detached worktree to run a validation command in",
+      },
       verdict: ValidationRefused {
         cause: ValidationCommandRefused {
           program: "git",
@@ -11471,7 +11767,7 @@ fn belt_verify_run_and_persist(
             structural: content_hash_atom(value: "oracle-pin-unreadable")
           )
       },
-      executions: run.executions,
+      executed: run.executed,
       verdict: run.verdict,
     }
     let write = attempt_state_write_at(
@@ -11498,7 +11794,9 @@ fn belt_verify_run_and_persist(
     match change_window_refusal {
       Present { value: cause } => {
         let run = BeltValidationRun {
-          executions: [],
+          executed: ExecutedNothingRan {
+            established_by: "the attempt's affected-set diff window was refused, so no validation command was submitted",
+          },
           verdict: ValidationRefused {
             cause: ValidationChangeWindowRefused { cause: cause },
           },
@@ -11512,7 +11810,7 @@ fn belt_verify_run_and_persist(
                 structural: content_hash_atom(value: "oracle-pin-unreadable")
               )
           },
-          executions: run.executions,
+          executed: run.executed,
           verdict: run.verdict,
         }
         let write = attempt_state_write_at(
@@ -11568,28 +11866,36 @@ fn belt_verify_run_and_persist(
     ) {
       ValidationOracleGateRefused { cause } =>
         BeltValidationRun {
-          executions: [],
+          executed: ExecutedNothingRan {
+            established_by: "the attempt's oracle identity was not pinned at dispatch, so no validation command was submitted",
+          },
           verdict: ValidationRefused { cause: cause },
         }
       ValidationOracleAdmitted { identity } =>
         match contract_closure(contract: node.execution) {
           ContractDeclaresNoValidation =>
             BeltValidationRun {
-              executions: [],
+              executed: ExecutedNothingRan {
+                established_by: "the contract declares no validation, so no validation command was submitted",
+              },
               verdict: ValidationRefused {
                 cause: ValidationContractUnspecified,
               },
             }
           ContractNotAgentWork { mode } =>
             BeltValidationRun {
-              executions: [],
+              executed: ExecutedNothingRan {
+                established_by: join(["the contract's execution mode ", mode, " is not agent work, so no validation command was submitted"], ""),
+              },
               verdict: ValidationRefused {
                 cause: ValidationNotAgentWork { mode: mode },
               },
             }
           ContractClosesNothing =>
             BeltValidationRun {
-              executions: [],
+              executed: ExecutedNothingRan {
+                established_by: "the contract closes nothing, so there is no validation command to submit",
+              },
               verdict: ValidationRefused {
                 cause: ValidationContractClosesNothing,
               },
@@ -11615,7 +11921,7 @@ fn belt_verify_run_and_persist(
             structural: content_hash_atom(value: "oracle-pin-unreadable")
           )
       },
-      executions: run.executions,
+      executed: run.executed,
       verdict: run.verdict,
     }
     let write = attempt_state_write_at(
@@ -11682,10 +11988,20 @@ fn belt_progress_for_one_attempt(instance: HostDashboardInstance, node_id: Strin
 // verdict receipt binds this exact head and oracle -- a durable fact the same wake-up can never
 // change, so the entry neither re-runs nor rewrites (conditional publish: nothing moves when the
 // version did not move).
+// WHAT THE RECEIPT AT THIS HEAD'S ADDRESS SAYS, as four answers. A receipt that settles the head
+// (Recorded) is a durable fact the wake-up may not overwrite; an absent address runs; a receipt of a
+// LEGACY SHAPE was read and does not settle the head, so the entry re-establishes the v2 receipt --
+// which is the only thing that can move that address; and an unreadable or foreign receipt refuses
+// without overwrite, because writing over bytes nobody could read destroys the one witness to why.
 type VerifyOneReceiptObservation
   = VerifyOneReceiptAbsent
   | VerifyOneReceiptRecorded { verdict_key: String, detail: String }
+  | VerifyOneReceiptLegacyAtThisAddress { shape_key: String, reason: String }
+  | VerifyOneReceiptNotAttributable { shape_key: String, reason: String }
   | VerifyOneReceiptUnreadable { reason: String }
+
+data belt_verify_one_legacy_shape_attempt_level_word: String = "attempt_level"
+data belt_verify_one_legacy_shape_v1_exact_head_word: String = "v1_exact_head"
 
 type VerifyOneGate
   = VerifyOneRun
@@ -11696,6 +12012,12 @@ fn belt_verify_one_gate(observation: VerifyOneReceiptObservation) -> VerifyOneGa
   match observation {
     VerifyOneReceiptAbsent => VerifyOneRun
     VerifyOneReceiptRecorded { verdict_key, detail } => VerifyOneNoOp { verdict_key: verdict_key, detail: detail }
+    // A recognised legacy shape belonging to THIS subject is the belt's cue to run the validation
+    // again and write the receipt afresh; it is not a verdict and not a corruption.
+    VerifyOneReceiptLegacyAtThisAddress { shape_key: _, reason: _ } => VerifyOneRun
+    // Bytes the belt cannot attribute to this subject -- a legacy shape that names something else, or
+    // bytes no reader could take the meaning of -- are refused and left exactly where they are.
+    VerifyOneReceiptNotAttributable { shape_key: _, reason } => VerifyOneRefuse { reason: reason }
     VerifyOneReceiptUnreadable { reason } => VerifyOneRefuse { reason: reason }
   }
 }
@@ -11707,6 +12029,11 @@ fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) ->
   match evidence {
     VerificationFileAbsent => VerifyOneReceiptAbsent
     VerificationFileUnreadable { reason } => VerifyOneReceiptUnreadable { reason: reason }
+    VerificationFileLegacyShape { shape_key, reason: _ } =>
+      VerifyOneReceiptLegacyAtThisAddress {
+        shape_key: shape_key,
+        reason: "the receipt at this head's address is a legacy shape that carries no executed population; the belt re-establishes it as an exact-subject v2 receipt",
+      }
     VerificationFileDecoded { evidence } =>
       match evidence {
         VerificationEvidenceForSubject { receipt } =>
@@ -11714,10 +12041,32 @@ fn belt_verify_one_receipt_observation_of(evidence: VerificationFileEvidence) ->
             verdict_key: validation_verdict_key(verdict: receipt.verdict),
             detail: validation_verdict_detail(verdict: receipt.verdict),
           }
-        VerificationEvidenceForAnotherSubject { field: _, expected: _, found: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
-        VerificationEvidenceLegacyAttemptLevel { verdict_key: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
-        VerificationEvidenceUnreadable { reason: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
-        VerificationEvidenceV1LegacyExactHead { legacy: _ } => VerifyOneReceiptUnreadable { reason: "the receipt at this head's address is not an exact-subject v2 receipt, so it does not settle this head" }
+        // FOREIGN AND UNREADABLE REFUSE: the address holds bytes that name another subject, or bytes no
+        // reader could take the meaning of, and overwriting either destroys the only witness there is.
+        VerificationEvidenceForAnotherSubject { field, expected, found } =>
+          VerifyOneReceiptUnreadable {
+            reason: join(["the receipt at this head's address is bound to another subject (", field, ": expected ", expected, ", found ", found, "), so it is not this head's receipt and will not be overwritten"], ""),
+          }
+        VerificationEvidenceUnreadable { reason } =>
+          VerifyOneReceiptUnreadable {
+            reason: join(["the receipt at this head's address does not decode: ", reason], ""),
+          }
+        // THE SHAPE THIS ADDRESS CANNOT BE RESPONSIBLE FOR. An attempt-level receipt names an attempt,
+        // not this head; a v1 exact-head receipt carries no change_window_identity at all, so it cannot
+        // be matched to a v2 subject. Neither can be recognised as THIS subject's receipt, so neither is
+        // re-established: the belt refuses and leaves the bytes alone, exactly as the exact-head
+        // decision function (`belt_verification_decision`) has always done. The shape is named, so the
+        // reader says which one it met instead of guessing.
+        VerificationEvidenceLegacyAttemptLevel { record: _ } =>
+          VerifyOneReceiptNotAttributable {
+            shape_key: belt_verify_one_legacy_shape_attempt_level_word as String,
+            reason: "the receipt at this head's address is an attempt-level legacy receipt, which names an attempt rather than this head, so the belt cannot recognise it as this subject's and will not overwrite it",
+          }
+        VerificationEvidenceV1LegacyExactHead { legacy: _ } =>
+          VerifyOneReceiptNotAttributable {
+            shape_key: belt_verify_one_legacy_shape_v1_exact_head_word as String,
+            reason: "the receipt at this head's address is a v1 exact-head receipt, which carries no change-window identity, so it cannot be recognised as this v2 subject's and will not be overwritten",
+          }
       }
   }
 }
@@ -11765,6 +12114,31 @@ fn belt_verify_one_recorded_route(mode: BeltVerifyMode, verdict_key: String, det
   }
 }
 
+// WHAT THE GATE AND THE RECORDED ROUTE DECIDE TOGETHER, apart from the machine they run on: the
+// continuation the per-item verify takes. `belt_verify_one_gated` follows exactly this, and `ContinueRun`
+// is the only continuation that reaches the writer -- so a receipt the belt cannot attribute to this
+// subject is never overwritten, and that is a decision a claim can read rather than a property a reader
+// has to trust from a match inside an I/O function.
+type BeltVerifyOneContinuation
+  = ContinueRun
+  | ContinueAnswers { result: BeltVerifyOneResult }
+
+fn belt_verify_one_continuation(
+  gate: VerifyOneGate,
+  mode: BeltVerifyMode,
+  source: VerificationReceiptFileSource,
+) -> BeltVerifyOneContinuation {
+  match gate {
+    VerifyOneRun => ContinueRun
+    VerifyOneRefuse { reason } => ContinueAnswers { result: VerifyOneRefused { reason: reason } }
+    VerifyOneNoOp { verdict_key, detail } =>
+      match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: source) {
+        RecordedAnswers { result } => ContinueAnswers { result: result }
+        RecordedReruns => ContinueRun
+      }
+  }
+}
+
 fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String, mode: BeltVerifyMode) -> BeltVerifyOneResult {
   let nid = node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
@@ -11789,16 +12163,15 @@ fn belt_verify_one_gated(instance: HostDashboardInstance, admitted: AdmittedAtte
             VerificationSubjectObserved { subject } =>
               {
                 let receipt_source = belt_verification_receipt_source(instance: instance, node_id: nid, attempt_key: attempt_key, selection: selection)
-                match belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
-                  evidence: verification_file_evidence_for(expected: subject, source: receipt_source)
-                )) {
-                  VerifyOneNoOp { verdict_key, detail } =>
-                    match belt_verify_one_recorded_route(mode: mode, verdict_key: verdict_key, detail: detail, source: receipt_source) {
-                      RecordedAnswers { result } => result
-                      RecordedReruns => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
-                    }
-                  VerifyOneRefuse { reason } => VerifyOneRefused { reason: reason }
-                  VerifyOneRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
+                match belt_verify_one_continuation(
+                  gate: belt_verify_one_gate(observation: belt_verify_one_receipt_observation_of(
+                    evidence: verification_file_evidence_for(expected: subject, source: receipt_source)
+                  )),
+                  mode: mode,
+                  source: receipt_source,
+                ) {
+                  ContinueAnswers { result } => result
+                  ContinueRun => belt_verify_one_run(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, mode: mode)
                 }
               }
           }
@@ -13401,6 +13774,10 @@ fn belt_publish_admission_for(
               PublishWithheld { reason: "no verification receipt exists for this head yet" as NonEmptyStr }
             VerificationFileUnreadable { reason } =>
               PublishWithheld { reason: join(["the verification receipt for this head is unreadable: ", reason], "") as NonEmptyStr }
+            VerificationFileLegacyShape { shape_key, reason: _ } =>
+              PublishWithheld {
+                reason: join(["the verification receipt for this head is a legacy shape (", shape_key, ") that carries no executed population, so it admits nothing; the belt re-establishes it"], "") as NonEmptyStr,
+              }
             VerificationFileDecoded { evidence } =>
               match publish_admission(evidence: evidence) {
                 PublishWithheld { reason } => PublishWithheld { reason: reason }
@@ -14647,6 +15024,10 @@ fn belt_candidate_verification_passed(
               VerificationNotPassed { reason: "no verification receipt exists for this head yet" }
             VerificationFileUnreadable { reason } =>
               VerificationUnreadable { reason: reason }
+            VerificationFileLegacyShape { shape_key, reason: _ } =>
+              VerificationNotPassed {
+                reason: join(["the verification receipt for this head is a legacy shape (", shape_key, ") that carries no executed population, so it confirms nothing; the belt re-establishes it"], ""),
+              }
             VerificationFileDecoded { evidence } =>
               if verification_evidence_moves_lamp(evidence: evidence) {
                 VerificationPassedConfirmed
