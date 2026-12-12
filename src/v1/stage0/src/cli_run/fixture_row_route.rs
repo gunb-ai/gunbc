@@ -271,6 +271,17 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
+    /// CLASS-SCOPED complement of `Located`: rows of `class` at `severity` whose subject is NOT the
+    /// given key. Unlike `NotLocated` (which spans every class and so is an "only these rows" selector
+    /// at the consumer `self_host_equality_admission_witness`), this KEEPS the class filter and only
+    /// relaxes the subject, expressing "at least one row of THIS class sits somewhere other than this
+    /// `(class, subject)` key" -- the class-scoped strict `count(class) > count(located-at-key)` that
+    /// the summing selectors cannot otherwise express.
+    ClassesNotLocated {
+        class: String,
+        subject: String,
+        severity: Severity,
+    },
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -528,6 +539,11 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
                 severity: parse_census_severity(ctx, fields)?,
             }),
             "NotLocated" => Ok(CensusSelector::NotLocated {
+                class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "ClassesNotLocated" => Ok(CensusSelector::ClassesNotLocated {
                 class: str_field(ctx, fields, "diagnostic_class")?,
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
@@ -1953,6 +1969,15 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 severity_matches(severity, *blocking)
                     && !(class == want_class && subject == want_subject)
             }
+            CensusSelector::ClassesNotLocated {
+                class: want_class,
+                subject: want_subject,
+                severity,
+            } => {
+                severity_matches(severity, *blocking)
+                    && class == want_class
+                    && subject != want_subject
+            }
         })
         .map(|(_, _, _, count)| *count)
         .sum()
@@ -2745,6 +2770,51 @@ mod tests {
             ),
             census_count_sum(&CensusSelector::AllBlocking, &rows)
         );
+    }
+
+    #[test]
+    fn the_class_scoped_complement_excludes_other_classes_that_the_broad_complement_counts() {
+        // Same two-class population as the complement test. ClassesNotLocated keeps the class filter and
+        // only relaxes the subject, so it counts ONLY the wanted-class blocking rows outside the key:
+        //   (EqOnFnMember, Broken, blocking) -> EXCLUDED (subject == key)
+        //   (EqOnFnMember, Other,  blocking) -> INCLUDED (wanted class, subject != key)
+        //   (OtherClass,   Broken, blocking) -> EXCLUDED (wrong class; the BROAD NotLocated counts this)
+        //   (OtherClass,   Other,  advisory) -> EXCLUDED (not blocking)
+        // => sum 1, strictly less than NotLocated's 2. If the class test were dropped this would report 2
+        // and the asserts would fail -- this is the named guard for the class-scoped complement.
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 1),
+            row("EqualityOnFunctionMember", "Other", true, 1),
+            row("OtherClass", "Broken", true, 1),
+            row("OtherClass", "Other", false, 1),
+        ];
+        let cnl = CensusSelector::ClassesNotLocated {
+            class: "EqualityOnFunctionMember".to_string(),
+            subject: "Broken".to_string(),
+            severity: Severity::Blocking,
+        };
+        assert_eq!(census_count_sum(&cnl, &rows), 1);
+        // It is strictly LESS than the broad complement, which also counts the OtherClass@Broken row.
+        assert_eq!(
+            census_count_sum(&cnl, &rows),
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ) - 1
+        );
+        // A wanted-class row sitting ONLY at the key contributes nothing (a list-element-only census -> 0).
+        let only_at_key = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 3),
+            row("OtherClass", "Other", true, 1),
+        ];
+        assert_eq!(census_count_sum(&cnl, &only_at_key), 0);
     }
 
     #[test]
