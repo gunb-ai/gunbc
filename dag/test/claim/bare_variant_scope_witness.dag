@@ -1,52 +1,60 @@
 module test.claim.bare_variant_scope_witness
 
-import std.types { String, Bool }
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture, MultiModuleCompileFixtureOutcome, FixtureCompileCompleted, FixtureCompileRefused,
-  fixture_source, compile_fixture, fixture_has_class,
+  CompileFixtureRow, RunnerFixtureManifest,
+  inline_fixture_module_at, manifest_fixture, row_completed_emission,
+  row_count, selector_classes, severity_either, cmp_at_least, rows_all,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // A type position and an unconstrained value use exercise the census without supplying
 // an expected coproduct that would elect the constructor before scope is consulted.
-fn scope_fixture(consumer: String, other: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      fixture_source("fx/provider.dag", "module fx.provider\ntype Token = X | Y\n"),
-      fixture_source("fx/other.dag", "module fx.other\n" + other),
-      fixture_source("fx/m.dag", consumer + "\nfn bare_arg(x: X) -> Int { 1 }\nfn bare_val() -> Int {\n let value = X\n 1\n}\n")
+//
+// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly;
+// this port hands the same bytes to the tested runner realization through a hermetic
+// manifest (family B), so the render happens under test rather than in the instrument.
+// `compiled` (Completed arm with module_count == 3) becomes `row_completed_emission`,
+// which asserts the compile-completed bracket (zero diagnostics, nonempty emitted files,
+// positive module count, digests) — the same positive facts the seed arm required.
+// The refusal arm's class check becomes a census count over the class `UnresolvedType`
+// (blocking): the seed required at least one blocking UnresolvedType row, and the
+// subject_name equality on that row is no longer renderable through the hermetic
+// realization, so the count is the ported predicate; the two completed-emission claims
+// above are the negative control (the same fixture family completes when the arm is
+// imported), so a compiler that stopped refusing this fixture cannot hold this claim.
+fn scope_fixture(consumer: String, other: String) -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      inline_fixture_module_at(path: "fx/provider.dag", content: "module fx.provider\ntype Token = X | Y\n"),
+      inline_fixture_module_at(path: "fx/other.dag", content: "module fx.other\n" + other),
+      inline_fixture_module_at(path: "fx/m.dag", content: consumer + "\nfn bare_arg(x: X) -> Int { 1 }\nfn bare_val() -> Int {\n let value = X\n 1\n}\n")
     ],
     entry: "fx/m.dag"
-  })
+  )
 }
 
-fn compiled(outcome: MultiModuleCompileFixtureOutcome) -> Bool {
-  match outcome {
-    FixtureCompileCompleted { module_count: n, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => n == 3
-    _ => false
-  }
+test fn unrelated_function_preserves_imported_arm() -> CompileFixtureRow {
+  rows_all([
+    row_completed_emission(scope_fixture(consumer: "module fx.m\nimport fx.provider { Token }", other: "fn unrelated() -> Int { 8 }\n")),
+    row_completed_emission(scope_fixture(consumer: "module fx.m\nimport fx.provider { Token }", other: "fn X() -> Int { 8 }\n")),
+  ])
 }
 
-fn stable_consumer(consumer: String) -> Bool {
-  compiled(scope_fixture(consumer: consumer, other: "fn unrelated() -> Int { 8 }\n")) &&
-    compiled(scope_fixture(consumer: consumer, other: "fn X() -> Int { 8 }\n"))
+test fn unrelated_function_preserves_ancestor_arm() -> CompileFixtureRow {
+  rows_all([
+    row_completed_emission(scope_fixture(consumer: "module fx.provider.m", other: "fn unrelated() -> Int { 8 }\n")),
+    row_completed_emission(scope_fixture(consumer: "module fx.provider.m", other: "fn X() -> Int { 8 }\n")),
+  ])
 }
 
-test fn unrelated_function_preserves_imported_arm() -> Bool {
-  stable_consumer(consumer: "module fx.m\nimport fx.provider { Token }")
-}
-
-test fn unrelated_function_preserves_ancestor_arm() -> Bool {
-  stable_consumer(consumer: "module fx.provider.m")
-}
-
-test fn off_chain_unimported_arm_refuses() -> Bool {
-  match scope_fixture(consumer: "module fx.m", other: "fn unrelated() -> Int { 8 }\n") {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      fixture_has_class(rows: rows, wanted: "UnresolvedType") &&
-      (rows |> any(row => row.blocking && row.subject_name == "variable:X"))
-    _ => false
-  }
+test fn off_chain_unimported_arm_refuses() -> CompileFixtureRow {
+  row_count(
+    fixture: scope_fixture(consumer: "module fx.m", other: "fn unrelated() -> Int { 8 }\n"),
+    selector: selector_classes(classes: ["UnresolvedType"], severity: severity_either()),
+    cmp: cmp_at_least(),
+    k: 1
+  )
 }

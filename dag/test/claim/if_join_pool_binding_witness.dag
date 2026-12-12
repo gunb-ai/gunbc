@@ -1,17 +1,11 @@
 module test.claim.if_join_pool_binding_witness
 
 import extdeps.filesystem.filesystem_io
-import std.types { String, Bool, Int, List }
+import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  FixtureSource,
-  fixture_source,
-  compile_fixture
+  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
+  inline_fixture_module_at, manifest_fixture, row_completed_emission
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -37,48 +31,46 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // at the if-join; that refusal was the harm, not a contract. After on-chain widening (locals and
 // imports, not the pool), declaring_module compiles clean under BOTH manifests. A later revert
 // of that carve-out makes the with-collision arm red again. Remaining channels of the class stay open.
+//
+// ROUTE: the deleted seed helper `compile_fixture` drove the multi-module fold directly; the port
+// hands the SAME tree-file bytes to the tested runner realization through a hermetic manifest
+// (family B), each module entering at its own path. `if_join_completed_clean` (Completed arm: no
+// diagnostics, emitted files, positive module count) becomes `row_completed_emission`, the same
+// completed-emission bracket.
 
 data if_join_declaring_path: String = "fixtures/if_join_pool_binding/declaring_module.dag"
 data if_join_colliding_path: String = "fixtures/if_join_pool_binding/colliding_module.dag"
 data if_join_with_collision_path: String = "fixtures/if_join_pool_binding/closure_with_collision.dag"
 data if_join_without_collision_path: String = "fixtures/if_join_pool_binding/closure_without_collision.dag"
 
+
 fn if_join_text(path: String) -> String {
   filesystem_read(path: path).content
 }
 
-fn if_join_source(path: String) -> FixtureSource {
-  fixture_source(path: path, content: if_join_text(path: path))
+fn if_join_module(path: String) -> RunnerFixtureModule {
+  inline_fixture_module_at(path: path, content: if_join_text(path: path))
 }
 
-fn if_join_with_collision_outcome() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      if_join_source(path: if_join_declaring_path),
-      if_join_source(path: if_join_colliding_path),
-      if_join_source(path: if_join_with_collision_path)
+fn if_join_with_collision_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      if_join_module(path: if_join_declaring_path),
+      if_join_module(path: if_join_colliding_path),
+      if_join_module(path: if_join_with_collision_path)
     ],
     entry: if_join_with_collision_path
-  })
+  )
 }
 
-fn if_join_without_collision_outcome() -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [
-      if_join_source(path: if_join_declaring_path),
-      if_join_source(path: if_join_without_collision_path)
+fn if_join_without_collision_manifest() -> RunnerFixtureManifest {
+  manifest_fixture(
+    modules: [
+      if_join_module(path: if_join_declaring_path),
+      if_join_module(path: if_join_without_collision_path)
     ],
     entry: if_join_without_collision_path
-  })
-}
-
-fn if_join_completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
-  match o {
-    FixtureCompileCompleted { module_count: n, emitted_files: files, diagnostics: rows, source_digest: sd, compiler_digest: cd } =>
-      count(rows) == 0 && count(files) > 0 && n > 0,
-    FixtureCompileRefused { module_count: n, diagnostics: rows, source_digest: sd, compiler_digest: cd } => false,
-    FixtureInstrumentRefused { cause: c } => false
-  }
+  )
 }
 
 test fn the_fixture_modules_are_readable() -> Bool {
@@ -90,10 +82,10 @@ test fn the_fixture_modules_are_readable() -> Bool {
     && string_contains(s: if_join_text(path: if_join_colliding_path), pattern: "type PoolSpecimenSquare")
 }
 
-test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> Bool {
-  if_join_completed_clean(o: if_join_with_collision_outcome())
+test fn the_declaring_module_compiles_clean_with_the_unrelated_pool_member() -> CompileFixtureRow {
+  row_completed_emission(if_join_with_collision_manifest())
 }
 
-test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> Bool {
-  if_join_completed_clean(o: if_join_without_collision_outcome())
+test fn the_same_declaring_module_compiles_clean_without_the_pool_member() -> CompileFixtureRow {
+  row_completed_emission(if_join_without_collision_manifest())
 }
