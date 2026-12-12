@@ -6,16 +6,19 @@ import std.algebra { Cons, Empty, length, reduce_or }
 import v2.std.integer { Int }
 import v2.std.materialize {
   materialize_node_count,
-  materialize_distinct_computation_count,
-  materialize_redundant_computation_count
+  materialize_distinct_computation_count
 }
 
 // The ANALYSIS spine (execution-spine-design.md FLAG A, §9; Rc-safe increment 1). run ≙ realize ∘
 // materialize ∘ dependency_view; this module composes the two catamorphisms that need NO
 // interpreter thread-safety: dependency_view (the level-profile over the DependencyView DAG →
-// critical-path depth + independence width) and materialize (content-hash Share/dedup →
-// redundant-computation count). It emits the SpineReceipt the operator's §9 acceptance asks for BY
-// COMPUTATION, not assertion. The RUNNER (actual wall-clock parallel execution) is increment 2+,
+// critical-path depth + independence width) and materialize (content-hash → node count and
+// distinct-computation count). It emits the SpineReceipt the operator's §9 acceptance asks for BY
+// COMPUTATION, not assertion. A REDUNDANT count is not carried:
+// node_count − distinct_computation_count is a difference over the EMITTED PRODUCT, which says two
+// subtrees are byte-identical, while whether two demands are one computation is identity-of-demand —
+// decided by the key tree the compiler derives (gunbc.plans.demand_engine_program section 2.3.1), not
+// by the shape of what came out. The RUNNER (actual wall-clock parallel execution) is increment 2+,
 // realized by emit-on-demand native artifacts orchestrated by DependencyView independence — NOT by
 // parallelizing the interpreter (the Rc→Arc gate is removed; ROADMAP §④, execution-spine-design.md
 // reconciliation 2026-07-10, operator-signed). The level profile is a tree-fold over occurrences:
@@ -29,7 +32,6 @@ import v2.std.materialize {
 type SpineReceipt {
   node_count: Int
   distinct_computation_count: Int
-  redundant_computation_count: Int
   critical_path_depth: Int
   independence_width: Int
 }
@@ -85,7 +87,6 @@ fn spine_receipt(root: Node) -> SpineReceipt {
   SpineReceipt {
     node_count: materialize_node_count(root: root),
     distinct_computation_count: materialize_distinct_computation_count(root: root),
-    redundant_computation_count: materialize_redundant_computation_count(root: root),
     critical_path_depth: critical_path_depth(root: root),
     independence_width: independence_width(root: root)
   }
