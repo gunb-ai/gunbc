@@ -2226,25 +2226,24 @@ test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bo
                   ResolvedInitializerProjectionsRefused {
                     refusal: ProjectionMemberTypeUnresolved {
                       qualified_name: qualified_name,
-                      site: _,
-                      cause: _
+                      site: site,
+                      cause: cause
                     }
                   } =>
-                    // THE BOUNDED REFUSAL NAMES A MEMBER, and the member it names is the one the healthy route
-                    // produced a row for first -- the same iteration, the same filter, so the refusal is the
-                    // producer's own boundary and not an anonymous "nothing was assembled".
-                    match dfi_probe_rows() {
-                      Empty => false
-                      Cons { head: first_row, tail: _ } => qualified_name == first_row.qualified_name
-                    }
-                  ResolvedInitializerProjectionsProduced { projections: _ } => false
-                  ResolvedInitializerProjectionsRefused { refusal: _ } => false
+                    // THE BOUNDED REFUSAL NAMES THE FIRST GATED MEMBER, BY NAME. Iteration is
+                    // binding order and the gate is deterministic, so with every inferred fact
+                    // stripped the refusal lands on the first gated data member of the fixture
+                    // -- planted_scaffold_specimen -- every time. (The healthy route's row LIST
+                    // is not used for this pin: dip_build_rows recurses on rest and snocs the
+                    // head, so the produced list is the reverse of binding order -- a separate
+                    // producer-side order defect, reported, not papered over here.)
+                    qualified_name == concat(dfi_probe_subject, ".planted_scaffold_specimen")
+                  ResolvedInitializerProjectionsRefused { refusal: other_refusal } => false
+                  ResolvedInitializerProjectionsProduced { projections: other_projections } => false
                 }
-            ResolvedInitializerProjectionsRefused { refusal: _ } => false
-            ResolvedInitializerProjectionsProduced { projections: _ } => false
+            ResolvedInitializerProjectionsRefused { refusal: first_refusal } => false
+            ResolvedInitializerProjectionsProduced { projections: first_projections } => false
           }
       }
   }
 }
-
-
