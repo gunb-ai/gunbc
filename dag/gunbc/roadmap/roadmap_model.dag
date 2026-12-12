@@ -55,7 +55,36 @@ type ClaimGrain
   = Pathless
   | AtPath { path: LeafPath }
 
-type Pointer { label: String, path: String }
+// What a node cites. A declared module name or a dotted namespace prefix is the citation for
+// anything the .dag namespace owns, so moving a file does not move the node. Hand-maintained seed
+// Rust is cited by its row key in v2.compiler.self_host.seed_retention_frontier
+// seed_retention_frontier_roster. A repository file is the residue: prose plans and files no
+// module declares.
+type PointerTarget
+  = DeclaredModule { module: String }
+  | ModuleNamespace { prefix: String }
+  | SeedRetainedSource { crate_relative_path: String }
+  | RepositoryFile { path: String }
+
+type Pointer { label: String, target: PointerTarget }
+
+fn pointer_target_text(target: PointerTarget) -> String {
+  match target {
+    DeclaredModule { module: m } => m
+    ModuleNamespace { prefix: p } => p
+    SeedRetainedSource { crate_relative_path: p } => p
+    RepositoryFile { path: p } => p
+  }
+}
+
+fn pointer_repository_path(target: PointerTarget) -> String {
+  match target {
+    DeclaredModule { module: _ } => ""
+    ModuleNamespace { prefix: _ } => ""
+    SeedRetainedSource { crate_relative_path: p } => concat("src/v1/stage0/", p)
+    RepositoryFile { path: p } => p
+  }
+}
 
 type Acceptance
   = PrsMerged

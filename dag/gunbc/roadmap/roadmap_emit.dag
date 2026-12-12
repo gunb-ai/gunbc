@@ -6,7 +6,7 @@ import std.markdown {
   MarkdownTaskItem, StrongInline, TextInline, LinkInline, H2, Checked, Unchecked,
 }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, Pointer, RoadmapNodeId,
+  RoadmapNode, RoadmapEdge, Pointer, RoadmapNodeId, pointer_target_text, pointer_repository_path,
   roadmap_parent_index, roadmap_parent_ids_in, roadmap_primary_children_index, roadmap_primary_children_in,
   SectionElement, Prose, Group, SectionProse, SectionGroup,
 }
@@ -31,10 +31,15 @@ fn acceptance_pending_suffix_inlines(rn: RoadmapNode, merged: List<Int>) -> List
 }
 
 fn pointer_inlines(p: Pointer) -> List<MarkdownInline> {
-  [
-    TextInline { text: " " },
-    LinkInline { inlines: [TextInline { text: p.label }], url: p.path },
-  ]
+  let path = pointer_repository_path(target: p.target)
+  if path == "" {
+    [ TextInline { text: concat(" ", concat(p.label, concat(": ", pointer_target_text(target: p.target)))) } ]
+  } else {
+    [
+      TextInline { text: " " },
+      LinkInline { inlines: [TextInline { text: p.label }], url: path },
+    ]
+  }
 }
 
 fn carriers_inlines(carriers: List<Pointer>) -> List<MarkdownInline> {

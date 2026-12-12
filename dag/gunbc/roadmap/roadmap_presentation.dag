@@ -19,7 +19,8 @@ import gunbc.roadmap.roadmap_event_log {
   NodeRetired, NodeAccepted, standing_for_node,
 }
 import gunbc.roadmap.roadmap_model {
-  RoadmapNode, RoadmapEdge, Pointer,
+  RoadmapNode, RoadmapEdge, Pointer, PointerTarget, DeclaredModule, ModuleNamespace, SeedRetainedSource, RepositoryFile,
+  pointer_target_text, pointer_repository_path,
   roadmap_primary_parent,
   RoadmapParent, TopLevel, UnderParent,
   WorkItemDispatch, NotDispatchable, Dispatchable,
@@ -531,13 +532,31 @@ fn owner_fact(owner: String) -> List<SupportingFact> {
   if owner == "" { [] } else { [ SupportingFact { label: "owner", value: join(["@", owner], ""), href: "" } ] }
 }
 
+fn carrier_fact(p: Pointer) -> SupportingFact {
+  let path = pointer_repository_path(target: p.target)
+  if path == "" {
+    SupportingFact { label: "carrier", value: concat(p.label, concat(": ", pointer_target_text(target: p.target))), href: "" }
+  } else {
+    SupportingFact { label: "carrier", value: p.label, href: path }
+  }
+}
+
 fn carrier_facts(carriers: List<Pointer>) -> List<SupportingFact> {
-  map(carriers, p => SupportingFact { label: "carrier", value: p.label, href: p.path })
+  map(carriers, p => carrier_fact(p: p))
+}
+
+fn pointer_cites_spark(target: PointerTarget) -> Bool {
+  match target {
+    DeclaredModule { module: m } => starts_with(s: m, prefix: "gunbc.spark.")
+    ModuleNamespace { prefix: n } => n == "gunbc.spark"
+    SeedRetainedSource { crate_relative_path: _ } => false
+    RepositoryFile { path: _ } => false
+  }
 }
 
 // Fleet component paths are projected by the fleet-owned adapter.
 fn component_fact(carriers: List<Pointer>) -> List<SupportingFact> {
-  if any(carriers, p => starts_with(s: p.path, prefix: "dag/gunbc/spark/")) {
+  if any(carriers, p => pointer_cites_spark(target: p.target)) {
     [ SupportingFact { label: "component", value: join(spark_host_component_paths(), " · "), href: "" } ]
   } else {
     []
