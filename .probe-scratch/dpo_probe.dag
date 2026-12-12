@@ -1,0 +1,70 @@
+module probe.dpo_probe
+
+// THROWAWAY diagnostic (never main). Under `gunbc run` the host refuses to map a String to an
+// exit code and prints the returned value; that refusal is the dump channel.
+// Question 1: does the native resolve route answer a host-realized builtin (`discriminant`)?
+// Question 2: does it answer a resource declaration's identity?
+
+import v2.compiler.source_root_eval {
+  native_test_context_from_ingest,
+  native_lane_file_refusal_index,
+  native_module_resolve_verdict,
+  NativeTestContext,
+  NativeModuleResolveVerdict,
+  NativeModuleResolveAccepted,
+  NativeModuleResolveRefused
+}
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.cross_tree.import_model { DagTree, SourceRootRef }
+import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected }
+import v2.std.node { Symbol, symbol_lexeme }
+import v2.std.text { String }
+import std.types { List }
+import extdeps.communication.medium { Lossless, Medium }
+
+data probe_ctl_source: String = "module v2.test.probe.ctl\n\nimport std.types { Int }\nfn k(v: Int) -> Int { v }\n"
+
+data probe_disc_source: String = "module v2.test.probe.disc\n\nimport std.types { Int, String }\nfn k(v: Int) -> String { discriminant(v: v) }\n"
+
+data probe_res_source: String = "module v2.test.probe.res\n\nimport std.types { Int }\nresource AllocationCounter {\n  kind: memory\n  mode: exclusive\n  expires: session\n  acquire: AcquireAllocation\n  release: ReleaseAllocation\n}\nfn use_counter(x: AllocationCounter) -> Int { 1 }\n"
+
+fn probe_witness(text: String, id: Symbol, path: String) -> DagSourceReadWitness {
+  DagSourceReadWitness {
+    source: Medium { carried: text, fidelity: Lossless },
+    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+    compilation_unit: id,
+    source_root: DagTree
+  }
+}
+
+fn probe_verdict(ingest: List<DagSourceReadWitness>, module: String, path: Symbol) -> String {
+  match native_test_context_from_ingest(ingest: ingest) {
+    Rejected { diagnostics: ds } => concat("CONTEXT_REJECTED:", symbol_lexeme(sym: ds.head.reason))
+    Accepted { value: context, diagnostics: _ } =>
+      match native_module_resolve_verdict(
+        context: context,
+        refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+        module: module,
+        path: path
+      ).verdict {
+        NativeModuleResolveAccepted { resolved: _ } => "ACCEPTED"
+        NativeModuleResolveRefused { first: d, rest: _, observation: _ } =>
+          concat("REFUSED:", symbol_lexeme(sym: d.head.reason))
+        _ => "OTHER_SHAPE"
+      }
+  }
+}
+
+fn probe_main() -> String {
+  concat(
+    concat(
+      concat("CTL=", probe_verdict(ingest: [probe_witness(text: probe_ctl_source, id: ^probe_ctl, path: "src/v2/test/fixture/probe2/ctl.dag")], module: "v2.test.probe.ctl", path: ^probe_ctl)),
+      concat(" DISC=", probe_verdict(ingest: [probe_witness(text: probe_disc_source, id: ^probe_disc, path: "src/v2/test/fixture/probe2/disc.dag")], module: "v2.test.probe.disc", path: ^probe_disc))
+    ),
+    concat(
+      concat(" RES_NAME=", probe_verdict(ingest: [probe_witness(text: probe_res_source, id: ^probe_res, path: "src/v2/test/fixture/probe2/res.dag")], module: "v2.test.probe.res", path: ^probe_res)),
+      concat(" RES_FN=", probe_verdict(ingest: [probe_witness(text: probe_res_source, id: ^probe_res, path: "src/v2/test/fixture/probe2/res.dag")], module: "v2.test.probe.res", path: ^probe_res  ))
+    )
+  )
+}

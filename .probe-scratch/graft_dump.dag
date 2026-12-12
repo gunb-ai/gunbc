@@ -1,0 +1,187 @@
+module probe.graft_dump
+
+// THROWAWAY diagnostic (never main). Under `gunbc run` the host refuses to map a String to an
+// exit code and prints the returned value; that refusal is the dump channel.
+
+import std.types { Bool }
+import std.optional { Absent, Present }
+import v2.std.text { String, string_is_empty }
+import v2.std.node {
+  Atom,
+  Arrow,
+  Authored,
+  ComputationNode,
+  Conj,
+  Disj,
+  Edge,
+  Instantiation,
+  Node,
+  Positional,
+  StructuralLabel,
+  Symbol,
+  TypeNode,
+  symbol_lexeme
+}
+import v2.std.grammar { parse_production_emitted_identity_optional }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.compiler.tokenize { tokenize }
+import v2.compiler.parse { parse_module }
+import v2.extdeps.languages.dag {
+  dag_language_model,
+  namespace_graft_node_is_module_body,
+  service_payload_node_is_marked
+}
+import v2.compiler.normalize { normalize_node, bind_retention_free }
+import v2.compiler.body_lowering_fold { body_term_wrapper_optional }
+import v2.compiler.namespace_graft {
+  module_header_containment_graft,
+  namespace_graft_is_graft_candidate,
+  namespace_graft_keep_flattened_member_edge,
+  namespace_graft_target_is_production_shell
+}
+
+fn probe_reason(d: NonEmptyDiagnostics) -> String {
+  symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
+}
+
+fn probe_identity(n: Node) -> String {
+  match parse_production_emitted_identity_optional(node: n) {
+    Present { value: id } => concat("ID=", symbol_lexeme(sym: id))
+    Absent => "ID-"
+  }
+}
+
+fn probe_kind(n: Node) -> String {
+  match n.kind {
+    TypeNode { connective: Atom { identity: id } } => concat("Atom(", symbol_lexeme(sym: id))
+    TypeNode { connective: Conj } => "Conj"
+    TypeNode { connective: Disj } => "Disj"
+    TypeNode { connective: Arrow } => "Arrow"
+    TypeNode { connective: Instantiation } => "Inst"
+    ComputationNode { behavior: _ } => "Comp"
+  }
+}
+
+fn probe_is_sealed(n: Node) -> Bool {
+  match body_term_wrapper_optional(n: n) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn probe_marks(n: Node) -> String {
+  concat(
+    if service_payload_node_is_marked(node: n) { " PAYLOAD" } else { "" },
+    concat(
+      if namespace_graft_node_is_module_body(node: n) { " MODBODY" } else { "" },
+      if probe_is_sealed(n: n) { " SEALED" } else { "" }
+    )
+  )
+}
+
+fn probe_edge_label(e: Edge) -> String {
+  match e.label {
+    Authored { name: sym } => concat("A:", symbol_lexeme(sym: sym))
+    StructuralLabel { label: _ } => "S:"
+    Positional => "P:"
+  }
+}
+
+fn probe_keep(e: Edge) -> String {
+  concat(
+    if namespace_graft_keep_flattened_member_edge(edge: e) { "keep" } else { "DROP" },
+    if namespace_graft_target_is_production_shell(edge: e) { "/pshell" } else { "" }
+  )
+}
+
+fn probe_node_at(depth: Int, n: Node) -> String {
+  if depth <= 0 {
+    concat(probe_kind(n: n), probe_identity(n: n), " ...;")
+  } else {
+    concat(
+      probe_kind(n: n),
+      probe_identity(n: n),
+      probe_marks(n: n),
+      "{",
+      fold(n.children, init: "", f: fn(acc, e) {
+        concat(
+          acc,
+          probe_edge_label(e: e),
+          "(",
+          probe_keep(e: e),
+          ")=",
+          probe_node_at(depth: depth - 1, n: e.target)
+        )
+      }),
+      "};"
+    )
+  }
+}
+
+fn probe_is_shell(n: Node) -> Bool {
+  match parse_production_emitted_identity_optional(node: n) {
+    Present { value: id } => id == ^dag_surface_top_level_item
+    Absent => false
+  }
+}
+
+fn probe_shells(n: Node, acc: String) -> String {
+  let here = if probe_is_shell(n: n) { concat(acc, probe_node_at(depth: 6, n: n)) } else { acc }
+  fold(n.children, init: here, f: fn(a, e) { probe_shells(n: e.target, acc: a) })
+}
+
+fn probe_module(text: String) -> String {
+  let lm = dag_language_model()
+  match tokenize(text: text, file: ^probe_file, rules: lm.lex) {
+    Rejected { diagnostics: d } => concat("TOKENIZE_REFUSED:", probe_reason(d: d))
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module(tokens: stream, grammar: lm.grammar) {
+        Rejected { diagnostics: d2 } => concat("PARSE_REFUSED:", probe_reason(d: d2))
+        Accepted { value: artifact, diagnostics: _ } =>
+          match bind_retention_free(o: normalize_node(n: artifact.tree)) {
+            Rejected { diagnostics: d3 } => concat("LOWER_REFUSED:", probe_reason(d: d3))
+            Accepted { value: lowered, diagnostics: _ } =>
+              concat(
+                "CAND=",
+                if namespace_graft_is_graft_candidate(root: lowered) { "t" } else { "f" },
+                " GRAFT=",
+                match module_header_containment_graft(root: lowered) {
+                  Rejected { diagnostics: d4 } => concat("REFUSED:", probe_reason(d: d4))
+                  Accepted { value: grafted, diagnostics: _ } => concat("OK BODY=", probe_node_at(depth: 0, n: grafted))
+                },
+                " ||| ",
+                probe_shells(n: lowered, acc: "")
+              )
+          }
+      }
+  }
+}
+
+data probe_resource: String = "module m\nimport std.types { Int }\ntype A = Int\nresource AllocationCounter {\n  kind: Observation\n  mode: Read\n  acquire { hermetic }\n  release {}\n}\ntype B = Int\n"
+
+data probe_resource_cap: String = "module m\nimport std.types { Int, Unit }\ntype A = Int\nresource Filesystem {\n  kind: Capability\n  mode: ReadWrite\n  expires: true\n  acquire {}\n  release {}\n  capability probe {\n    input { path: Int }\n    output { c: Int }\n  }\n}\ntype B = Int\n"
+
+data probe_service_one: String = "module m\nimport std.types { Int, Unit }\ntype A = Int\nservice Clock {\n  operation Run {\n    transport shell { argv: [\"true\"] }\n    exit { 0 => Unit }\n  }\n}\ntype B = Int\n"
+
+data probe_service_nore: String = "module m\nimport std.types { Int, Unit }\ntype A = Int\nservice NoRe {\n  operation Run {\n    input { x: Int }\n    output { y: Int }\n  }\n}\ntype B = Int\n"
+
+data probe_service_two: String = "module m\nimport std.types { Int, Unit }\ntype A = Int\nservice host.Clock {\n  operation Run {\n    transport shell { argv: [\"true\"] }\n    exit { 0 => Unit }\n  }\n}\ntype B = Int\n"
+
+data probe_fn: String = "module m\nimport std.types { Int }\ntype A = Int\nfn f(x: Int) -> Int { x }\ntype B = Int\n"
+
+fn probe_main() -> String {
+  concat(
+    "\n== RESOURCE ==\n",
+    probe_module(text: probe_resource),
+    "\n== RESOURCE-CAP ==\n",
+    probe_module(text: probe_resource_cap),
+    "\n== SERVICE-1SEG ==\n",
+    probe_module(text: probe_service_one),
+    "\n== SERVICE-NORE ==\n",
+    probe_module(text: probe_service_nore),
+    "\n== SERVICE-2SEG ==\n",
+    probe_module(text: probe_service_two),
+    "\n== FN ==\n",
+    probe_module(text: probe_fn)
+  )
+}

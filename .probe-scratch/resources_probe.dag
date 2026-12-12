@@ -1,0 +1,170 @@
+module probe.resources_probe
+
+// THROWAWAY diagnostic (never main). Under `gunbc run` the host refuses to map a String to an
+// exit code and prints the returned value; that refusal is the dump channel.
+
+import std.types { Bool }
+import std.optional { Absent, Present }
+import v2.std.text { String, string_is_empty }
+import v2.std.node {
+  Atom,
+  Arrow,
+  Authored,
+  ComputationNode,
+  Conj,
+  Disj,
+  Edge,
+  Instantiation,
+  Node,
+  Positional,
+  StructuralLabel,
+  Symbol,
+  TypeNode,
+  symbol_lexeme
+}
+import v2.std.grammar { parse_production_emitted_identity_optional }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
+import v2.compiler.tokenize { tokenize }
+import v2.compiler.parse { parse_module }
+import v2.extdeps.languages.dag {
+  dag_language_model,
+  namespace_graft_node_is_module_body,
+  service_payload_node_is_marked
+}
+import v2.compiler.normalize { normalize_node, bind_retention_free }
+import v2.compiler.body_lowering_fold { body_term_wrapper_optional }
+import v2.compiler.namespace_graft {
+  module_header_containment_graft,
+  namespace_graft_is_graft_candidate,
+  namespace_graft_keep_flattened_member_edge,
+  namespace_graft_target_is_production_shell
+}
+
+fn probe_reason(d: NonEmptyDiagnostics) -> String {
+  symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
+}
+
+fn probe_identity(n: Node) -> String {
+  match parse_production_emitted_identity_optional(node: n) {
+    Present { value: id } => concat("ID=", symbol_lexeme(sym: id))
+    Absent => "ID-"
+  }
+}
+
+fn probe_kind(n: Node) -> String {
+  match n.kind {
+    TypeNode { connective: Atom { identity: id } } => concat("Atom(", symbol_lexeme(sym: id))
+    TypeNode { connective: Conj } => "Conj"
+    TypeNode { connective: Disj } => "Disj"
+    TypeNode { connective: Arrow } => "Arrow"
+    TypeNode { connective: Instantiation } => "Inst"
+    ComputationNode { behavior: _ } => "Comp"
+  }
+}
+
+fn probe_is_sealed(n: Node) -> Bool {
+  match body_term_wrapper_optional(n: n) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn probe_marks(n: Node) -> String {
+  concat(
+    if service_payload_node_is_marked(node: n) { " PAYLOAD" } else { "" },
+    concat(
+      if namespace_graft_node_is_module_body(node: n) { " MODBODY" } else { "" },
+      if probe_is_sealed(n: n) { " SEALED" } else { "" }
+    )
+  )
+}
+
+fn probe_edge_label(e: Edge) -> String {
+  match e.label {
+    Authored { name: sym } => concat("A:", symbol_lexeme(sym: sym))
+    StructuralLabel { label: _ } => "S:"
+    Positional => "P:"
+  }
+}
+
+fn probe_keep(e: Edge) -> String {
+  concat(
+    if namespace_graft_keep_flattened_member_edge(edge: e) { "keep" } else { "DROP" },
+    if namespace_graft_target_is_production_shell(edge: e) { "/pshell" } else { "" }
+  )
+}
+
+fn probe_node_at(depth: Int, n: Node) -> String {
+  if depth <= 0 {
+    concat(probe_kind(n: n), probe_identity(n: n), " ...;")
+  } else {
+    concat(
+      probe_kind(n: n),
+      probe_identity(n: n),
+      probe_marks(n: n),
+      "{",
+      fold(n.children, init: "", f: fn(acc, e) {
+        concat(
+          acc,
+          probe_edge_label(e: e),
+          "(",
+          probe_keep(e: e),
+          ")=",
+          probe_node_at(depth: depth - 1, n: e.target)
+        )
+      }),
+      "};"
+    )
+  }
+}
+
+fn probe_is_shell(n: Node) -> Bool {
+  match parse_production_emitted_identity_optional(node: n) {
+    Present { value: id } => id == ^dag_surface_top_level_item
+    Absent => false
+  }
+}
+
+fn probe_shells(n: Node, acc: String) -> String {
+  let here = if probe_is_shell(n: n) { concat(acc, probe_node_at(depth: 6, n: n)) } else { acc }
+  fold(n.children, init: here, f: fn(a, e) { probe_shells(n: e.target, acc: a) })
+}
+
+fn probe_module(text: String) -> String {
+  let lm = dag_language_model()
+  match tokenize(text: text, file: ^probe_file, rules: lm.lex) {
+    Rejected { diagnostics: d } => concat("TOKENIZE_REFUSED:", probe_reason(d: d))
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module(tokens: stream, grammar: lm.grammar) {
+        Rejected { diagnostics: d2 } => concat("PARSE_REFUSED:", probe_reason(d: d2))
+        Accepted { value: artifact, diagnostics: _ } =>
+          match bind_retention_free(o: normalize_node(n: artifact.tree)) {
+            Rejected { diagnostics: d3 } => concat("LOWER_REFUSED:", probe_reason(d: d3))
+            Accepted { value: lowered, diagnostics: _ } =>
+              concat(
+                "CAND=",
+                if namespace_graft_is_graft_candidate(root: lowered) { "t" } else { "f" },
+                " GRAFT=",
+                match module_header_containment_graft(root: lowered) {
+                  Rejected { diagnostics: d4 } => concat("REFUSED:", probe_reason(d: d4))
+                  Accepted { value: grafted, diagnostics: _ } => concat("OK BODY=", probe_node_at(depth: 0, n: grafted))
+                },
+                " ||| ",
+                probe_shells(n: lowered, acc: "")
+              )
+          }
+      }
+  }
+}
+
+data probe_resources_dag: String = "module std.resources\n\nimport std.filesystem { FileClassification }\nimport std.types { Timestamp, FilePath, TextFilePath }\nimport std.integer { UInt8 }\nimport std.measure { ByteSize }\nimport std.resource_contract { Capability, Observation, Read, ReadWrite }\n\ntype ResourceHandle {\n  type: String\n  resource_id: String\n  key: String\n  cap: Secret\n}\n\nresource Filesystem {\n  kind: Capability\n  mode: ReadWrite\n  acquire {}\n  release {}\n\n  capability probe {\n    input { path: FilePath }\n    output { classification: FileClassification }\n  }\n\n  capability read {\n    input { path: TextFilePath }\n    output { content: String }\n  }\n\n  capability read_bytes {\n    input { path: FilePath }\n    output { content: Bytes }\n  }\n\n  capability write {\n    input { path: FilePath, content: String }\n    output { written: Bool }\n  }\n}\n\nresource Network {\n  kind: Capability\n  mode: Read\n  acquire {}\n  release {}\n}\n\nresource Clock {\n  kind: Observation\n  mode: Read\n  acquire { hermetic }\n  release {}\n\n  capability now {\n    input {}\n    output { timestamp: Timestamp }\n  }\n\n}\n\nresource AuthContext {\n  kind: Capability\n  mode: Read\n  expires: true\n  acquire {\n\n  }\n  release {}\n}\n\nresource Entropy {\n  kind: Observation\n  mode: Read\n  acquire {}\n  release {}\n\n  capability read_bytes {\n    input { count: ByteSize }\n    output { octets: List<UInt8> }\n  }\n}\n"
+
+data probe_realization_dag: String = "module std.realization_measurement\n\nimport std.types { Bool, String, List, Int, Unit }\nimport std.content_hash { ContentHash }\nimport std.nat { Nat, nat_max }\nimport std.measure {\n  Measure,\n  Time,\n  Nano,\n  Nanosecond,\n  nanosecond,\n  nanosecond_count,\n  time_measure,\n  measure_count,\n  measure_scale_fraction_ceil,\n  ByteSize,\n  byte_size,\n  Watt,\n  watt,\n}\nimport std.realization_schedule {\n  CostAccount,\n  CostAxis,\n  CostAxisMeasured,\n  CostAxisPredicted,\n  CostAxisUnestablished,\n  CostTimeAxis,\n  CostTimeMeasured,\n  CostTimePredicted,\n  CostTimeUnestablished,\n  cost_time_axis_established,\n\n  cost_account_measured,\n  cost_account_time_count,\n}\nimport std.optional { Absent, Present }\nimport std.checked_arithmetic { checked_int_to_nat }\n\n// PEAK AND CURRENT ARE DIFFERENT QUESTIONS AND ONLY ONE OF THEM CAN SEE A RELEASE.\n//\n// VmHWM is monotone: once a phase has touched a page the high-water mark keeps it for the life of\n// the process, so a sequence of phases each reports the same number and none of them reports what\n// it is HOLDING. A phase inventory needs the opposite reading -- what is resident AT the boundary --\n// because the fact under test is whether a phase released what it built. Peak answers `how close\n// did this process come to its budget`; current answers `what does this phase still own`, and an\n// inventory that used peak for both would report every boundary as the maximum and find no phase\n// responsible for anything.\n//\n// ALLOCATOR RESIDENCY IS A THIRD FACT, and it is the one that decides whether a structural census\n// can close. Bytes the allocator has freed but not returned to the kernel are resident to the\n// process and owned by NO semantic population, so a census that counted only live objects would\n// leave that difference as an unexplained heap and invite the wrong repair. Asking the allocator\n// separately is what makes the residual explicit rather than mysterious.\n//\n// AN UNOBSERVABLE AXIS REFUSES (gunbc.design_argument::fail_closed, and section 2.7's supply rule applied to\n// measurement): a realization that cannot answer for allocator residency must say so, never report\n// zero. Zero is a reading; absence is not.\ntype RealizationMeasureEffect\n  = ObserveElapsedAtSubject {\n      subject: ContentHash\n      work_shape: String\n    }\n  | ObservePeakResidentAtSubject {\n      subject: ContentHash\n      work_shape: String\n    }\n  | ObserveCurrentResidentAtSubject {\n      subject: ContentHash\n      work_shape: String\n    }\n  | ObserveAllocatorResidencyAtSubject {\n      subject: ContentHash\n      work_shape: String\n    }\n  | ObserveThreadCpuAtSubject {\n      subject: ContentHash\n      work_shape: String\n    }\n  | ObserveAllocationAtSubject {\n      subject: ContentHash\n      work_shape: String\n    }\n\n// THE OBSERVATION, TYPED SO ABSENCE CANNOT READ AS A QUANTITY. A residency reading either holds a\n// byte count or names why it could not be taken; there is no arm carrying a number the realization\n// did not observe.\ntype ResidencyObservation\n  = ResidencyObserved { bytes: ByteSize }\n  | ResidencyUnobservable { axis: String, reason: String }\n\n// THE ALLOCATION COUNTERS ARE A FOURTH FACT, and the one residency cannot stand in for. Residency\n// answers what the process HOLDS at a boundary; a record rebuilt per step frees the old record as it\n// allocates the new one, so residency stays flat while the allocator is called once per step. The\n// cost of that pattern is the CALLS, so the observation is the monotone count of allocator\n// operations (alloc, alloc_zeroed and realloc each count once) and the monotone sum of bytes those\n// operations requested (a realloc counts its new size). Both only grow, so a span is the difference\n// of two readings; neither is a live size.\n//\n// WHAT IS NOT OBSERVED, stated rather than defaulted: a global allocator sees neither Rc retain\n// counts nor whether a persistent collection copied a shared chunk or mutated a unique one. A\n// copy-on-write is visible only as the allocation it causes, so no field here claims it; a reading\n// of it needs a hook inside the collection, and until one exists that axis is unobserved, not zero.\n//\n// The demand is a resource, not a flag: an entry that `uses` AllocationCounter is the entry whose\n// emitted binary carries the counting allocator, and no other binary does (v1.compiler.emit_rust\n// NativeEffectRealizationAdmission, the claim route's denominator). A binary without it reads\n// AllocationProviderNotSelected -- the process refuses rather than report zero.\nresource AllocationCounter {\n  kind: Observation\n  mode: Read\n  acquire { hermetic }\n  release {}\n}\n\n// AllocationObserved IS A SPAN: the operations and requested bytes between two readings of the monotone\n// counters. Every other arm is one closed CAUSE a span could not be taken, carries no number, and is\n// matched on rather than read as prose: a counter that ran backwards names its axis in the arm, and a\n// process that selected no counting allocator can produce only AllocationProviderNotSelected.\ntype AllocationObservation\n  = AllocationObserved { operations: Nat, bytes_requested: ByteSize }\n  | AllocationOperationsRanBackwards\n  | AllocationBytesRequestedRanBackwards\n  | AllocationProviderNotSelected\n\n// THE ONE FOLD FROM RAW READINGS TO THE TYPED OBSERVATION. A caller reads the counters only after\n// observed_allocation_available answered true -- the realization's own statement that the selected main\n// registered the counting allocator before any read, never an inference from a count -- so an empty span in\n// a selecting process is AllocationObserved with zero operations. A counter that went backwards has no\n// Nat span and is unobservable on that axis, never a fabricated zero.\nfn allocation_span_observation(operations_before: Int, operations_after: Int, bytes_before: Int, bytes_after: Int) -> AllocationObservation {\n  match checked_int_to_nat(n: operations_after - operations_before) {\n    Present { value: ops } => match checked_int_to_nat(n: bytes_after - bytes_before) {\n      Present { value: n } => AllocationObserved { operations: ops, bytes_requested: byte_size(count: n) }\n      Absent => AllocationBytesRequestedRanBackwards\n    }\n    Absent => AllocationOperationsRanBackwards\n  }\n}\n\n// The answer for a process whose selection did not register the counting allocator. It carries no number,\n// so a process that still allocates reads unobservable, not zero.\nfn allocation_provider_not_selected() -> AllocationObservation {\n  AllocationProviderNotSelected\n}\n\nfn residency_observed_bytes(o: ResidencyObservation) -> ByteSize? {\n  match o {\n    ResidencyObserved { bytes: b } => Present { value: b }\n    ResidencyUnobservable { axis: _, reason: _ } => none\n  }\n}\n\n// A BOUNDARY IS NAMED BY THE PHASE IT CLOSES, not by an ordinal, because an inventory is read by\n// asking which phase holds what and an ordinal cannot answer that. The five the native route has:\n// the context fold, the resolution context it builds, the engine's own seal, and the two stage\n// demands that are actually admitted for a refusing module.\ntype NativeResidencyBoundary\n  = ResidencyAtContextFinish\n  | ResidencyAtResolutionContext\n  | ResidencyAtEngineSealed\n  | ResidencyAtResolveSettled\n  | ResidencyAtInferSettled\n\nfn native_residency_boundary_label(b: NativeResidencyBoundary) -> String {\n  match b {\n    ResidencyAtContextFinish => \"context_finish\"\n    ResidencyAtResolutionContext => \"resolution_context\"\n    ResidencyAtEngineSealed => \"engine_sealed\"\n    ResidencyAtResolveSettled => \"resolve_settled\"\n    ResidencyAtInferSettled => \"infer_settled\"\n  }\n}\n\ntype NativeResidencySample {\n  boundary: NativeResidencyBoundary\n  current: ResidencyObservation\n  peak: ResidencyObservation\n  allocator: ResidencyObservation\n}\n\n// Space composes as time's DUAL (witness-realization plan P1 / memory-control audit F4): sequential\n// steps RELEASE, so seq peak = max; concurrent steps CO-RESIDE, so par peak = add. The earlier\n// receipt rollup summed space over a sequential list - the parallel rule applied to the serial axis\n// - and the keystone witness enshrined the sum; both corrected with this landing. Realized\n// observation: the observed_peak_resident_bytes host builtin (VmHWM, fail-closed when unavailable)\n// is ObservePeakResidentAtSubject's realization seam.\n\n// ObserveElapsedAtSubject realization seam: observed_monotonic_nanos(boundary) reads nanoseconds\n// since a process-local monotonic epoch. Callers use distinct start/end boundary labels and\n// subtract the observations around the modeled subject; the labels prevent pure-call memoization\n// from collapsing two observations but are never cache or bundle identity material. The absolute\n// reading is neither calendar time nor identity material. The native-selected-witness bundle\n// receipt uses this seam to compare the same selected population through interpreter and native\n// execution.\n\n// ObserveThreadCpuAtSubject realization seam: observed_thread_cpu_nanos(boundary) reads the calling\n// thread's CPU time (extdeps.posix.clock_gettime ClockThreadCputimeId). ELAPSED AND CPU ARE\n// DIFFERENT QUESTIONS, the same way peak and current residency are: elapsed answers `how long did\n// the subject take on this host`, CPU answers `how much work did the subject itself perform`. Only\n// the second is a property of the subject -- an elapsed span also contains every interval the host\n// descheduled the thread -- so a VERDICT over a partition of a thread's own work (the native\n// driver's std.compiler_entry native_driver_cost_account) is judged on CPU, and elapsed stays an\n// observation beside it. A host without the clock REFUSES; substituting the monotonic reading would\n// hand the verdict back to host load.\n\n// ObserveAllocationAtSubject realization seam: observed_allocation_operations(boundary) and\n// observed_allocation_bytes(boundary) read the monotone counters of the counting global allocator an\n// AllocationCounter-demanding native entry is built with (see AllocationCounter). The label plays\n// observed_monotonic_nanos's anti-memoization role and is never identity material. A process whose\n// allocator is not the counting one REFUSES; zero is a reading and absence is not.\n\n// HAND-RUST GATE explicit deferral for the allocation seam. The interpreter arms free_call.observed_allocation_available\n// (answers false), free_call.observed_allocation_operations and free_call.observed_allocation_bytes (refuse) in\n// v1_interpreter.rs are bounded seed-retained arms of the modeled ObserveAllocationAtSubject effect, not a\n// decision authority: the interpreter has no counting allocator to read. Lane: v1-hand-queue-drain. Concrete\n// ROADMAP row: 'Get hand-written Rust in this repository down to zero' (authority\n// dag/gunbc/v1/v1_deletion_plan.dag). Dissolve-on: v1-interpreter-delete removes the seed arms. The\n// CountingAllocator itself is emitted-runtime text (src/v1/runtime_rust.dag), not hand Rust: v1_rt.rs is its\n// generated mirror, and its per-method calibration is the generated counting_allocator_tests module.\n\n// HAND-RUST GATE explicit deferral. The observed_monotonic_nanos Instant bridge in\n// v1_interpreter.rs is a bounded seed-retained realization of this modeled ObserveElapsedAtSubject\n// effect, not a new decision authority. Lane: v1-hand-queue-drain. Concrete ROADMAP row: 'Get\n// hand-written Rust in this repository down to zero' (authority dag/gunbc/v1/v1_deletion_plan.dag).\n// Dissolve-on: the emitted runtime owns the host monotonic-observation realization and\n// v1-interpreter-delete removes this seed arm; the .dag effect and receipts remain. Until then the\n// arm is counted here, covered by the selected-witness bundle's monotonic positive control, and\n// exercised by the cold/warm plus interpreter/native execution receipts.\n\nfn space_measure_seq(a: ByteSize, b: ByteSize) -> ByteSize {\n  byte_size(count: nat_max(a: measure_count(m: a), b: measure_count(m: b)))\n}\n\nfn space_measure_par(a: ByteSize, b: ByteSize) -> ByteSize {\n  byte_size(count: measure_count(m: a) + measure_count(m: b))\n}\n\nfn space_measure_list_seq(spaces: List<ByteSize>) -> ByteSize {\n  fold(spaces, init: byte_size(count: 0), f: (acc, s) => space_measure_seq(a: acc, b: s))\n}\n\n// THE BASIS MEET OVER AN AXIS, HOMED WITH THE CARRIER RATHER THAN WITH ITS FIRST CONSUMER.\n// review 61736: these were authored in a fleet product module because that is where the first\n// rollup needed them, but they are the semantic core of the axis -- a total is only as established\n// as its weakest term -- and gunbc.design_argument::single_authority puts a fact in its LAYER, not in the file that first\n// wanted it. Left there, the next consumer that needs to add two axes re-mints the meet. They sit\n// here rather than in realization_schedule because the space meet consumes space_measure_seq,\n// which this module owns, and realization_schedule is upstream of it.\nfn cost_axis_add_time(\n  acc: CostTimeAxis<Nano>,\n  term: CostTimeAxis<Nano>,\n) -> CostTimeAxis<Nano> {\n  match acc {\n    CostTimeUnestablished => CostTimeUnestablished\n    CostTimeMeasured { value: a } =>\n      match term {\n        CostTimeUnestablished => CostTimeUnestablished\n        CostTimeMeasured { value: t } =>\n          CostTimeMeasured { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }\n        CostTimePredicted { value: t } =>\n          CostTimePredicted { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }\n      }\n    CostTimePredicted { value: a } =>\n      match term {\n        CostTimeUnestablished => CostTimeUnestablished\n        CostTimeMeasured { value: t } =>\n          CostTimePredicted { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }\n        CostTimePredicted { value: t } =>\n          CostTimePredicted { value: nanosecond(count: nanosecond_count(n: a) + measure_count(m: t)) }\n      }\n  }\n}\n\nfn cost_axis_peak_space(acc: CostAxis<ByteSize>, term: CostAxis<ByteSize>) -> CostAxis<ByteSize> {\n  match acc {\n    CostAxisUnestablished => CostAxisUnestablished\n    CostAxisMeasured { value: a } =>\n      match term {\n        CostAxisUnestablished => CostAxisUnestablished\n        CostAxisMeasured { value: t } => CostAxisMeasured { value: space_measure_seq(a: a, b: t) }\n        CostAxisPredicted { value: t } => CostAxisPredicted { value: space_measure_seq(a: a, b: t) }\n      }\n    CostAxisPredicted { value: a } =>\n      match term {\n        CostAxisUnestablished => CostAxisUnestablished\n        CostAxisMeasured { value: t } => CostAxisPredicted { value: space_measure_seq(a: a, b: t) }\n        CostAxisPredicted { value: t } => CostAxisPredicted { value: space_measure_seq(a: a, b: t) }\n      }\n  }\n}\n\nfn cost_account_measured_from_time<S>(time: Measure<Time, S, Nat>) -> CostAccount<S> {\n  cost_account_measured(time: time)\n}\n\nfn cost_account_measured_from_time_and_space<S>(time: Measure<Time, S, Nat>, space: ByteSize) -> CostAccount<S> {\n  CostAccount {\n    time: CostTimeMeasured { value: time }\n    space: CostAxisMeasured { value: space }\n    power: CostAxisUnestablished\n  }\n}\n\nfn time_measure_list_total<S>(times: List<Measure<Time, S, Nat>>) -> Measure<Time, S, Nat> {\n  time_measure(\n    count: fold(times, init: 0, f: (acc, t) => acc + measure_count(m: t))\n  )\n}\n\ntype ConcurrentMemoryPeakSample {\n  peak: ByteSize\n  concurrency: Int\n}\n\nfn concurrent_memory_peak_per_share(sample: ConcurrentMemoryPeakSample) -> ByteSize {\n\n  let shares = if sample.concurrency <= 0 { 1 } else { sample.concurrency }\n  measure_scale_fraction_ceil(m: sample.peak, num: 1, den: shares)\n}\n\nfn witness_concurrent_memory_peak_per_share_divides() -> Bool {\n  let sample = ConcurrentMemoryPeakSample { peak: byte_size(8400113664), concurrency: 4 }\n  let degenerate = ConcurrentMemoryPeakSample { peak: byte_size(2100028416), concurrency: 0 }\n  let indivisible = ConcurrentMemoryPeakSample { peak: byte_size(10), concurrency: 4 }\n  measure_count(m: concurrent_memory_peak_per_share(sample: sample)) == 2100028416\n    && measure_count(m: concurrent_memory_peak_per_share(sample: degenerate)) == 2100028416\n    && measure_count(m: concurrent_memory_peak_per_share(sample: indivisible)) == 3\n}\n\nfn time_measure_is_zero<S>(d: Measure<Time, S, Nat>) -> Bool {\n  measure_count(m: d) == 0\n}\n\nfn time_measure_seq<S>(a: Measure<Time, S, Nat>, b: Measure<Time, S, Nat>) -> Measure<Time, S, Nat> {\n  if time_measure_is_zero(d: a) {\n    b\n  } else if time_measure_is_zero(d: b) {\n    a\n  } else {\n    time_measure(\n      count: measure_count(m: a) + measure_count(m: b)\n    )\n  }\n}\n\nfn time_measure_par<S>(a: Measure<Time, S, Nat>, b: Measure<Time, S, Nat>) -> Measure<Time, S, Nat> {\n  if time_measure_is_zero(d: a) {\n    b\n  } else if time_measure_is_zero(d: b) {\n    a\n  } else {\n    time_measure(\n      count: nat_max(a: measure_count(m: a), b: measure_count(m: b))\n    )\n  }\n}\n\nfn time_measure_list_par<S>(times: List<Measure<Time, S, Nat>>) -> Measure<Time, S, Nat> {\n  fold(\n    times,\n    init: time_measure(count: 0),\n    f: (acc, t) => time_measure_par(a: acc, b: t)\n  )\n}\n\nfn schedule_batch_critical_path<S>(batch_times: List<Measure<Time, S, Nat>>) -> Measure<Time, S, Nat> {\n  time_measure_list_par(times: batch_times)\n}\n\nfn schedule_critical_path_time<S>(batch_times: List<List<Measure<Time, S, Nat>>>) -> Measure<Time, S, Nat> {\n  fold(\n    batch_times,\n    init: time_measure(count: 0),\n    f: (acc, batch) => time_measure_seq(\n      a: acc,\n      b: schedule_batch_critical_path(batch_times: batch)\n    )\n  )\n}\n\nfn cost_account_measured_from_schedule_critical_path<S>(\n  batch_times: List<List<Measure<Time, S, Nat>>>\n) -> CostAccount<S> {\n  cost_account_measured_from_time(time: schedule_critical_path_time(batch_times: batch_times))\n}\n\nfn cost_account_measured_from_time_list<S>(times: List<Measure<Time, S, Nat>>) -> CostAccount<S> {\n  cost_account_measured_from_time(time: time_measure_list_total(times: times))\n}\n\nfn witness_measured_rollup_differs_from_predicted_zero<S>(wall_time: Measure<Time, S, Nat>) -> Bool {\n  if measure_count(m: wall_time) == 0 {\n    false\n  } else {\n    match cost_account_time_count(\n      account: cost_account_measured_from_time(time: wall_time)\n    ) {\n      Present { value: measured_count } =>\n        measured_count != 0\n          && measured_count == measure_count(m: wall_time)\n      Absent => false\n    }\n  }\n}\n\nfn observed_peak_resident_bytes() -> Int {\n  observed_peak_resident_bytes()\n}\n\nfn observed_monotonic_nanos(label: String) -> Int {\n  observed_monotonic_nanos(label: label)\n}\n\nfn observed_thread_cpu_nanos(label: String) -> Int {\n  observed_thread_cpu_nanos(label: label)\n}\n\nfn observed_allocation_available(label: String) -> Bool {\n  observed_allocation_available(label: label)\n}\n\nfn observed_allocation_operations(label: String) -> Int {\n  observed_allocation_operations(label: label)\n}\n\nfn observed_allocation_bytes(label: String) -> Int {\n  observed_allocation_bytes(label: label)\n}\n\nfn trace_mark(label: String) -> Unit {\n  trace_mark(label: label)\n}\n"
+
+fn probe_main() -> String {
+  concat(
+    "\n== dag/std/resources.dag ==\n",
+    probe_module(text: probe_resources_dag),
+    concat("\n\n== dag/std/realization_measurement.dag ==\n", probe_module(text: probe_realization_dag))
+  )
+}
