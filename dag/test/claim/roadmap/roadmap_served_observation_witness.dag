@@ -74,6 +74,21 @@ fn fixture_clock_at(secs: Int) -> ClockUnixMillisRead {
   ClockUnixMillisObserved { millis: secs * 1000 }
 }
 
+// The four source members spelled as the wire spells them, for the two controls that hand-write an
+// index document rather than round-tripping the encoder. They are inserted before "surfaces"; the
+// reader's decode is member-lookup, not positional, so only the NAMES and the all-or-nothing rule
+// matter, and these two controls tamper with something else (a digest, a status) while leaving the
+// source members the schema requires honestly present.
+fn fixture_source_wire_members() -> String {
+  let s = fixture_source()
+  join([
+    "\"source_head\":\"", s.source_head, "\",",
+    "\"release_identity\":\"", s.release_identity, "\",",
+    "\"acceptance_log_head\":\"", s.acceptance_log_head, "\",",
+    "\"acceptance_log_refusal\":\"", s.acceptance_log_refusal, "\",",
+  ], "")
+}
+
 fn fixture_snapshot() -> ServedObservationSnapshot {
   ServedObservationSnapshot {
     observed_at: "2026-09-04T18:00:00Z",
@@ -331,6 +346,7 @@ test fn a_refused_daily_render_is_served_as_plain_text_not_html() -> Bool {
 test fn a_surface_the_producer_did_not_render_is_a_typed_503() -> Bool {
   let index = ServedObservationIndex {
     observed_at: "2026-09-04T18:00:00Z",
+    source: fixture_source(),
     entries: [ServedObservationEntry { kind: DailyPage, status: 200, digest: "d" }],
   }
   let read = ServedObservationPresent { index: index }

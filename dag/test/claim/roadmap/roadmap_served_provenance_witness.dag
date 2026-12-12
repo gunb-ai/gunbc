@@ -17,7 +17,7 @@ module test.claim.roadmap.roadmap_served_provenance_witness
 import std.types { String, Int, Bool, List }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
 import extdeps.http.server {
-  ServeResponseHeader, ServeResponseHeaderField, ServeHttpResponse,
+  ServeResponseHeaderField, ServeHttpResponse, ServeWireHeader,
   HttpExtensionFieldNameAdmitted, HttpExtensionFieldNameRefused,
   application_json_utf8, http_extension_field_name,
 }
@@ -25,12 +25,11 @@ import std.host_text { replace }
 import gunbc.roadmap.roadmap_nesting { roadmap_memberships }
 import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_revision }
 import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
-import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.belt_cadence { belt_standings_refresh_staleness_horizon }
 import std.measure { second_count }
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_preview_dashboard_instance }
 import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected }
-import gunbc.roadmap.roadmap_model { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_event_log { StandingsUnobserved }
 import gunbc.roadmap.roadmap_launch_admission { launch_host_unobserved_static_render }
 import gunbc.roadmap.roadmap_page {
@@ -40,14 +39,14 @@ import gunbc.roadmap.roadmap_page {
   roadmap_render_source_text,
 }
 import gunbc.site.document { site_styles }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, StandingsJsonHandler, RoadmapDailyPageHandler, ServedDailyBodyAuthority, DailyBodyRenderedUnderThisPlan }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_handle_over, DailyBodyRenderedUnderThisPlan }
 import gunbc.auth.request_authentication { IngressUnattested }
 import gunbc.roadmap.roadmap_served_observation {
   DailyPage, StandingsJson, ProjectionJson,
   ServedObservationSurface, ServedObservationSnapshot,
   ServedObservationSource,
   ServedObservationRead, ServedObservationPresent, ServedObservationAbsent, ServedObservationUnreadable,
-  served_observation_schema,
+  served_observation_schema, served_observation_kind_key,
   served_observation_index_wire,
   served_observation_index_of_snapshot,
   served_observation_decode,
@@ -58,8 +57,6 @@ import gunbc.roadmap.roadmap_served_observation {
   served_provenance_attach,
   served_provenance_age_word,
   served_provenance_age_verdict_word,
-  served_provenance_standing_word,
-  served_provenance_standing_surface_name,
   ServedProvenanceField, ServedProvenanceMark, ProvenanceMarked, ProvenanceMarkRefused,
   served_provenance_surface_field,
   served_provenance_standing_field,
@@ -80,7 +77,7 @@ import gunbc.roadmap.roadmap_served_observation {
 // The instant the tick of this fixture observed, and the source it read. Every one of these is a
 // SUPPLIED value: the claims pin the clock, never read one (gunbc.design_argument::witness_one_interface).
 data fixture_observed_at: String = "2026-12-01T12:00:00Z"
-data fixture_observed_at_secs: Int = 1764590400
+data fixture_observed_at_secs: Int = 1796126400
 data fixture_source_head: String = "0123456789abcdef0123456789abcdef01234567"
 data fixture_release_identity: String = "7c2f1a0b9d8e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a"
 data fixture_acceptance_log_head: String = "9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f"
@@ -150,6 +147,14 @@ fn marked_header_value(mark: ServedProvenanceMark, name: String) -> String {
       })
     ProvenanceMarkRefused { reason } => join(["REFUSED: ", reason], "")
   }
+}
+
+// The value one field carries on the WIRE, or the empty string when the response states no such field.
+// Every value the provenance fold emits is non-empty by construction (served_provenance_field_safe
+// trims and the words are located), so "" here means "the surface did not state it" — which is exactly
+// what a red that drops a field must be caught by.
+fn wire_header_value(headers: List<ServeWireHeader>, name: String) -> String {
+  fold(headers, init: "", f: (acc, h) => if acc == "" && h.name == name { h.value } else { acc })
 }
 
 fn fixture_plan() -> RoadmapAuthorityProjection {
@@ -526,8 +531,16 @@ test fn the_served_stored_surface_route_carries_the_account() -> Bool {
     request_headers: [],
     release_revision: deploy_witness_release_revision,
   )
-  fold(r.headers, init: "", f: (acc, h) => if acc == "" { h.name } else { acc }) == served_provenance_standing_field
-    && fold(r.headers, init: false, f: (acc, h) => acc || h.name == served_provenance_source_head_field)
-    && fold(r.headers, init: false, f: (acc, h) => acc || h.name == served_provenance_horizon_field)
-    && fold(r.headers, init: false, f: (acc, h) => acc || h.name == served_provenance_verdict_field)
+  wire_header_value(headers: r.headers, name: served_provenance_surface_field) == served_observation_kind_key(kind: StandingsJson)
+    && wire_header_value(headers: r.headers, name: served_provenance_standing_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_source_head_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_release_identity_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_acceptance_log_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_age_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_age_verdict_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_horizon_field) == to_string(horizon_secs())
+    && wire_header_value(headers: r.headers, name: served_provenance_verdict_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_verdict_cause_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_observed_at_field) != ""
+    && wire_header_value(headers: r.headers, name: served_provenance_identity_field) != ""
 }
