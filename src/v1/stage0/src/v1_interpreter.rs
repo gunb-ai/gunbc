@@ -27610,6 +27610,15 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.record_source_chars_index_lookup" { "record_source_chars_index_lookup" } => Ok(Some(Value::Unit)),
 
+            // The conversion counterpart of the lookup arm above: it counts the conversion where the
+            // interpreter realizes it, so the count does not depend on which realization ran the
+            // body (parse_witness source_chars reads the same number either way). The emitted
+            // counterpart is in src/v1/runtime_rust.dag, empty without the instrument feature.
+            arm "free_call.record_host_text_chars_conversion" { "record_host_text_chars_conversion" } => {
+                v1_rt::record_host_text_chars_conversion();
+                Ok(Some(Value::Unit))
+            },
+
             // Scaffold arm — a member of the trace_mark scaffold set named on
             // `v1_rt::trace_mark`'s doc comment.
             arm "free_call.trace_mark" { "trace_mark" } => {

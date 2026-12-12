@@ -5,7 +5,15 @@ edition = "2021"
 
 [features]
 default = []
-text_lookup_work_counter = []
+# The work-counter feature's bodies live in `v1_rt`, which this package does not compile: the
+# foundation crate `#[path]`-includes that file and the partition chain re-exports it back up
+# (`stage0_runtime/src/lib.rs` `pub mod v1_rt`, `stage0_v1_infer/src/lib.rs` `pub use
+# v1_stage0_runtime::*`). Cargo carries a requested feature down an edge only if the manifest on
+# that edge forwards it, so this host shell forwards to the one partition crate it links, which
+# forwards to the foundation crate (src/v1/stage0_crates.dag, stage0_partition_row_features).
+# Without the chain, `--features text_lookup_work_counter` named a feature whose bodies live two
+# packages below and every counter compiled to a no-op.
+text_lookup_work_counter = ["v1-stage0-v1-infer/text_lookup_work_counter"]
 # Test-only interpreter instrumentation (default-off until armed). Compiled into shared release artifact; inert at runtime until armed.
 interp_test_witness = []
 test_hooks = []
