@@ -1,10 +1,7 @@
 module test.claim.record_literal_names_a_union_type_refusal_witness
 
 import std.types { String, Bool, Int, List }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-  census_blocking_rows, census_blocking_rows_of_class, census_blocking_rows_of_class_at_subject, census_total_count,
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
 // Replaces six of the seven tests of src/v1/tests/src/record_literal_names_a_union_type_refusal_test.rs. A
 // record literal whose type name declares a union carries no record constructor and is refused as
@@ -28,45 +25,36 @@ data variants_ok: String = "module zz_union_probe\ntype ZzA \{ x: Int }\ntype Zz
 data records_ok: String = "module zz_record_ok\ntype ZzA \{ x: Int }\ntype ZzAlias = ZzA\nfn f() -> ZzA \{ ZzA \{ x: 1 } }\nfn g() -> ZzAlias \{ ZzAlias \{ x: 2 } }\n"
 data aliased_union: String = "module zz_union_alias\ntype ZzA \{ x: Int }\ntype ZzU = ZzNamed \{ property: ZzA, value: Int } | ZzEmpty\ntype ZzT = ZzU\nfn f() -> ZzT \{ ZzT \{ property: ZzA \{ x: 1 }, value: 2 } }\n"
 
-fn blocking_total(c: CompileDiagnosticCensus) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-  }
+test fn a_record_literal_naming_a_union_is_refused_once_at_the_name_at_every_position() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: in_data)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzU", severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: in_return)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzU", severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: in_list)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzU", severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: in_call)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzU", severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  ])
 }
 
-fn refused_at(source: String, name: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: "TypeNameCarriesNoRecordConstructor", wanted_subject: name))
-  }
+test fn the_refusal_does_not_depend_on_the_fields_written() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: missing_field)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzU", severity: severity_blocking()), cmp: cmp_eq(), k: 1),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: bogus_field)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzU", severity: severity_blocking()), cmp: cmp_eq(), k: 1)
+  ])
 }
 
-fn refused_anywhere(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows_of_class(rows: rows, wanted: "TypeNameCarriesNoRecordConstructor"))
-  }
+test fn an_aliased_union_name_is_refused_at_the_name_the_author_wrote() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: aliased_union)), selector: selector_located(diagnostic_class: "TypeNameCarriesNoRecordConstructor", subject_name: "ZzT", severity: severity_blocking()), cmp: cmp_eq(), k: 1)
 }
 
-test fn a_record_literal_naming_a_union_is_refused_once_at_the_name_at_every_position() -> Bool {
-  refused_at(source: in_data, name: "ZzU") == 1 && refused_at(source: in_return, name: "ZzU") == 1 && refused_at(source: in_list, name: "ZzU") == 1 && refused_at(source: in_call, name: "ZzU") == 1
+test fn an_undeclared_name_keeps_its_own_refusal_and_is_not_a_union_refusal() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unknown_name)), selector: selector_classes(classes: ["TypeNameCarriesNoRecordConstructor"], severity: severity_blocking()), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: unknown_name)), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
+  ])
 }
 
-test fn the_refusal_does_not_depend_on_the_fields_written() -> Bool {
-  refused_at(source: missing_field, name: "ZzU") == 1 && refused_at(source: bogus_field, name: "ZzU") == 1
-}
-
-test fn an_aliased_union_name_is_refused_at_the_name_the_author_wrote() -> Bool {
-  refused_at(source: aliased_union, name: "ZzT") == 1
-}
-
-test fn an_undeclared_name_keeps_its_own_refusal_and_is_not_a_union_refusal() -> Bool {
-  refused_anywhere(source: unknown_name) == 0 && blocking_total(c: compile_dag_diagnostic_census(unknown_name)) > 0
-}
-
-test fn variant_constructions_and_record_and_aliased_record_literals_are_not_refused() -> Bool {
-  blocking_total(c: compile_dag_diagnostic_census(variants_ok)) == 0 && blocking_total(c: compile_dag_diagnostic_census(records_ok)) == 0
+test fn variant_constructions_and_record_and_aliased_record_literals_are_not_refused() -> CompileFixtureRow {
+  rows_all(rows: [
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: variants_ok)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0),
+    row_count(fixture: single_module_fixture(source: inline_fixture_module(content: records_ok)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+  ])
 }
