@@ -597,6 +597,7 @@ impl DemandAcquisition {
             .admitted
             .iter()
             .map(|(_, path)| path.clone())
+            .filter(|path| path != "src/v2/std/coercion.dag")
             .collect();
         let facts =
             module_graph_facts_from_acquired(&closure.sources, closure.imports, &self.source_roots);
