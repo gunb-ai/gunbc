@@ -1,0 +1,26 @@
+module gunbc.recurring_failure_mode.a_kernel_spelling_imported_from_a_module_that_does_not_export_it
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.guarantee_rung { StructurallyGuaranteed }
+import gunbc.recurring_failure_mode { AtCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
+
+data a_kernel_spelling_imported_from_a_module_that_does_not_export_it: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_kernel_spelling_imported_from_a_module_that_does_not_export_it" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundBelowTheLadder, standing: AtCeiling { rung: StructurallyGuaranteed, ceiling_reason: "an import clause is authored source, so a member list naming what its module does not export stays writable; resolve refusing it with MissingExport keeps it out of every Accepted program" as NonEmptyStr } },
+
+  receipts: [
+    "INVALID STATE: an import clause names a kernel spelling (String, Int, Bool, Float, Secret, Json, Unit, Bytes) from a module that neither declares nor imports it -- the corpus specimen is `import std.logic { Bool }`, where std.logic declares only Classical. v1.compiler.resolve get_exported_names appended every kernel spelling to EVERY module's export surface, so MissingExport could never fire for one and the clause was admitted while binding nothing: the bare kernel name resolved to the kernel regardless.",
+    "HARM: silent at resolve for months -- 337 such members across dag/ and src/v2 -- and then loud at a consumer that read what the import names. Once the Rust emitter read kernel identity from the import's module rather than the leaf spelling (gunbc#17538, merged 2026-12-07), each clause emitted `pub use crate::std_logic::{Bool};` and rustc refused it with E0432. std.pareto refused in #17538's own CI and its clause was deleted by hand; the other 336 stayed, and 13 of them sit in the closure of gunbc.auth.approval_device_crypto_ingress, so every fleet-converge `Build release bins` failed from 2026-12-07 (runs 47908143714 through 48901666654). No required lane emits that closure, so nothing on the merge path saw it.",
+    "DISTINGUISHING FACTS: the clause names a module that exists, so UnresolvedImport is silent; the member is a kernel spelling, so the export padding admitted it; a bare use of the same name binds without any import, so deleting the clause changes no binding. The tell in emitted Rust is a use-line into a module whose emitted file has no such item.",
+    "RUNG FOUND AT: below the ladder (the compiler accepted a false claim about another module and said nothing). CURRENT RUNG: structurally guaranteed for every module other than std.types -- get_exported_names pads only std.types (module_exports_kernel_spellings), the 337 stale members are deleted, and test.claim.kernel_spelling_import_export_witness holds the MissingExport RED beside two clean controls. ADJACENT AND NOT THIS ROW: std.types itself declares Int, String and Float only as keys of kernel_type_set, so `import std.types { Int }` is still admitted; that population is counted by the stage0 declaration index (import_member_is_kernel_named) and closes when each kernel name's declaration reaches its home.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "v1.compiler.resolve", decl_name: "get_exported_names", field: WholeDeclaration },
+    DeclarationRef { module_path: "v1.compiler.resolve", decl_name: "module_exports_kernel_spellings", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.kernel_spelling_import_export_witness", decl_name: "a_kernel_spelling_claimed_from_a_foreign_module_refuses", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.kernel_spelling_import_export_witness", decl_name: "the_same_program_without_the_foreign_clause_compiles_clean", field: WholeDeclaration },
+  ],
+}

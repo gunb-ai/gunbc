@@ -1,0 +1,242 @@
+module test.claim.text_egress_ambient_builtin_bypass_witness
+
+import std.algebra { contains, fold_list, list_append, list_head }
+import std.types { Bool, List }
+import std.optional { Absent, Present }
+import v2.std.text { String, string_eq }
+import v2.compiler.lexical_scope { declaration_names_value, module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.std.diagnostic { Accepted, Rejected }
+import test.claim.content_hash_combine_preimage_witness {
+  ChcpDeclRoute,
+  ChcpHeadNamesNothing,
+  ChcpHeadUnclassified,
+  ChcpResolvedArrowHead,
+  ChcpUnnamedHead,
+  chcp_decl_route,
+}
+
+// THE BYPASS DISCRIMINATOR FOR THE TEXT EGRESS, restored from the copy layer 0 (#17517, 3839fd3e9b7)
+// deleted for calling the host census reader `v2.std.fn_index::fn_arrow_decl_facts_live(pool_roots:,
+// pool_files:)`. The behavioural rows in test.claim.text_alphabet_membership_witness cannot see a bypass:
+// restoring the index walk over `char_at` / `string_length` / `string_contains` would answer identically on
+// every one of them, because the host builtins compute the same predicate. What distinguishes the two is the
+// ROUTE, so this claim reads the route -- the call sites in the module's own declarations -- through the
+// KEYED READ (v2.compiler.module_file_read.home_module_read), which refuses a file whose own header names
+// another module. No host reader returns, nothing is cached, and no home is read twice in this module.
+//
+// THE POSITIVE CONTROL IS NOT DECORATION, and it has MOVED. An absence claim over a reader that returns
+// nothing is permanently green and would be cited as coverage after it stopped meaning anything
+// (gunbc.design_argument::guarantee_ladder: ask whether the RED is authorable). The control names a module
+// that still reaches these builtins, so the reader must FIND them there for the absence above it to carry
+// information -- exactly the condition the deleted copy stated: when a cut switches the control's module,
+// the control moves to another module that still reaches one; it does not retire while any remain. The
+// original control home, src/v2/std/qualified_name.dag, switched: at the measured revision it carries no
+// call of any of the three
+// (grep -nE 'char_at|string_length|string_contains' src/v2/std/qualified_name.dag = 0 hits), while
+// src/v2/lens/effect_reach.dag still reaches string_contains. The control therefore names
+// v2.lens.effect_reach.
+//
+// WHY THE CALL SITES ARE CLASSIFIED, NOT JUST WALKED. A first port used v2.std.fn_index
+// callee_texts_in_decl directly, which answers a callee lexeme or a refusal, and it red on this home for
+// the WRONG reason: the module authors call spellings whose head the callee lens cannot name, and that
+// coarse refusal folded into "undecided", which the deleted claim also mapped to false -- so a port that
+// reproduced the deleted claim's answer would have been reporting an unread call site as a bypass risk
+// without being able to say which. This port asks the SAME shared readers the merged route witness asks
+// (test.claim.content_hash_combine_preimage_witness chcp_decl_route, which owns the classification and
+// borrows it from v2.std.compilers.body_lowering application_head_read and v2.std.qualified_name
+// qualified_name_spine_segment_nodes): a named callee, a resolved-Arrow head (a callee that exists but is
+// not spelled), an unclassified head, or a site the shared readers positively recognize as naming nothing.
+// The two unnameable classes WITHHOLD the absence conclusion -- fail closed, as the deleted claim did --
+// and a qualified call `m.f(...)` is read as a CALL rather than swallowed as unreadable, which is precisely
+// the class #17517's deletion swallowed. This module owns no call classifier of its own.
+
+data ambient_text_builtins: List<String> = ["char_at", "string_length", "string_contains"]
+
+data no_callee_texts: List<String> = []
+
+data no_unnamed_heads: List<ChcpUnnamedHead> = []
+
+data no_decl_routes: List<ChcpDeclRoute> = []
+
+// The two homes this witness interrogates, each read ONCE, in the claim that asserts about it.
+data switched_home: String = "v2.compiler.emit_orchestration"
+
+data control_home: String = "v2.lens.effect_reach"
+
+// Whether the home's declarations REACH one of the ambient text builtins. `AmbientWithheld` is carried
+// separately from `AmbientNotReached` because the two are on opposite sides of the fail-closed line: one is
+// an answer, the other is the absence of an answer. Neither is ever reported as the other.
+type AmbientReach
+  = AmbientReached
+  | AmbientWithheld
+  | AmbientNotReached
+
+// THE SHARED PREDICATES. The inhabitance claims and the supplied twin both consume these; neither writes a
+// second spelling of the comparison.
+fn route_reaches_builtin(route: ChcpDeclRoute) -> Bool {
+  any(xs: route.callees, predicate: fn(c) { contains(xs: ambient_text_builtins, item: c, eq: string_eq) })
+}
+
+fn route_is_withheld(route: ChcpDeclRoute) -> Bool {
+  any(xs: route.unnamed, predicate: fn(h) {
+    match h {
+      ChcpResolvedArrowHead => true
+      ChcpHeadUnclassified { cause: _ } => true
+      ChcpHeadNamesNothing => false
+    }
+  })
+}
+
+// The verdict over a POPULATION of declaration routes: a reach dominates, an unnameable call site withholds,
+// and only a population with neither licenses the absence. Pure over the read's own output shape, so the
+// twin below can exercise the same function on supplied routes.
+fn home_reach(routes: List<ChcpDeclRoute>) -> AmbientReach {
+  if any(xs: routes, predicate: fn(r) { route_reaches_builtin(route: r) }) {
+    AmbientReached
+  } else if any(xs: routes, predicate: fn(r) { route_is_withheld(route: r) }) {
+    AmbientWithheld
+  } else {
+    AmbientNotReached
+  }
+}
+
+// THE ACQUISITION OUTCOME, carried SEPARATELY from the route population (review #17822 P1(1)): an
+// ABSENCE may only ever be credited over routes ACQUIRED from a successful read. A grammar refusal or a
+// HomeModuleUnread is NOT an empty population -- it is no answer at all, and folding it into absence
+// would make the claim permanently green exactly when the reader stopped reading (the reviewer's red:
+// both refusal paths used to return no_decl_routes, and home_reach([]) = AmbientNotReached, which the
+// absence claim accepted). The two arms get EXECUTED red controls: -8t-text-unread (the switched home's
+// file deleted -> HomeModuleUnread) and -8t-text-unparsed (the file present but not parseable -> grammar
+// rejection at tokenize/parse); each must make the absence claim DID-NOT-HOLD, refused not credited.
+type HomeAcquisition
+  = Acquired { routes: List<ChcpDeclRoute> }
+  | GrammarRefused { cause: String }
+  | HomeUnread { cause: String }
+
+// ONE KEYED READ, called by exactly one claim per home. Every module-level VALUE lowers to an Arrow
+// (v2.compiler.lexical_scope declaration_names_value), so the value bindings of the one parsed file are
+// exactly the module's `fn`/`data` declarations -- the population the deleted census answered.
+fn home_acquire(home: String) -> HomeAcquisition {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => GrammarRefused { cause: "the prepared grammar was refused" }
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: home, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleUnread { home: h, file: f, cause: c } => HomeUnread { cause: concat(h, concat(" at ", concat(match f { Present { value: p } => p, Absent => "(no derived file)" }, concat(": ", c)))) }
+        HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } => Acquired {
+          routes: fold_list(
+            xs: module_root_declaration_bindings(root: root),
+            empty: no_decl_routes,
+            cons: fn(acc, b) {
+              if declaration_names_value(declaration: b.declaration) {
+                list_append(left: acc, right: [chcp_decl_route(home: h, binding: b)])
+              } else {
+                acc
+              }
+            }
+          )
+        }
+      }
+  }
+}
+
+// THE ABSENCE VERDICT, ONE predicate consumed by the live claim AND by the supplied twins: an absence is
+// CREDITED only over a NONEMPTY acquired route population whose reach says NotReached. The nonempty
+// requirement is separate from home_reach, whose own [] behaviour is left exactly as the merged route
+// witness consumes it -- an ACQUIRED EMPTY population is not an answer about this module's routes; the
+// module under a working cut authors calls, and a home that reads successfully while yielding zero
+// routes is the reader answering nothing, which the claim must REFUSE, not credit (review #17822 round 2;
+// executed red: probe -9v-empty-home, a header-only switched home that parses, reads, and routes nothing).
+fn absence_is_credited(routes: List<ChcpDeclRoute>) -> Bool {
+  match list_head(xs: routes) {
+    Absent => false
+    Present { value: _ } => match home_reach(routes: routes) {
+      AmbientNotReached => true
+      AmbientWithheld => false
+      AmbientReached => false
+    }
+  }
+}
+
+// THE INHABITANCE CLAIM OVER THE SWITCHED HOME: emit orchestration reaches no ambient text builtin; its
+// text work goes through the structural route. Its keyed read is its own home, taken once, here, and the
+// absence stands only if the read answered with a NONEMPTY route population that reaches nothing.
+test fn switched_emit_orchestration_reaches_no_ambient_text_builtin() -> Bool {
+  match home_acquire(home: switched_home) {
+    Acquired { routes: routes } => absence_is_credited(routes: routes)
+    GrammarRefused { cause: _ } => false
+    HomeUnread { cause: _ } => false
+  }
+}
+
+// THE POSITIVE CONTROL, and it is a live read: the same reader must FIND an ambient text builtin where one
+// remains, so the absence above carries information. Move this claim's home when a cut switches this one.
+// Its keyed read is its own home, taken once, here; no home is read twice in this module.
+test fn the_route_reader_finds_an_ambient_text_builtin_where_one_remains() -> Bool {
+  match home_acquire(home: control_home) {
+    Acquired { routes: routes } => match home_reach(routes: routes) {
+      AmbientReached => true
+      AmbientWithheld => false
+      AmbientNotReached => false
+    }
+    GrammarRefused { cause: _ } => false
+    HomeUnread { cause: _ } => false
+  }
+}
+
+// THE SUPPLIED TWIN, over inputs shaped exactly like the read's output: a planted builtin call reddens the
+// verdict, and an unnameable call site WITHHOLDS it rather than letting the absence through. These are the
+// two reds the live claim's shape is accountable to; neither is reachable by supplying an empty population,
+// which the claim above refuses separately.
+test fn the_reach_verdict_reds_on_a_planted_call_and_withholds_on_an_unnameable_site() -> Bool {
+  let planted_call = ChcpDeclRoute {
+    qualified_name: "v2.compiler.emit_orchestration.planted_text_egress",
+    callees: ["string_contains"],
+    unnamed: no_unnamed_heads,
+  }
+  let resolved_arrow_head = ChcpDeclRoute {
+    qualified_name: "v2.compiler.emit_orchestration.planted_unnamed_call",
+    callees: no_callee_texts,
+    unnamed: [ChcpResolvedArrowHead],
+  }
+  let unclassified_head = ChcpDeclRoute {
+    qualified_name: "v2.compiler.emit_orchestration.planted_unread_call",
+    callees: no_callee_texts,
+    unnamed: [ChcpHeadUnclassified { cause: "targets_read_refused" }],
+  }
+  let names_nothing = ChcpDeclRoute {
+    qualified_name: "v2.compiler.emit_orchestration.structural_text_call",
+    callees: ["structural_text_render"],
+    unnamed: [ChcpHeadNamesNothing],
+  }
+  match home_reach(routes: [planted_call]) {
+    AmbientReached => match home_reach(routes: [resolved_arrow_head]) {
+      AmbientWithheld => match home_reach(routes: [unclassified_head]) {
+        AmbientWithheld => match home_reach(routes: [names_nothing]) {
+          AmbientNotReached => match home_reach(routes: []) {
+            // PURE home_reach([]) behaviour pinned UNCHANGED (NotReached), and on top of it the
+            // BOUNDED EMPTY-HOME CONTROL inside the predicate the live claim consumes: an ACQUIRED
+            // EMPTY population must be REFUSED by the absence verdict. This arm goes red the moment
+            // absence is credited on zero routes; the executed live red is probe -9v-empty-home (a
+            // header-only switched home that parses, reads, and routes nothing).
+            AmbientNotReached => match absence_is_credited(routes: []) {
+              false => true
+              true => false
+            }
+            AmbientWithheld => false
+            AmbientReached => false
+          }
+          AmbientWithheld => false
+          AmbientReached => false
+        }
+        AmbientNotReached => false
+        AmbientReached => false
+      }
+      AmbientNotReached => false
+      AmbientReached => false
+    }
+    AmbientWithheld => false
+    AmbientNotReached => false
+  }
+}

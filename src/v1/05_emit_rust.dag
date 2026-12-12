@@ -6464,6 +6464,10 @@ fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> Li
 // clause, not the reader: it names a declaration that does not exist, and a bare `Bool` is an admitted
 // kernel name that binds without any import, so the fix was DELETING the stale line in dag/std/pareto.dag
 // (manager ruling msg_7fdc0bb5), NOT widening the walk and NOT re-pointing the import at std.types.
+// The same clause then broke fleet-converge's approval_device_crypto_serve build in 13 modules, so the
+// admission was cut where it was made: v1.compiler.resolve get_exported_names no longer hands every
+// module the kernel spellings, and such a clause now refuses at resolve with MissingExport before it
+// can reach this walk.
 fn kernel_name_reexport_chain_holds_home(name: String, module_name: String, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
   match reexport_source_module_name(name: name, import_module: module_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
     Absent => std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)

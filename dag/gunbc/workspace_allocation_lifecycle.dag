@@ -23,7 +23,9 @@ import gunbc.workspace_allocation { workspace_reservation_json }
 import gunbc.workspace_money_codec { workspace_money_json }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_hold }
-import std.durable_exclusive_hold { HoldSlotFree }
+import std.durable_exclusive_hold { HoldSlotFree, hold_fence_of }
+import std.durable_compare_and_set { cas_generation }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 import gunbc.fabric.fabric_control_plane { fabric_hold_release_ref, CellHoldEnd, CellHoldEnded, release_reserved_cell_money_generation, fabric_cell_allocation_key, fabric_money_reservation_ref }
 import product.fabric.budget { money_fence_of }
 
@@ -53,29 +55,39 @@ fn workspace_admit_sanitized(reservation: WorkspaceReservation, teardown: Teardo
 
 // The caller supplies the teardown for the reservation only through the existing generation and
 // subject binding. The fabric release rereads the actual hold and performs its generation CAS.
-fn workspace_release_sanitized(cells: FabricAllocationStore, sanitized: WorkspaceSanitized, released_at: Timestamp) -> CellHoldEnd
+fn workspace_release_sanitized(cells: FabricAllocationStore, sanitized: WorkspaceSanitized, acquired_root: NonEmptyStr, released_at: Timestamp) -> CellHoldEnd
   admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_lifecycle", decl_name: "workspace_complete_teardown")]
  {
   let reservation = sanitized.reservation
   let money_reservation = fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer)
-  release_reserved_cell_money_generation(
-    store: cells,
-    slot_key: fabric_cell_allocation_key(slot: reservation.slot),
-    acquired_generation: reservation.generation,
-    reservation: money_reservation,
-    // The money fence is built from RECORDED money material: the reservation's
-    // own account, its stored money epoch (WorkspaceReservation.money_generation)
-    // and the reference derived from its stored demand/offer -- never from the
-    // execution lease counter, never the expected identity at the check.
-    money_fence: money_fence_of(
-      account: reservation.money_account.account,
-      reference: money_reservation,
-      generation: reservation.money_generation,
-    ),
-    reason: workspace_release_reason,
-    released_at: released_at,
-    account: reservation.money_account,
-  )
+  // DERIVATION, not reconstruction: the presented acquisition fence is a function of recorded
+  // material only -- the acquisition root read from the persisted WorkspaceReservationPlan for THIS
+  // reservation (workspace_complete_teardown reads it from WorkspaceAllocation.plan; it is never the
+  // operated cell store's own root), the reservation's recorded slot, and its recorded acquired
+  // generation. It is the conserved acquisition identity, not a second authority: a release against a
+  // different operated store still refuses, because the recorded root does not name that store.
+  let acquired_generation = cas_generation(n: reservation.generation)
+  match acquired_generation {
+    Absent => HoldEndAttemptRefused { slot_key: fabric_cell_allocation_key(slot: reservation.slot), detail: "the recorded acquired generation is not a representable generation; retaining the hold for investigation" }
+    Present { value: gen } => release_reserved_cell_money_generation(
+      store: cells,
+      slot_key: fabric_cell_allocation_key(slot: reservation.slot),
+      acquired_fence: hold_fence_of(hold: file_hold_ref(root: acquired_root, slot_key: fabric_cell_allocation_key(slot: reservation.slot)), generation: gen),
+      reservation: money_reservation,
+      // The money fence is built from RECORDED money material: the reservation's
+      // own account, its stored money epoch (WorkspaceReservation.money_generation)
+      // and the reference derived from its stored demand/offer -- never from the
+      // execution lease counter, never the expected identity at the check.
+      money_fence: money_fence_of(
+        account: reservation.money_account.account,
+        reference: money_reservation,
+        generation: reservation.money_generation,
+      ),
+      reason: workspace_release_reason,
+      released_at: released_at,
+      account: reservation.money_account,
+    )
+  }
 }
 
 fn workspace_connection_current(allocation: WorkspaceAllocation, observed_at: Timestamp, maximum_age: Int) -> Bool {
@@ -160,16 +172,39 @@ fn workspace_publish_released_record(store: FabricStorageBinding, plan: Workspac
 // Recovery reads both authorities; it never fabricates a hold-ended receipt. A later generation,
 // foreign release, missing monetary intent or uncertain readiness keeps the owner outstanding.
 fn workspace_recover_release(store: FabricStorageBinding, cells: FabricAllocationStore, reservation: WorkspaceReservation, observed_at: Timestamp) -> WorkspaceStoreWrite {
-  match workspace_release_read(store: workspace_release_store(binding: store), reservation: reservation) {
-    WorkspaceReleaseRefused { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
-    WorkspaceReleasePrepared { plan: recorded } => match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
-      HoldSlotFree { generation: freed, released_by: reference } => if freed != reservation.generation + 1 || reference != fabric_hold_release_ref(reason: workspace_release_reason) {
-        WorkspaceStoreWriteRefused { reason: "free slot does not match this release incarnation" }
-      } else { match workspace_advance_released_readiness(reservation: reservation, freed_generation: freed) {
-        StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: recorded, observed_at: observed_at)
-        other => WorkspaceStoreWriteRefused { reason: "release recovery could not establish sanitized readiness" }
-      } }
-      other => WorkspaceStoreWriteRefused { reason: "release recovery has no matching free slot observation" }
+  // RECOVERY MUST ESTABLISH THE RECORDED ACQUISITION IDENTITY before accepting the free-slot observation or
+  // advancing readiness, exactly as the ordinary release does. The acquisition root is read from the persisted
+  // WorkspaceReservationPlan for THIS reservation (WorkspaceAllocation.plan, written at acquisition) -- never from
+  // the operated cell store. An absent, unreadable or foreign acquisition plan must NOT authorize settlement:
+  // without a recorded root that matches the operated store, the free slot cannot be attributed to this
+  // reservation's acquisition, so recovery refuses rather than record a release on an already-free slot that
+  // belongs to a different store. The guard sits BEFORE workspace_release_read, the hold observation and
+  // workspace_advance_released_readiness, so a foreign/absent plan never reaches any readiness write.
+  match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+    WorkspaceStoreUnreadable { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
+    WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+      Absent => WorkspaceStoreWriteRefused { reason: "release recovery has no durable acquisition record for this reservation" }
+      Present { value: allocation } => match allocation.plan {
+        Absent => WorkspaceStoreWriteRefused { reason: "release recovery acquisition plan is absent; the free slot is not attributable to this reservation" }
+        Present { value: recorded_plan } => if recorded_plan.root != cells.root {
+          WorkspaceStoreWriteRefused { reason: "release recovery operated store is foreign to the recorded acquisition root" }
+        } else {
+          match workspace_release_read(store: workspace_release_store(binding: store), reservation: reservation) {
+            WorkspaceReleaseRefused { reason: detail } => WorkspaceStoreWriteRefused { reason: detail }
+            WorkspaceReleasePrepared { plan: recorded } => match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
+              HoldSlotFree { generation: freed, released_by: reference } => if freed != reservation.generation + 1 || reference != fabric_hold_release_ref(reason: workspace_release_reason) {
+                WorkspaceStoreWriteRefused { reason: "free slot does not match this release incarnation" }
+              } else {
+                match workspace_advance_released_readiness(reservation: reservation, freed_generation: freed) {
+                  StorePersisted { record: _ } => workspace_publish_released_record(store: store, plan: recorded, observed_at: observed_at)
+                  other => WorkspaceStoreWriteRefused { reason: "release recovery could not establish sanitized readiness" }
+                }
+              }
+              other => WorkspaceStoreWriteRefused { reason: "release recovery has no matching free slot observation" }
+            }
+          }
+        }
+      }
     }
   }
 }
@@ -183,10 +218,25 @@ fn workspace_complete_teardown(store: FabricStorageBinding, cells: FabricAllocat
     WorkspaceSanitationAdmitted { sanitized: sanitized } => match workspace_release_prepare(store: workspace_release_store(binding: store), reservation: reservation, released_at: observed_at) {
       WorkspaceReleaseRefused { reason: detail } => workspace_publish_cleanup_uncertain(store: store, reservation: reservation, reason: detail, observed_at: observed_at)
       WorkspaceReleasePrepared { plan: durable } => {
-        let ended = workspace_release_sanitized(cells: cells, sanitized: sanitized, released_at: durable.released_at)
-        match ended {
-          CellHoldEnded { slot_key: _, generation: _, account: _ } => workspace_publish_release(store: store, sanitized: sanitized, plan: durable, ended: ended, observed_at: observed_at)
-          other => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
+        // Read the acquisition root from the persisted WorkspaceReservationPlan for THIS reservation
+        // (WorkspaceAllocation.plan, written at acquisition), never from the operated cell store. If the
+        // durable plan is absent or unreadable, the acquisition identity cannot be conserved, so recover
+        // rather than free the hold on a reconstructed root.
+        match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: reservation.request.owner) {
+          WorkspaceStoreUnreadable { reason: _ } => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
+          WorkspaceStoreReadOk { snapshot: snapshot } => match filter(snapshot.allocations, a => a.request.idempotency_key == reservation.request.idempotency_key).first() {
+            Absent => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
+            Present { value: allocation } => match allocation.plan {
+              Absent => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
+              Present { value: durable_plan } => {
+                let ended = workspace_release_sanitized(cells: cells, sanitized: sanitized, acquired_root: durable_plan.root, released_at: durable.released_at)
+                match ended {
+                  CellHoldEnded { slot_key: _, generation: _, account: _ } => workspace_publish_release(store: store, sanitized: sanitized, plan: durable, ended: ended, observed_at: observed_at)
+                  other => workspace_recover_release(store: store, cells: cells, reservation: reservation, observed_at: observed_at)
+                }
+              }
+            }
+          }
         }
       }
     }

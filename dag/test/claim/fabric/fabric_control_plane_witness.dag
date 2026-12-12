@@ -26,6 +26,9 @@ import product.fabric.budget {
   MoneyAccount, MoneyRefusal, CurrencyMismatch, LedgerRefused, StaleLeaseGeneration, money_fence_of,
 }
 import std.durable_compare_and_set { cas_generation_first, cas_generation, CasGeneration }
+import std.durable_fence { Fence }
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 import product.fabric.selection {
   CandidateOffer, DispatchInputs, SelectionCost, selection_liability, bind_candidate, CandidateBound, DispatchInputsNameAnotherOffer,
   OfferNotAdmittedForUse, PermitNamesAnotherOffer, PermitNamesAnotherRoute,
@@ -508,6 +511,7 @@ fn cp_grant() -> ExecutionGrant<NonEmptyStr>? {
           attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
           executor: "srv3-06",
           lease: cp_grant_lease(),
+          acquired_fence: cp_fixture_fence(),
           issued_at: "2026-08-28T01:00:00Z",
           maximum_liability: money_amount_micro(count: 1000),
         },
@@ -531,6 +535,7 @@ fn cp_settlement_receipt(payload: ReceiptPayload) -> Receipt<NonEmptyStr> {
     id: FabricIdentity { principal: "gunbc", key: "receipt-1" },
     attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
     lease: cp_grant_lease(),
+    acquired_fence: cp_fixture_fence(),
     payload: payload,
   }
 }
@@ -571,6 +576,13 @@ fn cp_lease_at(generation: Int) -> LeaseIdentity {
   )
 }
 
+// A fixture acquisition fence for grants/receipts that only exercise the money/admission
+// seams (they are never released through the hold). The hold-release controls present the
+// reservation's OWN recorded acquired_fence instead.
+fn cp_fixture_fence() -> Fence {
+  hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first())
+}
+
 fn cp_grant_with_lease(generation: Int) -> ExecutionGrant<NonEmptyStr>? {
   match fixture_permit_for(
     route: fixture_route(),
@@ -592,6 +604,7 @@ fn cp_grant_with_lease(generation: Int) -> ExecutionGrant<NonEmptyStr>? {
           attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
           executor: "srv3-06",
           lease: cp_lease_at(generation: generation),
+          acquired_fence: cp_fixture_fence(),
           issued_at: "2026-08-28T01:00:00Z",
           maximum_liability: money_amount_micro(count: 1000),
         },
@@ -615,6 +628,7 @@ fn cp_receipt_with_lease(generation: Int) -> Receipt<NonEmptyStr> {
     id: FabricIdentity { principal: "gunbc", key: "receipt-1" },
     attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
     lease: cp_lease_at(generation: generation),
+    acquired_fence: cp_fixture_fence(),
     payload: cp_spend_payload(),
   }
 }
@@ -629,14 +643,14 @@ fn cp_settle(
   fence_generation: CasGeneration,
 ) -> CellSettlement? {
   match cp_priced(store: store, account: cp_account(currency: Usd, ceiling: 1000000)) {
-    CellReserved { offer: _, slot_key: sk, generation: _, account: acc } =>
+    CellReserved { offer: _, slot_key: sk, generation: _, account: acc, acquired_fence: af } =>
       match cp_grant_with_lease(generation: lease_generation) {
         Absent => none
         Present { value: g } => Present {
           value: settle_reserved_cell_at(
             store: store,
             slot_key: sk,
-            acquired_generation: 1,
+            acquired_fence: af,
             money_fence: money_fence_of(
               account: acc.account,
               reference: fence_reference,
@@ -784,6 +798,7 @@ test fn a_receipt_from_another_attempt_is_refused_before_the_budget() -> Bool {
         id: FabricIdentity { principal: "gunbc", key: "receipt-1" },
         attempt: FabricIdentity { principal: "gunbc", key: "attempt-9" },
         lease: cp_grant_lease(),
+        acquired_fence: cp_fixture_fence(),
         payload: cp_spend_payload(),
       },
     ),

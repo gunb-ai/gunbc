@@ -1,5 +1,9 @@
 module test.claim.fabric.fabric_demand_effect_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import std.types { NonEmptyStr, Bool, List }
 import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
 import extdeps.currency.currency { Usd }
@@ -143,6 +147,7 @@ fn running_grant() -> ExecutionGrant<NonEmptyStr>? {
             resource: "lease-1",
             resource_fingerprint: content_hash_of_value(value: "slice-a"),
             generation: 1),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-24T00:00:02Z",
           maximum_liability: money_amount_micro(count: 200000),
         },
@@ -702,6 +707,7 @@ fn second_running_grant() -> ExecutionGrant<NonEmptyStr>? {
             resource: "lease-2",
             resource_fingerprint: content_hash_of_value(value: "slice-b"),
             generation: 1),
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-24T00:00:03Z",
           maximum_liability: money_amount_micro(count: 200000),
         },
