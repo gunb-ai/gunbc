@@ -450,6 +450,21 @@ impl crate::shared_codec::SharedCodec for crate::v1_std_core::Cardinality {
     }
 }
 
+impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::CensusImportRow {
+    fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
+        self.src_module.encode(enc);
+        self.names.encode(enc);
+    }
+    fn decode(
+        dec: &mut crate::shared_codec::Decoder<'_>,
+    ) -> Result<Self, crate::shared_codec::DecodeError> {
+        Ok(crate::v1_compiler_infer_env::CensusImportRow {
+            src_module: crate::shared_codec::SharedCodec::decode(dec)?,
+            names: crate::shared_codec::SharedCodec::decode(dec)?,
+        })
+    }
+}
+
 impl crate::shared_codec::SharedCodec for crate::std_algebra::CollectionSizeEffect {
     fn encode(&self, enc: &mut crate::shared_codec::Encoder) {
         match self {
@@ -3841,6 +3856,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIn
         self.type_head_exposures.encode(enc);
         self.file_modules.encode(enc);
         self.module_named_imports.encode(enc);
+        self.module_imports.encode(enc);
     }
     fn decode(
         dec: &mut crate::shared_codec::Decoder<'_>,
@@ -3854,6 +3870,7 @@ impl crate::shared_codec::SharedCodec for crate::v1_compiler_infer_env::SymbolIn
             type_head_exposures: crate::shared_codec::SharedCodec::decode(dec)?,
             file_modules: crate::shared_codec::SharedCodec::decode(dec)?,
             module_named_imports: crate::shared_codec::SharedCodec::decode(dec)?,
+            module_imports: crate::shared_codec::SharedCodec::decode(dec)?,
         })
     }
 }
