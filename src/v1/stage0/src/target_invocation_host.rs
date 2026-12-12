@@ -1632,6 +1632,21 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     const ANN_PREFIX: &str = "interpreted_serve_probe_announcement_prefix";
     const ANN_SUFFIX: &str = "interpreted_serve_probe_announcement_suffix";
     const JUDGE: &str = "interpreted_serve_parity_judge";
+    // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
+    // binds, the source document each subject is read from, the bound path itself, the line that explains a
+    // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
+    // sentence saying which door an arm's receipt came from.
+    const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
+    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
+    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
+    const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
+    const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
+    const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
+    const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
+    // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
+    // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
+    // answer) is the instrument's judgment and not the host's.
+    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
     // THE READER'S OWN ACCOUNT, loaded beside its judgment. The host prints what the reader accepted; a
     // function the run did not load is not silence, it is a defect in the instrument, so `REPORT` is
     // resolved here and a failure to answer is printed by `interpreted_serve_accepted_report` rather than
@@ -1656,6 +1671,14 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             ANN_SUFFIX,
             JUDGE,
             REPORT,
+            SUBJECT_TEMPLATES,
+            SUBJECT_SOURCE,
+            SUBJECT_OF,
+            SUBJECT_REFUSAL,
+            DISPOSITION_ROWS,
+            COVERAGE,
+            ARM_ATTRIBUTION,
+            CASE_ROW,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
         None,
@@ -1689,6 +1712,74 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     let ask_plain = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
         crate::v1_interpreter::run_in_context_with_args(&ctx, function, &[], true)
             .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+    };
+    // A READER FUNCTION THAT TAKES ONE ARGUMENT, then three: the template a subject is bound for, and the
+    // door and store an arm's receipt came from. The argument NAMES are the reader's own -- the host passes
+    // bytes by the name the reader declares them under, as it does for every other reader call.
+    let ask_one_arg =
+        |function: &str, argument: &str| -> Result<crate::v1_interpreter::Value, String> {
+            crate::v1_interpreter::run_in_context_with_args(
+                &ctx,
+                function,
+                &[(
+                    Some("template".to_string()),
+                    crate::v1_interpreter::str_value(argument),
+                )],
+                true,
+            )
+            .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+        };
+    let ask_case_row = |request: &str, status1: i64, status2: i64| -> String {
+        match crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            CASE_ROW,
+            &[
+                (
+                    Some("request".to_string()),
+                    crate::v1_interpreter::str_value(request),
+                ),
+                (
+                    Some("status1".to_string()),
+                    crate::v1_interpreter::Value::Int(status1),
+                ),
+                (
+                    Some("status2".to_string()),
+                    crate::v1_interpreter::Value::Int(status2),
+                ),
+            ],
+            true,
+        ) {
+            Ok(value) => present_value(&ctx, &value)
+                .and_then(|v| text(v))
+                .unwrap_or_else(|| format!("case {request} -- (the reader gave no line)")),
+            Err(_) => format!("case {request} -- (the reader gave no line)"),
+        }
+    };
+    let ask_two = |function: &str,
+                   arm: &str,
+                   door: &str,
+                   store: &str|
+     -> Result<crate::v1_interpreter::Value, String> {
+        crate::v1_interpreter::run_in_context_with_args(
+            &ctx,
+            function,
+            &[
+                (
+                    Some("arm".to_string()),
+                    crate::v1_interpreter::str_value(arm),
+                ),
+                (
+                    Some("door".to_string()),
+                    crate::v1_interpreter::str_value(door),
+                ),
+                (
+                    Some("store".to_string()),
+                    crate::v1_interpreter::str_value(store),
+                ),
+            ],
+            true,
+        )
+        .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
     };
     let one_string = |value: crate::v1_interpreter::Value, what: &str| -> Result<String, String> {
         text(&value).ok_or(format!("{what} is not a String: {value:?}"))
@@ -1870,20 +1961,129 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     );
 
     let staged_exe = stage_dir.join("gunbc");
-    let boot1 = match interpreted_serve_boot(
+    // THE SUBJECTS, BOUND ONCE. The plain cases are asked of both arms as the mounted table orders them;
+    // then the FIRST arm's own answer to a subject's source document is handed to the reader, which decides
+    // what an existing subject is and what the bound path is. That one bound path -- never a per-boot choice
+    // -- goes to both arms. When the reader cannot read a subject from what the door served, nothing is
+    // invented: the template stays unrun, and the reader's own refusal line says which document it read, for
+    // which member, who owes it and what releases it.
+    let store_note = match cli_run::resolved_program_store::store_root_beside(&staged_exe) {
+        Some(store) => store.display().to_string(),
+        None => "(no parent directory beside the staged door)".to_string(),
+    };
+    let door_note = staged_exe.display().to_string();
+    let templates = need!(a_string_list(
+        need!(ask_entry(SUBJECT_TEMPLATES)),
+        "the parameterised templates"
+    ));
+    let attribution1 = need!(one_string(
+        need!(ask_two(
+            ARM_ATTRIBUTION,
+            "the fresh start",
+            &door_note,
+            &store_note
+        )),
+        "the first arm's receipt attribution"
+    ));
+    let mut door1 = match interpreted_serve_door_start(
         &staged_exe,
         &argv,
         admit_deadline_ms,
         &announce_prefix,
         &announce_suffix,
-        &requests,
     ) {
-        Ok(boot) => boot,
+        Ok(door) => door,
         Err(outcome) => {
             let _ = std::fs::remove_dir_all(&stage_dir);
             return outcome;
         }
     };
+    if let Err(outcome) = door1.send(&requests) {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return outcome;
+    }
+    let mut bound: Vec<String> = Vec::new();
+    let mut unbound: Vec<String> = Vec::new();
+    for template in &templates {
+        let source = match one_string(
+            need!(ask_one_arg(SUBJECT_SOURCE, template)),
+            "the subject's source route",
+        ) {
+            Ok(source) => source,
+            Err(cause) => {
+                let _ = std::fs::remove_dir_all(&stage_dir);
+                return InvocationOutcome {
+                    termination: Termination::Refused,
+                    message: format!("{label_name}: {cause}"),
+                };
+            }
+        };
+        let body_at = requests.iter().position(|p| *p == source);
+        let answer = match body_at {
+            Some(index) => door1.bodies.get(index).cloned(),
+            None => None,
+        };
+        match answer {
+            None => unbound.push(need!(one_string(
+                need!(ask_one_arg(SUBJECT_REFUSAL, template)),
+                "the subject refusal line",
+            ))),
+            Some(body) => {
+                let binding = crate::v1_interpreter::run_in_context_with_args(
+                    &ctx,
+                    SUBJECT_OF,
+                    &[
+                        (
+                            Some("template".to_string()),
+                            crate::v1_interpreter::str_value(template),
+                        ),
+                        (
+                            Some("body".to_string()),
+                            crate::v1_interpreter::str_value(&body),
+                        ),
+                    ],
+                    true,
+                );
+                match binding {
+                    Err(cause) => {
+                        let _ = std::fs::remove_dir_all(&stage_dir);
+                        return InvocationOutcome {
+                            termination: Termination::Refused,
+                            message: format!(
+                                "{label_name}: {READER} {SUBJECT_OF} failed for {template}: {cause}"
+                            ),
+                        };
+                    }
+                    Ok(value) => match present_value(&ctx, &value).and_then(|v| text(v)) {
+                        Some(path) => bound.push(path),
+                        None => unbound.push(need!(one_string(
+                            need!(ask_one_arg(SUBJECT_REFUSAL, template)),
+                            "the subject refusal line",
+                        ))),
+                    },
+                }
+            }
+        }
+    }
+    if let Err(outcome) = door1.send(&bound) {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return outcome;
+    }
+    let boot1 = door1.finish();
+    let requests: Vec<String> = requests
+        .iter()
+        .cloned()
+        .chain(bound.iter().cloned())
+        .collect();
+    let attribution2 = need!(one_string(
+        need!(ask_two(
+            ARM_ATTRIBUTION,
+            "the stored product",
+            &door_note,
+            &store_note
+        )),
+        "the second arm's receipt attribution"
+    ));
     let boot2 = match interpreted_serve_boot(
         &staged_exe,
         &argv,
@@ -1899,6 +2099,14 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     let _ = std::fs::remove_dir_all(&stage_dir);
+    let disposition_rows = need!(a_string_list(
+        need!(ask_entry(DISPOSITION_ROWS)),
+        "the disposition rows"
+    ));
+    let coverage = need!(one_string(
+        need!(ask_entry(COVERAGE)),
+        "the coverage summary"
+    ));
 
     // HAND THE BYTES TO THE READER. The host compares nothing: the reader's ProcessExit, classified
     // through the same classifier as every other instrument, is the verdict.
@@ -2007,10 +2215,36 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     } else {
         format!("\n  accepted by the reader: {report}")
     };
+    // WHAT THE INSTRUMENT SAYS ABOUT ITS OWN COVERAGE, in the reader's words: the arm each receipt came from,
+    // one disposition row per row of the mounted table, the subjects that could not be bound and why, and the
+    // summary that says coverage is partial and where the deferred cases are named. These are printed whether
+    // the verdict held or not: a green that does not say what it did not ask is not evidence of coverage.
+    let mut coverage_lines: Vec<String> = Vec::new();
+    // ONE LINE PER CASE THE ARM SENT, with the status each arm answered: a green that only says "the arms
+    // agreed" does not show WHAT it asked, and a matched 401 would otherwise read as coverage of a route
+    // the arm never had a principal for.
+    for (index, path) in requests.iter().enumerate() {
+        if let (Some(status1), Some(status2)) = (
+            boot1.statuses.get(index).copied(),
+            boot2.statuses.get(index).copied(),
+        ) {
+            coverage_lines.push(ask_case_row(path, status1, status2));
+        }
+    }
+    coverage_lines.push(attribution1);
+    coverage_lines.push(attribution2);
+    coverage_lines.extend(disposition_rows.iter().cloned());
+    coverage_lines.extend(unbound.iter().cloned());
+    coverage_lines.push(coverage);
+    let coverage_note = coverage_lines
+        .iter()
+        .map(|line| format!("\n  {line}"))
+        .collect::<Vec<_>>()
+        .join("");
     InvocationOutcome {
         termination,
         message: format!(
-            "{label_name}: entry={entry} reader={READER} arms=2 requests={} boot1=\"{}\" boot2=\"{}\" -- {verdict}{report_note}",
+            "{label_name}: entry={entry} reader={READER} arms=2 requests={} boot1=\"{}\" boot2=\"{}\" -- {verdict}{report_note}{coverage_note}",
             requests.len(),
             boot1.announcement,
             boot2.announcement,
@@ -2092,6 +2326,21 @@ fn run_interpreted_serve_parity_witness(
     const EXPECT: &str = "canned_arm_expectation";
     const NOTE: &str = "canned_arm_note";
     const JUDGE: &str = "interpreted_serve_parity_judge";
+    // WHAT THE READER OWES THE COVERAGE OF THE MOUNTED TABLE: the parameterised templates whose subject it
+    // binds, the source document each subject is read from, the bound path itself, the line that explains a
+    // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
+    // sentence saying which door an arm's receipt came from.
+    const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
+    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
+    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
+    const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
+    const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
+    const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
+    const ARM_ATTRIBUTION: &str = "interpreted_serve_probe_receipt_attribution";
+    // WHAT THE INSTRUMENT SAYS ABOUT ONE CASE IT SENT, statuses and all: composed by the reader, because
+    // what a status means (a matched unauthenticated refusal is refusal-case coverage, not the ledger's
+    // answer) is the instrument's judgment and not the host's.
+    const CASE_ROW: &str = "interpreted_serve_probe_case_row";
     const REPORT: &str = "interpreted_serve_parity_report";
     let refuse = |cause: String| InvocationOutcome {
         termination: Termination::Refused,
@@ -2202,21 +2451,47 @@ fn run_interpreted_serve_parity_witness(
         let mut receipt_lines = Vec::new();
         for line in lines {
             if let Some(rest) = line.strip_prefix("S ") {
-                let (code, body) = match rest.split_once('|') {
-                    Some((code, body)) => (code, body),
+                // THE CANNED RESPONSE GOES THROUGH THE SAME FRAMING ROUTE AS A REAL ONE. The line states
+                // what the canned door's head block declared -- its status and its content-length -- and the
+                // body that followed it, and `interpreted_serve_framed_response` decides what the arm
+                // answered: a declared count that is not the body's own octet count is the truncated-response
+                // case, and it is refused as a transport failure rather than handed to the reader as a body
+                // that might happen to compare equal. One rule, one route, no second transport to drift.
+                let (head, body) = match rest.split_once('|') {
+                    Some((head, body)) => (head, body),
                     None => {
                         return Err(refuse(format!("a canned response carries no body: {line}")))
                     }
                 };
-                match code.parse::<i64>() {
-                    Ok(code) => {
-                        statuses.push(code);
-                        bodies.push(body.to_string());
-                    }
-                    Err(_) => {
+                let (code, declared) = match head.split_once(' ') {
+                    Some((code, declared)) => (code, declared),
+                    None => {
                         return Err(refuse(format!(
-                            "a canned response status is not a number: {line}"
+                            "a canned response declares no status and octet count: {line}"
                         )))
+                    }
+                };
+                if declared.parse::<usize>().is_err() {
+                    return Err(refuse(format!(
+                        "a canned response declares an octet count that is not a count: {line}"
+                    )));
+                }
+                let raw = format!(
+                    "HTTP/1.1 {} OK\r\ncontent-length: {}\r\n\r\n{}",
+                    code, declared, body
+                );
+                match interpreted_serve_framed_response(raw.as_bytes(), "the canned arm's route") {
+                    Ok((status, framed)) => {
+                        statuses.push(status);
+                        bodies.push(framed);
+                    }
+                    Err(cause) => {
+                        // THE SUBJECT WAS NEVER REACHED, not judged: an exchange whose declared body never
+                        // arrived in full answered nothing, and the witness owes a verdict over ANSWERS.
+                        // This is the same disposition the real door's exchange gets for the same fault.
+                        return Err(unreached(format!(
+                            "the canned arm's exchange did not complete: {cause}"
+                        )));
                     }
                 }
             } else if let Some(rest) = line.strip_prefix("R ") {
@@ -2483,15 +2758,225 @@ fn run_interpreted_serve_parity_witness(
 /// real TCP in order, and stop it. A door that exits or stalls before announcing, or that fails an
 /// exchange, answers `Err` with the located outcome: it is never a pair of equal failures compared
 /// as parity.
-fn interpreted_serve_boot(
+/// ONE REQUEST, ONE RESPONSE, ONE CONNECTION, and the response is taken through the one framing route this
+/// instrument has (`interpreted_serve_framed_response`, which is also what a canned arm goes through, so
+/// there is no second transport rule to drift). The door's ingress caps what it reads from us
+/// (head_limit_bytes=16384, body_limit_bytes=1048576 on every arm); this sends no body, so those caps bound
+/// the door's read, not ours.
+fn interpreted_serve_http_exchange(port: u16, path: &str) -> Result<(i64, String), String> {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))
+        .map_err(|cause| format!("connecting to the door for {path}: {cause}"))?;
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .map_err(|cause| format!("read timeout: {cause}"))?;
+    // THE REQUEST, with the host the door's own dispatch reads and `Connection: close` so the response's
+    // end is an EOF and not a timeout. The path is sent as the reader named it -- no percent-encoding, no
+    // query, no rewriting -- because the parity asked is of THAT path.
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: gunbc-interpreted-serve-parity\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|cause| format!("write: {cause}"))?;
+    stream.flush().map_err(|cause| format!("flush: {cause}"))?;
+    let mut raw = Vec::new();
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|cause| format!("read: {cause}"))?;
+    interpreted_serve_framed_response(&raw, path)
+}
+
+/// THE ONE FRAMING ROUTE THIS INSTRUMENT HAS, shared by the door it starts and by a canned arm.
+///
+/// A side review (2026-12-12) found that the first form of this reader took everything after the head block
+/// as the body whatever the response said, and decoded it with `String::from_utf8_lossy`. Both were wrong in
+/// the same direction: they let an exchange that never completed be COMPARED. A door cut short mid-body, or
+/// a door whose bytes are not UTF-8, would have produced a body -- a truncated one, or one with U+FFFD where
+/// two different documents disagreed -- and the reader would have reported a parity difference, or worse a
+/// parity, where the transport had already failed. Framing is not presentation here: the leaf's evidence is
+/// that two boots answered THE SAME bytes, and "the same bytes" means nothing until the instrument knows
+/// where each response's bytes end. So this accepts one framing and nothing looser, and refuses everything
+/// else -- a refusal the caller reports as SUBJECT-UNREACHED, because it is a fact about the transport and no
+/// judgment about the program can be read from an exchange that never happened:
+///   * the head block must be completed (`\r\n\r\n`) before the connection closes;
+///   * `transfer-encoding:` is refused: this instrument reads a declared octet count, not chunked encoding;
+///   * exactly one `content-length:`, case-insensitive (the field the model's own emitter writes --
+///     gunbc.roadmap.roadmap_serve served_response_header_lines), a plain non-negative decimal;
+///   * the octets after the head must number EXACTLY that count: fewer is a premature EOF, more is a door
+///     that framed its own answer wrongly. Neither is trimmed or padded into agreement;
+///   * the body must be valid UTF-8. The comparison is of the octets the door wrote, and a lossy decode
+///     would have replaced undecodable bytes -- a normalisation of the answer that nobody asked for and the
+///     reader would never have been told about.
+fn interpreted_serve_framed_response(raw: &[u8], path: &str) -> Result<(i64, String), String> {
+    let head_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or(format!(
+            "the response to {path} carried no completed head/body separator"
+        ))?;
+    let head = String::from_utf8_lossy(&raw[..head_end]).to_string();
+    let status_line = head
+        .lines()
+        .next()
+        .ok_or(format!("the response to {path} carried no status line"))?;
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<i64>().ok())
+        .ok_or(format!("unparsable status line: {status_line}"))?;
+    let declared = interpreted_serve_response_declared_octets(&head, path)?;
+    let written = &raw[head_end + 4..];
+    if written.len() != declared {
+        return Err(format!(
+            "the response to {path} declared {declared} octets and wrote {}: the exchange did not complete, \
+             so no parity between answers can be read from it",
+            written.len()
+        ));
+    }
+    let body = String::from_utf8(written.to_vec()).map_err(|_| {
+        format!(
+            "the body of the response to {path} is not UTF-8: this instrument compares the octets the door \
+             wrote, and a body it cannot decode is not a body it may judge equal to anything"
+        )
+    })?;
+    Ok((status, body))
+}
+
+/// THE FRAMING THIS INSTRUMENT ACCEPTS, read off the head block: one `content-length`, no
+/// `transfer-encoding`. Every refusal names the field it looked at, so a door that starts answering chunked
+/// reads as a framing refusal and never as an empty body.
+fn interpreted_serve_response_declared_octets(head: &str, path: &str) -> Result<usize, String> {
+    let mut declared: Option<usize> = None;
+    for line in head.lines().skip(1) {
+        if line.is_empty() {
+            continue;
+        }
+        let (name, value) = line.split_once(':').ok_or(format!(
+            "the response to {path} carries a head line with no colon: {line}"
+        ))?;
+        let field = name.trim().to_ascii_lowercase();
+        let value = value.trim();
+        if field == "transfer-encoding" {
+            return Err(format!(
+                "the response to {path} is framed by transfer-encoding ({value}): this instrument reads a \
+                 declared octet count or nothing, and a body it cannot frame is not a body it may compare"
+            ));
+        }
+        if field == "content-length" {
+            if declared.is_some() {
+                return Err(format!(
+                    "the response to {path} carries content-length more than once: the two disagree about how \
+                     many octets follow, and this instrument will not pick one"
+                ));
+            }
+            let parsed = value.parse::<usize>().map_err(|_| {
+                format!(
+                    "the response to {path} declares a content-length that is not a count of octets: {value}"
+                )
+            })?;
+            declared = Some(parsed);
+        }
+    }
+    declared.ok_or(format!(
+        "the response to {path} declares no content-length: everything after the head block is only a body \
+         when something says how long it is, and this instrument reads a declared count or nothing"
+    ))
+}
+
+/// A DOOR THIS INSTRUMENT HAS STARTED AND NOT YET CLOSED.
+///
+/// The instrument used to spawn a door, ask it every route and kill it in one breath. It cannot do that any
+/// more: a parameterised case has to be bound from a document the door has already served (the subject comes
+/// from the served state, never from an id this run made up), and the SAME bound path must then go to BOTH
+/// arms. So the door's life is in three parts, and the caller -- not the door -- decides when each batch of
+/// requests goes out:
+///   * `interpreted_serve_door_start` spawns the staged door and waits for the announcement that says it
+///     bound under the contract this run armed it with;
+///   * `send` puts one request per connection to the door and keeps the answers, in order, appending to what
+///     the arm has already answered -- so a second batch extends the same exchange rather than replacing it;
+///   * `finish` closes the door and takes its whole stderr as its receipt.
+/// The pipes are drained as they fill, not to end-of-stream: a door that has bound stays alive serving, so a
+/// reader that waited for EOF would see nothing until the door was killed, and the announcement -- the fact
+/// that the door bound under the contract this run armed -- arrives long before any close.
+struct InterpretedServeDoor {
+    child: std::process::Child,
+    out_reader: std::thread::JoinHandle<()>,
+    err_reader: std::thread::JoinHandle<()>,
+    err: std::sync::Arc<std::sync::Mutex<String>>,
+    port: u16,
+    announce_prefix: String,
+    announce_suffix: String,
+    statuses: Vec<i64>,
+    bodies: Vec<String>,
+}
+
+impl InterpretedServeDoor {
+    /// ONE REQUEST PER CONNECTION, appended to what this arm has already answered. A transport failure is
+    /// SUBJECT-UNREACHED with the door killed: an exchange that did not complete is not a difference between
+    /// two answers, and nothing may be compared after it.
+    fn send(&mut self, paths: &[String]) -> Result<(), InvocationOutcome> {
+        for path in paths {
+            match interpreted_serve_http_exchange(self.port, path) {
+                Ok((status, body)) => {
+                    self.statuses.push(status);
+                    self.bodies.push(body);
+                }
+                Err(cause) => {
+                    self.kill();
+                    return Err(InvocationOutcome {
+                        termination: Termination::SubjectUnreached,
+                        message: format!(
+                            "interpreted-serve-parity: the request {path} failed: {cause}"
+                        ),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    /// CLOSE THE DOOR AND TAKE ITS RECEIPT. The whole stderr is the receipt the reader judges: the
+    /// announcement, the `[resolved-program]` lines the run verb wrote for THIS boot, and the `[pre-entry]`
+    /// phase rows that say what the boot spent before it answered.
+    fn finish(mut self) -> InterpretedServeBoot {
+        self.kill();
+        let _ = self.out_reader.join();
+        let _ = self.err_reader.join();
+        let stderr = self.err.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let announcement = stderr
+            .lines()
+            .find(|line| {
+                line.starts_with(self.announce_prefix.as_str())
+                    && line.ends_with(self.announce_suffix.as_str())
+            })
+            .unwrap_or("")
+            .to_string();
+        InterpretedServeBoot {
+            announcement,
+            statuses: self.statuses,
+            bodies: self.bodies,
+            receipt: stderr,
+        }
+    }
+}
+
+/// SPAWN THE STAGED DOOR AND WAIT FOR IT TO ANNOUNCE THE LISTENER THIS RUN ARMED IT WITH. The announcement is
+/// matched on both ends -- the prefix the door's ingress writes and the suffix carrying the handler, the
+/// revision and the budgets -- because a listener that answers while armed differently is not this run's door.
+fn interpreted_serve_door_start(
     binary: &std::path::Path,
     argv: &[String],
     admit_deadline_ms: u64,
     announce_prefix: &str,
     announce_suffix: &str,
-    requests: &[String],
-) -> Result<InterpretedServeBoot, InvocationOutcome> {
-    use std::io::{Read, Write};
+) -> Result<InterpretedServeDoor, InvocationOutcome> {
+    use std::io::Read;
     let refuse = |termination: Termination, cause: String| {
         Err(InvocationOutcome {
             termination,
@@ -2516,12 +3001,6 @@ fn interpreted_serve_boot(
     let stderr_pipe = child.stderr.take();
     let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let err = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
-    // THE PIPES ARE DRAINED AS THEY FILL, not to end-of-stream. A door that has bound stays alive
-    // serving, so a reader that waits for EOF would leave the snapshot empty for the whole life of the
-    // run -- and the announcement, which is the fact that the door bound under the contract this run
-    // armed, arrives long before any close. Each chunk is appended as it arrives, so the snapshot is a
-    // prefix of what the door has printed so far, and the announcement is observable while the door
-    // still answers.
     let drain = |pipe: Option<Box<dyn std::io::Read + Send>>,
                  buf: std::sync::Arc<std::sync::Mutex<String>>| {
         std::thread::spawn(move || {
@@ -2609,74 +3088,39 @@ fn interpreted_serve_boot(
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     };
-    let mut statuses: Vec<i64> = Vec::new();
-    let mut bodies: Vec<String> = Vec::new();
-    for path in requests {
-        let exchanged = (|| -> Result<(i64, String), String> {
-            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))
-                .map_err(|cause| format!("connect: {cause}"))?;
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(60)))
-                .map_err(|cause| format!("read timeout: {cause}"))?;
-            let request = format!(
-                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUser-Agent: gunbc-interpreted-serve-parity\r\nAccept: */*\r\nConnection: close\r\n\r\n"
-            );
-            stream
-                .write_all(request.as_bytes())
-                .map_err(|cause| format!("write: {cause}"))?;
-            stream.flush().map_err(|cause| format!("flush: {cause}"))?;
-            let mut raw = Vec::new();
-            stream
-                .read_to_end(&mut raw)
-                .map_err(|cause| format!("read: {cause}"))?;
-            let head_end = raw
-                .windows(4)
-                .position(|w| w == b"\r\n\r\n")
-                .ok_or("the response carried no head/body separator")?;
-            let head = String::from_utf8_lossy(&raw[..head_end]).to_string();
-            let body = String::from_utf8_lossy(&raw[head_end + 4..]).to_string();
-            let status_line = head
-                .lines()
-                .next()
-                .ok_or("the response carried no status line")?;
-            let status = status_line
-                .split_whitespace()
-                .nth(1)
-                .and_then(|code| code.parse::<i64>().ok())
-                .ok_or(format!("unparsable status line: {status_line}"))?;
-            Ok((status, body))
-        })();
-        match exchanged {
-            Ok((status, body)) => {
-                statuses.push(status);
-                bodies.push(body);
-            }
-            Err(cause) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return refuse(
-                    Termination::SubjectUnreached,
-                    format!("the request {path} failed: {cause}"),
-                );
-            }
-        }
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = out_reader.join();
-    let _ = err_reader.join();
-    let stderr = snapshot(&err);
-    let announcement = stderr
-        .lines()
-        .find(|line| line.starts_with(announce_prefix) && line.ends_with(announce_suffix))
-        .unwrap_or("")
-        .to_string();
-    Ok(InterpretedServeBoot {
-        announcement,
-        statuses,
-        bodies,
-        receipt: stderr,
+    let _ = out;
+    Ok(InterpretedServeDoor {
+        child,
+        out_reader,
+        err_reader,
+        err,
+        port,
+        announce_prefix: announce_prefix.to_string(),
+        announce_suffix: announce_suffix.to_string(),
+        statuses: Vec::new(),
+        bodies: Vec::new(),
     })
+}
+
+/// START A DOOR, ASK IT EVERY PATH NAMED AND CLOSE IT -- the one-batch form, for an arm whose cases need no
+/// binding. The two-batch flow the roadmap arm uses is the same three phases in the caller's own order.
+fn interpreted_serve_boot(
+    binary: &std::path::Path,
+    argv: &[String],
+    admit_deadline_ms: u64,
+    announce_prefix: &str,
+    announce_suffix: &str,
+    requests: &[String],
+) -> Result<InterpretedServeBoot, InvocationOutcome> {
+    let mut door = interpreted_serve_door_start(
+        binary,
+        argv,
+        admit_deadline_ms,
+        announce_prefix,
+        announce_suffix,
+    )?;
+    door.send(requests)?;
+    Ok(door.finish())
 }
 
 /// THE NATIVE SERVE PROGRAM PRODUCER: emit, build and start a `NativeIngressDriver` entry, exchange
