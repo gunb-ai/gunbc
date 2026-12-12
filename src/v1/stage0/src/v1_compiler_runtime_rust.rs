@@ -42,6 +42,16 @@ pub fn rust_runtime_cargo_features() -> Rc<Vec<Rc<CargoFeature>>> {
     Rc::new(vec![rt_text_lookup_work_counter_feature()])
 }
 
+pub fn rt_text_lookup_work_counter_forward(dependency_package: String) -> Rc<CargoFeature> {
+    Rc::new(CargoFeature {
+        name: rt_text_lookup_work_counter_feature().name.clone(),
+        dependencies: Rc::new(vec![v1_rt::concat(
+            v1_rt::concat(dependency_package.clone(), "/".to_string()),
+            rt_text_lookup_work_counter_feature().name.clone(),
+        )]),
+    })
+}
+
 pub fn rt_text_lookup_work_counter_cfg_on() -> String {
     v1_rt::concat(
         v1_rt::concat(

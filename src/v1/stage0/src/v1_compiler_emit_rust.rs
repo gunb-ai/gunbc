@@ -18772,23 +18772,6 @@ pub fn map_key_retention_branch_from_frame(
     }
 }
 
-impl MapWriteBridgeVerdict {
-    pub fn carrier(&self) -> String {
-        match self {
-            MapWriteBridgeVerdict::KeepSelectedBridge => panic!("no carrier on unit variant"),
-            MapWriteBridgeVerdict::AdoptAdmittedBridge => panic!("no carrier on unit variant"),
-            MapWriteBridgeVerdict::RefuseMapWriteAt { carrier: __val, .. } => __val.clone(),
-        }
-    }
-    pub fn reason(&self) -> String {
-        match self {
-            MapWriteBridgeVerdict::KeepSelectedBridge => panic!("no reason on unit variant"),
-            MapWriteBridgeVerdict::AdoptAdmittedBridge => panic!("no reason on unit variant"),
-            MapWriteBridgeVerdict::RefuseMapWriteAt { reason: __val, .. } => __val.clone(),
-        }
-    }
-}
-
 pub fn admitted_map_write_bridge_verdict(
     selected_bridge: String,
     map_arg: Option<Rc<Node>>,
