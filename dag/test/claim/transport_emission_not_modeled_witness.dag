@@ -1,15 +1,22 @@
 module test.claim.transport_emission_not_modeled_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_count_at_key,
-  census_rows_of_class,
-  census_total_count,
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+// A TransportEmissionNotModeled BLOCKING row is the wall refusing one operation; its subject is
+// "<Service>.<Operation>". A clean module has zero such rows and zero blocking rows of any class.
+fn not_modeled_rows(source: String, k: Int) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["TransportEmissionNotModeled"], severity: severity_blocking()), cmp: cmp_eq(), k: k)
+}
+fn clean_all_blocking_rows(source: String) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
+}
+fn own_operation_rows(source: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k)
+}
+fn qualified_verb_rows(source: String, diagnostic_class: String) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+}
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -27,14 +34,14 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // inverted: a fully-declared file operation must EMIT for rust, and the wall must still refuse,
 // per operation, exactly what the handler cannot express.
 //
-// The census compiles for the RUST target only (cli_run compile_dag_diagnostic_census), so every
+// The census compiles for the RUST target only (the test runner compiles the fixture for rust), so every
 // count here is a rust-path count. Python and go remain refused by target and are NOT witnessed
 // by this file -- claiming their rung from these rows would be the gunbc.design_argument::guarantee_ladder (rung honesty) inflation.
 //
 // The two shell/rest rows are NOT decoration. Without them this file cannot distinguish "the file
 // arm behaves" from "the transport dispatch is broken for everything", which is the failure mode
 // that would make a green suite defend a total outage.
-// Paired control for the file-transport emission wall via compile_dag_diagnostic_census (rust
+// Paired control for the file-transport emission wall via the compiled fixture census (rust
 // target). A service whose operations declare `transport file` with a modeled verb, a renderable
 // path and modeled output channels must now EMIT with zero TransportEmissionNotModeled rows; an
 // operation declaring an unmodeled verb, an unmodeled output channel, or a payload verb with no
@@ -75,49 +82,25 @@ data shell_stderr_capture_beside_unmodeled_key_source: String = "module tfx_cap_
 
 data shell_stderr_capture_without_policy_input_source: String = "module tfx_cap_nop\nservice Bin \{\n  operation Run \{\n    input \{ bin_path: String \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
 
-fn not_modeled_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TransportEmissionNotModeled")))
-    CensusNotRunnable { cause: _ } => -1
-  }
+test fn w_fully_declared_file_transport_operations_emit() -> CompileFixtureRow {
+  not_modeled_rows(source: file_transport_source, k: 0)
 }
 
-fn blocking_diagnostic_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
-  }
+test fn w_fully_declared_file_transport_module_is_clean_of_all_blocking_diagnostics() -> CompileFixtureRow {
+  clean_all_blocking_rows(source: file_transport_source)
 }
 
-test fn w_fully_declared_file_transport_operations_emit() -> Bool {
-  not_modeled_blocking_count(source: file_transport_source) == 0
-}
-
-test fn w_fully_declared_file_transport_module_is_clean_of_all_blocking_diagnostics() -> Bool {
-  blocking_diagnostic_count(source: file_transport_source) == 0
-}
-
-test fn w_rest_and_shell_transports_emit_without_refusal() -> Bool {
-  not_modeled_blocking_count(source: rest_and_shell_source) == 0
+test fn w_rest_and_shell_transports_emit_without_refusal() -> CompileFixtureRow {
+  not_modeled_rows(source: rest_and_shell_source, k: 0)
 }
 
 // The census rows are the WHOLE compile's, and this fixture imports extdeps.transports.rest, so an
 // all-blocking total carries that closure's rows and is permanently nonzero
-// (gunbc.compile_diagnostic_census, CompileDiagnosticCensus). The exact form is a count keyed on
+// (the runner fixture census). The exact form is a count keyed on
 // class AND subject; a TransportEmissionNotModeled row's subject is "<Service>.<Operation>"
 // (compile_clean_diagnostic_histogram_key), so the fixture's own operations are the subjects.
-fn own_operation_refusal_count(source: String, subject: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, blocking: true)
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-test fn w_rest_and_shell_transports_are_not_refused_at_their_own_operations() -> Bool {
-  own_operation_refusal_count(source: rest_and_shell_source, subject: "Sh.ListDirs") == 0
-    && own_operation_refusal_count(source: rest_and_shell_source, subject: "Net.Fetch") == 0
+test fn w_rest_and_shell_transports_are_not_refused_at_their_own_operations() -> CompileFixtureRow {
+  rows_all([own_operation_rows(source: rest_and_shell_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_source, subject: "Net.Fetch", k: 0)])
 }
 
 // THE QUALIFIED-SPELLING CONTROL. extdeps.transports.rest spells rest_method_verb's return type
@@ -126,60 +109,48 @@ test fn w_rest_and_shell_transports_are_not_refused_at_their_own_operations() ->
 // gunbc.recurring_failure_mode a_census_measurement_mode_changes_whether_emit_runs). Keyed on both
 // classes the measure can charge it to, so neither a revert of the import arm (UnresolvedType)
 // nor a disagreement reading of an imported module (TypeRefMeasureBindingDisagreement) passes.
-fn qualified_verb_blocking_count(diagnostic_class: String) -> Int {
-  match compile_dag_diagnostic_census(rest_and_shell_source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", blocking: true)
-    CensusNotRunnable { cause: _ } => -1
-  }
+test fn w_rest_qualified_return_type_binds_under_the_census() -> CompileFixtureRow {
+  rows_all([qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "UnresolvedType"), qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "TypeRefMeasureBindingDisagreement")])
 }
 
-test fn w_rest_qualified_return_type_binds_under_the_census() -> Bool {
-  qualified_verb_blocking_count(diagnostic_class: "UnresolvedType") == 0
-    && qualified_verb_blocking_count(diagnostic_class: "TypeRefMeasureBindingDisagreement") == 0
-}
-
-test fn w_importing_fixture_reports_a_planted_refusal_at_its_own_operation() -> Bool {
-  own_operation_refusal_count(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.Chmod") == 1
-    && own_operation_refusal_count(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.ListDirs") == 0
-    && own_operation_refusal_count(source: rest_and_shell_with_planted_refusal_source, subject: "Net.Fetch") == 0
+test fn w_importing_fixture_reports_a_planted_refusal_at_its_own_operation() -> CompileFixtureRow {
+  rows_all([own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.Chmod", k: 1), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Net.Fetch", k: 0)])
 }
 
 // RED + positive control for the keyed form: it must go red on a planted refusal at the fixture's
 // own operation (Fv.Chmod, unmodeled verb) and stay zero at the healthy sibling (Fv.Read).
-test fn w_keyed_count_sees_a_planted_refusal_at_its_own_operation_only() -> Bool {
-  own_operation_refusal_count(source: unmodeled_verb_source, subject: "Fv.Chmod") == 1
-    && own_operation_refusal_count(source: unmodeled_verb_source, subject: "Fv.Read") == 0
+test fn w_keyed_count_sees_a_planted_refusal_at_its_own_operation_only() -> CompileFixtureRow {
+  rows_all([own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Chmod", k: 1), own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Read", k: 0)])
 }
 
-test fn w_file_operation_emits_beside_its_rest_and_shell_siblings() -> Bool {
-  not_modeled_blocking_count(source: mixed_transport_source) == 0
+test fn w_file_operation_emits_beside_its_rest_and_shell_siblings() -> CompileFixtureRow {
+  not_modeled_rows(source: mixed_transport_source, k: 0)
 }
 
-test fn w_unmodeled_verb_refuses_only_its_own_operation() -> Bool {
-  not_modeled_blocking_count(source: unmodeled_verb_source) == 1
+test fn w_unmodeled_verb_refuses_only_its_own_operation() -> CompileFixtureRow {
+  not_modeled_rows(source: unmodeled_verb_source, k: 1)
 }
 
-test fn w_unmodeled_output_channel_refuses_only_its_own_operation() -> Bool {
-  not_modeled_blocking_count(source: unmodeled_output_key_source) == 1
+test fn w_unmodeled_output_channel_refuses_only_its_own_operation() -> CompileFixtureRow {
+  not_modeled_rows(source: unmodeled_output_key_source, k: 1)
 }
 
-test fn w_payload_verb_without_content_input_refuses_only_its_own_operation() -> Bool {
-  not_modeled_blocking_count(source: payload_verb_without_content_source) == 1
+test fn w_payload_verb_without_content_input_refuses_only_its_own_operation() -> CompileFixtureRow {
+  not_modeled_rows(source: payload_verb_without_content_source, k: 1)
 }
 
-test fn w_declared_shell_stderr_capture_channels_emit() -> Bool {
-  not_modeled_blocking_count(source: shell_stderr_capture_source) == 0
+test fn w_declared_shell_stderr_capture_channels_emit() -> CompileFixtureRow {
+  not_modeled_rows(source: shell_stderr_capture_source, k: 0)
 }
 
-test fn w_declared_shell_stderr_capture_module_is_clean_of_all_blocking_diagnostics() -> Bool {
-  blocking_diagnostic_count(source: shell_stderr_capture_source) == 0
+test fn w_declared_shell_stderr_capture_module_is_clean_of_all_blocking_diagnostics() -> CompileFixtureRow {
+  clean_all_blocking_rows(source: shell_stderr_capture_source)
 }
 
-test fn w_unmodeled_shell_channel_refuses_beside_realized_capture_channels() -> Bool {
-  not_modeled_blocking_count(source: shell_stderr_capture_beside_unmodeled_key_source) == 1
+test fn w_unmodeled_shell_channel_refuses_beside_realized_capture_channels() -> CompileFixtureRow {
+  not_modeled_rows(source: shell_stderr_capture_beside_unmodeled_key_source, k: 1)
 }
 
-test fn w_capture_channel_without_stderr_capture_input_refuses() -> Bool {
-  not_modeled_blocking_count(source: shell_stderr_capture_without_policy_input_source) == 1
+test fn w_capture_channel_without_stderr_capture_input_refuses() -> CompileFixtureRow {
+  not_modeled_rows(source: shell_stderr_capture_without_policy_input_source, k: 1)
 }

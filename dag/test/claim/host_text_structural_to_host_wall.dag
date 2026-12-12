@@ -2,10 +2,7 @@ module test.claim.host_text_structural_to_host_wall
 
 import std.types { String, Bool, Int, List }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-  census_blocking_rows, census_blocking_rows_of_class_at_subject, census_total_count,
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -19,32 +16,6 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // migration-time projection of std.host_text HostText). A bare `type HostText` is not yet classified, so
 // spelling the destination that way would observe no crossing at all -- a fixture that could never red.
 
-fn blocking_total(c: CompileDiagnosticCensus) -> Int {
-  match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } => {
-      let rs: List<CompileDiagnosticCensusRow> = rows
-      rs |> filter(r => r.blocking) |> fold(init: 0, f: (acc, r) => acc + r.count)
-    }
-  }
-}
-
-fn refuses(source: String) -> Bool {
-  blocking_total(c: compile_dag_diagnostic_census(source)) > 0
-}
-
-fn admitted(source: String) -> Bool {
-  blocking_total(c: compile_dag_diagnostic_census(source)) == 0
-}
-
-fn names_route(source: String, route: String) -> Bool {
-  match compile_dag_diagnostic_census(source) {
-    CensusNotRunnable { cause: _ } => false
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: "TextCrossingHasNoImplicitRoute", wanted_subject: route)) > 0
-  }
-}
-
 // The structural carrier spelled by its qualified name, so it resolves to FreeMonoid<Char>; the kernel
 // String is what the checker reads as host text today (std.host_text header, ONE HOME ONE NAME).
 fn text_header() -> String {
@@ -57,12 +28,12 @@ fn implicit_return() -> String {
   concat("module probe_ht_implicit_return\n", text_header(), "fn back(xs: v2.std.text.String) -> String { xs }\n")
 }
 
-test fn r_code_point_sequence_at_host_text_return_refuses() -> Bool {
-  refuses(source: implicit_return())
+test fn r_code_point_sequence_at_host_text_return_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_return())), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
 }
 
-test fn r_code_point_sequence_at_host_text_return_names_the_fold_route() -> Bool {
-  names_route(source: implicit_return(), route: "unicode_scalar_fold")
+test fn r_code_point_sequence_at_host_text_return_names_the_fold_route() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_return())), selector: selector_located(diagnostic_class: "TextCrossingHasNoImplicitRoute", subject_name: "unicode_scalar_fold", severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
 }
 
 // AN IMPLICIT STRUCTURAL -> HOST USE AT A CALL ARGUMENT: the same crossing one position earlier, so a
@@ -77,8 +48,8 @@ fn implicit_argument() -> String {
 // class is a defect in v1.compiler.infer's argument arm, outside this crossing. Asserting only that it
 // REFUSES: this row stays correct when the arm is fixed to name the route, and goes red if the argument
 // position ever admits an implicit crossing. It does not certify the class.
-test fn r_code_point_sequence_at_host_text_argument_refuses() -> Bool {
-  refuses(source: implicit_argument())
+test fn r_code_point_sequence_at_host_text_argument_refuses() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: implicit_argument())), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1)
 }
 
 // THE DECLARED CROSSING AT THE SAME POSITION: the inverse called by name admits, with no blocking row
@@ -87,8 +58,8 @@ fn declared_return() -> String {
   concat("module probe_ht_declared_return\nimport std.host_text { text_of_chars }\n", text_header(), "fn back(xs: v2.std.text.String) -> String { text_of_chars(scalars: xs) }\n")
 }
 
-test fn a_declared_inverse_call_at_host_text_return_admits() -> Bool {
-  admitted(source: declared_return())
+test fn a_declared_inverse_call_at_host_text_return_admits() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: declared_return())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
 // THE SAME POSITION THROUGH THE CONVERSION PLAN'S ROUTE: std.coercion unicode_scalar_fold, the name the
@@ -97,8 +68,8 @@ fn route_return() -> String {
   concat("module probe_ht_route_return\nimport std.coercion { unicode_scalar_fold }\n", text_header(), "fn back(xs: v2.std.text.String) -> String { unicode_scalar_fold(xs) }\n")
 }
 
-test fn a_conversion_plan_route_at_host_text_return_admits() -> Bool {
-  admitted(source: route_return())
+test fn a_conversion_plan_route_at_host_text_return_admits() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: route_return())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
 
 // A CONTROL WITH NO CROSSING: the same carriers meeting their OWN representation, so a wall that
@@ -107,6 +78,6 @@ fn no_crossing() -> String {
   concat("module probe_ht_no_crossing\n", text_header(), "fn same(xs: v2.std.text.String) -> v2.std.text.String { xs }\nfn other(s: String) -> String { s }\n")
 }
 
-test fn c_no_crossing_admits() -> Bool {
-  admitted(source: no_crossing())
+test fn c_no_crossing_admits() -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: no_crossing())), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0)
 }
