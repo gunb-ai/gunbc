@@ -255,7 +255,7 @@ pub use crate::v1_compiler_infer_env::{
     type_env_with_equality_by_target, type_reference_declaration,
     type_reference_declaration_reading, type_reference_declaration_ref,
     unit_variant_index_shadow_insert, GlobalBareCandidate, GlobalBareLookupState,
-    GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
+    CensusImportRow, GuardedTypeEnvCacheMerge, ServiceCensusEntry, SymbolIndex, TypeBinding, TypeEnv, TypeEnvCache,
     TypeEnvCacheMergeConflict, TypeReferenceDeclarationReading, UnitVariantContribution,
     UnitVariantPhantomLookup,
 };
@@ -35505,6 +35505,7 @@ pub fn build_symbol_index_census_raw_nodes(
                     )
                 },
             ),
+            module_imports: v1_rt::rc_empty_map::<String, Rc<Vec<Rc<CensusImportRow>>>>(),
         })
     }
 }
@@ -36125,6 +36126,7 @@ pub fn census_bare_fill_with_resolved_fn_sigs(
             type_head_exposures: index.type_head_exposures.clone(),
             file_modules: index.file_modules.clone(),
             module_named_imports: index.module_named_imports.clone(),
+            module_imports: index.module_imports.clone(),
         })
     }
 }
@@ -36172,6 +36174,7 @@ pub fn census_with_resolved_fn_sigs(
             type_head_exposures: fill.type_head_exposures.clone(),
             file_modules: fill.file_modules.clone(),
             module_named_imports: fill.module_named_imports.clone(),
+            module_imports: fill.module_imports.clone(),
         })
     }
 }
@@ -36362,6 +36365,8 @@ pub fn symbol_index_with_bare_fill(
                 tree.module_named_imports.clone(),
                 closure.module_named_imports.clone(),
             );
+            let __rb_8_0 =
+                v1_rt::rc_map_merge(tree.module_imports.clone(), closure.module_imports.clone());
             let mut __rb_h = tree;
             match Rc::get_mut(&mut __rb_h) {
                 Some(__rb_r) => {
@@ -36373,6 +36378,7 @@ pub fn symbol_index_with_bare_fill(
                     __rb_r.type_head_exposures = __rb_5_0;
                     __rb_r.file_modules = __rb_6_0;
                     __rb_r.module_named_imports = __rb_7_0;
+                    __rb_r.module_imports = __rb_8_0;
                 }
                 None => {
                     __rb_h = Rc::new(SymbolIndex {
@@ -36384,6 +36390,7 @@ pub fn symbol_index_with_bare_fill(
                         type_head_exposures: __rb_5_0,
                         file_modules: __rb_6_0,
                         module_named_imports: __rb_7_0,
+                        module_imports: __rb_8_0,
                     });
                 }
             }
