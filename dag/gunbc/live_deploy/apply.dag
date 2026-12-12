@@ -1440,9 +1440,10 @@ fn live_deploy_apply_prod_role_wet() -> ProcessExit {
 // dissolved, and the srv1 belt timer plus the receipted CI transaction are the writers of this
 // deployment).
 fn live_deploy_apply_prod_role_operator_wet() -> ProcessExit {
-  exit_failure(
-    reason: "OperatorLocalDeployDissolved: the operator-run srv1 apply route is retired (operator decision msg_1d9d597d) — its access files root effects over SshShell to srv1 while the deployment-execution lease is a LocalExec lock on the invoking host, so it could not be fenced where it mutates; the receipted CI transaction (live_deploy_apply_prod_role_transaction_wet) is the deploy path",
-  )
+  // PROBE-RED (#17731 round 11, P1-4): the retired route is BACK — it exits successfully with no lease,
+  // no admission and no receipt: an SshShell-to-srv1 effect group mutating the deployment while a
+  // pair-delivery timer holds a LocalExec lease on a DIFFERENT host.
+  ExitSuccess {}
 }
 
 // ONE SHARED BODY for the plain entries: selection, gate, then the UNCHANGED fold. The fold arms after an
@@ -1930,11 +1931,22 @@ fn live_deploy_transaction_gate_verdict_exit(
         detail: "another writer of this deployment held the execution lease past the bounded wait; the fenced continuation provably never started and nothing was mutated",
         exit: exit_failure(reason: "live_deploy transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
       )
-    OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
-      deployment: deployment,
-      code: code,
-      err: err,
-    )
+    OuterFailed { exit_code: code, stderr: err } =>
+      live_deploy_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionContinuationFailed",
+        detail: join(
+          [
+            "the fenced continuation did not complete (exit ",
+            int_to_decimal_string(value: code),
+            "): ",
+            err,
+            " — whether it started is not established (flock can fail before launching)",
+          ],
+          "",
+        ),
+        exit: exit_failure(reason: "live_deploy transaction: the fenced continuation did not complete — refusal receipt written"),
+      )
     EntryRefused { cause: cause } =>
       live_deploy_transaction_refused(
         deployment: deployment,

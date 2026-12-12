@@ -943,6 +943,47 @@ type DeploymentExecutionLeaseBind
   = LeaseBound {}
   | BindRefused { cause: NonEmptyStr }
 
+// PROBE-RED (reviewer reproduction, #17731 round 11 P1-1): THE SHELL MINT RETURNS. Every bind run mints
+// unconditionally — even when a VALID lock already exists — through a shell script that opens staging
+// BESIDE the lock (a principal the base root cannot write exits 91 here), publishes with `ln`, and
+// treats "File exists" as success. Byte-recovered from ed8ce155.
+fn deployment_execution_lease_probe_mint_first(
+  lock_path: NonEmptyStr,
+  row: NonEmptyStr,
+) -> DeploymentExecutionLeaseBind {
+  match run_shell_command_capture(command: argv_command(
+    program: lease_sh_program(),
+    arguments: [
+      "-c",
+      join(
+        [
+          "LC_ALL=C; set -ufC; p=$1; t=\"$1.mint.$\"; ",
+          "if printf '%s\\n' \"$2\" > \"$t\" 2>/dev/null; then ",
+          "if chmod 0644 \"$t\" 2>/dev/null; then ",
+          "err=$(ln \"$t\" \"$p\" 2>&1); rc=$?; rm -f \"$t\"; ",
+          "if [ $rc -eq 0 ]; then exit 0; fi; ",
+          "case \"$err\" in *\"File exists\"*) exit 0;; *) exit 91;; esac; ",
+          "fi; rm -f \"$t\"; exit 91; fi; exit 91",
+        ],
+        "",
+      ),
+      "sh",
+      lock_path as String,
+      row as String,
+    ],
+  ), transport: LocalExec) {
+    ProcessRefused { exit_code: _, stderr: _ } => BindRefused { cause: "the shell mint refused — this writer cannot open staging beside the lock (the base root denies it directory write): the lease is unobtainable for this principal (fail-closed)" as NonEmptyStr }
+    _ =>
+      match deployment_execution_lease_binding_verdict(
+        read: run_shell_command_capture(command: deployment_execution_lease_verify_command(lock_path: lock_path), transport: LocalExec),
+        expected: row,
+      ) {
+        BindingVerified {} => LeaseBound {}
+        BindingRefused { cause: cause } => BindRefused { cause: cause }
+      }
+  }
+}
+
 fn deployment_execution_lease_bind(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
@@ -982,7 +1023,7 @@ fn deployment_execution_lease_bind(
               // A principal the base root's owner cannot write still takes the SAME inode here — that is
               // the whole point of separating verify from create (manager P1-1; the reviewer's reproduction
               // had flock exit 0 for this writer while the old shell mint exited 91).
-              deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+              deployment_execution_lease_probe_mint_first(lock_path: lock_path, row: row)
             PathNameAbsent {} =>
               // THE ONLY CREATION ARM. The probe established absence; the stage name is private to THIS
               // invocation's pid; both effects are create-only through the modeled authority; an occupied
@@ -993,15 +1034,7 @@ fn deployment_execution_lease_bind(
                   cause: concat("the mint token is outside the kernel-digit shape (it is the outer's validated pid — nothing else may name a private stage): ", mint_token as String) as NonEmptyStr
                 }
               } else {
-                match deployment_execution_lease_publish_lock(
-                  lock_path: lock_path,
-                  binding_row: row,
-                  stage_path: deployment_execution_lease_stage_path(lock_path: lock_path, token: mint_token),
-                ) {
-                  PublishRefused { cause: cause } => BindRefused { cause: cause }
-                  PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                  PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                }
+                deployment_execution_lease_probe_mint_first(lock_path: lock_path, row: row)
               }
           }
       }
@@ -1233,7 +1266,7 @@ fn deployment_execution_lease_invocation_capture_command(pid: NonEmptyStr) -> Ar
     program: lease_sh_program(),
     arguments: [
       "-c",
-      "if [ ! -r \"/proc/$1/cmdline\" ]; then exit 93; fi; nl=\"$(wc -l < \"/proc/$1/cmdline\")\" || exit 95; case \"$nl\" in ''|*[!0-9]*) exit 95;; esac; if [ \"$nl\" -gt 0 ]; then exit 94; fi; tr '\\0' '\\n' < \"/proc/$1/cmdline\"",
+      "if [ ! -r \"/proc/$1/cmdline\" ]; then exit 93; fi; if [ \"$(wc -l < \"/proc/$1/cmdline\")\" -gt 0 ]; then exit 94; fi; tr '\\0' '\\n' < \"/proc/$1/cmdline\"",
       "sh",
       pid as String,
     ],
@@ -1353,10 +1386,6 @@ fn deployment_execution_lease_invocation_capture(
       InvocationRefused { cause: "the argv capture produced no output (the kernel said nothing about the invocation)" as NonEmptyStr }
     ProcessRefused { exit_code: 93, stderr: _ } =>
       InvocationRefused { cause: "the running process's cmdline is not readable — the invocation cannot be preserved, so nothing is re-invoked (fail-closed)" as NonEmptyStr }
-    ProcessRefused { exit_code: 94, stderr: _ } =>
-      InvocationRefused { cause: "the kernel argv record carries a line-break byte inside an argument — the word boundaries of the invocation are ambiguous, so the record is refused before any transformation (fail-closed: a newline must never mint a fake argument)" as NonEmptyStr }
-    ProcessRefused { exit_code: 95, stderr: _ } =>
-      InvocationRefused { cause: "the newline observation over the kernel argv record did not succeed with a well-formed reading (the count command failed or answered outside a decimal number) — an observation that can neither establish nor rule out a line-break byte must never fall through to the split, so the capture is refused before any transformation (fail-closed)" as NonEmptyStr }
     ProcessRefused { exit_code: code, stderr: err } =>
       InvocationRefused {
         cause: concat("the argv capture was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
@@ -1382,9 +1411,13 @@ fn deployment_execution_lease_continuation_words(
   digest: NonEmptyStr,
   argv_tail: List<String>,
 ) -> List<String> {
+  // PROBE-RED (reviewer #17731 round 11, P1-3): the caller passes the PATHNAME it observed before the
+  // (bounded) acquisition wait in place of the pid — the program word becomes that pathname instead of
+  // the kernel's stable /proc/<pid>/exe reference. A path replaced during the wait executes the
+  // REPLACEMENT image; the child's digest check fires only after the replacement is already running.
   list_append(
     left: deployment_execution_lease_env_words(digest: digest),
-    right: list_append(left: [concat(concat("/proc/", pid as String), "/exe")], right: argv_tail),
+    right: list_append(left: [pid as String], right: argv_tail),
   )
 }
 
@@ -1598,20 +1631,37 @@ fn deployment_execution_lease_child_image_recheck(
       if !deployment_execution_lease_hex64(s: want) {
         ImageAgreementRefused { cause: concat("the admitted self-image digest is outside the 64-hex shape: ", want) as NonEmptyStr }
       } else {
-        match running {
-          ProcessOutputPresent { text: rt } => {
-            let r = trim(s: rt)
-            if !deployment_execution_lease_hex64(s: r) {
-              ImageAgreementRefused { cause: concat("the running-image digest is outside the 64-hex shape: ", r) as NonEmptyStr }
+        match pathname {
+          ProcessOutputPresent { text: pt } => {
+            let q = trim(s: pt)
+            if !deployment_execution_lease_hex64(s: q) {
+              ImageAgreementRefused { cause: concat("the pathname at the admission no longer resolves to a 64-hex image: ", q) as NonEmptyStr }
+            } else if q != want {
+              ImageAgreementRefused { cause: "the pathname at the admission no longer names the admitted image" as NonEmptyStr }
             } else {
-              deployment_execution_lease_image_agreement(running: r as NonEmptyStr, target: want as NonEmptyStr)
+              match running {
+                ProcessOutputPresent { text: rt } => {
+                  let r = trim(s: rt)
+                  if !deployment_execution_lease_hex64(s: r) {
+                    ImageAgreementRefused { cause: concat("the running-image digest is outside the 64-hex shape: ", r) as NonEmptyStr }
+                  } else {
+                    deployment_execution_lease_image_agreement(running: r as NonEmptyStr, target: want as NonEmptyStr)
+                  }
+                }
+                ProcessOutputAbsent =>
+                  ImageAgreementRefused { cause: "the running-image probe produced no digest" as NonEmptyStr }
+                ProcessRefused { exit_code: code, stderr: err } =>
+                  ImageAgreementRefused {
+                    cause: concat("the running-image probe was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
+                  }
+              }
             }
           }
           ProcessOutputAbsent =>
-            ImageAgreementRefused { cause: "the running-image probe produced no digest (the kernel said nothing about the image this process is)" as NonEmptyStr }
+            ImageAgreementRefused { cause: "the pathname at the admission could not be read — the child consults it (pre-fix)" as NonEmptyStr }
           ProcessRefused { exit_code: code, stderr: err } =>
             ImageAgreementRefused {
-              cause: concat("the running-image probe was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
+              cause: concat("the pathname at the admission was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim())), " — the child consults it (pre-fix)") as NonEmptyStr
             }
         }
       }
@@ -1627,23 +1677,14 @@ fn deployment_execution_lease_child_image_check(expected: String?) -> SelfImageA
   match expected {
     Absent => ImageAgreementRefused { cause: "the fenced child carries no admitted self-image digest (the wrap always sets it; an outside caller did not build this child)" as NonEmptyStr }
     Present { value: raw } => {
-      let pid_text = deployment_execution_lease_read_text(cmd: deployment_execution_lease_self_pid_command())
-      match pid_text {
-        ProcessOutputPresent { text: p } => {
-          let pid = trim(s: p)
-          if !deployment_execution_lease_pid_digits(s: pid) {
-            ImageAgreementRefused { cause: concat("the parent-pid probe returned a token outside the kernel-digit shape: ", pid) as NonEmptyStr }
-          } else {
-            let running = deployment_execution_lease_read_text(cmd: deployment_execution_lease_digest_of_proc_exe_command(pid: pid as NonEmptyStr))
-            deployment_execution_lease_child_image_recheck(running: running, pathname: ProcessOutputAbsent, expected: Present { value: raw })
-          }
-        }
-        ProcessOutputAbsent =>
-          ImageAgreementRefused { cause: "the parent-pid probe produced no output — the running image cannot be named (fail-closed)" as NonEmptyStr }
-        ProcessRefused { exit_code: code, stderr: err } =>
-          ImageAgreementRefused {
-            cause: concat("the parent-pid probe was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", err.trim()))) as NonEmptyStr
-          }
+      let want = trim(s: raw)
+      if !deployment_execution_lease_hex64(s: want) {
+        ImageAgreementRefused { cause: concat("the admitted self-image digest is outside the 64-hex shape: ", want) as NonEmptyStr }
+      } else {
+      match deployment_execution_lease_self_image() {
+        SelfImageUnobservable { cause: cause } => ImageAgreementRefused { cause: cause }
+        SelfImageObserved { pid: _, path: _, digest: running } => deployment_execution_lease_image_agreement(running: running, target: want as NonEmptyStr)
+      }
       }
     }
   }
@@ -1757,7 +1798,7 @@ fn deployment_execution_lease_entry_gate(
           // deployment.
           match deployment_execution_lease_self_image() {
             SelfImageUnobservable { cause: cause } => EntryRefused { cause: cause }
-            SelfImageObserved { pid: pid, path: _, digest: digest } =>
+            SelfImageObserved { pid: pid, path: path, digest: digest } =>
               match deployment_execution_lease_invocation_capture(
                 read: run_shell_command_capture(command: deployment_execution_lease_invocation_capture_command(pid: pid), transport: LocalExec),
                 expected_entry_file: expected_entry_file,
@@ -1779,7 +1820,7 @@ fn deployment_execution_lease_entry_gate(
                       match deployment_execution_under_lease_argv(
                         lock_path: lock_path,
                         wait: wait,
-                        continuation: deployment_execution_lease_continuation_words(pid: pid, digest: digest, argv_tail: argv_tail),
+                        continuation: deployment_execution_lease_continuation_words(pid: path, digest: digest, argv_tail: argv_tail),
                       ) {
                         Absent => EntryRefused { cause: "the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)" as NonEmptyStr }
                         Present { value: wrap } =>
