@@ -2,7 +2,7 @@ module test.claim.host.sessions_slice_cpu_witness
 
 import std.types { Bool, String, List, NonEmptyStr, Int }
 import std.algebra { non_empty_append, non_empty_singleton, non_empty_to_list }
-import std.measure { byte_size, hardware_thread_count, hardware_thread_count_value }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3 }
 import gunbc.host.host_converge {
@@ -14,8 +14,17 @@ import gunbc.host.host_converge {
   slice_control_plan_for,
   slice_control_plan_of,
 }
-import gunbc.host.host_axis_caps { slice_control_converge_stmts_for_unit }
+import gunbc.host.host_axis_caps { slice_control_converge_stmts_for_unit, slice_control_converge_argvs_for_unit }
 import gunbc.shell_command_text { shell_command_text_of_stmts }
+import gunbc.ci.ci_fleet { srv1_offer }
+import gunbc.ci.ci_budget_tree { srv1_host_ram }
+import gunbc.runner.runner_slot_allocation { HostWidthFacts, host_width_facts }
+import gunbc.session_reservation_policy { ReservationBytes }
+import gunbc.ci.ci_runner_placement {
+  HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused,
+  HostAllocationOversubscribedOnHost, CommittedWidthUnresolved, host_deployment_standing_given,
+}
+import gunbc.fabric.fabric_control_plane_charge { fabric_control_plane_placement }
 
 // Every claim is a function of declared rows; nothing reads the live tree.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -82,4 +91,87 @@ test fn a_sessions_slice_without_a_derivable_cap_refuses_the_member() -> Bool {
     && !plan_is_refused(p: slice_control_plan_of(control: SliceControlDerived { caps: non_empty_singleton(item: fixture_broker_caps()) }, cpu: refused))
     && !plan_is_refused(p: slice_control_plan_of(control: SliceControlDerived { caps: non_empty_singleton(item: fixture_sessions_caps()) }, cpu: SessionsSliceCpuQuotaDerived { threads: hardware_thread_count(count: 32) }))
     && plan_is_refused(p: slice_control_plan_of(control: SliceControlRefused { cause: "memory half refused" }, cpu: SessionsSliceCpuQuotaDerived { threads: hardware_thread_count(count: 32) }))
+}
+
+// THE RULED srv1 CAPS REACH THE CONVERGE THROUGH THE REAL PLAN (operator ruling 2026-12-12,
+// gunbc.session_reservation_policy srv1_session_slice_memory_max): srv1's production slice-control
+// plan sets sessions.slice MemoryMax 200 GiB and MemoryHigh 180 GiB, and before it sets them it
+// unlinks the set-property file of each property it sets in BOTH system.control directories. The
+// /run copy is the one that would shadow the persistent write (systemctl(1) --runtime), so a
+// sequence that cleared only /etc would leave a runtime set-property answering for the slice.
+fn sessions_unit_argvs(us: List<SliceControlUnit>) -> List<List<String>> {
+  flat_map(us, u => match u {
+    SessionsSliceControl { caps: _, cpu_quota: _ } => slice_control_converge_argvs_for_unit(u: u)
+    UncappedSliceControl { caps: _ } => []
+  })
+}
+
+fn argv_is(a: List<String>, words: List<String>) -> Bool {
+  a == words
+}
+
+test fn srv1_sessions_slice_converges_the_ruled_200_180_gib_caps() -> Bool {
+  match slice_control_plan_for(host: operator_host_srv1) {
+    SliceControlPlanNotOwed => false
+    SliceControlPlanRefused { cause: _ } => false
+    SliceControlPlanDerived { units: us } => {
+      let argvs = sessions_unit_argvs(us: non_empty_to_list(xs: us))
+      all(["MemoryMax", "MemoryHigh", "CPUQuota"], p =>
+          any(argvs, a => argv_is(a: a, words: ["rm", "-f", join(["/etc/systemd/system.control/sessions.slice.d/50-", p, ".conf"], "")]))
+            && any(argvs, a => argv_is(a: a, words: ["rm", "-f", join(["/run/systemd/system.control/sessions.slice.d/50-", p, ".conf"], "")])))
+        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryMax=214748364800"]))
+        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryHigh=193273528320"]))
+        && !any(argvs, a => any(a, w => w == "MemoryMax=137438953472" || w == "MemoryHigh=120259084288"))
+    }
+  }
+}
+
+fn facts_with_session_bytes(f: HostWidthFacts, bytes: Int) -> HostWidthFacts {
+  HostWidthFacts {
+    host: f.host,
+    cpu: f.cpu,
+    usable_ram: f.usable_ram,
+    fixed_overhead: f.fixed_overhead,
+    session: ReservationBytes { bytes: byte_size(bytes) },
+    control_plane: f.control_plane,
+    served_deployment: f.served_deployment,
+    disk: f.disk,
+    authored_slots: f.authored_slots,
+  }
+}
+
+// The two refusals a session term past the budget can reach: the width fold finds no admissible
+// runner population beside it, or the conservation wall finds the partition over-committed. Any
+// other refusal (an unread RAM or overhead) is not this subject and does not satisfy the claim.
+fn refuses_for_the_memory_budget(s: HostRunnerDeploymentStanding) -> Bool {
+  match s {
+    HostRunnerDeploymentDerived { deployment: _ } => false
+    HostRunnerDeploymentRefused { refusal: r } => match r.cause {
+      HostAllocationOversubscribedOnHost { cause: _ } => true
+      CommittedWidthUnresolved { cause: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn derives_runners(s: HostRunnerDeploymentStanding) -> Bool {
+  match s {
+    HostRunnerDeploymentDerived { deployment: d } => d.runner_count > 0 && hardware_thread_count_value(t: d.sessions_cpu_cap) > 0
+    HostRunnerDeploymentRefused { refusal: _ } => false
+  }
+}
+
+// THE DISCRIMINATING RED AT THE MEMORY BUDGET, PAIRED WITH THE REAL ROUTE. srv1's own facts,
+// carrying the ruled 200 GiB reservation, derive a runner deployment with a positive sessions CPU
+// share; the same facts with a sessions reservation of srv1's whole usable RAM -- a value no
+// partition of the host can hold beside its overhead and headroom -- refuse the host on the memory
+// budget rather than deploying runners beside it. Only the session term is supplied.
+test fn srv1_sessions_slice_past_the_conserving_budget_refuses_the_host() -> Bool {
+  let real = host_width_facts(host: operator_host_srv1)
+  derives_runners(s: host_deployment_standing_given(offer: srv1_offer, facts: real, control_plane_placement: fabric_control_plane_placement))
+    && refuses_for_the_memory_budget(s: host_deployment_standing_given(
+      offer: srv1_offer,
+      facts: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_host_ram())),
+      control_plane_placement: fabric_control_plane_placement,
+    ))
 }

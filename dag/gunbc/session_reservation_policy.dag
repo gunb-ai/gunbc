@@ -75,7 +75,8 @@ data srv1_session_aggregate_citation: SessionDemandReceiptCitation = SessionDema
   metric: "memory.peak+memory.current",
 }
 
-// OPERATOR RULING 2026-10-14 (sleek-owl-397 via clever-crane-830): the allowance IS the live
+// (VALUES SUPERSEDED by the 2026-12-12 ruling at srv1_session_slice_memory_max; the evidence floor
+// below is unchanged.) OPERATOR RULING 2026-10-14 (sleek-owl-397 via clever-crane-830): the allowance IS the live
 // sessions.slice MemoryMax of 128 GiB, today a hand set-property drop-in under
 // /etc/systemd/system.control (and any /run/systemd/system.control twin, the same route as the
 // broker's 18/20 GiB runtime residue). Converge reverts then set-property so the model owns both.
@@ -90,9 +91,17 @@ data srv1_session_aggregate_epoch_peak: SessionAggregateEvidence = SessionAggreg
   citation: srv1_session_aggregate_citation,
 }
 
-data srv1_session_slice_memory_max: ByteSize = byte_size(137438953472)
+// OPERATOR RULING 2026-12-12 RAISES THE ALLOWANCE TO MemoryMax 200 GiB / MemoryHigh 180 GiB, and
+// these two rows remain the ONE authority for srv1's sessions.slice caps: the ci budget tree, the
+// runner width envelope and the sessions CPU share all read them, and the slice-control converge
+// (gunbc.host.host_converge slice_control_plan_for, written by the approval broker's dark install)
+// removes the slice's set-property residue in both system.control directories before it sets them.
+// The 128/112 GiB rows were clipping the population they cap: a read-only sessions.slice read on
+// 2026-12-12 found memory.peak at the 112 GiB MemoryHigh and memory.events oom_kill 191, with the
+// charge mostly file cache under 18 session scopes, while srv1 had over 250 GB available.
+data srv1_session_slice_memory_max: ByteSize = byte_size(214748364800)
 
-data srv1_session_slice_memory_high: ByteSize = byte_size(120259084288)
+data srv1_session_slice_memory_high: ByteSize = byte_size(193273528320)
 
 fn session_slice_memory_high_for(host: HostIdentity) -> ByteSize? {
   if (host as String) == (operator_host_srv1 as String) {
@@ -219,7 +228,7 @@ fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReserva
     ReservationAllowance {
       bytes: srv1_session_slice_memory_max,
       evidence_floor: srv1_session_aggregate_epoch_peak,
-      operator_reason: "operator ruling 2026-10-14 (sleek-owl-397): match the live sessions.slice cap MemoryMax 128 GiB / MemoryHigh 112 GiB, replacing the hand set-property drop-in; 128 GiB is that live Max, not a ceil of the 120.3 GB peak",
+      operator_reason: "operator ruling 2026-12-12: raise the sessions.slice cap to MemoryMax 200 GiB / MemoryHigh 180 GiB, because the 128/112 GiB cap of the 2026-10-14 ruling (sleek-owl-397) was clipping its own population (memory.peak at MemoryHigh, oom_kill 191 on the 2026-12-12 read); 200 GiB is a policy allowance above the observed peak, not a ceil of it",
     }
   } else if (host as String) == (operator_host_srv2 as String) {
     ReservationUnestablished {
