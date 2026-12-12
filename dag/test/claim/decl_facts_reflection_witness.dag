@@ -1724,13 +1724,14 @@ test fn w_inline_projection_rows_carry_no_duplicate_projection_label() -> Bool {
   ) {
     Absent => false
     Present { value: row } =>
-      // The three labels a nullary arm's projection carries, each present exactly once. `kind` and
-      // `name` are DeclFact FIELDS (v2.std.decl_index DeclFact { qualified_name, name, kind, node,
-      // rel_path }), not node edges, so they are not what this claim can pin through the unique reader;
-      // the reader's own Missing arm is a refusal, not a pass, which is what makes "present once" the
-      // statement here rather than "not twice".
-      projection_named_child_is_unique_at(node: row.node, label: "projection_kind")
-        && projection_named_child_is_unique_at(node: row.node, label: "value_identity")
+      // The two labels a nullary arm's projection carries, each present exactly once. The projection
+      // KIND is not one of them: dip_projection writes it as the node's ATOM identity
+      // (Node { kind: TypeNode { connective: Atom { identity: kind } } }), not as a named edge, and
+      // DeclFact's `kind` / `name` are record fields (v2.std.decl_index), not node edges. The unique
+      // reader's own Missing arm is a refusal, not a pass, which is what makes "present once" the
+      // statement here rather than "not twice" -- and the duplicate-mint red adds a second
+      // `constructor_identity`, which this leg refuses.
+      projection_named_child_is_unique_at(node: row.node, label: "value_identity")
         && projection_named_child_is_unique_at(node: row.node, label: "constructor_identity")
   }
 }
