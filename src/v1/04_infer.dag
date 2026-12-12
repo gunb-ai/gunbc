@@ -1175,14 +1175,66 @@ fn bare_type_reference_constructs_a_product(scope: InferScope, name: String) -> 
   }
 }
 
+fn type_name_not_a_value_message(name: String) -> String {
+  concat("type '", name, "' is not a value")
+}
+
 fn type_name_in_value_position_refusal(name: String, span: SourceSpan, scope: InferScope) -> InferResult {
   InferResult {
-    typed: semantic_expr_error_node(message: concat("type '", name, "' is not a value"), span: span),
+    typed: semantic_expr_error_node(message: type_name_not_a_value_message(name: name), span: span),
     emissions: infer_emissions_of_diagnostics(diagnostics: [inference_error(
-      message: concat("type '", name, "' is not a value: only a product type's bare name constructs one; inside a string literal a brace before an identifier begins interpolation, so a literal brace is written \\\{"),
+      message: concat(type_name_not_a_value_message(name: name), ": only a product type's bare name constructs one; inside a string literal a brace before an identifier begins interpolation, so a literal brace is written \\\{"),
       span: span,
       module_name: scope.module_name
     )])
+  }
+}
+
+// A TYPE NAME AT A METHOD RECEIVER NAMES THE TYPE'S METHOD SURFACE, NOT A VALUE. `Filesystem.Read(...)`
+// with `Filesystem` imported as a type (std.resources, v2.extdeps.file_system) reaches the receiver
+// through the same global-binding arm that refuses a type name in value position, while method
+// resolution then finds the operation on the type and the interpreter dispatches it without
+// evaluating the receiver. Refusing the receiver turned modules the whole-root compile accepts into
+// refusals -- measured by differencing that compile (`gunbc compile --source-root dag --source-root
+// src/v2 --target dag`) with and without this arm. So the receiver is read the ordinary way FIRST,
+// and every earlier arm (locals, functions, variants, ambiguity) answers exactly as it does for a
+// value; only when that reading is this module's own type-name refusal -- recognized by the message
+// the refusal itself mints, one authority for both ends -- is it re-typed as the reference the
+// receiver denotes: the name typed as its declaration, which is what the arm admitted before it
+// refused. A name that no longer resolves to a binding keeps the refusal.
+fn infer_method_receiver(recv: Node, scope: InferScope) -> InferResult {
+  let value_reading = infer_expr(texpr: recv, scope: scope, expected: none)
+  match recv.expr_data {
+    ExprVar { binding_kind: _ } =>
+      let name = expr_var_name_at(texpr: recv, source_indices: scope.type_env.source_indices)
+      if typed_is_type_name_value_refusal(typed: value_reading.typed, name: name) {
+        match lookup_binding_by_name(env: scope.type_env, name: name) {
+          Present { value: gbinding } =>
+            ok_infer(texpr: make_named_expr_node(occurrence_identity: recv.occurrence_identity,
+              name: name,
+              expr_data: ExprVar { binding_kind: Present { value: infer_var_binding_kind(scope: scope, name: name) } },
+              children: [],
+              inferred: Present { value: Resolved { node: gbinding.resolved } },
+              span: recv.span,
+              name_span: recv.span
+            ))
+          Absent => value_reading
+        }
+      } else {
+        value_reading
+      }
+    _ => value_reading
+  }
+}
+
+fn typed_is_type_name_value_refusal(typed: Node, name: String) -> Bool {
+  match typed.expr_data {
+    ExprError { kind: kind, message: message } =>
+      match kind {
+        SemanticExprError => message == type_name_not_a_value_message(name: name)
+        _ => false
+      }
+    _ => false
   }
 }
 
@@ -12385,7 +12437,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       match qualified_direct_call {
         Present { value: qdc } => qdc
         Absent =>
-      let recv_result = infer_expr(texpr: recv, scope: scope, expected: none)
+      let recv_result = infer_method_receiver(recv: recv, scope: scope)
       let recv_typed = recv_result.typed
       let recv_emissions = recv_result.emissions
       let recv_rt = resolve_method_receiver_type(receiver_type: resolved_type(n: recv_typed), env: scope.type_env)

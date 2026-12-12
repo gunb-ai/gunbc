@@ -1851,15 +1851,77 @@ pub fn bare_type_reference_constructs_a_product(scope: Rc<InferScope>, name: Str
     }
 }
 
+pub fn type_name_not_a_value_message(name: String) -> String {
+    v1_rt::concat(
+        v1_rt::concat("type '".to_string(), name.clone()),
+        "' is not a value".to_string(),
+    )
+}
+
 pub fn type_name_in_value_position_refusal(
     name: String,
     span: Rc<SourceSpan>,
     scope: Rc<InferScope>,
 ) -> Rc<InferResult> {
     Rc::new(InferResult {
-    typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("type '".to_string(), name.clone()), "' is not a value".to_string()), span.clone()),
-    emissions: infer_emissions_of_diagnostics(Rc::new(vec![inference_error(v1_rt::concat(v1_rt::concat("type '".to_string(), name.clone()), "' is not a value: only a product type's bare name constructs one; inside a string literal a brace before an identifier begins interpolation, so a literal brace is written \\{".to_string()), span.clone(), scope.module_name.clone())])),
+    typed: semantic_expr_error_node(type_name_not_a_value_message(name.clone()), span.clone()),
+    emissions: infer_emissions_of_diagnostics(Rc::new(vec![inference_error(v1_rt::concat(type_name_not_a_value_message(name.clone()), ": only a product type's bare name constructs one; inside a string literal a brace before an identifier begins interpolation, so a literal brace is written \\{".to_string()), span.clone(), scope.module_name.clone())])),
 })
+}
+
+pub fn infer_method_receiver(recv: Rc<Node>, scope: Rc<InferScope>) -> Rc<InferResult> {
+    {
+        let value_reading = infer_expr(recv.clone(), scope.clone(), std::option::Option::None);
+        match (*recv.expr_data.clone()).clone() {
+            ExprData::ExprVar {
+                binding_kind: _, ..
+            } => {
+                let name = crate::v1_std_core::expr_var_name_at(
+                    recv.clone(),
+                    scope.type_env.source_indices.clone(),
+                );
+                if typed_is_type_name_value_refusal(value_reading.typed.clone(), name.clone()) {
+                    match crate::v1_compiler_infer_env::lookup_binding_by_name(
+                        scope.type_env.clone(),
+                        name.clone(),
+                    ) {
+                        Some(gbinding) => ok_infer(crate::v1_std_core::make_named_expr_node(
+                            recv.occurrence_identity.clone(),
+                            name.clone(),
+                            Rc::new(ExprData::ExprVar {
+                                binding_kind: Some(infer_var_binding_kind(
+                                    scope.clone(),
+                                    name.clone(),
+                                )),
+                            }),
+                            Rc::new(vec![]),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: gbinding.resolved.clone(),
+                            })),
+                            recv.span.clone(),
+                            recv.span.clone(),
+                        )),
+                        std::option::Option::None => value_reading,
+                    }
+                } else {
+                    value_reading
+                }
+            }
+            _ => value_reading,
+        }
+    }
+}
+
+pub fn typed_is_type_name_value_refusal(typed: Rc<Node>, name: String) -> bool {
+    match (*typed.expr_data.clone()).clone() {
+        ExprData::ExprError { kind, message, .. } => match kind.clone() {
+            ExprErrorKind::SemanticExprError => {
+                (message.clone() == type_name_not_a_value_message(name))
+            }
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 pub fn variant_value_reference_diagnostics(
@@ -19642,8 +19704,7 @@ Rc::new(InferResult {
             match qualified_direct_call.clone() {
                 Some(qdc) => qdc.clone(),
                 std::option::Option::None => {
-                    let recv_result =
-                        infer_expr(recv.clone(), scope.clone(), std::option::Option::None);
+                    let recv_result = infer_method_receiver(recv.clone(), scope.clone());
                     let recv_typed = recv_result.typed.clone();
                     let recv_emissions = recv_result.emissions.clone();
                     let recv_rt = crate::v1_compiler_infer_lookup::resolve_method_receiver_type(

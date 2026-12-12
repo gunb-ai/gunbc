@@ -72,6 +72,20 @@ test fn a_variant_and_a_data_declaration_in_value_position_compile_clean() -> Co
   row_count(single_module_fixture(inline_fixture_module(values_in_value_position_source)), selector_all_rows(), cmp_eq(), 0)
 }
 
+// A TYPE NAME AT A METHOD RECEIVER is not in value position: it names the type's method surface.
+// The shape is the corpus's own -- gunbc.runner.workspace_microvm and a dozen runner and claim
+// modules call Filesystem.Read from a function with no uses clause -- and refusing it as a value
+// turned modules the whole-root compile accepts into refusals. The red for this control is the
+// first cut of this change, which refused this fixture with "type 'Filesystem' is not a value".
+// Standalone, the fixture also draws main's own located method-surface refusal for Filesystem.Read
+// off a function with no uses clause; that refusal is a different class and not this claim's subject,
+// so the claim selects the class the value refusal mints and requires none of it.
+data type_name_at_a_method_receiver_source: String = "module tnv.entry\nimport std.resources \{ Filesystem }\nfn tnv_readable(path: String) -> Bool \{\n  let read = Filesystem.Read(path: path)\n  read.success\n}\n"
+
+test fn a_type_name_at_a_method_receiver_is_not_refused_as_a_value() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(type_name_at_a_method_receiver_source)), selector_classes(["InternalError"], severity_blocking()), cmp_eq(), 0)
+}
+
 // THE REAL PATH, EVALUATED. The row whose receipt carried the hole is what stopped
 // gunbc.instruments.generated_artifact_gate main_wet_one; this claim evaluates that row through
 // gunbc.recurring_failure_mode authored, the fold gunbc.design_ledgers renders the ledger with, and
