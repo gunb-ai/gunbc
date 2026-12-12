@@ -53,13 +53,13 @@ import gunbc.compute.remote_build { RemoteBuildCandidate }
 import extdeps.access.posix { file_mode_of_octal_text, FileMode }
 import extdeps.ssh.keys { authorized_key_entry_line }
 import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_store }
-import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent }
+import gunbc.compute.restricted_compile_serve { restricted_compile_records_root, restricted_compile_scratch_parent, restricted_compile_standing_for_host }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_bundle_root, restricted_compile_bundle_manifest, restricted_compile_install_root, restricted_compile_approved_dir,
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
-  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
+  RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
 import gunbc.compute.restricted_compile_time_rule { restricted_compile_times, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused }
 import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_serve_hand_off }
@@ -100,9 +100,10 @@ import std.nat { nat_to_decimal_string }
 // drop-in directory exists beside them, that the manager has no reload pending for any of them, and that
 // the running systemd is the one setup saved, and reports each finding. It changes nothing.
 //
-// ALL THREE REFUSE UNTIL THE ROUTE IS APPROVED: the bundle version and the final limits are rows that are
-// absent on main (gunbc.compute.restricted_compile_units restricted_compile_approved_bundle,
-// gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits), and restricted_compile_standing refuses while either is.
+// ALL THREE REFUSE UNTIL THE ROUTE IS APPROVED FOR THE HOST: the host's architecture must have an approved bundle
+// (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles) and the final limits must be approved
+// (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits); the serving entry's
+// restricted_compile_standing_for_host (gunbc.compute.restricted_compile_serve) refuses while either is absent.
 
 // ── THE PER-BUILD START, AS A PRIVILEGED EFFECT ────────────────────────────────────────────────────
 //
@@ -733,7 +734,7 @@ fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_bina
 // THE SETUP WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule), rendered into the units and
 // the forced command, so both follow a clock change at the next setup.
 fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
-  match restricted_compile_standing() {
+  match restricted_compile_standing_for_host(host: host as HostIdentity) {
     RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
     RestrictedCompileApproved { bundle, limits } =>
       match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
@@ -859,7 +860,7 @@ fn restricted_compile_check_cli(host: String) -> CliWireResponse {
 // THE CHECK WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule): the installed units must equal
 // the ones rendered with them.
 fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
-  match restricted_compile_standing() {
+  match restricted_compile_standing_for_host(host: host as HostIdentity) {
     RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
     RestrictedCompileApproved { bundle, limits } =>
       match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {

@@ -1910,6 +1910,7 @@ data restricted_compile_build_reuse_operator_approved_2026_12_09: DesignRuling =
 
 fn design_rulings() -> List<DesignRuling> {
   [
+    remote_build_x86_restricted_compile_operator_approved_2026_12_11,
     native_resolve_refusal_is_correct_and_sites_migrate_2026_12_11,
     census_node_replanned_root_delete_first_2026_12_11,
     layer_zero_is_decoupled_from_its_keyed_read_prerequisites_2026_12_11,
@@ -2742,6 +2743,19 @@ data remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_appr
   decided: "2026-12-04",
   governs: decl_ref(module_path: "gunbc.runner.runner_slot_desired", decl_name: "ruled_build_pool_reservations"),
   provenance: "Operator, 2026-12-04, relayed by the coordinating session (paraphrased, not verbatim). RULED: srv3 and srv4 keep the build-pool sizes their rulings set today (remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27 for srv3, remote_build_capacity_ruling_srv4_seat_card_default_approved_2026_11_27 for srv4) when they move to the restricted compile route, so CI runner width does not change; once the route runs several builds at once, srv3 is expected to fit three restricted compiles and srv4 one. INTERPRETATION, NOT OPERATOR WORDS: the pool BYTES stay the rulings'; how many restricted compiles fit in them is derived from the restricted request's footprint and the host's CPU budget, not named here, and a derivation that does not reach three and one is a finding to bring back, not a reason to re-size the pool.",
+}
+
+// X86 RESTRICTED COMPILE BUILDS, APPROVED 2026-12-11. SUPERSEDES remote_build_ken_retired_no_x86_remote_builds_2026_12_04
+// below, which accepted that no x86 remote builds remain because the restricted compile bundle was aarch64-only and
+// itself named the remedy ("an x86 restricted bundle can be added later if a consumer needs one"). That row stays as
+// the history of the retirement; this one lifts it. It governs the bundle model, because the first consequence is one
+// approved bundle per target triple over one Cargo.lock; ken's return to the host rows is a later change, each step
+// with its own approval.
+data remote_build_x86_restricted_compile_operator_approved_2026_12_11: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_x86_restricted_compile_operator_approved_2026_12_11"),
+  decided: "2026-12-11",
+  governs: decl_ref(module_path: "gunbc.compute.restricted_compile_units", decl_name: "restricted_compile_approved_bundles"),
+  provenance: "Operator, 2026-12-11, relayed by the coordinating session in the brief that opened this change, verbatim: \"Yes, add x86\". DECISION, AS RELAYED: x86_64 hosts serve the restricted remote-build route (gunbc remote compile and gunbc remote test) beside the aarch64 hosts, starting with ken (operator_host_e2d4b7); this lifts gunbc.design_ruling remote_build_ken_retired_no_x86_remote_builds_2026_12_04. INTERPRETATION, NOT OPERATOR WORDS: (1) the restricted compile bundle becomes one approved build per target triple, every build over the one Cargo.lock whose digest the approval records once (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), and a host runs the build of the architecture the fabric executor class reads for it; (2) a result built on one architecture is never served for the other: the request key already names the observed rustc -vV and its host triple and the build environment (std.materialization_provider compute_work_judgment_contract), and each host keeps its own store; (3) this approves the direction, not its steps: the x86_64 bundle, ken's capacity pool beside his serving engine, his host setup and launch check, and his rows on the intended, restricted and dispatch lists each land in their own change with their own approval; the host change the 2026-12-04 ruling scheduled for his old-route setup runs before the new setup is applied.",
 }
 
 data remote_build_ken_retired_no_x86_remote_builds_2026_12_04: DesignRuling = DesignRuling {

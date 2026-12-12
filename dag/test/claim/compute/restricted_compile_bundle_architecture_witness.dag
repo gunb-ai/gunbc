@@ -1,0 +1,297 @@
+module test.claim.compute.restricted_compile_bundle_architecture_witness
+
+import std.types { Bool, String, List, NonEmptyStr }
+import std.optional { Optional, Present, Absent }
+import std.algebra { string_contains }
+import std.content_hash { Sha256Digest, sha256_hex_digest }
+import product.host_identity { HostIdentity }
+import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, UnknownVendor, Linux, Gnu, Musl }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_e2d4b7, operator_host_srv15 }
+import gunbc.compute.restricted_compile_units {
+  RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle, restricted_compile_approved_bundles,
+  restricted_compile_bundle_for, RestrictedCompileBundleSelection, RestrictedCompileBundleSelected, RestrictedCompileNoBundleApproved,
+  RestrictedCompileNoBundleForArchitecture, RestrictedCompileBundleArchitectureAmbiguous, restricted_compile_bundle_selection_refusal,
+  restricted_compile_bundle_platform, RestrictedCompileBundlePlatform, restricted_compile_system_binds_for, restricted_compile_environment_assignments,
+  restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
+  restricted_compile_service_template_name, restricted_compile_build_service_template_name, restricted_compile_limit_maximums,
+  RestrictedCompileApproved, RestrictedCompileUnapproved,
+}
+import gunbc.compute.restricted_compile_serve {
+  restricted_compile_standing_for_host, restricted_compile_toolchain_decide, RestrictedCompileToolchainObserved, RestrictedCompileToolchainRefused,
+}
+import gunbc.compute.work_request {
+  WorkToolchainIdentity, work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch,
+  WorkSubject, GitTreeProvenance, CompileEntry,
+}
+import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExec, ComputeExecOk, ComputeExecFailed }
+
+// ONE APPROVED BUNDLE PER TARGET TRIPLE, ALL OVER ONE Cargo.lock (gunbc.design_ruling
+// remote_build_x86_restricted_compile_operator_approved_2026_12_11). Each decision is claimed at its own interface
+// over supplied values -- the build a host's architecture selects, the unit text a build's triple renders, the
+// rustc a build must report, and the key its observation makes -- with a discriminating red beside each green.
+// The real path is claimed once per new refusal: the approved row and the fabric executor class answering for a
+// real x86 host and a real unclassified one. The aarch64 hosts' approved standing on that path is
+// test.claim.compute.restricted_compile_witness the_restricted_route_names_its_intended_hosts_and_is_approved.
+
+data w_aarch64: TargetTriple = TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }
+data w_x86_64: TargetTriple = TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }
+// A triple Rust spells and no program-interpreter row carries: the platform refusal's red.
+data w_aarch64_musl: TargetTriple = TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Musl } }
+
+data w_lock_hex: String = "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0"
+
+fn w_set(builds: List<RestrictedCompileBundleBuild>) -> RestrictedCompileApprovedBundles? {
+  match sha256_hex_digest(hex: w_lock_hex) {
+    Present { value: d } => Present { value: RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: builds } }
+    Absent => none
+  }
+}
+
+data w_build_a: RestrictedCompileBundleBuild = RestrictedCompileBundleBuild { triple: w_aarch64, version: "fixture-a" }
+data w_build_x: RestrictedCompileBundleBuild = RestrictedCompileBundleBuild { triple: w_x86_64, version: "fixture-a-x86_64-unknown-linux-gnu" }
+
+fn w_selected(s: RestrictedCompileBundleSelection) -> RestrictedCompileBundle? {
+  match s { RestrictedCompileBundleSelected { bundle } => Present { value: bundle }  _ => none }
+}
+
+fn w_selects(s: RestrictedCompileBundleSelection, version: String, triple: TargetTriple) -> Bool {
+  match w_selected(s: s) {
+    Present { value: b } => (b.version as String) == version && b.triple == triple && (b.lockfile_sha256.hex as String) == w_lock_hex
+    Absent => false
+  }
+}
+
+fn w_refusal(s: RestrictedCompileBundleSelection) -> String {
+  match restricted_compile_bundle_selection_refusal(selection: s) { Present { value: r } => r  Absent => "" }
+}
+
+// ── WHICH BUILD A HOST'S ARCHITECTURE SELECTS ─────────────────────────────────────────────────────────
+
+// POSITIVE: two builds of one lock; each architecture selects its own build, and both carry the set's one digest.
+test fn each_architecture_selects_its_own_build_of_the_one_lock() -> Bool {
+  let set = w_set(builds: [w_build_a, w_build_x])
+  w_selects(s: restricted_compile_bundle_for(approved: set, architecture: Aarch64), version: "fixture-a", triple: w_aarch64)
+    && w_selects(s: restricted_compile_bundle_for(approved: set, architecture: X86_64), version: "fixture-a-x86_64-unknown-linux-gnu", triple: w_x86_64)
+}
+
+// RED: an architecture with no build refuses by name -- it never borrows another architecture's build -- and no
+// approved set at all is its own refusal.
+test fn an_architecture_without_a_build_refuses() -> Bool {
+  let only_a = restricted_compile_bundle_for(approved: w_set(builds: [w_build_a]), architecture: X86_64)
+  (match only_a { RestrictedCompileNoBundleForArchitecture { architecture } => architecture == X86_64  _ => false })
+    && string_contains(s: w_refusal(s: only_a), pattern: "no bundle is approved for X86_64")
+    && match restricted_compile_bundle_for(approved: none, architecture: Aarch64) { RestrictedCompileNoBundleApproved => true  _ => false }
+}
+
+// RED: two builds for one architecture is no choice at all.
+test fn two_builds_for_one_architecture_refuse() -> Bool {
+  match restricted_compile_bundle_for(approved: w_set(builds: [w_build_a, RestrictedCompileBundleBuild { triple: w_aarch64, version: "fixture-b" }]), architecture: Aarch64) {
+    RestrictedCompileBundleArchitectureAmbiguous { architecture } => architecture == Aarch64
+    _ => false
+  }
+}
+
+// THE REAL PATH, ONCE PER NEW REFUSAL: the approved row and the fabric executor class. An x86_64 host has no
+// approved build yet, so it refuses naming its architecture; a host the class has not classified refuses before
+// any bundle is consulted. The aarch64 build the row approves is the one the aarch64 hosts select.
+test fn the_approved_row_serves_aarch64_and_refuses_x86_until_its_build_is_approved() -> Bool {
+  w_selects_real(s: restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64))
+    && match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
+      RestrictedCompileUnapproved { reason } => string_contains(s: reason, pattern: "no bundle is approved for X86_64")
+      RestrictedCompileApproved { bundle: _, limits: _ } => false
+    }
+    && match restricted_compile_standing_for_host(host: operator_host_srv15) {
+      RestrictedCompileUnapproved { reason } => string_contains(s: reason, pattern: "has not classified host")
+      RestrictedCompileApproved { bundle: _, limits: _ } => false
+    }
+}
+
+fn w_selects_real(s: RestrictedCompileBundleSelection) -> Bool {
+  match w_selected(s: s) { Present { value: b } => (b.version as String) == "v1-416a20162f34" && b.triple == w_aarch64  Absent => false }
+}
+
+// ── WHAT A BUILD'S TRIPLE RENDERS ─────────────────────────────────────────────────────────────────────
+
+fn w_bundle(triple: TargetTriple) -> RestrictedCompileBundle? {
+  match sha256_hex_digest(hex: w_lock_hex) {
+    Present { value: d } => Present { value: RestrictedCompileBundle { version: "fixture-a", lockfile_sha256: d, triple: triple } }
+    Absent => none
+  }
+}
+
+fn w_platform(triple: TargetTriple) -> RestrictedCompileBundlePlatform? {
+  match w_bundle(triple: triple) { Present { value: b } => restricted_compile_bundle_platform(bundle: b)  Absent => none }
+}
+
+fn w_binds(triple: TargetTriple) -> List<String> {
+  match w_platform(triple: triple) { Present { value: p } => map(restricted_compile_system_binds_for(platform: p), d => d as String)  Absent => [] }
+}
+
+fn w_assignments(triple: TargetTriple) -> List<String> {
+  match w_bundle(triple: triple) {
+    Absent => []
+    Present { value: b } => match restricted_compile_bundle_platform(bundle: b) { Present { value: p } => restricted_compile_environment_assignments(bundle: b, platform: p)  Absent => [] }
+  }
+}
+
+// POSITIVE, BOTH ARCHITECTURES: aarch64 keeps exactly /usr and /lib and its own linker variable; x86_64 adds
+// /lib64, where its program interpreter lives, and names its own linker variable. RED, CROSSWISE: neither carries
+// the other's linker variable, and aarch64 binds no /lib64.
+test fn each_triple_renders_its_own_linker_and_interpreter_directory() -> Bool {
+  let a_env = w_assignments(triple: w_aarch64)
+  let x_env = w_assignments(triple: w_x86_64)
+  w_binds(triple: w_aarch64) == ["/usr", "/lib"]
+    && w_binds(triple: w_x86_64) == ["/usr", "/lib", "/lib64"]
+    && any(a_env, l => l == "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
+    && any(x_env, l => l == "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
+    && !any(a_env, l => string_contains(s: l, pattern: "X86_64"))
+    && !any(x_env, l => string_contains(s: l, pattern: "AARCH64"))
+}
+
+fn w_service(triple: TargetTriple, name: NonEmptyStr) -> String? {
+  match w_bundle(triple: triple) {
+    Absent => none
+    Present { value: b } =>
+      match restricted_compile_unit_texts(bundle: b, limits: restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
+        RestrictedCompileUnitsRefused { reason: _ } => none
+        RestrictedCompileUnitsRendered { units } => match units |> filter(u => u.name == name) |> first { Present { value: u } => Present { value: u.text }  Absent => none }
+      }
+  }
+}
+
+fn w_has_line(text: String, line: String) -> Bool {
+  any(split(s: text, delimiter: "\n"), l => l == line)
+}
+
+// THE WHOLE x86_64 UNIT TEXTS, THROUGH THE ONE RENDER ROOT INSTALLS. The build unit, the only one with a toolchain
+// (gunbc.compute.restricted_compile_units restricted_compile_kind_environment_assignments), binds /lib64 and names its
+// own linker; the operation unit runs the built binary under the same interpreter, so it binds /lib64 too, and it
+// names no linker at all.
+test fn an_x86_64_build_renders_a_unit_its_programs_can_start_in() -> Bool {
+  match w_service(triple: w_x86_64, name: restricted_compile_build_service_template_name) {
+    Absent => false
+    Present { value: text } =>
+      w_has_line(text: text, line: "BindReadOnlyPaths=/lib64")
+        && w_has_line(text: text, line: "Environment=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
+        && !string_contains(s: text, pattern: "AARCH64")
+        && match w_service(triple: w_x86_64, name: restricted_compile_service_template_name) {
+          Absent => false
+          Present { value: operation } =>
+            w_has_line(text: operation, line: "BindReadOnlyPaths=/lib64") && !string_contains(s: operation, pattern: "_LINKER=")
+        }
+  }
+}
+
+// RED: a triple with no program-interpreter row renders no unit; the render refuses and says which tables it read.
+test fn a_triple_without_an_interpreter_row_renders_no_unit() -> Bool {
+  match w_bundle(triple: w_aarch64_musl) {
+    Absent => false
+    Present { value: b } =>
+      match restricted_compile_unit_texts(bundle: b, limits: restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
+        RestrictedCompileUnitsRefused { reason } => string_contains(s: reason, pattern: "no program interpreter")
+        RestrictedCompileUnitsRendered { units: _ } => false
+      }
+  }
+}
+
+// ── THE RUSTC A BUILD MUST REPORT, AND THE KEY ITS OBSERVATION MAKES ──────────────────────────────────
+
+fn w_rustc(host: String) -> ComputeExec {
+  ComputeExecOk { stdout: join(["rustc 1.93.0 (fixture)\nbinary: rustc\nhost: ", host, "\nrelease: 1.93.0\n"], ""), stderr: "" }
+}
+
+data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
+data w_env_hex: String = "1111111111111111111111111111111111111111111111111111111111111111"
+
+fn w_decide(host: String, bundle_triple: TargetTriple) -> Optional<WorkToolchainIdentity> {
+  match sha256_hex_digest(hex: w_env_hex) {
+    Absent => none
+    Present { value: env } =>
+      match restricted_compile_toolchain_decide(
+        rustc: w_rustc(host: host),
+        cargo: ComputeExecOk { stdout: "cargo 1.93.0 (fixture)\n", stderr: "" },
+        service_tree: ComputeExecOk { stdout: concat(w_tree_hex, "\n"), stderr: "" },
+        service_status: ComputeExecOk { stdout: "", stderr: "" },
+        environment: env,
+        bundle_triple: bundle_triple,
+      ) {
+        RestrictedCompileToolchainObserved { toolchain } => Present { value: toolchain }
+        RestrictedCompileToolchainRefused { reason: _ } => none
+      }
+  }
+}
+
+fn w_decide_refusal(host: String, bundle_triple: TargetTriple) -> String {
+  match sha256_hex_digest(hex: w_env_hex) {
+    Absent => ""
+    Present { value: env } =>
+      match restricted_compile_toolchain_decide(
+        rustc: w_rustc(host: host),
+        cargo: ComputeExecOk { stdout: "cargo 1.93.0 (fixture)\n", stderr: "" },
+        service_tree: ComputeExecOk { stdout: concat(w_tree_hex, "\n"), stderr: "" },
+        service_status: ComputeExecOk { stdout: "", stderr: "" },
+        environment: env,
+        bundle_triple: bundle_triple,
+      ) {
+        RestrictedCompileToolchainObserved { toolchain: _ } => ""
+        RestrictedCompileToolchainRefused { reason } => reason
+      }
+  }
+}
+
+// POSITIVE: a rustc that reports the build's own triple is observed, with that triple as the key's target.
+// RED: an aarch64 rustc in the folder of the x86_64 build -- or the reverse -- refuses, naming both triples.
+test fn the_rustc_that_runs_must_report_the_builds_triple() -> Bool {
+  (match w_decide(host: "x86_64-unknown-linux-gnu", bundle_triple: w_x86_64) { Present { value: t } => (t.target_triple as String) == "x86_64-unknown-linux-gnu"  Absent => false })
+    && (match w_decide(host: "aarch64-unknown-linux-gnu", bundle_triple: w_aarch64) { Present { value: t } => (t.target_triple as String) == "aarch64-unknown-linux-gnu"  Absent => false })
+    && string_contains(s: w_decide_refusal(host: "aarch64-unknown-linux-gnu", bundle_triple: w_x86_64), pattern: "reports host aarch64-unknown-linux-gnu, but the approved bundle for this host is for x86_64-unknown-linux-gnu")
+    && string_contains(s: w_decide_refusal(host: "x86_64-unknown-linux-gnu", bundle_triple: w_aarch64), pattern: "is for aarch64-unknown-linux-gnu")
+}
+
+// THE TWO ARCHITECTURES' RESULTS ARE KEYED APART. The same tree, the same operation and the same environment
+// digest, observed through each build's rustc, admit under each one's own requirement and make two identities;
+// so no store lookup on one architecture can find what the other produced. RED: one architecture's observation
+// does not admit under the other's requirement.
+fn w_identity(observed: WorkToolchainIdentity) -> String {
+  match git_object_id_from_untagged_hex(hex: w_tree_hex) {
+    Absent => ""
+    Present { value: tree } =>
+      match work_toolchain_requirement(toolchain_file: Present { value: "[toolchain]\nchannel = \"1.93.0\"\n" }, target_triple: observed.target_triple) {
+        ToolchainRequirementRefused { cause: _ } => ""
+        ToolchainRequired { requirement } =>
+          match work_toolchain_admit(requirement: requirement, observed: observed) {
+            ToolchainMismatch { field: _, declared: _, observed: _ } => ""
+            ToolchainAdmitted { admitted } =>
+              match sha256_hex_digest(hex: w_env_hex) {
+                Absent => ""
+                Present { value: manifest } => compute_work_identity(subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }, op: CompileEntry { entry: "dag/x.dag" }, toolchain: admitted, isolation: compute_shared_os_isolation)
+              }
+          }
+      }
+  }
+}
+
+fn w_admits_under(observed: WorkToolchainIdentity, triple: NonEmptyStr) -> Bool {
+  match work_toolchain_requirement(toolchain_file: Present { value: "[toolchain]\nchannel = \"1.93.0\"\n" }, target_triple: triple) {
+    ToolchainRequirementRefused { cause: _ } => false
+    ToolchainRequired { requirement } => match work_toolchain_admit(requirement: requirement, observed: observed) { ToolchainAdmitted { admitted: _ } => true  ToolchainMismatch { field: _, declared: _, observed: _ } => false }
+  }
+}
+
+test fn the_two_architectures_results_are_keyed_apart() -> Bool {
+  match w_decide(host: "aarch64-unknown-linux-gnu", bundle_triple: w_aarch64) {
+    Absent => false
+    Present { value: a } =>
+      match w_decide(host: "x86_64-unknown-linux-gnu", bundle_triple: w_x86_64) {
+        Absent => false
+        Present { value: x } => {
+          let ka = w_identity(observed: a)
+          let kx = w_identity(observed: x)
+          ka != "" && kx != "" && ka != kx
+            && !w_admits_under(observed: a, triple: "x86_64-unknown-linux-gnu")
+            && !w_admits_under(observed: x, triple: "aarch64-unknown-linux-gnu")
+        }
+      }
+  }
+}

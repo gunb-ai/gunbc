@@ -92,9 +92,12 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_start_step_label, restricted_compile_kind_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   RestrictedCompileUnitKind, RestrictedBuildUnit, RestrictedOperationUnit, restricted_compile_kind_output_bytes, restricted_compile_miss_seconds,
   restricted_compile_binary_member, restricted_compile_binary_digest_member, restricted_compile_binary_file, restricted_compile_built_gunbc,
-  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
+  restricted_compile_standing_for, RestrictedCompileStanding, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
 }
+import gunbc.fabric.fabric_executor_class { executor_host_architecture, HostArchitectureKnown, HostArchitectureUnclassified }
+import extdeps.rust.target_triple { render_rust_target_triple, parse_rust_target_triple }
+import extdeps.toolchain.types { TargetTriple }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_source {
   RestrictedCompileSourceFile, restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
@@ -125,8 +128,22 @@ import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, Dis
 // is closed on this host.
 //
 // THE ROUTE IS OFF UNTIL THE CUTOVER. remote_build_host_is_restricted_compile reads a host row that is
-// empty on main, and gunbc.compute.restricted_compile_units restricted_compile_standing refuses until
-// the bundle and the final limits are approved rows; either refuses here before anything runs.
+// empty on main, and restricted_compile_standing_for_host refuses until the host's architecture has an
+// approved bundle and the final limits are approved rows; either refuses here before anything runs.
+
+// ── THE HOST'S STANDING ─────────────────────────────────────────────────────────────────────────────
+//
+// WHICH BUNDLE A HOST RUNS IS ITS ARCHITECTURE'S, and the architecture is the fabric executor class's one answer
+// (gunbc.fabric.fabric_executor_class executor_host_architecture), the same row placement admits a request
+// against. A host the class has not classified has no bundle: it refuses here, never takes the first bundle.
+// The setup and check modes ask the same question through this function, so the three never disagree about a
+// host's bundle.
+fn restricted_compile_standing_for_host(host: HostIdentity) -> RestrictedCompileStanding {
+  match executor_host_architecture(host: host) {
+    HostArchitectureUnclassified { host: h } => RestrictedCompileUnapproved { reason: join(["the fabric executor class has not classified host ", h as String, ", so no bundle is its architecture's (gunbc.fabric.fabric_executor_class executor_execution_class_roster)"], "") }
+    HostArchitectureKnown { host: _, arch } => restricted_compile_standing_for(architecture: arch)
+  }
+}
 
 // ── THE ANSWER ──────────────────────────────────────────────────────────────────────────────────────
 //
@@ -415,7 +432,20 @@ type RestrictedCompileToolchain
 // PURE: the bundle's rustc and cargo, the service tree with no local changes, and the environment, in;
 // the restricted execution identity, or a located refusal, out. No reading may be empty and the service
 // tree must be clean, because a key with a hole names a different computation than it claims.
-fn restricted_compile_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, service_tree: ComputeExec, service_status: ComputeExec, environment: Sha256Digest) -> RestrictedCompileToolchain {
+//
+// THE RUSTC THAT RAN MUST BE THE APPROVED BUILD'S TRIPLE. The key takes its target from rustc's own host: line,
+// and the host was handed the bundle for its architecture (restricted_compile_standing_for_host); a folder whose
+// rustc reports another host is not that bundle, whatever its name, so it refuses rather than key a result for a
+// triple nobody approved for this host.
+fn restricted_compile_rustc_host_is(host: String, bundle_triple: TargetTriple) -> Bool {
+  match parse_rust_target_triple(spelling: host) { Present { value: t } => t == bundle_triple  Absent => false }
+}
+
+fn restricted_compile_triple_text(triple: TargetTriple) -> String {
+  match render_rust_target_triple(triple: triple) { Present { value: s } => s as String  Absent => "a triple Rust does not spell" }
+}
+
+fn restricted_compile_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, service_tree: ComputeExec, service_status: ComputeExec, environment: Sha256Digest, bundle_triple: TargetTriple) -> RestrictedCompileToolchain {
   match rustc {
     ComputeExecFailed { exit_code, stdout: _, stderr } => RestrictedCompileToolchainRefused { reason: join(["the bundle's rustc -vV exited ", to_string(value: exit_code), ": ", stderr], "") }
     ComputeExecOk { stdout: verbose, stderr: _ } =>
@@ -436,6 +466,8 @@ fn restricted_compile_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, s
                       Present { value: triple } =>
                         if trim(s: verbose) == "" || triple == "" || trim(s: cargo_line) == "" {
                           RestrictedCompileToolchainRefused { reason: "a toolchain reading was empty" }
+                        } else if !restricted_compile_rustc_host_is(host: triple, bundle_triple: bundle_triple) {
+                          RestrictedCompileToolchainRefused { reason: join(["the bundle's rustc reports host ", triple, ", but the approved bundle for this host is for ", restricted_compile_triple_text(triple: bundle_triple)], "") }
                         } else {
                           match git_object_id_from_untagged_hex(hex: trim(s: tree)) {
                             Absent => RestrictedCompileToolchainRefused { reason: "the service tree is not a git object id" }
@@ -652,7 +684,7 @@ fn restricted_compile_serve_cli(host: String, leg_ceiling: String, accept_instan
 }
 
 fn restricted_compile_serve_standing(host: String, leg_ceiling: String, command_seconds: Int, accept_instant: String, staged_payload: String?) -> CliWireResponse {
-  match restricted_compile_standing() {
+  match restricted_compile_standing_for_host(host: host as HostIdentity) {
     RestrictedCompileUnapproved { reason } => restricted_compile_cannot_serve(text: concat("the route is not approved for use: ", reason))
     RestrictedCompileApproved { bundle, limits } =>
       match remote_build_wall_of_arguments(leg_ceiling: leg_ceiling, accept_instant: accept_instant) {
@@ -804,6 +836,7 @@ fn restricted_compile_with_environment(instance: HostDashboardInstance, work: Re
         service_tree: compute_exec(program: "/usr/bin/git", workdir: service, args: git_rev_parse_tree_args(repository_dir: service, revision: "HEAD")),
         service_status: compute_exec(program: "/usr/bin/git", workdir: service, args: git_status_porcelain_unignored_args(repository_dir: service)),
         environment: before,
+        bundle_triple: bundle.triple,
       )
       match decided {
         RestrictedCompileToolchainRefused { reason } => restricted_compile_cannot_serve(text: reason)

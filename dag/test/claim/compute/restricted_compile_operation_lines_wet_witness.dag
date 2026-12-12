@@ -8,11 +8,13 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.compute.work_provider_local { compute_exec, ComputeExecOk, ComputeExecFailed }
 import gunbc.compute.restricted_compile_units {
-  restricted_compile_main_commands, restricted_compile_approved_bundle, restricted_compile_limit_maximums,
+  restricted_compile_main_commands, restricted_compile_approved_bundles, restricted_compile_limit_maximums,
+  restricted_compile_bundle_for, RestrictedCompileBundleSelected,
   restricted_compile_binary_file, restricted_compile_output_dir, restricted_compile_path_file, restricted_compile_claims_file,
   restricted_compile_claim_command,
 }
 import extdeps.tools.findutils { xargs_trace_line }
+import extdeps.toolchain.types { Aarch64 }
 import gunbc.compute.restricted_compile_serve { RestrictedClaimRunMember, restricted_claim_members_claims_text }
 import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 
@@ -25,10 +27,11 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // it was given. So what is observed is what xargs does with root's own options -- whether it runs the command,
 // how many times, and with which words in which order -- not a reading of the option spelling.
 
+// The operation lines name no architecture, so the approved aarch64 build stands for every build here.
 fn w_operation_lines() -> List<List<String>> {
-  match restricted_compile_approved_bundle {
-    Absent => []
-    Present { value: bundle } => restricted_compile_main_commands(bundle: bundle, limits: restricted_compile_limit_maximums()) |> skip(n: 1)
+  match restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64) {
+    RestrictedCompileBundleSelected { bundle } => restricted_compile_main_commands(bundle: bundle, limits: restricted_compile_limit_maximums()) |> skip(n: 1)
+    _ => []
   }
 }
 
