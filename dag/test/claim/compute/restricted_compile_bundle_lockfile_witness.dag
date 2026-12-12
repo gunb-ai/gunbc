@@ -7,7 +7,8 @@ import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
 import std.content_hash { Sha256Digest, sha256_hex_digest, sha256_hex_of_text }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadOutcome, FilesystemReadSucceeded, FilesystemReadRefused, filesystem_read_outcome }
-import gunbc.compute.restricted_compile_units { RestrictedCompileBundle, restricted_compile_approved_bundle }
+import gunbc.compute.restricted_compile_units { RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, restricted_compile_approved_bundles }
+import extdeps.toolchain.types { TargetTriple, Aarch64, X86_64, UnknownVendor, Linux, Gnu }
 
 // It reads the checkout's Cargo.lock.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -16,8 +17,9 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // Cargo.lock is not byte for byte the one its approved bundle vendors (gunbc.compute.restricted_compile_serve
 // restricted_compile_keyed). Until this claim, nothing on the repository side compared the two, so a change
 // that only added dependency lines to existing crates landed green and every host refused every later
-// revision. The bundle row records its lockfile's SHA-256 (gunbc.compute.restricted_compile_units
-// RestrictedCompileBundle lockfile_sha256), and the claim below holds the checkout's Cargo.lock to it.
+// revision. The approved bundles record their one lockfile SHA-256 (gunbc.compute.restricted_compile_units
+// RestrictedCompileApprovedBundles lockfile_sha256), shared by every architecture's build, and the claim below
+// holds the checkout's Cargo.lock to it.
 //
 // ONE DECISION, SUPPLIED AT ITS INTERFACE, AND ONE CLAIM ON THE REAL PATH. lockfile_verdict decides from an
 // approved bundle and a read of a Cargo.lock; the claims over supplied values discriminate its arms, and
@@ -25,19 +27,19 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data lockfile_path: String = "Cargo.lock"
 
-fn lockfile_remedy(version: String) -> String {
+fn lockfile_remedy(versions: String) -> String {
   join([
-    "A dependency change needs a new approved bundle first: build the bundle from this Cargo.lock, then change ",
-    "gunbc.compute.restricted_compile_units restricted_compile_approved_bundle (its version and lockfile_sha256) ",
-    "in the same change, so the remote-build hosts can be reinstalled with it. The approved bundle is ",
-    version,
-    "; until it is replaced, every remote-build host refuses every tree carrying this Cargo.lock.",
+    "A dependency change needs new approved bundles first: build one bundle per approved triple from this Cargo.lock, then change ",
+    "gunbc.compute.restricted_compile_units restricted_compile_approved_bundles (each build's version and the one lockfile_sha256) ",
+    "in the same change, so the remote-build hosts can be reinstalled with them. The approved bundles are ",
+    versions,
+    "; until they are replaced, every remote-build host refuses every tree carrying this Cargo.lock.",
   ], "")
 }
 
-fn lockfile_verdict(approved: RestrictedCompileBundle?, read: FilesystemReadOutcome) -> ProcessExit {
+fn lockfile_verdict(approved: RestrictedCompileApprovedBundles?, read: FilesystemReadOutcome) -> ProcessExit {
   match approved {
-    Absent => exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundle), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundle and is withdrawn with it")
+    Absent => exit_failure(reason: "no restricted-compile bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles), so there is no lockfile digest to hold Cargo.lock to; this claim guards the approved bundles and is withdrawn with them")
     Present { value: bundle } =>
       match read {
         FilesystemReadRefused { error } => exit_failure(reason: join(["Cargo.lock could not be read: ", error], ""))
@@ -50,7 +52,7 @@ fn lockfile_verdict(approved: RestrictedCompileBundle?, read: FilesystemReadOutc
               "Cargo.lock has sha256 ", observed,
               ", but the approved restricted-compile bundle was built from a Cargo.lock with sha256 ",
               bundle.lockfile_sha256.hex as String, ". ",
-              lockfile_remedy(version: bundle.version as String),
+              lockfile_remedy(versions: join(map(bundle.builds, b => b.version as String), ", ")),
             ], ""))
           }
         }
@@ -70,10 +72,14 @@ fn verdict_reason(v: ProcessExit) -> String {
 data w_approved_text: String = "fixture Cargo.lock, approved\n"
 data w_changed_text: String = "fixture Cargo.lock, a dependency line added\n"
 
-// A bundle whose recorded digest is the digest of w_approved_text, computed rather than transcribed.
-fn w_bundle() -> RestrictedCompileBundle? {
+// Two builds, one per triple, whose one recorded digest is the digest of w_approved_text, computed rather than
+// transcribed.
+fn w_bundle() -> RestrictedCompileApprovedBundles? {
   match sha256_hex_digest(hex: sha256_hex_of_text(text: w_approved_text)) {
-    Present { value: d } => Present { value: RestrictedCompileBundle { version: "fixture-lock", lockfile_sha256: d } }
+    Present { value: d } => Present { value: RestrictedCompileApprovedBundles { lockfile_sha256: d, builds: [
+      RestrictedCompileBundleBuild { triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock" },
+      RestrictedCompileBundleBuild { triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } }, version: "fixture-lock-x86_64-unknown-linux-gnu" },
+    ] } }
     Absent => none
   }
 }
@@ -87,12 +93,12 @@ test fn the_bundles_own_lockfile_holds() -> Bool {
   }
 }
 
-// RED: one changed line refuses, and the refusal names the remedy and the bundle it was checked against.
+// RED: one changed line refuses, and the refusal names the remedy and every build it was checked against.
 test fn a_changed_lockfile_refuses_and_says_a_new_bundle_comes_first() -> Bool {
   let v = lockfile_verdict(approved: w_bundle(), read: FilesystemReadSucceeded { content: w_changed_text })
   !verdict_held(v: v)
-    && string_contains(s: verdict_reason(v: v), pattern: "dependency change needs a new approved bundle first")
-    && string_contains(s: verdict_reason(v: v), pattern: "fixture-lock")
+    && string_contains(s: verdict_reason(v: v), pattern: "dependency change needs new approved bundles first")
+    && string_contains(s: verdict_reason(v: v), pattern: "fixture-lock, fixture-lock-x86_64-unknown-linux-gnu")
 }
 
 // RED: an unreadable Cargo.lock refuses; it is never taken as agreeing.
@@ -109,5 +115,5 @@ test fn no_approved_bundle_refuses() -> Bool {
 // The checkout's Cargo.lock against the approved row.
 test fn the_repository_cargo_lock_is_the_approved_bundles() -> ProcessExit {
   let read = Filesystem.Read(path: lockfile_path)
-  lockfile_verdict(approved: restricted_compile_approved_bundle, read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
+  lockfile_verdict(approved: restricted_compile_approved_bundles, read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error))
 }
