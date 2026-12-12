@@ -2,15 +2,7 @@ module test.claim.type_ref_hit_ne_bind_measure_witness
 
 import std.dissolution { dissolution_description }
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_count_at_key,
-  census_rows_of_class,
-  census_total_count
-}
+import gunbc.instruments.multi_module_compile_fixture { CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, severity_blocking, cmp_eq, cmp_at_least }
 import gunbc.type_ref_hit_ne_bind_measure.authority {
   type_ref_hit_ne_bind_measure_charter_note,
   type_ref_measure_binding_authority_note,
@@ -22,22 +14,17 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// N1a discriminator probes (import-strip §14.1 matrix, measurement mode). compile_dag_diagnostic_census arms type_ref_hit_ne_bind_measure_active for the nested compile. Row1 GREEN: bare import. Row3 RED: absent-from-pool UnresolvedType. Row4 RED: pool-present bare unreachable. Row5 RED: pool-present qualified unreachable. Row7 GREEN: same-module qualified local type (self/ancestor containment arm — NOT the deleted same-leaf×span cross-tree authorizer).
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
+// N1a discriminator probes (import-strip §14.1 matrix, measurement mode). The runner fixture census arms type_ref_hit_ne_bind_measure_active for the nested compile. Row1 GREEN: bare import. Row3 RED: absent-from-pool UnresolvedType. Row4 RED: pool-present bare unreachable. Row5 RED: pool-present qualified unreachable. Row7 GREEN: same-module qualified local type (self/ancestor containment arm — NOT the deleted same-leaf×span cross-tree authorizer).
 
-fn unresolved_blocking_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(
-        rows: census_rows_of_class(
-          rows: census_blocking_rows(rows: rows),
-          wanted: "UnresolvedType"
-        )
-      )
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+
+fn unresolved_nonzero(source: String) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_at_least(), k: 1)
+}
+fn unresolved_clean(source: String) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()), cmp: cmp_eq(), k: 0)
+}
+fn keyed_rows(source: String, diagnostic_class: String, subject: String, k: Int) -> CompileFixtureRow {
+  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k)
 }
 
 data row1_own_import_source: String = "module type_ref_row1\nimport std.content_hash { ContentHash }\nfn f(x: ContentHash) -> ContentHash { x }\n"
@@ -50,24 +37,24 @@ data row5_qualified_pool_present_source: String = "module type_ref_row5\nfn f(x:
 
 data row7_self_module_qualified_source: String = "module type_ref_row7\ntype LocalT = Int\nfn f(x: type_ref_row7.LocalT) -> type_ref_row7.LocalT { x }\n"
 
-test fn row1_own_import_stays_green() -> Bool {
-  unresolved_blocking_count(source: row1_own_import_source) == 0
+test fn row1_own_import_stays_green() -> CompileFixtureRow {
+  unresolved_clean(source: row1_own_import_source)
 }
 
-test fn row3_absent_is_blocking_unresolved_type() -> Bool {
-  unresolved_blocking_count(source: row3_absent_source) >= 1
+test fn row3_absent_is_blocking_unresolved_type() -> CompileFixtureRow {
+  unresolved_nonzero(source: row3_absent_source)
 }
 
-test fn row4_bare_pool_present_unreachable_matches_row3_shape() -> Bool {
-  unresolved_blocking_count(source: row4_bare_pool_present_source) >= 1
+test fn row4_bare_pool_present_unreachable_matches_row3_shape() -> CompileFixtureRow {
+  unresolved_nonzero(source: row4_bare_pool_present_source)
 }
 
-test fn row5_qualified_pool_present_unreachable_matches_row3_shape() -> Bool {
-  unresolved_blocking_count(source: row5_qualified_pool_present_source) >= 1
+test fn row5_qualified_pool_present_unreachable_matches_row3_shape() -> CompileFixtureRow {
+  unresolved_nonzero(source: row5_qualified_pool_present_source)
 }
 
-test fn row7_self_module_qualified_stays_green() -> Bool {
-  unresolved_blocking_count(source: row7_self_module_qualified_source) == 0
+test fn row7_self_module_qualified_stays_green() -> CompileFixtureRow {
+  unresolved_clean(source: row7_self_module_qualified_source)
 }
 
 test fn charter_is_measurement_not_corpus_refusal() -> Bool {
@@ -98,14 +85,6 @@ test fn dissolve_trigger_names_n2_canonical_fold() -> Bool {
 // unresolved on both routes and stays UnresolvedType. Each claim is keyed on class AND subject,
 // and each source names the subject twice (parameter and return), so every count is exactly 2
 // or exactly 0.
-fn keyed_blocking_count(source: String, diagnostic_class: String, subject: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: diagnostic_class, subject_name: subject, blocking: true)
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
-
 data qualified_unresolvable_source: String = "module type_ref_q_nosuch\nimport std.effect_grant \{ Envelope \}\nfn f(x: std.effect_grant.NoSuchVerb) -> std.effect_grant.NoSuchVerb \{ x \}\n"
 
 data qualified_selective_import_source: String = "module type_ref_q_selective\nimport std.effect_grant \{ Envelope \}\nfn f(x: std.effect_grant.Verb) -> std.effect_grant.Verb \{ x \}\n"
@@ -116,27 +95,22 @@ data qualified_whole_import_source: String = "module type_ref_q_whole\nimport st
 // module imports neither it nor anything under it.
 data qualified_reached_not_imported_source: String = "module type_ref_q_transitive\nimport extdeps.transports.rest \{ RestResult \}\nfn f(x: std.effect_grant.Verb) -> std.effect_grant.Verb \{ x \}\n"
 
-test fn qualified_ref_with_no_declaration_still_blocks_as_unresolved_type() -> Bool {
-  keyed_blocking_count(source: qualified_unresolvable_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.NoSuchVerb") == 2
-    && keyed_blocking_count(source: qualified_unresolvable_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.NoSuchVerb") == 0
+test fn qualified_ref_with_no_declaration_still_blocks_as_unresolved_type() -> CompileFixtureRow {
+  rows_all([keyed_rows(source: qualified_unresolvable_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.NoSuchVerb", k: 2), keyed_rows(source: qualified_unresolvable_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.NoSuchVerb", k: 0)])
 }
 
-test fn qualified_ref_into_a_selectively_imported_module_binds() -> Bool {
-  keyed_blocking_count(source: qualified_selective_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb") == 0
-    && keyed_blocking_count(source: qualified_selective_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb") == 0
+test fn qualified_ref_into_a_selectively_imported_module_binds() -> CompileFixtureRow {
+  rows_all([keyed_rows(source: qualified_selective_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0), keyed_rows(source: qualified_selective_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 0)])
 }
 
-test fn qualified_ref_into_a_wholly_imported_module_binds() -> Bool {
-  keyed_blocking_count(source: qualified_whole_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb") == 0
-    && keyed_blocking_count(source: qualified_whole_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb") == 0
+test fn qualified_ref_into_a_wholly_imported_module_binds() -> CompileFixtureRow {
+  rows_all([keyed_rows(source: qualified_whole_import_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0), keyed_rows(source: qualified_whole_import_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 0)])
 }
 
-test fn qualified_ref_production_resolves_but_neither_imported_nor_contained_refuses_as_disagreement() -> Bool {
-  keyed_blocking_count(source: qualified_reached_not_imported_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb") == 2
-    && keyed_blocking_count(source: qualified_reached_not_imported_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb") == 0
+test fn qualified_ref_production_resolves_but_neither_imported_nor_contained_refuses_as_disagreement() -> CompileFixtureRow {
+  rows_all([keyed_rows(source: qualified_reached_not_imported_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "std.effect_grant.Verb", k: 2), keyed_rows(source: qualified_reached_not_imported_source, diagnostic_class: "UnresolvedType", subject: "std.effect_grant.Verb", k: 0)])
 }
 
-test fn contained_qualified_ref_binds_without_a_disagreement() -> Bool {
-  keyed_blocking_count(source: row7_self_module_qualified_source, diagnostic_class: "UnresolvedType", subject: "type_ref_row7.LocalT") == 0
-    && keyed_blocking_count(source: row7_self_module_qualified_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "type_ref_row7.LocalT") == 0
+test fn contained_qualified_ref_binds_without_a_disagreement() -> CompileFixtureRow {
+  rows_all([keyed_rows(source: row7_self_module_qualified_source, diagnostic_class: "UnresolvedType", subject: "type_ref_row7.LocalT", k: 0), keyed_rows(source: row7_self_module_qualified_source, diagnostic_class: "TypeRefMeasureBindingDisagreement", subject: "type_ref_row7.LocalT", k: 0)])
 }
