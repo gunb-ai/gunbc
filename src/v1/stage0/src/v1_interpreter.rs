@@ -19962,6 +19962,48 @@ fn claim_scope_fixture_value(
     }
 }
 
+/// `std.content_hash` `compiler_identity_of_build_slice` over its three arguments: the paths and
+/// contents pair index by index, and the fold is `closure_identity::compiler_identity_of_entries`.
+/// Answers the 64 hex digits, without the `sha256:` wire prefix the fold answers in.
+fn compiler_identity_of_handed_in_slice(
+    paths: &[String],
+    contents: &[String],
+    rustc_verbose: &str,
+) -> Result<String, String> {
+    if paths.len() != contents.len() {
+        return Err(format!(
+            "{} paths and {} contents: each member is one path and its content",
+            paths.len(),
+            contents.len()
+        ));
+    }
+    let entries: Vec<(&str, &[u8])> = paths
+        .iter()
+        .zip(contents.iter())
+        .map(|(path, content)| (path.as_str(), content.as_bytes()))
+        .collect();
+    let identity = crate::closure_identity::compiler_identity_of_entries(&entries, rustc_verbose)?;
+    identity
+        .strip_prefix("sha256:")
+        .map(str::to_string)
+        .ok_or_else(|| format!("the fold answered {identity}, not the sha256 wire form"))
+}
+
+fn build_slice_compiler_identity_value(
+    answer: Result<String, String>,
+    ctx: &InterpContext,
+) -> Value {
+    let (variant_name, field, text) = match answer {
+        Ok(hex) => ("BuildSliceCompilerIdentity", "hex", hex),
+        Err(cause) => ("BuildSliceCompilerIdentityRefused", "cause", cause),
+    };
+    Value::Variant {
+        type_name: ctx.sym("BuildSliceCompilerIdentityAnswer"),
+        variant_name: ctx.sym(variant_name),
+        fields: Rc::new(sorted_fields(vec![(ctx.sym(field), str_value(text))])),
+    }
+}
+
 /// Projects a host multi-module fixture outcome into the `gunbc.instruments.multi_module_compile_fixture`
 /// coproduct. The three arms stay distinct to the substrate: a broken harness must never wear
 /// the compiler's verdict, and a compile that never ran must never arrive as
@@ -22935,6 +22977,7 @@ fn io_error_kind_name(e: &std::io::Error) -> String {
         std::io::ErrorKind::PermissionDenied => "permission_denied",
         std::io::ErrorKind::NotADirectory => "not_a_directory",
         std::io::ErrorKind::CrossesDevices => "cross_device",
+        std::io::ErrorKind::InvalidData => "invalid_data",
         _ => "other",
     }
     .to_string()
@@ -27741,6 +27784,22 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(str_value(sha256_hex_of_text_digest(
                     expect_value_str($positional.first().copied(), "sha256_hex_of_text text")?.as_str(),
                 ))))
+            },
+
+            // THE NATIVE COMPILER'S IDENTITY OF HANDED-IN SLICE MEMBERS AND A TOOLCHAIN ANSWER (the host
+            // realization of the declared seam std.content_hash compiler_identity_of_build_slice). Pure
+            // over its arguments: the slice hasher and toolchain normalisation are build_slice_identity's
+            // own, the code build.rs stamps the two axes with, and the fold is closure_identity's, so the
+            // two cannot answer differently. Every refusal is the typed arm with its cause, never a
+            // fabricated identity.
+            arm "free_call.compiler_identity_of_build_slice" { "compiler_identity_of_build_slice" } => {
+                let paths = expect_str_list($positional.first().copied(), $name)?;
+                let contents = expect_str_list($positional.get(1).copied(), $name)?;
+                let rustc_verbose = expect_str($positional.get(2).copied(), $name)?;
+                Ok(Some(build_slice_compiler_identity_value(
+                    compiler_identity_of_handed_in_slice(&paths, &contents, &rustc_verbose),
+                    $ctx,
+                )))
             },
 
             // ISSUANCE, THE KEY HOLDER'S OWN OPERATION, and a second primitive rather than a

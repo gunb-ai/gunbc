@@ -7,7 +7,7 @@ import gunbc.auth.authorization_pattern_selection {
   AuthorizationPatternSelection, select_authorization_pattern,
 }
 import gunbc.auth.approved_rule { restricted_compile_start_approved_rule }
-import gunbc.design_ruling { restricted_compile_hermetic_claims_operator_approved_2026_12_07 }
+import gunbc.design_ruling { restricted_compile_build_reuse_operator_approved_2026_12_09 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.optional { Optional, Present, Absent }
 import std.algebra { zip_map, trim, skip }
@@ -76,9 +76,10 @@ import std.nat { nat_to_decimal_string }
 // its group and its ledger-group membership; the capacity ledger home, owned by that account; the
 // account's instance directories, its private result store, its consumption records and its request
 // scratch; the forced-command authorized_keys line; the serve binary and its identity file; linger and the
-// capped user-work slice; the root-owned install, approved and empty-root directories; the three unit
-// files; the approved copies the start checks and this check mode compare against; and the reloads.
-// Apply does not enable or start a unit: the socket has no [Install] section, and root starts it by hand
+// capped user-work slice; the root-owned install, approved and empty-root directories; the five unit
+// files (the compile socket and its template, the build socket and its template, and the slice); the approved
+// copies the start checks and this check mode compare against; and the reloads.
+// Apply does not enable or start a unit: the sockets have no [Install] section, and root starts them by hand
 // only for the approved checks. It never adopts anything: a directory another account owns, a group at
 // another gid or an account with other ids refuses, with what was found.
 //
@@ -113,9 +114,9 @@ import std.nat { nat_to_decimal_string }
 // select_authorization_pattern over the characteristics below and returns whatever it derives. The
 // characteristics are the plan's B1 inputs: every request (EveryProvision), undone by stopping the unit
 // (ReversibleByReapply), no human-only step, no federated identity for a host-local start, no credential
-// minted, nothing billed. Its consent is the operator's approval of the unit it starts word for word -- the start
-// rule, widened by the hermetic claim run (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07) -- which gunbc.auth.approved_rule transcribes
+// minted, nothing billed. Its consent is the operator's approval of the units it starts -- the start rule, widened
+// by the hermetic claim run and amended to a build unit and a compile unit (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09) -- which gunbc.auth.approved_rule transcribes
 // as an approved rule; the subject is that row's, so the two cannot name different effects.
 fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
   PrivilegedEffect {
@@ -126,7 +127,7 @@ fn restricted_compile_start_privileged_effect() -> PrivilegedEffect {
     workload_identity: WorkloadIdentityUnbindable { cause: "a host-local start from the service account to a temporary account: no federated provider admits it" as NonEmptyStr },
     minted_reach: MintsNoCredential,
     billing: NoBillingConsequence,
-    witness_discharge: UnderApprovedRule { ruling: restricted_compile_hermetic_claims_operator_approved_2026_12_07.reference },
+    witness_discharge: UnderApprovedRule { ruling: restricted_compile_build_reuse_operator_approved_2026_12_09.reference },
   }
 }
 

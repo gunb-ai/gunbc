@@ -99,6 +99,27 @@ pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identit
     format!("sha256:{hex}")
 }
 
+/// THE COMPILER IDENTITY OF A HANDED-IN SLICE AND TOOLCHAIN ANSWER: `compiler_identity_from_sources`
+/// over `build_slice_identity::slice_identity_of_entries` and
+/// `build_slice_identity::toolchain_identity_of_answer`, computed by a reader that holds the members
+/// and the `rustc -vV` answer instead of building them. Handed this image's own build slice and the
+/// answer of the toolchain that built it, it is `carried_compiler_identity`: the slice hasher and
+/// the toolchain normalisation are the ones build.rs stamps the two axes with, and the fold is the
+/// one above. This is the host realization of `std.content_hash`
+/// `compiler_identity_of_build_slice`; it holds no framing, order or normalisation of its own.
+pub fn compiler_identity_of_entries(
+    entries: &[(&str, &[u8])],
+    rustc_verbose: &str,
+) -> Result<String, String> {
+    use crate::cli_run::build_slice_identity::{
+        slice_identity_of_entries, toolchain_identity_of_answer,
+    };
+    let read_set = slice_identity_of_entries(entries)?;
+    let toolchain = toolchain_identity_of_answer(rustc_verbose)
+        .map_err(|cause| format!("the toolchain answer {cause}"))?;
+    Ok(compiler_identity_from_sources(&read_set, &toolchain))
+}
+
 /// THE NATIVE COMPILER'S IDENTITY — the compiler-identity key term, derived from what causes the
 /// compiler rather than from the bytes it happened to be written into.
 ///

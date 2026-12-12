@@ -1,11 +1,11 @@
 module gunbc.compute.restricted_compile_serve
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.filesystem.filesystem_io { Filesystem, filesystem_exact_read, FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized, FilesystemInvalidData, filesystem_failure_kind_name }
 import extdeps.shell
 import std.optional { Present, Absent }
 import std.algebra { trim, skip, take_prefix, zip_map, list_last }
-import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
+import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value, sha256_digest_wire_form, compiler_identity_of_build_slice, BuildSliceCompilerIdentity, BuildSliceCompilerIdentityRefused }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
 import std.measure { ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte_from_byte_size_floor }
 import std.nat { Nat }
@@ -22,8 +22,8 @@ import extdeps.tools.env { env_absolute_program, env_ignore_environment_flag }
 import extdeps.tools.tar { tar_create_from_list_fixed_metadata_command, tar_list_sizes_command }
 import extdeps.systemd.systemctl { systemctl_version_command }
 import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused }
-import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable }
-import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, canonical_preimage_sha256 }
+import extdeps.realization.materialization_store_local { local_store_commit, LocalStoreOpened, LocalStoreUnavailable, LocalStoreStagedPart }
+import std.materialization_provider { ArtifactRequest, ComputeWorkRequest, CompilerBuildRequest, canonical_preimage_sha256 }
 import std.materialization_object { ArtifactPayload, StoreCommitSettled, StoreCommitRefused }
 import product.host_identity { HostIdentity }
 import product.fabric.work { isolation_material }
@@ -53,16 +53,23 @@ import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
-  work_outcome_wire,
+  DependencyNotSucceeded, work_default_build, GunbcDriver,
+  work_outcome_wire, work_outcome_wire_beside,
 }
 import gunbc.compute.work_provider_local {
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_digest_batches, SubjectDigestsRead, SubjectDigestsRefused,
   compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused, compute_subject_in_declared_source,
-  compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
+  compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreRead, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_shared_os_isolation, compute_outputs_manifest,
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail, compute_store_unavailable_detail,
   provide_result_document, provide_result_succeeded, seat_stop_record_end_wire,
+  ComputeDependencyRead, ComputeDependencyResolved, ComputeDependencyRefused, NoComputeDependency, VerifiedBuildBinaries,
+  compute_dependency_build_isolation, compute_dependency_read, compute_unstage, compute_work_binary_output,
 }
+import std.fabric_blob { FabricBlobReading, read_staged_fabric_blob, FabricBlobRead, FabricBlobReadRefused, fabric_blob_fault_text }
+import std.decimal { decimal_digits_only }
+import extdeps.tools.stat { stat_size_bytes_command }
+import extdeps.tools.gnu_coreutils { tail_last_lines_command, head_first_bytes_command, dd_byte_span_command, cp_command }
 import gunbc.compute.work_class_grant { work_class_of, work_class_wire }
 import extdeps.systemd.service_exec {
   ServiceResult, ServiceResultSuccess, ServiceResultExitCode, ServiceResultOomKill, service_result_of_wire, service_result_wire_label, service_exit_code_of_wire,
@@ -75,21 +82,23 @@ import gunbc.target_invocation {
   claim_route_eval_step_standing_of_line, claim_route_verdict_under_eval_step_standing,
 }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
+import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, serialize_json }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
   restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_transfer_seconds, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
-  restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
+  restricted_compile_start_step_label, restricted_compile_kind_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
+  RestrictedCompileUnitKind, RestrictedBuildUnit, RestrictedOperationUnit, restricted_compile_kind_output_bytes, restricted_compile_miss_seconds,
+  restricted_compile_binary_member, restricted_compile_binary_digest_member, restricted_compile_binary_file, restricted_compile_built_gunbc,
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_claim_trace_line,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
 }
 import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_source {
   RestrictedCompileSourceFile, restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
-  restricted_compile_source_paths, restricted_compile_archive_members, restricted_compile_member_list_text,
+  restricted_compile_source_paths, restricted_compile_archive_members, restricted_compile_build_slice_members, restricted_compile_build_archive_members, restricted_compile_member_list_text,
   restricted_compile_identity_file_text, restricted_compile_path_file_text, restricted_compile_archive_mode,
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
   restricted_compile_tree_receipt_text, restricted_compile_link_exception_paths,
@@ -243,24 +252,27 @@ fn restricted_compile_names_are_prefix(names: List<String>, expected: List<Strin
 
 // THE BUILD UNIT THE ANSWER NAMES, from its first line, or none: an answer that does not open with a unit
 // this socket started names no unit, and no unit's end can then be confirmed.
-fn restricted_compile_answer_unit(text: String) -> NonEmptyStr? {
+fn restricted_compile_answer_unit(kind: RestrictedCompileUnitKind, text: String) -> NonEmptyStr? {
   match split(s: text, delimiter: "\n") |> first {
     Absent => none
-    Present { value: l } => restricted_compile_unit_of_attribution(line: l)
+    Present { value: l } => restricted_compile_unit_of_attribution(line: l, kind: kind)
   }
 }
 
-fn restricted_compile_answer_reading(text: String, size_bytes: Int, limits: RestrictedCompileLimits) -> RestrictedCompileAnswer {
-  if size_bytes >= limits.output_bytes {
+// ONE READING FOR BOTH UNITS: the build unit's answer and the operation unit's are read by the same rules, each against
+// its own output bound and its own labelled steps (gunbc.compute.restricted_compile_units restricted_compile_kind_start_step_names).
+// A build answer's binary and trailer are split off by exec before this reading sees it (restricted_compile_build_answer_split).
+fn restricted_compile_answer_reading(kind: RestrictedCompileUnitKind, text: String, size_bytes: Int, limits: RestrictedCompileLimits) -> RestrictedCompileAnswer {
+  if size_bytes >= restricted_compile_kind_output_bytes(kind: kind, limits: limits) {
     RestrictedCompileNoResult { reason: "the answer reached the output bound, so its end may be missing" }
   } else if !ends_with(s: text, suffix: "\n") {
     RestrictedCompileNoResult { reason: "the answer does not end with a complete line" }
-  } else if restricted_compile_answer_unit(text: text) == none {
-    RestrictedCompileNoResult { reason: "the answer does not open with the name of the build unit that wrote it" }
+  } else if restricted_compile_answer_unit(kind: kind, text: text) == none {
+    RestrictedCompileNoResult { reason: "the answer does not open with the name of the unit that wrote it" }
   } else {
     let all_lines = split(s: substring(s: text, start: 0, end: string_length(s: text) - 1), delimiter: "\n") |> skip(n: 1)
     let labels = restricted_compile_leading_step_names(lines: all_lines)
-    let expected = restricted_compile_start_step_names()
+    let expected = restricted_compile_kind_start_step_names(kind: kind)
     let lines = all_lines |> skip(n: count(labels))
     let opening = match lines |> first { Present { value: l } => l  Absent => "" }
     if !restricted_compile_names_are_prefix(names: labels, expected: expected) {
@@ -1011,8 +1023,7 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
         ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
         ComputeStoreAbsent => {
           let run = RestrictedCompileEntryRun { entry: entry, subject: subject, op: op, identity: identity, request: request }
-          restricted_compile_seated(instance: instance, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: ordinal =>
-            restricted_compile_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store))
+          restricted_compile_with_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)
         }
       }
     }
@@ -1021,10 +1032,193 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
   }
 }
 
-// ONE REQUEST, ONE SEAT, ONE UNIT, whatever its operation: the free disk is read, an attempt is opened under the
-// request's identity, the seat is reserved under the attempt's reference, the unit runs, the seat is released
-// once the unit's end is confirmed, and the consumption is recorded. `build` is the operation's own run.
-fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildWork, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, identity: String, build: fn(Int) -> RestrictedCompileBuilt) -> CliWireResponse {
+// ── THE BUILD A REQUEST DEPENDS ON ──────────────────────────────────────────────────────────────────
+//
+// THE BUILD IS ITS OWN REQUEST, KEYED ON THE COMPILER IT MAKES (std.materialization_provider CompilerBuildRequest): the
+// native compiler identity fold (std.content_hash compiler_identity_of_build_slice) of the request's build slice under
+// the admitted toolchain -- at the provider's fixed build isolation (compute_dependency_build_isolation),
+// never the operation's own isolation, so a compile and a claim run of one slice depend on one build. Two trees that
+// differ only outside the slice name one build, because the identity reads only the slice's members
+// (test.claim.compute.restricted_compile_build_reuse_wet_witness).
+fn restricted_compile_build_request(compiler: Sha256Digest) -> ArtifactRequest {
+  CompilerBuildRequest { compiler: compiler, isolation: compute_dependency_build_isolation }
+}
+
+// THE COMPILER IDENTITY OF THE SUBMITTED SLICE, READ (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09). The members are the build unit's own archive members
+// (restricted_compile_build_slice_members), read from the checked-out tree, so the identity is over exactly the slice
+// bytes the build unit is handed -- the one other member it is handed, the identity file, is the slice manifest's
+// digest (gunbc.compute.restricted_compile_source restricted_compile_build_archive_members); the toolchain answer is
+// the approved bundle's, the toolchain the build unit runs. The fold
+// is std.content_hash compiler_identity_of_build_slice, the build's own. A member that is not UTF-8 text refuses the
+// request at that member: the fold is over text, and a member it cannot take is never skipped, because a slice
+// missing a member is a different compiler under the same key.
+type RestrictedCompileBuildIdentity
+  = RestrictedBuildIdentityDerived { compiler: Sha256Digest }
+  | RestrictedBuildSliceMemberNotText { path: String }
+  | RestrictedBuildSliceMemberUnreadable { path: String, detail: String }
+  | RestrictedBuildIdentityRefused { cause: String }
+
+// PURE: why one member's exact read stops the identity, or nothing when it was read.
+fn restricted_compile_slice_member_stop(path: String, read: FilesystemExactRead) -> List<RestrictedCompileBuildIdentity> {
+  match read {
+    FilesystemExactPathRead { path: _, content: _ } => []
+    FilesystemExactPathAbsent { path: _ } => [RestrictedBuildSliceMemberUnreadable { path: path, detail: "the tree lists it, but it is absent from the checkout" }]
+    FilesystemExactPathUnreadable { path: _, kind, error } =>
+      match kind {
+        FilesystemInvalidData => [RestrictedBuildSliceMemberNotText { path: path }]
+        _ => [RestrictedBuildSliceMemberUnreadable { path: path, detail: join([filesystem_failure_kind_name(kind: kind), ": ", error], "") }]
+      }
+    FilesystemExactPathKindUnrecognized { path: _, observed, error } => [RestrictedBuildSliceMemberUnreadable { path: path, detail: join(["unrecognized failure kind ", observed, ": ", error], "") }]
+  }
+}
+
+fn restricted_compile_slice_member_content(read: FilesystemExactRead) -> List<String> {
+  match read {
+    FilesystemExactPathRead { path: _, content } => [content]
+    _ => []
+  }
+}
+
+// PURE: the members and their exact reads, index by index, and the toolchain answer, folded. The first member that
+// was not read stops it; otherwise every member was read and the fold takes them all.
+fn restricted_compile_build_identity_of(members: List<String>, reads: List<FilesystemExactRead>, rustc_verbose: String) -> RestrictedCompileBuildIdentity {
+  match zip_map(a: members, b: reads, f: (p, r) => restricted_compile_slice_member_stop(path: p, read: r)) |> flat_map(x => x) |> first {
+    Present { value: stopped } => stopped
+    Absent =>
+      match compiler_identity_of_build_slice(paths: members, contents: reads |> flat_map(r => restricted_compile_slice_member_content(read: r)), rustc_verbose: rustc_verbose) {
+        BuildSliceCompilerIdentityRefused { cause } => RestrictedBuildIdentityRefused { cause: cause }
+        BuildSliceCompilerIdentity { hex } =>
+          match sha256_hex_digest(hex: hex) {
+            Present { value: digest } => RestrictedBuildIdentityDerived { compiler: digest }
+            Absent => RestrictedBuildIdentityRefused { cause: concat("the fold answered a digest that is not 64 lowercase hex digits: ", hex) }
+          }
+      }
+  }
+}
+
+// One member, read exactly from the checked-out tree: its content, or the host's typed reason it has none.
+fn restricted_compile_slice_member_read(src: String, path: String) -> FilesystemExactRead {
+  let full = join([src, "/", path], "")
+  let r = Filesystem.Read(path: full)
+  filesystem_exact_read(path: full, content: r.content, success: r.success, error: r.error, error_kind: r.error_kind)
+}
+
+fn restricted_compile_build_identity(src: String, paths: List<String>, rustc_verbose: String) -> RestrictedCompileBuildIdentity {
+  let members = restricted_compile_build_slice_members(paths: paths)
+  restricted_compile_build_identity_of(members: members, reads: members |> map(p => restricted_compile_slice_member_read(src: src, path: p)), rustc_verbose: rustc_verbose)
+}
+
+// WHAT THE STORE SAYS ABOUT THAT BUILD, DECIDED (pure; gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guard two). A miss is the one arm that makes a build.
+// A stored success is used only through the dependency read's VERIFIED part -- the binary whose bytes the store
+// re-derived to the digest its record names -- and anything else a stored record can be (a refused lookup, an
+// outcome that is not a success, a part that does not verify, a record with no binary) refuses the request as
+// DependencyNotSucceeded under the build's identity. It never makes a build: a refusal is not a miss, and a fallback
+// that rebuilt past it would serve a different binary under the same key and hide the store's fault for good
+// (DESIGN §5, the absorbing fallback). The read is a thunk so a miss never opens the parts.
+type RestrictedCompileBuildDependency
+  = RestrictedBuildToMake
+  | RestrictedBuildStored { identity: String, gunbc: FabricBlobReading }
+  | RestrictedBuildRefused { cause: WorkInfrastructureRefusal }
+
+fn restricted_compile_build_dependency_of(identity: String, record: ComputeStoreRead, read: fn() -> ComputeDependencyRead) -> RestrictedCompileBuildDependency {
+  match record {
+    ComputeStoreAbsent => RestrictedBuildToMake
+    ComputeStoreNotConsulted => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: identity, ending: "its record was not consulted" } }
+    ComputeStoreRefused { detail } => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: identity, ending: concat("its stored record refused: ", detail) } }
+    ComputeStoreServed { ending: _, identity: stored, document: _ } =>
+      match read() {
+        ComputeDependencyRefused { detail } => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: stored, ending: concat("succeeded, but ", detail) } }
+        ComputeDependencyResolved { dependency } =>
+          match dependency {
+            VerifiedBuildBinaries { gunbc } => RestrictedBuildStored { identity: stored, gunbc: gunbc }
+            NoComputeDependency => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: stored, ending: "succeeded, but its record resolved to no binary" } }
+          }
+      }
+  }
+}
+
+// THE BINARY ONE OPERATION RUNS WITH: the build's identity, the store's verified reading of its gunbc part, and
+// whether this request launched the build that made it (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guards two and three).
+type RestrictedCompileBinaryUse {
+  identity: String
+  gunbc: FabricBlobReading
+  launched: Bool
+}
+
+// EVERY ANSWER OF AN OPERATION NAMES THE BUILD IT RAN WITH (guard three): the build's identity and the binary's
+// SHA-256, beside the operation's subject in its outcome document, so a stored answer served later still says which
+// binary produced it. Whether this request launched the build is the request's own fact, kept in its consumption
+// record (restricted_compile_binary_consumption) and never in a document a later request is served.
+fn restricted_compile_build_members(binary: RestrictedCompileBinaryUse) -> List<JsonKeyValue> {
+  [json_kv(key: "build", value: json_object(members: [
+    json_kv(key: "identity", value: json_string(s: binary.identity)),
+    json_kv(key: "gunbc_sha256", value: json_string(s: binary.gunbc.digest.hex as String)),
+  ]))]
+}
+
+fn restricted_compile_binary_consumption(binary: RestrictedCompileBinaryUse) -> String {
+  join(["build ", binary.identity, if binary.launched { " launched" } else { " stored" }, " gunbc sha256 ", binary.gunbc.digest.hex as String, "; "], "")
+}
+
+fn restricted_compile_with_consumption(built: RestrictedCompileBuilt, prefix: String) -> RestrictedCompileBuilt {
+  RestrictedCompileBuilt { transfer_returned: built.transfer_returned, unit: built.unit, ending: built.ending, consumption: concat(prefix, built.consumption) }
+}
+
+// ── ONE OPERATION, WITH ITS BUILD ───────────────────────────────────────────────────────────────────
+//
+// THE BUILD IS DECIDED BEFORE THE SEAT IS TAKEN (gunbc.design_ruling restricted_compile_build_reuse_operator_approved_2026_12_09).
+// The store's answer for the build request (restricted_compile_build_request) is decided by
+// restricted_compile_build_dependency_of, and each arm does one thing:
+//   - REFUSED: the request is answered DependencyNotSucceeded under the build's identity, with no seat and no unit;
+//     a refusal is never a miss, so nothing is built;
+//   - STORED: one seat for one unit, the operation unit, run with the stored binary;
+//   - TO MAKE: one seat for two units, one after the other -- the build unit, whose binary is committed to the store
+//     and read back VERIFIED before it is used, then the operation unit with that reading. The seat's term covers
+//     both (gunbc.compute.restricted_compile_units restricted_compile_miss_seconds).
+// Either way the operation unit takes its binary only from a verified store reading (guard two).
+fn restricted_compile_with_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
+  match restricted_compile_build_identity(src: src, paths: paths, rustc_verbose: toolchain.observed.rustc_verbose as String) {
+    RestrictedBuildSliceMemberNotText { path } => restricted_compile_refused(text: join(["the build slice member ", path, " is not UTF-8 text, and the compiler identity is a fold over text members"], ""))
+    RestrictedBuildSliceMemberUnreadable { path, detail } => restricted_compile_cannot_serve(text: join(["the build slice member ", path, " could not be read: ", detail], ""))
+    RestrictedBuildIdentityRefused { cause } => restricted_compile_cannot_serve(text: concat("the compiler identity of the build slice was refused: ", cause))
+    RestrictedBuildIdentityDerived { compiler } =>
+      restricted_compile_with_keyed_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, compiler: compiler, before: before, store: store)
+  }
+}
+
+fn restricted_compile_with_keyed_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, compiler: Sha256Digest, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
+  let build = restricted_compile_build_request(compiler: compiler)
+  let build_subject = WorkSubject { manifest: build_manifest, provenance: subject.provenance }
+  let identity = sha256_digest_wire_form(digest: compiler) as String
+  let run_identity = restricted_compile_run_identity(run: run)
+  match restricted_compile_build_dependency_of(identity: identity, record: compute_store_read(store: store, req: build), read: fn() { compute_dependency_read(store: store, build: build) }) {
+    RestrictedBuildRefused { cause } =>
+      restricted_compile_build_answer(instance: instance, work: work, ending: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => cause, detail: "the stored build did not verify").ending)
+    RestrictedBuildStored { identity: stored, gunbc } =>
+      restricted_compile_seated(instance: instance, work: work, limits: limits, term_seconds: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds), scratch: scratch, identity: run_identity, build: ordinal =>
+        restricted_compile_operate(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store, binary: RestrictedCompileBinaryUse { identity: stored, gunbc: gunbc, launched: false }))
+    RestrictedBuildToMake =>
+      restricted_compile_seated(instance: instance, work: work, limits: limits, term_seconds: restricted_compile_miss_seconds(limits: limits, command_seconds: command_seconds), scratch: scratch, identity: run_identity, build: ordinal =>
+        restricted_compile_made_then_operated(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store, build: build, build_subject: build_subject, identity: identity))
+  }
+}
+
+fn restricted_compile_made_then_operated(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, build_manifest: Sha256Digest, ordinal: Int, before: Sha256Digest, store: ComputeStore, build: ArtifactRequest, build_subject: WorkSubject, identity: String) -> RestrictedCompileBuilt {
+  match restricted_compile_make_build(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, ordinal: ordinal, before: before, store: store, build: build, build_subject: build_subject, identity: identity) {
+    RestrictedBinaryNotReady { built } => built
+    RestrictedBinaryReady { binary, consumption } =>
+      restricted_compile_with_consumption(prefix: consumption, built: restricted_compile_operate(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store, binary: binary))
+  }
+}
+
+// ONE REQUEST, ONE SEAT, whatever its operation: the free disk is read, an attempt is opened under the request's
+// identity, the seat is reserved under the attempt's reference for the term its units need, the units run, the
+// seat is released once the last unit's end is confirmed, and the consumption is recorded. `build` is the request's
+// own run -- the operation unit, or the build unit and then the operation unit.
+fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildWork, limits: RestrictedCompileLimits, term_seconds: Int, scratch: String, identity: String, build: fn(Int) -> RestrictedCompileBuilt) -> CliWireResponse {
   let slots = restricted_compile_instance_slots(instance: instance)
   let disk_floor = restricted_compile_disk_floor_for(limits: limits, slots: slots)
   match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: disk_floor) {
@@ -1041,7 +1235,7 @@ fn restricted_compile_seated(instance: HostDashboardInstance, work: RemoteBuildW
       match restricted_compile_attempt(
         records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr,
         identity: identity as NonEmptyStr,
-        reserve: reference => compute_reserve(instance: instance, reference: reference, term: TermSeconds { seconds: match checked_int_to_nat(n: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
+        reserve: reference => compute_reserve(instance: instance, reference: reference, term: TermSeconds { seconds: match checked_int_to_nat(n: term_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
       ) {
         RestrictedCompileAttemptUnopened { reason } => restricted_compile_cannot_serve(text: concat("no attempt was opened, so no reservation was taken: ", reason))
         RestrictedCompileAttemptOpened { ordinal, reference: _, reservation } =>
@@ -1259,52 +1453,281 @@ fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: 
 
 data restricted_compile_environment_moved_text: String = "the build environment changed or could not be read again, so the result's key is not the one it was built under"
 
-fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, build_manifest: Sha256Digest, ordinal: Int, before: Sha256Digest, store: ComputeStore) -> RestrictedCompileBuilt {
-  let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
-  let members = restricted_compile_archive_members(paths: paths)
-  let list_path = concat(scratch, "/members")
-  let archive = concat(scratch, "/request.tar")
-  let answer = concat(scratch, "/answer")
+// THE ARCHIVE A UNIT RECEIVES, made from the request's source directory and read back (pure on its readings; none when
+// the archive is exactly the members, in order, each a regular file with the fixed mode and owner).
+fn restricted_compile_archived(scratch: String, src: String, list_path: String, archive: String, members: List<String>) -> String? {
   let env = env_absolute_program().invocation as String
-  let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
-  let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
-  let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
-  // EXACTLY ONE OF THE TWO OPERATION FILES HOLDS ITEMS: a compile's path file, or a claim run's claims file, so
-  // root's other operation line runs nothing (gunbc.compute.restricted_compile_units restricted_compile_main_commands).
-  let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
-  let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
-  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
-    restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
+  if !wrote_list.success {
+    Present { value: "the archive's member list could not be written" }
   } else {
     let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
     let listed = argv_words(command: tar_list_sizes_command(archive: archive))
     match compute_exec(program: env, workdir: scratch, args: create) {
-      ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be made: ", stderr))
+      ComputeExecFailed { exit_code: _, stdout: _, stderr } => Present { value: concat("the archive could not be made: ", stderr) }
       ComputeExecOk { stdout: _, stderr: _ } =>
         match compute_exec(program: env, workdir: scratch, args: listed) {
-          ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_run_unprepared(run: run, detail: concat("the archive could not be listed: ", stderr))
+          ComputeExecFailed { exit_code: _, stdout: _, stderr } => Present { value: concat("the archive could not be listed: ", stderr) }
           ComputeExecOk { stdout: listing, stderr: _ } =>
             match restricted_compile_archive_check(listing: listing, members: members) {
-              RestrictedCompileArchiveMismatch { reason } => restricted_compile_run_unprepared(run: run, detail: concat("the archive is not the keyed list: ", reason))
-              RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: answer)
+              RestrictedCompileArchiveMismatch { reason } => Present { value: concat("the archive is not the keyed list: ", reason) }
+              RestrictedCompileArchiveMatches => none
             }
         }
     }
   }
 }
 
-fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, ordinal: Int, before: Sha256Digest, store: ComputeStore, archive: String, answer: String) -> RestrictedCompileBuilt {
-  let unit = restricted_compile_transfer_unit(identity: restricted_compile_run_identity(run: run), ordinal: ordinal)
-  match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits, command_seconds: command_seconds) {
+// THE OPERATION UNIT'S RUN: the request files, the supplied binary copied from the store's verified reading and the
+// one digest line naming it, then the archive and the transfer. The unit checks the binary against that line before
+// it runs anything (gunbc.compute.restricted_compile_units restricted_compile_binary_steps).
+fn restricted_compile_operate(instance: HostDashboardInstance, work: RemoteBuildWork, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, build_manifest: Sha256Digest, ordinal: Int, before: Sha256Digest, store: ComputeStore, binary: RestrictedCompileBinaryUse) -> RestrictedCompileBuilt {
+  let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
+  let members = restricted_compile_archive_members(paths: paths)
+  let env = env_absolute_program().invocation as String
+  // A MISS HAS ALREADY MADE THE REQUEST DIRECTORY for the build unit's identity file (restricted_compile_make_build), so
+  // it is made here only when absent; the identity file is not one of this unit's members.
+  let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-p", "-m", "0700", request_dir])
+  let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_run_path_text(run: run))
+  // EXACTLY ONE OF THE TWO OPERATION FILES HOLDS ITEMS: a compile's path file, or a claim run's claims file, so
+  // root's other operation line runs nothing (gunbc.compute.restricted_compile_units restricted_compile_main_commands).
+  let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: restricted_compile_run_claims_text(run: run))
+  let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
+  let copied = compute_exec(program: env, workdir: scratch, args: argv_words(command: cp_command(source: binary.gunbc.path as String, destination: join([src, "/", restricted_compile_binary_member()], ""))))
+  let wrote_digest = Filesystem.Write(path: join([src, "/", restricted_compile_binary_digest_member()], ""), content: restricted_compile_binary_digest_text(binary: binary))
+  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_digest.success {
+    restricted_compile_run_unprepared(run: run, detail: "the request files could not be written")
+  } else if !(match copied { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) {
+    restricted_compile_run_unprepared(run: run, detail: "the stored binary could not be copied into the request")
+  } else {
+    let archive = concat(scratch, "/request.tar")
+    match restricted_compile_archived(scratch: scratch, src: src, list_path: concat(scratch, "/members"), archive: archive, members: members) {
+      Present { value: detail } => restricted_compile_run_unprepared(run: run, detail: detail)
+      Absent => restricted_compile_transfer(instance: instance, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, ordinal: ordinal, before: before, store: store, archive: archive, answer: concat(scratch, "/answer"), binary: binary)
+    }
+  }
+}
+
+// THE DIGEST LINE: sha256sum's own check format, the hex digest, two spaces and the binary's path inside the unit.
+fn restricted_compile_binary_digest_text(binary: RestrictedCompileBinaryUse) -> String {
+  join([binary.gunbc.digest.hex as String, "  ", restricted_compile_binary_file(), "\n"], "")
+}
+
+// ── THE BUILD UNIT'S RUN ────────────────────────────────────────────────────────────────────────────
+//
+// A MISSING BUILD IS MADE IN THE BUILD UNIT AND IS USED ONLY AFTER THE STORE HOLDS IT (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guards one and two). The unit receives the build slice
+// and its identity file (gunbc.compute.restricted_compile_source restricted_compile_build_archive_members) and answers with the
+// binary and its trailer; the service splits the answer by exec, stages the binary's bytes, checks them against the
+// trailer, commits the build record with the binary as its byte part, and reads the record back through the same
+// decision a stored build is read through (restricted_compile_build_dependency_of). Only that verified reading reaches
+// the operation unit. The build unit's end is confirmed before the operation unit starts, so the seat never holds the
+// two at once.
+type RestrictedCompileBinaryMade
+  = RestrictedBinaryReady { binary: RestrictedCompileBinaryUse, consumption: String }
+  | RestrictedBinaryNotReady { built: RestrictedCompileBuilt }
+
+fn restricted_compile_make_build(instance: HostDashboardInstance, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, src: String, paths: List<String>, ordinal: Int, before: Sha256Digest, store: ComputeStore, build: ArtifactRequest, build_subject: WorkSubject, identity: String) -> RestrictedCompileBinaryMade {
+  let archive = concat(scratch, "/build.tar")
+  let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
+  let env = env_absolute_program().invocation as String
+  let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-p", "-m", "0700", request_dir])
+  let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_subject.manifest.hex as NonEmptyStr))
+  let prepared = if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success {
+    Present { value: "the identity file could not be written" }
+  } else {
+    restricted_compile_archived(scratch: scratch, src: src, list_path: concat(scratch, "/build-members"), archive: archive, members: restricted_compile_build_archive_members(paths: paths))
+  }
+  match prepared {
+    Present { value: detail } => RestrictedBinaryNotReady { built: restricted_compile_run_unprepared(run: run, detail: concat("the build: ", detail)) }
+    Absent => {
+      let answer = concat(scratch, "/build-answer")
+      let unit = restricted_compile_transfer_unit(kind: RestrictedBuildUnit, identity: restricted_compile_run_identity(run: run), ordinal: ordinal)
+      match restricted_compile_transfer_command(kind: RestrictedBuildUnit, unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits, command_seconds: command_seconds) {
+        SystemdRunCommandRefused { cause } => RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => UnitLaunchRefused { cause: cause }, detail: "the build transfer command could not be rendered") }
+        SystemdRunCommandReady { command } => {
+          let words = argv_words(command: command)
+          let ran = compute_exec(program: match words |> first { Present { value: p } => p  Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
+          let split = restricted_compile_build_answer_split(scratch: scratch, answer: answer)
+          let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
+          let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
+          restricted_compile_build_answered(run: run, limits: limits, scratch: scratch, store: store, build: build, build_subject: build_subject, identity: identity, exit_code: compute_exec_exit_code(e: ran), split: split, unchanged: unchanged, answer: answer)
+        }
+      }
+    }
+  }
+}
+
+// THE BUILD ANSWER, SPLIT BY EXEC. The answer file is the unit's text, then -- when the build succeeded -- the binary's
+// raw bytes, one newline, and five lines: the binary's byte count (wc -c), its SHA-256 (sha256sum) and the three end
+// markers (gunbc.compute.restricted_compile_units restricted_compile_build_main_commands). The service reads the size
+// (stat) and the last five lines (tail); when they are that trailer, the text is the first bytes up to the binary
+// (head -c), and the binary is the span after it, which the service copies out by exec without ever holding it. When
+// they are not, the answer holds no binary and is read whole as text.
+type RestrictedBuildAnswerSplit
+  = RestrictedBuildAnswerText { text: String, size: Int }
+  | RestrictedBuildAnswerWithBinary { text: String, size: Int, head_bytes: Int, binary_bytes: Int, sha256: String }
+  | RestrictedBuildAnswerUnread { reason: String }
+
+type RestrictedBuildTrailer
+  = RestrictedBuildTrailerRead { head_bytes: Int, binary_bytes: Int, sha256: String, markers: String }
+  | RestrictedBuildTrailerAbsent
+
+// PURE: the last five lines as the trailer, or absent. Each trailer line names the built path the unit read, so a line
+// the build itself printed is not taken for one unless it is exactly that shape; and the text before the binary must
+// have a length of zero or more.
+fn restricted_compile_build_trailer_of(tail: String, size: Int) -> RestrictedBuildTrailer {
+  let built = restricted_compile_built_gunbc()
+  let lines = if ends_with(s: tail, suffix: "\n") { split(s: substring(s: tail, start: 0, end: string_length(s: tail) - 1), delimiter: "\n") } else { [] }
+  let wc = restricted_compile_line_at(lines: lines, i: 0)
+  let sum = restricted_compile_line_at(lines: lines, i: 1)
+  let count_text = if ends_with(s: wc, suffix: concat(" ", built)) { substring(s: wc, start: 0, end: string_length(s: wc) - string_length(s: built) - 1) } else { "" }
+  let hex = if string_length(s: sum) >= 64 { substring(s: sum, start: 0, end: 64) } else { "" }
+  if count(lines) != 5 || count_text == "" || !decimal_digits_only(s: count_text) || sum != join([hex, "  ", built], "") || !content_hash_validate_lower_hex_length(text: hex, expected_hex_digits: 64) {
+    RestrictedBuildTrailerAbsent
+  } else {
+    match parse_int(s: count_text) {
+      Absent => RestrictedBuildTrailerAbsent
+      Present { value: n } => {
+        let head_bytes = size - n - 1 - string_length(s: tail)
+        if head_bytes < 0 { RestrictedBuildTrailerAbsent } else {
+          RestrictedBuildTrailerRead { head_bytes: head_bytes, binary_bytes: n, sha256: hex, markers: concat(join(lines |> skip(n: 2), "\n"), "\n") }
+        }
+      }
+    }
+  }
+}
+
+fn restricted_compile_build_answer_split(scratch: String, answer: String) -> RestrictedBuildAnswerSplit {
+  let env = env_absolute_program().invocation as String
+  match compute_exec(program: env, workdir: scratch, args: argv_words(command: stat_size_bytes_command(path: answer))) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr } => RestrictedBuildAnswerUnread { reason: concat("the build answer's size could not be read: ", stderr) }
+    ComputeExecOk { stdout: size_text, stderr: _ } =>
+      match parse_int(s: trim(s: size_text)) {
+        Absent => RestrictedBuildAnswerUnread { reason: "the build answer's size is not a byte count" }
+        Present { value: size } =>
+          match compute_exec(program: env, workdir: scratch, args: argv_words(command: tail_last_lines_command(path: answer, lines: 5))) {
+            ComputeExecFailed { exit_code: _, stdout: _, stderr } => RestrictedBuildAnswerUnread { reason: concat("the build answer's last lines could not be read: ", stderr) }
+            ComputeExecOk { stdout: tail, stderr: _ } =>
+              match restricted_compile_build_trailer_of(tail: tail, size: size) {
+                RestrictedBuildTrailerAbsent => {
+                  let read = Filesystem.Read(path: answer)
+                  if read.success { RestrictedBuildAnswerText { text: read.content, size: size } } else { RestrictedBuildAnswerUnread { reason: "the build answer holds no binary trailer and could not be read as text" } }
+                }
+                RestrictedBuildTrailerRead { head_bytes, binary_bytes, sha256, markers } =>
+                  match compute_exec(program: env, workdir: scratch, args: argv_words(command: head_first_bytes_command(path: answer, bytes: head_bytes))) {
+                    ComputeExecFailed { exit_code: _, stdout: _, stderr } => RestrictedBuildAnswerUnread { reason: concat("the build answer's text could not be read: ", stderr) }
+                    ComputeExecOk { stdout: head, stderr: _ } => RestrictedBuildAnswerWithBinary { text: concat(head, markers), size: size, head_bytes: head_bytes, binary_bytes: binary_bytes, sha256: sha256 }
+                  }
+              }
+          }
+      }
+  }
+}
+
+fn restricted_compile_split_text(split: RestrictedBuildAnswerSplit) -> String {
+  match split {
+    RestrictedBuildAnswerText { text, size: _ } => text
+    RestrictedBuildAnswerWithBinary { text, size: _, head_bytes: _, binary_bytes: _, sha256: _ } => text
+    RestrictedBuildAnswerUnread { reason: _ } => ""
+  }
+}
+
+// THE BUILD UNIT'S ANSWER, DECIDED. An answer with no ending, a start step that stopped the unit, an ending that is not
+// a success, or a success with no binary is the request's answer and nothing is stored: a failed build is answered as
+// the build's own failed document and its output, under the build's identity, for every operation of the request.
+fn restricted_compile_build_answered(run: RestrictedCompileRun, limits: RestrictedCompileLimits, scratch: String, store: ComputeStore, build: ArtifactRequest, build_subject: WorkSubject, identity: String, exit_code: Int, split: RestrictedBuildAnswerSplit, unchanged: Bool, answer: String) -> RestrictedCompileBinaryMade {
+  let text = restricted_compile_split_text(split: split)
+  let reading = match split {
+    RestrictedBuildAnswerUnread { reason } => RestrictedCompileNoResult { reason: reason }
+    RestrictedBuildAnswerText { text: t, size } => restricted_compile_answer_reading(kind: RestrictedBuildUnit, text: t, size_bytes: size, limits: limits)
+    RestrictedBuildAnswerWithBinary { text: t, size, head_bytes: _, binary_bytes: _, sha256: _ } => restricted_compile_answer_reading(kind: RestrictedBuildUnit, text: t, size_bytes: size, limits: limits)
+  }
+  let build_unit = restricted_compile_answer_unit(kind: RestrictedBuildUnit, text: text)
+  match reading {
+    RestrictedCompileNoResult { reason } =>
+      RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_code, cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason) }
+    RestrictedCompileStartRefused { step, detail } =>
+      RestrictedBinaryNotReady { built: RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the build unit stopped at start step ", step) } }
+    RestrictedCompileAnswered { invocation, body, ending } => {
+      let consumption = join(["build invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending), "; "], "")
+      if restricted_unit_over_memory_grant(ending: ending) {
+        RestrictedBinaryNotReady { built: restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: ending, limits: limits) }
+      } else if !restricted_unit_succeeded(ending: ending) {
+        let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
+        RestrictedBinaryNotReady { built: RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: build_subject, op: work_default_build()), output: body }, consumption: consumption } }
+      } else {
+        match split {
+          RestrictedBuildAnswerWithBinary { text: _, size: _, head_bytes, binary_bytes, sha256 } =>
+            match restricted_compile_build_end(workdir: scratch, transfer_returned: true, unit: build_unit) {
+              RestrictedCompileBuildUnconfirmed { reason } =>
+                RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_code, cause: concat("the build unit's end was not confirmed: ", reason) }, detail: reason) }
+              RestrictedCompileBuildOver =>
+                if !unchanged {
+                  RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => StoreUnavailable { detail: restricted_compile_environment_moved_text }, detail: restricted_compile_environment_moved_text) }
+                } else {
+                  restricted_compile_build_committed(run: run, scratch: scratch, store: store, build: build, build_subject: build_subject, identity: identity, answer: answer, head_bytes: head_bytes, binary_bytes: binary_bytes, sha256: sha256, log: text, unit: build_unit, consumption: consumption)
+                }
+            }
+          RestrictedBuildAnswerText { text: _, size: _ } =>
+            RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_code, cause: "the build unit succeeded but its answer carries no binary trailer" }, detail: "no binary trailer") }
+          RestrictedBuildAnswerUnread { reason } =>
+            RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_code, cause: reason }, detail: reason) }
+        }
+      }
+    }
+  }
+}
+
+fn restricted_compile_binary_refused(run: RestrictedCompileRun, unit: NonEmptyStr?, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBinaryMade {
+  RestrictedBinaryNotReady { built: restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: unit, cause: _ => cause, detail: detail) }
+}
+
+// THE BINARY IS STAGED, CHECKED, COMMITTED AND READ BACK. The span after the text is copied out of the answer (dd) into
+// the request's private directory, read as a blob (its SHA-256 and size), and must be exactly what the trailer names;
+// the build record is committed with it as the gunbc byte part; and the record is read back through the decision a
+// stored build is read through, so the reading the operation unit is given is the store's VERIFIED one (guard two).
+fn restricted_compile_build_committed(run: RestrictedCompileRun, scratch: String, store: ComputeStore, build: ArtifactRequest, build_subject: WorkSubject, identity: String, answer: String, head_bytes: Int, binary_bytes: Int, sha256: String, log: String, unit: NonEmptyStr?, consumption: String) -> RestrictedCompileBinaryMade {
+  let env = env_absolute_program().invocation as String
+  let staged = concat(scratch, "/build.gunbc")
+  match compute_exec(program: env, workdir: scratch, args: argv_words(command: dd_byte_span_command(input: answer, output: staged, skip: head_bytes, count: binary_bytes))) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_binary_refused(run: run, unit: unit, cause: StoreUnavailable { detail: concat("the built binary could not be staged: ", stderr) }, detail: "the built binary could not be staged")
+    ComputeExecOk { stdout: _, stderr: _ } =>
+      match read_staged_fabric_blob(path: staged as NonEmptyStr) {
+        FabricBlobReadRefused { fault } => restricted_compile_binary_refused(run: run, unit: unit, cause: StoreUnavailable { detail: concat("the staged binary could not be read: ", fabric_blob_fault_text(fault: fault)) }, detail: "the staged binary could not be read")
+        FabricBlobRead { reading } =>
+          if (reading.digest.hex as String) != sha256 || byte_size_count(b: reading.size) != binary_bytes {
+            restricted_compile_binary_refused(run: run, unit: unit, cause: UnitEndingUnclassifiable { exit_code: 0, cause: "the staged binary is not the one the build unit's trailer names" }, detail: "the staged binary does not match the trailer")
+          } else {
+            let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
+            let parts = [LocalStoreStagedPart { id: compute_work_binary_output(b: GunbcDriver), staged: staged as NonEmptyStr }]
+            match restricted_compile_store_commit(store: store, request: build, document: work_outcome_wire(o: outcome, subject: build_subject, op: work_default_build()), log: log, parts: parts) {
+              RestrictedCompileNotStored { detail } => restricted_compile_binary_refused(run: run, unit: unit, cause: StoreUnavailable { detail: concat("the build succeeded, but it was not stored, so it is not used: ", detail) }, detail: "the build was not stored")
+              RestrictedCompileStored =>
+                match restricted_compile_build_dependency_of(identity: identity, record: compute_store_read(store: store, req: build), read: fn() { compute_dependency_read(store: store, build: build) }) {
+                  RestrictedBuildStored { identity: stored, gunbc } => RestrictedBinaryReady { binary: RestrictedCompileBinaryUse { identity: stored, gunbc: gunbc, launched: true }, consumption: consumption }
+                  RestrictedBuildRefused { cause } => restricted_compile_binary_refused(run: run, unit: unit, cause: cause, detail: "the committed build did not read back")
+                  RestrictedBuildToMake => restricted_compile_binary_refused(run: run, unit: unit, cause: DependencyNotSucceeded { dependency_identity: identity, ending: "succeeded, but its record was absent when read back after the commit" }, detail: "the committed build was absent")
+                }
+            }
+          }
+      }
+  }
+}
+
+fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, ordinal: Int, before: Sha256Digest, store: ComputeStore, archive: String, answer: String, binary: RestrictedCompileBinaryUse) -> RestrictedCompileBuilt {
+  let unit = restricted_compile_transfer_unit(kind: RestrictedOperationUnit, identity: restricted_compile_run_identity(run: run), ordinal: ordinal)
+  let beside = restricted_compile_build_members(binary: binary)
+  let used = restricted_compile_binary_consumption(binary: binary)
+  match restricted_compile_transfer_command(kind: RestrictedOperationUnit, unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits, command_seconds: command_seconds) {
     SystemdRunCommandRefused { cause } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
     SystemdRunCommandReady { command } => {
       let words = argv_words(command: command)
       let ran = compute_exec(program: match words |> first { Present { value: p } => p  Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
       let read = Filesystem.Read(path: answer)
       let size = if read.success { count(bytes_octets(b: utf8_encode_bytes(s: read.content))) } else { 0 }
-      let reading = if read.success { restricted_compile_answer_reading(text: read.content, size_bytes: size, limits: limits) } else { RestrictedCompileNoResult { reason: "the answer file could not be read" } }
-      let build_unit = if read.success { restricted_compile_answer_unit(text: read.content) } else { none }
+      let reading = if read.success { restricted_compile_answer_reading(kind: RestrictedOperationUnit, text: read.content, size_bytes: size, limits: limits) } else { RestrictedCompileNoResult { reason: "the answer file could not be read" } }
+      let build_unit = if read.success { restricted_compile_answer_unit(kind: RestrictedOperationUnit, text: read.content) } else { none }
       let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
       match reading {
@@ -1313,18 +1736,18 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
         RestrictedCompileStartRefused { step, detail } =>
           RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
         RestrictedCompileAnswered { invocation, body, ending } => {
-          let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
+          let consumption = join([used, "invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
           match run {
             RestrictedCompileEntryRun { entry: _, subject, op, identity, request } =>
               if restricted_unit_over_memory_grant(ending: ending) {
                 restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: ending, limits: limits)
               } else if !restricted_unit_succeeded(ending: ending) {
                 let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
-                RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
+                RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire_beside(o: outcome, subject: subject, op: op, beside: beside), output: body }, consumption: consumption }
               } else {
                 let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
-                let document = work_outcome_wire(o: outcome, subject: subject, op: op)
-                let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content) }
+                let document = work_outcome_wire_beside(o: outcome, subject: subject, op: op, beside: beside)
+                let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content, parts: []) }
                 RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored) }, consumption: concat(consumption, restricted_compile_stored_consumption(stored: stored)) }
               }
             RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
@@ -1333,14 +1756,14 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
                 RestrictedClaimRunNoResult { exit_status, reason } =>
                   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason)
                 RestrictedClaimRunDecided { modules } => {
-                  let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
+                  let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, beside: beside, decided: m))
                   RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
                 }
                 RestrictedClaimRunCutShortUnread { ending: e, reason } =>
                   restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => restricted_unit_ended_without_result(ending: e), detail: reason)
                 RestrictedClaimRunCutShort { finished, killed, not_run } => {
                   let results = concat(
-                    map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m)),
+                    map(finished, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, beside: beside, decided: m)),
                     concat(
                       [restricted_claim_module_refused(subject: subject, member: killed, cause: restricted_unit_ending_refusal(ending: ending, op: killed.op, limits: limits))],
                       map(not_run, m => restricted_claim_module_refused(subject: subject, member: m, cause: ClaimModuleNotRun { killed_entry: killed.entry })),
@@ -1363,25 +1786,45 @@ fn compute_exec_exit_code(e: ComputeExec) -> Int {
   }
 }
 
-// ONLY A COMPLETE SUCCESS IS STORED, under the full key, in this instance's private store; never the gunbc
-// program the build made, which stays inside the discarded unit. Whether it was stored is a typed fact,
-// and a refusal carries the store's own cause, rendered by the store's vocabulary.
+// ONLY A COMPLETE SUCCESS IS STORED, under the full key, in this instance's private store. An operation's record carries
+// no byte part; the build's record carries its gunbc binary as one (restricted_compile_build_committed), which the
+// store copies in and verifies, and which never leaves the route (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guard four). The staged copy is removed after the
+// commit whatever it said. Whether it was stored is a typed fact, and a refusal carries the store's own cause, rendered
+// by the store's vocabulary.
 type RestrictedCompileStoreCommit
   = RestrictedCompileStored
   | RestrictedCompileNotStored { detail: String }
 
-fn restricted_compile_store_commit(store: ComputeStore, request: ArtifactRequest, document: String, log: String) -> RestrictedCompileStoreCommit {
+fn restricted_compile_store_commit(store: ComputeStore, request: ArtifactRequest, document: String, log: String, parts: List<LocalStoreStagedPart>) -> RestrictedCompileStoreCommit {
+  let committed = restricted_compile_store_commit_staged(store: store, request: request, document: document, log: log, parts: parts)
+  let unstaged = compute_unstage(parts: parts)
+  match committed {
+    RestrictedCompileStored => if unstaged == "" { RestrictedCompileStored } else { RestrictedCompileNotStored { detail: unstaged } }
+    RestrictedCompileNotStored { detail } => RestrictedCompileNotStored { detail: if unstaged == "" { detail } else { join([detail, "; and ", unstaged], "") } }
+  }
+}
+
+// THE PAYLOADS A ROUTE RECORD IS STORED WITH: the outcome document, the log, and an empty outputs manifest -- a
+// route's binaries travel as byte parts, never as listed outputs. One spelling for the commit below and for the
+// real-store witness that commits a record the way this route does
+// (test.claim.compute.restricted_compile_build_reuse_wet_witness).
+fn restricted_compile_store_payloads(document: String, log: String) -> List<ArtifactPayload> {
+  [
+    ArtifactPayload { id: output_compute_work_outcome, content: document },
+    ArtifactPayload { id: output_compute_work_log, content: log },
+    ArtifactPayload { id: output_compute_work_outputs, content: compute_outputs_manifest(outputs: []) },
+  ]
+}
+
+fn restricted_compile_store_commit_staged(store: ComputeStore, request: ArtifactRequest, document: String, log: String, parts: List<LocalStoreStagedPart>) -> RestrictedCompileStoreCommit {
   match compute_store_open(store: store) {
     ComputeStoreOpenRefused { detail } => RestrictedCompileNotStored { detail: detail }
     ComputeStoreOpened { opening } =>
       match opening {
         LocalStoreUnavailable { root_path, cause } => RestrictedCompileNotStored { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
         LocalStoreOpened { capability, durability: _ } =>
-          match local_store_commit(capability: capability, req: request, payloads: [
-            ArtifactPayload { id: output_compute_work_outcome, content: document },
-            ArtifactPayload { id: output_compute_work_log, content: log },
-            ArtifactPayload { id: output_compute_work_outputs, content: compute_outputs_manifest(outputs: []) },
-          ], parts: []).commit {
+          match local_store_commit(capability: capability, req: request, payloads: restricted_compile_store_payloads(document: document, log: log), parts: parts).commit {
             StoreCommitSettled { receipt: _ } => RestrictedCompileStored
             StoreCommitRefused { key: _, refusal } => RestrictedCompileNotStored { detail: compute_store_commit_refusal_detail(r: refusal) }
           }
@@ -1411,10 +1854,12 @@ fn restricted_compile_stored_consumption(stored: RestrictedCompileStoreCommit) -
   }
 }
 
-// THE TRANSFER UNIT IS THE ATTEMPT'S, named by the identity's prefix and the attempt's ordinal, so two
-// attempts of one identity never ask the system manager for one unit name.
-fn restricted_compile_transfer_unit(identity: String, ordinal: Int) -> NonEmptyStr {
-  join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16), "-", to_string(value: ordinal)], "") as NonEmptyStr
+// THE TRANSFER UNIT IS THE ATTEMPT'S, named by the kind of unit it connects to, the identity's prefix and the
+// attempt's ordinal, so two attempts of one identity never ask the system manager for one unit name, and the build
+// transfer and the operation transfer of one attempt are two names.
+fn restricted_compile_transfer_unit(kind: RestrictedCompileUnitKind, identity: String, ordinal: Int) -> NonEmptyStr {
+  let stem = match kind { RestrictedBuildUnit => "gunbc-build-transfer-"  RestrictedOperationUnit => "gunbc-compile-transfer-" }
+  join([stem, substring(s: identity, start: 0, end: 16), "-", to_string(value: ordinal)], "") as NonEmptyStr
 }
 
 // ── A HERMETIC CLAIM RUN ────────────────────────────────────────────────────────────────────────────
@@ -1628,14 +2073,14 @@ fn restricted_claim_module_decided(member: RestrictedClaimRunMember, located: Li
 // ONLY A MODULE WHOSE EVERY CLAIM HELD IS STORED, under the local route's key for its RunClaims operation, with its
 // own located lines as its log -- the compile's policy (restricted_compile_store_commit, "only a complete success is
 // stored"), and only when the environment read after the run is the one the key was made under.
-fn restricted_claim_module_settled(subject: WorkSubject, toolchain: AdmittedToolchain, store: ComputeStore, unchanged: Bool, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
+fn restricted_claim_module_settled(subject: WorkSubject, toolchain: AdmittedToolchain, store: ComputeStore, unchanged: Bool, beside: List<JsonKeyValue>, decided: RestrictedClaimModuleDecided) -> RestrictedClaimModuleResult {
   let m = decided.member
-  let document = work_outcome_wire(o: decided.outcome, subject: subject, op: m.op)
+  let document = work_outcome_wire_beside(o: decided.outcome, subject: subject, op: m.op, beside: beside)
   if !restricted_claim_outcome_is_stored(o: decided.outcome) {
     RestrictedClaimModuleResult { entry: m.entry, result: ProvideFresh { outcome: decided.outcome, document: document, host_record: HostRecordWritten }, verdicts: decided.verdicts, consumption: "" }
   } else {
     let request = ComputeWorkRequest { subject: subject, operation: m.op, toolchain: toolchain, isolation: compute_shared_os_isolation }
-    let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: join(map(decided.verdicts, v => v.line), "\n")) }
+    let stored = if !unchanged { RestrictedCompileNotStored { detail: restricted_compile_environment_moved_text } } else { restricted_compile_store_commit(store: store, request: request, parts: [], document: document, log: join(map(decided.verdicts, v => v.line), "\n")) }
     RestrictedClaimModuleResult { entry: m.entry, result: restricted_compile_stored_result(identity: m.identity, subject: subject, op: m.op, outcome: decided.outcome, document: document, stored: stored), verdicts: decided.verdicts, consumption: restricted_compile_stored_consumption(stored: stored) }
   }
 }
@@ -1723,8 +2168,7 @@ fn restricted_compile_claims_served_or_built(instance: HostDashboardInstance, wo
       } else {
         let identity = restricted_claim_attempt_identity(identities: map(members, m => m.identity))
         let run = RestrictedClaimRunSet { subject: subject, toolchain: toolchain, identity: identity, members: members, attached: attached }
-        restricted_compile_seated(instance: instance, work: work, limits: limits, command_seconds: command_seconds, scratch: scratch, identity: identity, build: ordinal =>
-          restricted_compile_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, build_manifest: build_manifest, ordinal: ordinal, before: before, store: store))
+        restricted_compile_with_build(instance: instance, work: work, run: run, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)
       }
   }
 }

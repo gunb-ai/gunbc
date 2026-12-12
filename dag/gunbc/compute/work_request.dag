@@ -691,11 +691,18 @@ fn work_output_json(o: WorkOutput) -> JsonValue {
 
 // The durable outcome document: what the store keeps beside the outputs and what the CLI prints.
 fn work_outcome_json(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> JsonValue {
+  work_outcome_json_beside(o: o, subject: subject, op: op, beside: [])
+}
+
+// THE DOCUMENT WITH MEMBERS A ROUTE STATES BESIDE THE SUBJECT: what the operation ran with that the subject does not
+// name -- the restricted compile route's supplied build (gunbc.compute.restricted_compile_serve
+// restricted_compile_build_members) -- placed after the subject's members, before the ending's own.
+fn work_outcome_json_beside(o: WorkOutcome, subject: WorkSubject, op: WorkOperation, beside: List<JsonKeyValue>) -> JsonValue {
   let provenance = match subject.provenance {
     GitTreeProvenance { tree } => [json_kv(key: "subject_tree", value: json_string(s: git_object_id_wire_hex(oid: tree) as String))]
     WorktreeProvenance { path } => [json_kv(key: "subject_worktree", value: json_string(s: path))]
   }
-  work_outcome_json_with(o: o, subject_members: concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance), op: op)
+  work_outcome_json_with(o: o, subject_members: concat(concat([json_kv(key: "subject_manifest", value: json_string(s: sha256_digest_wire_form(digest: subject.manifest) as String))], provenance), beside), op: op)
 }
 
 // A REFUSAL BEFORE ANY SUBJECT EXISTS has a document with no subject members: absence is stated by
@@ -738,6 +745,10 @@ fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, o
 
 fn work_outcome_wire(o: WorkOutcome, subject: WorkSubject, op: WorkOperation) -> String {
   serialize_json(v: work_outcome_json(o: o, subject: subject, op: op))
+}
+
+fn work_outcome_wire_beside(o: WorkOutcome, subject: WorkSubject, op: WorkOperation, beside: List<JsonKeyValue>) -> String {
+  serialize_json(v: work_outcome_json_beside(o: o, subject: subject, op: op, beside: beside))
 }
 
 fn work_outcome_wire_unresolved(o: WorkOutcome, op: WorkOperation) -> String {

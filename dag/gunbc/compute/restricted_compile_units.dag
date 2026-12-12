@@ -16,7 +16,8 @@ import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments
 import gunbc.gunbc_cli_command { HermeticBatch, gunbc_test_batch_invocation_words, gunbc_test_batch_hermetic_spelling, gunbc_test_eval_step_standing_words }
 import gunbc.cli_invoke { invocation_words_bare }
 import extdeps.tools.grep { grep_whole_line_quiet_arguments }
-import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments, cat_file_command }
+import extdeps.tools.gnu_coreutils { printenv_arguments, test_path_absent_arguments, test_path_not_writable_arguments, echo_arguments, cat_file_command, wc_bytes_arguments, chmod_mode_arguments }
+import extdeps.tools.sha256sum { sha256sum_binary_path, sha256sum_file_arguments, sha256sum_check_status_arguments }
 import extdeps.tools.diffutils { cmp_bytes_arguments }
 import extdeps.tools.netcat_openbsd { nc_unix_stream_half_close_arguments }
 import extdeps.systemd { SystemdUnitProperty, StandardInputProperty, StandardOutputProperty, LimitFSIZEProperty, RuntimeMaxSecProperty }
@@ -47,7 +48,9 @@ import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_cpu_budget_for,
   RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
+  restricted_compile_measured_binary_bytes,
 }
+import gunbc.materialization_store_budgets { materialization_store_compute_work_budget_policy }
 
 // THE RESTRICTED COMPILE ROUTE'S UNITS: THE START RULE AS FILES ROOT INSTALLS.
 //
@@ -72,6 +75,30 @@ data restricted_compile_socket_unit_name: NonEmptyStr = "gunbc-compile.socket"
 data restricted_compile_service_template_name: NonEmptyStr = "gunbc-compile@.service"
 data restricted_compile_slice_unit_name: NonEmptyStr = "gunbcbuild.slice"
 data restricted_compile_socket_path: NonEmptyStr = "/run/gunbc-compile.sock"
+// THE BUILD UNIT'S SOCKET AND TEMPLATE (gunbc.design_ruling restricted_compile_build_reuse_operator_approved_2026_12_09):
+// a second root-owned socket whose per-connection unit builds gunbc from the build slice and returns the binary. The
+// compile socket's unit above builds nothing; it runs the one operation with a binary the service supplies.
+data restricted_compile_build_socket_unit_name: NonEmptyStr = "gunbc-build.socket"
+data restricted_compile_build_service_template_name: NonEmptyStr = "gunbc-build@.service"
+data restricted_compile_build_socket_path: NonEmptyStr = "/run/gunbc-build.sock"
+
+// THE TWO UNITS, BY WHAT THEY DO. The build unit receives the build slice and its identity file
+// (gunbc.compute.restricted_compile_source restricted_compile_build_archive_members), runs cargo, and answers with the
+// binary; the operation unit receives the submitted tree, the request files and a binary the service read verified
+// from its store, and runs the compile or the claim run with it. Neither does the other's work: the build unit has no
+// compile line and no path or claims file, and
+// the operation unit has no cargo, no toolchain in its view and no cargo environment.
+type RestrictedCompileUnitKind
+  = RestrictedBuildUnit
+  | RestrictedOperationUnit
+
+fn restricted_compile_kind_template_name(kind: RestrictedCompileUnitKind) -> NonEmptyStr {
+  match kind { RestrictedBuildUnit => restricted_compile_build_service_template_name  RestrictedOperationUnit => restricted_compile_service_template_name }
+}
+
+fn restricted_compile_kind_socket_path(kind: RestrictedCompileUnitKind) -> NonEmptyStr {
+  match kind { RestrictedBuildUnit => restricted_compile_build_socket_path  RestrictedOperationUnit => restricted_compile_socket_path }
+}
 data restricted_compile_install_root: NonEmptyStr = "/opt/gunbc-compile"
 
 // THE APPROVED COPIES THE START CHECKS COMPARE AGAINST, root-owned beside the bundles.
@@ -126,13 +153,20 @@ fn restricted_compile_claims_member() -> String { concat(restricted_compile_requ
 fn restricted_compile_identity_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_identity_member()], "") }
 fn restricted_compile_path_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_path_member()], "") }
 fn restricted_compile_claims_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_claims_member()], "") }
+// THE SUPPLIED BINARY AND ITS DIGEST LINE, two more request members of the operation unit's archive: the gunbc the
+// service read verified from its store, and the one sha256sum check line naming it, which the unit checks before it
+// runs anything with it.
+fn restricted_compile_binary_member() -> String { concat(restricted_compile_request_dir_member as String, "/gunbc") }
+fn restricted_compile_binary_digest_member() -> String { concat(restricted_compile_request_dir_member as String, "/gunbc.sha256") }
+fn restricted_compile_binary_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_binary_member()], "") }
+fn restricted_compile_binary_digest_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_binary_digest_member()], "") }
 
 // THE TREE RECEIPT THE COMPILER NEEDS TO NAME ITS WORKSPACE. The unpacked tree has no .git, so the seed
 // does not find its workspace root by walking up (v1_compiler.cli_run workspace_root_resolve). It takes
 // the root from GUNBC_WORKSPACE_ROOT instead, and accepts it only when that directory holds dag/ and the
 // file named by release_locus_tree_receipt_name -- a release locus' receipt
 // (gunbc.cli_run_workspace_root_scaffold). The service writes that receipt into the archive as one more
-// request member (gunbc.compute.restricted_compile_serve restricted_compile_build), so the root the
+// request member (gunbc.compute.restricted_compile_serve restricted_compile_operate), so the root the
 // compiler is handed is the tree it was keyed on and nothing creates a file inside the unit. A submitted
 // path can never be the receipt: the source admission reserves it (gunbc.compute.restricted_compile_source
 // restricted_compile_path_admission).
@@ -184,8 +218,10 @@ fn restricted_compile_attribution_prefix() -> String { join(["0::/", restricted_
 // template's suffix. For a Unix socket systemd names the instance <connection number>-<peer pid>-<peer uid>
 // (gunbc-compile@<n>-<pid>-<uid>.service), so the instance is three decimal fields.
 // Anything else is not a unit this socket started, and names nothing.
-fn restricted_compile_unit_of_attribution(line: String) -> NonEmptyStr? {
-  let stem = match split(s: restricted_compile_service_template_name as String, delimiter: "@") |> first { Present { value: x } => concat(x, "@")  Absent => "" }
+// The unit is one of the template of the KIND the service connected to: an answer from the operation socket that
+// names a build unit names nothing, and the other way round.
+fn restricted_compile_unit_of_attribution(line: String, kind: RestrictedCompileUnitKind) -> NonEmptyStr? {
+  let stem = match split(s: restricted_compile_kind_template_name(kind: kind) as String, delimiter: "@") |> first { Present { value: x } => concat(x, "@")  Absent => "" }
   let suffix = ".service"
   let prefix = restricted_compile_attribution_prefix()
   if stem == "" || !starts_with(s: line, prefix: prefix) {
@@ -213,6 +249,8 @@ data restricted_compile_test_program: NonEmptyStr = "/usr/bin/test"
 data restricted_compile_grep_program: NonEmptyStr = "/usr/bin/grep"
 data restricted_compile_nc_program: NonEmptyStr = "/usr/bin/nc"
 data restricted_compile_echo_program: NonEmptyStr = "/usr/bin/echo"
+data restricted_compile_wc_program: NonEmptyStr = "/usr/bin/wc"
+data restricted_compile_chmod_program: NonEmptyStr = "/usr/bin/chmod"
 // THE C COMPILER AND LINKER BY ITS REAL PATH. /usr/bin/cc is a link through /etc/alternatives, which the
 // unit's root does not hold (only /usr and /lib are bound), so it does not resolve inside the unit;
 // /usr/bin/gcc is the program itself.
@@ -268,11 +306,21 @@ fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
     tasks: 4096,
     stop_seconds: second_count(s: compute_unit_stop_timeout) as Int,
     output_bytes: 16777216,
+    build_output_bytes: (byte_size_count(b: materialization_store_compute_work_budget_policy) as Int) / restricted_compile_stored_builds_per_family_budget,
     free_disk_floor: restricted_compile_least_free_disk_floor,
   }
 }
 
-// EVERY LIMIT POSITIVE AND NONE ABOVE ITS MAXIMUM, AND THE FREE-DISK FLOOR NOT BELOW ITS LEAST. A limit of
+// POLICY, NAMED AS POLICY: the stored builds the compute_work family budget must hold at once
+// (gunbc.materialization_store_budgets materialization_store_compute_work_budget_policy). A build record is its
+// binary, so the build unit's output bound may be at most this share of the family: one stored build per build
+// slot a host carries today, with the compile answers' records beside them. A bound above it would let the
+// builds in flight evict each other's records between commit and read, which the dependency read refuses.
+data restricted_compile_stored_builds_per_family_budget: Int = 8
+
+// EVERY LIMIT POSITIVE AND NONE ABOVE ITS MAXIMUM, AND THE FREE-DISK FLOOR NOT BELOW ITS LEAST. The build unit's
+// output bound has a least as well: the measured binary plus the log's bound, below which every build's answer
+// would reach its bound and no build could ever be stored. A limit of
 // zero is no build at all, and a raised limit or a lowered floor is a change to the rule, which needs its
 // own approval.
 fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) -> Bool {
@@ -282,6 +330,7 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
     && limits.tasks > 0 && limits.tasks <= max.tasks
     && limits.stop_seconds > 0 && limits.stop_seconds <= max.stop_seconds
     && limits.output_bytes > 0 && limits.output_bytes <= max.output_bytes
+    && limits.build_output_bytes >= restricted_compile_measured_binary_bytes + limits.output_bytes && limits.build_output_bytes <= max.build_output_bytes
     && byte_size_count(b: limits.free_disk_floor) >= byte_size_count(b: max.free_disk_floor)
 }
 
@@ -320,7 +369,7 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
         Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits)" }
         Present { value: l } =>
           if !restricted_compile_limits_within_maximums(limits: l) {
-            RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum, or the free-disk floor is below its least" }
+            RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum, or the free-disk floor or the build output bound is below its least" }
           } else {
             RestrictedCompileApproved { bundle: b, limits: l }
           }
@@ -350,6 +399,25 @@ fn restricted_compile_slots_admitted(slots: Nat) -> Bool {
 // the per-command time was derived from that term less the lease margin.
 fn restricted_compile_transfer_seconds(limits: RestrictedCompileLimits, command_seconds: Int) -> Int {
   restricted_compile_slow_commands * command_seconds + limits.stop_seconds
+}
+
+// A REQUEST THAT MUST BUILD RUNS TWO UNITS UNDER ITS ONE SEAT, one after the other: the build unit's transfer and then
+// the operation unit's, each bounded as above. So the seat's term on that path is both, and it must fit the term less
+// the lease margin exactly as one transfer did; a per-command time whose two transfers do not fit refuses the render.
+// A request whose build is stored runs the operation unit alone, under one transfer's term.
+fn restricted_compile_miss_seconds(limits: RestrictedCompileLimits, command_seconds: Int) -> Int {
+  2 * restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)
+}
+
+// THE LARGEST PER-COMMAND TIME WHOSE MISS PATH FITS ONE SEAT: half the term less the margin holds one transfer, less
+// its stop time, shared by its slow commands. It is below the lease maximum (restricted_compile_command_seconds_maximum),
+// which bounds one transfer and the time rule's two derived times; a time between the two refuses the render.
+fn restricted_compile_miss_command_seconds_maximum(limits: RestrictedCompileLimits) -> Int {
+  (((compute_reservation_term_seconds as Int) - (compute_unit_lease_margin() as Int)) / 2 - limits.stop_seconds) / restricted_compile_slow_commands
+}
+
+fn restricted_compile_miss_admitted(limits: RestrictedCompileLimits, command_seconds: Int) -> Bool {
+  command_seconds <= restricted_compile_miss_command_seconds_maximum(limits: limits)
 }
 
 // ── COMMAND LINES ───────────────────────────────────────────────────────────────────────────────────
@@ -423,7 +491,8 @@ fn restricted_compile_check_commands(slice: RestrictedCompileSliceBounds) -> Lis
     rc_step(name: "kernel-release", command: rc_cmp(a: "/proc/sys/kernel/osrelease", b: restricted_compile_approved_kernel_release())),
     rc_step(name: "no-home", command: rc_absent(path: "/home")),
     rc_step(name: "no-host-accounts", command: rc_absent(path: "/etc/passwd")),
-    rc_step(name: "no-build-socket", command: rc_absent(path: restricted_compile_socket_path as String)),
+    rc_step(name: "no-compile-socket", command: rc_absent(path: restricted_compile_socket_path as String)),
+    rc_step(name: "no-build-socket", command: rc_absent(path: restricted_compile_build_socket_path as String)),
     rc_step(name: "no-manager-socket", command: rc_absent(path: "/run/systemd/private")),
     rc_step(name: "no-bus", command: rc_absent(path: "/run/dbus")),
     rc_step(name: "no-user-runtime", command: rc_absent(path: "/run/user")),
@@ -443,19 +512,41 @@ fn restricted_compile_unpack_step() -> RestrictedCompileStartStep {
   rc_step(name: "unpack", command: concat([restricted_compile_tar_program as String], tar_extract_stdin_unowned_arguments(into_directory: restricted_compile_unpack_dir as String)))
 }
 
-// EVERY STEP'S NAME, IN THE ORDER THE UNIT RUNS THEM: the labels a complete answer opens with. The names do
-// not depend on the bounds the checks compare against, so any bounds list them; one build's are used.
-fn restricted_compile_start_step_names() -> List<String> {
-  let one = restricted_compile_slice_bounds(limits: restricted_compile_limit_maximums(), slots: 1)
-  map(concat(restricted_compile_check_commands(slice: one), [restricted_compile_unpack_step()]), st => st.name as String)
+// THE OPERATION UNIT'S TWO STEPS ON THE SUPPLIED BINARY, after the unpack and before anything runs it: its bytes are
+// checked against the digest line the service wrote (sha256sum --status, so a match prints nothing into the answer),
+// and only then is it made executable -- the archive's members all carry one fixed mode and the unpack keeps none, so
+// the binary is not runnable until this step, which follows the check.
+fn restricted_compile_binary_steps() -> List<RestrictedCompileStartStep> {
+  [
+    rc_step(name: "binary-digest", command: concat([sha256sum_binary_path as String], sha256sum_check_status_arguments(list_file: restricted_compile_binary_digest_file()))),
+    rc_step(name: "binary-mode", command: concat([restricted_compile_chmod_program as String], chmod_mode_arguments(octal_mode: "0500", path: restricted_compile_binary_file()))),
+  ]
 }
 
-// THE COMMANDS THAT RUN AFTER THE UNPACK: start marker, build, then the one operation the request names -- the
-// compile of its entry, or the hermetic claim run of its labels (gunbc.design_ruling
-// restricted_compile_hermetic_claims_operator_approved_2026_12_07). The service writes both request files and
-// exactly one holds items, so -r runs exactly one of the two lines and the other runs nothing
-// (extdeps.tools.findutils xargs_nul_items_appended_unless_empty_arguments): one fixed unit, and still three slow
-// commands (unpack, build, the operation).
+// EVERY LABELLED STEP A UNIT OF THIS KIND RUNS, IN ORDER: the checks, the unpack, and for the operation unit the two
+// steps on its supplied binary.
+fn restricted_compile_kind_start_steps(kind: RestrictedCompileUnitKind, slice: RestrictedCompileSliceBounds) -> List<RestrictedCompileStartStep> {
+  concat(concat(restricted_compile_check_commands(slice: slice), [restricted_compile_unpack_step()]), match kind {
+    RestrictedBuildUnit => []
+    RestrictedOperationUnit => restricted_compile_binary_steps()
+  })
+}
+
+// EVERY STEP'S NAME, IN THE ORDER THE UNIT RUNS THEM: the labels a complete answer opens with. The names do
+// not depend on the bounds the checks compare against, so any bounds list them; one build's are used.
+fn restricted_compile_kind_start_step_names(kind: RestrictedCompileUnitKind) -> List<String> {
+  let one = restricted_compile_slice_bounds(limits: restricted_compile_limit_maximums(), slots: 1)
+  map(restricted_compile_kind_start_steps(kind: kind, slice: one), st => st.name as String)
+}
+
+
+// THE OPERATION UNIT'S COMMANDS AFTER ITS LABELLED STEPS: the start marker, then the one operation the request names
+// -- the compile of its entry, or the hermetic claim run of its labels (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07) -- run with the SUPPLIED binary, which the steps
+// before checked and made executable. It builds nothing (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09): no cargo line, no toolchain bound into its view. The
+// service writes both request files and exactly one holds items, so -r runs exactly one of the two lines and the other
+// runs nothing (extdeps.tools.findutils xargs_nul_items_appended_unless_empty_arguments).
 //
 // THE CLAIM LINE IS ROOT'S TEXT UP TO ITS OPERANDS. It is the local route's own claim argv
 // (gunbc.compute.work_provider_local compute_claim_argv): `gunbc test`, the source roots and the hermetic flag,
@@ -464,34 +555,18 @@ fn restricted_compile_start_step_names() -> List<String> {
 // //test/claim/, so none can be read as an option. The claims file holds ONE LINE PER MODULE, its labels separated by
 // one space, and xargs runs one `gunbc test` per line, one after another (gunbc.design_ruling
 // restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08): the modules of one request
-// share one build, and each module's run is its own process, so the unit's memory holds one module's run at a time.
+// share one binary, and each module's run is its own process, so the unit's memory holds one module's run at a time.
 // The labels need no quoting (the request's words are portable argv tokens), so xargs' line reading splits them
 // exactly. -t writes each module's command line before that module's run starts and only after the previous one
 // exited (restricted_compile_claim_trace_line), which is how an answer cut short says which module was running.
-//
-// The build's job count is the unit's own CPU bound, the same `limits.cpu` its CPUQuota is rendered from, and
-// it is passed on cargo's command line. Cargo runs in the unpacked tree, so without the flag it would take the
-// count from that tree's `.cargo/config.toml` (`[build] jobs`). The command line outranks every config file, so
-// no submitted tree changes how parallel the build is.
 fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
-  let cargo_build = concat(
-    skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
-    cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
-  )
   [
     concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
-    concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
-      items_file: restricted_compile_identity_file(),
-      command: concat(
-        [restricted_compile_env_program as String, xargs_replace_token, restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
-        cargo_build,
-      ),
-    )),
     concat([restricted_compile_xargs_program as String], xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
       items_per_run: 1,
       command: [
-        restricted_compile_built_gunbc(), "compile",
+        restricted_compile_binary_file(), "compile",
         "--source-root", "dag", "--source-root", "src/v2",
         "--output-dir", restricted_compile_output_dir(),
         "--target", "dag",
@@ -505,9 +580,51 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: Res
   ]
 }
 
+// THE BUILD UNIT'S COMMANDS AFTER THE UNPACK: the start marker, the build, then the binary itself and a TRAILER the
+// service reads from the end of the answer. The binary is written raw (cat) and followed by one newline (echo with no
+// words), so the trailer starts on a line of its own whatever the binary's last byte; the trailer is the binary's byte
+// count (wc -c) and its SHA-256 (sha256sum), one line each, and the three end markers follow it. A failed build stops
+// at the cargo line, so its answer holds no binary and no trailer. The service never reads the binary into its own
+// memory: it splits the answer by exec (gunbc.compute.restricted_compile_serve restricted_compile_build_answer_split).
+//
+// The build's job count is the unit's own CPU bound, the same `limits.cpu` its CPUQuota is rendered from, and
+// it is passed on cargo's command line. Cargo runs in the unpacked tree, so without the flag it would take the
+// count from that tree's `.cargo/config.toml` (`[build] jobs`). The command line outranks every config file, so
+// no submitted tree changes how parallel the build is.
+fn restricted_compile_build_main_commands(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
+  let cargo_build = concat(
+    skip(xs: argv_words(command: cargo_build_release_bin_offline_command(package: "v1-compiler", bin: "gunbc")), n: 1),
+    cargo_build_jobs_flag(count: hardware_thread_count_value(t: limits.cpu) as Int),
+  )
+  [
+    concat([restricted_compile_printenv_program as String], printenv_arguments(names: [restricted_compile_start_marker_variable])),
+    // THE BUILD'S IDENTITY STAMP COMES FROM THE REQUEST'S IDENTITY FILE, the one request file the build unit is handed
+    // (gunbc.compute.restricted_compile_source restricted_compile_build_archive_members): the unpacked tree has no .git,
+    // and the seed's build script stamps GUNBC_BUILD_IDENTITY from GUNBC_MATERIALIZED_TREE_IDENTITY when it is set.
+    concat([restricted_compile_xargs_program as String], xargs_each_nul_item_replaced_arguments(
+      items_file: restricted_compile_identity_file(),
+      command: concat(
+        [restricted_compile_env_program as String, xargs_replace_token, restricted_compile_bundle_cargo(bundle: bundle), "--config", restricted_compile_bundle_cargo_config(bundle: bundle)],
+        cargo_build,
+      ),
+    )),
+    concat([restricted_compile_cat_program as String], skip(xs: argv_words(command: cat_file_command(path: restricted_compile_built_gunbc())), n: 1)),
+    concat([restricted_compile_echo_program as String], echo_arguments(words: [])),
+    concat([restricted_compile_wc_program as String], wc_bytes_arguments(path: restricted_compile_built_gunbc())),
+    concat([sha256sum_binary_path as String], sha256sum_file_arguments(path: restricted_compile_built_gunbc())),
+  ]
+}
+
+fn restricted_compile_kind_main_commands(kind: RestrictedCompileUnitKind, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> List<List<String>> {
+  match kind {
+    RestrictedBuildUnit => restricted_compile_build_main_commands(bundle: bundle, limits: limits)
+    RestrictedOperationUnit => restricted_compile_main_commands(bundle: bundle, limits: limits)
+  }
+}
+
 fn restricted_compile_claim_command() -> List<String> {
   concat(
-    [restricted_compile_built_gunbc()],
+    [restricted_compile_binary_file()],
     concat(
       invocation_words_bare(words: gunbc_test_batch_invocation_words(operands: [], mode: HermeticBatch, source_roots: ["dag", "src/v2"])),
       concat(
@@ -527,7 +644,7 @@ fn restricted_compile_end_command() -> List<String> {
   concat([restricted_compile_printenv_program as String], printenv_arguments(names: restricted_compile_end_marker_variables))
 }
 
-// ── THE THREE UNITS ─────────────────────────────────────────────────────────────────────────────────
+// ── THE FIVE UNITS ─────────────────────────────────────────────────────────────────────────────────
 
 data restricted_compile_socket_mode: FileMode = FileMode {
   owner: PermissionBits { read: true, write: true, execute: false },
@@ -541,11 +658,11 @@ data restricted_compile_socket_mode: FileMode = FileMode {
 // THE SOCKET: root-owned, the restricted compile account its only non-root opener, at most the derived
 // count of connections at once (MaxConnections= refuses the next until one ends, systemd.socket(5)), one
 // service instance per connection, and no [Install] section -- it never starts at boot.
-fn restricted_compile_socket_unit(slots: Nat) -> SystemdUnitFile {
+fn restricted_compile_socket_unit(kind: RestrictedCompileUnitKind, slots: Nat) -> SystemdUnitFile {
   SocketUnitFile {
-    unit: [Description { text: "gunbc restricted compile: one build per connection" }],
+    unit: [Description { text: match kind { RestrictedBuildUnit => "gunbc restricted compile: one gunbc build per connection"  RestrictedOperationUnit => "gunbc restricted compile: one operation per connection" } }],
     socket: [
-      ListenStream { address: restricted_compile_socket_path },
+      ListenStream { address: restricted_compile_kind_socket_path(kind: kind) },
       SocketUser { name: fleet_posix_restricted_compile_user.name },
       SocketMode { mode: restricted_compile_socket_mode },
       SocketAccept { per_connection: true },
@@ -571,14 +688,16 @@ fn restricted_compile_slice_unit(slice: RestrictedCompileSliceBounds) -> Systemd
 }
 
 // THE PATHS BOUND READ-ONLY BACK ONTO THE EMPTY ROOT: the system's programs and libraries, the approved
-// bundle, the approved copies the start checks compare against, and the slice's own cgroup.
-fn restricted_compile_read_only_binds(bundle: RestrictedCompileBundle) -> List<NonEmptyStr> {
-  [
-    "/usr", "/lib",
-    restricted_compile_bundle_root(bundle: bundle) as NonEmptyStr,
+// bundle (the build unit's only -- the operation unit builds nothing and has no toolchain in its view), the approved
+// copies the start checks compare against, and the slice's own cgroup.
+fn restricted_compile_read_only_binds(kind: RestrictedCompileUnitKind, bundle: RestrictedCompileBundle) -> List<NonEmptyStr> {
+  concat(concat(
+    ["/usr", "/lib"],
+    match kind { RestrictedBuildUnit => [restricted_compile_bundle_root(bundle: bundle) as NonEmptyStr]  RestrictedOperationUnit => [] },
+  ), [
     restricted_compile_approved_dir() as NonEmptyStr,
     join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "") as NonEmptyStr,
-  ]
+  ])
 }
 
 fn rc_exec(setting: SystemdExecSetting) -> SystemdServiceDirective {
@@ -595,7 +714,7 @@ fn rc_exec(setting: SystemdExecSetting) -> SystemdServiceDirective {
 // every other setting is one of the closed exec settings no directive spells. Measured on systemd 255.4
 // with DynamicUser=yes before it was adopted: every start check below holds, gcc and the bundle's rustc
 // run, and /dev/shm is empty and not writable.
-fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdServiceDirective> {
+fn restricted_compile_sandbox(kind: RestrictedCompileUnitKind, bundle: RestrictedCompileBundle) -> List<SystemdServiceDirective> {
   concat(concat(
     [
       rc_exec(setting: ExecDynamicUser),
@@ -605,7 +724,7 @@ fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdSe
       rc_exec(setting: ExecSystemCallDeny { calls: ["io_uring_setup", "io_uring_enter", "io_uring_register"] }),
       rc_exec(setting: ExecRootDirectory { path: restricted_compile_empty_root() as NonEmptyStr }),
     ],
-    map(restricted_compile_read_only_binds(bundle: bundle), p => BindReadOnlyPaths { source: p }),
+    map(restricted_compile_read_only_binds(kind: kind, bundle: bundle), p => BindReadOnlyPaths { source: p }),
   ), [
     rc_exec(setting: ExecMountApiVfs),
     rc_exec(setting: ExecPrivateDevices),
@@ -619,6 +738,20 @@ fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdSe
     rc_exec(setting: ExecLimitCore { bytes: 0 }),
     rc_exec(setting: ExecStandardInputSocket),
   ])
+}
+
+// THE OPERATION UNIT'S ENVIRONMENT has no toolchain: the system's programs on PATH, its own temporary directories, and
+// the workspace the compiler is handed.
+fn restricted_compile_kind_environment_assignments(kind: RestrictedCompileUnitKind, bundle: RestrictedCompileBundle) -> List<String> {
+  match kind {
+    RestrictedBuildUnit => restricted_compile_environment_assignments(bundle: bundle)
+    RestrictedOperationUnit => [
+      "PATH=/usr/bin",
+      concat("HOME=", restricted_compile_scratch_dir as String),
+      concat("TMPDIR=", restricted_compile_scratch_dir as String),
+      join([gunbc_workspace_root_env_name, "=", restricted_compile_unpack_dir as String], ""),
+    ]
+  }
 }
 
 fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle) -> List<String> {
@@ -656,21 +789,22 @@ fn rc_labelled(step: RestrictedCompileStartStep) -> List<List<String>> {
   [restricted_compile_step_label_command(step: step), step.command]
 }
 
-fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, slots: Nat) -> RestrictedCompileServiceRendering {
+fn restricted_compile_service_unit(kind: RestrictedCompileUnitKind, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, slots: Nat) -> RestrictedCompileServiceRendering {
   let checks = concat([restricted_compile_attribution_command()], flat_map(restricted_compile_check_commands(slice: restricted_compile_slice_bounds(limits: limits, slots: slots)), st => rc_labelled(step: st)))
-  let mains = concat(rc_labelled(step: restricted_compile_unpack_step()), restricted_compile_main_commands(bundle: bundle, limits: limits))
+  let after_unpack = match kind { RestrictedBuildUnit => []  RestrictedOperationUnit => restricted_compile_binary_steps() }
+  let mains = concat(concat(rc_labelled(step: restricted_compile_unpack_step()), flat_map(after_unpack, st => rc_labelled(step: st))), restricted_compile_kind_main_commands(kind: kind, bundle: bundle, limits: limits))
   let all_commands = concat(concat(checks, mains), [restricted_compile_end_command()])
   match all_commands |> filter(ws => match restricted_compile_command_line(words: ws) { Absent => true  Present { value: _ } => false }) |> first {
     Present { value: bad } => RestrictedCompileServiceUnrenderable { command: join(bad, " ") }
     Absent => {
       RestrictedCompileServiceRendered { file: ServiceUnitFile {
         unit: [
-          Description { text: "gunbc restricted compile: build gunbc from the submitted source, compile one entry" },
+          Description { text: match kind { RestrictedBuildUnit => "gunbc restricted compile: build gunbc from the build slice and return it"  RestrictedOperationUnit => "gunbc restricted compile: run one operation with a supplied gunbc" } },
           UnitCollectMode { mode: CollectInactiveOrFailed },
         ],
         service: concat(concat(concat(
           [ServiceType { mode: OneshotMode }],
-          restricted_compile_sandbox(bundle: bundle),
+          restricted_compile_sandbox(kind: kind, bundle: bundle),
         ), concat(
           [
             ServiceStandardOutput { stream: OutputInherit },
@@ -689,7 +823,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
             // restricted_claim_run_outcomes), so the policy is the unit's own and not the host's default.
             ServiceOomPolicy { policy: OomPolicyStop },
           ],
-          map(restricted_compile_environment_assignments(bundle: bundle), a => Environment { assignment: a as NonEmptyStr }),
+          map(restricted_compile_kind_environment_assignments(kind: kind, bundle: bundle), a => Environment { assignment: a as NonEmptyStr }),
         )), concat(concat(
           map(checks, ws => ExecStartPre { command: rc_rendered_line(words: ws) }),
           map(mains, ws => ExecStart { command: rc_rendered_line(words: ws) }),
@@ -707,16 +841,22 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
 // stdout the answer file, LimitFSIZE= bounds that file at the returned-output limit, and RuntimeMaxSec=
 // bounds the wait at restricted_compile_transfer_seconds. nc -N half-closes after the archive, so the
 // build's tar reads end-of-file and the connection stays open for the answer.
-fn restricted_compile_transfer_command(unit: NonEmptyStr, archive: NonEmptyStr, answer: NonEmptyStr, limits: RestrictedCompileLimits, command_seconds: Int) -> SystemdRunCommandReading {
+// The build unit's answer carries the binary, so its file is bounded by the build output bound; the operation unit's
+// by the returned-output bound.
+fn restricted_compile_kind_output_bytes(kind: RestrictedCompileUnitKind, limits: RestrictedCompileLimits) -> Int {
+  match kind { RestrictedBuildUnit => limits.build_output_bytes  RestrictedOperationUnit => limits.output_bytes }
+}
+
+fn restricted_compile_transfer_command(kind: RestrictedCompileUnitKind, unit: NonEmptyStr, archive: NonEmptyStr, answer: NonEmptyStr, limits: RestrictedCompileLimits, command_seconds: Int) -> SystemdRunCommandReading {
   systemd_run_user_wait_file_streams_command(
     unit: unit,
     properties: [
       NamedUnitSetting { property: StandardInputProperty, value: concat("file:", archive as String) as NonEmptyStr },
       NamedUnitSetting { property: StandardOutputProperty, value: concat("truncate:", answer as String) as NonEmptyStr },
-      NamedUnitSetting { property: LimitFSIZEProperty, value: to_string(value: limits.output_bytes) as NonEmptyStr },
+      NamedUnitSetting { property: LimitFSIZEProperty, value: to_string(value: restricted_compile_kind_output_bytes(kind: kind, limits: limits)) as NonEmptyStr },
       NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) as NonEmptyStr },
     ],
-    command_argv: concat([restricted_compile_nc_program as String], nc_unix_stream_half_close_arguments(socket_path: restricted_compile_socket_path)),
+    command_argv: concat([restricted_compile_nc_program as String], nc_unix_stream_half_close_arguments(socket_path: restricted_compile_kind_socket_path(kind: kind))),
   )
 }
 
@@ -737,14 +877,22 @@ fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: Restri
     RestrictedCompileUnitsRefused { reason: concat("the per-command time is zero or above its maximum (restricted_compile_command_seconds_maximum): ", to_string(value: command_seconds)) }
   } else if !restricted_compile_slots_admitted(slots: slots) {
     RestrictedCompileUnitsRefused { reason: "the count of builds at once is zero (restricted_compile_concurrency_of)" }
+  } else if !restricted_compile_miss_admitted(limits: limits, command_seconds: command_seconds) {
+    RestrictedCompileUnitsRefused { reason: concat("a build and its operation do not fit one seat's term at this per-command time (restricted_compile_miss_seconds): ", to_string(value: command_seconds)) }
   } else {
-    match restricted_compile_service_unit(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
+    match restricted_compile_service_unit(kind: RestrictedBuildUnit, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
       RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
-      RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
-        RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },
-        RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: serialize_systemd_unit_file(file: file) },
-        RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: restricted_compile_slice_bounds(limits: limits, slots: slots))) },
-      ] }
+      RestrictedCompileServiceRendered { file: build } =>
+        match restricted_compile_service_unit(kind: RestrictedOperationUnit, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
+          RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
+          RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
+            RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(kind: RestrictedOperationUnit, slots: slots)) },
+            RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: serialize_systemd_unit_file(file: file) },
+            RestrictedCompileUnitText { name: restricted_compile_build_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(kind: RestrictedBuildUnit, slots: slots)) },
+            RestrictedCompileUnitText { name: restricted_compile_build_service_template_name, text: serialize_systemd_unit_file(file: build) },
+            RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: restricted_compile_slice_bounds(limits: limits, slots: slots))) },
+          ] }
+        }
     }
   }
 }
