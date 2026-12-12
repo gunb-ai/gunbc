@@ -5709,9 +5709,18 @@ fn roster_tag_ctx_provable(m: Node, scrutiny: RosterTagScrutiny, spans: SpanInde
 // atom shares it) and each own field pattern's start (its head atom shares it), where OWN means the
 // match that names the arm/field pattern most tightly is `m` -- arms and patterns of a nested match
 // in an arm's body belong to the INNER match and are decided against ITS scrutinee.
-fn roster_tag_ctx_toplevel_starts(m: Node, subs: List<Node>, matches: List<Node>, spans: SpanIndex) -> List<Int> {
+// The whole-file arm ranges, field-pattern ranges and atom starts are read ONCE per context and
+// filtered per match by containment; per-match work must never be a subtree walk (the interpreter's
+// cost is proportional to walks x matches, and the aggregate label's real route reaches every home file).
+type RosterTagWalk {
+  arms: List<RosterByteRange>
+  fps: List<RosterByteRange>
+  atom_starts: List<Int>
+}
+
+fn roster_tag_ctx_walk(subs: List<Node>, spans: SpanIndex) -> RosterTagWalk {
   let arms = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
-    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_match_arm) && roster_tag_ctx_in_match_of(x: n, m: m, matches: matches, spans: spans) {
+    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_match_arm) {
       match roster_tag_ctx_range(node: n, spans: spans) {
         Absent => acc
         Present { value: r } => list_snoc_item(xs: acc, item: r)
@@ -5721,7 +5730,7 @@ fn roster_tag_ctx_toplevel_starts(m: Node, subs: List<Node>, matches: List<Node>
     }
   })
   let fps = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
-    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_field_pattern) && roster_tag_ctx_in_match_of(x: n, m: m, matches: matches, spans: spans) {
+    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_field_pattern) {
       match roster_tag_ctx_range(node: n, spans: spans) {
         Absent => acc
         Present { value: r } => list_snoc_item(xs: acc, item: r)
@@ -5730,36 +5739,66 @@ fn roster_tag_ctx_toplevel_starts(m: Node, subs: List<Node>, matches: List<Node>
       acc
     }
   })
-  let bare_atom_starts = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
+  let atom_starts = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
     match roster_tag_ctx_atom_symbol(node: n) {
       Absent => acc
       Present { value: _ } =>
         match roster_tag_ctx_range(node: n, spans: spans) {
           Absent => acc
-          Present { value: nr } => if roster_tag_ctx_in_match_of(x: n, m: m, matches: matches, spans: spans) { list_snoc_item(xs: acc, item: nr.start) } else { acc }
+          Present { value: nr } => list_snoc_item(xs: acc, item: nr.start)
         }
     }
   })
-  let arm_starts = fold_list(xs: arms, empty: [], cons: fn(acc, ar) {
-    let bare = fold_list(xs: bare_atom_starts, empty: false, cons: fn(hit, at) { hit || at == ar.start })
-    if bare { list_snoc_item(xs: acc, item: ar.start) } else { acc }
-  })
-  fold_list(xs: fps, empty: arm_starts, cons: fn(acc, fr) {
-    let in_own_arm = fold_list(xs: arms, empty: false, cons: fn(hit, ar) { hit || roster_tag_ctx_inside(inner: fr, outer: ar) })
-    let nested_in_fp = fold_list(xs: fps, empty: false, cons: fn(hit, gor) {
-      hit || ((gor.start < fr.start || gor.end > fr.end) && roster_tag_ctx_inside(inner: fr, outer: gor))
-    })
-    if in_own_arm && !nested_in_fp { list_snoc_item(xs: acc, item: fr.start) } else { acc }
-  })
+  RosterTagWalk { arms: arms, fps: fps, atom_starts: atom_starts }
+}
+
+fn roster_tag_ctx_toplevel_starts(m: Node, walk: RosterTagWalk, matches: List<Node>, spans: SpanIndex) -> List<Int> {
+  match roster_tag_ctx_range(node: m, spans: spans) {
+    Absent => []
+    Present { value: mr } =>
+      let arms = fold_list(xs: walk.arms, empty: [], cons: fn(acc, ar) {
+        if roster_tag_ctx_inside(inner: ar, outer: mr) { list_snoc_item(xs: acc, item: ar) } else { acc }
+      })
+      let own_arms = fold_list(xs: arms, empty: [], cons: fn(acc, ar) {
+        let innermost = roster_tag_ctx_owner_range(ar, matches, spans)
+        match innermost {
+          Present { value: ir } => if ir.start == mr.start && ir.end == mr.end { list_snoc_item(xs: acc, item: ar) } else { acc }
+          Absent => acc
+        }
+      })
+      let own_fps = fold_list(xs: walk.fps, empty: [], cons: fn(acc, fr) {
+        if !(roster_tag_ctx_inside(inner: fr, outer: mr)) {
+          acc
+        } else {
+          let innermost = roster_tag_ctx_owner_range(fr, matches, spans)
+          match innermost {
+            Present { value: ir } => if ir.start == mr.start && ir.end == mr.end { list_snoc_item(xs: acc, item: fr) } else { acc }
+            Absent => acc
+          }
+        }
+      })
+      let arm_starts = fold_list(xs: own_arms, empty: [], cons: fn(acc, ar) {
+        let bare = fold_list(xs: walk.atom_starts, empty: false, cons: fn(hit, at) { hit || at == ar.start })
+        if bare { list_snoc_item(xs: acc, item: ar.start) } else { acc }
+      })
+      fold_list(xs: own_fps, empty: arm_starts, cons: fn(acc, fr) {
+        let in_own_arm = fold_list(xs: own_arms, empty: false, cons: fn(hit, ar) { hit || roster_tag_ctx_inside(inner: fr, outer: ar) })
+        let nested_in_fp = fold_list(xs: own_fps, empty: false, cons: fn(hit, gor) {
+          hit || ((gor.start < fr.start || gor.end > fr.end) && roster_tag_ctx_inside(inner: fr, outer: gor))
+        })
+        if in_own_arm && !nested_in_fp { list_snoc_item(xs: acc, item: fr.start) } else { acc }
+      })
+  }
 }
 
 fn roster_tag_context(parse_root: Node, spans: SpanIndex, call: String, to: String, ret_head: String) -> RosterTagContext {
   let subs = node_subtree_nodes(root: parse_root)
   let matches = fold_list(xs: subs, empty: [], cons: fn(acc, n) { if roster_tag_ctx_is_match(node: n) { list_snoc_item(xs: acc, item: n) } else { acc } })
   let scrutiny = roster_tag_ctx_scrutiny(parse_root: parse_root, spans: spans, call: call, to: to)
+  let walk = roster_tag_ctx_walk(subs: subs, spans: spans)
   let starts = fold_list(xs: matches, empty: [], cons: fn(acc, m) {
     if roster_tag_ctx_provable(m: m, scrutiny: scrutiny, spans: spans, ret_head: ret_head) {
-      list_append(left: acc, right: roster_tag_ctx_toplevel_starts(m: m, subs: subs, matches: matches, spans: spans))
+      list_append(left: acc, right: roster_tag_ctx_toplevel_starts(m: m, walk: walk, matches: matches, spans: spans))
     } else {
       acc
     }
