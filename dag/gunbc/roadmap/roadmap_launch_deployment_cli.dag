@@ -33,6 +33,9 @@ import gunbc.fleet.fleet_converge_receipt {
   read_fleet_converge_plan_receipt_at, FleetConvergePlanReceiptDecoded, FleetConvergePlanReceiptUnreadable,
   read_fleet_converge_apply_receipt_at, FleetConvergeApplyReceiptDecoded, FleetConvergeApplyReceiptUnreadable,
 }
+import gunbc.fleet.fleet_plan_artifact_location {
+  resolve_fleet_converge_plan_artifact_dir, Resolved, EnvAbsent, EnvEmpty,
+}
 import gunbc.fleet.fleet_converge_plan_cli { observe_host_short_wet }
 import gunbc.live_deploy.apply_receipt {
   live_deploy_apply_receipt_artifact_path_for,
@@ -650,9 +653,13 @@ fn rlm_launch_deployment_receipt_bound(
   let routed_base = rlm_routed_base_url(spec: spec)
   let opened = window_snapshot(context: context, instance: instance, routed_base: routed_base)
   let origin_main = read_remote_main_hex()
-  let plan = match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path) {
-    FleetConvergePlanReceiptDecoded { receipt: p } => PlanReceiptRead { receipt: p }
-    FleetConvergePlanReceiptUnreadable { reason: why } => PlanReceiptUnreadable { reason: why }
+  let plan = match resolve_fleet_converge_plan_artifact_dir() {
+    EnvAbsent { env_name } => PlanReceiptUnreadable { reason: join(["ArtifactDirEnvAbsent: ", env_name], "") }
+    EnvEmpty { env_name } => PlanReceiptUnreadable { reason: join(["ArtifactDirEnvEmpty: ", env_name], "") }
+    Resolved { dir } => match read_fleet_converge_plan_receipt_at(path: fleet_converge_plan_receipt_path(dir: dir)) {
+      FleetConvergePlanReceiptDecoded { receipt: p } => PlanReceiptRead { receipt: p }
+      FleetConvergePlanReceiptUnreadable { reason: why } => PlanReceiptUnreadable { reason: why }
+    }
   }
   let apply = match read_fleet_converge_apply_receipt_at(path: fleet_converge_apply_receipt_path) {
     FleetConvergeApplyReceiptDecoded { receipt: a } => ApplyReceiptRead { receipt: a }

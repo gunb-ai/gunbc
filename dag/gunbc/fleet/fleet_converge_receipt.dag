@@ -13,6 +13,8 @@ import extdeps.languages.json.parse {
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
+import gunbc.fleet.fleet_plan_artifact_location { fleet_converge_plan_artifact_file_path, fleet_converge_plan_receipt_file_name }
+
 import gunbc.actions_run_binding {
   ActionsRunBinding,
   actions_run_binding_json,
@@ -62,7 +64,9 @@ data fleet_converge_plan_receipt_schema: String = "fleet-converge-plan-receipt/v
 data fleet_converge_plan_receipt_schema_v2: String = "fleet-converge-plan-receipt/v2"
 data fleet_converge_apply_receipt_schema: String = "fleet-converge-apply-receipt/v1"
 
-data fleet_converge_plan_receipt_path: String = "/tmp/fleet-converge-plan/plan_receipt.json"
+fn fleet_converge_plan_receipt_path(dir: String) -> String {
+  fleet_converge_plan_artifact_file_path(dir: dir, file_name: fleet_converge_plan_receipt_file_name)
+}
 data fleet_converge_apply_receipt_dir: String = "/tmp/fleet-converge-apply"
 data fleet_converge_apply_receipt_path: String = "/tmp/fleet-converge-apply/apply_receipt.json"
 
@@ -499,9 +503,10 @@ type FleetConvergeReceiptWrite
   = ReceiptWritten { path: String }
   | ReceiptWriteRefused { path: String, error: String }
 
-fn write_fleet_converge_plan_receipt(r: FleetConvergePlanReceipt) -> FleetConvergeReceiptWrite {
-  let w = Filesystem.Write(path: fleet_converge_plan_receipt_path, content: serialize_json(v: fleet_converge_plan_receipt_json(r: r)))
-  if w.success { ReceiptWritten { path: fleet_converge_plan_receipt_path } } else { ReceiptWriteRefused { path: fleet_converge_plan_receipt_path, error: w.error } }
+fn write_fleet_converge_plan_receipt(dir: String, r: FleetConvergePlanReceipt) -> FleetConvergeReceiptWrite {
+  let path = fleet_converge_plan_receipt_path(dir: dir)
+  let w = Filesystem.Write(path: path, content: serialize_json(v: fleet_converge_plan_receipt_json(r: r)))
+  if w.success { ReceiptWritten { path: path } } else { ReceiptWriteRefused { path: path, error: w.error } }
 }
 
 fn write_fleet_converge_apply_receipt(r: FleetConvergeApplyReceipt) -> FleetConvergeReceiptWrite {
