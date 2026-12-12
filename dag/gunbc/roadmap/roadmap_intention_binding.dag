@@ -376,6 +376,10 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "derived-type-argument-inhabitance-root", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   serves(node: "nonempty-str-becomes-a-checked-nominal", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   serves(node: "brands-reached-by-checked-constructors", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
+  // generic-casts-in-host-effect-realize-closure-realize serves the same plan as a fourth sibling: its
+  // boundary cites "Serves gunbc.plans.derived_types_keep_their_name" (the v1 emit cast_realization_refusal on the
+  // host_effect_realize closure). Layer 0 -- it shares no prerequisite edge with the root/nonempty/brands chain.
+  serves(node: "generic-casts-in-host-effect-realize-closure-realize", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   // Heal's regeneration round (2026-11-22), first bound to gunbc.plans.read_set_convergence and since 2026-12-01 to
   // gunbc.plans.demand_engine_program, which subsumes it. Layer is edge depth.
   // Restructured 2026-12-03 (gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03): the check, then
@@ -505,7 +509,10 @@ data intention_terminals: List<IntentionTerminals> = [
   // roadmap_authority::declared_roadmap_edges, so the existing terminal and bindings remain correct.
   // A blanket alias retirement is not this intention's goal, and the equals form's existing behavior
   // does not settle reference syntax. The governing choice is cited by the plan, not invented here.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"), terminals: [nid(s: "brands-reached-by-checked-constructors")] },
+  // The generic-casts sibling has no prerequisite edge into the root <- nonempty <- brands chain (no
+  // dependency on the v2 brands realization), so it is its own terminal of the intention; without a
+  // terminal of its own it would sit off every path and bindings_all_on_a_path would refuse it.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"), terminals: [nid(s: "brands-reached-by-checked-constructors"), nid(s: "generic-casts-in-host-effect-realize-closure-realize")] },
   // demand_engine_program: the one-file bar is the intention's first done-when and the sink of its work items;
   // demand identity's one production per key, its cross-root decision, and the deletion of what it replaces are done-when (5), with no edge to the one-file bar.
   // Since 2026-12-01 (gunbc.design_ruling::ci_reuse_is_planned_in_the_demand_engine_program_2026_12_01) heal's lines of work,
