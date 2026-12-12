@@ -1931,6 +1931,22 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 .collect(),
         )
     };
+    // WHAT EACH ARM RAN ON, in the host's own words: the one staged door both arms started and the
+    // one resolved-program store they share. These are the only files this instrument put in place, so
+    // anything else a route reads while answering -- an instance's receipts dir, an event-log snapshot
+    // -- is the model's state, shared by the two arms and not staged by this instrument. The reader
+    // carries the string into a disagreement's verdict and never compares it.
+    let arms = match cli_run::resolved_program_store::store_root_beside(&staged_exe) {
+        Some(store) => format!(
+            "both arms ran the staged door {} with the resolved-program store {} (the only state this instrument staged)",
+            staged_exe.display(),
+            store.display()
+        ),
+        None => format!(
+            "both arms ran the staged door {} (its store has no parent directory)",
+            staged_exe.display()
+        ),
+    };
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
         JUDGE,
@@ -1948,6 +1964,10 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             (Some("boot2_receipt".to_string()), boot2_receipt),
             (Some("fresh_lines".to_string()), lines_value(&fresh_lines)),
             (Some("reuse_lines".to_string()), lines_value(&reuse_lines)),
+            (
+                Some("arms".to_string()),
+                crate::v1_interpreter::str_value(&arms),
+            ),
         ],
         true,
     );
@@ -2193,6 +2213,12 @@ fn run_interpreted_serve_parity_witness(
     };
     let value_list =
         |items: Vec<crate::v1_interpreter::Value>| crate::v1_interpreter::list_value(items);
+    // WHAT EACH ARM RAN ON, for a canned arm: nothing at all. This witness starts no door and stages
+    // no store -- the reader judged bytes the host supplied -- and the string says so, so a verdict
+    // that quotes its arms' state can never be mistaken for the real arm's account of a staged door.
+    let arms = String::from(
+        "canned arms: no door was started and no store was staged; the reader judged bytes the host supplied",
+    );
     let judgment = crate::v1_interpreter::run_in_context_with_args(
         &ctx,
         JUDGE,
@@ -2275,6 +2301,10 @@ fn run_interpreted_serve_parity_witness(
                         .map(|l| crate::v1_interpreter::str_value(l))
                         .collect(),
                 ),
+            ),
+            (
+                Some("arms".to_string()),
+                crate::v1_interpreter::str_value(&arms),
             ),
         ],
         true,
