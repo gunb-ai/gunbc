@@ -1,6 +1,6 @@
 module extdeps.rust.standalone_installer
 
-import std.types { NonEmptyStr, String }
+import std.types { NonEmptyStr, String, List }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
@@ -38,5 +38,20 @@ fn rust_standalone_install_command(unpacked_dir: String, prefix: String) -> Argv
   argv_command(
     program: rust_standalone_installer_program_at(path: concat(unpacked_dir, "/install.sh") as NonEmptyStr),
     arguments: [concat("--prefix=", prefix), "--disable-ldconfig"],
+  )
+}
+
+// THE INSTALLER'S COMPONENT SELECTION: `--components=<a>,<b>` installs only the named components of the
+// combined dist (the names its own `components` file lists -- rustc, cargo, rust-std-<target>, ...), so
+// a tree that needs a compiler and nothing else does not carry the documentation, the debugger scripts
+// or the analysis tools. The standard library's component is named for its target.
+fn rust_dist_std_component(target: NonEmptyStr) -> NonEmptyStr {
+  concat("rust-std-", target as String) as NonEmptyStr
+}
+
+fn rust_standalone_install_components_command(unpacked_dir: String, prefix: String, components: List<NonEmptyStr>) -> ArgvCommand {
+  argv_command(
+    program: rust_standalone_installer_program_at(path: concat(unpacked_dir, "/install.sh") as NonEmptyStr),
+    arguments: [concat("--prefix=", prefix), concat("--components=", join(map(components, c => c as String), ",")), "--disable-ldconfig"],
   )
 }

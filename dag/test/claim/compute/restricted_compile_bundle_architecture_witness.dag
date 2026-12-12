@@ -9,7 +9,7 @@ import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, X86_64, Un
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
 import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_e2d4b7, operator_host_srv15 }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle, restricted_compile_approved_bundles,
+  RestrictedCompileApprovedBundles, RestrictedCompileBundleBuild, RestrictedCompileBundle, restricted_compile_approved_bundles, RestrictedCompileBundleBuiltByTheRecipe,
   restricted_compile_bundle_for, RestrictedCompileBundleSelection, RestrictedCompileBundleSelected, RestrictedCompileNoBundleApproved,
   RestrictedCompileNoBundleForArchitecture, RestrictedCompileBundleArchitectureAmbiguous, restricted_compile_bundle_selection_refusal,
   restricted_compile_bundle_platform, RestrictedCompileBundlePlatform, restricted_compile_system_binds_for, restricted_compile_environment_assignments,
@@ -40,6 +40,8 @@ data w_x86_64: TargetTriple = TargetTriple { arch: X86_64, vendor: UnknownVendor
 data w_aarch64_musl: TargetTriple = TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Musl } }
 
 data w_lock_hex: String = "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0"
+// A digest for the builds' own fields, which selection never reads.
+data w_digest: Sha256Digest = Sha256Digest { hex: "fe6e0cefc7453d0ac1f0222f9ccc0b3f5bc4e7d1124849820f4a5d3642f5e6d0" }
 
 fn w_set(builds: List<RestrictedCompileBundleBuild>) -> RestrictedCompileApprovedBundles? {
   match sha256_hex_digest(hex: w_lock_hex) {
@@ -48,8 +50,8 @@ fn w_set(builds: List<RestrictedCompileBundleBuild>) -> RestrictedCompileApprove
   }
 }
 
-data w_build_a: RestrictedCompileBundleBuild = RestrictedCompileBundleBuild { triple: w_aarch64, version: "fixture-a" }
-data w_build_x: RestrictedCompileBundleBuild = RestrictedCompileBundleBuild { triple: w_x86_64, version: "fixture-a-x86_64-unknown-linux-gnu" }
+data w_build_a: RestrictedCompileBundleBuild = RestrictedCompileBundleBuild { triple: w_aarch64, version: "fixture-a", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: w_digest, archive_sha256: w_digest } }
+data w_build_x: RestrictedCompileBundleBuild = RestrictedCompileBundleBuild { triple: w_x86_64, version: "fixture-a-x86_64-unknown-linux-gnu", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: w_digest, archive_sha256: w_digest } }
 
 fn w_selected(s: RestrictedCompileBundleSelection) -> RestrictedCompileBundle? {
   match s { RestrictedCompileBundleSelected { bundle } => Present { value: bundle }  _ => none }
@@ -86,29 +88,35 @@ test fn an_architecture_without_a_build_refuses() -> Bool {
 
 // RED: two builds for one architecture is no choice at all.
 test fn two_builds_for_one_architecture_refuse() -> Bool {
-  match restricted_compile_bundle_for(approved: w_set(builds: [w_build_a, RestrictedCompileBundleBuild { triple: w_aarch64, version: "fixture-b" }]), architecture: Aarch64) {
+  match restricted_compile_bundle_for(approved: w_set(builds: [w_build_a, RestrictedCompileBundleBuild { triple: w_aarch64, version: "fixture-b", digests: RestrictedCompileBundleBuiltByTheRecipe { manifest_sha256: w_digest, archive_sha256: w_digest } }]), architecture: Aarch64) {
     RestrictedCompileBundleArchitectureAmbiguous { architecture } => architecture == Aarch64
     _ => false
   }
 }
 
-// THE REAL PATH, ONCE PER NEW REFUSAL: the approved row and the fabric executor class. An x86_64 host has no
-// approved build yet, so it refuses naming its architecture; a host the class has not classified refuses before
-// any bundle is consulted. The aarch64 build the row approves is the one the aarch64 hosts select.
-test fn the_approved_row_serves_aarch64_and_refuses_x86_until_its_build_is_approved() -> Bool {
-  w_selects_real(s: restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64))
-    && match restricted_compile_standing_for_host(host: operator_host_e2d4b7) {
-      RestrictedCompileUnapproved { reason } => string_contains(s: reason, pattern: "no bundle is approved for X86_64")
-      RestrictedCompileApproved { bundle: _, limits: _ } => false
-    }
+// THE REAL PATH: the approved row and the fabric executor class. Each architecture's host stands on its own build --
+// srv4 (aarch64) on v1-416a20162f34, ken (x86_64) on the x86_64 build -- and a host the class has not classified
+// refuses before any bundle is consulted. That the x86_64 build is the recipe's own, not the aarch64 one renamed, is
+// test.claim.compute.restricted_compile_bundle_recipe_witness.
+test fn the_approved_row_serves_each_architecture_its_own_build() -> Bool {
+  w_selects_real(s: restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64), version: "v1-416a20162f34", triple: w_aarch64)
+    && w_host_stands_on(host: operator_host_srv4, version: "v1-416a20162f34", triple: w_aarch64)
+    && w_host_stands_on(host: operator_host_e2d4b7, version: "v1-416a20162f34-x86_64-unknown-linux-gnu", triple: w_x86_64)
     && match restricted_compile_standing_for_host(host: operator_host_srv15) {
       RestrictedCompileUnapproved { reason } => string_contains(s: reason, pattern: "has not classified host")
       RestrictedCompileApproved { bundle: _, limits: _ } => false
     }
 }
 
-fn w_selects_real(s: RestrictedCompileBundleSelection) -> Bool {
-  match w_selected(s: s) { Present { value: b } => (b.version as String) == "v1-416a20162f34" && b.triple == w_aarch64  Absent => false }
+fn w_selects_real(s: RestrictedCompileBundleSelection, version: String, triple: TargetTriple) -> Bool {
+  match w_selected(s: s) { Present { value: b } => (b.version as String) == version && b.triple == triple  Absent => false }
+}
+
+fn w_host_stands_on(host: HostIdentity, version: String, triple: TargetTriple) -> Bool {
+  match restricted_compile_standing_for_host(host: host) {
+    RestrictedCompileApproved { bundle, limits: _ } => (bundle.version as String) == version && bundle.triple == triple
+    RestrictedCompileUnapproved { reason: _ } => false
+  }
 }
 
 // ── WHAT A BUILD'S TRIPLE RENDERS ─────────────────────────────────────────────────────────────────────
