@@ -1267,79 +1267,129 @@ fn bounded_fill_equivalence_check() -> std.process.ProcessExit {
 // leg's peak marks decide. Refusal semantics MIRROR the batch production path: a mint/ingest/locate
 // refusal refuses the build (fail closed, same as located_over's per-stage refusal), an item whose
 // root answers no qualified name is SKIPPED (the production pool fold's semantics).
-type BoundedBuild {
-  pool: v2.lens.module_graph.ReferenceDerivedPool
-  forest: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>
-  refusals: List<v2.std.diagnostic.NonEmptyDiagnostics>
+// THE BOUNDED BUILD (step-2, s14 attribution; r7 shape). The residency between host_importers and
+// host_edges was located_over materializing the WHOLE corpus's LocatedModuleRoot trees, then
+// reference_derived_context_for_items folding those same trees into the resolver's forest, then the
+// fold holding items across its body: three corpus copies where the producer needs at most one, and
+// the s14 row died at 24.2 GB with host_edges never printed. The build answers the same questions
+// through the ONE-FILE doors bounded_emit_one already uses (source_refs_from_declared ->
+// source_authority_read.source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest),
+// keeping only what the fold consumes: the pool's string carrier and the FreeMonoid forest that
+// reference_derived_resolution_context alone requires. SHAPE DISCIPLINE (executed, two failed heads):
+// the r5 single-step accumulator died with a runtime TypeError cascade the compile checker does not
+// judge (my host A_r6 rc=1 at 0705d966913, byte-equal on still-cat's host s15_bequiv_gate; the
+// production side printed fd434918... first); the r6 fold that matches the unannotated fold
+// accumulator against Outcome variants is refused by the checker itself (variant not found in type
+// ''). So: map the facts to per-module Minted records FIRST (one fresh record per step, no
+// accumulator, no identity arm), check refusals over that list, then fold ONLY the list - pool and
+// forest folds are pure cons/insert steps over typed record fields. The per-module re-reads are
+// keyed-door demands: the same module read hits the run's demand memo, so the forest fold and the
+// pool fold observe ONE parsed tree per module. Refusal semantics MIRROR the batch production path:
+// any mint/ingest/locate refusal refuses the build (fail closed), an unqualified root is SKIPPED
+// (the production pool fold's semantics).
+type Minted {
+  ok: Bool
+  refusal: v2.std.diagnostic.NonEmptyDiagnostics
+  has_item: Bool
+  path: String
+  qn: v2.std.qualified_name.QualifiedName
+  has_tree: Bool
+  tree: v2.compiler.normalized_tree.NormalizedTree
 }
 
-fn bounded_build(
+fn bounded_mint_facts(
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   pool_roots: List<String>
-) -> v2.std.diagnostic.Outcome<BoundedBuild> {
-  let empty_build: BoundedBuild = BoundedBuild {
-    pool: v2.lens.module_graph.empty_reference_derived_pool(),
-    forest: std.algebra.Empty,
-    refusals: []
-  }
-  let step = fn(acc, fact) {
-    if std.algebra.is_empty(xs: acc.refusals) {
-      match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          BoundedBuild { pool: acc.pool, forest: acc.forest, refusals: std.algebra.list_snoc_item(xs: acc.refusals, item: d) }
-        v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
-          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
-            v2.std.diagnostic.Rejected { diagnostics: d } =>
-              BoundedBuild { pool: acc.pool, forest: acc.forest, refusals: std.algebra.list_snoc_item(xs: acc.refusals, item: d) }
-            v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
-              match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
-                v2.std.diagnostic.Rejected { diagnostics: d } =>
-                  BoundedBuild { pool: acc.pool, forest: acc.forest, refusals: std.algebra.list_snoc_item(xs: acc.refusals, item: d) }
-                v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
-                  match one_items |> first {
-                    std.optional.Present { value: item } =>
-                      match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
-                        v2.std.diagnostic.Rejected { diagnostics: _ } => acc
-                        v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
-                          match item.tree {
-                            std.optional.Present { value: tree } =>
-                              BoundedBuild {
-                                pool: v2.lens.module_graph.ReferenceDerivedPool {
-                                  roster: std.algebra.list_snoc_item(xs: acc.pool.roster, item: module_qn),
-                                  qn_by_path: std.algebra.map_insert(m: acc.pool.qn_by_path, key: item.path, value: module_qn)
-                                },
-                                forest: std.algebra.list_snoc_item(xs: acc.forest, item: tree),
-                                refusals: acc.refusals
-                              }
-                            std.optional.Absent =>
-                              BoundedBuild {
-                                pool: v2.lens.module_graph.ReferenceDerivedPool {
-                                  roster: std.algebra.list_snoc_item(xs: acc.pool.roster, item: module_qn),
-                                  qn_by_path: std.algebra.map_insert(m: acc.pool.qn_by_path, key: item.path, value: module_qn)
-                                },
-                                forest: acc.forest,
-                                refusals: acc.refusals
-                              }
-                          }
-                      }
-                    std.optional.Absent => acc
-                  }
-              }
-          }
+) -> List<Minted> {
+  let dummy_diag = v2.std.diagnostic.diagnostics_fatal(
+    d: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.std.diagnostic.Diagnostic {
+        reason: ^rdpr_mint_unused,
+        at: v2.std.diagnostic.Textual { file: ^rdpr_mint_unused, extent: v2.std.diagnostic.WholeFile },
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
       }
-    } else {
-      acc
+    )
+  )
+  let dummy_qn = v2.std.qualified_name.QualifiedName { segments: [] }
+  let dummy_tree: v2.compiler.normalized_tree.NormalizedTree = v2.compiler.normalized_tree.NormalizedTree { dag_surface: [] }
+  std.algebra.map(xs: facts, fn(fact) {
+    match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
+      v2.std.diagnostic.Rejected { diagnostics: d } =>
+        Minted { ok: false, refusal: d, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
+      v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
+        match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+          v2.std.diagnostic.Rejected { diagnostics: d } =>
+            Minted { ok: false, refusal: d, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
+          v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
+            match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
+              v2.std.diagnostic.Rejected { diagnostics: d } =>
+                Minted { ok: false, refusal: d, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
+              v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
+                match one_items |> first {
+                  std.optional.Present { value: item } =>
+                    match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+                      v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                        Minted { ok: true, refusal: dummy_diag, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
+                      v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+                        match item.tree {
+                          std.optional.Present { value: tree } =>
+                            Minted { ok: true, refusal: dummy_diag, has_item: true, path: item.path, qn: module_qn, has_tree: true, tree: tree }
+                          std.optional.Absent =>
+                            Minted { ok: true, refusal: dummy_diag, has_item: true, path: item.path, qn: module_qn, has_tree: false, tree: dummy_tree }
+                        }
+                    }
+                  std.optional.Absent =>
+                    Minted { ok: true, refusal: dummy_diag, has_item: false, path: fact.path, qn: dummy_qn, has_tree: false, tree: dummy_tree }
+                }
+            }
+        }
     }
+  })
+}
+
+fn bounded_mint_refusal(minted: List<Minted>) -> v2.std.diagnostic.Outcome<Bool> {
+  let refused = filter(xs: minted, predicate: fn(m) { !m.ok })
+  match refused |> first {
+    std.optional.Present { value: m } => v2.std.diagnostic.outcome_rejected(d: m.refusal)
+    std.optional.Absent => v2.std.diagnostic.outcome_accepted(value: true)
   }
-  let built = std.algebra.fold_list(xs: facts, empty: empty_build, cons: step)
-  match built.refusals |> first {
-    std.optional.Present { value: d } => v2.std.diagnostic.outcome_rejected(d: d)
-    std.optional.Absent => {
-      let _pool_line = mark(field: "bounded_pool_roster", value: to_string(value: std.algebra.length(xs: built.pool.roster)))
-      let _pool_peak = mark_peak(stage: "bounded_pool_built")
-      v2.std.diagnostic.outcome_accepted(value: built)
+}
+
+fn bounded_pool_of(minted: List<Minted>) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedPool> {
+  let folded: v2.lens.module_graph.ReferenceDerivedPool = std.algebra.fold_list(
+    xs: minted,
+    empty: v2.lens.module_graph.empty_reference_derived_pool(),
+    cons: fn(acc, m) {
+      if m.has_item {
+        v2.lens.module_graph.ReferenceDerivedPool {
+          roster: std.algebra.list_snoc_item(xs: acc.roster, item: m.qn),
+          qn_by_path: std.algebra.map_insert(m: acc.qn_by_path, key: m.path, value: m.qn)
+        }
+      } else {
+        acc
+      }
     }
-  }
+  )
+  let _pool_line = mark(field: "bounded_pool_roster", value: to_string(value: std.algebra.length(xs: folded.roster)))
+  let _pool_peak = mark_peak(stage: "bounded_pool_built")
+  v2.std.diagnostic.outcome_accepted(value: folded)
+}
+
+fn bounded_forest_of(minted: List<Minted>) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
+  let empty_forest: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> = std.algebra.Empty
+  let folded: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> = std.algebra.fold_list(
+    xs: minted,
+    empty: empty_forest,
+    cons: fn(acc, m) {
+      if m.has_tree {
+        std.algebra.list_snoc_item(xs: acc, item: m.tree)
+      } else {
+        acc
+      }
+    }
+  )
+  let _forest_peak = mark_peak(stage: "bounded_forest_built")
+  v2.std.diagnostic.outcome_accepted(value: folded)
 }
 
 // THE BOUNDED FOLD: same population, same pool semantics, same context authority (ONE resolver, the
@@ -1352,79 +1402,62 @@ fn bounded_fold_outcome(
   roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   pool_roots: List<String>
-) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
-  match bounded_build(facts: facts, pool_roots: pool_roots) {
+) -> v2.std.diagnostic.Outcome<ReferenceDerivedEdgeFold> {
+  let _entries = mark(field: "leg_entries_roots", value: to_string(value: std.algebra.length(xs: roots)))
+  let _facts = mark(field: "leg_entries_facts", value: to_string(value: std.algebra.length(xs: facts)))
+  match v2.compiler.name_resolve.resolution_context_demand_mode_check_at_live(
+    pool_roots: pool_roots
+  ) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
-    v2.std.diagnostic.Accepted { value: built, diagnostics: _ } =>
-      match v2.lens.module_graph.reference_derived_resolution_context(roots: built.forest) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
-        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
-          let _ctx_peak = mark_peak(stage: "bounded_ctx_built")
-          let idx = ctx.symbol_index
-          let _mode_line = mark(
-            field: "index_entry_mode",
-            value: match idx.entry_mode {
-              v2.std.symbol_index.AuthoredFactsMode => "AuthoredFactsMode"
-              v2.std.symbol_index.FullNodeMode => "FullNodeMode"
+    v2.std.diagnostic.Accepted { value: mode, diagnostics: _ } =>
+      if mode != v2.compiler.name_resolve.FactsAcquisitionMode.AuthoredFactsMode {
+        v2.std.diagnostic.outcome_rejected(
+          d: residency_failure(reason: ^rdpr_demand_mode_not_authored, file: ^instrument_file)
+        )
+      } else {
+        let minted = bounded_mint_facts(facts: facts, pool_roots: pool_roots)
+        match bounded_mint_refusal(minted: minted) {
+          v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+          v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
+            match bounded_pool_of(minted: minted) {
+              v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+              v2.std.diagnostic.Accepted { value: built_pool, diagnostics: _ } =>
+                match bounded_forest_of(minted: minted) {
+                  v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+                  v2.std.diagnostic.Accepted { value: built_forest, diagnostics: _ } =>
+                    match v2.lens.module_graph.reference_derived_resolution_context(roots: built_forest) {
+                      v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+                      v2.std.diagnostic.Accepted { value: base, diagnostics: _ } => {
+                        let _ctx_peak = mark_peak(stage: "bounded_ctx_built")
+                        match bounded_roots_empty(ctx: base) {
+                          v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+                          v2.std.diagnostic.Accepted { value: emptied, diagnostics: _ } => {
+                            let _roots_peak = mark_peak(stage: "bounded_roots_emptied")
+                            let entries = filter(
+                              xs: facts,
+                              predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: roots) }
+                            )
+                            let fold = std.algebra.fold_list(
+                              xs: entries,
+                              empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+                              cons: fn(acc, fact) {
+                                v2.lens.module_graph.append_outcome_edge_folds(
+                                  acc: acc,
+                                  more: bounded_emit_one(fact: fact, base: base, pool: built_pool, pool_roots: pool_roots)
+                                )
+                              }
+                            )
+                            let _fold_peak = mark_peak(stage: "bounded_fold_done")
+                            v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+                          }
+                        }
+                      }
+                      v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => v2.std.diagnostic.outcome_rejected(
+                        d: residency_failure(reason: ^rdpr_resolution_context_shape_unreachable, file: ^instrument_file)
+                      )
+                    }
+                }
             }
-          )
-          let keys = std.algebra.map_support_keys(m: idx.entries)
-          let total = std.algebra.length(xs: keys)
-          let authored = std.algebra.length(
-            xs: filter(
-              xs: keys,
-              predicate: fn(k) { v2.std.symbol_index.symbol_index_entry_is_facts(index: idx, qualified_path: k) }
-            )
-          )
-          let _total_line = mark(field: "entries_total", value: to_string(value: total))
-          let _authored_line = mark(field: "entries_authored", value: to_string(value: authored))
-          let full_node_mode = match idx.entry_mode {
-            v2.std.symbol_index.FullNodeMode => true
-            v2.std.symbol_index.AuthoredFactsMode => false
-          }
-          if full_node_mode {
-            v2.std.diagnostic.outcome_rejected(
-              d: v2.std.diagnostic.diagnostics_fatal(
-                d: v2.std.diagnostic.diagnostics_singleton(
-                  d: v2.std.diagnostic.Diagnostic {
-                    reason: ^rdpr_producer_full_node_mode,
-                    at: v2.std.diagnostic.Textual { file: ^rdpr_producer_full_node_mode, extent: v2.std.diagnostic.WholeFile },
-                    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-                  }
-                )
-              )
-            )
-          } else if authored == 0 {
-            v2.std.diagnostic.outcome_rejected(
-              d: v2.std.diagnostic.diagnostics_fatal(
-                d: v2.std.diagnostic.diagnostics_singleton(
-                  d: v2.std.diagnostic.Diagnostic {
-                    reason: ^rdpr_index_not_facts_backed,
-                    at: v2.std.diagnostic.Textual { file: ^rdpr_index_not_facts_backed, extent: v2.std.diagnostic.WholeFile },
-                    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-                  }
-                )
-              )
-            )
-          } else {
-            let base = bounded_roots_empty(ctx: ctx)
-            let _empty_peak = mark_peak(stage: "bounded_roots_emptied")
-            let fold = std.algebra.fold_list(
-              xs: filter(
-                xs: facts,
-                predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: roots) }
-              ),
-              empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
-              cons: fn(acc, fact) {
-                v2.lens.module_graph.append_outcome_edge_folds(
-                  acc: acc,
-                  more: bounded_emit_one(fact: fact, base: base, pool: built.pool, pool_roots: pool_roots)
-                )
-              }
-            )
-            let _fold_peak = mark_peak(stage: "bounded_fold_done")
-            v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
-          }
         }
       }
   }
