@@ -1,13 +1,12 @@
 module gunbc.instruments.native_emission_controls_optional_importer
 
 import std.types { Int }
-import gunbc.instruments.native_emission_controls_optional_collision { Optional }
+import gunbc.instruments.native_emission_controls_optional_collision { collision_seven }
 
-// THE DISCRIMINATING IMPORTER. Not ingested as corpus (fixtures/ is not a source root).
-// test.claim.infer_kernel_import_collision_witness reads THIS file and compiles its bytes.
-fn imported_optional_value(o: Optional) -> Int {
-  match o {
-    CollisionWrapped { value: v } => v
-    CollisionEmpty => 0
-  }
+// RED CONTROL (subject-side): THE DISCRIMINATING IMPORTER made non-discriminating.
+// The colliding `Optional` import is replaced by a NON-KERNEL name from the same
+// module, so `ImportCollidesWithKernelName` no longer fires here. Not ingested as
+// corpus (fixtures/ is not a source root).
+fn imported_optional_value(o: Int) -> Int {
+  o + collision_seven() - 7
 }
