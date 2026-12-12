@@ -38,6 +38,7 @@ import gunbc.roadmap.roadmap_review_role {
   CriterionReviewEvidence, criterion_standing, criterion_standing_text, review_verdict_instruction,
   CriterionApproved, CriterionStanding, review_refusal_cause_class, review_rerun_refusal_reason,
   review_carried_approval, review_round_indices_below,
+  ReviewLaunchCoordinate, ReviewJoinedOutcome, review_verdict_reading, review_outcome_join,
   HeadVerdict, ReviewApproved, ReviewChangesRequested, ReviewCannotJudge,
   ReviewVerdictDecoded, ReviewVerdictUndecodable, review_verdict_decode, review_verdict_key,
   review_verdict_detail,
@@ -14000,6 +14001,37 @@ fn belt_review_receipt_source(
     FilesystemFileObservationsDisagree { path: _, cause } => ReviewReceiptUnreadable { detail: cause }
     FilesystemFileSubjectRefused { directory: _, name: _, cause } => ReviewReceiptUnreadable { detail: cause }
   }
+}
+
+// THE JOINED READ OF ONE REVIEWER LAUNCH -- the reader this item's displaced cost names. Two records,
+// each read from the authority that owns it: the verdict receipt from the attempt's review directory
+// (gunbc.roadmap.roadmap_review_role ReviewReceiptSource) and the process-exit record from the instance's
+// exit spool (gunbc.roadmap.roadmap_attempt_exit_spool attempt_exit_record_observe, whose subject names the
+// same node, attempt and role). review_outcome_join puts them beside each other under one invocation
+// identity and returns one typed outcome: joined, or no verdict WITH its cause, or not joined because the
+// two name different invocations. Before this, "did the review find something, or did it break?" was a
+// question answered by opening the issue page -- both endings land in the spool as an exit code.
+//
+// It deliberately feeds NOTHING that decides: the segment reconciliation below keeps its own dominance
+// order over the roster, and the publication gate keeps reading that. The node's boundary is exact --
+// neither record gains a field the other owns -- so this is a reader, not a new authority.
+fn belt_review_outcome_read(
+  instance: HostDashboardInstance,
+  node_id: String,
+  attempt_key: String,
+  criterion_key: String,
+  head_sha: String,
+) -> ReviewJoinedOutcome {
+  review_outcome_join(
+    coordinate: ReviewLaunchCoordinate { node_id: node_id, attempt_key: attempt_key, criterion_key: criterion_key, head_sha: head_sha },
+    reading: review_verdict_reading(receipt: belt_review_receipt_source(instance: instance, node_id: node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId, attempt_key: attempt_key, head_sha: head_sha, criterion_key: criterion_key)),
+    exit_observation: attempt_exit_record_observe(
+      instance_root: instance.instance_root as String,
+      node_id: node_id,
+      attempt_key: attempt_key,
+      role: AttemptReviewerRole { criterion_key: criterion_key, head_sha: head_sha },
+    ),
+  )
 }
 
 fn belt_review_process(instance: HostDashboardInstance, node_id: String, attempt_key: String, criterion_key: String, head_sha: String) -> WorkerProcessEvidence {
