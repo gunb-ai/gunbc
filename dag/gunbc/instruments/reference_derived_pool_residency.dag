@@ -899,7 +899,7 @@ fn host_route_entry() -> std.process.ProcessExit {
               } else if authored == 0 {
                 std.process.exit_failure(reason: "rdpr: the reference index is not facts-backed; the measurement is vacuous")
               } else {
-                match fold_outcome(roots: full_roots, facts: importers, items: items) {
+                match bounded_fold_outcome(roots: full_roots, facts: importers, items: items, pool_roots: full_roots) {
                   v2.std.diagnostic.Rejected { diagnostics: d } => {
                     let _stage_line = mark(field: "refused_stage", value: "entry_host_fold")
                     let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
@@ -910,6 +910,232 @@ fn host_route_entry() -> std.process.ProcessExit {
                     let _digest_line = mark(field: "host_edge_digest", value: edge_projection_digest(edges: edges))
                     let _peak = mark_peak(stage: "host_route_entry")
                     std.process.ExitSuccess
+                  }
+                }
+              }
+            }
+          }
+      }
+  }
+}
+
+// ================================================================ BOUNDED ENTRY PRODUCER
+// (node://namespace-reference-derived-producer-bounded, step-2 leaf; ruling stern-ant-257 msg_df67794d
+// and gate msg_b67e988f). THE PRODUCER'S FOLD NEVER HOLDS THE CORPUS TREES. Two moves, both executed
+// byte-equal at closing scale against the production form (pair leg bounded_equivalence_check below):
+//  1. THE CONTEXT'S ROOT CARRIERS ARE EMPTIED AFTER BUILD. reference_derived_context_for_items builds
+//     the one context (symbol_index, namespaces, closure_declarations, test_code, blocked_members); the
+//     fold never reads ValidatedModuleRoots.roots/by_name for a module it does not supply (the located
+//     NormalizedTree costs only context MEMBERSHIP, never resolve - module_graph LocatedModuleRoot note),
+//     so the fold runs over a context whose root carriers are empty.
+//  2. EACH IMPORTER'S SUBJECT IS RE-MINTED ON DEMAND through production's OWN doors at the one-file
+//     grain - v2.lens.module_graph.source_refs_from_declared, v2.compiler.source_authority_read.
+//     source_root_ingest_from_source_refs, v2.lens.module_graph.located_roots_from_source_root_ingest -
+//     and handed to the UNCHANGED fold body v2.lens.module_graph.emit_reference_edges_for_importer.
+//     No second resolver, no reimplemented lookup, no name_resolve edit: the subject tree rides in as a
+//     value through the ordinary ResolutionContext field that resolve_in_context itself rebuilds.
+// Executed equivalence (my_host, scratch lineage 38682f934378, bin 82a7606dec5a, instrument c5829a4005fa):
+// entry form digest == bounded form digest == fd434918ca778c96146d09251f511779f24902fbe29f21de69f5b0de772cb0ca,
+// edges=7, closing population, rc=0 both (2026-12-12).
+
+fn bounded_roots_empty(
+  ctx: v2.compiler.name_resolve.ResolutionContext
+) -> v2.compiler.name_resolve.ResolutionContext {
+  v2.compiler.name_resolve.ResolutionContext {
+    lm: ctx.lm,
+    roots: v2.compiler.name_resolve.ValidatedModuleRoots {
+      roots: [],
+      by_name: std.algebra.empty_map(),
+      test_code: ctx.roots.test_code,
+      blocked_members: ctx.roots.blocked_members
+    },
+    symbol_index: ctx.symbol_index,
+    index: ctx.index,
+    active_roots: ctx.active_roots,
+    policy: ctx.policy,
+    namespaces: ctx.namespaces,
+    namespaces_built: ctx.namespaces_built,
+    closure_declarations: ctx.closure_declarations,
+    type_declaration_modifiers: ctx.type_declaration_modifiers,
+    entry_mode: ctx.entry_mode
+  }
+}
+
+fn bounded_subject_context(
+  base: v2.compiler.name_resolve.ResolutionContext,
+  name: v2.std.qualified_name.QualifiedName,
+  tree: v2.compiler.normalized_tree.NormalizedTree
+) -> v2.compiler.name_resolve.ResolutionContext {
+  v2.compiler.name_resolve.ResolutionContext {
+    lm: base.lm,
+    roots: v2.compiler.name_resolve.ValidatedModuleRoots {
+      roots: std.algebra.list_snoc_item(xs: [], item: tree),
+      by_name: std.algebra.map_insert(m: std.algebra.empty_map(), key: name, value: tree),
+      test_code: base.roots.test_code,
+      blocked_members: base.roots.blocked_members
+    },
+    symbol_index: base.symbol_index,
+    index: base.index,
+    active_roots: base.active_roots,
+    policy: base.policy,
+    namespaces: base.namespaces,
+    namespaces_built: base.namespaces_built,
+    closure_declarations: base.closure_declarations,
+    type_declaration_modifiers: base.type_declaration_modifiers,
+    entry_mode: base.entry_mode
+  }
+}
+
+fn bounded_emit_one(
+  fact: v2.lens.module_graph.ModuleDeclarationFact,
+  base: v2.compiler.name_resolve.ResolutionContext,
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  pool_roots: List<String>
+) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
+      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
+          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+            v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
+              match one_items |> first {
+                std.optional.Present { value: item } =>
+                  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+                    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+                    v2.std.diagnostic.Accepted { value: module_qn, diagnostics: _ } =>
+                      match item.tree {
+                        std.optional.Present { value: tree } =>
+                          v2.lens.module_graph.emit_reference_edges_for_importer(
+                            fact: fact,
+                            roots: std.algebra.map_insert(m: std.algebra.empty_map(), key: fact.path, value: item.root),
+                            pool: pool,
+                            context: v2.std.diagnostic.outcome_accepted(
+                              value: bounded_subject_context(base: base, name: module_qn, tree: tree)
+                            )
+                          )
+                        std.optional.Absent => v2.std.diagnostic.outcome_rejected(
+                          d: v2.std.diagnostic.diagnostics_fatal(
+                            d: v2.std.diagnostic.diagnostics_singleton(
+                              d: v2.std.diagnostic.Diagnostic {
+                                reason: ^rdpr_bounded_reingest_lost_root,
+                                at: v2.std.diagnostic.Textual { file: ^rdpr_bounded_reingest_lost_root, extent: v2.std.diagnostic.WholeFile },
+                                correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+                              }
+                            )
+                          )
+                        )
+                      }
+                  }
+                std.optional.Absent => v2.std.diagnostic.outcome_rejected(
+                  d: v2.std.diagnostic.diagnostics_fatal(
+                    d: v2.std.diagnostic.diagnostics_singleton(
+                      d: v2.std.diagnostic.Diagnostic {
+                        reason: ^rdpr_bounded_reingest_empty,
+                        at: v2.std.diagnostic.Textual { file: ^rdpr_bounded_reingest_empty, extent: v2.std.diagnostic.WholeFile },
+                        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+                      }
+                    )
+                  )
+                )
+              }
+          }
+      }
+  }
+}
+
+// THE BOUNDED FOLD: same population, same pool, same context-derived authority, same emit body; the
+// corpus trees are never resident at fold time. Identical refusal surface: an importer the re-ingest
+// cannot answer REFUSES the leg (fail closed), it is never a silent zero.
+fn bounded_fold_outcome(
+  roots: List<String>,
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>,
+  pool_roots: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
+  let pool = v2.lens.module_graph.reference_derived_projection_from_located_roots(items: items)
+  match v2.lens.module_graph.reference_derived_context_for_items(items: items) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+      let base = bounded_roots_empty(ctx: ctx)
+      let fold = std.algebra.fold_list(
+        xs: filter(
+          xs: facts,
+          predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: roots) }
+        ),
+        empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+        cons: fn(acc, fact) {
+          v2.lens.module_graph.append_outcome_edge_folds(
+            acc: acc,
+            more: bounded_emit_one(fact: fact, base: base, pool: pool, pool_roots: pool_roots)
+          )
+        }
+      )
+      v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+    }
+  }
+}
+
+// THE EQUIVALENCE CONTROL (red control of this leaf, closing population): the production fold and the
+// bounded fold run over the SAME population in one leg and the leg REFUSES unless the two edge digests
+// are byte-equal. The pair's closing-scale reference, executed: both fd434918ca778c96... with edges=7.
+fn bounded_equivalence_check() -> std.process.ProcessExit {
+  let _tag = mark(field: "leg", value: "bounded_equivalence_check")
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+        && in_manifest(path: fact.path)
+    }
+  )
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: equivalence discovery refused")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: governed_dag_roots,
+        mint_stage: "equiv_mint",
+        ingest_stage: "equiv_ingest",
+        locate_stage: "equiv_located"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: equivalence population refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          match fold_outcome(roots: manifest_importer_roots, facts: importers, items: items) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => {
+              let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+              std.process.exit_failure(reason: "rdpr: equivalence production fold refused")
+            }
+            v2.std.diagnostic.Accepted { value: prod_edges, diagnostics: _ } => {
+              let prod_digest = edge_projection_digest(edges: prod_edges)
+              let _prod_line = mark(field: "equiv_production_digest", value: prod_digest)
+              match bounded_fold_outcome(
+                roots: manifest_importer_roots,
+                facts: importers,
+                items: items,
+                pool_roots: governed_dag_roots
+              ) {
+                v2.std.diagnostic.Rejected { diagnostics: d } => {
+                  let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                  std.process.exit_failure(reason: "rdpr: equivalence bounded fold refused")
+                }
+                v2.std.diagnostic.Accepted { value: bounded_edges, diagnostics: _ } => {
+                  let bounded_digest = edge_projection_digest(edges: bounded_edges)
+                  let _bounded_line = mark(field: "equiv_bounded_digest", value: bounded_digest)
+                  let _counts_line = mark(
+                    field: "equiv_counts",
+                    value: concat(concat(to_string(value: std.algebra.length(xs: prod_edges)), "/"), to_string(value: std.algebra.length(xs: bounded_edges)))
+                  )
+                  if prod_digest == bounded_digest {
+                    let _peak = mark_peak(stage: "equiv_check")
+                    std.process.ExitSuccess
+                  } else {
+                    std.process.exit_failure(reason: "rdpr: the bounded fold disagrees with the production fold - the equivalence gate refuses")
                   }
                 }
               }
