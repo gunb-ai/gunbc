@@ -1318,65 +1318,21 @@ fn bounded_mint_row(
   }
 }
 
-// ONE FACT, ALL ITS ITEMS: the same three doors bounded_emit_one uses, but the located list is
-// fanned out to ONE MINTED ROW PER ITEM (production's pool and forest fold over ITEMS, not facts;
-// a fact whose locate yields several roots must mint them all or the pool misses an entry and the
-// fold reports an unreadable root the production twin resolves). No fold accumulator, no identity
-// arm; every refusal becomes one ok:false record carrying its diagnostics (fail closed).
-fn bounded_mint_one(
-  fact: v2.lens.module_graph.ModuleDeclarationFact,
-  pool_roots: List<String>
-) -> List<Minted> {
-  match v2.lens.module_graph.source_refs_from_declared(declared: [fact], pool_roots: pool_roots) {
-    v2.std.diagnostic.Rejected { diagnostics: d } =>
-      [Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }]
-    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
-      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          [Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }]
-        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
-          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
-            v2.std.diagnostic.Rejected { diagnostics: d } =>
-              [Minted { ok: false, refusal: d, path: fact.path, qn: std.optional.Absent, tree: std.optional.Absent }]
-            v2.std.diagnostic.Accepted { value: one_items, diagnostics: _ } =>
-              std.algebra.fold_list(
-                xs: one_items,
-                empty: [],
-                cons: fn(acc, item) {
-                  std.algebra.list_snoc_item(xs: acc, item: bounded_mint_row(fact_path: fact.path, item: item))
-                }
-              )
-          }
-      }
-  }
-}
-
-fn minted_unreachable() -> Minted {
-  let dummy_diag = v2.std.diagnostic.diagnostics_fatal(
-    d: v2.std.diagnostic.diagnostics_singleton(
-      d: v2.std.diagnostic.Diagnostic {
-        reason: ^rdpr_mint_unused,
-        at: v2.std.diagnostic.Textual { file: ^rdpr_mint_unused, extent: v2.std.diagnostic.WholeFile },
-        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
-      }
-    )
-  )
-  Minted { ok: false, refusal: dummy_diag, path: ^minted_unreachable, qn: std.optional.Absent, tree: std.optional.Absent }
-}
-
-fn bounded_mint_list(
-  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> List<Minted> {
+// THE ITEMS, MINTED ONCE: the population comes from production's OWN batch doors, called exactly as
+// located_over calls them (source_refs_from_declared over the whole declared list -> batch ingest ->
+// batch locate), so the minted multiset is identical to the production twin's items BY CONSTRUCTION,
+// not by a per-fact re-derivation that could drift (executed: per-fact mints yielded 11 rows where
+// the batch located 12 -- A_r9b/A_r10 refused reference_derived_graph_unreadable_roots while the
+// production twin printed fd434918...). The residency release this leaf owes is WHAT SURVIVES: the
+// located items list lives only inside this map -- every tree it holds is shared (persistent-structure
+// reference) with the minted rows and the forest, the resolver's context is built from the forest
+// directly instead of re-folding items, and the fold below never holds items at all.
+fn bounded_minted_from_items(items: List<v2.lens.module_graph.LocatedModuleRoot>) -> List<Minted> {
   std.algebra.fold_list(
-    xs: facts,
+    xs: items,
     empty: [],
-    cons: fn(acc, fact) {
-      std.algebra.fold_list(
-        xs: bounded_mint_one(fact: fact, pool_roots: pool_roots),
-        empty: acc,
-        cons: fn(inner, m) { std.algebra.list_snoc_item(xs: inner, item: m) }
-      )
+    cons: fn(acc, item) {
+      std.algebra.list_snoc_item(xs: acc, item: bounded_mint_row(fact_path: item.path, item: item))
     }
   )
 }
@@ -1431,9 +1387,20 @@ fn bounded_fold_outcome(
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
   let _entries = mark(field: "leg_entries_roots", value: to_string(value: std.algebra.length(xs: roots)))
   let _facts = mark(field: "leg_entries_facts", value: to_string(value: std.algebra.length(xs: facts)))
-  let minted = bounded_mint_list(facts: facts, pool_roots: pool_roots)
-  let _mint_peak = mark_peak(stage: "bounded_minted")
-  match bounded_mint_refusal(minted: minted) {
+  match located_over(
+    declared: facts,
+    roots: pool_roots,
+    mint_stage: "bounded_mint",
+    ingest_stage: "bounded_ingest",
+    locate_stage: "bounded_located"
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      match bounded_mint_refusal(minted: bounded_minted_from_items(items: items)) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
+          let minted = bounded_minted_from_items(items: items)
+          let _mint_peak = mark_peak(stage: "bounded_minted")
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: d)
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => {
       let built_pool = bounded_pool_of(minted: minted)
@@ -1510,6 +1477,8 @@ fn bounded_fold_outcome(
             let _fold_peak = mark_peak(stage: "bounded_fold_done")
             v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
           }
+        }
+      }
         }
       }
     }
