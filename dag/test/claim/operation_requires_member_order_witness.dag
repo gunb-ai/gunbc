@@ -1,0 +1,110 @@
+module test.claim.operation_requires_member_order_witness
+
+import v2.compiler.normalize { normalize_census }
+import v2.compiler.normalized_tree { CensusTree, census_tree_binding_source }
+import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
+import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import v2.std.node { Atom, Node, TypeNode, core_edge_target_lookup, ArrowResourceRequirementsEdge, Found, node_subtree_nodes }
+import v2.std.node { symbol_lexeme }
+
+// PORTED FROM THE LAYER-0 DELETION (gunbc #17517 / 3839fd3e9b7^). The deleted
+// v1_operation_requires_parse trio asked, of the v1 parse route, that a requires clause with TWO
+// members carries BOTH, IN DECLARED ORDER. Caller audit at this head: v1.compiler.parse
+// operation_requires_declaration has zero non-test callers and the v1
+// compile_dag_operation_requires seam has none either; production lowers requires through
+// v2.compiler.body_lowering_fold body_lower_operation_requires, the route
+// v2.test.claim.normalize.operation_requires_edge holds. Of its five identities four are already
+// under test on that route (edge carried; no-requires absence; spelled-twice refusal; none/opaque
+// atoms); the ORDER of two members is asserted nowhere -- this witness is that missing half.
+// WHAT MAKES IT DISCRIMINATING: the predicate below is list equality against the declared order,
+// so a lowering that collected members through a set/dict fold (or reversed the Conj) is red,
+// while the shape-blind `carries_requirements_edge` fold in the sibling module stays green.
+// dissolve-on: never -- permanent ordering control for the requires clause.
+
+data requires_two_members_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nresource F {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation Op {\n    requires N, F\n  }\n}\n"
+
+fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
+  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
+}
+
+fn requires_two_members_stream() -> TokenStream {
+  token_stream_new(all: [
+    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
+    Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
+    Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 9, end: 17 },
+    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 18, end: 19 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 20, end: 21 },
+    Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 24, end: 28 },
+    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 28, end: 29 },
+    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 30, end: 40 },
+    Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 43, end: 47 },
+    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 47, end: 48 },
+    Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 49, end: 53 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 54, end: 55 },
+    Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 56, end: 64 },
+    Token { class: ^dag_token_ident, lexeme: "F", file: ^member_order_probe, start: 65, end: 66 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 67, end: 68 },
+    Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 71, end: 75 },
+    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 75, end: 76 },
+    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 77, end: 87 },
+    Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 90, end: 94 },
+    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 94, end: 95 },
+    Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 96, end: 100 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 101, end: 102 },
+    Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 103, end: 110 },
+    Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 111, end: 112 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 113, end: 114 },
+    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 117, end: 126 },
+    Token { class: ^dag_token_ident, lexeme: "Op", file: ^member_order_probe, start: 127, end: 129 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 130, end: 131 },
+    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 136, end: 144 },
+    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 145, end: 146 },
+    Token { class: ^dag_token_comma, lexeme: ",", file: ^member_order_probe, start: 146, end: 147 },
+    Token { class: ^dag_token_ident, lexeme: "F", file: ^member_order_probe, start: 149, end: 150 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 153, end: 154 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 155, end: 156 }
+  ])
+}
+
+// WITNESS ONE INTERFACE pairing: the real tokenizer must produce exactly the stream the route
+// claim feeds -- the supplied input is shaped by the producer, not by hand.
+test fn requires_two_members_stream_is_what_tokenize_produces_holds() -> Bool {
+  supplied_stream_matches_tokenize(text: requires_two_members_source, file: ^member_order_probe, supplied: requires_two_members_stream())
+}
+
+// THE ORDER PREDICATE, shared by the route claim and its supplied shape-negative.
+fn member_order_predicate(names: List<String>) -> Bool {
+  names == ["N", "F"]
+}
+
+// ATOMS IN TREE ORDER under the operation Arrow's ArrowResourceRequirementsEdge target.
+fn requirement_atoms(n: Node) -> List<String> {
+  match n.kind {
+    TypeNode { connective: Atom { identity: id } } => [symbol_lexeme(sym: id)]
+    _ => fold(n.children, init: [], f: fn(acc, e) { concat(acc, requirement_atoms(n: e.target)) })
+  }
+}
+
+fn lowered_member_order(root: Node) -> List<String> {
+  fold(node_subtree_nodes(root: root), init: [], f: fn(acc, n) {
+    match core_edge_target_lookup(children: n.children, marker: ArrowResourceRequirementsEdge) {
+      Found { target: t } => concat(acc, requirement_atoms(n: t))
+      _ => acc
+    }
+  })
+}
+
+// THE ROUTE CLAIM: lowering `requires N, F` carries BOTH members IN DECLARED ORDER.
+test fn two_requires_members_lower_onto_the_requirements_edge_in_declared_order_holds() -> Bool {
+  match census_of_stream(tokens: requires_two_members_stream()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } => member_order_predicate(names: lowered_member_order(root: census_tree_binding_source(t: t).root))
+  }
+}
+
+// SUPPLIED SHAPE-NEGATIVE: a projection that lost the order (here, reversed) refuses the very
+// predicate the route claim runs -- the claim's green cannot come from a shape-blind acceptor.
+test fn a_reversed_member_projection_refuses_the_order_predicate() -> Bool {
+  !member_order_predicate(names: ["F", "N"])
+}
