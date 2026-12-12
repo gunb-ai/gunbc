@@ -1,0 +1,18 @@
+module test.claim.roadmap.deployment_stage_direct_literal_refusal
+
+// CONTROL 4b: a HostDashboardInstance struct literal that omits stage: is refused by the compiler.
+// Only a few fields are listed; the compiler reports ALL missing fields including stage.
+
+import std.types { Bool, NonEmptyStr, FilePath, Port }
+import std.measure { ByteSize, gibibyte, gibibyte_to_byte_size }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_spawn_mode { ManualReady }
+import gunbc.deployment_risk { deployment_id }
+
+test fn control_direct_literal_missing_stage() -> Bool {
+  let inst = HostDashboardInstance {
+    deployment: deployment_id(name: "direct-literal" as NonEmptyStr),
+    instance_id: "direct-literal" as NonEmptyStr,
+  }
+  inst.instance_id == "direct-literal"
+}
