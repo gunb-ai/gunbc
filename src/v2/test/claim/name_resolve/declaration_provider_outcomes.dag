@@ -61,6 +61,10 @@ data dpo_mut_user_source: String = "module v2.test.dpo.mut_user\n\nimport v2.tes
 
 data dpo_never_user_source: String = "module v2.test.dpo.never_user\n\nimport v2.test.dpo.mixed { NeverDeclared }\nfn n(x: NeverDeclared) -> NeverDeclared { x }\n"
 
+data dpo_resource_carrier_source: String = "module v2.test.dpo.resource_carrier\n\nresource AllocationCounter {\n  kind: memory\n  mode: exclusive\n  expires: session\n  acquire: AcquireAllocation\n  release: ReleaseAllocation\n}\n\nfn use_counter(x: AllocationCounter) -> AllocationCounter { x }\n"
+
+data dpo_resource_user_source: String = "module v2.test.dpo.resource_user\n\nimport v2.test.dpo.resource_carrier { AllocationCounter }\nfn r(x: AllocationCounter) -> AllocationCounter { x }\n"
+
 data dpo_gone_source: String = "module v2.test.dpo.gone\n\nimport v2.test.dpo.missing { Ghost }\ntype Named = Int\ntype Other = Int\n"
 
 data dpo_gone_named_user_source: String = "module v2.test.dpo.gone_named_user\n\nimport v2.test.dpo.gone { Named }\nfn gn(x: Named) -> Named { x }\n"
@@ -103,7 +107,9 @@ fn dpo_ingest() -> List<DagSourceReadWitness> {
     dpo_read(text: dpo_uses_gone_source, id: ^dpo_uses_gone, path: "src/v2/test/fixture/dpo/uses_gone.dag", root: DagTree),
     dpo_read(text: dpo_ghost_user_source, id: ^dpo_ghost_user, path: "src/v2/test/fixture/dpo/ghost_user.dag", root: DagTree),
     dpo_read(text: dpo_broken_source, id: ^dpo_broken, path: "src/v2/test/fixture/dpo/broken.dag", root: DagTree),
-    dpo_read(text: dpo_broken_user_source, id: ^dpo_broken_user, path: "src/v2/test/fixture/dpo/broken_user.dag", root: DagTree)
+    dpo_read(text: dpo_broken_user_source, id: ^dpo_broken_user, path: "src/v2/test/fixture/dpo/broken_user.dag", root: DagTree),
+    dpo_read(text: dpo_resource_carrier_source, id: ^dpo_resource_carrier, path: "src/v2/test/fixture/dpo/resource_carrier.dag", root: DagTree),
+    dpo_read(text: dpo_resource_user_source, id: ^dpo_resource_user, path: "src/v2/test/fixture/dpo/resource_user.dag", root: DagTree)
   ]
 }
 
@@ -453,3 +459,34 @@ test fn dpo_ambiguous_header_makes_every_declaration_unavailable() -> Bool {
     }
 }
 
+// The resource declaration is lowered by `body_lower_resource_decl`, whose contract
+// entries (kind, mode, expires, acquire, release) reach the grafted body on the
+// `<resource-contract>` mirror that `body_lower_resource_node` emits beside the
+// interface spine. The graft keeps that payload edge because
+// `namespace_graft_keep_flattened_member_edge` credits a marked `service_payload`
+// carrier as content rather than as an identity shell. Before that repair the
+// resource shell was counted by the conservation check as neither collected nor
+// rehomed, so the whole module was refused at acquisition and no resource identity
+// was ever reached.
+
+test fn dpo_resource_declaration_is_available_in_the_closure() -> Bool {
+  match dpo_outcomes() {
+    Absent => false
+    Present { value: outcomes } =>
+      declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.resource_carrier.AllocationCounter"))
+  }
+}
+
+test fn dpo_resource_declaration_resolves_on_the_native_route() -> Bool {
+  match dpo_verdict(module: "v2.test.dpo.resource_carrier", path: ^AllocationCounter) {
+    Present { value: v } => dpo_accepted(v: v)
+    Absent => false
+  }
+}
+
+test fn dpo_resource_import_user_reaches_the_resource_identity() -> Bool {
+  match dpo_verdict(module: "v2.test.dpo.resource_user", path: ^AllocationCounter) {
+    Present { value: v } => dpo_accepted(v: v)
+    Absent => false
+  }
+}
