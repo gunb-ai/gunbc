@@ -75,7 +75,8 @@ data srv1_session_aggregate_citation: SessionDemandReceiptCitation = SessionDema
   metric: "memory.peak+memory.current",
 }
 
-// OPERATOR RULING 2026-10-14 (sleek-owl-397 via clever-crane-830): the allowance IS the live
+// (VALUES SUPERSEDED by the 2026-12-12 ruling at srv1_session_slice_memory_max; the evidence floor
+// below is unchanged.) OPERATOR RULING 2026-10-14 (sleek-owl-397 via clever-crane-830): the allowance IS the live
 // sessions.slice MemoryMax of 128 GiB, today a hand set-property drop-in under
 // /etc/systemd/system.control (and any /run/systemd/system.control twin, the same route as the
 // broker's 18/20 GiB runtime residue). Converge reverts then set-property so the model owns both.
@@ -90,9 +91,27 @@ data srv1_session_aggregate_epoch_peak: SessionAggregateEvidence = SessionAggreg
   citation: srv1_session_aggregate_citation,
 }
 
-data srv1_session_slice_memory_max: ByteSize = byte_size(137438953472)
+// OPERATOR RULING 2026-12-12: THE LARGEST CAP THAT KEEPS ALL SIX OF srv1's RUNNER SLOTS WORKING,
+// MemoryMax 137 GiB / MemoryHigh 119 GiB. srv1's transitional CI slot srv1-01 is granted the runner
+// envelope's remainder (gunbc.runner.runner_slot_allocation transitional_ci_slot_memory_max), so every
+// GiB the sessions take above 128 GiB comes out of srv1-01 one for one. The operator set srv1-01's
+// floor at 14 GiB (15032385536, the per-slot MemoryMax of the 2026-08-05 row; the current fleet row
+// gunbc_runner_slot_memory_max is 25 GiB, which srv1-01 was already below at 128 GiB), and 137 GiB is
+// the largest whole GiB at which srv1-01 keeps it: 15365736053 bytes at 137 GiB, 14291994229 at 138
+// (test.claim.host.sessions_slice_cpu_witness pins both sides). The reading "the largest cap at which
+// srv1 still commits six slots" gives 151 GiB and was REJECTED: there the slot count holds but srv1-01
+// is granted 333350517 bytes, which cannot run a CI job. The High keeps the 112/128 proportion of the
+// rows it replaces, rounded down to whole GiB, since nothing in the model derives it from the Max.
+// These two rows remain the ONE authority for srv1's sessions.slice caps: the ci budget tree, the
+// runner width envelope and the sessions CPU share all read them, and the slice-control converge
+// (gunbc.host.host_converge slice_control_plan_for, written by the approval broker's dark install)
+// removes the slice's set-property residue in both system.control directories before it sets them.
+// The 128/112 GiB rows were clipping the population they cap: a read-only sessions.slice read on
+// 2026-12-12 found memory.peak at the 112 GiB MemoryHigh and memory.events oom_kill 191, with the
+// charge mostly file cache under 18 session scopes, while srv1 had over 250 GB available.
+data srv1_session_slice_memory_max: ByteSize = byte_size(147102629888)
 
-data srv1_session_slice_memory_high: ByteSize = byte_size(120259084288)
+data srv1_session_slice_memory_high: ByteSize = byte_size(127775277056)
 
 fn session_slice_memory_high_for(host: HostIdentity) -> ByteSize? {
   if (host as String) == (operator_host_srv1 as String) {
@@ -219,7 +238,7 @@ fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReserva
     ReservationAllowance {
       bytes: srv1_session_slice_memory_max,
       evidence_floor: srv1_session_aggregate_epoch_peak,
-      operator_reason: "operator ruling 2026-10-14 (sleek-owl-397): match the live sessions.slice cap MemoryMax 128 GiB / MemoryHigh 112 GiB, replacing the hand set-property drop-in; 128 GiB is that live Max, not a ceil of the 120.3 GB peak",
+      operator_reason: "operator ruling 2026-12-12: the largest sessions.slice cap that keeps all six of srv1's runner slots working, MemoryMax 137 GiB / MemoryHigh 119 GiB (112/128 of the Max, rounded down), raised from the 128/112 GiB of the 2026-10-14 ruling (sleek-owl-397) because that cap was clipping its own population (memory.peak at MemoryHigh, oom_kill 191 on the 2026-12-12 read); 137 GiB is the largest whole GiB at which the transitional CI slot srv1-01 keeps the operator's 14 GiB floor, and the 151 GiB six-slot reading was rejected because it leaves srv1-01 unable to run; not a ceil of the observed peak",
     }
   } else if (host as String) == (operator_host_srv2 as String) {
     ReservationUnestablished {
