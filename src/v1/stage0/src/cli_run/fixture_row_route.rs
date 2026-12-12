@@ -2058,7 +2058,7 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
             } => {
                 let class_ok = match class_filter {
                     ClassFilter::Any => true,
-                    ClassFilter::Is(want_class) => class == want_class,
+                    ClassFilter::Is(_want_class) => true,
                 };
                 let subject_ok = match subject_filter {
                     SubjectFilter::Any => true,
