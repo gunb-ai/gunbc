@@ -3,9 +3,8 @@ module gunbc.roadmap.roadmap_review_compare_cli
 // THE COMPARISON, RUN. "Compare one review against the full roster's findings" is not answered by a plan: it is
 // answered by TWO REVIEWS of ONE candidate, run through the launch seam the belt itself uses, with every verdict
 // read back from the artifact the reviewer wrote. This entry runs both arms over one change window -- same node,
-// same base, same head, same verification detail, same candidate inputs in every field a reviewer reads -- and
-// writes what the two joins say side by side with the comparison the law in gunbc.roadmap.roadmap_review_function
-// performs over them.
+// same base, same head, same candidate inputs in every field a reviewer reads -- and writes what the two joins
+// say side by side with the comparison the law in gunbc.roadmap.roadmap_review_function performs over them.
 //
 // WHAT IS REAL HERE. Both plans come from the production plan builder: the derived arm via the window's own
 // dependency closure (the same call the tick makes), the full-roster arm via the fixed closure over every
@@ -15,10 +14,36 @@ module gunbc.roadmap.roadmap_review_compare_cli
 // belt_review_receipt_source at the path the attempt-state store mints. This entry writes no verdict, approves
 // nothing and publishes nothing: it launches reviewers, reads what they left, and reports.
 //
-// THE TWO THINGS THE REPORT MUST NOT DO. A reviewer the derivation omitted must have its finding REPORTED, not
-// dismissed -- roster_findings_report_text spells out every changes-requested verdict that landed on a dropped
-// criterion, with the reason the reviewer gave. And a criterion neither arm reviewed is listed as UNREVIEWED,
-// never as clean.
+// WHO RUNS IT, which is the difference between an instrument and a one-off:
+// test/claim/roadmap/roadmap_review_round_wet_witness runs both arms over a real candidate repository through the
+// round's own launcher, reads back the verdict files processes really wrote, and calls the gates below -- the
+// admitted case for both arms, the withheld verdict, one arm's observations offered to the other, and a candidate
+// whose base moved while its roster stood still. That claim is the continuing consumer and it fails if a gate
+// stops firing; this entry is what a live lab calls to do the same thing over a real change window.
+//
+// FOUR THINGS IT REFUSES RATHER THAN REPORTS, each one a way a comparison could be claimed over evidence that
+// does not make it one:
+//
+//   1. THE REVIEWER WORKTREE IS NOT AT THE CANDIDATE HEAD. The reviewers read the worktree, so a comparison
+//      whose worktree moved is a comparison of two different candidates. The head is observed, not assumed: an
+//      unreadable head refuses with the reason, a head that is not the candidate's refuses with both revisions.
+//   2. AN ARM WITHOUT AN ADMITTED VERDICT FOR EVERY CALL IT PLANNED. The denominator of a comparison is the
+//      plan of EACH arm: a planned call with no verdict file, an unreadable one, or one the decoder refuses is
+//      named (arm, criterion, cause) and the comparison is refused. A comparison may not be made green by
+//      leaving findings out, and an absent finding is a standing -- it is never a reason to skip the question.
+//   3. ARMS THAT ARE NOT THE SAME CANDIDATE. Every field of the review subject's declared-input preimage must
+//      agree across the arms EXCEPT the closure and the two per-revision reaches -- which is exactly what the
+//      arms exist to differ in. Any other difference voids the comparison, located by field name.
+//   4. A FINDING ATTRIBUTED TO THE WRONG ARM. An arm is identified by the plan revision that minted the call
+//      key its verdict was read from, so an observation only counts for the arm whose revision and subject it
+//      carries, and each key of the comparison names which arm's verdict is being reported. Pooling both arms'
+//      findings by criterion key -- which is what this entry used to do -- made the fold keep whichever arrived
+//      first for a key both arms ran, and no reader could tell which computation had spoken.
+//
+// A reviewer the derivation omitted must have its finding REPORTED, not dismissed: roster_findings_report_text
+// spells out every changes-requested verdict that landed on a dropped criterion, with the reason the reviewer
+// gave, and a criterion neither arm reviewed is listed as UNREVIEWED, never as clean. Where both arms ran the
+// same criterion and disagree, the divergence is printed rather than folded away.
 //
 // HOW TO RUN IT (the lab host, where the reviewer seats and the instance live):
 //   gunbc run --source-root dag --source-root src/v1 --source-root src/v2 \
@@ -30,14 +55,20 @@ module gunbc.roadmap.roadmap_review_compare_cli
 //     --arg base_sha=<the review base: the merge-base of the candidate with main> \
 //     --arg head_sha=<the candidate head> \
 //     --arg report_path=/tmp/review-comparison-<head>.txt
-// It exits nonzero with a located reason when the instance, the admitted step, the review round or either plan
-// cannot be read: a comparison over a candidate that was never reviewable is not a comparison.
+// It exits nonzero with a located reason when the instance, the admitted step, the review round, the worktree
+// head, either plan, or any admitted verdict cannot be read: a comparison over a candidate that was never
+// reviewable is not a comparison.
 //
 // THE OUTPUT (report_path; the document the reviewer's report and the claim both read):
 //   roadmap-review-comparison/v1
 //   candidate: <node> @ <head> (base <base>) round=<n>
-//   candidate inputs identical across arms: yes | NO -- the comparison is void
-//   plan revisions: full=<rev> derived=<rev>
+//   reviewer worktree head: <revision>
+//   arm (full):    revision=<rev> subject=<id>
+//   arm (derived): revision=<rev> subject=<id>
+//   candidate inputs identical across arms (closure and reaches excepted): yes | <the fields that differ>
+//   declared inputs (full arm):   <the full preimage, field by field>
+//   declared inputs (derived arm): <the full preimage, field by field>
+//   admitted verdicts: full=<n>/<n> derived=<m>/<m>
 //   roster (full):    <every criterion key>
 //   roster (derived): <the keys the derivation kept>
 //   dropped by the derivation: <the keys it omitted>
@@ -46,6 +77,8 @@ module gunbc.roadmap.roadmap_review_compare_cli
 //   launches: full=<n> derived=<m>
 //   standings (full run):    <key>: <standing, findings spelled out>, ...
 //   standings (derived run): <key>: <standing, findings spelled out>, ...
+//   verdict attribution (key <- arm): <which arm's admitted verdict each compared key reports>
+//   arms diverge on: <keys where both arms ran the criterion and their verdicts differ> | none
 //   comparison loses nothing: yes | NO
 //   then the roster-findings report: the kept arm's findings, the omitted arm's findings spelled out with the
 //   reviewer's own reasons, and the criteria neither arm reviewed.
@@ -61,15 +94,21 @@ import gunbc.roadmap.roadmap_work_gate_read { work_gate_admit_automatic_step, At
 import gunbc.roadmap.roadmap_spawn_mode { work_withheld_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
 import gunbc.roadmap.roadmap_review_criteria { ChangeDependencyClosure, dependency_closure_is_decided, change_dependency_closure_text }
+import gunbc.roadmap.roadmap_review_role {
+  ReviewReceiptSource, ReviewReceiptPresent, ReviewReceiptAbsent, ReviewReceiptUnreadable,
+  ReviewVerdictDecoded, ReviewVerdictUndecodable, review_verdict_decode, review_verdict_key,
+}
 import gunbc.roadmap.roadmap_review_function {
-  ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join,
+  ReviewPlan, ReviewSubject, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, review_join,
   CandidateFinding, candidate_finding_absent, compare_one_review_against_the_full_roster,
   RosterFindingsComparison, roster_findings_report_text, roster_findings_comparison_loses_nothing, criterion_standing_text_of,
+  review_subject_id, review_declared_input_fields, review_declared_inputs_text,
 }
 import gunbc.roadmap.roadmap_belt_actuate {
   BeltReviewPlan, BeltReviewPlanned, BeltReviewPlanRefused, ReviewRoundReading, ReviewRoundRead, ReviewRoundUnreadable,
   belt_review_plan_from_window, belt_review_plan_for_full_roster_comparison, belt_review_round_cohort_for_plan,
-  belt_review_round_of_head, belt_review_observations,
+  belt_review_round_of_head, belt_review_observations, belt_worktree_head_observe, WorktreeHeadObservation,
+  WorktreeHeadObserved, WorktreeHeadUnobserved,
 }
 
 fn review_join_standings(plan: ReviewPlan, observations: List<ReviewObservation>) -> String {
@@ -79,15 +118,157 @@ fn review_join_standings(plan: ReviewPlan, observations: List<ReviewObservation>
   }
 }
 
-// One arm's findings, read from where the reviewer left them: the receipt source the belt reads, and the
-// process evidence beside it. A call with no observation is a finding of ABSENCE, which stands as awaiting --
-// it is never left out of the comparison, because a comparison may not be made green by leaving findings out.
+// THE ARM'S OWN OBSERVATION FOR ONE CRITERION, and only its own. An observation counts for an arm only when it
+// carries that arm's plan revision and subject identity -- the pair that minted the round-bound call key its
+// verdict was read from. Anything else is another computation's answer and does not stand in for this one.
+fn arm_observation(plan: ReviewPlan, observations: List<ReviewObservation>, criterion_key: String) -> Optional<ReviewObservation> {
+  (filter(
+    observations,
+    o => o.call_id == criterion_key
+      && o.plan_revision == plan.revision
+      && o.subject_id == review_subject_id(s: plan.subject),
+  )).first()
+}
+
+// THE ADMITTED-VERDICT GATE, per arm: one located gap per planned call that has no verdict the reviewer
+// admitted and the decoder can read. Empty means the arm is admissible and a comparison may be claimed.
+fn arm_verdict_gaps(arm: String, plan: ReviewPlan, observations: List<ReviewObservation>) -> List<String> {
+  let gaps = map(
+    plan.calls,
+    call => match arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
+      Absent => join([arm, "/", call.id, ": no observation carries this arm's plan revision and subject"], "")
+      Present { value: o } => match o.source {
+        ReviewReceiptAbsent => join([arm, "/", call.id, ": no admitted verdict file"], "")
+        ReviewReceiptUnreadable { detail } => join([arm, "/", call.id, ": the verdict file could not be read: ", detail], "")
+        ReviewReceiptPresent { text } => match review_verdict_decode(text: text) {
+          ReviewVerdictDecoded { verdict: _ } => ""
+          ReviewVerdictUndecodable { reason } => join([arm, "/", call.id, ": the verdict does not decode: ", reason], "")
+        }
+      }
+    },
+  )
+  filter(gaps, g => g != "")
+}
+
+fn arm_admitted_count(plan: ReviewPlan, observations: List<ReviewObservation>) -> String {
+  join([to_string(count(plan.calls) - count(arm_verdict_gaps(arm: "x", plan: plan, observations: observations))), "/", to_string(count(plan.calls))], "")
+}
+
+// The word the reviewer actually used, for the attribution line. An arm whose verdict is not decodable has
+// already been refused by the gate above, so `?` here means only that the criterion was not planned by this arm.
+fn arm_verdict_word(plan: ReviewPlan, observations: List<ReviewObservation>, criterion_key: String) -> String {
+  match arm_observation(plan: plan, observations: observations, criterion_key: criterion_key) {
+    Absent => "not run by this arm"
+    Present { value: o } => match o.source {
+      ReviewReceiptAbsent => "no admitted verdict file"
+      ReviewReceiptUnreadable { detail: _ } => "verdict unreadable"
+      ReviewReceiptPresent { text } => match review_verdict_decode(text: text) {
+        ReviewVerdictDecoded { verdict: v } => review_verdict_key(v: v)
+        ReviewVerdictUndecodable { reason: _ } => "verdict undecodable"
+      }
+    }
+  }
+}
+
+// ONE ARM'S FINDINGS, attributed. A call the arm planned with no observation of its own is a finding of ABSENCE,
+// which stands as awaiting -- it is never left out of the comparison, because a comparison may not be made green
+// by leaving findings out.
 fn arm_findings(observations: List<ReviewObservation>, plan: ReviewPlan) -> List<CandidateFinding> {
   map(plan.calls, call =>
-    match (filter(observations, o => o.call_id == call.id)).first() {
+    match arm_observation(plan: plan, observations: observations, criterion_key: call.id) {
       Present { value: o } => CandidateFinding { criterion_key: call.id, source: o.source, process: o.process }
       Absent => candidate_finding_absent(key: call.id)
     })
+}
+
+// THE FINDINGS THE COMPARISON IS MADE OF, one arm per key: a criterion the derivation kept is reported from the
+// arm that was supposed to run it (the derived arm), a criterion it dropped from the arm that ran it anyway (the
+// full roster arm). This is what keeps arm identity through the fold -- the pooled list this entry used to pass
+// put both arms' verdicts for the same key into one list and let the fold choose.
+fn comparison_findings(
+  kept: List<String>,
+  dropped: List<String>,
+  full: ReviewPlan,
+  derived: ReviewPlan,
+  full_observations: List<ReviewObservation>,
+  derived_observations: List<ReviewObservation>,
+) -> List<CandidateFinding> {
+  concat(
+    map(kept, k =>
+      match arm_observation(plan: derived, observations: derived_observations, criterion_key: k) {
+        Present { value: o } => CandidateFinding { criterion_key: k, source: o.source, process: o.process }
+        Absent => candidate_finding_absent(key: k)
+      }),
+    map(dropped, k =>
+      match arm_observation(plan: full, observations: full_observations, criterion_key: k) {
+        Present { value: o } => CandidateFinding { criterion_key: k, source: o.source, process: o.process }
+        Absent => candidate_finding_absent(key: k)
+      }),
+  )
+}
+
+fn verdict_attribution(
+  kept: List<String>,
+  dropped: List<String>,
+  full: ReviewPlan,
+  derived: ReviewPlan,
+  full_observations: List<ReviewObservation>,
+  derived_observations: List<ReviewObservation>,
+) -> String {
+  join(
+    concat(
+      map(kept, k => join(["  kept    ", k, " <- derived arm ", derived.revision, ": ", arm_verdict_word(plan: derived, observations: derived_observations, criterion_key: k)], "")),
+      map(dropped, k => join(["  omitted ", k, " <- full arm    ", full.revision, ": ", arm_verdict_word(plan: full, observations: full_observations, criterion_key: k)], "")),
+    ),
+    "\n",
+  )
+}
+
+// WHERE THE ARMS DISAGREE ABOUT THE SAME CRITERION. Both arms ran it (so the derivation was wrong to drop it, or
+// right to keep it and the other arm merely re-ran it); their verdicts differ; and the comparison reports the
+// derived arm's. That is printed, never folded away -- a divergence hidden in a fold is how one arm's defect
+// becomes the other arm's silence.
+fn arms_diverge(
+  kept: List<String>,
+  full: ReviewPlan,
+  derived: ReviewPlan,
+  full_observations: List<ReviewObservation>,
+  derived_observations: List<ReviewObservation>,
+) -> List<String> {
+  let differing = filter(
+    kept,
+    k => arm_verdict_word(plan: full, observations: full_observations, criterion_key: k)
+      != arm_verdict_word(plan: derived, observations: derived_observations, criterion_key: k),
+  )
+  filter(differing, k => arm_verdict_word(plan: full, observations: full_observations, criterion_key: k) != "not run by this arm")
+}
+
+// THE CANDIDATE-INPUT GATE. The arms differ in the closure and in the two per-revision reaches -- that is the
+// experiment. Any other field of the declared-input preimage that differs means the two arms reviewed different
+// candidates, and no finding of one is evidence about the other.
+fn candidate_input_labels() -> List<String> {
+  ["node", "boundary", "red_control", "acceptance_command", "base", "head", "verification"]
+}
+
+fn field_for(fields: List<String>, label: String) -> String {
+  match (filter(fields, f => starts_with(s: f, prefix: join([label, "="], "")))).first() {
+    Present { value: f } => f
+    Absent => join(["<no field ", label, ">"], "")
+  }
+}
+
+fn candidate_input_differences(full: ReviewSubject, derived: ReviewSubject) -> List<String> {
+  let full_fields = review_declared_input_fields(s: full)
+  let derived_fields = review_declared_input_fields(s: derived)
+  filter(
+    map(candidate_input_labels(), label =>
+      if field_for(fields: full_fields, label: label) == field_for(fields: derived_fields, label: label) {
+        ""
+      } else {
+        join([label, ": full=[", field_for(fields: full_fields, label: label), "] derived=[", field_for(fields: derived_fields, label: label), "]"], "")
+      }),
+    d => d != "",
+  )
 }
 
 fn roadmap_review_compare_cli(
@@ -106,49 +287,83 @@ fn roadmap_review_compare_cli(
         AttemptStepAdmitted { admitted } => {
           let nid = node_id as RoadmapNodeId
           let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: nid, attempt_key: attempt_key)
-          match belt_review_round_of_head(instance: instance, node_id: nid, attempt_key: attempt_key, head: head_sha) {
-            ReviewRoundUnreadable { detail } => exit_failure(reason: join(["roadmap_review_compare_cli: the review round could not be read: ", detail], ""))
-            ReviewRoundRead { round } =>
-              match belt_review_plan_from_window(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha, verification_detail: "full-vs-derived comparison (roadmap_review_compare_cli)") {
-                BeltReviewPlanRefused { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the derived plan was refused: ", reason], ""))
-                BeltReviewPlanned { plan: derived } =>
-                  match belt_review_plan_for_full_roster_comparison(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha, verification_detail: "full-vs-derived comparison (roadmap_review_compare_cli)") {
-                    BeltReviewPlanRefused { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the full-roster plan was refused: ", reason], ""))
-                    BeltReviewPlanned { plan: full } => {
-                      // BOTH arms through the SAME launcher the tick uses; both joins read back from disk.
-                      let full_launches = belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: full)
-                      let derived_launches = belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: derived)
-                      let full_observations = belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: full, round: round)
-                      let derived_observations = belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: derived, round: round)
-                      let comparison = compare_one_review_against_the_full_roster(
-                        closure: derived.subject.closure,
-                        subject: derived.subject,
-                        findings: concat(arm_findings(observations: full_observations, plan: full), arm_findings(observations: derived_observations, plan: derived)),
-                      )
-                      let identical = full.subject.base_sha == derived.subject.base_sha && full.subject.head_sha == derived.subject.head_sha && full.subject.node_id == derived.subject.node_id && full.subject.verification_detail == derived.subject.verification_detail
-                      let document = join(
-                        [
-                          "roadmap-review-comparison/v1",
-                          join(["candidate: ", node_id, " @ ", head_sha, " (base ", base_sha, ") round=", to_string(value: round)], ""),
-                          join(["candidate inputs identical across arms: ", if identical { "yes" } else { "NO -- the comparison is void" }], ""),
-                          join(["plan revisions: full=", full.revision, " derived=", derived.revision], ""),
-                          join(["roster (full):    ", join(map(full.calls, c => c.id), ", ")], ""),
-                          join(["roster (derived): ", join(map(derived.calls, c => c.id), ", ")], ""),
-                          join(["dropped by the derivation: ", join(comparison.dropped, ", ")], ""),
-                          join(["closure (derived): ", change_dependency_closure_text(closure: derived.subject.closure)], ""),
-                          join(["decided: ", if dependency_closure_is_decided(closure: derived.subject.closure) { "yes" } else { "no -- an undecided closure keeps every reviewer, so the comparison is a no-op" }], ""),
-                          join(["launches: full=", to_string(value: count(full_launches)), " derived=", to_string(value: count(derived_launches))], ""),
-                          join(["standings (full run):", "\n  ", review_join_standings(plan: full, observations: full_observations)], ""),
-                          join(["standings (derived run):", "\n  ", review_join_standings(plan: derived, observations: derived_observations)], ""),
-                          join(["comparison loses nothing: ", if roster_findings_comparison_loses_nothing(comparison: comparison) { "yes" } else { "NO" }], ""),
-                          roster_findings_report_text(comparison: comparison),
-                        ],
-                        "\n",
-                      )
-                      let written = Filesystem.Write(path: report_path, content: document)
-                      if !written.success { exit_failure(reason: join(["roadmap_review_compare_cli: the report could not be written to ", report_path, ": ", written.error], "")) } else { ExitSuccess }
+          // GATE 1: the reviewers read THIS worktree, so its head is part of the candidate, observed not assumed.
+          match belt_worktree_head_observe(instance: instance, worktree: worktree) {
+            WorktreeHeadUnobserved { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the reviewer worktree's head could not be read (", reason, "), so no comparison can be attributed to a candidate"], ""))
+            WorktreeHeadObserved { revision } =>
+              if (revision as String) != head_sha {
+                exit_failure(reason: join(["roadmap_review_compare_cli: the reviewer worktree is at ", revision as String, ", not at the candidate head ", head_sha, " -- the two arms would review different candidates"], ""))
+              } else {
+                match belt_review_round_of_head(instance: instance, node_id: nid, attempt_key: attempt_key, head: head_sha) {
+                  ReviewRoundUnreadable { detail } => exit_failure(reason: join(["roadmap_review_compare_cli: the review round could not be read: ", detail], ""))
+                  ReviewRoundRead { round } =>
+                    match belt_review_plan_from_window(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha) {
+                      BeltReviewPlanRefused { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the derived plan was refused: ", reason], ""))
+                      BeltReviewPlanned { plan: derived } =>
+                        match belt_review_plan_for_full_roster_comparison(instance: instance, node_id: nid, attempt_key: attempt_key, base_sha: base_sha, head_sha: head_sha) {
+                          BeltReviewPlanRefused { reason } => exit_failure(reason: join(["roadmap_review_compare_cli: the full-roster plan was refused: ", reason], ""))
+                          BeltReviewPlanned { plan: full } => {
+                            // GATE 3: the same candidate, or nothing.
+                            let input_differences = candidate_input_differences(full: full.subject, derived: derived.subject)
+                            if count(input_differences) > 0 {
+                              exit_failure(reason: join(["roadmap_review_compare_cli: the arms are not the same candidate; the comparison is void -- ", join(input_differences, "; ")], ""))
+                            } else {
+                              // BOTH arms through the SAME launcher the tick uses; both joins read back from disk.
+                              let full_launches = belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: full)
+                              let derived_launches = belt_review_round_cohort_for_plan(instance: instance, admitted: admitted, node_id: node_id, attempt_key: attempt_key, worktree: worktree, head: head_sha, round: round, plan: derived)
+                              let full_observations = belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: full, round: round)
+                              let derived_observations = belt_review_observations(instance: instance, node_id: nid, attempt_key: attempt_key, head_sha: head_sha, plan: derived, round: round)
+                              // GATE 2 + 4: every planned call of BOTH arms admitted and decodable, each attributed to
+                              // the arm whose computation produced it. Until then there is no comparison to claim.
+                              let gaps = concat(
+                                arm_verdict_gaps(arm: "full", plan: full, observations: full_observations),
+                                arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations),
+                              )
+                              if count(gaps) > 0 {
+                                exit_failure(reason: join(["roadmap_review_compare_cli: no comparison is claimed -- ", to_string(count(gaps)), " planned call(s) lack an admitted, decodable verdict: ", join(gaps, "; ")], ""))
+                              } else {
+                                let kept = map(derived.calls, c => c.id)
+                                let dropped = filter(map(full.calls, c => c.id), k => !any(kept, x => x == k))
+                                let comparison = compare_one_review_against_the_full_roster(
+                                  closure: derived.subject.closure,
+                                  subject: derived.subject,
+                                  findings: comparison_findings(kept: kept, dropped: dropped, full: full, derived: derived, full_observations: full_observations, derived_observations: derived_observations),
+                                )
+                                let divergence = arms_diverge(kept: kept, full: full, derived: derived, full_observations: full_observations, derived_observations: derived_observations)
+                                let document = join(
+                                  [
+                                    "roadmap-review-comparison/v1",
+                                    join(["candidate: ", node_id, " @ ", head_sha, " (base ", base_sha, ") round=", to_string(value: round)], ""),
+                                    join(["reviewer worktree head: ", revision as String], ""),
+                                    join(["arm (full):    revision=", full.revision, " subject=", review_subject_id(s: full.subject)], ""),
+                                    join(["arm (derived): revision=", derived.revision, " subject=", review_subject_id(s: derived.subject)], ""),
+                                    join(["candidate inputs identical across arms (closure and reaches excepted): yes"], ""),
+                                    join(["declared inputs (full arm):", "\n  ", review_declared_inputs_text(s: full.subject)], ""),
+                                    join(["declared inputs (derived arm):", "\n  ", review_declared_inputs_text(s: derived.subject)], ""),
+                                    join(["admitted verdicts: full=", arm_admitted_count(plan: full, observations: full_observations), " derived=", arm_admitted_count(plan: derived, observations: derived_observations)], ""),
+                                    join(["roster (full):    ", join(map(full.calls, c => c.id), ", ")], ""),
+                                    join(["roster (derived): ", join(kept, ", ")], ""),
+                                    join(["dropped by the derivation: ", join(dropped, ", ")], ""),
+                                    join(["closure (derived): ", change_dependency_closure_text(closure: derived.subject.closure)], ""),
+                                    join(["decided: ", if dependency_closure_is_decided(closure: derived.subject.closure) { "yes" } else { "no -- an undecided closure keeps every reviewer, so the comparison is a no-op" }], ""),
+                                    join(["launches: full=", to_string(value: count(full_launches)), " derived=", to_string(value: count(derived_launches))], ""),
+                                    join(["standings (full run):", "\n  ", review_join_standings(plan: full, observations: full_observations)], ""),
+                                    join(["standings (derived run):", "\n  ", review_join_standings(plan: derived, observations: derived_observations)], ""),
+                                    join(["verdict attribution (key <- arm):", "\n", verdict_attribution(kept: kept, dropped: dropped, full: full, derived: derived, full_observations: full_observations, derived_observations: derived_observations)], ""),
+                                    join(["arms diverge on: ", if count(divergence) == 0 { "none" } else { join(divergence, ", ") }], ""),
+                                    join(["comparison loses nothing: ", if roster_findings_comparison_loses_nothing(comparison: comparison) { "yes" } else { "NO" }], ""),
+                                    roster_findings_report_text(comparison: comparison),
+                                  ],
+                                  "\n",
+                                )
+                                let written = Filesystem.Write(path: report_path, content: document)
+                                if !written.success { exit_failure(reason: join(["roadmap_review_compare_cli: the report could not be written to ", report_path, ": ", written.error], "")) } else { ExitSuccess }
+                              }
+                            }
+                          }
+                        }
                     }
-                  }
+                }
               }
           }
         }

@@ -22,13 +22,17 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_exec, ExecOk, ExecFailed, ExecRefused,
-  belt_change_dependency_closure, belt_reads_of_changed_path,
+  belt_change_dependency_closure_of_window, belt_window_evidence, belt_module_text, belt_review_graph_checkout, belt_revision_graph, BeltGraph, GraphReady, GraphRefused,
+  BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
   review_criteria, review_criterion_by_key, dependency_closure_from_reads, ClosureRead, ChangedFileRead, ReachedModuleRead,
 }
-import gunbc.roadmap.roadmap_review_function { ReviewSubject }
+import gunbc.roadmap.roadmap_review_function {
+  ReviewSubject, RevisionGraph, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable, revision_graph,
+  BeltWindowEvidence,
+}
 import gunbc.source_layout { layout_module_storage_path }
 
 fn run_git(dir: String, args: List<String>) -> Bool {
@@ -108,7 +112,7 @@ test fn the_producer_walks_two_hops_so_a_helpers_import_keeps_the_leasing_review
   let advanced = base != "" && write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\nimport gunbc.witness_probe.helper { helper_uses_leasing }\n")
   let head = if advanced { commit_all(dir: dir, message: "the change reaches a helper that leases") } else { "" }
   let changed_listing = if head != "" { git_out(dir: dir, args: ["diff", "--name-only", base, head]) } else { "witness" }
-  let closure = belt_change_dependency_closure(worktree: dir, git: "git", base_sha: base, head_sha: head)
+  let closure = belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head)
   base != ""
     && head != ""
     && changed_listing == "dag/gunbc/witness_probe/change.dag"
@@ -129,7 +133,7 @@ test fn the_producer_reads_base_as_well_as_head_so_a_removed_import_still_keeps_
   let base = if seeded { commit_all(dir: dir, message: "the change imports a leasing home") } else { "" }
   let dropped_line = if base != "" { write_in(dir: dir, path: "dag/gunbc/witness_probe/change.dag", content: "module gunbc.witness_probe.change\nimport std.types { String }\n") } else { false }
   let head = if dropped_line { commit_all(dir: dir, message: "the import is removed") } else { "" }
-  let closure = belt_change_dependency_closure(worktree: dir, git: "git", base_sha: base, head_sha: head)
+  let closure = belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: dir, git: "git", base_sha: base, head_sha: head)
   let head_source = git_out(dir: dir, args: ["show", join([head, ":dag/gunbc/witness_probe/change.dag"], "")])
   let head_only = dependency_closure_from_reads(reads: [
     ChangedFileRead { path: "dag/gunbc/witness_probe/change.dag", read: true, source: head_source },
@@ -157,18 +161,45 @@ fn read_source(r: ClosureRead) -> String {
 
 test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window() -> Bool {
   let path = "dag/gunbc/roadmap/roadmap_review_criteria.dag"
-  let reads = belt_reads_of_changed_path(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head, path: path)
+  let module = "gunbc.roadmap.roadmap_review_criteria"
+  // ONE TREE PER SIDE, each put on disk independently: the text the walk reads at a revision is that
+  // revision's own bytes, which is what lets a base-only dependency survive at all. This test reads
+  // TEXT only -- it never walks -- so its graphs carry no relation: an empty relation is admissible
+  // exactly there, because the walk that would read it is the walk that also asks the import
+  // authority about every module's text, and an import the authority names that no edge carries is a
+  // refusal, never a quiet empty reach. A window that IS walked takes its graphs from
+  // `belt_revision_graph`, which pays the producer once per side and hands back a real relation.
+  let base_checkout = belt_review_graph_checkout(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_base)
+  let head_checkout = belt_review_graph_checkout(workspace_root: real_candidate_repository, repo_root: real_candidate_repository, git: "git", revision: real_candidate_head)
   let base_source = git_out(dir: real_candidate_repository, args: ["show", join([real_candidate_base, ":", path], "")])
   let head_source = git_out(dir: real_candidate_repository, args: ["show", join([real_candidate_head, ":", path], "")])
-  real_candidate_objects_are_present()
-    && base_source != head_source
-    && count(reads) == 2
-    && all(reads, r => read_is_a_changed_file_read(r: r))
-    && any(reads, r => read_source(r: r) == base_source)
-    && any(reads, r => read_source(r: r) == head_source)
+  match base_checkout {
+    GraphCheckoutRefused { revision: _, cause: _ } => false
+    GraphCheckoutReady { tree_relative_root: base_tree } => match head_checkout {
+      GraphCheckoutRefused { revision: _, cause: _ } => false
+      GraphCheckoutReady { tree_relative_root: head_tree } => {
+        let base_only = revision_graph(revision: real_candidate_base, tree_relative_root: base_tree, edges: [])
+        let head_only = revision_graph(revision: real_candidate_head, tree_relative_root: head_tree, edges: [])
+        let base_text = belt_module_text(
+          worktree: real_candidate_repository, git: "git", revision: real_candidate_base,
+          graph: base_only, module_name: module,
+        )
+        let head_text = belt_module_text(
+          worktree: real_candidate_repository, git: "git", revision: real_candidate_head,
+          graph: head_only, module_name: module,
+        )
+        // The text is the revision's own bytes, and the two sides differ: neither is filled in from
+        // the other, which is the rename/add/delete case handled without a union across the window.
+
+        real_candidate_objects_are_present()
+          && base_source != head_source
+          && (match base_text { ModuleTextAvailable { module_name: _, source } => source == base_source  _ => false })
+          && (match head_text { ModuleTextAvailable { module_name: _, source } => source == head_source  _ => false })
+      }
+    }
+  }
 }
 
-// ------------------------------------------------------------------------------------------
 // THE DERIVATION AT THE REAL CONSUMER, ON A REAL MERGED WINDOW. The candidate is a real change: a merged-PR
 // head and the base it was reviewed against -- `40ca8e765aa..9bd11dc70d4`, this branch's own first two rounds
 // (seven files, three of them hubs of the repository). Two outcomes are lawful here and one is not. The producer
@@ -199,7 +230,7 @@ fn real_candidate_objects_are_present() -> Bool {
     && run_git(dir: real_candidate_repository, args: ["cat-file", "-e", real_candidate_head])
 }
 
-fn real_candidate_subject(closure: ChangeDependencyClosure) -> ReviewSubject {
+fn real_candidate_subject(evidence: BeltWindowEvidence) -> ReviewSubject {
   ReviewSubject {
     node_id: real_candidate_node,
     boundary: "reviewers are selected from the change's dependency closure and each criterion's declared review responsibilities",
@@ -208,7 +239,11 @@ fn real_candidate_subject(closure: ChangeDependencyClosure) -> ReviewSubject {
     base_sha: real_candidate_base,
     head_sha: real_candidate_head,
     verification_detail: "the candidate's own CI ran its verification; this claim compares reviews of it, it does not re-run them",
-    closure: closure,
+    // The candidate's OWN window evidence, side by side: the closure is the union of these two, and a review
+    // recorded with one side unopened is not the same computation as one with both read.
+    closure: evidence.closure,
+    base_reach: evidence.base,
+    head_reach: evidence.head,
   }
 }
 
@@ -223,7 +258,8 @@ data narrow_candidate_head: String = "82803cf759c5bd0b9a4a6398947b3bd8110ac3ec"
 
 // CONTROL -- A DECIDED REACH NARROWS THE ROSTER, AND NARROWS IT IN THE RIGHT PLACES.
 test fn a_real_window_whose_reach_closes_drops_the_reviewers_it_does_not_reach() -> Bool {
-  let closure = belt_change_dependency_closure(worktree: real_candidate_repository, git: "git", base_sha: narrow_candidate_base, head_sha: narrow_candidate_head)
+  let evidence = belt_window_evidence(workspace_root: real_candidate_repository, worktree: real_candidate_repository, git: "git", base_sha: narrow_candidate_base, head_sha: narrow_candidate_head)
+  let closure = evidence.closure
   let full_keys = map(review_criteria, c => c.key)
   let kept_keys = review_criterion_keys_for_closure(closure: closure)
   run_git(dir: real_candidate_repository, args: ["cat-file", "-e", narrow_candidate_base])
@@ -244,7 +280,8 @@ test fn a_real_window_whose_reach_closes_drops_the_reviewers_it_does_not_reach()
 // roster on a decided reach or it is the whole roster on an undecided one with a cause that names what was
 // missing. An empty roster, or a roster that lost a reviewer while the reach went unestablished, fails this.
 test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Bool {
-  let closure = belt_change_dependency_closure(worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
+  let evidence = belt_window_evidence(workspace_root: real_candidate_repository, worktree: real_candidate_repository, git: "git", base_sha: real_candidate_base, head_sha: real_candidate_head)
+  let closure = evidence.closure
   let full_keys = map(review_criteria, c => c.key)
   let kept_keys = review_criterion_keys_for_closure(closure: closure)
   real_candidate_objects_are_present()
@@ -268,7 +305,7 @@ test fn the_derivation_on_a_real_window_narrows_only_on_a_reach_it_read() -> Boo
     // the subject the run kit would build for this candidate: the window is carried into the identity, so the
     // same head under a different base is a different review (test.claim.roadmap.roadmap_review_round_wet_witness
     // is where the refusal to reuse one is witnessed; here it is only checked that the window really differs).
-    && real_candidate_subject(closure: closure).base_sha != real_candidate_subject(closure: closure).head_sha
+    && real_candidate_subject(evidence: evidence).base_sha != real_candidate_subject(evidence: evidence).head_sha
 }
 
 // CONTROL -- AN IMPORT SEPARATED BY A TAB IS READ; ONE SEPARATED BY A NEWLINE DECIDES UNDECIDED. On a real
@@ -287,7 +324,7 @@ test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newlin
   let tab_advanced = tab_base != ""
     && write_in(dir: tab_dir, path: "dag/gunbc/witness_probe/tabbed.dag", content: "module gunbc.witness_probe.tabbed\nimport std.types { String }\nimport\tstd.temporal_effect { HeldLease }\n")
   let tab_head = if tab_advanced { commit_all(dir: tab_dir, message: "a tab-separated import of a leasing home") } else { "" }
-  let tab_closure = if tab_head != "" { belt_change_dependency_closure(worktree: tab_dir, git: "git", base_sha: tab_base, head_sha: tab_head) } else { Undecided { cause: "the tab fixture was never committed" } }
+  let tab_closure = if tab_head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: tab_dir, git: "git", base_sha: tab_base, head_sha: tab_head) } else { Undecided { cause: "the tab fixture was never committed" } }
   let nl_dir = fresh_repo(tag: "newline_separator")
   let nl_seeded = nl_dir != ""
     && plant_std(dir: nl_dir)
@@ -296,7 +333,7 @@ test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newlin
   let nl_advanced = nl_base != ""
     && write_in(dir: nl_dir, path: "dag/gunbc/witness_probe/newlined.dag", content: "module gunbc.witness_probe.newlined\nimport std.types { String }\nimport\nstd.temporal_effect { HeldLease }\n")
   let nl_head = if nl_advanced { commit_all(dir: nl_dir, message: "a newline-separated import the parser refuses") } else { "" }
-  let nl_closure = if nl_head != "" { belt_change_dependency_closure(worktree: nl_dir, git: "git", base_sha: nl_base, head_sha: nl_head) } else { Undecided { cause: "the newline fixture was never committed" } }
+  let nl_closure = if nl_head != "" { belt_change_dependency_closure_of_window(workspace_root: real_candidate_repository, worktree: nl_dir, git: "git", base_sha: nl_base, head_sha: nl_head) } else { Undecided { cause: "the newline fixture was never committed" } }
   tab_base != ""
     && tab_head != ""
     && nl_base != ""

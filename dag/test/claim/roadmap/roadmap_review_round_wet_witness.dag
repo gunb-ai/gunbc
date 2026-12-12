@@ -40,18 +40,19 @@ import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptReviewVerdict, attempt_state_text }
 import gunbc.roadmap.roadmap_review_role { ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable }
-import gunbc.roadmap.roadmap_review_criteria { dependency_closure_is_decided, review_criteria, all_homes_dependency_closure }
+import gunbc.roadmap.roadmap_review_criteria { dependency_closure_is_decided, review_criteria, all_homes_dependency_closure, change_dependency_closure_text }
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, ReviewObservationForOtherRevision,
   review_plan, review_join, review_subject_id, full_reach_subject,
   CandidateFinding, compare_one_review_against_the_full_roster, roster_findings_report_text, roster_findings_comparison_loses_nothing,
   standing_key, criterion_standing_text_of, review_reuse_is_permitted, review_reuse_identity,
+  BeltWindowEvidence, unestablished_reach, established_reach_of_names, revision_reach_text,
 }
 import std.computation_identity { identity_permits_share }
 import gunbc.roadmap.roadmap_belt_actuate {
-  belt_change_dependency_closure, belt_review_receipt_source, belt_review_call_key, belt_review_call_needs_launch, belt_review_observations,
+  belt_change_dependency_closure_of_window, belt_window_evidence, belt_revision_graph, GraphReady, GraphRefused, belt_review_receipt_source, belt_review_call_key, belt_review_call_needs_launch, belt_review_observations,
 }
-import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
+import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings, arm_verdict_gaps, candidate_input_differences }
 import test.claim.roadmap.witness_supplied_instance {
   WitnessSuppliedPrincipal, witness_supplied_instance, witness_principal_from_texts, witness_unnameable_principal,
   witness_uid_command, witness_gid_command, witness_effective_user_command, witness_group_name_command,
@@ -62,6 +63,7 @@ import test.claim.roadmap.witness_supplied_instance {
 data witness_node: String = "node-review-round-wet"
 data witness_attempt: String = "a1"
 data witness_round: Int = 1
+data witness_workspace_root: String = "/home/briansrls/.worktrees/gunbc/fierce-stag-796"
 data leasing_key: String = "conformance-leasing"
 data defect_path: String = "dag/gunbc/witness_round/change.dag"
 data defect_reason: String = "the change reaches leasing without stating the lease discipline"
@@ -168,6 +170,11 @@ fn plant_candidate_fixture(dir: String) -> Bool {
     && write_file(path: join([dir, "/dag/gunbc/witness_round/helper.dag"], ""), content: "module gunbc.witness_round.helper\nimport std.temporal_effect { HeldLease }\n")
     && write_file(path: join([dir, "/dag/gunbc/witness_round/change.dag"], ""), content: "module gunbc.witness_round.change\nimport std.temporal_effect { HeldLease }\n")
     && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\n")
+    // THE POOL THE EDGE PRODUCER READS IS NAMED BY THE LAYOUT, NOT BY THE FIXTURE: it asks for `dag` and
+    // `src/v2` of the tree, and a declared pool that contributes nothing is refused rather than treated as
+    // empty -- so the candidate has to be a repository of the shape the authority reads, including a layer
+    // this change never touches.
+    && write_file(path: join([dir, "/src/v2/witness/leaf.dag"], ""), content: "module v2.witness.leaf\n")
     && git_in(dir: dir, args: ["add", "-A"])
     && git_in(dir: dir, args: ["commit", "-q", "-m", "the candidate, over window A"])
     && write_file(path: join([dir, "/dag/gunbc/witness_round/other.dag"], ""), content: "module gunbc.witness_round.other\nimport std.temporal_effect { HeldLease }\nimport std.types { String }\n")
@@ -182,6 +189,13 @@ fn plant_candidate_fixture(dir: String) -> Bool {
 // three prose fields are the fixture's own; on a real node the plan builder reads them from the authority
 // projection, which is what the run kit's entry does and this host cannot serve.
 fn subject_over(fixture: RoundFixture, base: String, detail: String) -> ReviewSubject {
+  subject_of_evidence(fixture: fixture, base: base, detail: detail, evidence: belt_window_evidence(workspace_root: witness_workspace_root, worktree: fixture.candidate, git: "git", base_sha: base, head_sha: fixture.head))
+}
+
+// THE SUBJECT OVER THE WINDOW'S OWN EVIDENCE -- the closure AND each side's reach, all three from one read of
+// the authority. A subject that carried only the union would let a review computed with the base graph closed
+// stand in for one computed with it open, which is the reuse defect this witness exists to refuse.
+fn subject_of_evidence(fixture: RoundFixture, base: String, detail: String, evidence: BeltWindowEvidence) -> ReviewSubject {
   ReviewSubject {
     node_id: witness_node,
     boundary: "the review roster is the change's dependency closure, not the full criteria list",
@@ -190,7 +204,9 @@ fn subject_over(fixture: RoundFixture, base: String, detail: String) -> ReviewSu
     base_sha: base,
     head_sha: fixture.head,
     verification_detail: detail,
-    closure: belt_change_dependency_closure(worktree: fixture.candidate, git: "git", base_sha: base, head_sha: fixture.head),
+    closure: evidence.closure,
+    base_reach: evidence.base,
+    head_reach: evidence.head,
   }
 }
 
@@ -343,6 +359,8 @@ test fn both_rosters_review_the_same_candidate_and_the_omitted_reviewers_defect_
   let wrote_full = spawn_verdicts(instance: fixture.instance, head: fixture.head, plan: full, round: witness_round, defect_for: [ omitted ])
   let derived_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: derived, round: witness_round)
   let full_observations = belt_review_observations(instance: fixture.instance, node_id: nid, attempt_key: witness_attempt, head_sha: fixture.head, plan: full, round: witness_round)
+  // the same arm with one reviewer's verdict withheld -- what the gate must refuse a comparison over
+  let withheld_full = filter(full_observations, o => o.call_id != omitted)
   let derived_join = review_join(plan: derived, observations: derived_observations)
   let full_join = review_join(plan: full, observations: full_observations)
   let findings = map(full.calls, c =>
@@ -385,6 +403,23 @@ test fn both_rosters_review_the_same_candidate_and_the_omitted_reviewers_defect_
     && roster_findings_comparison_loses_nothing(comparison: comparison)
     // every criterion is accounted for: nothing is left unreviewed by both arms
     && count(comparison.unreviewed) == 0
+    // THE ENTRY'S GATES RUN HERE, which is what makes the comparison entry an instrument with a consumer rather
+    // than a one-off: gunbc.roadmap.roadmap_review_compare_cli claims nothing it has not observed, and these are
+    // the same functions it calls. Empty means every planned call of that arm has a verdict the reviewer admitted
+    // and the decoder could read; a withheld verdict is a located gap naming the criterion; and one arm's
+    // observations never stand in for the other's, because they carry the other computation's identity.
+    && count(arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations)) == 0
+    && count(arm_verdict_gaps(arm: "full", plan: full, observations: full_observations)) == 0
+    && count(arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full)) == 1
+    && (match arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full).first() {
+         Present { value: g } => string_contains(s: g, pattern: omitted)
+         Absent => false
+       })
+    && count(arm_verdict_gaps(arm: "full", plan: full, observations: derived_observations)) == count(plan_call_keys(plan: full))
+    // ONE candidate, measured by the fields the reviewers declare as their inputs -- including the reaches, which
+    // is where a base that moved while the roster stood still shows up.
+    && count(candidate_input_differences(full: full.subject, derived: derived.subject)) == 0
+    && count(candidate_input_differences(full: full.subject, derived: subject_over(fixture: fixture, base: fixture.base_b, detail: "the comparison, both arms"))) > 0
 }
 
 // THE COMPARISON DOCUMENT THE ENTRY WRITES, claimed at its renderers.
@@ -403,6 +438,10 @@ test fn the_comparison_document_the_entry_writes_names_the_reviewer_and_the_reas
     head_sha: "bbb",
     verification_detail: "the renderers only",
     closure: all_homes_dependency_closure(),
+    // The renderers claim turns on how a standing is rendered, not on what the change reaches; both sides are
+    // stated as never read, which is the arm that keeps every reviewer rather than inventing a reach.
+    base_reach: unestablished_reach(revision: "aaa", cause: "witness: the renderers claim opened no graph", reads: 0),
+    head_reach: unestablished_reach(revision: "bbb", cause: "witness: the renderers claim opened no graph", reads: 0),
   }
   let plan = review_plan(subject: subject)
   let observations = map(plan.calls, call =>

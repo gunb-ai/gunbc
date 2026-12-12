@@ -189,6 +189,13 @@ fn established_reach_of_names(revision: String, modules: List<String>, reads: In
   ReachEstablished { revision: revision, modules: distinct_strings(xs: modules), reads: reads }
 }
 
+// ONE SIDE THAT WAS NEVER READ, spelled once. `revision_reach_of` mints this shape from the walk's own
+// failure; a witness that reasons about a subject whose graph it never opened states the same shape rather than
+// inventing a fourth one. It is the arm that keeps every reviewer: a side nobody read establishes no reach.
+fn unestablished_reach(revision: String, cause: String, reads: Int) -> RevisionReach {
+  ReachUnestablished { revision: revision, cause: cause, reads: reads }
+}
+
 // Both sides of one window, established over the modules a decided closure names. The plan builder demands
 // this shape of a DECIDED subject: a closure is the union of the two sides, so a subject that claims a
 // decided closure while one side was never read is claiming a reach it did not establish -- the plan that
@@ -711,22 +718,37 @@ fn review_graph_tree_relative(revision: String) -> String {
 type RevisionGraph {
   revision: String
   tree_relative_root: String
+  // EVERY dependency edge the producer resolved in this tree's pool roots, fetched ONCE when the
+  // belt put the revision on disk (`roadmap_belt_actuate::belt_revision_graph`). The walk never
+  // asks the producer for one module at a time. MEASURED on this checkout, both routes to the same
+  // authority: the keyed read costs about 50 seconds per module (5 modules, 1,784 edges, 243s of
+  // wall), so a walk at the 600-read bound -- 300 modules -- would spend about four hours on ONE
+  // side of ONE window; the whole relation costs about nine minutes (81,810 edges over "dag" and
+  // "src/v2") and is paid twice per window, once per side. A per-module question is therefore not
+  // merely slower, it is a control nobody runs, and an unrunnable control enforces nothing.
+  // Carrying the relation once keeps the ONE producer as the only authority on what a module
+  // depends on -- this is the same `dependency_resolution_facts_live` census the keyed read
+  // narrows, not a second reader -- and the walk still opens every module's text and still asks
+  // the one import authority about it, which is what the budget counts.
+  edges: List<v2.lens.module_graph.ModuleDependencyEdge>
 }
 
-fn revision_graph(revision: String, tree_relative_root: String) -> RevisionGraph {
-  RevisionGraph { revision: revision, tree_relative_root: tree_relative_root }
+fn revision_graph(revision: String, tree_relative_root: String, edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> RevisionGraph {
+  RevisionGraph { revision: revision, tree_relative_root: tree_relative_root, edges: edges }
 }
 
-// The graph of a revision at the belt's own convention, for a caller that materialised it there.
-fn revision_graph_at_convention(revision: String) -> RevisionGraph {
-  revision_graph(revision: revision, tree_relative_root: review_graph_tree_relative(revision: revision))
-}
-
-// The source layers the one edge producer reads for a graph: that tree's own layers, and nothing else.
-// Asking both revisions' walks of one pool-root list is how a head graph leaks into a base graph.
-fn graph_pool_roots(g: RevisionGraph) -> List<String> {
+// The source layers the one edge producer reads for a tree: that tree's own layers, and nothing
+// else. Asking both revisions' walks of one pool-root list is how a head graph leaks into a base
+// graph. This is the ONE spelling of the layers, used both by the belt when it fetches a
+// revision's relation and by the walk when it asks about a module of that revision -- so the
+// relation the walk filters can only ever be the relation of the tree the walk is reading.
+fn review_tree_pool_roots(tree_relative_root: String) -> List<String> {
   map(review_pool_root_directories, d =>
-    if g.tree_relative_root == "." { d } else { join([g.tree_relative_root, "/", d], "") })
+    if tree_relative_root == "." { d } else { join([tree_relative_root, "/", d], "") })
+}
+
+fn graph_pool_roots(g: RevisionGraph) -> List<String> {
+  review_tree_pool_roots(tree_relative_root: g.tree_relative_root)
 }
 
 // One file of a graph, named the way the edge producer names it.
@@ -812,13 +834,13 @@ fn edge_target_modules(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -
 fn edge_targets_at(g: RevisionGraph, module_name: String) -> List<String> {
   match storage_path_of_module(module_name: module_name) {
     Present { value: path } =>
-      edge_target_modules(
-        edges: v2.lens.module_graph.dependency_resolution_facts_at_live(
-          pool_roots: graph_pool_roots(g: g),
-          importer_path: graph_entry_path(g: g, path: path),
-          exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
-        ),
-      )
+      // The producer names an edge by the importer path it was given, which carries the graph's
+      // tree prefix; the layout names the module without it. Reconciling the two spellings is the
+      // whole of selecting this module's edges from the relation the graph carries -- and an
+      // empty result is NOT "this module depends on nothing" on its own: the module's text is
+      // still asked of the import authority, and a name the authority read that no edge carries
+      // is the refusal `module_evidence` reports.
+      edge_target_modules(edges: filter(g.edges, e => e.path == graph_entry_path(g: g, path: path)))
     Absent => []
   }
 }
@@ -956,8 +978,17 @@ fn reach_walk(g: RevisionGraph, state: ReachWalk, budget: Int, read_text: fn(Str
 
 // TWO HOST READS PER MODULE OPENED: its text, and its dependency set. Stated once, so the budget check and
 // the tally cannot drift apart -- a bound that counts one thing while spending another is how the old walk
-// overrun its 600.
+// overrun its 600. The dependency SET is not a per-module host read any more (the graph carries the whole
+// relation, fetched once when the revision was put on disk); what the two reads are is now: the module's
+// text from the tree, and the import authority's verdict on that text, which is the check that makes the
+// producer's edges admissible for this module.
 data reads_per_module: Int = 2
+
+// ONE CHARGE PER REVISION CONSULTED, for the graph's own relation. Counted, because a bound that
+// ignores what it costs to obtain a revision's edges is a bound on part of the work only; the
+// fetch happens in the belt, before the walk's first module, and a walk that cannot afford its
+// own graph is refused the same way a batch it cannot afford is refused.
+data graph_reads_per_side: Int = 1
 
 fn reads_of_batch(modules: Int) -> Int {
   modules * reads_per_module
@@ -1058,6 +1089,47 @@ fn entry_module_of_neither_side(changed_paths: List<String>, read_base: fn(Strin
 // The reach of ONE revision of the window, from the change's own modules. The entry modules come from the
 // layout rule, not from a guess; a changed path the rule maps to no module is refused by
 // `window_dependency_closure` before any walk is attempted.
+// The walk's charge for consulting one revision's graph, added to the reads the walk itself
+// makes. A window walks both sides, and a window whose sides are the same revision pays it once.
+fn graph_reads_for_sides(sides: Int) -> Int {
+  sides * graph_reads_per_side
+}
+
+// WHAT A WINDOW WILL COST BEFORE ANYTHING IS READ: the two graph fetches plus the walk's first
+// batch, which is the change's own modules. THE BELT ASKS THIS BEFORE IT BUYS A GRAPH, because
+// obtaining a revision's relation is the expensive part of a review and a walk that could never
+// afford its own first batch should not pay for it. The arithmetic is the law's own --
+// `reads_of_batch`, `graph_reads_for_sides`, `closure_walk_read_budget` -- so the belt's refusal
+// and the walk's refusal are the same refusal, not two bounds that can drift.
+fn window_read_demand(changed_paths: List<String>) -> Int {
+  reads_of_batch(count(changed_modules(changed_paths: changed_paths))) + graph_reads_for_sides(sides: 2)
+}
+
+// Can the walk afford itself? The belt asks this of the law, in the law's own words, before it
+// obtains anything; the walk's own batch check stays in place, so this is a saving and not a
+// second bound.
+fn window_affords_its_reads(changed_paths: List<String>) -> Bool {
+  window_read_demand(changed_paths: changed_paths) <= closure_walk_read_budget
+}
+
+fn window_read_demand_text(changed_paths: List<String>) -> String {
+  join(
+    [
+      "the window demands ",
+      to_string(value: window_read_demand(changed_paths: changed_paths)),
+      " reads (",
+      to_string(value: count(changed_modules(changed_paths: changed_paths))),
+      " changed modules at ",
+      to_string(value: reads_per_module),
+      " reads each, plus ",
+      to_string(value: graph_reads_for_sides(sides: 2)),
+      " for the graphs) against a bound of ",
+      to_string(value: closure_walk_read_budget),
+    ],
+    "",
+  )
+}
+
 fn revision_reach(g: RevisionGraph, changed_paths: List<String>, budget: Int, read_text: fn(String) -> ModuleTextRead) -> ReachWalk {
   let entries = changed_modules(changed_paths: changed_paths)
   // Only a module this revision CONTAINS is an entry. A changed file that exists on the other side of the
@@ -1072,7 +1144,7 @@ fn revision_reach(g: RevisionGraph, changed_paths: List<String>, budget: Int, re
   })
   reach_walk(
     g: g,
-    state: WalkOpen { reached: [], frontier: present, reads: 0 },
+    state: WalkOpen { reached: [], frontier: present, reads: graph_reads_per_side },
     budget: budget,
     read_text: read_text,
   )
@@ -1101,7 +1173,16 @@ fn revision_reach_of(g: RevisionGraph, walk: ReachWalk) -> RevisionReach {
             to_string(reads),
             " reads was spent with ",
             to_string(count(unread)),
-            " modules unread, so what they reach is not established",
+            // The debt is NAMED, not counted alone: a reviewer reading this must be able to see
+            // which module the walk never opened, because that module's own reach is the part of
+            // the graph nobody read -- "3 modules unread" on its own would leave a reader to
+            // guess that a real module stands behind the number.
+            " modules unread (starting with ",
+            match unread |> first {
+              Present { value: m } => m
+              Absent => "none"
+            },
+            "), so what they reach is not established",
           ],
           "",
         ),

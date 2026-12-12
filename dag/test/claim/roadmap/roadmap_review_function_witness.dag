@@ -19,6 +19,8 @@ import gunbc.roadmap.roadmap_review_function {
   review_reuse_identity, review_reuse_is_permitted, subject_computation_of, review_subject_window_is_established,
   RevisionReach, ReachEstablished, ReachUnestablished, RevisionReachPair, established_reach_of_names, reaches_over_window,
   reaches_agree_with_closure, criteria_to_review, full_reach_subject,
+  RevisionGraph, revision_graph, revision_reach, revision_reach_of, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent,
+  closure_walk_read_budget, reads_per_module, graph_reads_per_side, window_affords_its_reads, window_read_demand,
 }
 import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, identity_permits_share, identity_grade_is_known }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentFailed, WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending }
@@ -587,4 +589,152 @@ test fn control10_unchanged_declared_inputs_still_reuse_the_review() -> Bool {
 fn subject_window(base: String, head: String, closure: ChangeDependencyClosure) -> ReviewSubject {
   let pair = reaches_for(closure: closure, base_sha: base, head_sha: head)
   ReviewSubject { node_id: "n1", boundary: "B", red_control: "R", acceptance_command: "gunbc run x", base_sha: base, head_sha: head, verification_detail: "passed", closure: closure, base_reach: pair.base, head_reach: pair.head }
+}
+// ============================================================================================
+// THE READ BOUND, WITNESSED AT THE LAW -- which is where it has to be witnessed: the bound is
+// law, not belt behaviour, and a bound nobody executed is the defect the review found ("an
+// unenforced number was" the bug, not the 600). These tests drive the walk with a hand-built
+// relation and hand-built sources, so the arithmetic of refusal is checked without a repository:
+// the chain is what the producer would have named, the text is what the one import authority
+// reads, and both are built here so the walk's reads are the only thing under test.
+// ============================================================================================
+
+fn chain_name(i: Int) -> String {
+  join(["fx.chain.node", to_string(value: i)], "")
+}
+
+fn chain_path(i: Int) -> String {
+  join(["dag/fx/chain/node", to_string(value: i), ".dag"], "")
+}
+
+// The module's own text, spelled the way the one import authority admits it: a real import
+// statement of the next module in the chain. The last module imports nothing, so a walk over a
+// chain of n ends by itself and any refusal is the walk's, not the fixture's.
+fn chain_source(i: Int, length: Int) -> String {
+  if i + 1 >= length {
+    join(["module ", chain_name(i: i), "\n"], "")
+  } else {
+    join(["module ", chain_name(i: i), "\nimport ", chain_name(i: i + 1), " { Thing }\n"], "")
+  }
+}
+
+fn chain_edges(upto: Int) -> List<v2.lens.module_graph.ModuleDependencyEdge> {
+  if upto <= 0 {
+    []
+  } else {
+    concat(
+      chain_edges(upto: upto - 1),
+      [v2.lens.module_graph.ModuleDependencyEdge {
+         path: chain_path(i: upto - 1),
+         target_module: chain_name(i: upto),
+         target_declared: true,
+       }],
+    )
+  }
+}
+
+fn indices(upto: Int) -> List<Int> {
+  if upto <= 0 { [] } else { concat(indices(upto: upto - 1), [upto - 1]) }
+}
+
+// The belt's reader, replaced: the walk is given the sources, so no host is touched and the only
+// reads are the ones the budget counts. A module outside the chain is absent, which the walk must
+// treat as absence at this revision rather than as a dependency set it resolved to nothing.
+fn chain_text(length: Int, module_name: String) -> ModuleTextRead {
+  match indices(upto: length) |> filter(i => chain_name(i: i) == module_name) |> first {
+    Present { value: i } => ModuleTextAvailable { module_name: module_name, source: chain_source(i: i, length: length) }
+    Absent => ModuleTextAbsent { module_name: module_name }
+  }
+}
+
+fn chain_graph(length: Int) -> RevisionGraph {
+  revision_graph(revision: "chain", tree_relative_root: ".", edges: chain_edges(upto: length - 1))
+}
+
+fn chain_changed_paths() -> List<String> {
+  [chain_path(i: 0)]
+}
+
+// A chain longer than the bound can pay for: 2 reads per module, 1 for the graph.
+fn chain_beyond_the_bound() -> Int {
+  (closure_walk_read_budget / reads_per_module) + 40
+}
+
+test fn the_walk_refuses_before_it_opens_a_frontier_the_bound_cannot_pay_for() -> Bool {
+  let length = chain_beyond_the_bound()
+  let walk = revision_reach(
+    g: chain_graph(length: length),
+    changed_paths: chain_changed_paths(),
+    budget: closure_walk_read_budget,
+    read_text: fn(module_name) { chain_text(length: length, module_name: module_name) },
+  )
+  match revision_reach_of(g: chain_graph(length: length), walk: walk) {
+    ReachEstablished { revision: _, modules: modules, reads: _ } => false
+    ReachUnestablished { revision: _, cause: cause, reads: reads } =>
+      // the bound held: what it paid never exceeded it, ...
+      reads <= closure_walk_read_budget
+        // ... the refusal says so in terms of the debt it could not pay, naming modules rather
+        // than reporting a shorter reach as if it were the whole reach ...
+        && string_contains(s: cause, pattern: "unread")
+        && string_contains(s: cause, pattern: chain_name(i: (closure_walk_read_budget / reads_per_module) - 1))
+        // ... and it refused BEFORE opening the frontier it could not afford, so the modules it
+        // did open are strictly fewer than the bound allows.
+        && reads < closure_walk_read_budget
+  }
+}
+
+test fn an_affordable_walk_opens_the_whole_chain_and_counts_what_it_paid() -> Bool {
+  let length = 5
+  let walk = revision_reach(
+    g: chain_graph(length: length),
+    changed_paths: chain_changed_paths(),
+    budget: closure_walk_read_budget,
+    read_text: fn(module_name) { chain_text(length: length, module_name: module_name) },
+  )
+  match revision_reach_of(g: chain_graph(length: length), walk: walk) {
+    ReachEstablished { revision: _, modules: modules, reads: reads } =>
+      count(modules) == length
+        // every module cost its two reads, and the relation cost the one charge per side
+        && reads == length * reads_per_module + graph_reads_per_side
+        && reads <= closure_walk_read_budget
+    ReachUnestablished { revision: _, cause: _, reads: _ } => false
+  }
+}
+
+test fn a_walk_that_cannot_afford_its_own_graph_reads_nothing_and_says_so() -> Bool {
+  let length = 2
+  // Two modules cost four reads plus the graph's one: at a bound of four the walk cannot pay for
+  // the batch AND the relation, and it must find that out without opening a single module.
+  let walk = revision_reach(
+    g: chain_graph(length: length),
+    changed_paths: chain_changed_paths(),
+    budget: length * reads_per_module,
+    read_text: fn(module_name) { chain_text(length: length, module_name: module_name) },
+  )
+  match revision_reach_of(g: chain_graph(length: length), walk: walk) {
+    ReachEstablished { revision: _, modules: _, reads: _ } => false
+    ReachUnestablished { revision: _, cause: cause, reads: reads } =>
+      // It paid for the relation and the entry it could afford, and stopped before the module it
+      // could not: the count is what a walk that opened nothing would pay PLUS the entry, never
+      // the full cost of the frontier.
+      reads == graph_reads_per_side + reads_per_module
+        && reads <= length * reads_per_module
+        && string_contains(s: cause, pattern: "unread")
+        && string_contains(s: cause, pattern: chain_name(i: 1))
+  }
+}
+
+test fn the_bound_is_not_tuned_and_the_belt_refuses_the_window_it_cannot_afford() -> Bool {
+  let beyond = chain_beyond_the_bound()
+  let many_paths = map(indices(upto: beyond), i => chain_path(i: i))
+  // THE NUMBER STAYS 600. An earlier round was told not to tune it, and these tests are the
+  // reason: a walk that runs out refuses, so a smaller number would only refuse sooner.
+  closure_walk_read_budget == 600
+    // the belt asks the same arithmetic before it buys a graph: a change whose own modules
+    // already exceed the bound is refused without obtaining a relation ...
+    && !window_affords_its_reads(changed_paths: many_paths)
+    && window_read_demand(changed_paths: many_paths) > closure_walk_read_budget
+    // ... and a small one is not, so the pre-check is a saving and not a second, stricter bound.
+    && window_affords_its_reads(changed_paths: chain_changed_paths())
+    && window_read_demand(changed_paths: chain_changed_paths()) == reads_per_module + graph_reads_per_side * 2
 }

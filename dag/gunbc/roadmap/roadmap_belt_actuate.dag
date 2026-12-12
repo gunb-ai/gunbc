@@ -46,7 +46,8 @@ import gunbc.roadmap.roadmap_review_function {
   ReachWalk, RevisionReach, BeltWindowEvidence, closure_walk_read_budget, review_graph_tree_relative,
   ModuleTextRead, ModuleTextAbsent, ModuleTextAvailable, ModuleTextUnreadable, RevisionGraph, entry_module_of_neither_side,
   revision_graph, revision_reach, revision_reach_of, window_evidence_of, unestablished_window_evidence, full_reach_subject,
-  module_file_of, review_pool_root_directories, storage_path_of_module,
+  module_file_of, review_pool_root_directories, storage_path_of_module, review_tree_pool_roots,
+  window_affords_its_reads, window_read_demand_text,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ReviewCriterion, ChangeDependencyClosure, undecided_dependency_closure, all_homes_dependency_closure,
@@ -13254,9 +13255,17 @@ type BeltGraphCheckout
 // root -- which is how the keyed door is addressed (it names files by their path under the workspace).
 // A tree already there at this revision is reused; a directory that is registered as some other
 // worktree is removed and re-added ONCE, and a second refusal is reported, not worked around.
-fn belt_review_graph_checkout(repo_root: String, git: String, revision: String) -> BeltGraphCheckout {
+// THE TWO ROOTS ARE DIFFERENT THINGS AND ARE NAMED SEPARATELY. `repo_root` is the repository whose objects
+// answer the questions -- where git runs. `workspace_root` is where the checked-out tree is put, and it must
+// be inside the process workspace, because the keyed edge producer refuses to read a pool outside it: a graph
+// materialised in the repository's own directory is invisible to that door when the repository is elsewhere,
+// and an invisible graph is a graph nobody read. Callers that review a repository outside the workspace pass
+// the workspace they are running in; the tree then lives where the door can open it.
+fn belt_review_graph_checkout(workspace_root: String, repo_root: String, git: String, revision: String) -> BeltGraphCheckout {
+  // The name the keyed door is addressed BY stays relative to the workspace -- that is how RevisionGraph names
+  // a tree -- while the path git is asked to create is the same directory spelled from where we are.
   let tree = review_graph_tree_relative(revision: revision)
-  let tree_abs = join([repo_root, "/", tree], "")
+  let tree_abs = join([workspace_root, "/", tree], "")
   match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_rev_parse_head_args()), workdir: tree_abs) {
     // Reuse only what is provably this revision: a stale directory left by an earlier run of another
     // revision would otherwise be read as this one's graph.
@@ -13270,6 +13279,42 @@ fn belt_review_graph_checkout(repo_root: String, git: String, revision: String) 
       belt_review_graph_checkout_readd(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
     ExecRefused { program: _, reason: _ } =>
       belt_review_graph_checkout_readd(repo_root: repo_root, git: git, revision: revision, tree_abs: tree_abs, tree: tree)
+  }
+}
+
+// ONE REVISION, ON DISK, WITH ITS DEPENDENCY RELATION RESOLVED ONCE. The checkout puts the tree
+// where the keyed door can open it; the census is the ONE edge producer's whole relation over that
+// tree's layers (`dependency_resolution_facts_live`, the same authority the keyed per-importer read
+// narrows -- not a second reader, and not the walk's business to re-cut). Asking it once per side
+// is what makes a window's walk affordable: asked per module, the same authority rebuilds the pool
+// index every time, and the hub window measured over 25 minutes and 15 GB for one window, which is
+// a control nobody runs. Each side of a window gets its OWN call, its OWN tree and its OWN
+// relation; the walk never sees the other side's roots, so nothing crosses.
+//
+// A census the host refuses is a refusal, not an empty relation: it comes back `GraphRefused` with
+// the producer's own reason, and the window that cannot obtain a relation cannot drop a reviewer on
+// it. An empty relation, by contrast, is a real answer -- a tree whose modules import nothing --
+// and the import authority on each module's text is what stops an empty answer from being read as
+// an empty reach when the text says otherwise.
+type BeltGraph
+  = GraphReady { graph: RevisionGraph }
+  | GraphRefused { revision: String, cause: String }
+
+fn belt_revision_graph(workspace_root: String, repo_root: String, git: String, revision: String) -> BeltGraph {
+  match belt_review_graph_checkout(workspace_root: workspace_root, repo_root: repo_root, git: git, revision: revision) {
+    GraphCheckoutRefused { revision: _, cause: cause } => GraphRefused { revision: revision, cause: cause }
+    GraphCheckoutReady { tree_relative_root: tree } =>
+      GraphReady {
+        graph: revision_graph(
+          revision: revision,
+          tree_relative_root: tree,
+          edges: v2.lens.module_graph.dependency_resolution_facts_live(
+            pool_roots: review_tree_pool_roots(tree_relative_root: tree),
+            importer_roots: review_tree_pool_roots(tree_relative_root: tree),
+            exclude_substrings: v2.lens.module_graph.module_graph_exclude_substrings,
+          ),
+        ),
+      }
   }
 }
 
@@ -13342,14 +13387,18 @@ fn belt_module_text(worktree: String, git: String, revision: String, graph: Revi
       if !path_is_in_a_reviewed_pool(path: path) {
         ModuleTextUnreadable { module_name: module_name, cause: join([path, " is outside the source layers a review's closure reads (", join(review_pool_root_directories, ", "), ")"], "") }
       } else {
-        let file = module_file_of(g: graph, module_name: module_name)
-        let blob = join([revision, ":", file], "")
-        match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_cat_file_exists_args(revision: revision, path: file)), workdir: worktree) {
+        // THE PATH GIT ANSWERS BY IS THE PATH IN THE COMMIT, which is the layout's path, not the graph's
+        // working-tree path. The graph's tree prefix says where the CHECKED-OUT COPY of this revision sits on
+        // disk -- which is what the keyed edge producer is asked about, on disk -- and a blob named with that
+        // prefix does not exist in any commit: it would answer "no such file" for every module of every
+        // revision, and a walk that cannot open anything would report the change as reaching nothing.
+        let blob = join([revision, ":", path], "")
+        match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_cat_file_exists_args(revision: revision, path: path)), workdir: worktree) {
           ExecFailed { program: _, exit_code: _, stderr: _ } => ModuleTextAbsent { module_name: module_name }
           ExecRefused { program: _, reason } =>
             ModuleTextUnreadable { module_name: module_name, cause: join(["git cat-file refused for ", blob, ": ", reason], "") }
           ExecOk { stdout: _ } =>
-            match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: revision, path: file)), workdir: worktree) {
+            match belt_exec(cmd: host_exec_argv(program: git, args: shape_git_show_file_at_ref_args(ref: revision, path: path)), workdir: worktree) {
               ExecFailed { program: _, exit_code: _, stderr } =>
                 ModuleTextUnreadable { module_name: module_name, cause: join(["git show failed for ", blob, ": ", stderr], "") }
               ExecRefused { program: _, reason } =>
@@ -13383,11 +13432,26 @@ fn belt_revision_evidence(worktree: String, git: String, graph: RevisionGraph, c
   )
 }
 
+// THE WINDOW'S REACH, AS A PROJECTION OF ITS EVIDENCE. The belt's own review routes take the whole
+// BeltWindowEvidence (a reuse is judged against each side separately), and a witness that reasons only about
+// what the change reaches reads this -- ONE spelling, so a witness cannot hand-spell a second route to the
+// authority and drift from it. It is a projection over `belt_window_evidence`, not a second producer.
+fn belt_change_dependency_closure_of_window(
+  workspace_root: String,
+  worktree: String,
+  git: String,
+  base_sha: String,
+  head_sha: String,
+) -> ChangeDependencyClosure {
+  belt_window_evidence(workspace_root: workspace_root, worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha).closure
+}
+
 // THE EVIDENCE FOR A WINDOW, read from the one dependency authority at each revision of the window.
 // Every failure path here ends in an unestablished side with the host's own reason, which is the
 // roster-keeping arm: the closure comes back Undecided, the derivation drops nobody, and the two sides say
 // which one could not be read.
 fn belt_window_evidence(
+  workspace_root: String,
   worktree: String,
   git: String,
   base_sha: String,
@@ -13397,22 +13461,34 @@ fn belt_window_evidence(
     ChangedPathsUnreadable { cause } =>
       unestablished_window_evidence(base_revision: base_sha, head_revision: head_sha, cause: cause)
     ChangedPathsRead { paths: changed_paths } =>
-      match belt_review_graph_checkout(repo_root: worktree, git: git, revision: base_sha) {
-        GraphCheckoutRefused { revision: _, cause: cause } =>
+      // THE BELT DOES NOT BUY A GRAPH THE WALK COULD NEVER AFFORD. Asking the authority for a
+      // revision's whole relation is the expensive half of a review (measured: minutes and
+      // gigabytes on this repository), and a window whose own modules already exceed the bound is
+      // refused by the walk's arithmetic before a byte of it is read. One arithmetic, in the law:
+      // this is the same refusal `open_modules` makes, taken early rather than paid for.
+      if !window_affords_its_reads(changed_paths: changed_paths) {
+        unestablished_window_evidence(
+          base_revision: base_sha,
+          head_revision: head_sha,
+          cause: join([window_read_demand_text(changed_paths: changed_paths), " -- refused before a graph was obtained"], ""),
+        )
+      } else {
+      match belt_revision_graph(workspace_root: workspace_root, repo_root: worktree, git: git, revision: base_sha) {
+        GraphRefused { revision: _, cause: cause } =>
           unestablished_window_evidence(base_revision: base_sha, head_revision: head_sha, cause: cause)
-        GraphCheckoutReady { tree_relative_root: base_tree } =>
-          match belt_review_graph_checkout(repo_root: worktree, git: git, revision: head_sha) {
-            GraphCheckoutRefused { revision: _, cause: cause } =>
+        GraphReady { graph: base_graph } =>
+          match belt_revision_graph(workspace_root: workspace_root, repo_root: worktree, git: git, revision: head_sha) {
+            GraphRefused { revision: _, cause: cause } =>
               unestablished_window_evidence(base_revision: base_sha, head_revision: head_sha, cause: cause)
-            GraphCheckoutReady { tree_relative_root: head_tree } =>
+            GraphReady { graph: head_graph } =>
               // TWO GRAPHS, TWO TREES, BUILT INDEPENDENTLY. Each side is one RevisionGraph -- its own
-              // revision, its own materialised tree, its own pool roots, its own reader bound to that
-              // revision -- and the walk is asked of one graph at a time: it never sees the other side's
-              // root, so it cannot borrow an answer from it. A base read that failed therefore cannot erase
-              // a dependency the head no longer names, and a name that exists only on one side of the
-              // window is missing from exactly one graph, which is the truth about it.
-              let base_graph = revision_graph(revision: base_sha, tree_relative_root: base_tree)
-              let head_graph = revision_graph(revision: head_sha, tree_relative_root: head_tree)
+              // revision, its own materialised tree, its own pool roots, its own relation resolved over
+              // those roots alone, its own reader bound to that revision -- and the walk is asked of one
+              // graph at a time: it never sees the other side's root, so it cannot borrow an answer from
+              // it. A base read that failed therefore cannot erase a dependency the head no longer names,
+              // and a name that exists only on one side of the window is missing from exactly one graph,
+              // which is the truth about it -- an absence, never a read failure, and never filled in from
+              // the side that has it.
               match entry_module_of_neither_side(
                 changed_paths: changed_paths,
                 read_base: fn(module_name) { belt_module_text(worktree: worktree, git: git, revision: base_sha, graph: base_graph, module_name: module_name) },
@@ -13432,6 +13508,7 @@ fn belt_window_evidence(
                   )
               }
           }
+      }
       }
   }
 }
@@ -13504,7 +13581,13 @@ fn belt_review_computation_for_window(
         base_sha: base_sha,
         head_sha: head_sha,
         verification_detail: verification_detail,
-        evidence: belt_window_evidence(worktree: worktree, git: git, base_sha: base_sha, head_sha: head_sha),
+        evidence: belt_window_evidence(
+          workspace_root: dashboard_instance_apply_workdir(instance: instance) as String,
+          worktree: worktree,
+          git: git,
+          base_sha: base_sha,
+          head_sha: head_sha,
+        ),
       )
     }
   }
