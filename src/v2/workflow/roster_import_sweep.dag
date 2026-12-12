@@ -5976,9 +5976,12 @@ fn roster_companion_tag_debug_dump_exit() -> ProcessExit {
                       acc
                     }
                   })
+                  let carets = "CARET_PARAM_LIST " + symbol_lexeme(sym: ^dag_surface_param_list) + "\nCARET_MATCH_ARM " + symbol_lexeme(sym: ^dag_surface_match_arm) + "\nCARET_FIELD_PATTERN " + symbol_lexeme(sym: ^dag_surface_field_pattern) + "\n"
+                  let ctx = roster_tag_context(parse_root: artifact.tree, spans: parsed_spans, call: "map_get", to: "map_lookup", ret_head: "Optional")
+                  let starts = fold_list(xs: ctx.provable_toplevel_starts, empty: "CTX_STARTS ", cons: fn(acc, s) { acc + int_to_decimal_string(value: s) + "," }) + "\n"
                   match roster_companion_outcome(sites: sites, companions: roster_companion_tag_debug_companion(), parse_root: artifact.tree, spans: parsed_spans, normalized_root: scoped.tree.root, imported: scoped.tree.import_bindings, homes: roster_companion_tag_debug_homes()) {
-                    RosterClean => exit_failure(reason: "OUTCOME Clean\n" + items + caps + matches + "====\n" + dump)
-                    RosterRefused { reason: r } => exit_failure(reason: "OUTCOME Refused " + roster_refusal_text(reason: r) + "\n" + items + caps + matches + "====\n" + dump)
+                    RosterClean => exit_failure(reason: "OUTCOME Clean\n" + carets + starts + items + caps + matches + "====\n" + dump)
+                    RosterRefused { reason: r } => exit_failure(reason: "OUTCOME Refused " + roster_refusal_text(reason: r) + "\n" + carets + starts + items + caps + matches + "====\n" + dump)
                     other => exit_failure(reason: "OUTCOME " + roster_render_outcome(path: "control/debug_dump.dag", outcome: other) + "\n" + items + caps + matches + "====\n" + dump)
                   }
               }
