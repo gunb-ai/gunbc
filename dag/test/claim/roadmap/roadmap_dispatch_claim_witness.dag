@@ -62,7 +62,11 @@ import gunbc.roadmap.roadmap_spawn_mode { LaunchCause, Operator, Timer, Operator
 import gunbc.dispatch_attempt_launch { DispatchExecutorOrigin, RealExecutorOrigin, SnapshotFreeLaunch, CodexWithoutSnapshot, HarnessWithoutSnapshot }
 import gunbc.dispatch_attempt { DispatchAttempt }
 import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
-import gunbc.roadmap.roadmap_attempt_continuation { Resume }
+import gunbc.roadmap.roadmap_attempt_continuation { Resume, ContinuationPlan }
+import gunbc.roadmap.roadmap_belt_actuate { belt_continuation_decision_for_instance, belt_continuation_decision_word }
+import gunbc.roadmap.roadmap_belt_actuate { belt_workflow_attempts_observe_for_instance, WorkflowAttemptsObserved, WorkflowAttemptsRefused, belt_prior_worker_terminal_reading }
+import gunbc.roadmap.roadmap_provider_events { provider_execution_state_label, provider_execution_detail }
+import gunbc.worker_lifecycle { worker_process_evidence_label }
 import gunbc.roadmap.roadmap_event_log {
   RoadmapEventEnvelope, RoadmapEventId, EventPrincipal, EventPrincipalAuthenticated, Claimed,
   RoadmapEventKind, ClaimGrainParse, Parsed, Malformed, roadmap_claim_grain_parse,
@@ -115,9 +119,17 @@ import gunbc.roadmap.roadmap_belt_actuate {
 import gunbc.roadmap.roadmap_dispatch_actuator { ExecutorDefault }
 import gunbc.roadmap.roadmap_operator_order { FirstAttemptStanding, FirstAttemptUnminted, FirstAttemptOrdered, FirstAttemptUnordered, FirstAttemptUnreadable, FirstAttemptNotObserved }
 import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_first_standing_for_instance, attempt_identity_slots_path }
+import gunbc.roadmap.roadmap_belt_actuate { belt_dispatch_attempt_identity_mint, DispatchAttemptMinted, DispatchAttemptIdentityRefused }
+import gunbc.roadmap.roadmap_attempt_identity_store_root { attempt_identity_slots_path, attempt_identity_listing, AttemptIdentityListingRead, AttemptIdentityListingUnreadable }
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_dispatch_attempt_state_root }
+import gunbc.roadmap.roadmap_dashboard_instance { dashboard_instance_dispatch_worktree_root }
+import std.host_text { replace }
 import gunbc.roadmap.roadmap_attempt_state_store { attempt_state_create_new_at }
 import test.claim.roadmap.roadmap_dispatch_actuator_witness { fx_prepared_launch }
-import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, attempt_state_prepare_argvs_for_instance }
+import gunbc.roadmap.roadmap_dispatch_actuator { HostExecArgv, attempt_state_prepare_argvs_for_instance, attempt_current_pointer_argv_for_instance, dispatch_branch_name }
+import gunbc.roadmap.roadmap_dispatch_environment { dispatch_environment_admission_json, EnvironmentAdmitted }
+import gunbc.roadmap.roadmap_attempt_state_store { attempt_state_write_at }
+import gunbc.roadmap.roadmap_belt_actuate { belt_commit_outcome_persist, BeltCommitOutcome, CommitSkipped, CommitFailed }
 import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
 import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_identity }
 import gunbc.roadmap.roadmap_serve { serve_dispatch_claim_declaration, ServeDispatchClaimDeclaration, ServeDispatchLeafDeclared, ServeDispatchLeafMalformed, ServeDispatchLeafRefused }
@@ -1786,3 +1798,378 @@ test fn a_pathless_resume_of_an_attempt_with_no_request_record_still_answers_at_
   run.judged && run.torn_down
 }
 
+
+// ── CONTROLS (p): A CONTINUED LINEAGE'S NEW ATTEMPT IS REFUSED BEFORE ITS ORDINAL IS CLAIMED ─────
+// (merge review of b03db4bf02c, P2). `belt_spawn_attempt_key` MINTS a new attempt identity for TWO
+// decisions -- `StartInitial` and `NextAttempt` -- because a continued lineage starts a NEW attempt from
+// its branch head; the other arms (`Resume`, `Restore`, `ReviewRetry`) address an attempt that already
+// EXISTS and carry its key. The ordinal behind a minted key is claimed by an exclusive durable file hold
+// with no release (gunbc.roadmap.roadmap_dispatch_actuator dispatch_attempt_identity_mint ->
+// gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim), which is why this leaf's grain
+// check was moved to the head of the spawn at all. It had been moved for `StartInitial` only, so the
+// continued case kept the old order: the ordinal was claimed, and the launch was refused for its
+// undeclared leaf below the mint, in the pre-staging admission -- the item one ordinal poorer, with no
+// claim, binding, placement or session answering for the launch. The rows below drive the same entry the
+// operator's press and the timer's wake take (gunbc.roadmap.roadmap_belt_actuate
+// belt_actuate_spawn_for_instance) over a prior attempt the continuation decision genuinely folds as
+// `NextAttempt`, and read the identity store before and after.
+//
+// THE PRIOR ATTEMPT IS BUILT BY THE AUTHORITIES PRODUCTION BUILDS IT WITH, not by a decision literal:
+// its ordinal and key come from the identity mint the spawn itself uses (belt_dispatch_attempt_identity_mint),
+// its records from the initialization route the actuator runs (stage_attempt, the production
+// belt_attempt_state_initialize_for_instance), its worker event log from the append-log authority that
+// creates it -- left EMPTY, which is what makes its provider read as never started and its worker as never
+// ran, the LAB BUG #11 standing that is terminal for continuation -- and its durable dispatch ref from git
+// in the instance's own repo, which is what the attempts observer reads (git for-each-ref refs/heads/dispatch/).
+// Each row then ASKS THE ROUTE'S OWN DECISION FUNCTION what it folds for that state and claims the word it
+// answers, so the control is over a state the route reaches, never over a value this file invented.
+//
+// THE HOST LIMIT, said plainly as the rows above state theirs: on this witness host the fresh route cannot
+// reach the provider preflight (the harness roster serves nothing here) and the root drain's helper
+// snapshot is not installed, so what these rows establish is the ORDERING plus the state the mint alone
+// produces. The ordering is the strong form -- the refusal lands above the footprint, the environment
+// admission, the selection, the provider preflight, the drain's helper revision and the mint -- and the
+// durable fact the mint is the only producer of, the store's claimed ordinals, is listed unchanged by the
+// refusal. The refused launch therefore never reached the mint; it did not merely fail to be observed
+// there.
+
+// THE PRIOR ATTEMPT, in the two shapes the decision tells apart: its worktree standing, and what its
+// worker event log holds. An empty log is a worker that never ran; a log holding a turn the front never
+// answered is a worker whose session still stands.
+type PriorLineage
+  = LineageSeeded { key: String }
+  | LineageRefused { detail: String }
+
+fn lineage_git(instance: HostDashboardInstance, args: List<String>) -> Bool {
+  match belt_exec_steps(steps: [BeltExecStep { step: "lineage-git", command: HostExecArgv { program: "git", args: args } }], workdir: instance.repo_root as String) {
+    ExecStepsOk => true
+    ExecStepFailed { step, detail } => claim("the prior lineage's git step " + step + " refused: " + detail, false)
+  }
+}
+
+// THE ATTEMPT'S DURABLE RECORD, as the attempts observer reads it: its own branch under refs/heads/dispatch/,
+// in the instance's repo, at a base the lineage's branch head can be read from.
+fn lineage_repo(instance: HostDashboardInstance, key: String) -> Bool {
+  lineage_git(instance: instance, args: ["init", "--quiet", instance.repo_root as String])
+    && lineage_git(instance: instance, args: [
+         "-c", "user.email=witness@gunbc.invalid", "-c", "user.name=witness",
+         "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "--no-verify", "-m", "the lineage's base",
+       ])
+    && lineage_git(instance: instance, args: ["update-ref", "refs/heads/" + dispatch_branch_name(node_id: item(), attempt_key: key), "HEAD"])
+}
+
+// THE PRIOR ATTEMPT'S TREE, AS PRODUCTION LEAVES IT: a LINKED git worktree, so its root holds a `.git`
+// FILE naming its git directory -- the marker belt_attempt_worktree_observe reads to call a tree standing
+// (gunbc.roadmap.roadmap_workflow_progress attempt_worktree_observation_of). A directory made with `git
+// init` is a STANDALONE repo whose `.git` is a directory: the same reader calls that Unobserved ("is a
+// directory") and the continuation refuses instead of deciding. So the seed adds the worktree the way the
+// actuator does, from the instance's repo, onto the branch the actuator names.
+fn lineage_worktree(instance: HostDashboardInstance, key: String) -> Bool {
+  let _root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_worktree_root(instance: instance) as FilePath)
+  let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key)
+  let provision = map(attempt_state_prepare_argvs_for_instance(instance: instance, node_id: item(), attempt_key: key),
+    argv => BeltExecStep { step: "lineage-attempt-state-prepare", command: argv })
+  match belt_exec_steps(steps: concat([
+    BeltExecStep {
+      step: "lineage-worktree-add",
+      command: HostExecArgv { program: "git", args: [
+        "-C", instance.repo_root as String, "worktree", "add", "--force", "--quiet",
+        worktree, dispatch_branch_name(node_id: item(), attempt_key: key),
+      ] },
+    },
+  ], provision), workdir: instance.repo_root as String) {
+    ExecStepsOk => true
+    ExecStepFailed { step, detail } => claim("the prior attempt's linked worktree could not be added at " + step + ": " + detail, false)
+  }
+}
+
+// THE PRIOR ATTEMPT'S OWN RECORDS, written by the route's own initializer (the admission receipt, the
+// launch identity, the request record, the current-attempt pointer). WITHOUT THEM the provider projection
+// finds the attempt's state store UNREADY and refuses, so the worker reads neither terminal nor never-ran
+// and the continuation joins a worker that does not exist. The initializer is the production one the
+// staging controls already use, so this is the same record the attempt's own dispatch would have written.
+fn lineage_records(instance: HostDashboardInstance, key: String) -> Bool {
+  match stage_attempt(instance: instance, key: key, cause: Operator, grain: declared_leaf_grain()) {
+    AttemptStateInitialized =>
+      // THE PRIOR ATTEMPT'S OWN CLAIM AND RECORD, through the two authorities production uses: the opener
+      // appends the one Claimed its dispatch owned, and the commit binds the attempt to it. Without this
+      // the seed would be an attempt no dispatch ever opened, which is not the lineage a NEXT ATTEMPT
+      // continues -- and the row could not say what the refused launch left untouched.
+      match dispatch_claim_open_for_instance(
+        instance: instance, node_id: item(), attempt_key: key,
+        grain: declared_leaf_grain(), principals: dispatch_claim_principals(cause: Operator), recorded_at: recorded_at(),
+      ) {
+        DispatchClaimHeld { claim: _, opened: _ } =>
+          if !lineage_admission_receipt(instance: instance, key: key) {
+            claim("the prior attempt's admission receipt is not one the provider can read back as an admission", false)
+          } else if !lineage_commit_record(instance: instance, key: key) {
+            claim("the prior attempt's commit step left no settled record for its head, so its continuation is not a next attempt", false)
+          } else if !lineage_current_pointer(instance: instance, key: key) {
+            claim("the prior attempt's records were written but its current-attempt pointer is not the store's reading", false)
+          } else {
+            match dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain(), key: key) {
+            RequestBindingCommitted { binding: RequestClaimBound { claim: _ } } => true
+            RequestBindingCommitted { binding: other } =>
+              claim("the prior attempt's record binds " + binding_or_not(read: RequestBindingRead { binding: other }) + ", not a claim", false)
+            RequestBindingCommitRefused { step, detail } =>
+              claim("the prior attempt's binding commit refused at " + step + ": " + detail, false)
+            }
+          }
+        DispatchClaimRefused { step, reason } =>
+          claim("the prior attempt's own claim could not be opened at " + step + ": " + reason, false)
+      }
+    AttemptStateInitializationFailed { step, detail } =>
+      claim("the prior attempt's records refused at " + step + ": " + detail, false)
+  }
+}
+
+// THE PRIOR ATTEMPT'S ADMISSION RECEIPT, in the bytes the provider reads back. The staging controls pass a
+// fixture string, and the provider rightly refuses it (gunbc.roadmap.roadmap_dispatch_environment
+// dispatch_environment_receipt_decode: an admission receipt that is not well-formed JSON, or does not lead
+// with this emitter's schema and a known status, means the worker's standing is NOT established). A lineage
+// meant to be read as a finished worker therefore carries the REAL receipt the spawn would have written --
+// the same emitter production calls at belt_actuate's provider preflight (roadmap_belt_actuate
+// dispatch_environment_admission_json(admission: EnvironmentAdmitted { ... })) -- written by the store's own
+// write authority rather than a hand-made file.
+fn lineage_admission_receipt(instance: HostDashboardInstance, key: String) -> Bool {
+  match attempt_state_write_at(
+    instance: instance, node: item() as String, attempt_key: key, member: AttemptEnvironmentAdmission,
+    content: dispatch_environment_admission_json(admission: EnvironmentAdmitted {
+      receipts: [],
+      validation_summary: "the witness lineage's environment was admitted",
+    }),
+  ) {
+    FilesystemWritten { path: _ } => true
+    FilesystemWriteRefused { path: _, error: e } =>
+      claim("the prior attempt's admission receipt could not be written: " + e, false)
+  }
+}
+
+// THE PRIOR ATTEMPT'S COMMIT STEP, RUN AND SETTLED. A worker that ended leaves its submission capture OWED, and
+// the continuation rightly REFUSES while it is owed -- the belt's commit lane owes a capture for that head
+// (gunbc.roadmap.roadmap_attempt_continuation continuation_from_unsettled_capture). What settles it is the
+// commit step's OWN persisted record at that head (gunbc.roadmap.roadmap_belt_actuate
+// belt_capture_absence_for_attempt reading commit-outcome-last.json, whose kind's disposition decides), so a
+// lineage that stands for "the worker finished and the belt committed" writes it through the production
+// writer, `belt_commit_outcome_persist`, with the outcome a commit lane has when the worker handed in nothing
+// to commit. A SKIPPED kind settles the capture (belt_commit_outcome_kind_capture_disposition); a FAILED or
+// DEFERRED one would leave it owed, and the continuation would refuse instead of deciding a next attempt. The
+// writer observes the worktree head itself, so the record settles exactly the head the lineage stands at.
+fn lineage_commit_record(instance: HostDashboardInstance, key: String) -> Bool {
+  match belt_commit_outcome_persist(
+    instance: instance, node_id: item() as String, attempt_key: key,
+    outcome: CommitSkipped { node_id: item() as String, reason: "the witness lineage's worker handed in no change" },
+  ) {
+    CommitSkipped { node_id: _, reason: _ } => true
+    CommitFailed { node_id: _, detail: detail } =>
+      claim("the prior attempt's commit step could not settle its head: " + detail, false)
+    _ => claim("the prior attempt's commit step settled its head with an outcome that leaves the capture owed", false)
+  }
+}
+
+// THE PRIOR ATTEMPT IS THE NODE'S CURRENT ONE. The initializer writes the attempt's members under its own
+// key directory; the node reads them through the CURRENT-ATTEMPT POINTER, the one `ln -sfnT` the actuator
+// publishes beside the rest of the launch (gunbc.roadmap.roadmap_dispatch_actuator
+// attempt_current_pointer_argv_for_instance). Without it the reader calls the node's modeled state
+// unreadable -- not absent, because the key directory is there -- so the worker is neither terminal nor
+// never-ran and the continuation joins a worker that never started instead of deciding a next attempt.
+// The seed runs the production argv, not a hand-made symlink, so the pointer is the same artifact.
+fn lineage_current_pointer(instance: HostDashboardInstance, key: String) -> Bool {
+  match belt_exec_steps(steps: [BeltExecStep {
+    step: "lineage-current-pointer",
+    command: attempt_current_pointer_argv_for_instance(instance: instance, node_id: item(), attempt_key: key),
+  }], workdir: instance.repo_root as String) {
+    ExecStepsOk => true
+    ExecStepFailed { step, detail } => claim("the prior attempt's current-attempt pointer could not be published at " + step + ": " + detail, false)
+  }
+}
+
+fn seed_continued_lineage(instance: HostDashboardInstance, reap_worktree: Bool, worker_stream: String) -> PriorLineage {
+  // The store's parent and the member root must exist for the store to be ready at all: the same two
+  // directories the route's own mint reads before it claims an ordinal.
+  let _parent = shell.Mkdir.Parents(path: dashboard_instance_dispatch_attempt_state_root(instance: instance) as FilePath)
+  let _slots = shell.Mkdir.Parents(path: attempt_identity_slots_path(instance: instance) as FilePath)
+  match belt_dispatch_attempt_identity_mint(instance: instance, node_id: item(), minted_at: recorded_at()) {
+    DispatchAttemptMinted { attempt_key: key, ordinal: _ } =>
+      if !lineage_repo(instance: instance, key: key) {
+        LineageRefused { detail: "the prior attempt's dispatch ref could not be planted in the instance's repo" }
+      } else if !lineage_worktree(instance: instance, key: key) {
+        LineageRefused { detail: "the prior attempt's linked worktree could not be added" }
+      } else if !lineage_records(instance: instance, key: key) {
+        LineageRefused { detail: "the prior attempt's own records could not be staged" }
+      } else if worker_stream != "" && Filesystem.Write(
+            path: attempt_log_member_text(instance: instance, node_id: item(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
+            content: worker_stream).success {
+        // THE STREAM THE WORKER ITSELF WOULD HAVE WRITTEN, at the path its own producer writes it to
+        // (gunbc.roadmap.roadmap_attempt_state_store attempt_log_member_text): the log is the worker's
+        // output channel, so the fixture writes it the way the worker does, and the continuation reads it
+        // through the belt's own projection and recovery readers. The provider's standing -- running,
+        // failed, completed -- is read FROM THIS STREAM, so it must be written before the reap below:
+        // the log lives in the attempt's state directory, OUTSIDE the worktree, and survives it.
+        if reap_worktree {
+          let _gone = shell.Remove.RecursiveForce(
+            path: dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key) as FilePath)
+          LineageSeeded { key: key }
+        } else {
+          LineageSeeded { key: key }
+        }
+      } else if worker_stream != "" {
+        // THE STREAM THE WORKER ITSELF WOULD HAVE WRITTEN, at the path its own producer writes it to
+        // (gunbc.roadmap.roadmap_attempt_state_store attempt_log_member_text): the log is the worker's
+        // output channel, so the fixture writes it the way the worker does, and the continuation reads it
+        // through the belt's own projection and recovery readers.
+        if Filesystem.Write(
+            path: attempt_log_member_text(instance: instance, node_id: item(), attempt_key: key, member: AttemptWorkerEvents) as FilePath,
+            content: worker_stream).success {
+          LineageSeeded { key: key }
+        } else {
+          LineageRefused { detail: "the prior attempt's worker event log could not be given its content" }
+        }
+      } else if reap_worktree {
+        // THE REAP, as production leaves it: the worktree is gone and the branch, the ledger and the
+        // attempt's records are retained. Only the worktree directory is removed -- nothing the attempt
+        // wrote durably is touched.
+        let _gone = shell.Remove.RecursiveForce(
+          path: dispatch_worktree_path_for_instance(instance: instance, node_id: item(), attempt_key: key) as FilePath)
+        LineageSeeded { key: key }
+      } else {
+        match attempt_append_log_host_create(
+          instance: instance, node: item() as String, attempt_key: key, member: AttemptWorkerEvents) {
+          AttemptAppendLogCreated { path: _, created_mode: _ } => LineageSeeded { key: key }
+          AttemptAppendLogAlreadyExists { path: _ } => LineageSeeded { key: key }
+          _ => LineageRefused { detail: "the prior attempt's worker event log could not be created" }
+        }
+      }
+    DispatchAttemptIdentityRefused { detail } =>
+      LineageRefused { detail: join(["the prior attempt's identity mint refused: ", detail], "") }
+  }
+}
+
+// WHAT THE ROUTE DECIDES FOR THE ITEM, in the one word the spawn names a decision by: the row claims this
+// before it dispatches, so what follows is read as what the route itself decided.
+fn lineage_decision_word(instance: HostDashboardInstance) -> String {
+  belt_continuation_decision_word(decision: belt_continuation_decision_for_instance(instance: instance, node_id: item()))
+}
+
+// THE STORE'S CLAIMED ORDINALS, as the store's own reader lists them. None when it cannot be listed: a row
+// reports that as its own failure rather than reading an unreadable store as an empty one.
+fn identity_ordinals_listed(instance: HostDashboardInstance) -> String? {
+  match attempt_identity_listing(root: attempt_identity_slots_path(instance: instance) as String, what: "the attempt identity store") {
+    AttemptIdentityListingRead { entries } => Present { value: entries }
+    AttemptIdentityListingUnreadable { detail: _ } => Absent
+  }
+}
+
+// CONTROL (p1), THE RED HALF AT THE REAL CONSUMER: a decomposed item whose lineage the route decides is a
+// NEXT ATTEMPT, dispatched with no declared leaf, is refused by the grain law AT THE HEAD OF THE ROUTE, and
+// the ordinal the mint would have claimed stands unclaimed. The discriminator against the pre-fix order is
+// twofold, and both halves are needed: the refusal carries the early guard's own words (the pre-staging
+// admission, which is where the refusal came from before, says nothing about minting), and the store lists
+// the SAME ordinals before and after -- before the fix the continued launch had already claimed one.
+test fn a_continued_lineage_dispatched_without_a_declared_leaf_is_refused_before_its_ordinal_is_claimed() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_next_grain.XXXXXX", fn(instance) {
+    match seed_continued_lineage(instance: instance, reap_worktree: false, worker_stream: "{\"type\":\"turn.failed\",\"error\":{\"message\":\"the prior worker ended with a failure\"}}\n") {
+      LineageSeeded { key: prior } =>
+        claim("the route's own continuation decision for this item is a NEXT ATTEMPT, so the launch below is a new attempt and not a join (it read '"
+              + lineage_decision_word(instance: instance) + "')",
+              lineage_decision_word(instance: instance) == "next-attempt")
+          && match identity_ordinals_listed(instance: instance) {
+               Absent => claim("the attempt identity store could not be listed before the dispatch, so the ordinal it holds is unknown", false)
+               Present { value: before } =>
+                 claim("the prior attempt's own ordinal stands claimed in the store before the dispatch: [" + before + "]",
+                       string_contains(s: before, pattern: item() as String))
+                   && match fresh_dispatch(instance: instance, cause: Operator, grain: Pathless) {
+                        outcome =>
+                          claim("the continued lineage's pathless dispatch is refused by the grain law, at the head of the route (it answered "
+                                + spawn_words(outcome: outcome) + ")",
+                                spawn_step(outcome: outcome) == "dispatch-claim-grain"
+                                  && string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
+                            && claim("and the refusal is the grain law's own, naming the leaf the dispatch failed to declare: "
+                                     + spawn_words(outcome: outcome),
+                                 string_contains(s: spawn_words(outcome: outcome), pattern: "must name a leaf"))
+                            && match identity_ordinals_listed(instance: instance) {
+                                 Absent => claim("the attempt identity store could not be listed after the refusal", false)
+                                 Present { value: after } =>
+                                   claim("and NO ADDITIONAL ordinal was claimed by the refused launch: before [" + before + "] after [" + after + "]",
+                                         after == before)
+                               }
+                            && claim("and the ledger still holds exactly the one claim the prior attempt's own dispatch opened",
+                                 match read_log(instance: instance) {
+                                   Observed { events: _, ids_joined: _, envelopes: envelopes } => claimed_count(envelopes: envelopes) == 1
+                                   Unreadable { step: step, reason: reason } => claim("the ledger could not be read (" + step + ": " + reason + ")", false)
+                                 })
+                            && claim("and the prior attempt's request record is as its own dispatch left it",
+                                 match attempt_request_binding_read_for_instance(instance: instance, node_id: item(), attempt_key: prior) {
+                                   RequestBindingRead { binding: RequestClaimBound { claim: _ } } => true
+                                   other => claim("the refused launch changed the prior attempt's record: " + binding_or_not(read: other), false)
+                                 })
+                      }
+             }
+      LineageRefused { detail } => claim("the continued lineage could not be seeded: " + detail, false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// CONTROL (p2), THE POSITIVE PAIR ON THE SAME STATE: the SAME continued lineage, dispatched with the leaf
+// the item's own decomposition holds, is NOT refused by the early grain law -- the guard admits it and the
+// route walks on to its own next requirement. What the row establishes is that the guard above is the
+// refusal's author and nothing broader was added: the same route, the same prior attempt, the same cause,
+// one argument different. Stated limit, as the rows above state theirs: on this host the route then dies
+// at a step its provider preflight and the drain's helper revision own, so the row shows the launch
+// ADMITTED past the guard, not a worker launched.
+test fn a_continued_lineage_dispatched_with_the_leaf_it_declares_is_admitted_past_the_grain_law() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_next_grain_ok.XXXXXX", fn(instance) {
+    match seed_continued_lineage(instance: instance, reap_worktree: false, worker_stream: "{\"type\":\"turn.failed\",\"error\":{\"message\":\"the prior worker ended with a failure\"}}\n") {
+      LineageSeeded { key: _ } =>
+        claim("the route's own continuation decision for this item is a NEXT ATTEMPT (it read '"
+              + lineage_decision_word(instance: instance) + "')",
+              lineage_decision_word(instance: instance) == "next-attempt")
+          && match fresh_dispatch(instance: instance, cause: Operator, grain: declared_leaf_grain()) {
+               outcome =>
+                 claim("the declared-leaf dispatch is NOT refused by the early grain law (it answered " + spawn_words(outcome: outcome) + ")",
+                       !(spawn_step(outcome: outcome) == "dispatch-claim-grain"
+                           && string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch")))
+                   && claim("and what refuses it is a step BELOW the guard, not the guard itself",
+                        spawn_step(outcome: outcome) != "dispatch-claim-grain")
+             }
+      LineageRefused { detail } => claim("the continued lineage could not be seeded: " + detail, false)
+    }
+  })
+  run.judged && run.torn_down
+}
+
+// CONTROL (p3), THE SAME-KEY CONTINUATION KEEPS ITS OWN PATH: a lineage the route decides is a RESTORE --
+// the prior attempt is resumed under its OWN key, so nothing is minted -- is not judged by the early grain
+// law at all. The state differs from the row above in the two facts the decision folds: the worktree is
+// gone and its worker's session still stands. A refusal this launch draws must therefore come from the
+// binding-aware admission, which never claims the early guard's words; had the early law judged this
+// decision it would have refused a continuation that contradicts nothing, which is the pause the ruling
+// did NOT order (it paused FRESH dispatch).
+test fn a_same_key_continuation_is_never_judged_by_the_early_grain_law() -> Bool {
+  let run = with_dispatch_scenario("/tmp/gunbc_dispatch_claim_next_restore.XXXXXX", fn(instance) {
+    match seed_continued_lineage(instance: instance, reap_worktree: true, worker_stream: "{\"type\":\"turn.started\"}\n") {
+      LineageSeeded { key: _ } =>
+        claim("the route's own continuation decision for this item is a RESTORE, the same-key continuation (it read '"
+              + lineage_decision_word(instance: instance) + "')",
+              lineage_decision_word(instance: instance) == "restore")
+          && match identity_ordinals_listed(instance: instance) {
+               Absent => claim("the attempt identity store could not be listed before the resume", false)
+               Present { value: before } =>
+                 match fresh_dispatch(instance: instance, cause: Timer, grain: Pathless) {
+                   outcome =>
+                     claim("a pathless wake of the same-key continuation is not refused by the early grain law (it answered "
+                           + spawn_words(outcome: outcome) + ")",
+                           !string_contains(s: spawn_words(outcome: outcome), pattern: "nothing was minted, selected, placed or staged for this launch"))
+                       && match identity_ordinals_listed(instance: instance) {
+                            Absent => claim("the attempt identity store could not be listed after the wake", false)
+                            Present { value: after } =>
+                              claim("and it claimed no ordinal either: before [" + before + "] after [" + after + "]", after == before)
+                          }
+                 }
+             }
+      LineageRefused { detail } => claim("the reaped lineage could not be seeded: " + detail, false)
+    }
+  })
+  run.judged && run.torn_down
+}

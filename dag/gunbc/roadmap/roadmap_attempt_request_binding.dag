@@ -371,9 +371,16 @@ fn dispatch_declaration_admission_before_staging(
       }
     RequestBindingUnreadable { reason } =>
       match route {
-        // The crash window this head already recovers: a fresh re-entry reads the record it cannot decode,
-        // the grain guard judges what it declares, and the commit's read-back decides whether the claim it
-        // already appended stands. Losing the decode is not a refusal of the recovery.
+        // WHAT THIS ARM ANSWERS, and what the control beside it demonstrates, are different windows -- said
+        // plainly so the row is never read as proving more than it does. THE WINDOW THE WITNESS RECOVERS is:
+        // the claim already APPENDED stands on the ledger, the attempt's WORKER EVENT LOG is present, and the
+        // REQUEST RECORD is absent (test fn a_dispatch_replayed_before_it_recorded_its_request_record_reuses_its_own_claim,
+        // crash_window) -- the state a dispatch interrupted between the append and the commit leaves, and the
+        // only window this head is claimed to recover. A record that EXISTS AND CANNOT BE DECODED is this arm:
+        // it asks the grain law what the launch declares and hands the standing of the already-appended claim
+        // to the commit's read-back -- which REFUSES such a record (step "request-binding": "the attempt's
+        // request record exists and cannot be read") rather than repairing it. No control here claims a
+        // corrupt record is repaired, because it is not.
         DispatchEstablishesBinding => grain_admission_answer(node_id: node_id, grain: grain)
         // The same argument as the absent record, with the read's OWN cause carried into the refusal: a
         // declaration that cannot be checked against the binding is not a declaration that passed.

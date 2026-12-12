@@ -1013,15 +1013,34 @@ fn belt_grain_admission_before_staging(
 // (gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11, msg_950950e2), which
 // runs on every branch below. A launch for a claim carries a grain a human assignment already admitted, and
 // passes.
+// THE GRAIN LAW ASKED OF A LAUNCH THAT ESTABLISHES ITS OWN BINDING, one authority for both fresh shapes:
+// `dispatch_grain_admission`, the same guard the assignment routes and the pre-staging admission ask. A launch
+// that arrives under an OPENED claim (`LaunchForClaim`) is asked nothing -- its claim was opened by a dispatch
+// that already passed this law.
+fn belt_new_attempt_launch_grain_admission(node: RoadmapNode, request: AttemptLaunchRequest) -> BeltGrainRefusal? {
+  match request {
+    LaunchAutonomous { grain } => match dispatch_grain_admission(node_id: node.node, grain: grain) {
+      DispatchGrainAdmitted { grain: _ } => none
+      DispatchGrainRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
+    }
+    LaunchForClaim { node: _, claim: _ } => none
+  }
+}
+
+// WHICH DECISIONS ARE A NEW ATTEMPT, and so are judged here: `StartInitial` and `NextAttempt`, and only those,
+// because those are exactly the arms `belt_spawn_attempt_key` MINTS for -- a `NextAttempt` is a new attempt too,
+// starting from the prior lineage's branch head, and its ordinal is claimed permanently (no release), so a
+// launch this law will refuse must be refused before that claim, not after it (merge review of b03db4bf02c,
+// P2: this check judged only `StartInitial`, so a decomposed node continued onto a second attempt by a dispatch
+// that declares no leaf took its permanent ordinal and was refused below it). `Resume`, `Restore` and
+// `ReviewRetry` address an attempt that already EXISTS and keep their binding-aware path
+// (`belt_grain_admission_before_staging`, asked of the attempt's own request record); the joins and the refusals
+// are stopped by the route's own decision-to-route mapping (gunbc.roadmap.roadmap_belt_actuate
+// belt_spawn_route_for_decision, SpawnRouteNone) -- this module's standing behavior, outside this leaf.
 fn belt_fresh_launch_grain_admission(node: RoadmapNode, decision: ContinuationPlan, request: AttemptLaunchRequest) -> BeltGrainRefusal? {
   match decision {
-    StartInitial { reason: _ } => match request {
-      LaunchAutonomous { grain } => match dispatch_grain_admission(node_id: node.node, grain: grain) {
-        DispatchGrainAdmitted { grain: _ } => none
-        DispatchGrainRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
-      }
-      LaunchForClaim { node: _, claim: _ } => none
-    }
+    StartInitial { reason: _ } => belt_new_attempt_launch_grain_admission(node: node, request: request)
+    NextAttempt { reason: _, from_branch: _ } => belt_new_attempt_launch_grain_admission(node: node, request: request)
     _ => none
   }
 }
