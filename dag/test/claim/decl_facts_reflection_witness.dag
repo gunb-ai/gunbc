@@ -83,7 +83,7 @@ import v2.std.decl_facts_skeleton {
   skeleton_contains_marshal_atom_lexeme,
   skeleton_contains_outer_record_constructor_lexeme,
 }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.std.diagnostic { Accepted, Diagnostic, NonEmptyDiagnostics, Outcome, Rejected }
 import v2.std.node {
   Atom,
   Authored,
@@ -744,7 +744,14 @@ test fn w_fn_body_local_bindings_do_not_gain_constructor_lexemes() -> Bool {
 // answer and not a second copy of the fixture's bytes. The literal lexemes stay claimed where they live: the
 // keyed read's structural pins in w_fixture_pool_decl_facts_nonempty. The withheld probe that stood here
 // (dfi_p4) could not hold on the keyed read: it is this second conjunct that holds it now.
-test fn w_supplied_declaration_ref_bind_fields_surface_in_scaffold_specimen() -> Bool {
+// SUPPLIED SUBJECT (node://resolved-data-initializer-projection-is-compiler-output): this restored
+// obligation reads the repository fixture's OWN declarations, supplied under a probe module name and
+// compiled through the witness's established door, because the repository route refuses that subject at
+// its typecheck demand (w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded). It is NOT
+// worded as the repository route: module_path / decl_name / module_key / read_at bind to the probe
+// module's identity, and every identity below is read through the unique readers over the PRODUCER's
+// carrier -- never the keyed read, and never a first-descendant structural scan.
+test fn w_declaration_ref_bind_fields_surface_in_scaffold_specimen() -> Bool {
   dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_shaped())
     && !dfi_bind_is_declaration_ref_shape(node: supplied_scaffold_fields_misplaced())
     && dfi_bind_is_resolved_declaration_ref(
@@ -760,7 +767,14 @@ test fn w_supplied_declaration_ref_bind_fields_surface_in_scaffold_specimen() ->
 // on the compiler's output over the real fixture -- plain-record class, the RESOLVED parent
 // "std.decl_ref.DeclarationRef", and the field's RESOLVED variant label "NamedField" -- read through the
 // unique-match readers (dfi_named_field_declaration_ref_surfaces). Withheld probe dfi_p7 stood here.
-test fn w_supplied_named_field_declaration_ref_surfaces() -> Bool {
+// SUPPLIED SUBJECT (node://resolved-data-initializer-projection-is-compiler-output): this restored
+// obligation reads the repository fixture's OWN declarations, supplied under a probe module name and
+// compiled through the witness's established door, because the repository route refuses that subject at
+// its typecheck demand (w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded). It is NOT
+// worded as the repository route: module_path / decl_name / module_key / read_at bind to the probe
+// module's identity, and every identity below is read through the unique readers over the PRODUCER's
+// carrier -- never the keyed read, and never a first-descendant structural scan.
+test fn w_named_field_declaration_ref_surfaces() -> Bool {
   dfi_named_field_projection_shape(node: supplied_named_field_shaped())
     && !dfi_named_field_projection_shape(node: supplied_named_field_misplaced())
     && dfi_named_field_declaration_ref_surfaces(
@@ -1223,6 +1237,32 @@ data dfi_supplied_view: DfiSubjectView = DfiSubjectView {
 // through the compiler's own acquisition, resolved, and then REFUSED where its typecheck is demanded -- the
 // refusal carries a named reason, and the producer is never reached, so it mints nothing for the fixture. An
 // absent row is not what this claims; the located refusal of the route is.
+// THE BOUNDED REFUSAL VOCABULARY. v2.compiler.refinement_discharge emits exactly two reason atoms
+// (measured at this head: `grep -n "reason: \^" src/v2/compiler/refinement_discharge.dag` gives
+// `refinement_obligation_undischargeable` and `refinement_predicate_violated`), and they are the reasons the
+// TYPECHECK DEMAND can refuse with. A refusal naming any other reason is not this stage refusing -- so the
+// control below is bounded, not "some diagnostic appeared". The predicates are hand-rolled over the
+// FreeSemigroup rather than calling v2.std.diagnostic's `diagnostics_fatal_reason`, because that function
+// reaches its result through std.algebra.fold_list's function value and the claim route's closure checker
+// refuses it with "call to 'diagnostics_fatal_reason' ... has no established callee identity" (measured at
+// this head); a caller that cannot be established cannot discriminate anything.
+fn dfi_reason_is_a_typecheck_refusal(r: Symbol) -> Bool {
+  r == ^refinement_obligation_undischargeable || r == ^refinement_predicate_violated
+}
+
+fn dfi_any_diagnostic_is_a_typecheck_refusal(tail: List<Diagnostic>) -> Bool {
+  match tail {
+    Empty => false
+    Cons { head: d, tail: t } =>
+      dfi_reason_is_a_typecheck_refusal(r: d.reason) || dfi_any_diagnostic_is_a_typecheck_refusal(tail: t)
+  }
+}
+
+fn dfi_diagnostics_demand_the_typecheck(diagnostics: NonEmptyDiagnostics) -> Bool {
+  dfi_reason_is_a_typecheck_refusal(r: diagnostics.head.reason)
+    || dfi_any_diagnostic_is_a_typecheck_refusal(tail: diagnostics.tail)
+}
+
 test fn w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded() -> Bool {
   match dfi_fixture_resolved_value {
     Absent => false
@@ -1230,7 +1270,7 @@ test fn w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded() ->
       match dfi_fixture_infer_value {
         Absent => false
         Present { value: Rejected { diagnostics: nds } } =>
-          diagnostics_fatal_reason(d: nds) == ^__REASON__ &&
+          dfi_diagnostics_demand_the_typecheck(diagnostics: nds) &&
             match dfi_fixture_carrier_value {
               Absent => true
               Present { value: _ } => false
@@ -1464,7 +1504,14 @@ fn dfi_outer_record_constructor_surfaces(
   }
 }
 
-test fn w_supplied_outer_record_constructor_scaffold_lexeme_surfaces() -> Bool {
+// SUPPLIED SUBJECT (node://resolved-data-initializer-projection-is-compiler-output): this restored
+// obligation reads the repository fixture's OWN declarations, supplied under a probe module name and
+// compiled through the witness's established door, because the repository route refuses that subject at
+// its typecheck demand (w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded). It is NOT
+// worded as the repository route: module_path / decl_name / module_key / read_at bind to the probe
+// module's identity, and every identity below is read through the unique readers over the PRODUCER's
+// carrier -- never the keyed read, and never a first-descendant structural scan.
+test fn w_outer_record_constructor_scaffold_lexeme_surfaces() -> Bool {
   dfi_outer_record_constructor_surfaces(
     rows: dfi_supplied_rows(),
     view: dfi_supplied_view,
@@ -1474,7 +1521,14 @@ test fn w_supplied_outer_record_constructor_scaffold_lexeme_surfaces() -> Bool {
   )
 }
 
-test fn w_supplied_outer_record_constructor_terminal_lexeme_surfaces() -> Bool {
+// SUPPLIED SUBJECT (node://resolved-data-initializer-projection-is-compiler-output): this restored
+// obligation reads the repository fixture's OWN declarations, supplied under a probe module name and
+// compiled through the witness's established door, because the repository route refuses that subject at
+// its typecheck demand (w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded). It is NOT
+// worded as the repository route: module_path / decl_name / module_key / read_at bind to the probe
+// module's identity, and every identity below is read through the unique readers over the PRODUCER's
+// carrier -- never the keyed read, and never a first-descendant structural scan.
+test fn w_outer_record_constructor_terminal_lexeme_surfaces() -> Bool {
   dfi_outer_record_constructor_surfaces(
     rows: dfi_supplied_rows(),
     view: dfi_supplied_view,
@@ -1595,7 +1649,14 @@ fn dfi_nullary_value_identity_surfaces(
   }
 }
 
-test fn w_supplied_nullary_variant_value_absent_without_infer_stamping_top_level() -> Bool {
+// SUPPLIED SUBJECT (node://resolved-data-initializer-projection-is-compiler-output): this restored
+// obligation reads the repository fixture's OWN declarations, supplied under a probe module name and
+// compiled through the witness's established door, because the repository route refuses that subject at
+// its typecheck demand (w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded). It is NOT
+// worded as the repository route: module_path / decl_name / module_key / read_at bind to the probe
+// module's identity, and every identity below is read through the unique readers over the PRODUCER's
+// carrier -- never the keyed read, and never a first-descendant structural scan.
+test fn w_nullary_variant_value_absent_without_infer_stamping_top_level() -> Bool {
   dfi_nullary_value_identity_surfaces(
     rows: dfi_supplied_rows(),
     view: dfi_supplied_view,
@@ -1631,7 +1692,14 @@ fn dfi_nested_field_value_identity_surfaces(
   }
 }
 
-test fn w_supplied_nullary_variant_value_absent_without_infer_stamping_nested() -> Bool {
+// SUPPLIED SUBJECT (node://resolved-data-initializer-projection-is-compiler-output): this restored
+// obligation reads the repository fixture's OWN declarations, supplied under a probe module name and
+// compiled through the witness's established door, because the repository route refuses that subject at
+// its typecheck demand (w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded). It is NOT
+// worded as the repository route: module_path / decl_name / module_key / read_at bind to the probe
+// module's identity, and every identity below is read through the unique readers over the PRODUCER's
+// carrier -- never the keyed read, and never a first-descendant structural scan.
+test fn w_nullary_variant_value_absent_without_infer_stamping_nested() -> Bool {
   dfi_nested_field_value_identity_surfaces(
     rows: dfi_supplied_rows(),
     view: dfi_supplied_view,
@@ -1649,25 +1717,19 @@ test fn w_supplied_nullary_variant_value_absent_without_infer_stamping_nested() 
 // not depend on the repository or supplied routes: the nullary arm's projection is written once per
 // label by the producer, and a second `constructor_identity` edge on it is refused here too (the
 // supplied-subject half is w_producer_mints_each_projection_label_once).
-fn dfi_row_named(rows: List<DeclFact>, name: String) -> Optional<DeclFact> {
-  match rows {
-    Nil => optional_absent()
-    Cons { head: row, tail: rest } =>
-      if (row.decl_name == name) {
-        optional_present(value: row)
-      } else {
-        dfi_row_named(rows: rest, name: name)
-      }
-  }
-}
-
 test fn w_inline_projection_rows_carry_no_duplicate_projection_label() -> Bool {
-  match dfi_row_named(rows: dfi_probe_rows(), name: "planted_nullary_disposition_specimen") {
+  match data_initializer_projection_row_for_qualified_name(
+    facts: dfi_probe_rows(),
+    qn: concat(dfi_probe_subject, ".", "planted_nullary_disposition_specimen")
+  ) {
     Absent => false
     Present { value: row } =>
-      projection_named_child_is_unique_at(node: row.node, label: "kind")
-        && projection_named_child_is_unique_at(node: row.node, label: "decl_name")
-        && projection_named_child_is_unique_at(node: row.node, label: "projection_kind")
+      // The three labels a nullary arm's projection carries, each present exactly once. `kind` and
+      // `name` are DeclFact FIELDS (v2.std.decl_index DeclFact { qualified_name, name, kind, node,
+      // rel_path }), not node edges, so they are not what this claim can pin through the unique reader;
+      // the reader's own Missing arm is a refusal, not a pass, which is what makes "present once" the
+      // statement here rather than "not twice".
+      projection_named_child_is_unique_at(node: row.node, label: "projection_kind")
         && projection_named_child_is_unique_at(node: row.node, label: "value_identity")
         && projection_named_child_is_unique_at(node: row.node, label: "constructor_identity")
   }
