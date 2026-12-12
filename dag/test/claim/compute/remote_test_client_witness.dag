@@ -3,9 +3,8 @@ module test.claim.compute.remote_test_client_witness
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.retry_law { RetryHintNone }
-import extdeps.bazel.label { Label, PackagePath, TargetName }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import gunbc.compute.test_selection { WitnessModuleSelection, WitnessModuleSelected, WitnessModuleNotAWitness, WitnessDeclined }
+import gunbc.compute.test_selection { ClaimModuleMatch, TestSelectionMade, TestSelectionRefused, SelectionAllDeclined, WitnessDeclined, DeclinedCostDebt }
 import gunbc.compute.work_provider_local { ProvideFresh, HostRecordWritten }
 import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteCompileEntry, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildOperation, RemoteBuildAnswered,
@@ -18,7 +17,7 @@ import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, J
 import gunbc.compute.remote_build_client {
   RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules, RemoteTestTooBigForMemory, RemoteTestNotRun,
   RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildRun, remote_test_receipt_json,
-  RemoteBuildDriven, remote_build_request_result_of_driven,
+  RemoteBuildDriven, remote_build_request_result_of_driven, remote_build_no_capacity_wait,
   RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_reading_termination,
   remote_test_exit_status, RemoteBuildNotSent, remote_build_operator_cli_dispatch,
   RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
@@ -50,44 +49,37 @@ import std.process { ExitSuccess, ExitFailure }
 // on each reinstalled host, and the claim line through the real xargs is
 // test.claim.compute.restricted_compile_operation_lines_wet_witness.
 
-fn w_label(dirs: List<String>, stem: String) -> Label {
-  Label { package: PackagePath { segments: map(dirs, d => d as NonEmptyStr) }, target: TargetName { name: stem as NonEmptyStr } }
+fn w_selected(path: String, stem: String, planned: List<String>) -> ClaimModuleMatch {
+  ClaimModuleMatch { path: path, module_path: concat("test.claim.", stem), planned: planned, declined: [] }
 }
 
-fn w_selected(path: String, stem: String, planned: List<String>) -> WitnessModuleSelection {
-  WitnessModuleSelected {
-    path: path, label: w_label(dirs: ["dag", "test", "claim"], stem: stem), module_path: concat("test.claim.", stem),
-    planned: planned, declined: [],
-  }
-}
-
-fn w_two_modules() -> List<WitnessModuleSelection> {
+fn w_two_modules() -> List<ClaimModuleMatch> {
   [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f", "g"]), w_selected(path: "dag/test/claim/b_witness.dag", stem: "b_witness", planned: ["h"])]
 }
 
-fn w_three_modules() -> List<WitnessModuleSelection> {
+fn w_three_modules() -> List<ClaimModuleMatch> {
   concat(w_two_modules(), [w_selected(path: "dag/test/claim/c_witness.dag", stem: "c_witness", planned: ["k"])])
 }
 
-// RED: a pattern whose selection plans no claim -- a module every function of which the home policy declined, and a
-// file that is not a witness -- is not sent: no request, and the exit is 2, the absence of an observation.
-test fn a_pattern_selecting_no_planned_claim_is_not_sent() -> Bool {
-  let nothing = [
-    WitnessModuleSelected {
-      path: "dag/test/claim/long_witness.dag", label: w_label(dirs: ["dag", "test", "claim"], stem: "long_witness"), module_path: "test.claim.long_witness",
-      planned: [], declined: [WitnessDeclined { function: "slow", reason: "cost debt roster" }],
-    },
-    WitnessModuleNotAWitness { path: "dag/test/claim/notes.dag", label: w_label(dirs: ["dag", "test", "claim"], stem: "notes"), reason: "no test fn declarations" },
-  ]
-  match remote_test_request_of(pattern: "//dag/test/claim/...", selections: nothing) {
+// RED: a selection that plans no claim is not sent, and the receipt carries the selection's own typed reason -- here
+// every named claim declined by the home policy, named by policy with its count -- never one "selected nothing". The
+// exit is 2, the absence of an observation.
+test fn a_selection_planning_no_claim_is_not_sent_and_says_why() -> Bool {
+  let declined = TestSelectionRefused { cause: SelectionAllDeclined {
+    pattern: "//test/claim/long_witness:all", long_home: 0, fixture_home: 0, cost_debt: 1, declined: ["test.claim.long_witness.slow: cost debt roster"],
+  } }
+  match remote_test_request_of(selection: declined) {
     RemoteTestSend { modules: _, packs: _ } => false
     RemoteTestNotSent { step, detail } =>
-      step == "selection" && string_contains(s: detail, pattern: "selected no planned claim")
+      step == "selection" && string_contains(s: detail, pattern: "all-declined: ") && string_contains(s: detail, pattern: "1 by the cost-debt roster")
         && remote_test_exit_status(run: remote_test_not_sent_rounds(step: step, detail: detail)) == 2
   }
-    // CONTROL: one planned claim is sent.
-    && match remote_test_request_of(pattern: "//dag/test/claim/...", selections: [w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f"])]) {
-      RemoteTestSend { modules: _, packs: _ } => true
+    // CONTROL: one planned claim is sent; a module in the same selection whose every claim was declined asks for nothing.
+    && match remote_test_request_of(selection: TestSelectionMade { modules: [
+      w_selected(path: "dag/test/claim/a_witness.dag", stem: "a_witness", planned: ["f"]),
+      ClaimModuleMatch { path: "dag/test/claim/b_witness.dag", module_path: "test.claim.b_witness", planned: [], declined: [WitnessDeclined { function: "slow", policy: DeclinedCostDebt }] },
+    ] }) {
+      RemoteTestSend { modules, packs: _ } => map(modules, m => m.entry as String) == ["dag/test/claim/a_witness.dag"]
       RemoteTestNotSent { step: _, detail: _ } => false
     }
 }
@@ -113,7 +105,7 @@ fn w_operation_tail(operation: RemoteBuildOperation, n: Int) -> List<String> {
 // RED (on one request per module): two small selected modules travel in ONE request, in selection order, each with its
 // planned functions, and the restricted door's shape admits it.
 test fn two_small_modules_travel_in_one_request() -> Bool {
-  match remote_test_request_of(pattern: "//dag/test/claim/...", selections: w_two_modules()) {
+  match remote_test_request_of(selection: TestSelectionMade { modules: w_two_modules() }) {
     RemoteTestNotSent { step: _, detail: _ } => false
     RemoteTestSend { modules: _, packs } =>
       count(packs) == 1
@@ -248,7 +240,7 @@ fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<St
 fn w_result_of(op: RemoteBuildOperation, answer: RemoteBuildHostAnswer?) -> List<RemoteBuildRequestResult> {
   match answer {
     Absent => []
-    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, deliveries: [], reattach: ReattachNotOpened, standing: none })]
+    Present { value: a } => [remote_build_request_result_of_driven(operation: op, driven: RemoteBuildDriven { step: RemoteBuildAnswered { host: "srv-probe" as HostIdentity, answer: a }, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() })]
   }
 }
 
@@ -261,12 +253,12 @@ fn w_op_modules(op: RemoteBuildOperation) -> List<RemoteClaimModule> {
 }
 
 // A host that answers each request as w_serve does, killing the module named `kill` wherever it is asked.
-fn w_rounds(selections: List<WitnessModuleSelection>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteTestRounds {
+fn w_rounds(selections: List<ClaimModuleMatch>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteTestRounds {
   remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: kill, failed: failed, unobserved: unobserved)))))
 }
 
 // A host that answers as w_serve does, with the claims named in `over_budget` held and judged over their budget.
-fn w_over_budget_rounds(selections: List<WitnessModuleSelection>, over_budget: List<String>) -> RemoteTestRounds {
+fn w_over_budget_rounds(selections: List<ClaimModuleMatch>, over_budget: List<String>) -> RemoteTestRounds {
   remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [], over_budget: over_budget)))))
 }
 
@@ -372,7 +364,7 @@ test fn a_module_killed_at_the_memory_limit_reads_as_too_big_for_the_builds_memo
 }
 
 // A host that kills the FIRST module of every request it is asked: the worst case for the rounds.
-fn w_kill_first_rounds(selections: List<WitnessModuleSelection>) -> RemoteTestRounds {
+fn w_kill_first_rounds(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
   remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
     let asked = w_op_modules(op: op)
     w_result_of(op: op, answer: w_serve(asked: asked, kill: match asked |> first { Present { value: m } => Present { value: m.entry as String }  Absent => none }, failed: [], unobserved: []))
@@ -380,7 +372,7 @@ fn w_kill_first_rounds(selections: List<WitnessModuleSelection>) -> RemoteTestRo
 }
 
 // A host that answers every module of every request as never started, with no module killed beside it.
-fn w_never_started_rounds(selections: List<WitnessModuleSelection>) -> RemoteTestRounds {
+fn w_never_started_rounds(selections: List<ClaimModuleMatch>) -> RemoteTestRounds {
   remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => {
     let members = flat_map(w_op_modules(op: op), m => w_member_of(m: m))
     w_result_of(op: op, answer: w_answer_of(results: map(members, m => w_refused(m: m, cause: ClaimModuleNotRun { killed_entry: "dag/test/claim/elsewhere.dag" })), body: ""))

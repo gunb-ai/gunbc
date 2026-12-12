@@ -1,5 +1,9 @@
 module test.claim.runner.runner_revision_job_receipt_wet_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimUnobserved }
 import extdeps.shell
 import std.types { Bool, Int, List, NonEmptyStr, String }
@@ -35,6 +39,7 @@ fn document(verdict: ClaimRouteVerdict, payload: ReceiptPayload) -> List<Revisio
         id: FabricIdentity { principal: "gunbc", key: "receipt-1" as ReceiptKey },
         attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
         lease: execution_lease_identity( resource: "srv1-14", resource_fingerprint: content_hash_of_value(value: "srv1-14"), generation: 1),
+        acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
         payload: payload,
       },
       results: [ClaimSetResult { label: "//gunbc/instruments:self-host", verdict: verdict, commit: commit as NonEmptyStr, tree: tree as NonEmptyStr }],

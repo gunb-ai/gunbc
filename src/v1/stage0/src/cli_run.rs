@@ -2820,34 +2820,6 @@ mod process_workspace_root_tests {
     }
 
     #[test]
-    fn compile_clean_shard_entry_paths_fast_scaffold_marker_is_declared() {
-        assert_eq!(
-            super::CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER,
-            "cli_run_compile_clean_shard_entry_paths_fast"
-        );
-    }
-
-    #[test]
-    fn compile_clean_shard_entry_paths_fast_scaffold_marker_declaration_is_singular() {
-        let source = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cli_run.rs"),
-        )
-        .expect("read cli_run.rs");
-        let count = source
-            .lines()
-            .filter(|line| {
-                line.starts_with(
-                    "pub(crate) const CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER",
-                )
-            })
-            .count();
-        assert_eq!(
-            count, 1,
-            "hand-Rust receipt census: declaration grain must appear exactly once"
-        );
-    }
-
-    #[test]
     fn effect_reach_inference_bridge_scaffold_marker_is_declared() {
         assert_eq!(
             super::CLI_RUN_EFFECT_REACH_INFERENCE_BRIDGE_SCAFFOLD_MARKER,
@@ -4967,21 +4939,6 @@ fn format_compile_clean_hard_diagnostic_line(d: &Rc<ErrorNode>) -> String {
         format!("compile-clean: {}: {}", span.file, msg)
     }
 }
-
-// DELETE WHEN dissolved: `compile_clean_shard_entry_paths_from_decl_facts`,
-// `compile_clean_shard_entry_paths_fast` keyed-roster host mirror, and
-// `compile_clean_shard_entry_paths_fast_refuses_duplicate_path_keys` test (~50 LOC).
-// Receipt (declaration grain; bare marker token is multi-hit by design — scaffold
-// header / doc comment / unit test). Executable pin that does NOT self-match this
-// comment (IDENT and TYPE_ANN are on separate lines here; contiguous only on the
-// declaration):
-//   IDENT=CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER
-//   TYPE_ANN=: &str =
-//   rg -F "${IDENT}${TYPE_ANN}" src/v1/stage0/src/cli_run.rs   # == 1 until deletion
-// Witness: dag/test/claim/compile_clean_shard_entry_paths_fast_hand_rust_witness.dag;
-// dissolve-on: gunbc.instruments.dag_compile_clean_shard_roster compile_clean_shard_entry_paths_fast_hand_rust_dissolve_trigger.
-pub(crate) const CLI_RUN_COMPILE_CLEAN_SHARD_ENTRY_PATHS_FAST_SCAFFOLD_MARKER: &str =
-    "cli_run_compile_clean_shard_entry_paths_fast";
 
 /// Module-path -> source-file index over a set of `.dag` source roots.
 ///
@@ -14589,8 +14546,26 @@ pub fn load_entry_for_functions(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
+                // TWO PHASES, TIMED FROM THE TOP. `stored_program_lookup` runs from `resolve_started`
+                // -- the same origin the miss path's inclusive resolve row is measured from -- so it
+                // carries everything the reuse actually paid to find its product: the scope fold, the
+                // read-set check (which RE-READS every file the recorded resolve read, recomputing
+                // each content digest), and the read and decode of the stored product itself.
+                // `stored_program_load` then covers handing that graph to the evaluator. Neither
+                // borrows a resolve name, and no zeroed closure_* row stands in for work that did not
+                // happen; the two names a claim reads for "it resolved anyway" stay absent by
+                // construction, which is the fact the receipt is asked to show.
+                let lookup_inclusive = resolve_started.elapsed();
+                let load_started = std::time::Instant::now();
+                let closure_files = record.source_indices.len();
                 let ctx =
                     make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
+                report_reuse_pre_entry_phases(
+                    lookup_inclusive,
+                    load_started.elapsed(),
+                    source_roots,
+                    Some(closure_files),
+                );
                 return Ok((record.graph, ctx));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
@@ -14738,6 +14713,42 @@ fn report_pre_entry_phases(
     for line in take_lines() {
         eprintln!("{line}");
     }
+    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+}
+
+/// THE REUSE ARM'S PRE-ENTRY RECEIPT: the same shape as the resolve arm's -- its phase lines, its
+/// populations, its CPU and peak-RSS at the sampling point -- with the two phases the reuse actually
+/// paid, each under its own name. `stored_program_lookup`, inclusive from the origin the miss path
+/// measures its resolve from: the scope fold, the read-set check (which re-reads every file the
+/// recorded resolve read, to recompute its content digest -- this run's disk is part of the reuse's
+/// cost, not a free validity test), and the read and decode of the stored product. `stored_program_
+/// load`: handing that graph to the evaluator. Nothing else is recorded, because nothing else
+/// happened: no closure stage ran and no typecheck computed. The names a restart must NOT carry
+/// (`resolve_entry_graph_inclusive`, `closure_typecheck`) are absent by construction, not by erasure.
+fn report_reuse_pre_entry_phases(
+    lookup_inclusive: std::time::Duration,
+    load_inclusive: std::time::Duration,
+    source_roots: &[String],
+    closure_files: Option<usize>,
+) {
+    use pre_entry_phase::{record, take_lines, PhaseScale};
+    record(
+        "stored_program_lookup",
+        PhaseScale::Closure,
+        lookup_inclusive,
+    );
+    record("stored_program_load", PhaseScale::Closure, load_inclusive);
+    for line in take_lines() {
+        eprintln!("{line}");
+    }
+    report_pre_entry_populations_and_cpu(source_roots, closure_files);
+}
+
+/// THE TAIL EVERY PRE-ENTRY RECEIPT CARRIES, shared by the resolve arm and the reuse arm so the two
+/// arms of one comparison differ only in the phases they record: the populations (the indexed pool,
+/// the demand-acquired set, the resolved graph's source-index size) and the process's own CPU and
+/// peak RSS at this sampling point (getrusage RUSAGE_SELF -- a peak, not a resting size).
+fn report_pre_entry_populations_and_cpu(source_roots: &[String], closure_files: Option<usize>) {
     // POPULATIONS beside the times: `pool_modules` is the whole-tree indexed pool
     // (or `refused` when that index was never built — demand-acquired `gunbc run`
     // does not walk it). `demand_acquired_modules` is the layout-closure set.
@@ -19766,6 +19777,68 @@ pub fn dependency_resolution_facts_at(
     union_dedup_import_facts_reference_first(reference_edges, import_edges)
 }
 
+/// THE RUNNING PROGRAM'S SOURCE CLOSURE, ANSWERED BY THE COMPILER THAT LOADED IT.
+///
+/// One walk over one edge relation, for the fact `v2.lens.module_graph` `import_closure_live`
+/// asked the host for file by file: the module-file paths reachable from `entry_path`, where each
+/// importer's edges are the rows [`dependency_resolution_facts_at`] produces for that one file
+/// (the keyed narrowing of [`dependency_resolution_facts`] — import half plus strict-tier reference
+/// half, reference-first deduped, rows in the order the population read carries them), and each
+/// edge's target module is resolved to a path by the keyed module census
+/// [`keyed_module_lookup::keyed_module_path`]. Nothing here re-derives an edge relation or a tier:
+/// it composes the compiler's own definitions and is the only place the walk exists.
+///
+/// THE RESULT IS AN ORDERED LIST AND THE ORDER IS THE CONTRACT. The BFS seeds `[entry_path]` and
+/// appends first-seen targets in discovery order, neighbour order being the edge order above.
+/// `gunbc.fleet.fleet_converge_plan_cli` hands exactly this list to
+/// `FleetConvergePlanSourceClosure { paths, .. }`, and `dag/gunbc/fleet/fleet_converge_receipt.dag`
+/// `fleet_converge_plan_receipt_closure_identity_suffix` joins `paths` WITH `join(paths, ",")` in
+/// recorded order into the v2 receipt's identity hash. A re-sort — or any other normalization —
+/// is a different receipt, and the decoder refuses it. So this returns discovery order, not sorted
+/// order, and a consumer that wants a set sorts for itself and says so.
+///
+/// A target the keyed census does not carry contributes no edge. That is not a smoothing: it is
+/// the whole difference between this closure (1949 on the fleet-converge plan CLI entry) and the
+/// loader's import adjacency (1950), the extra module being
+/// `dag/gunbc/layout_namespace_row/gunbc_tree.dag`, which no file imports and which the keyed
+/// census refuses at that path while the pool-index census accepts it. Both findings are on the
+/// record as `gunbc.integration_concern` rows; neither is fixed here, because fixing one would
+/// move a receipt this function must leave untouched.
+///
+/// REACH. This is reached from the compiler-realized realization row (`v1.compiler.infer`
+/// `synthesize_realization`, the argument-free row keyed by
+/// `v2.lens.module_graph::running_program_source_closure`) and from nothing else: a program asks
+/// for its own source closure by CONTAINING the call, and the compiler answers with a synthesized
+/// item — `gunbc.plans.interpreter_back_doors`, layer 1. It is deliberately not registered as a
+/// user-facing primitive: at run time a pool scan answering "what is in the program" is the tree
+/// answering for a program, which is the back door this item closes.
+pub(crate) fn program_source_closure(
+    entry_path: &str,
+    pool_roots: &[String],
+    exclude_substrings: &[String],
+) -> Vec<String> {
+    let abs_pool_roots = entry_resolve::pool_roots_abs(pool_roots);
+    let mut reached: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut queue: VecDeque<String> = VecDeque::new();
+    seen.insert(entry_path.to_string());
+    reached.push(entry_path.to_string());
+    queue.push_back(entry_path.to_string());
+    while let Some(importer) = queue.pop_front() {
+        for fact in dependency_resolution_facts_at(pool_roots, &importer, exclude_substrings) {
+            if let Some(target_path) =
+                keyed_module_lookup::keyed_module_path(&abs_pool_roots, &fact.import_module)
+            {
+                if seen.insert(target_path.clone()) {
+                    reached.push(target_path.clone());
+                    queue.push_back(target_path);
+                }
+            }
+        }
+    }
+    reached
+}
+
 /// THE UNION, ONCE. Reference-first exact dedup over `{path, import_module, target_declared}`,
 /// keeping first occurrence and therefore a stable order.
 ///
@@ -21650,28 +21723,6 @@ mod witness_layer_roots_compile_clean_tests {
             &touched
         ));
     }
-
-    #[test]
-    fn compile_clean_shard_entry_paths_fast_refuses_duplicate_path_keys() {
-        let facts = vec![
-            ModuleDeclarationFactRaw {
-                module: "fixture.alpha".to_string(),
-                path: "dag/fixture/alpha.dag".to_string(),
-            },
-            ModuleDeclarationFactRaw {
-                module: "fixture.alpha_reexport".to_string(),
-                path: "dag/fixture/alpha.dag".to_string(),
-            },
-        ];
-        let err = compile_clean_shard_entry_paths_from_decl_facts(&facts)
-            .expect_err("duplicate path keys must refuse");
-        assert!(
-            err.contains(
-                "shard roster construction refused duplicate path key at admission: dag/fixture/alpha.dag"
-            ),
-            "unexpected refusal: {err}"
-        );
-    }
 }
 
 #[cfg(test)]
@@ -23101,6 +23152,7 @@ mod peel_alias_fixpoint_termination {
                 type_head_exposures: empty_index.type_head_exposures.clone(),
                 file_modules: empty_index.file_modules.clone(),
                 module_named_imports: empty_index.module_named_imports.clone(),
+                module_imports: empty_index.module_imports.clone(),
             });
             let env = std::rc::Rc::new(crate::v1_compiler_infer_env::TypeEnv {
                 module_path: "".to_string(),

@@ -173,6 +173,7 @@ type CellReservation
       offer: FabricIdentity<NonEmptyStr, OfferKey>,
       slot_key: NonEmptyStr,
       generation: Int,
+      acquired_fence: Fence,
       account: MoneyAccount,
     }
   | NoCellAdmissible {
@@ -259,11 +260,12 @@ fn reserve_selected_cell_under_exclusion(
   match fabric_allocation_acquire_hold(store: store, key: slot_key, owner: fabric_hold_owner(
       reservation: fabric_money_reservation_ref(demand: demand_id, offer: offer_id),
     )) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: g } =>
+    FileHoldAcquired { slot_key: _, owner: _, generation: g, acquisition_fence: fence } =>
       CellReserved {
         offer: offer_id,
         slot_key: slot_key,
         generation: cas_generation_count(g: g),
+        acquired_fence: fence,
         account: account,
       }
     FileHoldOccupied { slot_key: _, holder: _, generation: _ } => ReservationLost { slot_key: slot_key }
@@ -684,7 +686,7 @@ fn end_cell_hold(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
   reservation: ReservationRef,
-  acquired_generation: Int,
+  acquired_fence: Fence,
   money: MoneyOutcome,
   reason: NonEmptyStr,
 ) -> CellHoldEnd
@@ -692,7 +694,7 @@ fn end_cell_hold(
     decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "release_reserved_cell_money_generation"),
     decl_ref(module_path: "gunbc.fabric.fabric_control_plane", decl_name: "settle_reserved_cell_at"),
   ]
-  = match fabric_allocation_assess_release(store: store, key: slot_key, owner: fabric_hold_owner(reservation: reservation), generation: acquired_generation, released_by: fabric_hold_release_ref(reason: reason)) {
+  = match fabric_allocation_assess_release(store: store, key: slot_key, owner: fabric_hold_owner(reservation: reservation), presented: acquired_fence, released_by: fabric_hold_release_ref(reason: reason)) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
       match r {
         HoldReleaseObservationUnavailable { cause: c } =>
@@ -722,6 +724,11 @@ fn end_cell_hold(
               ),
               to_string(cas_generation_count(g: a)),
             ) as NonEmptyStr,
+          }
+        HoldReleasePresentedForAnotherHold { presented: _, current: _ } =>
+          HoldEndSlotNotHeld {
+            slot_key: slot_key,
+            detail: "the presented acquisition names a different hold than the cell being released",
           }
         HoldReleaseSlotUndecodable { generation: _, detail: d } =>
           HoldEndSlotNotHeld { slot_key: slot_key, detail: d }
@@ -817,14 +824,14 @@ fn free_cell_slot(store: FabricAllocationStore, plan: FileHoldReleasePlan, accou
 fn release_reserved_cell_at(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
-  acquired_generation: Int,
+  acquired_fence: Fence,
   money_fence: Fence,
   reservation: ReservationRef,
   reason: NonEmptyStr,
   released_at: Timestamp,
   account: MoneyAccount,
 ) -> CellHoldEnd {
-  release_reserved_cell_money_generation(store: store, slot_key: slot_key, acquired_generation: acquired_generation,
+  release_reserved_cell_money_generation(store: store, slot_key: slot_key, acquired_fence: acquired_fence,
     money_fence: money_fence, reservation: reservation, reason: reason, released_at: released_at, account: account)
 }
 
@@ -832,7 +839,7 @@ fn release_reserved_cell_at(
 fn release_reserved_cell_money_generation(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
-  acquired_generation: Int,
+  acquired_fence: Fence,
   money_fence: Fence,
   reservation: ReservationRef,
   reason: NonEmptyStr,
@@ -843,7 +850,7 @@ fn release_reserved_cell_money_generation(
     store: store,
     slot_key: slot_key,
     reservation: reservation,
-    acquired_generation: acquired_generation,
+    acquired_fence: acquired_fence,
     money: release_money(
       a: account,
       reference: reservation,
@@ -977,7 +984,7 @@ type CellSettlement
 fn settle_reserved_cell_at<P>(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
-  acquired_generation: Int,
+  acquired_fence: Fence,
   // The money fence the caller presents, built from RECORDED money material (the
   // account, the reservation's own reference and the money epoch stored when the
   // money was reserved), NOT read off the execution lease. The execution lease
@@ -1007,7 +1014,7 @@ fn settle_reserved_cell_at<P>(
           store: store,
           slot_key: slot_key,
           reservation: r,
-          acquired_generation: acquired_generation,
+          acquired_fence: acquired_fence,
           money: settle_money(
             a: account,
             request: MoneySettlementRequest {

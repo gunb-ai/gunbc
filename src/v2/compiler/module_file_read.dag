@@ -1,19 +1,55 @@
 module v2.compiler.module_file_read
 
-import std.algebra { fold_list, list_snoc_item }
-import std.types { List, String }
+import std.algebra { Cons, Empty, fold_list, list_snoc_item }
+import std.types { Char, List, String }
 import std.optional { Absent, Optional, Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
-import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
+import std.host_text { chars, text_of_chars }
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+  FilesystemEntryAbsent,
+  FilesystemEntryListed,
+  FilesystemEntryPresenceIndeterminate,
+  FilesystemEntrySubjectRefused,
+  filesystem_established_absence_detail,
+  listed_entry_presence
+}
+import std.unicode.char_class { unicode_char_code_point }
+import v2.std.qualified_name { QualifiedName }
+import v2.extdeps.languages.dag { qualified_name_from_module_node }
+import v2.compiler.normalized_tree { NormalizedTree }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value, module_root_bindings }
+import v2.std.node_query { arrow_constant_member_codomain }
+import v2.std.decl_index { DataItem, FnItem, ItemKind, OtherItem }
+import v2.compiler.normalize { normalize_census, normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected }
+import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, None, NonEmptyDiagnostics, Outcome, Rejected, Unavailable, diagnostics_singleton, outcome_accepted, textual_whole_file_locus }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.node { Node, symbol_intern_lexeme, symbol_lexeme }
 import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
-import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithCitedModule, HeaderLineAbsent, HeaderLineMalformed, module_header_admits_cited, module_header_of_parsed_root }
+import v2.compiler.source_authority {
+  ModuleFileDerived,
+  ModuleFileRef,
+  ModuleNameUnderivable,
+  ReferenceCrossTreeDenied,
+  ReferenceModuleHeaderRefused,
+  ReferenceModuleLineDisagrees,
+  ReferenceModuleLineMissing,
+  ReferenceRefused,
+  ReferenceResolved,
+  ReferenceUnknownModule,
+  module_file,
+  reference_present
+}
+import v2.compiler.module_header {
+  HeaderAdmitsCitedModule,
+  HeaderDisagreesWithCitedModule,
+  HeaderLineAbsent,
+  HeaderLineMalformed,
+  module_header_admits_cited,
+  module_header_of_parsed_root,
+  module_header_reader
+}
 
 // ONE MODULE'S ROOT DECLARATIONS, READ FROM THE ONE FILE ITS NAME DERIVES. The file is the one
 // v2.compiler.source_authority module_file assigns the module name over v2.cli.repository_layout
@@ -32,7 +68,13 @@ import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithC
 // filesystem error, or the tokenize/parse/normalize reason, or the module the file headed itself as), so a consumer
 // can report WHY it refused and WHERE, not only THAT it did (v2.std.node_reflection resolve_type_node_in).
 type HomeModuleRead
-  = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding> }
+  = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding>, tree: NormalizedTree }
+  // `tree` is THE NORMALIZED TREE the admission itself produced -- the compiler's lowered output
+  // (v2.compiler.normalized_tree), not a re-read of anything: `root` above is `tree.root`, `imported` is
+  // `tree.import_bindings`. It rides here because lowering erases facts the parse still holds (which member
+  // was a `data` declaration, which `fn` was authored `test`), and a consumer that must classify a member by
+  // what was authored -- the ONE fn-index producer, v2.compiler.fn_index_source -- has to be handed the tree
+  // that was admitted, never a tree it re-derives for itself (a second reading is a second authority).
   // `file` is the file the read refused, EXPLICITLY OPTIONAL: `Absent` means the home's name derived no file
   // at all (a `ModuleNameUnderivable`), so the read has no file to name and a consumer must not stand a dotted
   // module name in for a file (v2.std.diagnostic's locus contract treats a module name at a Textual file locus
@@ -95,7 +137,42 @@ fn home_module_text_read(home: String, file: String, text: String, prepared: Pre
               match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
                 Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("normalize ", file, ": ", refusal_reasons_text(d)) }
                 Accepted { value: scoped, diagnostics: _ } =>
-                  HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
+                  HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root), tree: scoped.tree }
+              }
+          }
+      }
+  }
+}
+
+// THE CENSUS DOOR OF THE SAME KEYED READ. A consumer that asks only what resolution asks of a module OUTSIDE
+// the compiled closure -- declaration paths and payload kinds -- admits it through `v2.compiler.normalize`
+// `normalize_census`, whose arm lowers every fn member with `body_lower_fn_decl_to_census_arrow`: the
+// signature, and NO `ArrowBodyEdge` ("census grade: the signature, never the body",
+// v2.compiler.body_lowering_fold). Same tokenize, same parse, same module-header admission as
+// `home_module_text_read`; the ONE difference is which of the compiler's own normalize doors the parse goes
+// through, so no second front end and no second reader of a module exists. A consumer that needs a BODY comes
+// to `home_module_text_read`; one that needs the signature and the honest ABSENCE of a body -- which is what
+// `v2.compiler.fn_index_source` refuses a skeleton over -- comes here.
+type HomeModuleCensusRead
+  = HomeModuleCensusParsed { home: String, file: String, root: Node }
+  | HomeModuleCensusUnread { home: String, file: String, cause: String }
+
+fn home_module_census_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleCensusRead {
+  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
+    Rejected { diagnostics: d } => HomeModuleCensusUnread { home: home, file: file, cause: concat("tokenize ", file, ": ", refusal_reasons_text(d)) }
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module_prepared(tokens: stream, prepared: prepared) {
+        Rejected { diagnostics: d } => HomeModuleCensusUnread { home: home, file: file, cause: concat("parse ", file, ": ", refusal_reasons_text(d)) }
+        Accepted { value: artifact, diagnostics: _ } =>
+          match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
+            HeaderDisagreesWithCitedModule { cited: cited, declared: declared } =>
+              HomeModuleCensusUnread { home: home, file: file, cause: concat("declared-module ", file, ": names ", declared, ", not ", cited) }
+            HeaderLineAbsent => HomeModuleCensusUnread { home: home, file: file, cause: concat("no-module-header ", file) }
+            HeaderLineMalformed { cause: cause } => HomeModuleCensusUnread { home: home, file: file, cause: concat("malformed-module-header ", file, ": ", cause) }
+            HeaderAdmitsCitedModule { declared: _ } =>
+              match normalize_census(parse_tree: artifact.tree) {
+                Rejected { diagnostics: d } => HomeModuleCensusUnread { home: home, file: file, cause: concat("normalize ", file, ": ", refusal_reasons_text(d)) }
+                Accepted { value: census, diagnostics: _ } => HomeModuleCensusParsed { home: home, file: file, root: census.root }
               }
           }
       }
@@ -111,10 +188,423 @@ fn home_module_bindings_named(read: HomeModuleRead, name: String) -> List<Module
   }
 }
 
+// THE AUTHORED KIND A KEYED READ CARRIES ON A DECLARATION: `data` or `fn`, decided by the provenance
+// the front end already wrote and never by a shape this reader could invent. WHY THIS IS THE SITE
+// (gunbc.design_argument::earliest_unjustified_boundary): the authored kind enters the tree at
+// v2.compiler.body_lowering_fold body_lower_constant_member_arrow, which marks the nullary Arrow that a
+// lowered `data` declaration IS with v2.std.node ConstantMemberEdge and leaves a nullary `fn`'s Arrow
+// unmarked. This read conserves that node into ModuleRootBinding.declaration UNCHANGED -- established by
+// execution, not by inspection: over dag/test/fixture/scaffold_disposition_census/pool/specimens.dag the
+// `data` row's binding answers Present through the marker's one shared reader while BOTH fns' bindings
+// answer Absent, the nullary one included, which is the pair no shape could separate. So no boundary
+// between the lowering and this read drops the fact, and no new boundary may mint one; what the keyed read
+// lacked was a named consumer ASKING. This fn asks, and it asks only authorities that already answer for
+// these facts elsewhere: v2.std.node_query.arrow_constant_member_codomain, THE one reader of the marker --
+// the same one v2.compiler.infer types a reference by and v2.compiler.eval applies a constant by, so this
+// reader cannot disagree with either -- and v2.compiler.lexical_scope.declaration_names_value, THE
+// predicate for "this declaration names a value", the one every root-binding consumer already projects on.
+// Nothing here consults a name, an arity, a parameter list or a body: `data` is the marked Arrow, `fn` is
+// the unmarked Arrow that names a value. Reading an existing marker through its shared reader is
+// provenance consumption, not inference.
+// THE HONEST LIMIT: a declaration that is not an Arrow at all -- a `type`, a `service`, a namespace -- is
+// answered OtherItem, the arm v2.std.decl_index decl_facts_is_fn_like refuses. This reader conserves the
+// fn-vs-data distinction the host route carried and NOTHING more; type and service kinds are outside its
+// contract, so a consumer that needs one goes to that boundary instead of misreading an FnItem here.
+fn declaration_authored_kind(declaration: Node) -> ItemKind {
+  match arrow_constant_member_codomain(arrow: declaration) {
+    Present { value: _ } => DataItem
+    Absent => if declaration_names_value(declaration: declaration) { FnItem } else { OtherItem }
+  }
+}
+
 // THE MODULE'S FILE: the one file the layout assigns the module name, and the only file read for it.
 fn roster_home_file(home: String) -> Optional<String> {
   match module_file(layout: repository_storage_layout(), name: home) {
     ModuleFileDerived { file: f } => Present { value: repository_path_of_module_file(file: f) }
     ModuleNameUnderivable { name: _, cause: _ } => Absent
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// ONE MODULE FILE, OBSERVED HONESTLY: the module it DECLARES and what it IMPORTS.
+//
+// The census route (v2.lens.module_graph module_declaration_facts_live, a host builtin that
+// walked every pool root and parsed everything under them) is deleted with
+// gunbc.plans.interpreter_back_doors / running_program_closure_is_compiler_generated. A consumer
+// that asks about NAMED modules asks here, and pays one read per named module:
+//   module_source_read(module_name)   -- the name-keyed route: the file is the one the layout law
+//                                        derives from the name (paths follow names, one way), so
+//                                        no consumer hands this module a directory to walk;
+//   file_source_read(path)            -- the one-file route for a consumer that genuinely holds a
+//                                        path and asks what THAT file declares (the quarantine
+//                                        admission join: an entry's path need not be the layout
+//                                        path of the module it declares, so the name cannot be
+//                                        guessed from it -- the roster proves both directions of
+//                                        mismatch exist). One file, named, listed, read, parsed.
+// Both answer with FOUR states kept apart, because their meanings are opposite:
+//   ModuleFileRead          -- listed, read, tokenized, parsed, normalized; the reading carries
+//                              the module name the file declares and the module names it imports;
+//   ModuleFileAbsent        -- the file is not there, established by a listing of its parent
+//                              directory that did not contain it (or its absence is unprovable --
+//                              `established` says which, with the host's own cause);
+//   ModuleFileNoDeclaration -- the file IS there and parsed, but carries no `module` line: the
+//                              honest witness that a module was retired from its path;
+//   ModuleFileUnread        -- a read, tokenize, parse or normalize failure, with its cause. No
+//                              consumer may read this as absent or retired.
+// The parse is the compiler's own front end -- the same tokenize_prepared / parse_module_prepared /
+// normalize_with home_module_read uses -- so no second declaration reader exists
+// (gunbc.design_argument::single_authority). BOTH facts come out of that parse and nowhere else:
+// the IMPORT list is the normalized tree's captured import targets (the parsed `import`
+// declarations), and the declared NAME is the parse's module header, read by the compiler's own
+// reader v2.extdeps.languages.dag qualified_name_from_module_node -- the same reader
+// v2.lens.reference_deps, v2.lens.machine_shape, v2.lens.mandatory_tag and v2.lens.module_graph
+// use to name a module from its root. This module scans no text for a name: a line-matching
+// reader beside the compiler's own would be a second parser for one fact, which is the shape the
+// interpreter-back-doors design stops at a line. A file whose parse carries no module header is
+// ModuleFileNoDeclaration -- the honest retired witness -- and a file that fails to read, tokenize,
+// parse or normalize is ModuleFileUnread with its cause, never an absence and never a name.
+// ────────────────────────────────────────────────────────────────────────────
+
+type ModuleFileReading
+  = ModuleFileRead { path: String, declared_module: String, imports: List<String> }
+  | ModuleFileAbsent { path: String, established: Bool, cause: String }
+  | ModuleFileNoDeclaration { path: String, cause: String }
+  | ModuleFileUnread { path: String, cause: String }
+  | ModuleFileDisagrees { path: String, requested: String, declared: String }
+
+// THE NAME-KEYED ROUTE. The path is not an input: it follows from the name by the layout law
+// (v2.compiler.source_authority module_file over v2.cli.repository_layout repository_storage_layout),
+// the same derivation home_module_read uses. The reading carries what the file DECLARES, which a
+// consumer compares against the name it asked with -- they may differ, and that difference is the
+// fact a name-keyed guess would have hidden.
+//
+// THE ADMISSION LIVES HERE, AT THE ONE READER, not in the consumers. The requested name, the file
+// and the content are all in hand at this boundary and nowhere cheaper, so the same admission the
+// reference resolver applies (v2.compiler.source_authority reference_present, which routes through
+// the shared header rule) is applied HERE: a file whose module line disagrees with the requested
+// name returns the typed refusal ModuleFileDisagrees, an absent or malformed header keeps its own
+// refusal arm, and NO ModuleFileReading can come back from this route with declared_module
+// differing from the name it was asked for. Consumers inherit the check and need no compare of
+// their own; a mismatched reading never follows into an import walk and never marks a seen name.
+fn module_source_read(module_name: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
+  match module_file(layout: repository_storage_layout(), name: module_name) {
+    ModuleNameUnderivable { name: _, cause: _ } => ModuleFileUnread {
+      path: "",
+      cause: concat("no layout file derives from the module name ", module_name)
+    }
+    ModuleFileDerived { file: f } =>
+      // FILE READ + module_source_read_text -- ONE implementation. The name-keyed route reads its
+      // own file through the same presence-and-read machinery as the path route and then hands the
+      // bytes to the very same admitted reading the witness exercises; the admission call exists
+      // once, in module_source_read_text, so the seam's red is the production red.
+      read_one_source_file(
+        path: repository_path_of_module_file(file: f),
+        prepared: prepared,
+        lex: lex,
+        on_text: fn(text) {
+          module_source_read_text(
+            module_name: module_name,
+            file: f,
+            text: text,
+            prepared: prepared,
+            lex: lex
+          )
+        }
+      )
+  }
+}
+
+// THE ONE-FILE ROUTE. `path` names one file; nothing under its directory is read, and no sibling
+// file is opened. Presence is established by listing the parent directory for this name alone
+// (extdeps.filesystem.filesystem_io listed_entry_presence), so "absent" means a listing that
+// enumerated the directory and did not contain the file -- never a failed read. The path route asks
+// no name, so it admits whatever header the file carries: its declared name is reported honestly,
+// not compared.
+fn file_source_read(path: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
+  read_one_source_file(
+    path: path,
+    prepared: prepared,
+    lex: lex,
+    on_text: fn(text) {
+      parse_module_file_text(path: path, text: text, prepared: prepared, lex: lex)
+    }
+  )
+}
+
+fn read_one_source_file(
+  path: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules,
+  on_text: fn(String) -> ModuleFileReading
+) -> ModuleFileReading {
+  let presence = listed_entry_presence(directory: parent_directory_of(path: path), name: final_path_segment_of(path: path))
+  match presence {
+    FilesystemEntryListed { directory: _, name: _ } => {
+      let read = Filesystem.Read(path: path)
+      if !read.success {
+        ModuleFileUnread { path: path, cause: concat("unreadable ", path) }
+      } else {
+        on_text(read.content)
+      }
+    }
+    FilesystemEntryAbsent(established) => ModuleFileAbsent {
+      path: path,
+      established: true,
+      cause: filesystem_established_absence_detail(absence: established)
+    }
+    FilesystemEntryPresenceIndeterminate { cause: c } => ModuleFileAbsent {
+      path: path,
+      established: false,
+      cause: c
+    }
+    FilesystemEntrySubjectRefused { directory: _, name: _, cause: _ } => ModuleFileUnread {
+      path: path,
+      cause: concat("the filesystem refused to state whether ", path, " is listed")
+    }
+  }
+}
+
+// THE ADMITTED READING FOR THE NAME-KEYED ROUTE, REACHABLE WITH SUPPLIED TEXT. The name-keyed route
+// calls this with the bytes it just read; a witness calls it directly with planted text, the same
+// shape home_module_text_read gives the roster home reader. The layout law makes a mis-headed file
+// unplantable under a bound root (v2.compiler.source_authority layout_check refuses
+// NotAtRulePosition over the physical walk, and the witnesses workflow runs check-layout over the
+// live roots), so this seam is the only hermetic way to exercise the disagreement arm: the check
+// itself -- v2.compiler.source_authority reference_present, the admission the reference resolver
+// uses -- runs identically on read bytes and on supplied text, and it is CALLED ONCE, here.
+// Deleting this call reds the witness exactly as a planted file would red a walk.
+fn module_source_read_text(
+  module_name: String,
+  file: ModuleFileRef,
+  text: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> ModuleFileReading {
+  let path = repository_path_of_module_file(file: file)
+  match reference_present(
+    reader: module_header_reader(lex: lex, grammar: prepared),
+    reference: module_name,
+    module: module_name,
+    file: file,
+    content: text
+  ) {
+    ReferenceResolved { module: _, member: _, file: _, content: _ } =>
+      parse_module_file_text(path: path, text: text, prepared: prepared, lex: lex)
+    ReferenceModuleLineMissing { module: _, file: _ } => ModuleFileNoDeclaration {
+      path: path,
+      cause: concat("the file carries no module line where ", path, " was asked for")
+    }
+    ReferenceModuleHeaderRefused { module: _, file: _, cause: c } => ModuleFileUnread {
+      path: path,
+      cause: concat("the module line of ", path, " is malformed: ", c)
+    }
+    ReferenceModuleLineDisagrees { module: _, declared: declared, file: _ } => ModuleFileDisagrees {
+      path: path,
+      requested: module_name,
+      declared: declared
+    }
+    // Unreachable at this boundary (the module, file and content are already in hand; these arms
+    // belong to the candidate-probe route), kept honest by the type: a located unread.
+    ReferenceUnknownModule { reference: _ } => ModuleFileUnread {
+      path: path,
+      cause: concat("the requested name named no module: ", module_name)
+    }
+    ReferenceRefused { module: _, file: _, cause: c } => ModuleFileUnread {
+      path: path,
+      cause: c
+    }
+    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => ModuleFileUnread {
+      path: path,
+      cause: concat("the read crossed a tree the admission does not admit: ", path)
+    }
+  }
+}
+
+fn parse_module_file_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
+  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: path), prepared: lex) {
+    Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "tokenize", path: path, ds: ds) }
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module_prepared(tokens: stream, prepared: prepared) {
+        Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "parse", path: path, ds: ds) }
+        Accepted { value: artifact, diagnostics: _ } =>
+          match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+            Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "normalize", path: path, ds: ds) }
+            Accepted { value: scoped, diagnostics: _ } =>
+              match qualified_name_from_module_node(root: scoped.tree.root) {
+                Rejected { diagnostics: _ } => ModuleFileNoDeclaration {
+                  path: path,
+                  cause: concat("the file parsed and normalized, and its parse carries no module header: ", path)
+                }
+                Accepted { value: declared_qn, diagnostics: _ } => ModuleFileRead {
+                  path: path,
+                  declared_module: qualified_name_text(qn: declared_qn),
+                  imports: import_names_of_tree(tree: scoped.tree)
+                }
+              }
+          }
+      }
+  }
+}
+
+// THE IMPORTS, from the parsed tree's captured import targets: the qualified names the file's own
+// `import` declarations spell, joined back with the separator the grammar uses. Text is never read
+// for an import.
+fn import_names_of_tree(tree: NormalizedTree) -> List<String> {
+  fold(
+    tree.imported_modules,
+    init: [],
+    f: fn(acc, captured) { list_snoc_item(xs: acc, item: qualified_name_text(qn: captured.target)) }
+  )
+}
+
+// A rejected stage's cause, spelled from the compiler's OWN diagnostics: the head diagnostic's
+// reason lexeme and how many more it carried. An I/O or parse failure must never be able to read
+// as a retired module, so the cause is whatever the stage said, not a name we invented for it.
+fn diagnostics_cause_text(stage: String, path: String, ds: NonEmptyDiagnostics) -> String {
+  let base = concat(concat(concat(stage, " "), path), ": ")
+  let head_reason = symbol_lexeme(sym: ds.head.reason)
+  match ds.tail {
+    Empty => concat(base, head_reason)
+    Cons { head: _, tail: _ } => concat(concat(base, head_reason), ", and further diagnostics")
+  }
+}
+
+// A qualified name as its dotted spelling: the segments' lexemes, joined with `.`. Written as
+// recursion over the free monoid, because the prelude's map/join carry no effect declaration and
+// this sits inside a function that reads the filesystem.
+fn qualified_name_text(qn: QualifiedName) -> String {
+  qualified_name_go(rest: qn, acc: "", first: true)
+}
+
+fn qualified_name_go(rest: QualifiedName, acc: String, first: Bool) -> String {
+  match rest {
+    Empty => acc
+    Cons { head: h, tail: t } =>
+      qualified_name_go(
+        rest: t,
+        acc: if first { symbol_lexeme(sym: h) } else { concat(acc, concat(".", symbol_lexeme(sym: h))) },
+        first: false
+      )
+  }
+}
+
+// path -> parent directory, and path -> final segment, over the character fold. `/` is the scalar
+// 47, the same representation the character folds in v2.lens.grounding use.
+fn parent_directory_of(path: String) -> String {
+  let cs = chars(text: path)
+  match last_separator_index(xs: cs) {
+    Absent => "."
+    Present { value: 0 } => "/"
+    Present { value: i } => text_of_chars(scalars: first_n(xs: cs, n: i))
+  }
+}
+
+fn final_path_segment_of(path: String) -> String {
+  let cs = chars(text: path)
+  match last_separator_index(xs: cs) {
+    Absent => path
+    Present { value: i } => text_of_chars(scalars: rest_after(xs: cs, n: i + 1))
+  }
+}
+
+// The first `n` characters, and the characters after the first `n`, by fold. Written here rather
+// than taken from the slice primitives so the parent/segment split of a path costs one pass and
+// keeps its behaviour independent of a skip-and-take pair.
+fn first_n(xs: List<Char>, n: Nat) -> List<Char> {
+  let step = fold_list(
+    xs: xs,
+    empty: Taken { taken: [], seen: 0 },
+    cons: fn(a, c) {
+      if a.seen >= n { a } else { Taken { taken: list_snoc_item(xs: a.taken, item: c), seen: a.seen + 1 } }
+    }
+  )
+  step.taken
+}
+
+fn rest_after(xs: List<Char>, n: Nat) -> List<Char> {
+  let step = fold_list(
+    xs: xs,
+    empty: Taken { taken: [], seen: 0 },
+    cons: fn(a, c) {
+      if a.seen < n { Taken { taken: a.taken, seen: a.seen + 1 } } else { Taken { taken: list_snoc_item(xs: a.taken, item: c), seen: a.seen } }
+    }
+  )
+  step.taken
+}
+
+type Taken {
+  taken: List<Char>
+  seen: Nat
+}
+
+fn last_separator_index(xs: List<Char>) -> Optional<Nat> {
+  let step = fold_list(
+    xs: xs,
+    empty: Pair { i: 0, found: Absent },
+    cons: fn(a, c) {
+      let next = a.i + 1
+      if unicode_char_code_point(c: c) == 47 { Pair { i: next, found: Present { value: a.i } } } else { Pair { i: next, found: a.found } }
+    }
+  )
+  step.found
+}
+
+type Pair {
+  i: Nat
+  found: Optional<Nat>
+}
+
+// THE NORMALIZED TREE THE KEYED READ BUILDS: the same tokenize, parse, header admission and normalize
+// that home_module_text_read runs, returning the NormalizedTree a consumer needs for resolution or other
+// post-normalize work. The header admission is the same rule (module_header_admits_cited).
+fn home_module_normalized_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<NormalizedTree> {
+  match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    Accepted { value: stream, diagnostics: _ } =>
+      match parse_module_prepared(tokens: stream, prepared: prepared) {
+        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+        Accepted { value: artifact, diagnostics: _ } =>
+          match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
+            HeaderDisagreesWithCitedModule { cited: _, declared: _ } =>
+              Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: file, stage: "declared-module")) }
+            HeaderLineAbsent =>
+              Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: file, stage: "no-module-header")) }
+            HeaderLineMalformed { cause: _ } =>
+              Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: file, stage: "malformed-module-header")) }
+            HeaderAdmitsCitedModule { declared: _ } =>
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                Rejected { diagnostics: d } => Rejected { diagnostics: d }
+                Accepted { value: scoped, diagnostics: _ } => outcome_accepted(value: scoped.tree)
+              }
+          }
+      }
+  }
+}
+
+// THE NORMALIZED TREE FOR ONE HOME READ FROM ITS DERIVED FILE: the same route home_module_read takes
+// (layout law derives the path, filesystem reads, header admission runs) but returning the full
+// NormalizedTree a consumer needs for resolution.
+fn home_module_normalized_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<NormalizedTree> {
+  match module_file(layout: repository_storage_layout(), name: home) {
+    ModuleNameUnderivable { name: name, cause: _ } =>
+      Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: name, stage: "no-layout-file")) }
+    ModuleFileDerived { file: f } => {
+      let path = repository_path_of_module_file(file: f)
+      let read = Filesystem.Read(path: path)
+      if !read.success {
+        Rejected { diagnostics: diagnostics_singleton(d: normalized_read_refusal(file: path, stage: "unreadable")) }
+      } else {
+        home_module_normalized_text_read(home: home, file: path, text: read.content, prepared: prepared, lex: lex)
+      }
+    }
+  }
+}
+
+// A helper diagnostic for the normalized-text reader's refusal arms.
+fn normalized_read_refusal(file: String, stage: String) -> Diagnostic {
+  Diagnostic {
+    reason: symbol_intern_lexeme(lexeme: concat("module_file_read.normalized.", stage)),
+    at: textual_whole_file_locus(file: symbol_intern_lexeme(lexeme: file)),
+    correction: Unavailable { reason: ExternalContractUnknown }
   }
 }

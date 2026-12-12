@@ -159,6 +159,11 @@ type FabricGrantContext<P> {
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   executor: P
   lease: LeaseIdentity
+  // The acquisition hold fence, recorded when the cell hold was acquired (its full
+  // hold reference root+slot and generation, in the std.durable_exclusive_hold scope).
+  // Conserved from issuance so settlement can present the recorded acquisition identity
+  // rather than reconstruct it from the operated store.
+  acquired_fence: Fence
   issued_at: Timestamp
   maximum_liability: MoneyAmountMicro
 }
@@ -228,6 +233,10 @@ type Receipt<P> {
   id: FabricIdentity<P, ReceiptKey>
   attempt: FabricIdentity<P, ExecutionAttemptKey>
   lease: LeaseIdentity
+  // The acquisition hold fence carried from the grant that authorized this receipt's lease,
+  // so settlement presents the RECORDED acquisition identity (root+slot+generation) to the
+  // hold release instead of reconstructing it from the operated store.
+  acquired_fence: Fence
   payload: ReceiptPayload
 }
 

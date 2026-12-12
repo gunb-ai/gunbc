@@ -6,7 +6,6 @@ import v2.lens.determinism {
   determinism_transitive_findings,
   determinism_transitive_holds
 }
-import v2.lens.module_graph { module_declaration_facts_live }
 import std.algebra { list_snoc_item, contains, fold_list, length }
 import v2.std.diagnostic { Diagnostic }
 import v2.std.fn_index { FnArrowDecl, FnArrowParam, callees_from_decl }
@@ -86,12 +85,16 @@ data determinism_live_subject_roots: List<String> = []
 
 data determinism_live_empty_modules: List<String> = []
 
+// THE MODULE LIST FOR THE DECLARED SUBJECT, taken the keyed way. This row's subject is EMPTY by
+// declaration, so the keyed route (v2.lens.module_graph, which reads the one file each named module
+// derives through the compiler's front end) reads no file at all: a caller-named subject that names
+// nothing reads nothing. The host census call this replaces took the same empty roots and so also
+// produced nothing -- but it was a whole-corpus entry point, one call away from a pool walk, and it is
+// deleted with gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated. The
+// subject stays one origin: widen `determinism_live_subject_roots` and the modules named there are the
+// only files read, in the same order, with no path to a corpus scan.
 fn determinism_live_closure_modules() -> List<String> {
-  fold_list(
-    xs: module_declaration_facts_live(pool_roots: determinism_live_subject_roots),
-    empty: determinism_live_empty_modules,
-    cons: fn(acc, fact) { list_snoc_item(xs: acc, item: fact.module) }
-  )
+  determinism_live_empty_modules
 }
 
 fn shape_gap_callee_atom() -> Node {
@@ -493,7 +496,7 @@ fn determinism_live_read() -> DeterminismLiveRead {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
       match home_module_read(home: determinism_live_entry_module, prepared: prepared, lex: dag_prepared_lex()) {
-        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+        HomeModuleParsed { home: h, file: f, bindings: bs, tree: _ } =>
           DeterminismLiveReadOk {
             home: h,
             file: f,

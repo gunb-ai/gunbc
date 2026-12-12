@@ -6290,6 +6290,10 @@ fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> Li
 // clause, not the reader: it names a declaration that does not exist, and a bare `Bool` is an admitted
 // kernel name that binds without any import, so the fix was DELETING the stale line in dag/std/pareto.dag
 // (manager ruling msg_7fdc0bb5), NOT widening the walk and NOT re-pointing the import at std.types.
+// The same clause then broke fleet-converge's approval_device_crypto_serve build in 13 modules, so the
+// admission was cut where it was made: v1.compiler.resolve get_exported_names no longer hands every
+// module the kernel spellings, and such a clause now refuses at resolve with MissingExport before it
+// can reach this walk.
 fn kernel_name_reexport_chain_holds_home(name: String, module_name: String, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
   match reexport_source_module_name(name: name, import_module: module_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
     Absent => std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
@@ -14718,7 +14722,7 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   // `HostSeamRealizationAbsent` is deliberately NOT refused here in this slice, and the reason is measured, not
   // stylistic: 50 rostered `HostRealizedSeam` rows exist, 32 of them carry a bridge in
   // `extdeps.languages.rust.emit::rust_host_bridge_shapes`, and the remaining 18 carry a `PrimitiveIdentity` this
-  // inventory does not (`std.content_hash.sha256_hex_of_text`, the `v2.lens.module_graph` facts family, the
+  // inventory does not (the `v2.lens.module_graph` facts family, the
   // `std.realization_measurement` family, the `gunbc.compile_diagnostic_census` instruments and more), every one
   // of them with call sites in the corpus. NOT ALL 18 REACH A REFUSAL, AND SAYING SO MATTERS: two of them,
   // `std.reflection.discriminant` and `std.encoding.utf8_decode_bytes`, are answered by a name-specific lowering
@@ -14726,14 +14730,15 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   // node records, roadmap `host-seams-realized-or-refused-at-emission`
   // (`dag/gunbc/roadmap/roadmap_authority.dag`), which also owns realizing or deleting each reachable seam
   // before emission-time refusal becomes the answer. What the class answers with TODAY is measured on one of
-  // them, not assumed: `std.content_hash.sha256_hex_of_text` has no bridge, its declared body is nothing but the
+  // them, not assumed: `std.realization_measurement.observed_peak_resident_bytes` has no bridge, its declared body is nothing but the
   // primitive's own self-call, and its call site renders the located RUNTIME refusal
   // `v1_rt::unrealized_host_seam::<T>("primitive <name> has no v1_rt realization and no declaration to emit:
   // give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit
   // rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers")`. The executed control
   // `an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge`
   // (dag/test/claim/host_seam_realization_witness.dag) reads exactly that -- and reads no
-  // `v1_rt::sha256_hex_of_text(`, and no `compile_error!`. A seam whose body is a real computation instead is
+  // `v1_rt::observed_peak_resident_bytes(`, and no `compile_error!` (its specimen was `std.content_hash.sha256_hex_of_text`
+  // until that seam gained its bridge row, 2026-12-10). A seam whose body is a real computation instead is
   // emitted as a call to its declaration, which is where its own body's refusal lives (several of them route
   // through `std.error_primitives::pure_dag_seam_unreachable_string`). NEITHER IS GENERATION REJECTION:
   // done-when (d) of the plan -- a row whose realization cannot be produced refuses at generation, located -- is
@@ -21179,14 +21184,125 @@ fn emit_cli_dispatch_host_method(sub: CliSubcommandRow, method: String) -> Strin
 fn emit_candidate_cli_host_method(sub: CliSubcommandRow, method: String) -> String {
   let fields = modeled_subcommand_bound_fields(sub: sub)
   let params = fields |> map(field => concat(field, ": ", cli_dispatch_field_type(sub: sub, field: field))) |> join(separator: ", ")
-  match sub.realization {
-    CliRetainedHostKernel => emit_candidate_compile_host_method(params: params)
-    _ => concat(
-      "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
-      "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ", sub.verb, "\");\n",
-      "        std::process::exit(2);\n",
-      "    }\n")
+  // THE SELECTOR IS THE HOST METHOD NAME, NOT THE REALIZATION VARIANT. cli_dispatch_host_method_name
+  // is the one authority that maps EVERY realization to the host method it dispatches to (or none),
+  // and emit_candidate_cli_host already renders a body only for the Present arm -- so `method` here is
+  // that uniform name. Keying the body on `method` is what makes the delegating bodies peers whatever
+  // their variant: stage0_verb arrives from CliDelegatesToHostFn { symbol: "stage0_verb" } and
+  // invoke_bound_target_producer from CliInvokesBoundTargetProducer (which carries no payload, so its
+  // method name is fixed), and a body is emitted exactly when its method name has a renderer. run_verb
+  // is ALSO a CliDelegatesToHostFn, so the variant cannot be the discriminator; finding 3 gave it a
+  // renderer too, so all four host methods now emit a real body and the located refusal below is reached
+  // only by a body a FUTURE finding has not yet moved (none of the four remain). Adding a moved body is
+  // one sibling arm here, not a new `if symbol == ...` branch -- the root-generalization the second
+  // delegation triggered.
+  match method {
+    "retained_host_kernel" => emit_candidate_compile_host_method(params: params)
+    "stage0_verb" => emit_candidate_stage0_host_method(sub: sub, method: method)
+    "invoke_bound_target_producer" => emit_candidate_invoke_bound_host_method(sub: sub, method: method)
+    "run_verb" => emit_candidate_run_host_method(sub: sub, method: method)
+    _ => emit_candidate_refusal_host_method(method: method, params: params, verb: sub.verb)
   }
+}
+
+// THE stage0_verb HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs, stage 1).
+// It is emitted verbatim so the candidate main.rs carries the SAME delegation the retained seed
+// host body does: `stage0_command::finish(stage0_command::stage0(self.dry_run, Stage0Request{...}))`
+// over the bound fields, which the one generated grammar authority declares as
+// operation_and_paths, source_roots, wet. The field names and types come from
+// modeled_subcommand_bound_fields / cli_dispatch_field_type, so host and surface cannot drift, and
+// the rendered text is byte-equal (modulo formatting) to the retained host body in main.rs. The
+// dry_run is plumbed the way the committed body does: CandidateCliHost carries it and main() sets
+// it from cli.dry_run, mirroring RetainedCliHost. `stage0_command` is brought into scope by
+// emit_retained_host_main_mod_uses, exactly as the retained host main imports it.
+fn emit_candidate_stage0_host_method(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let request_fields = fields |> map(field => concat("                ", concat(field, ",\n"))) |> join(separator: "")
+  concat(
+    "    fn ", method, "(\n",
+    "        &self,\n",
+    sig_fields,
+    "    ) -> ! {\n",
+    "        stage0_command::finish(stage0_command::stage0(\n",
+    "            self.dry_run,\n",
+    "            stage0_command::Stage0Request {\n",
+    request_fields,
+    "            },\n",
+    "        ))\n",
+    "    }\n")
+}
+
+// THE invoke_bound_target_producer HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs,
+// finding 2). It is emitted verbatim so the candidate main.rs carries the SAME producer hand-off the
+// retained seed host body does: `cli_run::target_invocation_host::test_verb_checked` over the bound
+// fields -- which the one generated grammar authority declares as operands, hermetic, wet, record,
+// fixture_store, source_roots, eval_step_standing -- and the Verdict/apply glue, byte-equal (modulo
+// formatting) to the committed body including the in-body comment the hand-off carries. Field names and
+// types come from modeled_subcommand_bound_fields / cli_dispatch_field_type, so host and surface cannot
+// drift.
+fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  let request_fields = fields |> map(field => concat("                ", concat(field, ",\n"))) |> join(separator: "")
+  concat(
+    "    fn ", method, "(\n",
+    "        &self,\n",
+    sig_fields,
+    "    ) -> ! {\n",
+    "        // The producer hand-off carries what clap parsed and invents nothing: no corpus root is\n",
+    "        // added to a request that named none (the route applies the default pair), and no mode\n",
+    "        // word is spelled for a request that named none (the route's default is hermetic).\n",
+    "        let outcome = cli_run::target_invocation_host::test_verb_checked(\n",
+    "            &cli_run::target_invocation_host::TestInvocationOptions {\n",
+    request_fields,
+    "            },\n",
+    "        );\n",
+    "        Verdict {\n",
+    "            status: cli_run::target_invocation_host::invocation_exit_status(outcome.termination),\n",
+    "            message: Some(outcome.message),\n",
+    "        }\n",
+    "        .apply()\n",
+    "    }\n")
+}
+
+// THE run_verb HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs, finding 3). It is
+// emitted verbatim so the candidate main.rs carries the SAME delegation the retained seed host body does:
+// `run_verb(&source_roots, &functions, entry.as_deref(), self.dry_run, &args).apply()` -- the free run verb
+// over the bound fields (the entry Option passed by as_deref, dry_run plumbed through CandidateCliHost as
+// main() sets it from cli.dry_run) and the apply that ends the process, byte-equal (modulo formatting) to
+// the committed body. Field names and types come from modeled_subcommand_bound_fields /
+// cli_dispatch_field_type, so host and surface cannot drift. The free run_verb it delegates to, and the
+// main() instrumentation that consumes the parse, arrive with findings E and B/F; standalone compilation of
+// the emitted candidate main.rs is restored at the handback.
+fn emit_candidate_run_host_method(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  concat(
+    "    fn ", method, "(\n",
+    "        &self,\n",
+    sig_fields,
+    "    ) -> ! {\n",
+    "        run_verb(\n",
+    "            &source_roots,\n",
+    "            &functions,\n",
+    "            entry.as_deref(),\n",
+    "            self.dry_run,\n",
+    "            &args,\n",
+    "        )\n",
+    "        .apply()\n",
+    "    }\n")
+}
+
+// A host body not yet moved behind an emitted boundary keeps its located refusal and exit 2. All four
+// current host methods (compile, stage0_verb, invoke_bound_target_producer, run_verb) now have renderers,
+// so this arm is reached only by a body a FUTURE finding has not yet moved.
+fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
+  concat(
+    "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
+    "        eprintln!(\"REFUSED: generated candidate has no retained CLI host body for ", verb, "\");\n",
+    "        std::process::exit(2);\n",
+    "    }\n")
 }
 
 // The compiler entry point is a host boundary, but its DECISION is not hand-authored here:
@@ -21232,7 +21348,7 @@ fn emit_candidate_compile_host_method(params: String) -> String {
     "                let mut total_diagnostics = 0usize;\n",
     "                for emission in &run.emissions {\n",
     "                    let target_dir = if multi_target { format!(\"{}/{}\", output_dir, emission.target_name) } else { output_dir.clone() };\n",
-    "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.exit(); }\n",
+    "                    if let Err(refusal) = write_output_files(&target_dir, &emission.result) { refusal.verdict().apply(); }\n",
     "                    if multi_target { eprintln!(\"compiled[{}]: {} files emitted, {} diagnostics\", emission.target_name, emission.result.files.len(), emission.result.diagnostics.len()); }\n",
     "                    render_diagnostics(&emission.result);\n",
     "                    total_diagnostics += emission.result.diagnostics.len();\n",
@@ -21250,7 +21366,7 @@ fn emit_candidate_cli_host(crate_name: String) -> String {
     Absent => []
   }) |> join(separator: "")
   concat(
-    "struct CandidateCliHost;\n\n",
+    "struct CandidateCliHost {\n    dry_run: bool,\n}\n\n",
     "impl ", crate_name, "::gunbc_cli_dispatch_generated::CliDispatchHost for CandidateCliHost {\n",
     methods,
     "}\n\n")
@@ -22352,7 +22468,7 @@ fn emit_main_rs(modules: List<TypedModule>, has_services: Bool, crate_name: Stri
       "        Ok(cli) => cli,\n",
       "        Err(error) => error.format(&mut command).exit(),\n",
       "    };\n",
-      "    let host = CandidateCliHost;\n",
+      "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n",
       "    ", crate_name, "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n",
       "}\n"), "\n",
     emit_main_diagnostic_fns(crate_name: crate_name)
@@ -22370,10 +22486,11 @@ fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String)
     "use ", crate_name, "::", pipeline_mod, "::PipelineResult;\n",
     "use ", crate_name, "::", core_mod, "::", "{",
     "\n    diagnostic_to_message, diagnostic_to_span,\n",
-    "    byte_to_line_col, source_line_at, NewlineIndex, render_span_location, located_span_of,\n",
+    "    byte_to_line_col, source_line_at, NewlineIndex,\n",
     "    CompilerDiagnostic,\n",
     "}", ";\n",
-    "use ", crate_name, "::cli_run;\n")
+    "use ", crate_name, "::cli_run;\n",
+    "use ", crate_name, "::cli_run::stage0_command;\n")
 }
 
 // THE DRIVER FOR A SELF-EMITTED COMPILER, AND WHY IT IS A SHIM RATHER THAN A PROGRAM.
@@ -24442,7 +24559,6 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "            \"parse_calls\": phase_calls,", "\n",
       "            \"normalize_calls\": phase_calls,", "\n",
       "            \"absorb_calls\": phase_calls,", "\n",
-      "            \"front_end_prepare_calls\": 1,", "\n",
       "            \"tokens\": token_total,", "\n",
 
       "            \"bytes\": byte_total,", "\n",
@@ -25064,11 +25180,54 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "    targets\n",
     "}\n",
     "\n",
+    "// THE VERDICT IS THE CONSTRUCTION HALF. A pure mapping was not enough: the defect a\n",
+    "// planted-drift control caught was an arm that PRINTED AND FELL THROUGH, never calling any\n",
+    "// mapping -- a driver can always decline to call a function. With the verdict as RETURN TYPE,\n",
+    "// every arm of a host verb must produce a `Verdict`, one place maps it to a status, and a\n",
+    "// forgotten failure report is a TYPE ERROR rather than a silent zero exit.\n",
+    "struct Verdict {\n",
+    "    status: i32,\n",
+    "    message: Option<String>,\n",
+    "}\n",
+    "\n",
+    "impl Verdict {\n",
+    "    /// THE ONE place a verdict becomes a process status. Nothing else in this file calls\n",
+    "    /// `std::process::exit` for a verb outcome. `OutputWriteRefusal::verdict` is the second\n",
+    "    /// producer and not a verb outcome: the output writer's refusal, which before this change\n",
+    "    /// had no channel. The carrier is reused rather than a second status-plus-message pair, so\n",
+    "    /// the writer's status is decided where the writer refuses and nowhere else.\n",
+    "    fn apply(self) -> ! {\n",
+    "        if let Some(message) = self.message {\n",
+    "            eprintln!(\"{}\", message);\n",
+    "        }\n",
+    "        // THE INVOCATION ROWS PRINT BEFORE THE `_exit` BELOW: an `atexit` hook would not run\n",
+    "        // here, and the compile route reaches this function when writing the emitted tree is\n",
+    "        // refused -- exactly the failure an operator needs the receipt for.\n",
+    "        cli_run::pre_entry_phase::print_invocation_receipt();\n",
+    "        end_process_without_teardown(self.status)\n",
+    "    }\n",
+    "}\n",
+    "\n",
+    "/// THE ONE boundary at which the CLI ends the process without exit-time teardown, shared by\n",
+    "/// `Verdict::apply` and the compile route. CLI routes only: in-process callers (tests) never\n",
+    "/// reach it and release normally. The caller prints the invocation receipt FIRST, because `_exit`\n",
+    "/// skips every exit hook.\n",
+    "fn end_process_without_teardown(status: i32) -> ! {\n",
+    "    {\n",
+    "        use std::io::Write;\n",
+    "        let _ = std::io::stdout().flush();\n",
+    "        let _ = std::io::stderr().flush();\n",
+    "    }\n",
+    "    unsafe { libc::_exit(status) }\n",
+    "}\n",
+    "\n",
     "#[derive(Debug, Clone, PartialEq, Eq)]\n",
     "enum OutputWriteRefusal {\n",
     "    OutputDirectoryNotCreated { path: String, cause: String },\n",
     "    ParentDirectoryNotCreated { path: String, file: String, cause: String },\n",
     "    FileNotWritten { path: String, cause: String },\n",
+    "    /// A Rust emission is written as its partitioned Cargo workspace, and the writer refused.\n",
+    "    WorkspaceNotWritten { path: String, cause: String },\n",
     "}\n",
     "\n",
     "impl std::fmt::Display for OutputWriteRefusal {\n",
@@ -25078,18 +25237,42 @@ fn emit_compile_target_helpers(crate_name: String, pipeline_mod: String, artifac
     "            Self::OutputDirectoryNotCreated { path, cause } => write!(f, \"could not create output directory {}: {}\", path, cause),\n",
     "            Self::ParentDirectoryNotCreated { path, file, cause } => write!(f, \"could not create parent directory {} for {}: {}\", path, file, cause),\n",
     "            Self::FileNotWritten { path, cause } => write!(f, \"could not write {}: {}\", path, cause),\n",
+    "            Self::WorkspaceNotWritten { path, cause } => write!(f, \"could not write the emitted Rust workspace at {}: {}\", path, cause),\n",
     "        }\n",
     "    }\n",
     "}\n",
     "\n",
     "impl OutputWriteRefusal {\n",
-    "    fn exit(self) -> ! {\n",
-    "        eprintln!(\"{}\", self);\n",
-    "        std::process::exit(3);\n",
+    "    /// THE BOUNDARY TRANSLATION, so no call site decides a status of its own. `1` already\n",
+    "    /// means \"the compile refused, or the arguments were bad\"; reusing it would re-fuse at the\n",
+    "    /// exit status -- what a machine consumer reads -- exactly what the typed refusal above\n",
+    "    /// splits at the message. So the writer gets its own, `3`, chosen here only.\n",
+    "    fn verdict(self) -> Verdict {\n",
+    "        Verdict {\n",
+    "            status: 3,\n",
+    "            message: Some(self.to_string()),\n",
+    "        }\n",
     "    }\n",
     "}\n",
     "\n",
     "fn write_output_files(output_dir: &str, result: &", crate_name, "::", pipeline_mod, "::PipelineResult) -> Result<(), OutputWriteRefusal> {\n",
+    "    // A RUST EMISSION NAMES ITS CRATE AND OWNS NO MANIFEST: its layout is the partition plan's,\n",
+    "    // written by the one workspace writer every emitted-Rust route uses. The top package sits at\n",
+    "    // `output_dir`, so a reader finds Cargo.toml, src/lib.rs and src/main.rs where a crate is.\n",
+    "    if let (1, Some(rust_crate)) = (result.rust_crates.len(), result.rust_crates.front()) {\n",
+    "        if let Err(e) = std::fs::create_dir_all(output_dir) {\n",
+    "            return Err(OutputWriteRefusal::OutputDirectoryNotCreated { path: output_dir.to_string(), cause: e.to_string() });\n",
+    "        }\n",
+    "        return cli_run::write_emitted_workspace(\n",
+    "            &result.files,\n",
+    "            &result.emitted_edges,\n",
+    "            &result.rust_crates,\n",
+    "            std::path::Path::new(output_dir),\n",
+    "            &rust_crate.crate_name,\n",
+    "        )\n",
+    "        .map(|_| ())\n",
+    "        .map_err(|cause| OutputWriteRefusal::WorkspaceNotWritten { path: output_dir.to_string(), cause });\n",
+    "    }\n",
     "    let src_dir = format!(\"{}/src\", output_dir);\n",
     "    if let Err(e) = std::fs::create_dir_all(&src_dir) {\n",
     "        return Err(OutputWriteRefusal::OutputDirectoryNotCreated { path: src_dir, cause: e.to_string() });\n",
@@ -25263,7 +25446,7 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "            d.module_name.clone()\n",
     "        }\n",
     "    } else {\n",
-    "        ", core_mod, "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n",
+    "        ", crate_name, "::", core_mod, "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n",
     "    };\n",
     "\n",
     "    if location.is_empty() {\n",
@@ -25278,7 +25461,7 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "            // the authority, so the caret cannot drift away from the location printed above\n",
     "            // it. No located span, no excerpt: a caret at a column we do not know is the\n",
     "            // fabricated position this whole block exists to stop.\n",
-    "            let located = ", core_mod, "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n",
+    "            let located = ", crate_name, "::", core_mod, "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n",
     "            if let Some(at) = located.as_ref() {\n",
     "            let line_text = source_line_at(idx.clone(), at.start_line);\n",
     "            let line_num = format!(\"{}\", at.start_line);\n",

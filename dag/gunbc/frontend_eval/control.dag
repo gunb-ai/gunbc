@@ -3,10 +3,16 @@ module gunbc.frontend_eval.control
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.algebra { FreeMonoid, Cons, Empty }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
-import v2.lens.module_graph {
-  ImportResolutionFact, ModuleDeclarationFact, import_closure, import_resolution_facts_live, module_declaration_facts_live,
+import v2.compiler.module_file_read {
+  ModuleFileAbsent, ModuleFileDisagrees, ModuleFileNoDeclaration, ModuleFileRead, ModuleFileUnread,
+  diagnostics_cause_text, file_source_read, module_source_read
 }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.diagnostic { Accepted, Rejected }
+import std.algebra { empty_map, list_append, map_contains_key, map_insert }
+import std.optional { Absent, Present }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.gunbc
 import gunbc.instruments.claim_operand {
@@ -31,21 +37,116 @@ import gunbc.frontend_eval.task {
 //
 // THE WORKSPACE IS AN ISOLATED CLOSURE, NOT THE CORPUS, because preparing the whole corpus as source
 // roots costs ~95 s per invocation regardless of the entry, while an entry's transitive closure
-// runs in about a second. WHICH FILES FORM THE CLOSURE IS THE MODULE GRAPH'S FACT, NOT THIS
-// MODULE'S: v2.lens.module_graph import_closure folds the same import-resolution and
-// module-declaration facts the frontend produced, so no import line is parsed here and no
-// layer-to-directory table is minted (review 65965). Those facts cost minutes to build because the
-// host prepares the whole corpus once, so control_run builds them ONCE and every task folds its
-// closure from the same rows.
-type ControlModuleGraphFacts {
-  edges: List<ImportResolutionFact>
-  nodes: List<ModuleDeclarationFact>
+// runs in about a second. WHICH FILES FORM THE CLOSURE IS THE COMPILER'S PARSE OF EACH FILE NAMED,
+// NOT A POOL SCAN AND NOT THIS MODULE'S GUESS: the entry's own file is read through
+// v2.compiler.module_file_read file_source_read -- Filesystem.Read plus the compiler's own
+// tokenize/parse/normalize -- and each imported module name is followed by the name-keyed
+// module_source_read, whose path follows from the name by the layout law (the compiler refuses a
+// file whose module line disagrees with its path). No import line is scanned from text here: the
+// imports are the parsed tree's captured import targets (gunbc.design_argument::single_authority).
+// THE TIER IS THE ONE THIS INSTRUMENT FOLDED BEFORE -- the file's declared imports, the same
+// relation import_resolution_facts carried -- never the strict-tier reference edges, and the walk
+// re-derives nothing beside it. The four entries this roster carries close over 14, 56, 28 and 8
+// modules (executed: gunbc run --entry dag/gunbc/probe/source_closure_three_sets.dag --function
+// probe_frontend_sizes at commit 6c7405c6ef8, /tmp/closure_frontend_sizes.txt), so one control run
+// pays about one hundred and six reads and parses -- seconds -- where the whole-corpus fact build
+// it replaces cost minutes, and the isolated-workspace prepare it protects against costs ~95 s.
+// A module whose file is absent, unread, or parsed without a module header REFUSES the task with
+// the host's own cause; none of them continues the fold as a module that imports nothing, which is
+// what a missing fact row did silently.
+type ControlReading
+  = ReadingPrepared { grammar: PreparedGrammar, lex: PreparedLexRules }
+  | ReadingRefused { cause: String }
+
+// THE PREPARED TABLES, BUILT ONCE PER CONTROL RUN -- the same once-per-run economy the deleted fact
+// build bought, without the corpus. A refusal here is the compiler's own front end refusing its
+// prepared grammar; every task then refuses with that cause.
+fn control_reading() -> ControlReading {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: ds } =>
+      ReadingRefused { cause: diagnostics_cause_text(stage: "grammar", path: "<prepared grammar>", ds: ds) }
+    Accepted { value: grammar, diagnostics: _ } => ReadingPrepared { grammar: grammar, lex: dag_prepared_lex() }
+  }
 }
 
-fn control_module_graph_facts() -> ControlModuleGraphFacts {
-  ControlModuleGraphFacts {
-    edges: import_resolution_facts_live(pool_roots: witness_layer_roots, importer_roots: witness_layer_roots, exclude_substrings: []),
-    nodes: module_declaration_facts_live(pool_roots: witness_layer_roots),
+type ClosureWalk
+  = WalkStep { seen: Map<String, Bool>, pending: List<String>, paths: List<String> }
+  | WalkRefused { detail: String }
+
+type RestOfFirst { dropped: Bool, out: List<String> }
+
+// The list after its first item, written as a fold because this sits where effects live and the
+// prelude's carriers carry no effect declaration.
+fn rest_after_first(xs: List<String>) -> List<String> {
+  let r = fold_list(
+    xs: xs,
+    empty: RestOfFirst { dropped: false, out: [] },
+    cons: fn(acc, x) {
+      if acc.dropped {
+        RestOfFirst { dropped: true, out: list_snoc_item(xs: acc.out, item: x) }
+      } else {
+        RestOfFirst { dropped: true, out: [] }
+      }
+    }
+  )
+  r.out
+}
+
+// FOLLOW THE IMPORT EDGES ONE FILE AT A TIME. `seen` keys on the module name each file DECLARES --
+// the parse's own answer -- so a cycle cannot re-read a file. A read that is not a parse (absent,
+// unread, no module header) refuses the whole walk with the host's cause; none of them may
+// continue as "imports nothing".
+fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWalk) -> ClosureWalk {
+  match step {
+    WalkRefused { detail: _ } => step
+    WalkStep { seen, pending, paths } =>
+      match first(pending) {
+        Absent => step
+        Present { value: name } =>
+          let rest = rest_after_first(xs: pending)
+          if map_contains_key(m: seen, key: name) {
+            walk_imports(grammar: grammar, lex: lex, step: WalkStep { seen: seen, pending: rest, paths: paths })
+          } else {
+            match module_source_read(module_name: name, prepared: grammar, lex: lex) {
+              ModuleFileRead { path, declared_module, imports } =>
+                walk_imports(
+                  grammar: grammar,
+                  lex: lex,
+                  step: WalkStep {
+                    seen: map_insert(
+                      m: map_insert(m: seen, key: name, value: true),
+                      key: declared_module,
+                      value: true
+                    ),
+                    pending: list_append(left: rest, right: imports),
+                    paths: list_snoc_item(xs: paths, item: path)
+                  }
+                )
+              ModuleFileAbsent { path, established, cause } => WalkRefused {
+                detail: join(
+                  [
+                    "import ", name, " at ", path, " is not there (established=",
+                    if established { "true" } else { "false" }, "): ", cause
+                  ],
+                  ""
+                )
+              }
+              ModuleFileNoDeclaration { path, cause } => WalkRefused {
+                detail: join(["import ", name, " at ", path, " carries no module header: ", cause], "")
+              }
+              ModuleFileUnread { path, cause } => WalkRefused {
+                detail: join(["import ", name, " at ", path, " did not read: ", cause], "")
+              }
+              // Refused at the ONE READER (v2.compiler.module_file_read admission via
+              // v2.compiler.source_authority reference_present): a file whose module line
+              // disagrees with the requested name never enters the walk, never marks seen
+              // and never follows its imports.
+              ModuleFileDisagrees { path, requested, declared } => WalkRefused {
+                detail: join(["import ", name, " at ", path, " declares ", declared, ", not ", requested], "")
+              }
+            }
+          }
+      }
   }
 }
 
@@ -71,18 +172,55 @@ fn copy_one(workspace: String, rel: String) -> String {
   }
 }
 
-// COPY THE ENTRY'S IMPORT CLOSURE INTO `workspace`. An empty closure is a refusal, not an empty
-// workspace: the entry itself is always a member, so emptiness means the facts do not know it.
-fn copy_closure(workspace: String, entry_path: String, facts: ControlModuleGraphFacts) -> ClosureCopy {
-  let paths = closure_paths(m: import_closure(entry_path: entry_path, edges: facts.edges, nodes: facts.nodes))
-  if count(paths) == 0 {
-    ClosureRefused { detail: join(["module graph carries no closure for ", entry_path], "") }
-  } else {
-    let failures = paths |> map(rel => copy_one(workspace: workspace, rel: rel)) |> filter(f => f != "")
-    match failures |> first {
-      Present { value: f } => ClosureRefused { detail: f }
-      Absent => ClosureCopied { modules: paths }
-    }
+// COPY THE ENTRY'S IMPORT CLOSURE INTO `workspace`. The entry's own file is always the first
+// member: it is read first, and its path heads the copy list, so an entry that does not parse
+// refuses the task with the compiler's cause instead of copying a workspace without it.
+fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) -> ClosureCopy {
+  match reading {
+    ReadingRefused { cause } =>
+      ClosureRefused { detail: join(["prepared grammar refused: ", cause], "") }
+    ReadingPrepared { grammar, lex } =>
+      match file_source_read(path: entry_path, prepared: grammar, lex: lex) {
+        ModuleFileRead { path, declared_module, imports } =>
+          match walk_imports(
+            grammar: grammar,
+            lex: lex,
+            step: WalkStep {
+              seen: map_insert(m: empty_map(), key: declared_module, value: true),
+              pending: imports,
+              paths: [path]
+            }
+          ) {
+            WalkRefused { detail } => ClosureRefused { detail: detail }
+            WalkStep { seen: _, pending: _, paths } => {
+              let failures = paths |> map(rel => copy_one(workspace: workspace, rel: rel)) |> filter(f => f != "")
+              match failures |> first {
+                Present { value: f } => ClosureRefused { detail: f }
+                Absent => ClosureCopied { modules: paths }
+              }
+            }
+          }
+        ModuleFileAbsent { path, established, cause } => ClosureRefused {
+          detail: join(
+            [
+              "entry ", path, " is not there (established=",
+              if established { "true" } else { "false" }, "): ", cause
+            ],
+            ""
+          )
+        }
+        ModuleFileNoDeclaration { path, cause } => ClosureRefused {
+          detail: join(["entry ", path, " carries no module header: ", cause], "")
+        }
+        ModuleFileUnread { path, cause } => ClosureRefused {
+          detail: join(["entry ", path, " did not read: ", cause], "")
+        }
+        // The entry is asked by PATH, so the reader admits whatever header it carries; this
+        // arm keeps the typing honest and refuses too if a mis-headed file ever arrives.
+        ModuleFileDisagrees { path, requested, declared } => ClosureRefused {
+          detail: join(["entry ", path, " declares ", declared, ", not ", requested], "")
+        }
+      }
   }
 }
 
@@ -221,13 +359,13 @@ fn all_tests_pass(gunbc_program: String, workspace: String, entry: String, fns: 
 // THE WORKSPACE IS FRESH FOR EVERY SPECIMEN. A directory reused from an earlier run keeps files a
 // later closure no longer contains, and on this frontend pool membership can decide a binding, so
 // a stale neighbour could turn a specimen's verdict. Removal is explicit and its failure refuses.
-fn control_task(gunbc_program: String, workspace_root: String, facts: ControlModuleGraphFacts, task: EvalTask) -> TaskControl {
+fn control_task(gunbc_program: String, workspace_root: String, reading: ControlReading, task: EvalTask) -> TaskControl {
   let workspace = join([workspace_root, "/", task.id as String], "")
   let cleared = shell.Remove.RecursiveForce(path: workspace as FilePath)
   if cleared.success == false {
     ControlRefused { task: task.id, detail: join(["could not clear workspace ", workspace], "") }
   } else {
-  match copy_closure(workspace: workspace, entry_path: task.entry_path, facts: facts) {
+  match copy_closure(workspace: workspace, entry_path: task.entry_path, reading: reading) {
     ClosureRefused { detail } => ControlRefused { task: task.id, detail: detail }
     ClosureCopied { modules: _ } => {
       let subject_path = join([workspace, "/", task.subject_path], "")
@@ -303,8 +441,8 @@ fn control_refused(c: TaskControl) -> Bool {
 //   --function control_run --arg gunbc_program=target/release/gunbc --arg workspace_root=target/frontend-eval/control
 //   --arg receipt_path=target/frontend-eval/control_receipt.txt`
 fn control_run(gunbc_program: String, workspace_root: String, receipt_path: String) -> ProcessExit {
-  let facts = control_module_graph_facts()
-  let controls = frontend_eval_tasks |> map(t => control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, facts: facts, task: t))
+  let reading = control_reading()
+  let controls = frontend_eval_tasks |> map(t => control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, reading: reading, task: t))
   let receipt = join(controls |> map(c => control_line(c: c)), "\n")
   let w = Filesystem.Write(path: receipt_path, content: concat(receipt, "\n"))
   let refused = count(controls |> filter(c => control_refused(c: c)))
@@ -335,7 +473,7 @@ data dropped_import_specimen: EvalTask = EvalTask {
 }
 
 fn dropped_import_probe(gunbc_program: String, workspace_root: String) -> ProcessExit {
-  match control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, facts: control_module_graph_facts(), task: dropped_import_specimen) {
+  match control_task(gunbc_program: gunbc_program, workspace_root: workspace_root, reading: control_reading(), task: dropped_import_specimen) {
     ControlRefused { task: _, detail } =>
       if contains(detail, "ACCEPTED") {
         ExitSuccess

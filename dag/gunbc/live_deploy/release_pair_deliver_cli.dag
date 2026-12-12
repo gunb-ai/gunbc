@@ -44,6 +44,9 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseHeldByOther,
   LeaseCommandFailed,
   deployment_execution_lease_admit_child,
+  deployment_execution_lease_bind,
+  LeaseBound,
+  BindRefused,
   deployment_execution_lease_child_role_env,
   deployment_execution_lease_child_role_value,
   deployment_execution_lease_route,
@@ -983,15 +986,35 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
       // here — the only leg that ever builds a flock wrap is the outer route, so a refused child cannot
       // and does not re-wrap (recursion is impossible by construction, side-chat P1-1).
       let marker = shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value
-      match deployment_execution_lease_route(marker: marker, holding: deployment_execution_lease_admit_child(lock_path: lock_path)) {
+      match deployment_execution_lease_route(
+        marker: marker,
+        holding: deployment_execution_lease_admit_child(
+          lock_path: lock_path,
+          host_identity: instance.host_identity,
+          deployment_name: instance.deployment.name,
+          instance_id: instance.instance_id,
+          base_root: base_root,
+        ),
+      ) {
         RouteWrapAsOuter {} =>
-          release_pair_deliver_outer_wrap(
-            base_root: base_root,
-            serve_unit: serve_unit,
-            repo_root: repo_root,
-            instance: instance,
+          match deployment_execution_lease_bind(
             lock_path: lock_path,
-          )
+            host_identity: instance.host_identity,
+            deployment_name: instance.deployment.name,
+            instance_id: instance.instance_id,
+            base_root: base_root,
+          ) {
+            BindRefused { cause: cause } =>
+              exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+            LeaseBound {} =>
+              release_pair_deliver_outer_wrap(
+                base_root: base_root,
+                serve_unit: serve_unit,
+                repo_root: repo_root,
+                instance: instance,
+                lock_path: lock_path,
+              )
+          }
         RouteChildAdmitted { inode_identity: _ } =>
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
         RouteChildRefusedTerminal { cause: cause } =>

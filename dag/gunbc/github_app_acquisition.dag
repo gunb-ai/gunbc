@@ -2,6 +2,7 @@ module gunbc.github_app_acquisition
 
 import extdeps.github.auth { github_rest }
 import std.types { NonEmptyStr, String, Bool, List, Int, Secret }
+import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery, settled_by_answer, uncertain, proven_not_sent }
 import std.resources { Network }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.human_intervention {
@@ -1054,59 +1055,63 @@ fn census_app_not_acquired_classification(
 // because the two readings prescribe opposite actions: re-run the exchange, or go back to the human
 // step and get a fresh code.
 //
-// WHICH REFUSAL ARMS A MUTATION CAN ACTUALLY REACH, STATED SO THE MATCH BELOW IS NOT MISREAD AS
-// FOUR LIVE REFUSALS. classify_rest_refusal folds a mutation's transport refusal AND its undecodable
-// body into RestExchangeCommitAmbiguous - only a READ exchange surfaces RestExchangeUnreached or
-// RestExchangeUndecodable - so for this POST the reachable arms are the answered one, StatusRefused
-// and CommitAmbiguous. The other two are matched for totality and route to the same unknown-outcome
-// carrier rather than carrying prose that describes a red they cannot produce (gunbc.design_argument::guarantee_ladder).
+// THE ACTUATION'S OWN REPLY, carried like every other non-idempotent effect (std.delivery): the
+// standing is what is known about TRANSMISSION; the conversion's reply (issued / code-not-live / refused
+// / incomplete) is the domain answer carried BESIDE it. A 404 on the conversion is ANSWERED, not a
+// non-send -- GitHub answered THIS POST with "the code is not a live code".
 //
-// AND UNKNOWN IS THE ARM THAT CANNOT BE RE-RUN BLIND. A mutation whose outcome we could not read may
-// have created the App and issued the only private key it will ever have, so it demands a read of the
-// account's Apps before anything else - which is what every route into this arm says.
-type CensusAppExchangeOutcome
+// WHICH REFUSAL ARMS A MUTATION CAN ACTUALLY REACH, AND WHAT EACH ESTABLISHES ABOUT TRANSMISSION. Delivery
+// standing is a FACT about whether the request left and was answered, not a retry policy; "this POST has no
+// fence, so block a replay" is not a reason to call a delivery Uncertain. classify_rest_refusal (extdeps.transports.rest)
+// folds a mutation's transport refusal AND its undecodable body into RestExchangeCommitAmbiguous -- a request we
+// sent or attempted and whose commit we could NOT read, which is the honest Uncertain (it may have created the App
+// and issued the only private key it will ever have, so it demands a read of the account's Apps before anything else).
+// A mutation's ONLY RestExchangeUnreached comes from RestCredentialRefused (extdeps.transports.rest::classify_rest_refusal),
+// i.e. the request was refused before it left this process -- a proven non-dispatch, so it maps to ProvenNotSent. For
+// THIS call the arm is also unreachable in production: github.AppManifests.ConvertManifestCode carries no credential
+// (instruments/github_app_acquire.dag exchange_census_app_code), so it can never produce RestCredentialRefused; the
+// arm is given its honest mapping anyway rather than a manufactured uncertainty. Registering a NEW code is the domain's
+// own retry obligation; it never comes from the carrier's resend rule (gunbc.design_argument::guarantee_ladder).
+type CensusAppExchangeAnswer
   = ExchangeIssued { issuance: GitHubAppCredentialIssuance }
   | ExchangeCodeNotLive { body: String }
   | ExchangeRefused { reason: NonEmptyStr }
-  | ExchangeOutcomeUnknown { detail: NonEmptyStr }
   | ExchangeReplyIncomplete { issuance: ConversionIssuance }
 
-fn exchange_outcome_unknown(detail: String) -> CensusAppExchangeOutcome {
-  ExchangeOutcomeUnknown {
-    detail: join(
-      [
-        detail,
-        " -- READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING: if the App was created, its private key was returned in the reply this client could not read and no endpoint will return it again",
-      ],
-      "",
-    ) as NonEmptyStr
-  }
+fn exchange_outcome_unknown(detail: String) -> Delivery<CensusAppExchangeAnswer, NonEmptyStr> {
+  uncertain(cause: join(
+    [
+      detail,
+      " -- READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING: if the App was created, its private key was returned in the reply this client could not read and no endpoint will return it again",
+    ],
+    "",
+  ) as NonEmptyStr)
 }
 
 fn classify_census_app_exchange(
   outcome: RestResult<GitHubAppManifestConversion>,
-) -> CensusAppExchangeOutcome {
+) -> Delivery<CensusAppExchangeAnswer, NonEmptyStr> {
   match outcome {
     RestAnswered { answer } =>
       match conversion_issuance(c: answer) {
-        IssuanceRead { issuance: i } => ExchangeIssued { issuance: i }
-        IssuanceSlugEmpty => ExchangeReplyIncomplete { issuance: IssuanceSlugEmpty }
-        IssuanceClientIdEmpty => ExchangeReplyIncomplete { issuance: IssuanceClientIdEmpty }
+        IssuanceRead { issuance: i } => settled_by_answer(answer: ExchangeIssued { issuance: i })
+        IssuanceSlugEmpty => settled_by_answer(answer: ExchangeReplyIncomplete { issuance: IssuanceSlugEmpty })
+        IssuanceClientIdEmpty => settled_by_answer(answer: ExchangeReplyIncomplete { issuance: IssuanceClientIdEmpty })
       }
     RestRefused { refusal } =>
       match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
         RestExchangeStatusRefused { status: status, body: body } =>
           if status == 404 {
-            ExchangeCodeNotLive { body: body }
+            settled_by_answer(answer: ExchangeCodeNotLive { body: body })
           } else {
-            ExchangeRefused {
+            settled_by_answer(answer: ExchangeRefused {
               reason: join(["manifest conversion refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
-            }
+            })
           }
         RestExchangeCommitAmbiguous { detail: detail } =>
           exchange_outcome_unknown(detail: detail as String)
         RestExchangeUnreached { cause: cause } =>
-          exchange_outcome_unknown(detail: cause as String)
+          proven_not_sent(cause: cause)
         RestExchangeUndecodable { status: _, cause: cause } =>
           exchange_outcome_unknown(detail: cause as String)
       }

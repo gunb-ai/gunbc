@@ -1,0 +1,163 @@
+module test.claim.roadmap.dependency_capture_import_authority_instrument
+
+// THE INSTRUMENT FOR THE ROW gunbc.recurring_failure_mode::a_dependency_capture_that_omits_an_edge_its_own_import_grammar_admits.
+// It asks the TWO READERS OF ONE ARTIFACT the same question -- what does this module depend on -- and prints both
+// answers side by side, so a divergence is a printed fact rather than an argument. Not a claim: it reports values
+// (a claim asserts), and the row cites the values.
+//
+// ONE AUTHORITY FOR THE BYTES. Both readers are handed the SAME artifact: the import parser receives the bytes of
+// the fixture file AS COMMITTED at the revision you name, taken from git, and the dependency capture reads that
+// same file from the working tree under the pool root. The instrument therefore checks that those two are the
+// same content (`git rev-parse <rev>:<path>` against `git hash-object -- <path>`) and prints the verdict per
+// fixture: an instrument holding its own copy of the source would be two specimens, not one, and the row would be
+// citing a coincidence. There are no source literals in this file.
+//
+// Re-derive it (in the checkout that carries this file, naming the revision whose bytes you want):
+//   gunbc run --source-root dag --source-root src/v1 --source-root src/v2 \
+//     --entry dag/test/claim/roadmap/dependency_capture_import_authority_instrument.dag \
+//     --function report --arg repo_root=<absolute repo root> --arg revision=<revision>
+// and the keyed-read arms -- each its own entry, because one of them refuses the host's module index -- with
+// --function declaration_of_target / declaration_of_newline_importer / declaration_of_outside_pool.
+//
+// WHAT IT PRINTS, and the arm each line is the evidence for:
+//   tab_separated      -- the import authority admits the statement; the capture omits the dependency.
+//   two_spaces         -- POSITIVE CONTROL: a delimiter the tokenizer admits beyond the ordinary one; both agree.
+//   space_separated    -- the ordinary spelling; both agree, so the tab arm is not imports being dropped generally.
+//   newline_separated  -- the authority REFUSES, the capture shortens silently.
+//   reference_only     -- the reference-derived half works, with no import statement in the file at all.
+//   missing_file       -- the authority names the unreadable input; the capture reports "depends on nothing".
+
+import std.algebra { fold_list, string_contains, trim }
+import std.import_statement { ImportStatementParseRefused, ImportStatementsParsed, import_statement_parse_cause_label }
+import std.types { Bool, String, List }
+import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
+import gunbc.roadmap.roadmap_belt_actuate { belt_exec, ExecOk, ExecFailed, ExecRefused }
+import v2.workflow.parsed_import_statement_production { parsed_import_statements_live }
+import v2.lens.module_graph { dependency_resolution_facts_at_live, module_declaration_facts_at_live, module_graph_exclude_substrings }
+
+data fixture_root: String = "test/fixture_roots/dependency_capture_import_spellings"
+
+fn root_dag() -> String { concat(fixture_root, "/dag") }
+fn fixture_path(name: String) -> String { concat(concat(root_dag(), "/witness/"), concat(name, ".dag")) }
+
+// git, asked politely, with its stdout left exactly as it came back.
+fn git_text(repo_root: String, args: List<String>) -> String {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: repo_root) {
+    ExecOk { stdout } => stdout
+    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    ExecRefused { program: _, reason: _ } => ""
+  }
+}
+
+// THE BYTES THE PARSER READS: the committed content of the fixture at the named revision.
+fn fixture_source(repo_root: String, revision: String, name: String) -> String {
+  git_text(repo_root: repo_root, args: ["show", concat(concat(revision, ":"), fixture_path(name))])
+}
+
+// THE CHECK THAT MAKES IT ONE ARTIFACT: the blob at the revision and the file in the working tree are the same
+// content. A NO here means the two readers were handed different specimens and the printed divergence is worth
+// nothing -- which is exactly the state an instrument that carried its own literals would have been in forever.
+fn fixture_bytes_are_current(repo_root: String, revision: String, name: String) -> Bool {
+  let blob = trim(s: git_text(repo_root: repo_root, args: ["rev-parse", concat(concat(revision, ":"), fixture_path(name))]))
+  let working = trim(s: git_text(repo_root: repo_root, args: ["hash-object", "--", fixture_path(name)]))
+  blob != "" && working != "" && blob == working
+}
+
+fn bytes_note(repo_root: String, revision: String, name: String) -> String {
+  concat(" [same bytes: ", concat(if fixture_bytes_are_current(repo_root: repo_root, revision: revision, name: name) { "yes" } else { "NO -- the two readers were handed different specimens" }, "]"))
+}
+
+fn show_names(xs: List<String>) -> String {
+  concat("[", concat(fold_list(xs, "", bar_snoc), "]"))
+}
+
+fn bar_snoc(acc: String, x: String) -> String { concat(acc, concat(x, "|")) }
+
+// THE IMPORT AUTHORITY, across the production seam, on the fixture's committed bytes.
+fn parser_line(repo_root: String, revision: String, name: String) -> String {
+  let file = fixture_path(name: name)
+  let source = fixture_source(repo_root: repo_root, revision: revision, name: name)
+  match parsed_import_statements_live(file: file, source: source) {
+    ImportStatementsParsed { statements: s } => concat("parser=statements ", show_names(map(s, st => st.imported_module)))
+    ImportStatementParseRefused { cause: c } => concat("parser=REFUSED ", import_statement_parse_cause_label(cause: c) as String)
+  }
+}
+
+// THE DEPENDENCY CAPTURE, the keyed read of the one edge producer, on the working-tree file. Its type is a bare
+// list: there is no refusal in it to print, which is half of what this instrument exists to show.
+fn capture_line(roots: List<String>, importer: String) -> String {
+  let edges = dependency_resolution_facts_at_live(roots, importer, module_graph_exclude_substrings)
+  concat("capture=edges ", show_names(map(edges, e => e.target_module)))
+}
+
+// THE KEYED DECLARATION DOOR. Each arm has its OWN entry function below: asking about the module whose source
+// carries the unparseable statement refuses the host's module index, so a single entry that asked all three would
+// report nothing at all -- and "nothing at all" is one of the states this instrument exists to distinguish.
+fn declaration_line(module_path: String) -> String {
+  let facts = module_declaration_facts_at_live([root_dag()], module_path)
+  if count(facts) == 0 {
+    concat("module_declaration_facts_at_live(", concat(module_path, ") = NO FACTS"))
+  } else {
+    concat("module_declaration_facts_at_live(", concat(module_path, ") = SOME FACTS"))
+  }
+}
+
+fn line(label: String, parser: String, capture: String, note: String) -> String {
+  concat(label, concat(" | ", concat(parser, concat(" | ", concat(capture, note)))))
+}
+
+fn join_lines(lines: List<String>) -> String {
+  fold_list(lines, "", line_join)
+}
+
+fn line_join(acc: String, x: String) -> String {
+  if acc == "" { x } else { concat(acc, concat("\n", x)) }
+}
+
+// THE REPORT. Every line names the revision whose bytes the parser read and whether those bytes are the ones the
+// capture read from disk.
+fn report(repo_root: String, revision: String) -> String {
+  let tab = line("tab_separated", parser_line(repo_root: repo_root, revision: revision, name: "tab_importer"), capture_line([root_dag()], fixture_path("tab_importer")), bytes_note(repo_root: repo_root, revision: revision, name: "tab_importer"))
+  let two = line("two_spaces", parser_line(repo_root: repo_root, revision: revision, name: "two_space_importer"), capture_line([root_dag()], fixture_path("two_space_importer")), bytes_note(repo_root: repo_root, revision: revision, name: "two_space_importer"))
+  let one = line("space_separated", parser_line(repo_root: repo_root, revision: revision, name: "space_importer"), capture_line([root_dag()], fixture_path("space_importer")), bytes_note(repo_root: repo_root, revision: revision, name: "space_importer"))
+  let nl = line("newline_separated", parser_line(repo_root: repo_root, revision: revision, name: "newline_importer"), capture_line([root_dag()], fixture_path("newline_importer")), bytes_note(repo_root: repo_root, revision: revision, name: "newline_importer"))
+  let reference = line("reference_only", "parser-not-asked", capture_line([root_dag()], fixture_path("reference_importer")), bytes_note(repo_root: repo_root, revision: revision, name: "reference_importer"))
+  let missing = line("missing_file", concat("parser=(", concat(parser_line(repo_root: repo_root, revision: revision, name: "never_written"), ")")), capture_line([root_dag()], fixture_path("never_written")), " [no such file at any revision]")
+  join_lines([tab, two, one, nl, reference, missing])
+}
+
+fn declaration_of_target() -> String { declaration_line("witness.target") }
+
+fn declaration_of_newline_importer() -> String { declaration_line("witness.newline_importer") }
+
+fn declaration_of_outside_pool() -> String { declaration_line("std.types") }
+
+// THE SPELLINGS THEMSELVES, printed so a reader can see what is being claimed about the delimiters without
+// opening the fixture files -- read from the same committed bytes the readers were handed, never retyped here.
+fn delimiter_evidence(repo_root: String, revision: String) -> String {
+  join_lines([
+    concat("tab_importer's statement line: ", quote_line(fixture_source(repo_root: repo_root, revision: revision, name: "tab_importer"))),
+    concat("two_space_importer's statement line: ", quote_line(fixture_source(repo_root: repo_root, revision: revision, name: "two_space_importer"))),
+    concat("space_importer's statement line: ", quote_line(fixture_source(repo_root: repo_root, revision: revision, name: "space_importer"))),
+  ])
+}
+
+// The line of a fixture that carries the import of witness.target, escaped so tabs and multiple spaces are
+// visible in the printed evidence rather than collapsed by a terminal.
+fn quote_line(source: String) -> String {
+  let lines = split(s: source, delimiter: "\n")
+  let hits = filter(lines, l => string_contains(s: l, pattern: "witness.target"))
+  if count(hits) == 1 {
+    escape_whitespace(first_of(hits))
+  } else {
+    "<no single line mentions witness.target>"
+  }
+}
+
+fn first_of(xs: List<String>) -> String {
+  fold_list(xs, "", (acc, x) => if acc == "" { x } else { acc })
+}
+
+fn escape_whitespace(s: String) -> String {
+  fold_list(split(s: s, delimiter: "\t"), "", (acc, part) => if acc == "" { part } else { concat(acc, concat("<TAB>", part)) })
+}

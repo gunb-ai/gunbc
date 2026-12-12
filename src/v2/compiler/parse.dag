@@ -815,26 +815,38 @@ fn parse_minted_id_list(nodes: List<Node>) -> List<OccurrenceId> {
 fn parse_stamp_terminal(
   tok: Token,
   stamp: TerminalStampMode,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseStampResult {
-  let minted = parse_mint_from_source(
-    prov: prov,
-    file: tok.file,
-    start: tok.start,
-    end: tok.end
-  )
   let identity = match stamp {
     StampClass => tok.class
     StampBinding { binding: b } => b
     StampLexeme => symbol_intern_lexeme(lexeme: tok.lexeme)
   }
-  ParseStampResult {
-    node: node_with_occurrence_id(
-      kind: TypeNode { connective: Atom { identity: identity } },
-      children: [],
-      occurrence_id: node_occurrence_identity_minted(id: minted.id)
-    ),
-    prov: minted.prov
+  if recognize {
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Atom { identity: identity } },
+        children: [],
+        occurrence_id: OccurrenceSynthetic
+      ),
+      prov: prov
+    }
+  } else {
+    let minted = parse_mint_from_source(
+      prov: prov,
+      file: tok.file,
+      start: tok.start,
+      end: tok.end
+    )
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Atom { identity: identity } },
+        children: [],
+        occurrence_id: node_occurrence_identity_minted(id: minted.id)
+      ),
+      prov: minted.prov
+    }
   }
 }
 
@@ -867,24 +879,39 @@ fn parse_repeat_captured_node(acc_nodes: List<Node>, occurrence_id: NodeOccurren
 fn parse_stamp_derived_conj(
   cap1: Node,
   cap2: Node,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseStampResult {
-  let minted = alloc_occurrence_id(alloc: prov.alloc)
-  let from = parse_minted_id_list(nodes: [cap1, cap2])
-  let event = DerivedBy { producer: ^parse_stage_producer, from: from }
-  let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
-  ParseStampResult {
-    node: node_with_occurrence_id(
-      kind: TypeNode { connective: Conj },
-      children: [
-        grammar_named_edge(name: ^grammar_sequence_left_node_projection, target: cap1),
-        grammar_named_edge(name: ^grammar_sequence_right_node_projection, target: cap2)
-      ],
-      occurrence_id: node_occurrence_identity_minted(id: minted.id)
-    ),
-    prov: ParseProvenanceState {
-      alloc: minted.alloc,
-      facts: facts
+  if recognize {
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Conj },
+        children: [
+          grammar_named_edge(name: ^grammar_sequence_left_node_projection, target: cap1),
+          grammar_named_edge(name: ^grammar_sequence_right_node_projection, target: cap2)
+        ],
+        occurrence_id: OccurrenceSynthetic
+      ),
+      prov: prov
+    }
+  } else {
+    let minted = alloc_occurrence_id(alloc: prov.alloc)
+    let from = parse_minted_id_list(nodes: [cap1, cap2])
+    let event = DerivedBy { producer: ^parse_stage_producer, from: from }
+    let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Conj },
+        children: [
+          grammar_named_edge(name: ^grammar_sequence_left_node_projection, target: cap1),
+          grammar_named_edge(name: ^grammar_sequence_right_node_projection, target: cap2)
+        ],
+        occurrence_id: node_occurrence_identity_minted(id: minted.id)
+      ),
+      prov: ParseProvenanceState {
+        alloc: minted.alloc,
+        facts: facts
+      }
     }
   }
 }
@@ -895,45 +922,72 @@ fn parse_stamp_infix_application(
   left: Node,
   operator: Node,
   right: Node,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseStampResult {
-  let minted = alloc_occurrence_id(alloc: prov.alloc)
-  let from = parse_minted_id_list(nodes: [left, operator, right])
-  let event = DerivedBy { producer: ^parse_stage_producer, from: from }
-  let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
-  ParseStampResult {
-    node: node_with_occurrence_id(
-      kind: TypeNode { connective: Conj },
-      children: [
-        grammar_named_edge(name: ^grammar_infix_left_node_projection, target: left),
-        grammar_named_edge(name: ^grammar_infix_operator_node_projection, target: operator),
-        grammar_named_edge(name: ^grammar_infix_right_node_projection, target: right)
-      ],
-      occurrence_id: node_occurrence_identity_minted(id: minted.id)
-    ),
-    prov: ParseProvenanceState {
-      alloc: minted.alloc,
-      facts: facts
+  if recognize {
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Conj },
+        children: [
+          grammar_named_edge(name: ^grammar_infix_left_node_projection, target: left),
+          grammar_named_edge(name: ^grammar_infix_operator_node_projection, target: operator),
+          grammar_named_edge(name: ^grammar_infix_right_node_projection, target: right)
+        ],
+        occurrence_id: OccurrenceSynthetic
+      ),
+      prov: prov
+    }
+  } else {
+    let minted = alloc_occurrence_id(alloc: prov.alloc)
+    let from = parse_minted_id_list(nodes: [left, operator, right])
+    let event = DerivedBy { producer: ^parse_stage_producer, from: from }
+    let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Conj },
+        children: [
+          grammar_named_edge(name: ^grammar_infix_left_node_projection, target: left),
+          grammar_named_edge(name: ^grammar_infix_operator_node_projection, target: operator),
+          grammar_named_edge(name: ^grammar_infix_right_node_projection, target: right)
+        ],
+        occurrence_id: node_occurrence_identity_minted(id: minted.id)
+      ),
+      prov: ParseProvenanceState {
+        alloc: minted.alloc,
+        facts: facts
+      }
     }
   }
 }
 
 fn parse_stamp_derived_repeat(
   acc_nodes: List<Node>,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseStampResult {
-  let minted = alloc_occurrence_id(alloc: prov.alloc)
-  let from = parse_minted_id_list(nodes: acc_nodes)
-  let event = DerivedBy { producer: ^parse_stage_producer, from: from }
-  let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
-  ParseStampResult {
-    node: parse_repeat_captured_node(
-      acc_nodes: acc_nodes,
-      occurrence_id: node_occurrence_identity_minted(id: minted.id)
-    ),
-    prov: ParseProvenanceState {
-      alloc: minted.alloc,
-      facts: facts
+  if recognize {
+    ParseStampResult {
+      node: parse_repeat_captured_node(
+        acc_nodes: acc_nodes,
+        occurrence_id: OccurrenceSynthetic
+      ),
+      prov: prov
+    }
+  } else {
+    let minted = alloc_occurrence_id(alloc: prov.alloc)
+    let from = parse_minted_id_list(nodes: acc_nodes)
+    let event = DerivedBy { producer: ^parse_stage_producer, from: from }
+    let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
+    ParseStampResult {
+      node: parse_repeat_captured_node(
+        acc_nodes: acc_nodes,
+        occurrence_id: node_occurrence_identity_minted(id: minted.id)
+      ),
+      prov: ParseProvenanceState {
+        alloc: minted.alloc,
+        facts: facts
+      }
     }
   }
 }
@@ -963,24 +1017,39 @@ fn parse_tree_projection_edge(name: Symbol) -> Bool {
 fn parse_wrap_production_captured(
   production: GrammarProduction,
   captured: Node,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseStampResult {
-  let minted = alloc_occurrence_id(alloc: prov.alloc)
-  let from = parse_minted_id_list(nodes: [captured])
-  let event = DerivedBy { producer: ^parse_stage_producer, from: from }
-  let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
-  ParseStampResult {
-    node: node_with_occurrence_id(
-      kind: TypeNode { connective: Conj },
-      children: [
-        grammar_named_edge(name: ^grammar_production_identity_node_projection, target: production.emitted),
-        grammar_named_edge(name: ^grammar_production_captured_node_projection, target: captured)
-      ],
-      occurrence_id: node_occurrence_identity_minted(id: minted.id)
-    ),
-    prov: ParseProvenanceState {
-      alloc: minted.alloc,
-      facts: facts
+  if recognize {
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Conj },
+        children: [
+          grammar_named_edge(name: ^grammar_production_identity_node_projection, target: production.emitted),
+          grammar_named_edge(name: ^grammar_production_captured_node_projection, target: captured)
+        ],
+        occurrence_id: OccurrenceSynthetic
+      ),
+      prov: prov
+    }
+  } else {
+    let minted = alloc_occurrence_id(alloc: prov.alloc)
+    let from = parse_minted_id_list(nodes: [captured])
+    let event = DerivedBy { producer: ^parse_stage_producer, from: from }
+    let facts = parse_fact_log_push(log: prov.facts, id: minted.id, event: event)
+    ParseStampResult {
+      node: node_with_occurrence_id(
+        kind: TypeNode { connective: Conj },
+        children: [
+          grammar_named_edge(name: ^grammar_production_identity_node_projection, target: production.emitted),
+          grammar_named_edge(name: ^grammar_production_captured_node_projection, target: captured)
+        ],
+        occurrence_id: node_occurrence_identity_minted(id: minted.id)
+      ),
+      prov: ParseProvenanceState {
+        alloc: minted.alloc,
+        facts: facts
+      }
     }
   }
 }
@@ -1078,7 +1147,8 @@ fn parse_nonterminal(
   root: GrammarRoot,
   table: ParseTable,
   prod_name: Symbol,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match grammar_lookup_production_indexed(table: table, name: prod_name) {
     Violates { diagnostic: d } =>
@@ -1090,7 +1160,7 @@ fn parse_nonterminal(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       ) {
         ParseExprRejected { diagnostics: diags, table: table1 } =>
           ParseExprRejected { diagnostics: diags, table: table1 }
@@ -1098,7 +1168,7 @@ fn parse_nonterminal(
           let stamped = parse_wrap_production_captured(
             production: production,
             captured: captured,
-            prov: inner_prov
+            prov: inner_prov, recognize: recognize
           )
           ParseExprAccepted {
             remaining: remaining,
@@ -3808,9 +3878,10 @@ fn parse_expr_terminal_stamped(
   stamp: TerminalStampMode,
   remaining: List<Token>,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  let stamped = parse_stamp_terminal(tok: tok, stamp: stamp, prov: prov)
+  let stamped = parse_stamp_terminal(tok: tok, stamp: stamp, prov: prov, recognize: recognize)
   ParseExprAccepted {
     remaining: remaining,
     captured: stamped.node,
@@ -3830,31 +3901,53 @@ fn parse_expr_string_literal_value(
   tok: Token,
   remaining: List<Token>,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  let minted = parse_mint_from_source(
-    prov: prov,
-    file: tok.file,
-    start: tok.start,
-    end: tok.end
-  )
-  match dag_string_literal_node_from_lexeme(
-    lexeme: tok.lexeme,
-    occurrence_id: node_occurrence_identity_minted(id: minted.id)
-  ) {
-    Accepted { value: captured, diagnostics: _ } =>
-      ParseExprAccepted {
-        remaining: remaining,
-        captured: captured,
-        diagnostics: std.algebra.Empty,
-        prov: minted.prov,
-        table: table
-      }
-    Rejected { diagnostics: d } =>
-      ParseExprRejected {
-        diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
-        table: table
-      }
+  if recognize {
+    match dag_string_literal_node_from_lexeme(
+      lexeme: tok.lexeme,
+      occurrence_id: OccurrenceSynthetic
+    ) {
+      Accepted { value: captured, diagnostics: _ } =>
+        ParseExprAccepted {
+          remaining: remaining,
+          captured: captured,
+          diagnostics: std.algebra.Empty,
+          prov: prov,
+          table: table
+        }
+      Rejected { diagnostics: d } =>
+        ParseExprRejected {
+          diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
+          table: table
+        }
+    }
+  } else {
+    let minted = parse_mint_from_source(
+      prov: prov,
+      file: tok.file,
+      start: tok.start,
+      end: tok.end
+    )
+    match dag_string_literal_node_from_lexeme(
+      lexeme: tok.lexeme,
+      occurrence_id: node_occurrence_identity_minted(id: minted.id)
+    ) {
+      Accepted { value: captured, diagnostics: _ } =>
+        ParseExprAccepted {
+          remaining: remaining,
+          captured: captured,
+          diagnostics: std.algebra.Empty,
+          prov: minted.prov,
+          table: table
+        }
+      Rejected { diagnostics: d } =>
+        ParseExprRejected {
+          diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
+          table: table
+        }
+    }
   }
 }
 
@@ -3862,32 +3955,55 @@ fn parse_expr_string_template_part_value(
   tok: Token,
   remaining: List<Token>,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  let minted = parse_mint_from_source(
-    prov: prov,
-    file: tok.file,
-    start: tok.start,
-    end: tok.end
-  )
-  match dag_string_template_part_node_from_lexeme(
-    token_class: tok.class,
-    lexeme: tok.lexeme,
-    occurrence_id: node_occurrence_identity_minted(id: minted.id)
-  ) {
-    Accepted { value: captured, diagnostics: _ } =>
-      ParseExprAccepted {
-        remaining: remaining,
-        captured: captured,
-        diagnostics: std.algebra.Empty,
-        prov: minted.prov,
-        table: table
-      }
-    Rejected { diagnostics: d } =>
-      ParseExprRejected {
-        diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
-        table: table
-      }
+  if recognize {
+    match dag_string_template_part_node_from_lexeme(
+      token_class: tok.class,
+      lexeme: tok.lexeme,
+      occurrence_id: OccurrenceSynthetic
+    ) {
+      Accepted { value: captured, diagnostics: _ } =>
+        ParseExprAccepted {
+          remaining: remaining,
+          captured: captured,
+          diagnostics: std.algebra.Empty,
+          prov: prov,
+          table: table
+        }
+      Rejected { diagnostics: d } =>
+        ParseExprRejected {
+          diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
+          table: table
+        }
+    }
+  } else {
+    let minted = parse_mint_from_source(
+      prov: prov,
+      file: tok.file,
+      start: tok.start,
+      end: tok.end
+    )
+    match dag_string_template_part_node_from_lexeme(
+      token_class: tok.class,
+      lexeme: tok.lexeme,
+      occurrence_id: node_occurrence_identity_minted(id: minted.id)
+    ) {
+      Accepted { value: captured, diagnostics: _ } =>
+        ParseExprAccepted {
+          remaining: remaining,
+          captured: captured,
+          diagnostics: std.algebra.Empty,
+          prov: minted.prov,
+          table: table
+        }
+      Rejected { diagnostics: d } =>
+        ParseExprRejected {
+          diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
+          table: table
+        }
+    }
   }
 }
 
@@ -3906,7 +4022,8 @@ fn parse_expr_terminal(
   stamp: TerminalStampMode,
   tokens: List<Token>,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match parse_token_first(tokens: tokens) {
     Absent => ParseExprRejected { diagnostics: [], table: table }
@@ -3916,53 +4033,87 @@ fn parse_expr_terminal(
           match list_tail(xs: tokens) {
             Present { value: remaining } =>
               if token_class == ^dag_token_int_literal {
-                let minted = parse_mint_from_source(
-                  prov: prov,
-                  file: tok.file,
-                  start: tok.start,
-                  end: tok.end
-                )
-                match dag_int_literal_node_from_lexeme(
-                  lexeme: tok.lexeme,
-                  occurrence_id: node_occurrence_identity_minted(id: minted.id)
-                ) {
-                  Accepted { value: captured, diagnostics: _ } =>
-                    ParseExprAccepted {
-                      remaining: remaining,
-                      captured: captured,
-                      diagnostics: std.algebra.Empty,
-                      prov: minted.prov,
-                      table: table
-                    }
-                  Rejected { diagnostics: d } =>
-                    ParseExprRejected {
-                      diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
-                      table: table
-                    }
-                }
-              } else if token_class == ^dag_token_string_literal {
-                parse_expr_string_literal_value(tok: tok, remaining: remaining, table: table, prov: prov)
-              } else if dag_string_template_part_class(token_class: token_class) {
-                parse_expr_string_template_part_value(tok: tok, remaining: remaining, table: table, prov: prov)
-              } else if token_class == ^dag_token_float_literal {
-                let minted = parse_mint_from_source(
-                  prov: prov,
-                  file: tok.file,
-                  start: tok.start,
-                  end: tok.end
-                )
-                ParseExprAccepted {
-                  remaining: remaining,
-                  captured: dag_float_literal_node_from_lexeme(
+                if recognize {
+                  match dag_int_literal_node_from_lexeme(
+                    lexeme: tok.lexeme,
+                    occurrence_id: OccurrenceSynthetic
+                  ) {
+                    Accepted { value: captured, diagnostics: _ } =>
+                      ParseExprAccepted {
+                        remaining: remaining,
+                        captured: captured,
+                        diagnostics: std.algebra.Empty,
+                        prov: prov,
+                        table: table
+                      }
+                    Rejected { diagnostics: d } =>
+                      ParseExprRejected {
+                        diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
+                        table: table
+                      }
+                  }
+                } else {
+                  let minted = parse_mint_from_source(
+                    prov: prov,
+                    file: tok.file,
+                    start: tok.start,
+                    end: tok.end
+                  )
+                  match dag_int_literal_node_from_lexeme(
                     lexeme: tok.lexeme,
                     occurrence_id: node_occurrence_identity_minted(id: minted.id)
-                  ),
-                  diagnostics: std.algebra.Empty,
-                  prov: minted.prov,
-                  table: table
+                  ) {
+                    Accepted { value: captured, diagnostics: _ } =>
+                      ParseExprAccepted {
+                        remaining: remaining,
+                        captured: captured,
+                        diagnostics: std.algebra.Empty,
+                        prov: minted.prov,
+                        table: table
+                      }
+                    Rejected { diagnostics: d } =>
+                      ParseExprRejected {
+                        diagnostics: parse_non_empty_diagnostics_to_list(ned: d),
+                        table: table
+                      }
+                  }
+                }
+              } else if token_class == ^dag_token_string_literal {
+                parse_expr_string_literal_value(tok: tok, remaining: remaining, table: table, prov: prov, recognize: recognize)
+              } else if dag_string_template_part_class(token_class: token_class) {
+                parse_expr_string_template_part_value(tok: tok, remaining: remaining, table: table, prov: prov, recognize: recognize)
+              } else if token_class == ^dag_token_float_literal {
+                if recognize {
+                  ParseExprAccepted {
+                    remaining: remaining,
+                    captured: dag_float_literal_node_from_lexeme(
+                      lexeme: tok.lexeme,
+                      occurrence_id: OccurrenceSynthetic
+                    ),
+                    diagnostics: std.algebra.Empty,
+                    prov: prov,
+                    table: table
+                  }
+                } else {
+                  let minted = parse_mint_from_source(
+                    prov: prov,
+                    file: tok.file,
+                    start: tok.start,
+                    end: tok.end
+                  )
+                  ParseExprAccepted {
+                    remaining: remaining,
+                    captured: dag_float_literal_node_from_lexeme(
+                      lexeme: tok.lexeme,
+                      occurrence_id: node_occurrence_identity_minted(id: minted.id)
+                    ),
+                    diagnostics: std.algebra.Empty,
+                    prov: minted.prov,
+                    table: table
+                  }
                 }
               } else {
-                parse_expr_terminal_stamped(tok: tok, stamp: stamp, remaining: remaining, table: table, prov: prov)
+                parse_expr_terminal_stamped(tok: tok, stamp: stamp, remaining: remaining, table: table, prov: prov, recognize: recognize)
               }
             Absent => ParseExprRejected { diagnostics: [], table: table }
           }
@@ -3978,7 +4129,8 @@ fn parse_expr_sequence(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match parse_expr_with_first(
     expr: left,
@@ -3986,7 +4138,7 @@ fn parse_expr_sequence(
     all_tokens: all_tokens,
     root: root,
     table: table,
-    prov: prov
+    prov: prov, recognize: recognize
   ) {
     ParseExprRejected { diagnostics: diags, table: table1 } =>
       ParseExprRejected { diagnostics: diags, table: table1 }
@@ -3997,12 +4149,12 @@ fn parse_expr_sequence(
         all_tokens: all_tokens,
         root: root,
         table: table1,
-        prov: prov1
+        prov: prov1, recognize: recognize
       ) {
         ParseExprRejected { diagnostics: diags2, table: table2 } =>
           ParseExprRejected { diagnostics: list_append(left: diags1, right: diags2), table: table2 }
         ParseExprAccepted { remaining: rest2, captured: cap2, diagnostics: diags2, prov: prov2, table: table2 } =>
-          let stamped = parse_sequence_capture(left: left, right: right, cap1: cap1, cap2: cap2, prov: prov2)
+          let stamped = parse_sequence_capture(left: left, right: right, cap1: cap1, cap2: cap2, prov: prov2, recognize: recognize)
           ParseExprAccepted {
             remaining: rest2,
             captured: stamped.node,
@@ -4021,14 +4173,15 @@ fn parse_sequence_capture(
   right: PreparedGrammarExpr,
   cap1: Node,
   cap2: Node,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseStampResult {
   match left {
     PreparedNotPredicate { element: _, first: _ } => ParseStampResult { node: cap2, prov: prov }
     _ =>
       match right {
         PreparedNotPredicate { element: _, first: _ } => ParseStampResult { node: cap1, prov: prov }
-        _ => parse_stamp_derived_conj(cap1: cap1, cap2: cap2, prov: prov)
+        _ => parse_stamp_derived_conj(cap1: cap1, cap2: cap2, prov: prov, recognize: recognize)
       }
   }
 }
@@ -4039,7 +4192,8 @@ fn parse_choice_ordered_backtrack(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match list_head(xs: alternatives) {
     Absent => ParseExprRejected { diagnostics: [], table: table }
@@ -4050,7 +4204,7 @@ fn parse_choice_ordered_backtrack(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       ) {
         ParseExprAccepted { remaining: rest, captured: cap, diagnostics: diags, prov: prov1, table: table1 } =>
           ParseExprAccepted { remaining: rest, captured: cap, diagnostics: diags, prov: prov1, table: table1 }
@@ -4064,7 +4218,7 @@ fn parse_choice_ordered_backtrack(
                 all_tokens: all_tokens,
                 root: root,
                 table: table1,
-                prov: prov
+                prov: prov, recognize: recognize
               )
           }
       }
@@ -4117,20 +4271,21 @@ fn parse_choice_plan(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match plan {
     ChoiceReject => ParseExprRejected { diagnostics: [], table: table }
     ChoiceByWord { on_word: on_word, on_other: on_other } =>
       match parse_token_first(tokens: tokens) {
         Absent =>
-          parse_choice_plan(plan: on_other, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov)
+          parse_choice_plan(plan: on_other, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize)
         Present { value: tok } =>
           match map_lookup(m: on_word, key: tok.lexeme) {
             Present { value: next } =>
-              parse_choice_plan(plan: next, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov)
+              parse_choice_plan(plan: next, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize)
             Absent =>
-              parse_choice_plan(plan: on_other, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov)
+              parse_choice_plan(plan: on_other, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize)
           }
       }
     ChoiceParseOne { expr: expr } =>
@@ -4140,7 +4295,7 @@ fn parse_choice_plan(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     ChoiceOrderedBacktrack { alternatives: alternatives } =>
       parse_choice_ordered_backtrack(
@@ -4149,7 +4304,7 @@ fn parse_choice_plan(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     ChoiceSharedPrefix { prefix: prefix, suffix: suffix } =>
       match parse_expr_with_first(
@@ -4158,7 +4313,7 @@ fn parse_choice_plan(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       ) {
         ParseExprRejected { diagnostics: diags, table: table1 } =>
           ParseExprRejected { diagnostics: diags, table: table1 }
@@ -4169,12 +4324,12 @@ fn parse_choice_plan(
             all_tokens: all_tokens,
             root: root,
             table: table1,
-            prov: prov1
+            prov: prov1, recognize: recognize
           ) {
             ParseExprRejected { diagnostics: diags2, table: table2 } =>
               ParseExprRejected { diagnostics: list_append(left: diags1, right: diags2), table: table2 }
             ParseExprAccepted { remaining: rest2, captured: cap_suffix, diagnostics: diags2, prov: prov2, table: table2 } =>
-              let stamped = parse_stamp_derived_conj(cap1: cap_prefix, cap2: cap_suffix, prov: prov2)
+              let stamped = parse_stamp_derived_conj(cap1: cap_prefix, cap2: cap_suffix, prov: prov2, recognize: recognize)
               ParseExprAccepted {
                 remaining: rest2,
                 captured: stamped.node,
@@ -4200,7 +4355,7 @@ fn parse_choice_plan(
                     all_tokens: all_tokens,
                     root: root,
                     table: table,
-                    prov: prov
+                    prov: prov, recognize: recognize
                   )
               }
           }
@@ -4214,7 +4369,7 @@ fn parse_choice_plan(
             all_tokens: all_tokens,
             root: root,
             table: table,
-            prov: prov
+            prov: prov, recognize: recognize
           )
         Present { value: tok } =>
           match map_lookup(m: on_token, key: tok.class) {
@@ -4225,7 +4380,7 @@ fn parse_choice_plan(
                 all_tokens: all_tokens,
                 root: root,
                 table: table,
-                prov: prov
+                prov: prov, recognize: recognize
               )
             Absent =>
               parse_choice_plan(
@@ -4234,7 +4389,7 @@ fn parse_choice_plan(
                 all_tokens: all_tokens,
                 root: root,
                 table: table,
-                prov: prov
+                prov: prov, recognize: recognize
               )
           }
       }
@@ -4247,7 +4402,8 @@ fn parse_expr_optional(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match parse_expr_with_first(
     expr: element,
@@ -4255,7 +4411,7 @@ fn parse_expr_optional(
     all_tokens: all_tokens,
     root: root,
     table: table,
-    prov: prov
+    prov: prov, recognize: recognize
   ) {
     ParseExprAccepted { remaining: rest, captured: cap, diagnostics: diags, prov: prov1, table: table1 } =>
       ParseExprAccepted { remaining: rest, captured: cap, diagnostics: diags, prov: prov1, table: table1 }
@@ -4280,7 +4436,8 @@ fn parse_expr_repeat_step(
   element: PreparedGrammarExpr,
   all_tokens: List<Token>,
   root: GrammarRoot,
-  acc: ParseRepeatAcc
+  acc: ParseRepeatAcc,
+  recognize: Bool
 ) -> ParseRepeatAcc {
   if acc.done {
     acc
@@ -4291,7 +4448,7 @@ fn parse_expr_repeat_step(
       all_tokens: all_tokens,
       root: root,
       table: acc.table,
-      prov: acc.prov
+      prov: acc.prov, recognize: recognize
     ) {
       ParseExprRejected { diagnostics: _, table: table1 } =>
         ParseRepeatAcc {
@@ -4316,7 +4473,7 @@ fn parse_expr_repeat_step(
                 done: false,
                 prov: prov1,
                 table: table1
-              }
+              }, recognize: recognize
             )
           false =>
             ParseRepeatAcc {
@@ -4338,7 +4495,8 @@ fn parse_expr_repeat(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   let init = ParseRepeatAcc {
     remaining: tokens,
@@ -4348,8 +4506,8 @@ fn parse_expr_repeat(
     prov: prov,
     table: table
   }
-  let result = parse_expr_repeat_step(element: element, all_tokens: all_tokens, root: root, acc: init)
-  let stamped = parse_stamp_derived_repeat(acc_nodes: list_reverse(xs: result.acc_nodes), prov: result.prov)
+  let result = parse_expr_repeat_step(element: element, all_tokens: all_tokens, root: root, acc: init, recognize: recognize)
+  let stamped = parse_stamp_derived_repeat(acc_nodes: list_reverse(xs: result.acc_nodes), prov: result.prov, recognize: recognize)
   ParseExprAccepted {
     remaining: result.remaining,
     captured: stamped.node,
@@ -4371,9 +4529,10 @@ fn parse_expr_expect(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize) {
     ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: diags, prov: prov1, table: table1 } =>
       ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: diags, prov: prov1, table: table1 }
     ParseExprRejected { diagnostics: diags, table: table1 } =>
@@ -4398,7 +4557,7 @@ fn parse_expr_refuse_on_match(
   table: ParseTable,
   prov: ParseProvenanceState
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_predicate_recognize(element: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
     ParseExprRejected { diagnostics: diags, table: table1 } => ParseExprRejected { diagnostics: diags, table: table1 }
     ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: table1 } =>
       ParseExprRejected {
@@ -4452,7 +4611,7 @@ fn parse_expr_not_predicate_attempt(
   table: ParseTable,
   prov: ParseProvenanceState
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_predicate_recognize(element: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
     ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: table1 } =>
       ParseExprRejected { diagnostics: [], table: parse_table_with_furthest(table: table1, furthest: table.furthest) }
     ParseExprRejected { diagnostics: _, table: table1 } =>
@@ -4477,9 +4636,10 @@ fn parse_expr_after_line_break(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize) {
     ParseExprRejected { diagnostics: diags, table: table1 } => ParseExprRejected { diagnostics: diags, table: table1 }
     ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: diags, prov: prov1, table: table1 } =>
       match parse_line_break_before_first(tokens: tokens, layout: table1.layout) {
@@ -4541,12 +4701,13 @@ fn parse_expr_with_first(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match table.refusal {
     Present { value: _ } => ParseExprRejected { diagnostics: [], table: table }
     Absent =>
-      match parse_expr_dispatch(expr: expr, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+      match parse_expr_dispatch(expr: expr, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize) {
         ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: diags, prov: prov1, table: table1 } =>
           ParseExprAccepted { remaining: remaining, captured: captured, diagnostics: diags, prov: prov1, table: table1 }
         ParseExprRejected { diagnostics: diags, table: table1 } =>
@@ -4561,7 +4722,8 @@ fn parse_expr_dispatch(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
   match expr {
     PreparedTerminal { token_class: token_class, stamp: stamp } =>
@@ -4570,7 +4732,7 @@ fn parse_expr_dispatch(
         stamp: stamp,
         tokens: tokens,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedLiteralTerminal { token_class: token_class, lexeme: lexeme } =>
       match parse_token_first(tokens: tokens) {
@@ -4586,7 +4748,7 @@ fn parse_expr_dispatch(
               stamp: StampClass,
               tokens: tokens,
               table: table,
-              prov: prov
+              prov: prov, recognize: recognize
             )
           } else {
             ParseExprRejected { diagnostics: [], table: table }
@@ -4599,7 +4761,7 @@ fn parse_expr_dispatch(
         root: root,
         table: table,
         prod_name: prod_name,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedSequence { left: left, right: right } =>
       parse_expr_sequence(
@@ -4609,7 +4771,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedChoice { plan: plan, first: _ } =>
       parse_choice_plan(
@@ -4618,7 +4780,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedOptional { element: element } =>
       parse_expr_optional(
@@ -4627,7 +4789,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedRepeat { element: element } =>
       parse_expr_repeat(
@@ -4636,7 +4798,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedExpect { element: element, reason: reason } =>
       parse_expr_expect(
@@ -4646,7 +4808,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedRefuseOnMatch { element: element, reason: reason } =>
       parse_expr_refuse_on_match(
@@ -4665,7 +4827,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
     PreparedNotPredicate { element: element, first: first } =>
       parse_expr_not_predicate(
@@ -4685,7 +4847,7 @@ fn parse_expr_dispatch(
         all_tokens: all_tokens,
         root: root,
         table: table,
-        prov: prov
+        prov: prov, recognize: recognize
       )
   }
 }
@@ -4710,9 +4872,10 @@ fn parse_expr_infix_climb(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: table_expr.operand, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_expr_with_first(expr: table_expr.operand, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: recognize) {
     ParseExprRejected { diagnostics: diags, table: table1 } => ParseExprRejected { diagnostics: diags, table: table1 }
     ParseExprAccepted { remaining: rest, captured: lhs, diagnostics: diags, prov: prov1, table: table1 } =>
       parse_expr_infix_continue(
@@ -4725,9 +4888,30 @@ fn parse_expr_infix_climb(
         all_tokens: all_tokens,
         root: root,
         table: table1,
-        prov: prov1
+        prov: prov1, recognize: recognize
       )
   }
+}
+
+// THE ONE RECOGNITION ENTRY FOR EVERY PREDICATE ATTEMPT. A predicate path answers only whether a
+// sub-parse would match -- the infix continuation guard at each continuation point (and, where it
+// stands for a layout refusal such as the dag newline-minus guard, to raise), a NotPredicate at its
+// FIRST test, a RefuseOnMatch when its element would match -- and none of them keeps the node its
+// attempt captures: the guard and RefuseOnMatch discard their capture and provenance, and NotPredicate
+// returns only the table. A predicate attempt therefore must recognize without minting, and EVERY
+// predicate routes its attempt through THIS entry: it runs `parse_expr_with_first` in recognize mode,
+// whose minting leaves are not entered, so an accepted attempt returns the allocator it was handed
+// unchanged. It is a distinct operation from materialization, not a rollback of it: the speculative
+// rollback of a FAILED alternative (the operand climb) is unchanged and still restores prov.
+fn parse_predicate_recognize(
+  element: PreparedGrammarExpr,
+  tokens: List<Token>,
+  all_tokens: List<Token>,
+  root: GrammarRoot,
+  table: ParseTable,
+  prov: ParseProvenanceState
+) -> ParseExprResult {
+  parse_expr_with_first(expr: element, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov, recognize: true)
 }
 
 // `chained_power` is the binding power of a NON-ASSOCIATIVE operator just applied at this level: a
@@ -4742,9 +4926,10 @@ fn parse_expr_infix_continue(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  match parse_expr_with_first(expr: table_expr.continuation_guard, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
+  match parse_predicate_recognize(element: table_expr.continuation_guard, tokens: tokens, all_tokens: all_tokens, root: root, table: table, prov: prov) {
     ParseExprRejected { diagnostics: _, table: guarded } =>
       ParseExprAccepted { remaining: tokens, captured: lhs, diagnostics: diagnostics, prov: prov, table: guarded }
     ParseExprAccepted { remaining: _, captured: _, diagnostics: _, prov: _, table: guarded } =>
@@ -4772,7 +4957,7 @@ fn parse_expr_infix_continue(
               all_tokens: all_tokens,
               root: root,
               table: guarded,
-              prov: prov
+              prov: prov, recognize: recognize
             )
           }
       }
@@ -4810,9 +4995,10 @@ fn parse_expr_infix_apply(
   all_tokens: List<Token>,
   root: GrammarRoot,
   table: ParseTable,
-  prov: ParseProvenanceState
+  prov: ParseProvenanceState,
+  recognize: Bool
 ) -> ParseExprResult {
-  match parse_expr_terminal(token_class: grammar_infix_row_class(row: row), stamp: StampClass, tokens: tokens, table: table, prov: prov) {
+  match parse_expr_terminal(token_class: grammar_infix_row_class(row: row), stamp: StampClass, tokens: tokens, table: table, prov: prov, recognize: recognize) {
     ParseExprRejected { diagnostics: _, table: table1 } =>
       ParseExprAccepted { remaining: tokens, captured: lhs, diagnostics: diagnostics, prov: prov, table: table1 }
     ParseExprAccepted { remaining: after_operator, captured: operator, diagnostics: _, prov: prov1, table: table1 } =>
@@ -4823,12 +5009,12 @@ fn parse_expr_infix_apply(
         all_tokens: all_tokens,
         root: root,
         table: table1,
-        prov: prov1
+        prov: prov1, recognize: recognize
       ) {
         ParseExprRejected { diagnostics: _, table: table2 } =>
           ParseExprAccepted { remaining: tokens, captured: lhs, diagnostics: diagnostics, prov: prov, table: table2 }
         ParseExprAccepted { remaining: rest, captured: rhs, diagnostics: rhs_diags, prov: prov2, table: table2 } =>
-          let stamped = parse_stamp_infix_application(left: lhs, operator: operator, right: rhs, prov: prov2)
+          let stamped = parse_stamp_infix_application(left: lhs, operator: operator, right: rhs, prov: prov2, recognize: recognize)
           parse_expr_infix_continue(
             table_expr: table_expr,
             min_power: min_power,
@@ -4839,7 +5025,7 @@ fn parse_expr_infix_apply(
             all_tokens: all_tokens,
             root: root,
             table: table2,
-            prov: stamped.prov
+            prov: stamped.prov, recognize: recognize
           )
       }
   }
@@ -4869,7 +5055,8 @@ fn parse_expr(
     all_tokens: all_tokens,
     root: root,
     table: table,
-    prov: prov
+    prov: prov,
+    recognize: false
   )
 }
 
@@ -5053,7 +5240,8 @@ fn parse_production_run(
             all_tokens: tokens,
             root: root,
             table: table,
-            prov: prov
+            prov: prov,
+            recognize: false
           )
           match parse_expr_result_table(result: parsed).refusal {
             Present { value: refusal } =>
@@ -5126,7 +5314,7 @@ fn parse_production_artifact(
   captured: Node,
   prov: ParseProvenanceState
 ) -> ParseArtifact {
-  let stamped = parse_wrap_production_captured(production: production, captured: captured, prov: prov)
+  let stamped = parse_wrap_production_captured(production: production, captured: captured, prov: prov, recognize: false)
   ParseArtifact { tree: stamped.node, facts: stamped.prov.facts, alloc: stamped.prov.alloc }
 }
 
