@@ -1435,8 +1435,17 @@ fn shell_channel_realized_by_target(c: ShellResultChannel, target: RenderTarget)
   if shell_channel_is_capture_accounting(c: c) {
     target_is_rust(target: target)
   } else if c == ShellChanOverran || c == ShellChanWallDeadlineSeconds {
-    // @ref(gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall::compiled_shell_leg_deadline_enforcement_stall)
-    false
+    // NOW REALIZED ON THE RUST TARGET. The compiled shell lowering (emit_shell_call, the
+    // `deadline_taken` branch in 05_emit_rust.dag) arms a per-leg process-group kill on the
+    // declared `wall_deadline`: it spawns the argv with process_group(0), drains stdout/stderr on
+    // reader threads, and runs a single deadline timer that on trip SIGKILLs the group via
+    // libc::killpg (the target crate carries libc) and sets `overran` true; exit_code/success on an
+    // overrun come from the `__overran` binding (exit_code -1), never from a synthesized status, and
+    // `wall_deadline_seconds` echoes the declared ceiling, mirroring the interpreter's
+    // map_shell_outputs. A non-rust target has no route to those group-kill primitives (they live in
+    // the stage0 runtime), so it stays unrealized there and the emit gate still refuses it loudly.
+    // @ref(gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline::a_compiled_shell_leg_runs_past_its_declared_wall_deadline)
+    target_is_rust(target: target)
   } else {
     target_renders_shell_transport(target: target)
   }

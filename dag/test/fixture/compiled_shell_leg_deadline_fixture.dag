@@ -1,0 +1,90 @@
+module test.fixture.compiled_shell_leg_deadline_fixture
+
+// WITNESS FIXTURE for gunbc.recurring_failure_mode.a_compiled_shell_leg_runs_past_its_declared_wall_deadline
+// (the class formerly carried as the now-reached stall gunbc.guarantee_stall.compiled_shell_leg_deadline_enforcement_stall).
+//
+// The class (formerly a guarantee_stall row) demanded that a COMPILED operation whose transport declares `wall_deadline` as
+// Present is run over a command that sleeps longer than that ceiling and answers the overrun
+// channel at the ceiling with the command gone, while the same operation declaring no ceiling keeps
+// the behaviour it had before the field existed. The population members named by the class
+// (extdeps.ssh.session / extdeps.ssh.password_session ExecPortableWords*) shell out to the `ssh`
+// binary, so wet-running them needs a remote host and would make the witness spawn processes it
+// does not own. This fixture is the same emitted shell lowering (emit_shell_call, the
+// `deadline_taken` branch) over a LOCAL command: `argv: ["sleep", client_args]`. It carries NO
+// mock_response, so unlike the hermetic shell ops it really spawns `sleep`; the wet witness compiles
+// this module to Rust, builds the emitted crate, and drives the operation, so it exercises the
+// COMPILED kill path (process_group(0) + single deadline timer + libc::killpg), not the interpreter.
+//
+// Why no `wall_deadline_seconds: Optional<Second>` output channel: the compiled shell-leg kill is
+// keyed on the `overran` channel alone (deadline_taken in emit_shell_call), so the ceiling-echo
+// channel is not needed to exercise the lowering. `Optional<Second>` in an operation RETURN is
+// rendered from resolved_type(op_node), which has already expanded the zero-param alias `Second` to
+// its right-hand side and lost the authored source span the renderer's zero-param alias peel reads;
+// it emits `Optional<Second<Time, One, Nat>>` (E0107 + E0425). That rendering defect is owned by
+// gunbc.plans.derived_types_keep_their_name (its own leaf); this fixture stays inside the kill-path
+// boundary the class actually demands. The ceiling echo on the wire is separately covered by the
+// interpreter's SshSessionExecOutcome decode tests.
+import std.types { Bool, Int, List, String, Unit }
+import std.measure { Second, second }
+import std.optional { Optional, Absent, Present }
+
+service compiled.shell.leg.deadline.fixture {
+  operation ExecOverrunProbe {
+    requires opaque
+    input { client_args: List<String>, wall_deadline: Optional<Second> }
+    output {
+      exit_code: Int from "exit_code"
+      success: Bool from "exit_success"
+      stdout: String from "stdout"
+      stderr: String from "stderr"
+      overran: Bool from "overran"
+    }
+    transport shell {
+      argv: ["sleep", client_args]
+      // THE TRANSPORT DECLARES THE CEILING, exactly as the ssh session ops do (review 96999). The
+      // compiled lowering arms the per-leg group kill because THIS block says so. A call that passes
+      // wall_deadline = Absent has no ceiling: no process group, no timer, no kill, overran stays
+      // false, and the command runs to completion -- the behaviour it had before the field existed.
+      wall_deadline: wall_deadline
+    }
+    exit {
+      0 => Unit
+      nonzero => String "compiled shell leg deadline probe failed"
+    }
+  }
+}
+
+// WET, AND IT HAS TO BE: whether the compiled lowering keeps its promise is a fact about the child
+// that was spawned and killed, not about the module. These `test fn`s are the durable claim; the
+// COMPILED path -- the whole point of the class -- is witnessed by building the emitted crate
+// and driving the operation, not by the interpreter (which already enforced the ceiling and so would
+// not discriminate the fix). There is no mock_response, so this module is excluded from hermetic
+// discovery; it is not enrolled in any CI lane (gunbc CI executes no claims). Local recipe:
+//   gunbc compile --source-root dag --entry \
+//     dag/test/fixture/compiled_shell_leg_deadline_fixture.dag --target rust --output-dir <out>,
+//   build the emitted crate and run its operation once with wall_deadline Present(second 1) over
+//   `sleep 5` and once with wall_deadline Absent over `sleep 0`; it spawns only `sleep`, its own
+//   child. See the PR comment for the executed GREEN verdicts.
+
+// DISCRIMINATING RED: the transport declares the ceiling Present(second 1) and the
+// command sleeps past it. The compiled lowering arms the per-leg process group, runs ONE timer to the
+// ceiling, SIGKILLs the whole group (libc::killpg) and answers the overrun channel true with exit_code
+// -1 and success false, returning at the ceiling (~1s) rather than after the command's own 5s. Remove
+// the compiled deadline branch (the gate in shell_channel_realized_by_target) and this is RED: sleep 5
+// runs to completion, overran stays false, and the declared ceiling is not kept.
+test fn ceiling_overrun_kills_the_leg_and_reports_the_ceiling() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
+    client_args: ["5"], wall_deadline: Present { value: second(count: 1) })
+  r.overran && r.exit_code == -1 && !r.success
+}
+
+// POSITIVE CONTROL -- the class's other half ("the same operation declaring no ceiling keeps the
+// behaviour it had before the field existed"): with wall_deadline Absent there is no process group, no
+// timer, no kill; `sleep 0` runs and exits 0, overran false, success true. Green before and after the
+// fix, so the red above is caused by the ceiling path and not by the operation's shape, a hang, or a
+// crash.
+test fn no_ceiling_keeps_the_pre_field_behaviour() -> Bool {
+  let r = compiled.shell.leg.deadline.fixture.ExecOverrunProbe(
+    client_args: ["0"], wall_deadline: Absent)
+  !r.overran && r.success && r.exit_code == 0
+}
