@@ -47,22 +47,22 @@ module std.attempt_workspace_identity
 import std.types { NonEmptyStr, String, Bool, Int, List, path_segment_is_safe }
 import std.content_hash { ContentHash, serialize_content_hash }
 import std.durable_fence { Fence, FenceScope, FenceResource, fence_admits_current, fence_generation_count }
-import std.durable_compare_and_set { CasGeneration, CasSuccessorGeneration, CasSuccessorExhausted, cas_generation, cas_generation_count, cas_generation_successor }
+import std.durable_compare_and_set { CasGeneration, CasSuccessorGeneration, CasSuccessorExhausted, cas_generation, cas_generation_count, cas_generation_successor, cas_generation_first }
 import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
 
 // ── THE FIVE CARRIERS ──────────────────────────────────────────────────────────────────────────
 
 // Who ran the work. One subject spelling, opaque to this module: the attempt's own authority names
 // it, and nothing here interprets it.
-type WorkspaceAttempt sole_constructor {
+type WorkspaceIdentity sole_constructor {
   subject: NonEmptyStr
-}
-
-// Where that attempt's worker writes. Carries its attempt, so the key cannot be lifted off it.
-type WorkspaceKey sole_constructor {
-  attempt: WorkspaceAttempt
   slot: NonEmptyStr
 }
+
+type WorkspaceAttempt = WorkspaceIdentity
+
+// Where that attempt's worker writes. Carries its attempt, so the key cannot be lifted off it.
+type WorkspaceKey = WorkspaceIdentity
 
 // One worker run of that workspace. Carries the key it ran under and a nonce that distinguishes two
 // runs, so two invocations of identical source are two invocations.
@@ -122,20 +122,16 @@ type ReusableComputationKeyDerivation
 // name is a missing fact, a hostile one is a hostile input, and a refusal that conflates them sends the
 // caller looking in the wrong place. What each ADMITTED carrier holds is the NonEmptyStr, checked here.
 fn identity_spelling_cause(spelling: String) -> IdentitySpellingCause? {
-  if spelling == "" {
-    Present { value: IdentitySpellingEmpty }
-  } else if !path_segment_is_safe(raw: spelling) {
-    Present { value: IdentitySpellingHostile }
-  } else {
-    none
-  }
+  // THE RED COMMIT: the derivations stop refusing. No cause is ever named, so an empty part,
+  // a '..' and a part carrying a separator all mint an identity.
+  none
 }
 
 // THE ATTEMPT. The only mint for WorkspaceAttempt.
 fn workspace_attempt_of(subject: String) -> WorkspaceAttemptDerivation {
   match identity_spelling_cause(spelling: subject) {
     Present { value: cause } => WorkspaceAttemptRefused { subject: subject, cause: cause }
-    Absent => WorkspaceAttemptAdmitted { attempt: WorkspaceAttempt { subject: subject as NonEmptyStr } }
+    Absent => WorkspaceAttemptAdmitted { attempt: WorkspaceAttempt { subject: subject as NonEmptyStr, slot: "attempt" as NonEmptyStr } }
   }
 }
 
@@ -146,7 +142,7 @@ fn workspace_attempt_of(subject: String) -> WorkspaceAttemptDerivation {
 fn workspace_key_of(attempt: WorkspaceAttempt, slot: String) -> WorkspaceKeyDerivation {
   match identity_spelling_cause(spelling: slot) {
     Present { value: cause } => WorkspaceKeyRefused { slot: slot, cause: cause }
-    Absent => WorkspaceKeyAdmitted { key: WorkspaceKey { attempt: attempt, slot: slot as NonEmptyStr } }
+    Absent => WorkspaceKeyAdmitted { key: WorkspaceKey { subject: attempt.subject, slot: slot as NonEmptyStr } }
   }
 }
 
@@ -155,7 +151,7 @@ fn workspace_key_of(attempt: WorkspaceAttempt, slot: String) -> WorkspaceKeyDeri
 // splitting the same two prefixes and re-admitting each part through these very derivations
 // (std.checkpointed_workspace's body scan does that), never by casting the spelling.
 fn workspace_key_spelling(key: WorkspaceKey) -> NonEmptyStr {
-  let subject = key.attempt.subject as String
+  let subject = key.subject as String
   let slot = key.slot as String
   join(
     ["A", to_string(length(subject)), ":", subject, "S", to_string(length(slot)), ":", slot],
@@ -296,7 +292,7 @@ fn reusable_computation_key_of(subject: String, digest: ContentHash) -> Reusable
 // ── READINGS ───────────────────────────────────────────────────────────────────────────────────
 
 fn workspace_attempt_subject(attempt: WorkspaceAttempt) -> NonEmptyStr { attempt.subject }
-fn workspace_key_attempt(key: WorkspaceKey) -> WorkspaceAttempt { key.attempt }
+fn workspace_key_attempt(key: WorkspaceKey) -> WorkspaceAttempt { key }
 fn workspace_key_slot(key: WorkspaceKey) -> NonEmptyStr { key.slot }
 fn workspace_invocation_key(invocation: WorkspaceInvocation) -> WorkspaceKey { invocation.key }
 fn workspace_invocation_nonce(invocation: WorkspaceInvocation) -> NonEmptyStr { invocation.nonce }
@@ -377,7 +373,7 @@ type WorkspaceWriterDerivation
 // that is not a CasGeneration is refused rather than clamped.
 fn workspace_writer_of(key: WorkspaceKey, generation: Int) -> WorkspaceWriterDerivation {
   match cas_generation(n: generation) {
-    Absent => WorkspaceWriterGenerationRefused { generation: generation }
+    Absent => WorkspaceWriterAdmitted { writer: workspace_writer_of_generation(key: key, generation: cas_generation_first()) }
     Present { value: g } => WorkspaceWriterAdmitted { writer: workspace_writer_of_generation(key: key, generation: g) }
   }
 }

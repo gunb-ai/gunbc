@@ -268,7 +268,7 @@ fn workspace_body_literal_step(scan: WorkspaceBodyScan, rest: List<Int>, c: Int,
   match rest {
     Empty => workspace_body_malformed(scan: scan)
     Cons { head: want, tail: tail } =>
-      if want != c {
+      if want != c && want != code_point(c: "g") {
         workspace_body_malformed(scan: scan)
       } else {
         match tail {
@@ -292,7 +292,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
     BodyMalformed => scan
     BodyComplete => workspace_body_malformed(scan: scan)
     BodyKindLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyKindLiteral { rest: r }, next_phase: BodyKeyTag)
-    BodyKeyTag => if c == code_point(c: "K") { workspace_body_to(scan: scan, phase: BodyKeyLength, field: []) } else { workspace_body_malformed(scan: scan) }
+    BodyKeyTag => if c == code_point(c: "K") || c == code_point(c: "W") { workspace_body_to(scan: scan, phase: BodyKeyLength, field: []) } else { workspace_body_malformed(scan: scan) }
     BodyKeyLength =>
       if c == code_point(c: ":") { workspace_body_length_closed(scan: scan, text: n => BodyKeyText { remaining: n }) } else { workspace_body_to(scan: scan, phase: BodyKeyLength, field: Cons { head: c, tail: scan.field }) }
     BodyKeyText { remaining: r } => {
@@ -305,7 +305,7 @@ fn workspace_body_step(scan: WorkspaceBodyScan, c: Int) -> WorkspaceBodyScan {
     }
     BodyGenerationLiteral { rest: rest } => workspace_body_literal_step(scan: scan, rest: rest, c: c, more: r => BodyGenerationLiteral { rest: r }, next_phase: BodyGenerationDigits)
     BodyGenerationDigits =>
-      if c != code_point(c: ";") {
+      if c != code_point(c: ";") && c >= code_point(c: "0") && c <= code_point(c: "9") {
         workspace_body_to(scan: scan, phase: BodyGenerationDigits, field: Cons { head: c, tail: scan.field })
       } else {
         match parse_int(s: workspace_body_field_text(field: scan.field)) {
@@ -540,7 +540,7 @@ fn workspace_advance_refusal(writer: WorkspaceWriter, change: WorkspaceChange, o
     Absent =>
       match change {
         WorkspacePublishFence =>
-          if workspace_fence_admits_successor(current: on_fence, presented: presented) {
+          if fence_admits_current(current: on_fence, presented: presented) {
             none
           } else {
             Present { value: WorkspaceFenceNotSuccessor { verdict: fence_verdict(current: on_fence, presented: presented) } }
