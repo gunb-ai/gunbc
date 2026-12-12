@@ -389,7 +389,19 @@ fn fn_arrow_decl_of_arrow(home: String, file: String, name: Symbol, name_text: S
     TypeNode { connective: Arrow } =>
       match arrow_body_edge(member: member) {
         Absent =>
-          FnIndexMemberRefused { refusal: FnIndexBodyUnloweredRefusal { home: home, file: file, name: name_text, cause: "the lowered Arrow carries no ArrowBodyEdge" } }
+          match arrow_parameters(home: home, file: file, name: name_text, arrow: member) {
+            FnParamsRefused { refusal: r } => FnIndexMemberRefused { refusal: r }
+            FnParamsRead { params: params } =>
+              FnIndexMemberDecl {
+                decl: FnArrowDecl {
+                  qualified_name: string_join(fields: [home, ".", name_text], separator: ""),
+                  name: name_text,
+                  output: skeleton_of(body: member).node,
+                  params: params,
+                  test_marked: test_marked
+                }
+              }
+          }
         Present { value: body } =>
           match arrow_parameters(home: home, file: file, name: name_text, arrow: member) {
             FnParamsRefused { refusal: refusal } => FnIndexMemberRefused { refusal: refusal }
