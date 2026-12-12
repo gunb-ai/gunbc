@@ -61,6 +61,7 @@ import v2.extdeps.languages.dag {
   namespace_graft_namespace_body_members_onto,
   namespace_graft_namespace_body_node,
   namespace_graft_node_is_module_body,
+  service_payload_node_is_marked,
   namespace_graft_spine_body_optional,
   namespace_graft_unwrap_module_working_root,
   parse_production_captured_child_optional,
@@ -454,6 +455,20 @@ fn namespace_graft_partition_decl_units(units: List<Node>) -> NamespaceGraftDecl
 // two Named atoms -- and a service prefix's marked NAMESPACE BODY, which carries the module-body
 // identity and so must be kept before the production-shell test, which reads any identity as parse
 // machinery and would drop it.
+// A SERVICE OR RESOURCE INTERFACE IS CARRIED CONTENT TOO, FOR THE SAME REASON. Its leaf is the lowering's
+// marked `service_payload` (v2.extdeps.languages.dag service_payload_node), stamped with the same
+// provenance vocabulary the module body uses -- an identity atom under
+// grammar_production_identity_node_projection -- so the production-shell test reads that stamp as parse
+// machinery and drops the edge. A dotted service survives that drop only because lowering also gives it a
+// `<realization>` sibling whose every prefix is a marked namespace body (body_lower_service_node_image),
+// which the arm above keeps; a service that authors no realization facts, and EVERY resource (whose
+// body_lower_resource_decl passed only its capabilities to that builder), have that interface edge as
+// their only content edge, so dropping it leaves the shell neither a collected unit nor a flattened member
+// and the conservation check refuses the module (^namespace_graft_body_dissolved_refused). Keeping the edge
+// is what the marked body already gets: the payload's operation entries reach the grafted body as a Named
+// member, exactly as a dotted service's operations reach it inside its marked prefix body. Being kept is
+// not being a body: namespace_graft_node_is_module_body stays false on a payload, so it never merges with a
+// same-named namespace and never opens a scope.
 fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
   match edge.label {
     StructuralLabel { label: _ } => false
@@ -461,6 +476,8 @@ fn namespace_graft_keep_flattened_member_edge(edge: Edge) -> Bool {
       if parse_tree_projection_edge(name: sym) {
         false
       } else if namespace_graft_node_is_module_body(node: edge.target) {
+        true
+      } else if service_payload_node_is_marked(node: edge.target) {
         true
       } else if namespace_graft_target_is_production_shell(edge: edge) {
         false

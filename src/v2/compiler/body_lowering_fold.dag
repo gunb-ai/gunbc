@@ -101,7 +101,16 @@ import v2.std.node { node_same_occurrence, positional_child_target_nodes, conten
 
 import std.types { Map, List }
 import std.resource_contract { ResourceKind, ResourceMode }
-import v2.std.resource_declaration { resource_kind_of_label, resource_mode_of_label }
+import v2.std.resource_declaration {
+  resource_contract_acquire_label,
+  resource_contract_expires_label,
+  resource_contract_kind_label,
+  resource_contract_mode_label,
+  resource_contract_release_label,
+  resource_contract_root_label,
+  resource_kind_of_label,
+  resource_mode_of_label
+}
 import std.optional {
   Absent,
   Optional,
@@ -12510,9 +12519,12 @@ fn body_lower_service_spine_edge(shell: Node, path: List<Symbol>, leaf: Node) ->
 // the same kw-then-ident name and input/output blocks), so a capability is an operation Arrow on the
 // payload exactly as a service's operation is, and the declaration node is the service's
 // Conj { Name: payload } shape. Its kind, mode, expires and acquire entries are read here against
-// their homes (v2.std.resource_declaration) and refuse at the entry when they do not inhabit them, but
-// they are NOT carried: no consumer reads them yet, so only the declaration's name rides on the
-// captured DeclaredResource. That gap is declared, with its trigger, as gunbc.recurring_failure_mode
+// their homes (v2.std.resource_declaration) and refuse at the entry when they do not inhabit them, and
+// every admitted one is CARRIED: it rides the declaration's <resource-contract> mirror
+// (body_lower_resource_node), so the grafted body holds the contract the lowering checked and the
+// conservation check can count the declaration as carried. What the mirror does not settle is the CAPTURE:
+// only the declaration's name rides on the captured DeclaredResource, and no consumer reads a contract
+// value yet -- that half stays declared, with its trigger, as gunbc.recurring_failure_mode
 // resource_contract_validated_but_not_carried. Nothing is skipped: every entry is read or the
 // declaration refuses at the entry.
 // `kind` and `mode` are required because every live declaration authors both and no default for
@@ -12525,11 +12537,22 @@ type BodyLowerResourceAcc {
   expires: Optional<Bool>,
   acquire_read: Bool,
   release_read: Bool,
+  contract: List<Edge>,
 }
 
 type BodyLowerResource {
   name: Symbol,
   capabilities: List<Edge>,
+  contract: List<Edge>,
+}
+
+// ONE VALIDATED CONTRACT ENTRY, keyed by the surface keyword it was authored under. The entry SHELL rides
+// as lowering read it -- the same node the validator refused at, so what arrives in the mirror is what was
+// checked, with no second encoding of `kind: Observation` or `acquire { hermetic }` to drift from the
+// grammar (v2.extdeps.languages.dag dag_grammar_resource_body_entry_expr is the one authority on those
+// spellings).
+fn body_lower_resource_contract_entry(label: Symbol, entry: Node) -> Edge {
+  Edge { label: Authored { name: label }, target: entry, declaration: NotADeclaration }
 }
 
 fn body_lower_resource_entry_refused<T>(reason: Symbol, entry: Node) -> Outcome<T> {
@@ -12585,7 +12608,7 @@ fn body_lower_resource_with_kind(a: BodyLowerResourceAcc, entry: Node) -> Outcom
           match resource_kind_of_label(label: label) {
             Absent => body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_value_unknown, entry: entry)
             Present { value: k } =>
-              outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: optional_present(value: k), mode: a.mode, expires: a.expires, acquire_read: a.acquire_read, release_read: a.release_read })
+              outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: optional_present(value: k), mode: a.mode, expires: a.expires, acquire_read: a.acquire_read, release_read: a.release_read, contract: list_snoc_item(xs: a.contract, item: body_lower_resource_contract_entry(label: resource_contract_kind_label(), entry: entry)) })
           }
       }
   }
@@ -12601,7 +12624,7 @@ fn body_lower_resource_with_mode(a: BodyLowerResourceAcc, entry: Node) -> Outcom
           match resource_mode_of_label(label: label) {
             Absent => body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_value_unknown, entry: entry)
             Present { value: m } =>
-              outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: optional_present(value: m), expires: a.expires, acquire_read: a.acquire_read, release_read: a.release_read })
+              outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: optional_present(value: m), expires: a.expires, acquire_read: a.acquire_read, release_read: a.release_read, contract: list_snoc_item(xs: a.contract, item: body_lower_resource_contract_entry(label: resource_contract_mode_label(), entry: entry)) })
           }
       }
   }
@@ -12615,9 +12638,9 @@ fn body_lower_resource_with_expires(a: BodyLowerResourceAcc, entry: Node) -> Out
         Absent => body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_entry_unread, entry: entry)
         Present { value: token } =>
           if token == ^dag_token_kw_true {
-            outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: optional_present(value: true), acquire_read: a.acquire_read, release_read: a.release_read })
+            outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: optional_present(value: true), acquire_read: a.acquire_read, release_read: a.release_read, contract: list_snoc_item(xs: a.contract, item: body_lower_resource_contract_entry(label: resource_contract_expires_label(), entry: entry)) })
           } else if token == ^dag_token_kw_false {
-            outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: optional_present(value: false), acquire_read: a.acquire_read, release_read: a.release_read })
+            outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: optional_present(value: false), acquire_read: a.acquire_read, release_read: a.release_read, contract: list_snoc_item(xs: a.contract, item: body_lower_resource_contract_entry(label: resource_contract_expires_label(), entry: entry)) })
           } else {
             body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_entry_unread, entry: entry)
           }
@@ -12632,7 +12655,7 @@ fn body_lower_resource_with_acquire(a: BodyLowerResourceAcc, entry: Node) -> Out
     match body_lower_resource_acquire_claims_hermetic_optional(entry: entry) {
       Absent => body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_entry_unread, entry: entry)
       Present { value: _ } =>
-        outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: a.expires, acquire_read: true, release_read: a.release_read })
+        outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: a.expires, acquire_read: true, release_read: a.release_read, contract: list_snoc_item(xs: a.contract, item: body_lower_resource_contract_entry(label: resource_contract_acquire_label(), entry: entry)) })
     }
   }
 }
@@ -12641,7 +12664,7 @@ fn body_lower_resource_with_release(a: BodyLowerResourceAcc, entry: Node) -> Out
   if a.release_read {
     body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_entry_repeated, entry: entry)
   } else {
-    outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: a.expires, acquire_read: a.acquire_read, release_read: true })
+    outcome_accepted(value: BodyLowerResourceAcc { capabilities: a.capabilities, capability_shells: a.capability_shells, kind: a.kind, mode: a.mode, expires: a.expires, acquire_read: a.acquire_read, release_read: true, contract: list_snoc_item(xs: a.contract, item: body_lower_resource_contract_entry(label: resource_contract_release_label(), entry: entry)) })
   }
 }
 
@@ -12655,7 +12678,7 @@ fn body_lower_resource_with_capability(a: BodyLowerResourceAcc, entry: Node) -> 
       Present { value: _ } =>
         outcome_rejected(d: body_lower_diagnostic(reason: ^body_lowering_reason_resource_capability_realization_unconsumed, n: entry))
       Absent =>
-        outcome_accepted(value: BodyLowerResourceAcc { capabilities: list_snoc_item(xs: a.capabilities, item: op.edge), capability_shells: list_snoc_item(xs: a.capability_shells, item: entry), kind: a.kind, mode: a.mode, expires: a.expires, acquire_read: a.acquire_read, release_read: a.release_read })
+        outcome_accepted(value: BodyLowerResourceAcc { capabilities: list_snoc_item(xs: a.capabilities, item: op.edge), capability_shells: list_snoc_item(xs: a.capability_shells, item: entry), kind: a.kind, mode: a.mode, expires: a.expires, acquire_read: a.acquire_read, release_read: a.release_read, contract: a.contract })
     }
   })
 }
@@ -12694,7 +12717,7 @@ fn body_lower_resource_read(shell: Node) -> Outcome<BodyLowerResource> {
           bind_outcome(
             o: fold(
               body_lower_service_member_shells(root: captured),
-              init: outcome_accepted(value: BodyLowerResourceAcc { capabilities: Empty, capability_shells: Empty, kind: Absent, mode: Absent, expires: Absent, acquire_read: false, release_read: false }),
+              init: outcome_accepted(value: BodyLowerResourceAcc { capabilities: Empty, capability_shells: Empty, kind: Absent, mode: Absent, expires: Absent, acquire_read: false, release_read: false, contract: Empty }),
               f: fn(acc, entry) { body_lower_resource_entry(acc: acc, entry: entry) }
             ),
             f: fn(a) { body_lower_resource_finish(shell: shell, name: name, a: a) }
@@ -12717,15 +12740,47 @@ fn body_lower_resource_finish(shell: Node, name: Symbol, a: BodyLowerResourceAcc
           match a.mode {
             Absent => body_lower_resource_entry_refused(reason: ^body_lowering_reason_resource_entry_missing, entry: shell)
             Present { value: _ } =>
-              outcome_accepted(value: BodyLowerResource { name: name, capabilities: a.capabilities })
+              outcome_accepted(value: BodyLowerResource { name: name, capabilities: a.capabilities, contract: a.contract })
           }
       }
   }
 }
 
+// A RESOURCE LOWERS TO ITS INTERFACE AND ITS CONTRACT, the same two spines a service node has
+// (body_lower_service_node_image): the capability payload under its own name, and -- since no resource
+// authors realization facts -- a MIRROR of the same path under <resource-contract> carrying every contract
+// entry the validators admitted. The mirror is what carries the declaration: an admitted resource whose
+// entries were only checked had NO content edge at all when it authored no capability, the graft's flatten
+// found nothing under its shell, and the conservation check refused the whole module as a dissolved body
+// (^namespace_graft_body_dissolved_refused -- the reading at dag/std/realization_measurement.dag:108).
+// The mirror root is the resource's own, never <realization>: a resource's contract is not a realization
+// fact, and a reader that wants one must say so (v2.std.resource_declaration
+// resource_contract_root_label).
+fn body_lower_resource_node(shell: Node, name: Symbol, capabilities: List<Edge>, contract: List<Edge>) -> Node {
+  let interface = body_lower_service_spine_edge(shell: shell, path: [name], leaf: service_payload_node(edges: capabilities, source: shell))
+  node_with_occurrence_id(
+    kind: TypeNode { connective: Conj },
+    children: if count(contract) == 0 {
+      [interface]
+    } else {
+      concat(
+        [interface],
+        [
+          body_lower_service_spine_edge(
+            shell: shell,
+            path: Cons { head: resource_contract_root_label(), tail: [name] },
+            leaf: node_synthetic(kind: TypeNode { connective: Conj }, children: contract)
+          )
+        ]
+      )
+    },
+    occurrence_id: shell.occurrence_id
+  )
+}
+
 fn body_lower_resource_decl(shell: Node) -> Outcome<BodyLowering> {
   bind_outcome(o: body_lower_resource_read(shell: shell), f: fn(r) {
-    body_lowering_lowered(o: outcome_accepted(value: body_lower_service_node(shell: shell, service_path: [r.name], operations: r.capabilities, realization: optional_absent())))
+    body_lowering_lowered(o: outcome_accepted(value: body_lower_resource_node(shell: shell, name: r.name, capabilities: r.capabilities, contract: r.contract)))
   })
 }
 
