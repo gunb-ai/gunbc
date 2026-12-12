@@ -21,7 +21,7 @@ import gunbc.instruments.interpreted_serve_parity_probe {
 // (gunbc.instruments.interpreted_serve_parity_probe interpreted_serve_parity_judge). No comparison
 // rule is written here; only bytes vary.
 //
-// THE FIVE REDS AND THE HELD STEM, one per instrument label (gunbc.instrument_targets):
+// THE REDS AND THE HELD STEMS, one per instrument label (gunbc.instrument_targets):
 //   held                 -- both arms answer each route alike; the first boot commits the entry, the
 //                           restart reuses it and records neither resolve nor typing. HELD.
 //   red-status           -- the restart answers one route 500 where the fresh start answered 200.
@@ -35,6 +35,15 @@ import gunbc.instruments.interpreted_serve_parity_probe {
 //                           reused this node's stored product. DID-NOT-HOLD.
 //   red-boot-exit        -- a door exits before any exchange. SUBJECT-UNREACHED: two deaths are not
 //                           parity between answers, so the run refuses rather than comparing.
+//   freshness-409-fresh  -- the FRESH start answers one route with the stored product's bytes under a
+//                           409, the status the route's own freshness law puts on a served document whose
+//                           observation is older than the newest event. HELD: the answer is identical, and
+//                           the reader's report line says what it accepted.
+//   freshness-409-stored -- the same, with the 409 on the STORED product's arm instead: the other arm of
+//                           the one exception, witnessed on its own so the exception cannot be a one-sided
+//                           special case for whichever arm the first srv1 run happened to refuse. HELD.
+//   red-freshness-503    -- identical bytes, but the status is 503. DID-NOT-HOLD: the exception is
+//                           200-against-409 and nothing else, so a refusal is never accepted as parity.
 // Each stem's required verdict is `canned_arm_expectation` (0 held, 1 did-not-hold, 2
 // subject-unreached), so a judgment that stopped discriminating fails a label instead of passing a
 // parity it never exercised.
@@ -65,10 +74,46 @@ fn canned_arm_expectation(entry: String, fixture: String) -> Int {
     0
   } else if fixture == "red-boot-exit" {
     2
-  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" {
+  } else if fixture == "red-status" || fixture == "red-body" || fixture == "red-no-reuse-line" || fixture == "red-no-commit-line" || fixture == "red-freshness-503" {
     1
+  } else if fixture == "clock-only-differs" {
+    // The one member this reader normalises, witnessed on its own: both arms answer 200 and their
+    // /instance.json bodies differ ONLY in role_singleton_self_report's observed_at_unix_millis, which
+    // the door fills from clock_unix_millis_read once per request. The instrument must HOLD that, and
+    // `canned_arm_note` requires it to say that it normalised -- a held verdict that quietly ignored the
+    // difference is the same green as one that judged it, and only the sentence tells them apart.
+    0
+  } else if fixture == "red-instance-other-member" {
+    // The same document with a DIFFERENT member changed -- `stage` reads dev in the stored boot. The
+    // normalisation is one member wide, so this is a real divergence between the two products and must
+    // refuse, naming where the two texts part company.
+    1
+  } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
+    // The two arms of the reader's one exception, each with its own stem: the observed srv1 shape (the
+    // FRESH start pays the 409) and its mirror (the STORED product pays it). Each is expected to HOLD --
+    // these are positive controls on the exception, and the report line is what shows the reader accepted
+    // the difference knowingly rather than not seeing it.
+    0
   } else {
     2
+  }
+}
+
+// WHAT THE READER MUST HAVE SAID, in the report it prints, for this stem to count as held. A stem that
+// passes BY ACCEPTING something is only discriminating if the instrument states what it accepted: a
+// silence here is a DID-NOT-HOLD in the host, even when the verdict is the one expected. Each required
+// fragment is a phrase from the sentence the reader owns for that exception, so the check is on the
+// sentence's content, not on its mere existence. "" is the stem that owes no sentence: it expects the
+// arms to agree outright, and the report must then say it accepted nothing.
+fn canned_arm_note(entry: String, fixture: String) -> String {
+  if fixture == "clock-only-differs" {
+    "clock_unix_millis_read"
+  } else if fixture == "freshness-409-fresh" {
+    "answered 409 from the fresh start"
+  } else if fixture == "freshness-409-stored" {
+    "answered 409 from the stored product"
+  } else {
+    ""
   }
 }
 
@@ -93,8 +138,21 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
   let health = "S 200|{\"status\": \"ok\", \"service\": \"gunbc-roadmap\", \"surface_bundle_identity\": \"surface-digest\"}"
   let projection = "S 200|{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"]}"
   let stale_projection = "S 200|{\"projection\": \"roadmap\", \"nodes\": [\"demand-stale-program-image\"]}"
-  let instance = "S 200|{\"instance\": \"srv1-live\", \"stage\": \"prod\"}"
+  // /instance.json as DashboardInstanceHandler really answers it: dashboard_instance_served_json appends
+  // role_singleton_self_report, whose observed_at_unix_millis is a per-request clock reading. The canned
+  // bodies carry that member in the shape the emitter writes it (json_kv with json_int), so the stems
+  // below differ in the member the instrument normalises and in one it must not.
+  let instance = "S 200|{\"instance\": \"srv1-live\", \"stage\": \"prod\", \"role_singleton_self_report\": {\"schema\": \"role-singleton-self-report\", \"host\": \"srv1\", \"observed_at_unix_millis\": 1734567890123, \"reading\": \"on_the_host_itself\"}}"
+  let instance_clock_moved = "S 200|{\"instance\": \"srv1-live\", \"stage\": \"prod\", \"role_singleton_self_report\": {\"schema\": \"role-singleton-self-report\", \"host\": \"srv1\", \"observed_at_unix_millis\": 1734567999456, \"reading\": \"on_the_host_itself\"}}"
+  let instance_other_member = "S 200|{\"instance\": \"srv1-live\", \"stage\": \"dev\", \"role_singleton_self_report\": {\"schema\": \"role-singleton-self-report\", \"host\": \"srv1\", \"observed_at_unix_millis\": 1734567890123, \"reading\": \"on_the_host_itself\"}}"
   let projection_refused = "S 503|the projection is unavailable"
+  // The SAME projection bytes under another status. The freshness law of
+  // gunbc.roadmap.roadmap_served_observation replaces a served response's status and carries its body
+  // over unchanged, so these two lines are what a boot answers when the served-observation index trails
+  // the instance's event carrier: the document it would have served at 200, under a 409. The 503 twin is
+  // the shape a REFUSAL with identical bytes would take -- the case the exception must not swallow.
+  let projection_stale_409 = "S 409|{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"]}"
+  let projection_same_503 = "S 503|{\"projection\": \"roadmap\", \"nodes\": [\"demand-serve-program-image\"]}"
   let announce = concat("R ", announcement_line(entry: entry))
   let store_miss = "R [resolved-program] miss key="
   let store_commit = "R [resolved-program] committed entry key="
@@ -107,9 +165,34 @@ fn canned_arm_lines(entry: String, fixture: String, arm: String) -> List<String>
       concat([health, projection, instance, announce, store_miss], [])
     } else if fixture == "red-boot-exit" {
       ["X"]
+    } else if fixture == "freshness-409-fresh" {
+      // The observed srv1 shape: the fresh start asks while the index trails its carrier.
+      concat([health, projection_stale_409, instance, announce, store_miss, store_commit], [])
     } else {
       [health, projection, instance, announce, store_miss, store_commit]
     }
+  } else if fixture == "freshness-409-fresh" || fixture == "freshness-409-stored" {
+    // The other arm answers the same document at 200, and its receipt still says it reused the stored
+    // product and paid neither resolve nor typing. For `freshness-409-stored` the 409 is here instead of
+    // in the fresh boot: the same predicate's other arm, witnessed on its own.
+    if fixture == "freshness-409-stored" {
+      concat([health, projection_stale_409, instance, announce], reuse_facts)
+    } else {
+      concat([health, projection, instance, announce], reuse_facts)
+    }
+  } else if fixture == "clock-only-differs" {
+    // Every route equal, and the instance document equal but for the clock member: two requests made
+    // minutes apart, answered by the SAME stored program.
+    concat([health, projection, instance_clock_moved, announce], reuse_facts)
+  } else if fixture == "red-instance-other-member" {
+    // The same clock member as the fresh start's, and another member moved: the stored product is
+    // answering as a different instance, and no normalisation covers that.
+    concat([health, projection, instance_other_member, announce], reuse_facts)
+  } else if fixture == "red-freshness-503" {
+    // Identical bytes, and the status is a server error. The exception is 200-against-409 and nothing
+    // else, so this must not be accepted as parity -- and the gate that refuses a 5xx on a route the
+    // entry owes fires first, naming the route.
+    concat([health, projection_same_503, instance, announce], reuse_facts)
   } else if fixture == "red-status" {
     // The restart's evaluator route answers a server error where the fresh start answered its document.
     // That is a refusal of what the entry owes, so the run refuses and names the route -- it does not
