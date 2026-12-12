@@ -1459,6 +1459,27 @@ data witness_exclusion_frontier: List<WitnessExclusionRow> = [
     reason: excl_local_repo_wet_reason,
     dissolution: excl_local_repo_wet_dissolve},
   WitnessExclusionRow {
+    // THE ATTEMPT REPORT'S OUTCOME WITNESSES (dispatched-claims-close-with-one-terminal-entry, stage 0 leaf 1).
+    // Each claim mktemp's a stage, writes an attempt's OWN records under a throwaway instance root through
+    // attempt_state_write_at, and asks the served attempt report what it reads -- so the verdict depends on
+    // Filesystem.Write and shell.Mktemp.Dir, neither of which has a mock_response: the hermetic route refuses
+    // before any verdict. Both members are on local_repo_wet_schedule, where a member that stops executing
+    // refuses at identity grain rather than reading as covered.
+    pattern: "dispatch_attempt_report_outcome_witness.dag",
+    classification: LocalRepoWetLane,
+    reason: excl_local_repo_wet_tempdir_write_reason,
+    dissolution: excl_local_repo_wet_tempdir_write_dissolve},
+  WitnessExclusionRow {
+    // The same leaf at the route that serves the report: the claim lists the attempt branches with git in the
+    // instance's own repository and reads the attempt's OWN records under a throwaway instance root, so
+    // Filesystem.Write, shell.Mktemp.Dir and a real git run all decide the verdict -- the hermetic route
+    // refuses before any of them answers. On local_repo_wet_schedule, where a member that stops executing
+    // refuses at identity grain rather than reading as covered.
+    pattern: "dispatch_attempt_report_surface_witness.dag",
+    classification: LocalRepoWetLane,
+    reason: excl_local_repo_wet_tempdir_write_reason,
+    dissolution: excl_local_repo_wet_tempdir_write_dissolve},
+  WitnessExclusionRow {
     pattern: "roadmap_belt_base_advance_wet_witness.dag",
     classification: LocalRepoWetLane,
     reason: excl_local_repo_wet_reason,
