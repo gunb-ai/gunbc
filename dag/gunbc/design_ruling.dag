@@ -1901,6 +1901,16 @@ data native_resolve_refusal_is_correct_and_sites_migrate_2026_12_11: DesignRulin
   provenance: "Operator, 2026-12-11, escalation msg_b1ef5874 from session keen-otter-775, approved by default after 15 minutes without an answer, decided option verbatim: \"Revise: migrate every refused site to the admitted import\". The question was whether native-resolve-binds-a-kernel-primitive-called-over-closure-parameters should be revised after its first slice (warm-heron-227) found the native refusal of a bare concat correct by design: a roster surface head binds only when its template identity is imported (v2.compiler.resolve collection_roster_template_visible). RULED: the node migrates every refused site to the admitted import; it does not change the resolver.",
 }
 
+// THE INTERIM QUEUE FOR THE REMOTE-BUILD ROUTE. A request that arrives while every host's pool is full is waited on
+// by the client, on the hosts' retry allowance, inside the request's one deadline -- not refused, and not queued on a
+// host. It governs the client's wait decision, whose own note carries the rule.
+data remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12"),
+  decided: "2026-12-12",
+  governs: decl_ref(module_path: "gunbc.compute.remote_build_client", decl_name: "remote_build_capacity_wait"),
+  provenance: "Operator, 2026-12-12. THE DECISION ITSELF IS RECORDED ONCE, in gunbc.design_ruling::remote_build_bandwidth_replan_2026_12_12 item (7) (queueing is the client waiting on the host's retry hint, as an interim); this row does not restate it as a second authority, it records the operator's direction on HOW, relayed by the coordinating session of the remote-build program in the brief that opened this change, and the interpretation the change makes. AS RELAYED: when a walk of the remote-build roster ends with no host available because hosts answered capacity-full, the client waits on the hosts' retry allowance and walks again, inside its --wait-bound; a wait that would exceed that bound ends in a typed refusal; and the client never retries faster than its re-send pace. INTERPRETATION, NOT OPERATOR WORDS: (1) each full host's allowance binds that host: the host may be asked again no sooner than its answer plus the larger of its own allowance and the client's re-send pace (gunbc.compute.remote_build_client remote_build_reattach_interval), so the pace is a floor and an allowance can only lengthen it; the client sleeps until the earliest such instant and walks only the hosts whose instant has passed, carrying the others' instants forward (review on gunb-ai/gunbc#17854: a 600 s allowance from one host never licenses asking a host that asked 3,600 s). A full host whose allowance the client cannot read is not treated as having named none: it is excluded from later rounds with its cause on the receipt, as is a host that answered anything other than capacity-full; with no host left waiting the wait ends typed. (2) Without a caller bound the deadline is the re-attach window the request already has; no new constant is introduced. (3) The host keeps naming the declared floor (gunbc.compute.remote_build_wire remote_build_capacity_retry_floor) rather than a hint derived from its ledger: the ledger records when each held seat's term ends, which is the LATEST a seat frees, while an allowance is a lower bound on the caller's backoff, so a hint read from term ends would hold callers for up to a whole term while seats usually free in minutes. A useful derived hint needs a per-operation estimate of when held work finishes; that is a follow-up, not part of this ruling. (4) What the interim does not provide: no order between waiting clients, no durable request, no host-side queue. DISSOLUTION, the same as the decision's: when work-exec-2's durable route admits queued remote-build requests (roadmap work-exec-2-durable-route-first-consumer) or a queue authority lands, the client's wait loop is deleted in that change, together with this row's standing.",
+}
+
 // THE RESTRICTED COMPILE MEMORY GRANT STAYS (2026-12-08, recorded 2026-12-12 by the remote-build-bandwidth replan).
 data restricted_compile_memory_grant_stays_2026_12_08: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_memory_grant_stays_2026_12_08"),
@@ -1920,6 +1930,7 @@ data remote_build_bandwidth_replan_2026_12_12: DesignRuling = DesignRuling {
 fn design_rulings() -> List<DesignRuling> {
   [
     native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12,
+    remote_build_client_waits_on_the_retry_hint_operator_approved_2026_12_12,
     remote_build_bandwidth_replan_2026_12_12,
     restricted_compile_memory_grant_stays_2026_12_08,
     v1_is_not_frozen_for_improvements_and_v2_work_2026_12_12,
