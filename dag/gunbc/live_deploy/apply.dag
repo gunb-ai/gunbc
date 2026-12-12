@@ -1554,6 +1554,89 @@ fn live_deploy_prod_role_retract_wet_with_access(access: DeployAccess) -> Proces
   }
 }
 
+// ---------------------------------------------------------------- the receipted RETRACTION transaction entry
+// THE RETRACTION LEG OF THE DEPLOYMENT-EXECUTION LEASE, adopted per the operator ruling of 2026-12-12:
+// retraction runs as a receipted CI-transaction-class entry dispatched through the deploy workflow,
+// principal the fleet CI runner (ci_deploy_srv1_access: LocalShell, the sudo -n roster), through the
+// ONE shared gate and lease-path derivation. This entry mirrors live_deploy_apply_prod_role_transaction_wet
+// in shape — selection, the shared gate naming THIS entry, the verdict fold — and differs in its
+// continuation (the retraction fold, no candidate/approval/pre-swap: retraction installs nothing, and
+// its decision is made upstream, held by the plan and the approval the dispatch already carries) and
+// in its receipts, which name THE RETRACTION TRANSACTION, never the apply transaction: a retraction
+// refusal receipt that named the apply transaction would attribute the retraction's decision to the
+// route that makes the deployment, which is exactly the attribution the lease exists to keep honest.
+
+data live_deploy_retraction_transaction_name: String = "live_deploy_retract_prod_role_transaction_wet"
+
+// THE RETRACTION REFUSAL ARMS ROUTE THROUGH HERE — the same single refusal-receipt writer as the
+// apply transaction, with the retraction's own name.
+fn live_deploy_retraction_transaction_refused(
+  deployment: DesiredDeployment,
+  arm: String,
+  detail: String,
+  exit: ProcessExit,
+) -> ProcessExit {
+  live_deploy_refused_with_receipt(
+    transaction: live_deploy_retraction_transaction_name,
+    deployment: deployment,
+    arm: arm,
+    detail: detail,
+    exit: exit,
+  )
+}
+
+// THE RECEIPTED RETRACTION ENTRY, FENCED THROUGH THE SAME SHARED GATE. The exactly-one-receipt
+// contract survives the wrap for the same reason the apply transaction's does: contention and
+// pre-wrap gate refusals prove the continuation never started, and only those arms publish; the child
+// publishes its own receipts and re-admits under the held descriptor.
+fn live_deploy_retract_prod_role_transaction_wet() -> ProcessExit {
+  match live_deploy_prod_role_apply_selection(access: ci_deploy_srv1_access) {
+    DesiredApplyRefused { reason } => exit_failure(reason: reason)
+    DesiredApplySelected { deployment } => live_deploy_retraction_gate_verdict_exit(
+      deployment: deployment,
+      verdict: live_deploy_deployment_execution_gate(deployment: deployment, entry_function: "live_deploy_retract_prod_role_transaction_wet"),
+    )
+  }
+}
+
+// THE RETRACTION VERDICT FOLD, production-consumed by the retraction entry and named for witnessing
+// (the claim mutates THIS fold's arms; the apply fold above is a separate claim surface). NotPairDelivered
+// proceeds UNLOCKED — the pre-flip arm, where no pair-delivery timer exists to race; the flip is what
+// makes PairDelivered the lease-bearing arm, and the manager-ruled tested pair is: PairDelivered mints
+// under the lease, NotPairDelivered applies/retracts unchanged byte-for-byte.
+fn live_deploy_retraction_gate_verdict_exit(
+  deployment: DesiredDeployment,
+  verdict: DeploymentExecutionEntryVerdict,
+) -> ProcessExit {
+  match verdict {
+    ProceedUnlocked {} =>
+      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: ci_deploy_srv1_access)
+    ChildAdmitted { inode_identity: _ } =>
+      live_deploy_retract_wet_with_access(spec: selected_deployment_spec(row: deployment), access: ci_deploy_srv1_access)
+    OuterRan {} => ExitSuccess
+    OuterHeldByOther {} =>
+      live_deploy_retraction_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionLeaseHeld",
+        detail: "another writer of this deployment held the execution lease past the bounded wait; the fenced retraction provably never started and nothing was mutated",
+        exit: exit_failure(reason: "live_deploy retraction transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
+      )
+    OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
+      transaction: live_deploy_retraction_transaction_name,
+      deployment: deployment,
+      code: code,
+      err: err,
+    )
+    EntryRefused { cause: cause } =>
+      live_deploy_retraction_transaction_refused(
+        deployment: deployment,
+        arm: "DeploymentExecutionLeaseRefused",
+        detail: cause,
+        exit: exit_failure(reason: concat("live_deploy retraction transaction: the deployment-execution gate refused — no lease, no effects: ", cause)),
+      )
+  }
+}
+
 
 // ---------------------------------------------------------------- the receipted transaction entry
 // THE DASHBOARD-DEPLOY MODE OF THE RLM-2 TRANSACTION. live_deploy_apply_prod_role_wet stays as the
@@ -1931,6 +2014,7 @@ fn live_deploy_transaction_gate_verdict_exit(
         exit: exit_failure(reason: "live_deploy transaction: the deployment-execution lease was held by another writer past the bounded wait — refusal receipt written, nothing mutated"),
       )
     OuterFailed { exit_code: code, stderr: err } => live_deploy_transaction_outer_failed_exit(
+      transaction: live_deploy_transaction_name,
       deployment: deployment,
       code: code,
       err: err,
@@ -1959,6 +2043,7 @@ fn live_deploy_transaction_gate_verdict_exit(
 // two arms that carry the never-started proof.
 fn live_deploy_transaction_outer_failed_exit(
   deployment: DesiredDeployment,
+  transaction: String,
   code: Int,
   err: String,
 ) -> ProcessExit {
@@ -1966,7 +2051,8 @@ fn live_deploy_transaction_outer_failed_exit(
   let dir = live_deploy_apply_receipt_dir_for(instance_id: spec.instance_id as String)
   let prefix = join(
     [
-      "live_deploy transaction: the fenced continuation did not complete (exit ",
+      transaction,
+      ": the fenced continuation did not complete (exit ",
       int_to_decimal_string(value: code),
       "): ",
       err,

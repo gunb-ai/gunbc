@@ -57,6 +57,15 @@ data gunbc_ci_live_deploy_transaction_target: GunbcRunStepTarget = gunbc_run_ste
   module: "gunbc.live_deploy.apply",
   function: "live_deploy_apply_prod_role_transaction_wet",
 )
+// THE RETRACTION LEG OF THE SAME CI TRANSACTION CLASS (operator ruling 2026-12-12): the deploy
+// workflow's retraction mode dispatches THIS entry — the same shared lease gate and fold as the
+// apply transaction, the retraction's own receipt name. No receipt_rel: the retraction's refusal
+// receipts land in the same artifact directory the upload step carries, and a SUCCESSFUL retraction
+// publishes no apply-shaped receipt — the run's exit code is its verdict, and no step may invent one.
+data gunbc_ci_live_deploy_retraction_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.live_deploy.apply",
+  function: "live_deploy_retract_prod_role_transaction_wet",
+)
 
 // THE microVM SLOT CONTROLLER INSTALL is invoked on the host-pinned runner, never through
 // apply_dispatch, like the dark install; unlike it, its elevated legs run as the fleet administrator
@@ -89,6 +98,13 @@ fn gunbc_ci_live_deploy_transaction_invoke() -> Outcome<String> {
     source_roots: witness_layer_roots,
     target: gunbc_ci_live_deploy_transaction_target,
     receipt_rel: live_deploy_apply_receipt_artifact_path_for(instance_id: srv1_dashboard_live_id as String)
+  )
+}
+fn gunbc_ci_live_deploy_retraction_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(
+    source_roots: witness_layer_roots,
+    target: gunbc_ci_live_deploy_retraction_target,
+    receipt_rel: none
   )
 }
 

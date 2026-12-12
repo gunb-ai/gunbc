@@ -31,7 +31,7 @@ import gunbc.live_deploy.release_pair_activation_exec {
 }
 import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.live_deploy.desired { srv1_production_desired_deployment }
+import gunbc.live_deploy.desired { srv1_production_desired_deployment, srv1_lab_desired_deployment }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import gunbc.live_deploy.apply_warrant { RouteHoldsNoApproval }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
@@ -125,6 +125,7 @@ import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_under_lease_argv,
   deployment_execution_lease_verify_command,
   deployment_execution_lease_bind,
+  deployment_execution_lease_publish_claim,
   DeploymentExecutionLeaseBind,
   LeaseBound,
   BindRefused,
@@ -165,7 +166,7 @@ import extdeps.filesystem.filesystem_io {
   FilesystemLinkKindUnrecognized,
 }
 import extdeps.tools.mkdir { mkdir_parents_command }
-import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_apply_prod_role_operator_wet }
+import gunbc.live_deploy.apply { live_deploy_prod_role_gate_verdict_exit, live_deploy_transaction_gate_verdict_exit, live_deploy_retraction_gate_verdict_exit, live_deploy_retraction_transaction_name, live_deploy_transaction_name, live_deploy_apply_prod_role_operator_wet }
 import gunbc.live_deploy.apply_receipt {
   LiveDeployTransactionOuterFailed,
   RetainChildReceipts,
@@ -182,6 +183,7 @@ import gunbc.live_deploy.apply_receipt {
   live_deploy_transaction_refusal_schema,
   live_deploy_transaction_refusal_json,
   live_deploy_apply_receipt_dir_for,
+  live_deploy_transaction_refusal_path_for,
 }
 import extdeps.languages.json.emit { serialize_json }
 import gunbc.live_deploy.release_pair_activation {
@@ -204,6 +206,7 @@ import gunbc.live_deploy.release_pair_deliver_cli {
   release_pair_deliver_recovery_candidate,
   RecoveryTarget,
   NoRecovery,
+  release_pair_deliver_observe_and_deliver,
 }
 import gunbc.live_deploy.release_pair_activation {
   ActivatedWithRevision,
@@ -2541,16 +2544,18 @@ fn w_lease_adopt_owners() -> List<NonEmptyStr> {
   ]
 }
 
-test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Bool {
+test fn witness_lease_adoption_real_publish_claim_creates_on_established_absence() -> Bool {
   // REAL HOST LANE (the hermetic lane refuses these legs and reports the claim unobserved — never
-  // HELD by fixture): with the name ABSENT, the bind creates the lock through the modeled create-only
-  // authority and the SAME row the identity builds reads back from the PATH at mode 0644, with NO
-  // stage residue left behind (the publisher cleans its own private stage on every arm).
+  // HELD by fixture): with the name ABSENT, the INSTALL-ARM publication (the pair-delivery entry's
+  // publish leg through the existing install privileges) creates the lock through the modeled
+  // create-only authority and the SAME row the identity builds reads back from the PATH at mode 0644,
+  // with NO stage residue left behind (the publisher cleans its own private stage on every arm).
+  // Acquisition then takes THAT inode: the publish→bind chain is the flip ordering, executed.
   if !w_lease_adopt_setup("bind") {
     false
   } else {
     let lock = w_lease_adopt_lock("bind")
-    match deployment_execution_lease_bind(
+    match deployment_execution_lease_publish_claim(
       lock_path: lock,
       host_identity: "srv1" as NonEmptyStr,
       deployment_name: "dashboard" as NonEmptyStr,
@@ -2563,11 +2568,55 @@ test fn witness_lease_adoption_real_bind_creates_on_established_absence() -> Boo
         let read_back = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [lock as String]))
         let mode_row = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%a", lock as String]))
         let stage_rows = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls \"$1\" | grep -c '\\\\.stage\\\\.' || true", "sh", w_lease_adopt_dir("bind")]))
+        let before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+        let takes_lease = match deployment_execution_lease_bind(
+          lock_path: lock,
+          host_identity: "srv1" as NonEmptyStr,
+          deployment_name: "dashboard" as NonEmptyStr,
+          instance_id: "srv1-live" as NonEmptyStr,
+          base_root: w_lease_adopt_dir("bind"),
+          allowed_base_root_owners: w_lease_adopt_owners(),
+        ) {
+          LeaseBound {} => true
+          BindRefused { cause: _ } => false
+        }
+        let after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
         read_back == "gunbc-deployment-execution-lease/1 host=srv1 deployment=dashboard instance=srv1-live base=/tmp/ws85-lease-control/adopt-bind" &&
           mode_row == "644" &&
-          stage_rows == "0"
+          stage_rows == "0" &&
+          takes_lease &&
+          before == after
       }
       BindRefused { cause: _ } => false
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_never_mints_an_absent_claim() -> Bool {
+  // ACQUISITION IS ACQUIRE-ONLY (operator ruling 2026-12-12): with the name absent, bind REFUSES with
+  // the located deployment-setup remedy and creates NOTHING — the path is still absent after the call.
+  // The old bind minted here: an unprivileged writer either self-authorized a lease it never set up or
+  // died at exit 91 in a root-owned base root. Both are now impossible for the writers' routes.
+  if !w_lease_adopt_setup("nomint") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("nomint")
+    match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("nomint"),
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    ) {
+      BindRefused { cause: why } => {
+        let still_absent = w_exec_text(w_argv(
+          program: w_uncataloged(name: "sh"),
+          arguments: ["-c", "if [ -e \"$1\" ]; then echo present; else echo absent; fi", "sh", lock as String],
+        ))
+        string_contains(s: why as String, pattern: "never mints") && still_absent == "absent"
+      }
+      LeaseBound {} => false
     }
   }
 }
@@ -2601,8 +2650,7 @@ test fn witness_lease_adoption_real_bind_existing_lock_needs_no_directory_write(
         deployment_name: "dashboard" as NonEmptyStr,
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_adopt_dir("noexist"),
-        mint_token: "4243" as NonEmptyStr,
-        allowed_base_root_owners: w_lease_adopt_owners(),
+          allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         LeaseBound {} => {
           let after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
@@ -2638,8 +2686,7 @@ test fn witness_lease_adoption_real_bind_refuses_a_foreign_lock_file() -> Bool {
         deployment_name: "dashboard" as NonEmptyStr,
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_adopt_dir("foreign"),
-        mint_token: "4244" as NonEmptyStr,
-        allowed_base_root_owners: w_lease_adopt_owners(),
+          allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         BindRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
         LeaseBound {} => false
@@ -2666,8 +2713,7 @@ test fn witness_lease_adoption_real_bind_refuses_a_directory_at_the_lock_path() 
         deployment_name: "dashboard" as NonEmptyStr,
         instance_id: "srv1-live" as NonEmptyStr,
         base_root: w_lease_adopt_dir("dirlock"),
-        mint_token: "4245" as NonEmptyStr,
-        allowed_base_root_owners: w_lease_adopt_owners(),
+          allowed_base_root_owners: w_lease_adopt_owners(),
       ) {
         BindRefused { cause: why } => {
           let inside = w_exec_text(w_argv(program: w_uncataloged(name: "ls"), arguments: ["-A", lock as String]))
@@ -2695,7 +2741,6 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_adopt_dir("ground"),
-      mint_token: "4246" as NonEmptyStr,
       allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
     ) {
       BindRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
@@ -2708,7 +2753,6 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_adopt_dir("ground"),
-      mint_token: "4246" as NonEmptyStr,
       allowed_base_root_owners: ["someone-else"],
     ) {
       BindRefused { cause: why } => string_contains(s: why as String, pattern: "owned by")
@@ -2719,8 +2763,10 @@ test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
 }
 
 test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Bool {
-  // ONE INODE, TWO ACQUISITIONS, KERNEL-PROVEN: two separate bind calls (different invocation pids)
-  // and a direct flock from another process all address the SAME dev:inode. The privileged/unprivileged
+  // ONE INODE, THREE ROUTES, KERNEL-PROVEN: the install-arm publication, an acquisition bind, and a
+  // direct flock from another process all address the SAME dev:inode -- the same-inode identity the
+  // apply transaction, the retraction transaction and the pair-delivery timer share through these
+  // very functions. The privileged/unprivileged
   // PAIRING (root-published lock, service-user flock) is the manager's own executed reproduction and
   // the srv1 wet lane (0644 needs only read to lock); what THIS claim proves hermetically-to-host is
   // that the derived path resolves to one and the same inode through every acquisition route.
@@ -2728,7 +2774,7 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
     false
   } else {
     let lock = w_lease_adopt_lock("oneinode")
-    let first = deployment_execution_lease_bind(
+    let first = deployment_execution_lease_publish_claim(
       lock_path: lock,
       host_identity: "srv1" as NonEmptyStr,
       deployment_name: "dashboard" as NonEmptyStr,
@@ -2743,7 +2789,6 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
       deployment_name: "dashboard" as NonEmptyStr,
       instance_id: "srv1-live" as NonEmptyStr,
       base_root: w_lease_adopt_dir("oneinode"),
-      mint_token: "5002" as NonEmptyStr,
       allowed_base_root_owners: w_lease_adopt_owners(),
     )
     let held = w_exec_ok(w_argv(
@@ -2806,6 +2851,132 @@ test fn witness_lease_adoption_fold_entry_refusal_carries_the_cause() -> Bool {
     ExitFailure { code: _, reason: r } =>
       string_contains(s: r, pattern: "the self image digest is not a lowercase hex64")
         && string_contains(s: r, pattern: "no lease, no effects")
+  }
+}
+
+// ══════════ THE RETRACTION TRANSACTION FOLD (retraction lease adoption, operator ruling 2026-12-12) ══════════
+//
+// THE RETRACTION LEG OF THE ONE SHARED WRAP, witnessed at the fold its production entry consumes
+// (live_deploy_retract_prod_role_transaction_wet passes THIS fold's verdicts). The fixture row is the
+// LAB deployment — a different instance_id means its own relative receipt directory, so these claims
+// cannot interleave with the srv1-live transaction-fold claims running concurrently. The continuation
+// arms (ProceedUnlocked / ChildAdmitted) execute the wet retraction and are deliberately NOT claimed
+// here; they run only on the real dispatch (wet lane, deferred to the rollout handoff).
+
+test fn witness_retraction_transaction_names_the_retraction_not_the_apply() -> Bool {
+  // THE ATTRIBUTION GUARD, stated once so no arm can lie: a retraction receipt names the RETRACTION
+  // transaction, which is its own entry's name and never the apply transaction's.
+  live_deploy_retraction_transaction_name == "live_deploy_retract_prod_role_transaction_wet" &&
+    live_deploy_retraction_transaction_name != live_deploy_transaction_name
+}
+
+test fn witness_retraction_fold_contention_writes_the_retraction_refusal_receipt() -> Bool {
+  // HOST LANE: the never-started arm publishes the RETRACTION's refusal — one document, classified as
+  // a refusal by the SHARED classifier, naming the retraction transaction and its arm. Contention is
+  // proven non-start, so this is the one arm where the outer publishes.
+  let deployment = srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = live_deploy_retraction_gate_verdict_exit(deployment: deployment, verdict: OuterHeldByOther {})
+  let ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "refusal receipt written") && string_contains(s: r, pattern: "nothing mutated")
+    ExitSuccess => false
+  }
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let classified = length(docs) == 1 &&
+    (match classify_dashboard_receipt_document(dir: dir, name: single_name_w(docs)) {
+      ReceiptDocumentRefusal { name: _ } => true
+      _ => false
+    })
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && classified &&
+    string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet") &&
+    string_contains(s: body, pattern: "DeploymentExecutionLeaseHeld")
+}
+
+test fn witness_retraction_fold_entry_refusal_refuses_with_no_effects() -> Bool {
+  // HOST LANE: a gate refusal before any wrap ran carries the never-started proof too: the refusal
+  // receipt is written, the cause is carried verbatim, and the reason states NO EFFECTS happened.
+  let deployment = srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let e = live_deploy_retraction_gate_verdict_exit(
+    deployment: deployment,
+    verdict: EntryRefused { cause: "no lease claim is published at the derived path" },
+  )
+  let ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "no lease claim is published at the derived path")
+        && string_contains(s: r, pattern: "no lease, no effects")
+    ExitSuccess => false
+  }
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [live_deploy_transaction_refusal_path_for(instance_id: instance_id)]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  ok && string_contains(s: body, pattern: "live_deploy_retract_prod_role_transaction_wet")
+}
+
+test fn witness_retraction_fold_outer_failure_keeps_child_documents_and_names_the_retraction() -> Bool {
+  // HOST LANE: the UNCERTAIN arm fabricates nothing and retains what the child published — here, one
+  // child document planted through the shell stands unmodified; the fold's own reason names the
+  // RETRACTION transaction (the transaction-name parameter, so the apply fold and this fold cannot
+  // launder each other's failures) and the uncertainty about the start.
+  let deployment = srv1_lab_desired_deployment()
+  let instance_id = deployment.instance.instance_id as String
+  let dir = live_deploy_apply_receipt_dir_for(instance_id: instance_id)
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", dir]))
+  let child_doc = join([dir, "/live_deploy_receipt.json"], "")
+  let planted = Filesystem.Write(
+    path: child_doc,
+    content: serialize_json(v: live_deploy_transaction_refusal_json(r: LiveDeployTransactionRefusalReceipt {
+      schema: live_deploy_transaction_refusal_schema,
+      transaction: "live_deploy_retract_prod_role_transaction_wet",
+      target: "srv1",
+      instance_id: instance_id,
+      arm: "ChildRefusal",
+      detail: "the child decided NotConverged and said so itself",
+      completed_at: "1970-01-01T00:00:00Z",
+      receipt_identity: "",
+    })),
+  )
+  let e = live_deploy_retraction_gate_verdict_exit(
+    deployment: deployment,
+    verdict: OuterFailed { exit_code: 9, stderr: "boom" },
+  )
+  let ok = match e {
+    ExitFailure { code: _, reason: r } =>
+      string_contains(s: r, pattern: "live_deploy_retract_prod_role_transaction_wet: the fenced continuation did not complete")
+        && string_contains(s: r, pattern: "not established")
+        && string_contains(s: r, pattern: "stand UNMODIFIED")
+    ExitSuccess => false
+  }
+  let body = w_exec_text(w_argv(program: w_uncataloged(name: "cat"), arguments: [child_doc]))
+  let listing = w_exec_text(w_argv(program: w_uncataloged(name: "sh"), arguments: ["-c", "ls -A \"$1\" | grep '\\.json$' || true", "sh", dir]))
+  let docs = filter(listing.split("\n"), n => n != "")
+  let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "rm"), arguments: ["-rf", dir]))
+  planted.success && ok && string_contains(s: body, pattern: "ChildRefusal") && length(docs) == 1
+}
+
+test fn witness_pair_deliver_observe_refuses_an_unaddressable_repo_root() -> Bool {
+  // THE PAIR-DELIVERY ENTRY'S OWN BODY, type-checked and executed at its addressability gate: a repo
+  // root that resolves to no dashboard instance cannot even ADDRESS the lease, and the entry refuses
+  // before any publish, probe or wrap — the lease is addressed by the deployment, never guessed.
+  // (This claim also pins the production call sites of the publish leg: the body it executes is the
+  // same code the timer runs, checked against the acquire-only bind and the publish_claim signature.)
+  match release_pair_deliver_observe_and_deliver(
+    base_root: "/nonexistent-ws85-retract",
+    serve_unit: "gunbc-ws85-nonexistent.service",
+    repo_root: "/nonexistent-ws85-retract",
+  ) {
+    ExitFailure { code: _, reason: r } => string_contains(s: r, pattern: "no dashboard instance")
+    ExitSuccess => false
   }
 }
 
