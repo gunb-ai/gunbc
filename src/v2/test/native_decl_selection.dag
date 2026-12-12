@@ -118,7 +118,7 @@ fn derived_prepared() -> Optional<NativeTestPreparedModule> {
       match native_test_resolve_module(context: context, module: derived_module()).resolved {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: resolved, diagnostics: _ } =>
-          match native_test_infer_resolved(module: derived_module(), resolved: resolved) {
+          match native_test_infer_resolved(module: derived_module(), resolved: resolved, positions: context.positions) {
             Rejected { diagnostics: _ } => optional_absent()
             Accepted { value: prepared, diagnostics: _ } => optional_present(value: prepared)
           }
@@ -133,7 +133,7 @@ fn gnd_prepared() -> Optional<NativeTestPreparedModule> {
       match native_test_resolve_module(context: context, module: gnd_module()).resolved {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: resolved, diagnostics: _ } =>
-          match native_test_infer_resolved(module: gnd_module(), resolved: resolved) {
+          match native_test_infer_resolved(module: gnd_module(), resolved: resolved, positions: context.positions) {
             Rejected { diagnostics: _ } => optional_absent()
             Accepted { value: prepared, diagnostics: _ } => optional_present(value: prepared)
           }
@@ -164,7 +164,17 @@ fn collision_prepared() -> Optional<NativeTestPreparedModule> {
   match collision_resolved() {
     Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: resolved, diagnostics: _ } =>
-      match native_test_infer_resolved(module: collision_module(), resolved: resolved) {
+      // The empty table is the TRUTHFUL argument here, not a placeholder: this fixture's resolved tree arrives
+      // through the shared warm seam `collision_resolved`, which is deliberately the deepest closure-free stage
+      // and does not carry the position table (v2.workflow.floor_pure_producer_share enrolls it that way). The
+      // witnesses below ask nothing of authored spans, so every detail's `authored` is Absent -- the census
+      // recorded no file for these occurrences, which is an answer and never a fabricated span
+      // (gunbc.design_ruling::dag_absence_is_one_meaning).
+      match native_test_infer_resolved(
+        module: collision_module(),
+        resolved: resolved,
+        positions: native_census_position_table_empty()
+      ) {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: prepared, diagnostics: _ } => optional_present(value: prepared)
       }

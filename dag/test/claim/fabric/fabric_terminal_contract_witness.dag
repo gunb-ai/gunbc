@@ -1,5 +1,9 @@
 module test.claim.fabric.fabric_terminal_contract_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import test.claim.fabric.provider_use_fixture { fixture_route, fixture_permit_for }
 import std.types { NonEmptyStr, String, Bool, Int }
 import std.measure { money_amount_micro, money_amount_micro_count, hardware_thread_count, second, Second, MoneyRate }
@@ -11,7 +15,7 @@ import product.fabric.identity { FabricIdentity, fabric_identity_key, DemandKey,
 import product.fabric.work { MaterializedProgram, CapacityClass, ControlPlaneCapacity, Shape, HardRequirements, Work, WorkContract, ExecutionRequirements, WorkStep, derive_work_key, work_for, ReceiptSatisfiable, IdempotentUnderKey, OpaqueEffects, declared_terminal_obligations, WarmResidencyRequired }
 import product.fabric.demand { Demand, AdmissionTerms, BuyTerms, SatisfactionRequirement, demand_work, demand_reservation_price, demand_maximum_buy_order, admission_terms, debt_payoff_objective }
 import product.fabric.supply { UnobservedSupply, SupplierOffer, QuotedPerSecond, offer_quote_amount, offer_quote_currency, ObservedSupply, QuotedSupply }
-import product.fabric.execution { Attempt, InitialAttempt, InfrastructureRetry, CapabilityEscalation, LeaseIdentity, Receipt, ExecutionReceipt, ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, ReceiptAdmissible, ReceiptFromDifferentLease, ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale, admit_receipt_for_grant }
+import product.fabric.execution { execution_lease_identity, Attempt, InitialAttempt, InfrastructureRetry, CapabilityEscalation, LeaseIdentity, Receipt, ExecutionReceipt, ExecutionGrant, FabricGrantObject, FabricGrantContext, FabricGrantEvidence, ReceiptAdmissible, ReceiptFromDifferentLease, ReceiptFromDifferentAttempt, ReceiptFingerprintIncomparable, ReceiptGenerationStale, admit_receipt_for_grant }
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
@@ -282,11 +286,10 @@ test fn observed_and_quoted_supply_share_one_offer_type() -> Bool {
 
 // A retry is a new attempt naming its cause, never a mutated old one.
 
-data lease_gen_9: LeaseIdentity = LeaseIdentity {
-  lease_key: "lease-attempt-1",
+data lease_gen_9: LeaseIdentity = execution_lease_identity(
+  resource: "lease-attempt-1",
   resource_fingerprint: content_hash_of_value(value: "srv3-slot-2"),
-  generation: 9,
-}
+  generation: 9)
 
 data first_attempt: Attempt<NonEmptyStr> = Attempt {
   id: FabricIdentity { principal: "operator", key: "attempt-1" },
@@ -376,13 +379,13 @@ test fn escalation_and_infrastructure_retry_do_not_read_as_each_other() -> Bool 
 // distinguishable from a current one.
 
 data stale_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-1" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
-  lease: LeaseIdentity {
-    lease_key: "lease-attempt-1",
+  lease: execution_lease_identity(
+    resource: "lease-attempt-1",
     resource_fingerprint: content_hash_of_value(value: "srv3-slot-2"),
-    generation: 8,
-  },
+    generation: 8),
   payload: ExecutionReceipt {
     step_id: "floor",
     outputs: content_hash_of_value(value: "outputs-1"),
@@ -409,6 +412,7 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
           attempt: first_attempt.id,
           executor: "srv3",
           lease: lease_gen_9,
+          acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
           issued_at: "2026-08-18T01:00:00Z",
           maximum_liability: money_amount_micro(1000000),
         },
@@ -435,13 +439,13 @@ fn fixture_grant() -> ExecutionGrant<NonEmptyStr>? {
 // independently, so two unrelated leases share a number almost immediately.
 
 data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-2" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-1" },
-  lease: LeaseIdentity {
-    lease_key: "lease-attempt-1",
+  lease: execution_lease_identity(
+    resource: "lease-attempt-1",
     resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-    generation: 9,
-  },
+    generation: 9),
   payload: ExecutionReceipt {
     step_id: "floor",
     outputs: content_hash_of_value(value: "outputs-2"),
@@ -455,6 +459,7 @@ data other_slice_receipt: Receipt<NonEmptyStr> = Receipt {
 // key-only comparison admits this one.
 
 data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "other-tenant", key: "receipt-4" },
   attempt: FabricIdentity { principal: "other-tenant", key: "attempt-1" },
   lease: lease_gen_9,
@@ -467,6 +472,7 @@ data foreign_principal_receipt: Receipt<NonEmptyStr> = Receipt {
 }
 
 data foreign_attempt_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-3" },
   attempt: FabricIdentity { principal: "operator", key: "attempt-99" },
   lease: lease_gen_9,
@@ -512,6 +518,7 @@ test fn a_receipt_from_another_principal_is_not_the_same_attempt() -> Bool {
 }
 
 data granted_lease_receipt: Receipt<NonEmptyStr> = Receipt {
+  acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
   id: FabricIdentity { principal: "operator", key: "receipt-ok" },
   attempt: first_attempt.id,
   lease: lease_gen_9,

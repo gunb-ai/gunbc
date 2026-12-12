@@ -36,6 +36,7 @@ import v2.std.node {
   StructuralLabel,
   edge_label_of,
   labeled_named_is,
+  node_equal_ignoring_provenance,
   NotADeclaration
 }
 import v2.std.qualified_name { QualifiedName }
@@ -521,6 +522,7 @@ fn namespace_graft_flatten_minus_decl_names(from_decls: List<Edge>, flattened: L
 type NamespaceGraftBody {
   edges: List<Edge>
   loss: Bool
+  uncarried: Optional<Node>
 }
 
 fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
@@ -543,12 +545,197 @@ fn namespace_graft_body_for_graft(root: Node) -> NamespaceGraftBody {
   } else {
     concat(combined, namespace_graft_reconstruct_declaration_forest(units: residuals))
   }
+  let loss = namespace_graft_subtree_count_emitted(n: working, sym: ^dag_surface_top_level_item)
+    > (count(units) + count(flattened))
   NamespaceGraftBody {
     edges: edges,
-    loss: namespace_graft_subtree_count_emitted(n: working, sym: ^dag_surface_top_level_item)
-      > (count(units) + count(flattened))
+    loss: loss,
+    uncarried: if loss {
+      namespace_graft_uncarried_item_witness(
+        working: working,
+        unit_ids: unit_ids,
+        from_decls: from_decls
+      )
+    } else {
+      optional_absent()
+    }
   }
 }
+
+// ===== THE LOST ITEM IS NAMED, NOT COUNTED =====
+// The conservation check above answers a BOOLEAN: items_seen > units + flattened. It refuses, and it
+// refuses LOUDLY (this module's whole reason for existing), but it refuses with a NUMBER. Two native
+// readings -- dag/gunbc/guarantee_stall
+// .native_route_graft_loss_refuses_the_resource_module_its_acquisitions_demand_stall, and the 2026-12-11
+// reading at c2e8084e1db that put declaration-provider-outcomes' stage 1 behind it -- both had to write
+// "UNATTRIBUTED": the driver can say WHICH MODULE died and that the graft body dissolved, and cannot say
+// WHICH TOP-LEVEL ITEM of that module became neither a unit nor a flattened member. Every repair
+// attempt so far therefore had to start by re-deriving that fact by hand, in seed, under the freeze.
+//
+// THIS IS ATTRIBUTION, NOT REPAIR. `loss` above is the same expression on the same operands as before:
+// no module is refused that was accepted, none accepted that was refused, and nothing is carried that
+// was not carried. What changes is only WHERE the refusal points when it fires: at the item it can name,
+// or -- when it cannot -- at exactly the module-level locus it has always used.
+//
+// FAIL CLOSED, AND SAY SO: naming the wrong item would be worse than naming none, because the next
+// reader would repair that item. A shell is named only when NO accounting reaches it. Accounting is the
+// two sums the loss compares, replayed per shell by the collectors' OWN stop rules (below), never by a
+// fresh guess about shape; the one surplus this cannot attribute -- an arithmetic surplus with every
+// shell accounted -- yields Absent and keeps the old locus. v2.test.claim.namespace_graft
+// .uncarried_item_attribution commits both directions of that pair.
+fn namespace_graft_is_top_level_item_shell(node: Node) -> Bool {
+  match parse_production_emitted_identity_optional(node: node) {
+    Present { value: id } => id == ^dag_surface_top_level_item
+    Absent => false
+  }
+}
+
+// DISCOVERY MIRRORS THE COUNT EXACTLY -- same test, same descent into every child -- so the shells
+// enumerated here are the very nodes the count counted, and a surplus always has a shell standing behind
+// it. Discovery descends everywhere, INCLUDING below a collected unit: the count does, and a shell
+// buried inside a unit is precisely what the collectors never reach.
+fn namespace_graft_collect_top_level_item_shells(node: Node) -> List<Node> {
+  let here = if namespace_graft_is_top_level_item_shell(node: node) {
+    [node]
+  } else {
+    []
+  }
+  fold(node.children, init: here, f: fn(acc, e) {
+    concat(acc, namespace_graft_collect_top_level_item_shells(node: e.target))
+  })
+}
+
+fn namespace_graft_node_list_has(candidates: List<Node>, candidate: Node) -> Bool {
+  fold(candidates, init: false, f: fn(found, c) {
+    found || node_equal_ignoring_provenance(a: c, b: candidate)
+  })
+}
+
+// An edge is CONTRIBUTED only where the body collector actually ADDS it: metadata StructuralLabels are
+// dropped, projection labels and transparent spines are descended THROUGH (their content is accounted
+// by what they contain), and a preserved metadata subtree is dropped whole. Re-spelled from
+// namespace_graft_collect_body_edge rather than called, because this pass must also walk the edges the
+// body collector does not descend, to find shells below them. Kept-ness then reuses the producer's own
+// predicate and its own name dedup, so "the flatten kept it" means the flatten KEPT it.
+fn namespace_graft_edge_added_by_body_collector(edge: Edge) -> Bool {
+  if namespace_graft_is_metadata_edge(e: edge) {
+    false
+  } else {
+    match edge.label {
+      StructuralLabel { label: _ } => true
+      Authored { name: sym } =>
+        if parse_tree_projection_edge(name: sym) {
+          false
+        } else if dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
+          false
+        } else if namespace_graft_is_transparent_sequence_spine(node: edge.target) {
+          false
+        } else {
+          true
+        }
+      Positional =>
+        if dag_resolve_preserve_module_metadata_subtree(node: edge.target) {
+          false
+        } else if namespace_graft_is_transparent_sequence_spine(node: edge.target) {
+          false
+        } else {
+          true
+        }
+    }
+  }
+}
+
+fn namespace_graft_edge_name_is_claimed_by_decls(edge: Edge, from_decls: List<Edge>) -> Bool {
+  match edge.label {
+    Authored { name: n } => namespace_graft_named_list_has_name(edges: from_decls, name: n)
+    StructuralLabel { label: _ } => false
+    Positional => false
+  }
+}
+
+fn namespace_graft_edge_contributes_flattened(edge: Edge, from_decls: List<Edge>) -> Bool {
+  namespace_graft_edge_added_by_body_collector(edge: edge)
+    && namespace_graft_keep_flattened_member_edge(edge: edge)
+    && !namespace_graft_edge_name_is_claimed_by_decls(edge: edge, from_decls: from_decls)
+}
+
+fn namespace_graft_mark_carried(carried: List<Node>, ancestors: List<Node>) -> List<Node> {
+  fold(ancestors, init: carried, f: fn(acc, a) {
+    if namespace_graft_node_list_has(candidates: acc, candidate: a) {
+      acc
+    } else {
+      list_snoc_item(xs: acc, item: a)
+    }
+  })
+}
+
+// ACCOUNTING REPLAYS THE TWO SUMS, not the count. Where the count descends everywhere, this stops at a
+// collected unit exactly where namespace_graft_collect_unit_nodes_against and
+// namespace_graft_collect_body_edge_from_node stop -- which is the whole point: a shell that only ever
+// sat below a unit was never reached by either sum, and no amount of "it is in the tree" carries it.
+// A unit or a contributed edge carries EVERY enclosing shell, not just the innermost: when lowering
+// nests an item shell inside an item shell, one carried declaration stands for both, and naming the
+// outer one would be naming a thing whose content arrived.
+fn namespace_graft_account_descent(
+  node: Node,
+  unit_ids: List<Symbol>,
+  from_decls: List<Edge>,
+  ancestors: List<Node>,
+  carried: List<Node>
+) -> List<Node> {
+  if namespace_graft_node_is_top_level_item_unit(node: node, unit_ids: unit_ids) {
+    namespace_graft_mark_carried(carried: carried, ancestors: ancestors)
+  } else {
+    let inside = if namespace_graft_is_top_level_item_shell(node: node) {
+      concat([node], ancestors)
+    } else {
+      ancestors
+    }
+    fold(node.children, init: carried, f: fn(acc, e) {
+      let with_edge = if namespace_graft_edge_contributes_flattened(edge: e, from_decls: from_decls) {
+        namespace_graft_mark_carried(carried: acc, ancestors: inside)
+      } else {
+        acc
+      }
+      namespace_graft_account_descent(
+        node: e.target,
+        unit_ids: unit_ids,
+        from_decls: from_decls,
+        ancestors: inside,
+        carried: with_edge
+      )
+    })
+  }
+}
+
+// The first shell nothing accounted for, in discovery order. `from_decls` is passed, not recomputed, so
+// the dedup this applies is the dedup the body was built with.
+fn namespace_graft_uncarried_item_witness(
+  working: Node,
+  unit_ids: List<Symbol>,
+  from_decls: List<Edge>
+) -> Optional<Node> {
+  let shells = namespace_graft_collect_top_level_item_shells(node: working)
+  let carried = namespace_graft_account_descent(
+    node: working,
+    unit_ids: unit_ids,
+    from_decls: from_decls,
+    ancestors: [],
+    carried: []
+  )
+  fold(shells, init: optional_absent(), f: fn(acc, shell) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if namespace_graft_node_list_has(candidates: carried, candidate: shell) {
+          optional_absent()
+        } else {
+          optional_present(value: shell)
+        }
+    }
+  })
+}
+
 
 fn namespace_graft_is_graft_candidate(root: Node) -> Bool {
   if namespace_graft_already_grafted(root: root) {
@@ -842,9 +1029,22 @@ fn module_header_containment_graft(root: Node) -> Outcome<Node> {
           Cons { head: _, tail: _ } => {
             let graft_body = namespace_graft_body_for_graft(root: root)
             if graft_body.loss {
+              // A REFUSAL STANDS WHERE ITS SUBJECT LIVES. When the conservation surplus has a shell
+              // behind it, that shell -- not the module -- is the thing that was lost, so the refusal is
+              // located there and the carried chain (module_acquisition has preserved the member's own
+              // chain since gunbc#17385) prints the dropped item's identity projection and authored
+              // extent instead of a bare count. The module does not leave view: the acquisition carrier
+              // that lifts this refusal prints it ("module <qn> at <file key> did not front-end: ..."),
+              // and the reason symbol is unchanged, so every reader that greps for
+              // namespace_graft_body_dissolved_refused still finds it. When no shell can be named, the
+              // refusal keeps the module-level locus it has always carried.
+              let refused_at = match graft_body.uncarried {
+                Present { value: item } => node_locus(node: item)
+                Absent => node_locus(node: root)
+              }
               outcome_rejected(Diagnostic {
                 reason: ^namespace_graft_body_dissolved_refused,
-                at: node_locus(node: root),
+                at: refused_at,
                 correction: Unavailable { reason: ExternalContractUnknown }
               })
             } else {

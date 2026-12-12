@@ -1,5 +1,9 @@
 module test.claim.runner.runner_revision_job_receipt_wet_witness
 
+import std.durable_exclusive_hold { hold_fence_of }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
+import std.durable_compare_and_set { cas_generation_first }
+
 import gunbc.target_invocation { ClaimRouteVerdict, ClaimHeld, ClaimUnobserved }
 import extdeps.shell
 import std.types { Bool, Int, List, NonEmptyStr, String }
@@ -12,7 +16,7 @@ import extdeps.exec.command { LocalExec }
 import extdeps.shell.exec { ProcessRefused }
 import gunbc.command_runner { run_shell_command_capture }
 import product.fabric.identity { FabricIdentity, ReceiptKey }
-import product.fabric.execution { Receipt, ReceiptPayload, ExecutionReceipt, MaterializationReceipt, LeaseIdentity }
+import product.fabric.execution { execution_lease_identity, Receipt, ReceiptPayload, ExecutionReceipt, MaterializationReceipt, LeaseIdentity }
 import gunbc.runner.runner_claim_set_results { ClaimSetResult }
 import gunbc.runner.runner_revision_job_stage { RevisionJobInputDigests }
 import gunbc.runner.runner_revision_job_spec { RevisionJobSpecDecoded, RevisionJobSpecRefused, decode_revision_job_spec }
@@ -34,7 +38,8 @@ fn document(verdict: ClaimRouteVerdict, payload: ReceiptPayload) -> List<Revisio
       receipt: Receipt {
         id: FabricIdentity { principal: "gunbc", key: "receipt-1" as ReceiptKey },
         attempt: FabricIdentity { principal: "gunbc", key: "attempt-1" },
-        lease: LeaseIdentity { lease_key: "srv1-14", resource_fingerprint: content_hash_of_value(value: "srv1-14"), generation: 1 },
+        lease: execution_lease_identity( resource: "srv1-14", resource_fingerprint: content_hash_of_value(value: "srv1-14"), generation: 1),
+        acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
         payload: payload,
       },
       results: [ClaimSetResult { label: "//gunbc/instruments:self-host", verdict: verdict, commit: commit as NonEmptyStr, tree: tree as NonEmptyStr }],

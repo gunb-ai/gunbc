@@ -964,6 +964,11 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
         passes_by_ref: false,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
+        primitive: crate::std_primitive_projection::primitive_identity_slug("sha256_hex_of_text".to_string()),
+        bridge_name: "sha256_hex_of_text".to_string(),
+        passes_by_ref: false,
+        wraps_result: false,
+    }), Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("hash_combine".to_string()),
         bridge_name: "hash_combine".to_string(),
         passes_by_ref: false,

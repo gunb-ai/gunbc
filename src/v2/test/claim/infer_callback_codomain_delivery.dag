@@ -1,0 +1,349 @@
+module v2.test.claim.infer_callback_codomain_delivery
+
+// A CALLEE-DECLARED CALLBACK CODOMAIN REACHES THE CALLBACK BODY (Link A, 2026-12-09).
+//
+// THE DEFECT THIS CUT CLOSES (measured, not assumed). A formal whose declared type is an arrow carries a codomain
+// that is authored at the CALLEE: `fn pass_ann(f: fn(Int) -> Outcome<Int>)` says what its callback returns. The
+// callback literal may leave that unwritten -- function-value lowering mints a fresh variable for an unwritten
+// return -- and the frame the body is entered with reads its expected node from the CALLBACK's own arrow
+// (`infer_arrow_body_child_frame`, index 1 of the arrow's positional children). For an unannotated callback that
+// child is the MINTED return variable, so the body is typed against a bare variable: its construction cannot get an
+// instance (`ConstructTypeAbsent`, naming the coproduct's parameter), and the value's own signature then fails
+// because an unwritten return is taken from the body's derived type (`infer_callback_return_type`) -- which the
+// minted expectation just prevented from deriving. Measured on 2026-12-09 at main: application not-derived
+// (`DeclarationReferenceWithoutPath`, no recorded instances), callback `FunctionValueSignatureUndetermined` with
+// `#<type-variable@1:<return>>` as its codomain, body construction `ConstructTypeAbsent { InstanceMissing(T) }`.
+//
+// WHAT THIS CUT DOES. `infer_callback_formal_frame` now also delivers the EXPECTED arrow's codomain into the frame's
+// one expected-position slot -- the same slot an application's declared position uses -- under the same discipline
+// `infer_callback_expected_input` already applies to inputs: a codomain that still names an uninstantiated type
+// variable of the callee instantiates nothing, and no type is invented for it. `infer_arrow_body_child_frame` prefers
+// the value's OWN authored codomain, and falls back to that delivered expectation only where its own codomain is one
+// of the arrow's minted function-value variables -- an authored annotation always wins. No second unifier, no new
+// unconstrained result variable, nothing inferred from the callback's own underived result, and no new carrier: the
+// expectation rides the frame field that already exists.
+//
+// WHAT THIS CUT DOES NOT CLAIM. It does not solve the callee's own binder: a codomain still naming `U` delivers
+// nothing (control `cbcd_e`), which is the Link B question and stays open. The generic `bind_outcome` case is
+// therefore unchanged by this file's positives.
+
+import std.types { Bool, Int, List }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.algebra { Cons, Empty, length, list_reverse }
+import v2.std.node {
+  ComputationNode, Node, Symbol, Transform, node_subtree_nodes, positional_child_target_nodes, symbol_lexeme,
+  Arrow, Instantiation, TypeNode
+}
+import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
+import v2.std.grammar { node_atom_identity_optional }
+import v2.std.diagnostic {
+  Accepted, NonEmptyDiagnostics, NodeLocus, Outcome, Rejected, diagnostics_fatal, diagnostics_fatal_reason
+}
+import v2.compiler.infer { infer, inferred_facts_resolved_type_optional, infer_node_is_function_value }
+import v2.compiler.inferred_tree {
+  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, ObligatedInferredTree,
+  InstanceMissing, NotDerivedSite, ObligationsUndecided
+}
+import v2.test.claim.infer_construct_cause_regimes {
+  CrgConstructionReading, CrgResolved, crg_args_repr, crg_construct_site_causes, crg_derived_instance_reprs,
+  crg_inferred, crg_missing_instance_of, crg_node_repr, crg_no_readings, crg_pack_fixture, crg_prelude, crg_readings_with_tag,
+  crg_resolved_parts, crg_settled_as, crg_site_missing, crg_stray_cause_count, lookup_derived_type
+}
+import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
+
+// THE FIXTURES. All share the crg prelude (`type Diagnostic { code: Int }`, `type Outcome<T> = | Accepted { value: T }
+// | Rejected { diagnostics: Diagnostic }`), so the coproduct and its parameter are the same shape the regimes file
+// measures. `pass_ann` is the side chat's primary shape: the codomain is FULLY CONCRETE -- no callee binder appears
+// anywhere -- so nothing but delivery can explain the difference between these two programs.
+data cbcd_concrete_codomain: String = crg_prelude
+  + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+// THE READERS. Only the callback value's own signature needs a new projection: an Arrow is not an Instantiation, so
+// the standing head/args reader returns nothing for it. Domain and codomain are read as positional children of the
+// derived Arrow and each codomain is projected through the STANDING head/args reader -- a projection, never a
+// reconstruction, and no new carrier.
+fn cbcd_callable_arrow_nodes(t: ObligatedInferredTree) -> List<Node> {
+  fold(
+    node_subtree_nodes(root: t.root),
+    init: [],
+    f: fn(acc, n) {
+      match lookup_derived_type(t: t, n: n) {
+        Absent => acc
+        Present { value: ty } =>
+          if ty.kind == TypeNode { connective: Arrow } && infer_node_is_function_value(n: n) { Cons { head: n, tail: acc } } else { acc }
+      }
+    }
+  )
+}
+
+// THE CALL, AS THE PASS LOCATES IT. A refusal "located at the application" is a claim about a NODE, so the control
+// reads the fatal diagnostic's own locus and asks whether it anchors the application itself -- the Transform whose one
+// positional child is the callee reference. No byte arithmetic, no path guessing.
+fn cbcd_is_call_to(n: Node, callee_repr: String) -> Bool {
+  let kids = positional_child_target_nodes(node: n)
+  n.kind == ComputationNode { behavior: Transform } && length(xs: kids) == 1 && crg_args_repr(xs: kids) == callee_repr
+}
+
+fn cbcd_call_nodes(t: ObligatedInferredTree, callee_repr: String) -> List<Node> {
+  fold(node_subtree_nodes(root: t.root), init: [], f: fn(acc, n) {
+    if cbcd_is_call_to(n: n, callee_repr: callee_repr) { Cons { head: n, tail: acc } } else { acc }
+  })
+}
+
+// THE REFUSAL, LOCATED: the existing application-refusal reason, carried on the application's own node.
+fn cbcd_refusal_located_at_call(d: NonEmptyDiagnostics, callee_repr: String) -> Bool {
+  symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) == ^application_argument_does_not_inhabit
+    && match diagnostics_fatal(d: d).at {
+         NodeLocus { anchor: a } => cbcd_is_call_to(n: a.at.node, callee_repr: callee_repr)
+         _ => false
+       }
+}
+
+fn cbcd_arrow_codomain_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
+  match lookup_derived_type(t: t, n: n) {
+    Absent => CrgResolved { head: "", args: "" }
+    Present { value: ty } =>
+      match positional_child_target_nodes(node: ty) {
+        Cons { head: _, tail: rest } =>
+          match rest {
+            Cons { head: codomain, tail: _ } => cbcd_type_node_parts(t: t, n: codomain)
+            Empty => CrgResolved { head: "", args: "" }
+          }
+        Empty => CrgResolved { head: "", args: "" }
+      }
+  }
+}
+
+fn cbcd_arrow_domain_repr(t: ObligatedInferredTree, n: Node) -> String {
+  match lookup_derived_type(t: t, n: n) {
+    Absent => "no-derived-type"
+    Present { value: ty } =>
+      match positional_child_target_nodes(node: ty) {
+        Cons { head: domain, tail: _ } => crg_node_repr(n: domain)
+        Empty => "arrow-without-children"
+      }
+  }
+}
+
+// The codomain of a derived signature is a TYPE NODE, and a type node has no derived type of its own -- the standing
+// head/args reader reads what the pass wrote as a node's TYPE, which is the right question for a construction and the
+// wrong one for a type. So the codomain is projected STRUCTURALLY: an Instantiation gives its nominal head and its
+// instance arguments as written; anything else falls back to the standing reader.
+fn cbcd_type_node_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
+  if n.kind == TypeNode { connective: Instantiation } {
+    match positional_child_target_nodes(node: n) {
+      Cons { head: nominal, tail: args } => CrgResolved { head: crg_node_repr(n: nominal), args: cbcd_repr_join(xs: args) }
+      Empty => CrgResolved { head: "", args: "" }
+    }
+  } else {
+    crg_resolved_parts(t: t, n: n)
+  }
+}
+
+fn cbcd_repr_join(xs: List<Node>) -> String {
+  fold(xs, init: "", f: fn(acc, n) {
+    if acc == "" { crg_node_repr(n: n) } else { acc + "," + crg_node_repr(n: n) }
+  })
+}
+
+// EVERY JUDGED construction of `tag` must be settled with `head` and `instance` -- for fixtures with more than one
+// construction of the same variant, where the single-site readers would refuse on count alone. A tagged occurrence with
+// NO facts is a match-arm PATTERN occurrence: the standing tag reader tags patterns and expressions alike, and a
+// pattern is never judged, so it carries no grounding. Measured: the arm-order fixtures produce THREE `p.Outcome.Rejected`
+// readings, two judged constructions and one pattern occurrence. Patterns are therefore skipped, and the count floor
+// (`>= 1` judged reading) is what stops a fixture with only a pattern from reading as settled.
+fn cbcd_all_constructions_settled(t: ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
+  let judged = fold(
+    crg_readings_with_tag(t: t, tag: tag),
+    init: crg_no_readings,
+    f: fn(acc, r) { if r.grounding == "no-facts" { acc } else { Cons { head: r, tail: acc } } }
+  )
+  length(xs: judged) >= 1
+    && fold(judged, init: true, f: fn(acc, r) {
+         acc && (r.grounding == "D" && r.head == head && r.args == instance)
+       })
+    && crg_stray_cause_count(t: t) == 0
+    && length(xs: crg_construct_site_causes(t: t)) == 0
+}
+
+// THE POSITIVES. The body's construction settles with the instance the callee's codomain names, AND the callable type
+// the pass records for the callback value agrees with it -- body and callable type are one fact, so both are asserted.
+test fn cbcd_a_concrete_callback_codomain_settles_the_bodies_construction() -> Bool {
+  crg_settled_as(src: cbcd_concrete_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+test fn cbcd_b_concrete_callback_codomain_types_the_callable() -> Bool {
+  match crg_inferred(src: cbcd_concrete_codomain) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      match cbcd_callable_arrow_nodes(t: t) {
+        Cons { head: only, tail: rest } =>
+          length(xs: rest) == 0
+            && match cbcd_arrow_codomain_parts(t: t, n: only) {
+                 parts => parts.head == "p.Outcome" && parts.args == "#dag_binding_type_int"
+               }
+        Empty => false
+      }
+  }
+}
+
+// THE AGREEMENT CONTROL: context and payload evidence must not disagree. The same callee with a callback whose payload
+// NAMES the parameter (`Accepted { value: t }`, `t: Int`) derives its body's type from payload judging alone -- the
+// route that already worked before this cut. Both programs must settle their construction with the same head and the
+// same instance, so delivering a codomain conserves what the payload route was already able to establish, and the two
+// sources of the same judgment cannot drift.
+data cbcd_payload_names_parameter: String = crg_prelude
+  + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Accepted { value: t } )\n}\n"
+
+test fn cbcd_c_context_and_payload_evidence_agree() -> Bool {
+  crg_settled_as(src: cbcd_payload_names_parameter, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && crg_settled_as(src: cbcd_concrete_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+test fn cbcd_e_unconstrained_generic_gets_no_fabricated_instance() -> Bool {
+  crg_missing_instance_of(
+    src: crg_prelude + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n",
+    tag: "p.Outcome.Rejected",
+    head: "p.Outcome",
+    binder: "T"
+  )
+}
+
+// THE SECOND NEGATIVE: an INCOMPATIBLE payload under available context must REFUSE, not be absorbed. The callee
+// declares `f: fn(Int) -> Outcome<Int>` and the callback hands back a bare `Diagnostic` product -- the context says
+// one coproduct, the payload says another. Nothing may be typed as if the call had settled.
+test fn cbcd_d_incompatible_payload_with_available_context_refuses() -> Bool {
+  match crg_inferred(src: crg_prelude
+    + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Diagnostic { code: t } )\n}\n") {
+    Rejected { diagnostics: d } =>
+      // Not merely a refusal: the existing application-refusal reason, located on the application's own node.
+      cbcd_refusal_located_at_call(d: d, callee_repr: "p.pass_ann")
+    Accepted { value: t, diagnostics: _ } =>
+      // The callback value keeps no settled callable type and the construction that would have carried the
+      // coproduct is absent from the typed population: a refusal, not a silently re-typed call.
+      match cbcd_callable_arrow_nodes(t: t) {
+        Empty => length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
+        Cons { head: _, tail: _ } => false
+      }
+  }
+}
+
+// MATCH-ARM ORDER, not variant declaration order (the D4/D5 measurements do not cover this): the same judgment must
+// come out with the body's match arms written in the other order. Both fixtures pass a callback whose body matches an
+// `Outcome<Int>` and constructs the coproduct in BOTH arms; only the arm order differs. Every construction must settle
+// with the same instance in both orders -- a count-blind reader, because this fixture has two constructions of the
+// same variant.
+data cbcd_arms_accepted_first: String = crg_prelude
+  + "fn ok(v: Int) -> Outcome<Int> {\n  Accepted { value: v }\n}\n\nfn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => match ok(v: t) {\n    Accepted { value: n } => Rejected { diagnostics: Diagnostic { code: n } }\n    Rejected { diagnostics: r } => Rejected { diagnostics: Diagnostic { code: x } }\n  })\n}\n"
+
+data cbcd_arms_rejected_first: String = crg_prelude
+  + "fn ok(v: Int) -> Outcome<Int> {\n  Accepted { value: v }\n}\n\nfn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => match ok(v: t) {\n    Rejected { diagnostics: r } => Rejected { diagnostics: Diagnostic { code: x } }\n    Accepted { value: n } => Rejected { diagnostics: Diagnostic { code: n } }\n  })\n}\n"
+
+fn cbcd_every_construction_settles(src: String) -> Bool {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } => cbcd_all_constructions_settled(t: t, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+  }
+}
+
+test fn cbcd_f_match_arm_order_does_not_change_the_judgment() -> Bool {
+  cbcd_every_construction_settles(src: cbcd_arms_accepted_first)
+    && cbcd_every_construction_settles(src: cbcd_arms_rejected_first)
+}
+
+// THE MEASUREMENT, for a reader who wants to re-check the prose instead of trusting it.
+fn cbcd_probe_unannotated() -> String {
+  crg_pack_fixture(src: cbcd_concrete_codomain)
+}
+
+// PROBE: every reading of the arm-order fixtures, in walk order, with grounding/head/args. Used to localise why an
+// arm-order fixture refuses; kept because the prose above is checkable against it.
+fn cbcd_probe_arms_accepted_first() -> String {
+  cbcd_probe_arms(src: cbcd_arms_accepted_first)
+}
+
+fn cbcd_probe_arms_rejected_first() -> String {
+  cbcd_probe_arms(src: cbcd_arms_rejected_first)
+}
+
+fn cbcd_probe_arms(src: String) -> String {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => "refused-before-facts"
+    Accepted { value: t, diagnostics: _ } =>
+      fold(
+        crg_readings_with_tag(t: t, tag: "p.Outcome.Rejected"),
+        init: "",
+        f: fn(acc, r) {
+          acc + " G=" + r.grounding + " HEAD=" + r.head + " ARGS=" + r.args + " || "
+        }
+      )
+  }
+}
+
+// PROBE: the head and args the pass recorded for the delivered codomain of the callback value.
+fn cbcd_probe_callables() -> String {
+  cbcd_probe_callables_src(src: cbcd_concrete_codomain)
+}
+
+fn cbcd_probe_callables_src(src: String) -> String {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => "refused-before-facts"
+    Accepted { value: t, diagnostics: _ } =>
+      fold(
+        cbcd_callable_arrow_nodes(t: t),
+        init: "",
+        f: fn(acc, n) {
+          let parts = cbcd_arrow_codomain_parts(t: t, n: n)
+          acc + " CODOMAIN=" + parts.head + " ARGS=" + parts.args + " || "
+        }
+      )
+  }
+}
+
+// ---------------------------------------------------------------------------
+// THE SIGNATURE IS THE BODY'S JUDGMENT, NOT AN ECHO OF WHAT WAS DELIVERED.
+// Delivery could in principle be "answered" by pasting the delivered codomain onto the value's signature; the call
+// would then type whether or not the body ever derived anything. Two programs that differ ONLY in what the body's
+// tail derives separate the two implementations: the delivered expectation is the same `Outcome<Int>` in both.
+//   agrees  -- the body's tail is a call to `wrap(x: Int) -> Outcome<Int>`: the pass accepts, and the codomain the
+//              value's derived signature carries is the head and instance the pass derived FOR THAT CALL.
+//   differs -- the body's tail is a call to `make_box(x: Int) -> Box`, a different type under the same delivered
+//              expectation: the call REFUSES, with the existing application-refusal reason, located on the
+//              application's own node. An implementation that echoed the expectation into the signature would have
+//              accepted this program.
+data cbcd_body_judgment_prelude: String = crg_prelude
+  + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\n"
+  + "type Box {\n  n: Int\n}\n\n"
+  + "fn make_box(x: Int) -> Box {\n  Box { n: x }\n}\n\n"
+  + "fn wrap(x: Int) -> Outcome<Int> {\n  Accepted { value: x }\n}\n\n"
+
+data cbcd_body_agrees: String = cbcd_body_judgment_prelude
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => wrap(x: t))\n}\n"
+
+data cbcd_body_differs: String = cbcd_body_judgment_prelude
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => make_box(x: t))\n}\n"
+
+test fn cbcd_g_the_callbacks_derived_signature_follows_the_bodys_judgment() -> Bool {
+  (match crg_inferred(src: cbcd_body_agrees) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      match cbcd_callable_arrow_nodes(t: t) {
+        Cons { head: callback, tail: _ } =>
+          let sig = cbcd_arrow_codomain_parts(t: t, n: callback)
+          match cbcd_call_nodes(t: t, callee_repr: "p.wrap") {
+            Cons { head: tail_call, tail: _ } =>
+              let body = crg_resolved_parts(t: t, n: tail_call)
+              sig.head == body.head
+                && sig.args == body.args
+                && sig.head == "p.Outcome"
+                && sig.args == "#dag_binding_type_int"
+            _ => false
+          }
+        Empty => false
+      }
+  })
+    && (match crg_inferred(src: cbcd_body_differs) {
+          Rejected { diagnostics: d } => cbcd_refusal_located_at_call(d: d, callee_repr: "p.pass_ann")
+          Accepted { value: _, diagnostics: _ } => false
+        })
+}

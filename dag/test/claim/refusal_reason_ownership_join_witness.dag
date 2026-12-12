@@ -46,7 +46,13 @@ test fn every_producible_fatal_reason_is_owned_or_in_debt() -> Bool {
 test fn resolve_vocabulary_is_reflected_from_its_type() -> Bool {
   match resolve_vocabulary_observation() {
     StageVocabularyReflected(v) =>
-      length(xs: v.reasons) == 10
+      // MEASURED ELEVEN at this head, read off the reflection itself (`resolve_vocabulary_observation`
+      // over the eleven arms src/v2/compiler/resolve.dag declares). The pin said 10 because the count was
+      // minted before ResolveGeneratedReferenceDeclarationAbsent landed (#14209) and, while the nullary
+      // route was a host seam, this row never reached a verdict to notice: on main it is UNOBSERVED, not
+      // green. The row the node deleted is what made the count observable, and an expected value nobody
+      // executed is the hollow-green trap -- so the pin now names the measured number.
+      length(xs: v.reasons) == 11
         && any(xs: v.reasons, predicate: fn(r) { r == ^resolve_reason_unbound_symbol })
     StageVocabularyUnreflectable { stage: _, type_name: _ } => false
   }

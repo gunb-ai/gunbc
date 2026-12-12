@@ -1,6 +1,7 @@
 module extdeps.rust.cargo_config
 
-import std.types { Bool, String, List, Int }
+import std.types { Bool, String, List, Int, NonEmptyStr }
+import std.unicode.scalar { ascii_uppercase }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import extdeps.languages.toml.types {
@@ -148,4 +149,13 @@ fn cargo_config_document(
       if (env |> count) == 0 { [] } else { [cargo_config_env_section(rows: env)] }
     )
   }
+}
+
+// THE ENVIRONMENT FORM OF `target.<triple>.linker`. The same reference's target.<triple>.linker entry gives its
+// environment spelling as CARGO_TARGET_<triple>_LINKER, and its "Environment variables" section states the
+// conversion: the key is upper-cased and its dots and dashes become underscores. The caller supplies Rust's own
+// spelling of the triple (extdeps.rust.target_triple render_rust_target_triple); this renders only the name, and
+// the assignment's operand form stays with whatever launcher spells it.
+fn cargo_config_target_linker_env_name(rust_target: NonEmptyStr) -> NonEmptyStr {
+  join(["CARGO_TARGET_", ascii_uppercase(s: (rust_target as String).replace(from: "-", to: "_").replace(from: ".", to: "_")), "_LINKER"], "") as NonEmptyStr
 }

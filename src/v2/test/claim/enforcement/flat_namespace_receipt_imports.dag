@@ -1,11 +1,9 @@
 module v2.test.claim.enforcement.flat_namespace_receipt_imports
 
-import std.optional { Absent, Optional, Present }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.decl_ref { DeclarationRef }
-import gunbc.source_layout { layout_module_storage_path }
 import gunbc.recurring_failure_mode.bare_name_resolved_only_by_the_flat_namespace { bare_name_resolved_only_by_the_flat_namespace }
-import v2.lens.module_graph { ImportResolutionFact, import_resolution_facts_live, module_graph_exclude_substrings }
+import v2.lens.module_graph { module_imports_module }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -14,7 +12,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // flat namespace. CALLERS come from the RFM evidence rows (DeclarationRef.module_path/decl_name);
 // the join requires each listed caller declaration to BE an evidence row, so a receipted
 // declaration cannot be silently dropped from this control. The import facts are read from the
-// parsed import declarations (import_resolution_facts_live), not from text.
+// parsed import declarations of each caller's own file, not from text.
 //
 // WHY THE OWNER COLUMN IS LISTED: the owner of a called name is exactly the fact the flat
 // namespace hides -- resolving it through the same bare lookup would reproduce the defect this
@@ -33,52 +31,30 @@ data receipted_call_edges: List<ReceiptedCallEdge> = [
   ReceiptedCallEdge { caller_module: "v2.lens.enforcement.inventory", caller_decl: "cadence_scheduling_rows_for_witness", owner_module: "v2.workflow.witness_admission" }
 ]
 
-fn str_eq(a: String, b: String) -> Bool {
-  a == b
-}
-
-fn path_of(module: String) -> String {
-  match layout_module_storage_path(module: module) {
-    Absent => ""
-    Present { value: p } => p
-  }
-}
-
-fn parent_dir(path: String) -> String {
-  match list_tail(xs: reverse(split(s: path, delimiter: "/"))) {
-    Absent => path
-    Present { value: rest } => join(reverse(rest), "/")
-  }
-}
-
-fn edge_roots() -> FreeMonoid<String> {
-  fold_list(
-    xs: receipted_call_edges,
-    empty: [],
-    cons: fn(acc, e) {
-      let a = parent_dir(path: path_of(module: e.caller_module))
-      let b = parent_dir(path: path_of(module: e.owner_module))
-      let acc1 = if contains(xs: acc, item: a, eq: str_eq) { acc } else { list_snoc_item(xs: acc, item: a) }
-      if contains(xs: acc1, item: b, eq: str_eq) { acc1 } else { list_snoc_item(xs: acc1, item: b) }
-    }
-  )
-}
-
+// An edge is in force only while its caller declaration is still an evidence row of the RFM: the
+// control cannot be quietly narrowed by dropping a row from this file's own roster.
 fn is_receipted(e: ReceiptedCallEdge) -> Bool {
   bare_name_resolved_only_by_the_flat_namespace.evidence
     |> any(d => d.module_path == e.caller_module && d.decl_name == e.caller_decl)
 }
 
-fn edge_imported(facts: List<ImportResolutionFact>, e: ReceiptedCallEdge) -> Bool {
-  facts |> any(f => f.path == path_of(module: e.caller_module) && f.import_module == e.owner_module)
-}
-
-fn refused_edges(facts: List<ImportResolutionFact>) -> FreeMonoid<String> {
+// THE JOIN, keyed. Each receipted edge asks ONE question of ONE module -- does the caller's own
+// file import the owner? -- and the answer comes from the caller's own file, parsed by the
+// compiler's front end (v2.lens.module_graph module_imports_module over
+// v2.compiler.module_file_read module_source_read). The earlier shape read the whole pool's
+// import census (import_resolution_facts_live over the parents of every listed module) to answer
+// four questions about four callers; the census route is deleted with
+// gunbc.plans.interpreter_back_doors / running_program_closure_is_compiler_generated, and the
+// keyed route asks the same question without opening a file no edge named.
+//
+// FAIL CLOSED: an unreadable, absent or module-line-less caller file yields no imports, so the
+// edge is REFUSED and the claim reds. A caller this control could not read never passes it.
+fn refused_edges() -> FreeMonoid<String> {
   fold_list(
     xs: receipted_call_edges,
     empty: [],
     cons: fn(acc, e) {
-      if is_receipted(e: e) && edge_imported(facts: facts, e: e) {
+      if is_receipted(e: e) && module_imports_module(module_name: e.caller_module, imported: e.owner_module) {
         acc
       } else {
         list_snoc_item(xs: acc, item: concat(e.caller_module, concat(" -> ", e.owner_module)))
@@ -88,7 +64,5 @@ fn refused_edges(facts: List<ImportResolutionFact>) -> FreeMonoid<String> {
 }
 
 test fn flat_namespace_receipted_callers_import_their_callee_owners() -> Bool {
-  let roots = edge_roots()
-  let facts = import_resolution_facts_live(pool_roots: roots, importer_roots: roots, exclude_substrings: module_graph_exclude_substrings)
-  length(xs: refused_edges(facts: facts)) == 0
+  length(xs: refused_edges()) == 0
 }

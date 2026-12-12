@@ -666,7 +666,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "converge".to_string(),
     variant: "Converge".to_string(),
-    doc: Rc::new(vec!["Plan or apply fleet convergence for the host this process runs on, through the same".to_string(), "plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,".to_string(), "under an operator-local run binding. `--mode plan` writes /tmp/fleet-converge-plan and".to_string(), "prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;".to_string(), "`--mode deploy` converges the srv1 dashboard deployment from this checkout's HEAD.".to_string()]),
+    doc: Rc::new(vec!["Plan or apply fleet convergence for the host this process runs on, through the same".to_string(), "plan -> hashed bundle -> lease -> apply -> receipt spine the fleet-converge workflow runs,".to_string(), "under an operator-local run binding. `--mode plan` writes /tmp/fleet-converge-plan and".to_string(), "prints the plan receipt; `--mode apply` takes that plan's run id and bundle hash;".to_string(), "`--mode deploy` is RETIRED (operator decision 2026-12-10): it refuses with".to_string(), "OperatorLocalDeployDissolved — the CI dashboard_deploy transaction is the one deploy path.".to_string()]),
     operands: Rc::new(vec![]),
     options: Rc::new(vec![Rc::new(CliOptionRow {
     field: "host".to_string(),
@@ -729,7 +729,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     text_default: Some("".to_string()),
 }),
     arity: CliOptionArity::CliRequired,
-    doc: Rc::new(vec!["If set, the checkout must be on this branch for --mode deploy; empty admits HEAD's branch".to_string()]),
+    doc: Rc::new(vec!["Accepted for grammar compatibility; its only consumer was the retired --mode deploy arm (operator decision 2026-12-10, escalation msg_1d9d597d)".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     realization: Rc::new(CliArmRealization::CliInvokesBootstrapDagOperation {

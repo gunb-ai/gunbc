@@ -1,0 +1,739 @@
+module v2.test.claim.infer_construct_cause_regimes
+
+// WHICH EXPECTED-TYPE REGIME LOSES A CONSTRUCTION'S TYPE (construct-settlement observation, 2026-12-09).
+//
+// `infer_record_construct_type`'s Absent now says WHICH exit closed a construction's type
+// (`v2.compiler.infer::ConstructTypeSettlement`, carried on the not-derived fact as
+// `v2.compiler.inferred_tree::ConstructTypeAbsentCause`), so the question the N7 frontier cannot answer from its own
+// instrument -- is the `Rejected { diagnostics: r }` arm of an unannotated callback losing its type because its
+// judgments never decided, or because the coproduct's parameter has no instance -- becomes observable. These controls
+// drive the REAL pass (assemble + `v2.compiler.infer::infer`) over supplied source and read the cause off the facts
+// the pass itself recorded, so the answer is a measurement, not a reading of the fold's source.
+//
+// THE EIGHT REGIMES, AS MEASURED (fixture sources below; `Outcome<T> = | Accepted { value: T } | Rejected {
+// diagnostics: Diagnostic }`, and `Diagnostic` mentions no parameter):
+//   1. construction as the tail expression of a function whose declared return is `Outcome<Int>`  -> SETTLES
+//   2. same, declared return `Outcome<T>` for the enclosing function's own rigid parameter (OPEN)  -> SETTLES
+//   3. callback arm whose payload names the parameter (`Accepted { value: t }`, `t: Int`)          -> SETTLES
+//   4. construction as an argument whose formal is declared `Outcome<Int>` (CLOSED)                -> InstanceMissing, Outcome's own parameter
+//   5. construction as an argument whose formal is declared `Outcome<U>` (OPEN coproduct)          -> InstanceMissing, Outcome's own parameter
+//   6. construction as an argument whose formal is a bare binder `V`                               -> InstanceMissing, Outcome's own parameter
+//   7. unannotated callback arm whose payload does not name the parameter (the N7 callback shape)  -> InstanceMissing, Outcome's own parameter
+//   8. as 4, inside a function whose own declared return is `Outcome<Int>`                         -> InstanceMissing (no leak from the enclosing return)
+// What that says: the coproduct SHAPE is never the problem -- the parameter instance is. Regimes 1-3 settle through
+// the two routes that can supply an instance (`infer_expected_return_seed`'s `JudgedAtConstruct` arm matching the
+// construction pattern against an expected node that reaches it, and payload-argument judging); regimes 4-8 all name
+// the SAME binder, the coproduct's own declared parameter, which is what an unconstrained-instance reading predicts
+// and what an "open coproduct type was available and got dropped" reading does NOT -- regime 2 shows an open
+// coproduct settles when its expected node arrives, and regime 4 shows a CLOSED one is lost when it does not.
+//
+// THE LOCALIZATION THEY ADD UP TO. An instance reaches a construction by exactly two routes: the frame's ONE expected
+// node (`InferFrame.declared_position_expected`, consumed by `infer_expected_return_seed`'s `JudgedAtConstruct` arm) and
+// the judging of the construction's own payload arguments. A construction in a formal-argument or record-field position
+// gets `expected: Absent` -- even when the slot's declared type is a concrete coproduct that is sitting in the same
+// call, in `InhabitanceFormal.declared`: `infer_judge_one_formal_arg` takes no `expected` parameter at all, and
+// `JudgedAtEachActual` discards an expected node unconditionally. The type information is therefore LOST IN DELIVERY at
+// that boundary -- it exists in the authored contract (`InhabitanceFormal.declared`) and is never handed to the
+// construction -- rather than absent from the authored program. D1, D3, D9, D10 and D11 are the measurements behind that
+// sentence; D4, D5 and D6 rule out variant name and variant declaration order as the discriminator.
+// D1'S ARROW WAS CLOSED FIRST, AND CONFIRMS THE ACCOUNT (2026-12-10). The same delivery was missing at the callback
+// boundary: `infer_callback_formal_frame` cleared `declared_position_expected` unconditionally, so an authored codomain
+// (`f: fn(Int) -> Outcome<Int>`) reached neither the body nor its construction. Delivering that authored codomain -- and
+// nothing else: a codomain still naming a callee binder still delivers nothing -- made D1's construction settle. The
+// formal/field boundary above is the same defect at the other slot, and is the remaining one.
+//
+// WHAT THESE CONTROLS DO NOT CLAIM. (a) They are reduced fixtures: they say WHY a construction loses its type, and the
+// N7 claim file's rows say WHERE -- the real 1441..1449 site's cause is MEASURED there (`InstanceMissing`, naming the
+// coproduct's own parameter, on all eight members) through the site-detail stratum #17681 landed, not predicted from
+// these fixtures. (b) `ObligationsUndecided` is `infer_diagnostics_none(jd)` -- no judging diagnostics came back --
+// which is weaker than "every obligation was satisfied"; D9 and D11 show it arriving as the CASCADE of a child's
+// refusal, and no control here reads a parent's report as its child's origin. (c) Nothing in this file repairs a loss.
+// The callback half of it was repaired on 2026-12-10 by delivering the callee's authored codomain into the callback
+// frame (`v2.test.claim.infer_callback_codomain_delivery`, Link A), which is what D1's positive assertion now reads;
+// the formal/field half above still waits for its own cut.
+
+import std.types { Bool, Int, List }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.algebra { Cons, Empty, length, list_reverse }
+import v2.std.node { node_subtree_nodes, positional_child_target_nodes, Conj, Edge, Instantiation, Node, Symbol, TypeNode, symbol_lexeme }
+import v2.std.node_query { construct_tag_optional, construct_tag_path_optional }
+import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_to_dotted_string }
+import v2.std.grammar { node_atom_identity_optional }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.compiler.infer { infer, inferred_facts_resolved_type_optional }
+import v2.compiler.inferred_tree {
+  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, ObligatedInferredTree,
+  InstanceMissing, NotDerivedSite, ObligationsUndecided
+}
+import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
+
+// THE FIXTURES. One coproduct, one payload type that mentions none of its parameters, and the eight positions.
+data crg_prelude: String = "module p\n\ntype Diagnostic {\n  code: Int\n}\n\n"
+  + "type Outcome<T> = | Accepted { value: T } | Rejected { diagnostics: Diagnostic }\n\n"
+
+data crg_pass_decl: String = "fn pass<C>(f: fn(Int) -> C) -> C {\n  f(1)\n}\n\n"
+
+// 1, 2 -- the tail expression of a function whose declared return names the coproduct, closed then open.
+data crg_closed_return: String = crg_prelude
+  + "fn outer(x: Int) -> Outcome<Int> {\n  Rejected { diagnostics: Diagnostic { code: x } }\n}\n"
+
+data crg_open_return: String = crg_prelude
+  + "fn outer<T>(x: Int) -> Outcome<T> {\n  Rejected { diagnostics: Diagnostic { code: x } }\n}\n"
+
+// 3, 7 -- an unannotated callback under the callee's own free binder; the arm differs only in whether its payload
+// mentions the coproduct's parameter.
+data crg_payload_names_parameter: String = crg_prelude + crg_pass_decl
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass(f: t => Accepted { value: t })\n}\n"
+
+data crg_payload_omits_parameter: String = crg_prelude + crg_pass_decl
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+// 4, 5, 6 -- an argument position, under a formal declared as the closed coproduct, the open coproduct, and a binder.
+data crg_closed_formal: String = crg_prelude
+  + "fn wants(x: Outcome<Int>) -> Int {\n  0\n}\n\nfn k() -> Int {\n  wants(x: Rejected { diagnostics: Diagnostic { code: 1 } })\n}\n"
+
+data crg_open_formal: String = crg_prelude
+  + "fn keep_open<U>(x: Outcome<U>) -> Int {\n  0\n}\n\nfn k() -> Int {\n  keep_open(x: Rejected { diagnostics: Diagnostic { code: 1 } })\n}\n"
+
+data crg_binder_formal: String = crg_prelude
+  + "fn discard<V>(x: V) -> Int {\n  0\n}\n\nfn k() -> Int {\n  discard(x: Rejected { diagnostics: Diagnostic { code: 1 } })\n}\n"
+
+// 8 -- as 4, with the enclosing function's own declared return naming the same closed coproduct.
+// Regime 8 is regime 4 with ONE difference: the enclosing function's own declared return names the same closed
+// coproduct. The program is coherent -- `wants` returns what it is given, so `g`'s tail call matches its declared
+// `Outcome<Int>` and there is no unrelated return mismatch to confuse the reading. The only thing that varies across
+// 4 and 8 is whether an expected type was independently available at the construction.
+data crg_closed_formal_under_closed_return: String = crg_prelude
+  + "fn wants(x: Outcome<Int>) -> Outcome<Int> {\n  x\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  wants(x: Rejected { diagnostics: Diagnostic { code: x } })\n}\n"
+
+// THE DISCRIMINATOR FIXTURES (instance provenance and expected-type propagation, measured 2026-12-09). The eight
+// regimes above show WHICH positions settle; these ask WHY, by varying one boundary at a time: whether an expected
+// type is independently available at the construction, whether the instance comes from the expected-return seed or
+// from payload-field judging, and whether the answer follows the EVIDENCE rather than the variant name or the traversal
+// order. Every reading below is the pass's own writing, taken with `crg_pack_fixture`.
+//
+//   D1  `crg_callback_with_declared_codomain`  an UNANNOTATED callback whose FORMAL declares `fn(Int) -> Outcome<Int>`.
+//       The codomain is concrete, coproduct-shaped type information available independently of the body. MEASURED
+//       2026-12-09 it reported `InstanceMissing(T)`: an annotated formal delivered no expected node to the body, which
+//       is a CONSERVATION defect (the information existed at the callee and was not handed over). RE-MEASURED
+//       2026-12-10 after the callback-codomain delivery cut (`v2.test.claim.infer_callback_codomain_delivery`, Link A):
+//       the callee's declared codomain now reaches the body through the frame, and the `Rejected` settles with the
+//       instance that codomain names.                                     -> settled, instance #dag_binding_type_int
+//       What did NOT change: a codomain still naming a callee binder delivers nothing (D5's `pass<C>` formal, and
+//       `cbcd_e`), so this is delivery of an authored contract, not an inferred result.
+//   D3  `crg_identity_through_binder`           a tail construction handed to a generic callee (`identity<C>(v: C) ->
+//       C`): the enclosing declared return does not cross the callee's binder.      -> missing T
+//   D4  `crg_swapped_order_tail`                 variant declaration order REVERSED, tail position: still settles.
+//                                                          -> settled, instance #dag_binding_type_int
+//   D5  `crg_swapped_order_callback`              variant declaration order REVERSED, callback position.  -> missing T
+//   D6  `crg_carrier_ok_arm` / `crg_carrier_bad_arm` a fresh coproduct `Tagged<T> = | Ok { payload: Diagnostic } | Bad
+//       { value: T }`: the arm WITHOUT payload evidence fails (`Ok`) and the arm WITH it settles (`Bad`, instance
+//       #dag_binding_type_int). The answer follows the evidence, not the variant name.
+//   D9  `crg_field_position`                       a construction in a record FIELD whose declared type is the closed
+//       coproduct `Outcome<Int>`: the declared field type is NOT handed to the construction as an expected node ->
+//       missing T; and the PARENT `Box2` reports `ObligationsUndecided`, because the child's failure put diagnostics
+//       into the judging the construction shares -- the cause names an exit, not an origin.
+//   D10 `crg_field_position_open`                   as D9 with the field declared `Outcome<U>` and the use site closed
+//       at `BoxU<Int>`: same answer, so D9 is not an artifact of a closed instance.                          -> missing T
+//   D11 `crg_two_siblings_one_frame`                 TWO constructions in ONE frame, both slots declared `Outcome<Int>`:
+//       the payload-bearing sibling (`Accepted { value: 0 }`) SETTLES with #dag_binding_type_int while its sibling
+//       (`Rejected`) reports missing T, and the parent reports undecided. The loss is per CONSTRUCTION; a frame with no
+//       expected node is fatal only where nothing else can supply the instance.
+//
+// WHAT THESE DO NOT SAY. `ObligationsUndecided` on a parent is a cascade of a child's refusal, not an independent
+// judgement failure (D9, D11), and the instrument records that honestly: `crg_cause_repr` renders the two exits
+// distinctly and no control reads a parent's report as the child's cause. A syntax limit is worth recording: an `if`
+// body inside either callback form (`t => ...` and `fn(t) { ... }`) does not assemble at all (measured:
+// `refused-before-facts`), so the same-frame pair is expressed as two sibling FIELDS (D11) rather than two match arms.
+data crg_prelude_swapped: String = "module p\n\ntype Diagnostic {\n  code: Int\n}\n\n"
+  + "type Outcome<T> = | Rejected { diagnostics: Diagnostic } | Accepted { value: T }\n\n"
+
+data crg_prelude_carrier_swapped: String = "module p\n\ntype Diagnostic {\n  code: Int\n}\n\n"
+  + "type Tagged<T> = | Ok { payload: Diagnostic } | Bad { value: T }\n\n"
+
+data crg_callback_with_declared_codomain: String = crg_prelude
+  + "fn pass_ann(f: fn(Int) -> Outcome<Int>) -> Outcome<Int> {\n  f(1)\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  pass_ann(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+data crg_identity_through_binder: String = crg_prelude
+  + "fn identity<C>(v: C) -> C {\n  v\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  identity(v: Rejected { diagnostics: Diagnostic { code: x } })\n}\n"
+
+data crg_swapped_order_tail: String = crg_prelude_swapped
+  + "fn outer(x: Int) -> Outcome<Int> {\n  Rejected { diagnostics: Diagnostic { code: x } }\n}\n"
+
+data crg_swapped_order_callback: String = crg_prelude_swapped + crg_pass_decl
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+data crg_carrier_ok_arm: String = crg_prelude_carrier_swapped + crg_pass_decl
+  + "fn g(x: Int) -> Tagged<Int> {\n  pass(f: t => Ok { payload: Diagnostic { code: t } })\n}\n"
+
+data crg_carrier_bad_arm: String = crg_prelude_carrier_swapped + crg_pass_decl
+  + "fn g(x: Int) -> Tagged<Int> {\n  pass(f: t => Bad { value: t })\n}\n"
+
+// THE POSITION NAMES NOTHING (added with the context-instance fold, 2026-12-10). `keep_open`'s OWN result is Int and
+// only its formal's codomain carries the coproduct's parameter, so `infer_expected_return_seed` matches Int against Int
+// and fixes NO binder: neither source of the callback's instance environment has anything to say about the parameter.
+// These fixtures keep the counted frontier covered now that the `pass<C>` family is settled by the position, which the
+// controls below cite by name.
+data crg_callback_position_names_nothing: String = crg_prelude
+  + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+data crg_callback_position_names_nothing_swapped: String = crg_prelude_swapped
+  + "fn keep_open<U>(f: fn(Int) -> Outcome<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+// THE SAME ON A COPRODUCT whose parameter-bearing payload sits in the OTHER arm, again with nothing in the position to
+// pre-empt the payload: the arm without payload evidence loses its type, the arm carrying the parameter settles.
+data crg_carrier_ok_arm_no_position: String = crg_prelude_carrier_swapped
+  + "fn keep_open<U>(f: fn(Int) -> Tagged<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Ok { payload: Diagnostic { code: t } })\n}\n"
+
+data crg_carrier_bad_arm_no_position: String = crg_prelude_carrier_swapped
+  + "fn keep_open<U>(f: fn(Int) -> Tagged<U>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Int {\n  keep_open(f: t => Bad { value: t })\n}\n"
+
+data crg_field_position: String = crg_prelude
+  + "type Box2 {\n  slot: Outcome<Int>\n}\n\nfn g(x: Int) -> Box2 {\n  Box2 { slot: Rejected { diagnostics: Diagnostic { code: x } } }\n}\n"
+
+data crg_field_position_open: String = crg_prelude
+  + "type BoxU<U> {\n  slot: Outcome<U>\n}\n\nfn g(x: Int) -> BoxU<Int> {\n  BoxU { slot: Rejected { diagnostics: Diagnostic { code: x } } }\n}\n"
+
+data crg_two_siblings_one_frame: String = crg_prelude
+  + "type Box3 {\n  slot: Outcome<Int>\n  other: Outcome<Int>\n}\n\nfn g(x: Int) -> Box3 {\n  Box3 { slot: Rejected { diagnostics: Diagnostic { code: x } }, other: Accepted { value: 0 } }\n}\n"
+
+// A sanity read for D11's `if`-free encoding: in a plain function TAIL, BOTH arms of an `if` settle from the declared
+// return (`#dag_binding_type_int` each), so the tail route reaches every arm and the callback/field routes reach none.
+data crg_plain_if: String = crg_prelude
+  + "fn h(t: Int) -> Outcome<Int> {\n  if t == 0 { Rejected { diagnostics: Diagnostic { code: t } } } else { Accepted { value: t } }\n}\n"
+
+fn crg_probe_d1() -> String {
+  crg_pack_fixture(src: crg_callback_with_declared_codomain)
+}
+
+fn crg_probe_d3() -> String {
+  crg_pack_fixture(src: crg_identity_through_binder)
+}
+
+fn crg_probe_d4() -> String {
+  crg_pack_fixture(src: crg_swapped_order_tail)
+}
+
+fn crg_probe_d5() -> String {
+  crg_pack_fixture(src: crg_swapped_order_callback)
+}
+
+fn crg_probe_d6_ok() -> String {
+  crg_pack_fixture(src: crg_carrier_ok_arm)
+}
+
+fn crg_probe_d6_bad() -> String {
+  crg_pack_fixture(src: crg_carrier_bad_arm)
+}
+
+fn crg_probe_d9() -> String {
+  crg_pack_fixture(src: crg_field_position)
+}
+
+fn crg_probe_d10() -> String {
+  crg_pack_fixture(src: crg_field_position_open)
+}
+
+fn crg_probe_d11() -> String {
+  crg_pack_fixture(src: crg_two_siblings_one_frame)
+}
+
+fn crg_probe_plain_if() -> String {
+  crg_pack_fixture(src: crg_plain_if)
+}
+
+// READING THE PASS. The cause is read off the facts `infer` recorded, never recomputed: a fixture's verdict is what the
+// route wrote into the tree, and a fixture that does not even reach inference is refused by every control below.
+fn crg_inferred(src: String) -> Outcome<ObligatedInferredTree> {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+  }
+}
+
+fn crg_reaches_inference(src: String) -> Bool {
+  match crg_inferred(src: src) {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// THE NOT-DERIVED CONSTRUCT SITES, WITH THEIR CAUSES AS RECORDED. A site whose cause is Absent is KEPT, not
+// skipped: the earlier reader filtered on `Present`, so a construct site that lost its cause read exactly like a
+// settled construction and a whole class of failure would have passed these controls. Every not-derived fact of this
+// class is collected with the cause the pass wrote, and a cause recorded on any OTHER class is reported separately
+// (`crg_stray_cause_count`) rather than silently ignored.
+fn crg_construct_site_causes(t: ObligatedInferredTree) -> List<Optional<ConstructTypeAbsentCause>> {
+  fold(
+    node_subtree_nodes(root: t.root),
+    init: [],
+    f: fn(acc, n) {
+      match t.facts.lookup(n) {
+        Absent => acc
+        Present { value: facts } =>
+          match facts.grounding {
+            GroundingNotDerived { node: _, site: s, cause: c } =>
+              if s == ConstructTypeAbsent { Cons { head: c, tail: acc } } else { acc }
+            DerivedGrounding { grounding: _ } => acc
+            GroundingNoValue { node: _ } => acc
+          }
+      }
+    }
+  )
+}
+
+// A cause beside a class it does not explain is a producer defect, and it must be visible to these controls.
+fn crg_stray_cause_count(t: ObligatedInferredTree) -> Int {
+  fold(
+    node_subtree_nodes(root: t.root),
+    init: 0,
+    f: fn(acc, n) {
+      match t.facts.lookup(n) {
+        Absent => acc
+        Present { value: facts } =>
+          match facts.grounding {
+            GroundingNotDerived { node: _, site: s, cause: c } =>
+              if s == ConstructTypeAbsent {
+                acc
+              } else {
+                match c {
+                  Present { value: _ } => acc + 1
+                  Absent => acc
+                }
+              }
+            DerivedGrounding { grounding: _ } => acc
+            GroundingNoValue { node: _ } => acc
+          }
+      }
+    }
+  )
+}
+
+// WHICH NODES ARE CONSTRUCTIONS, AND WHAT THE PASS WROTE ON THEM. Constructions are found by the standing construct
+// reader (`v2.std.node_query::construct_tag_optional`) and named by their own tag path, never by node kind: a `Conj`
+// node is a declared product type as often as it is a construction (measured: 51 `Conj` nodes in a fixture holding
+// two constructions), and the resolved type is read through the standing fact reader
+// (`v2.compiler.infer::inferred_facts_resolved_type_optional`), never by taking the grounding apart here. The
+// resolved type stays STRUCTURED -- the nominal head and the rendered arguments are separate fields -- so no control
+// has to parse a string to read an instance. Readings come back in WALK order, built by prepending and reversed once,
+// so "the construction the pass met first" is the construction the pass met first.
+type CrgConstructionReading {
+  tag: String
+  grounding: String
+  head: String
+  args: String
+}
+
+// The nominal head and the positional arguments of a derived `Instantiation`, rendered by the one reader this file
+// uses for any node: a declaration reference path, or `#` + the atom's lexeme. `head` is "" when the resolved type is
+// not an `Instantiation`, which keeps a derived-but-not-instantiated construction visible instead of vanishing.
+type CrgResolved {
+  head: String
+  args: String
+}
+
+// THE ACCUMULATOR TYPES ARE PINNED. A bare `[]` inside a fold whose source is a list of this file's own records left
+// the resolver unifying `Cons` (a `FreeMonoid`) against an inferred `List(Primitive)`, so the empties are declared
+// once with their element types written out.
+data crg_no_readings: List<CrgConstructionReading> = []
+
+data crg_no_strings: List<String> = []
+
+fn crg_dotted_opt(o: Optional<QualifiedName>) -> String {
+  match o {
+    Absent => "?"
+    Present { value: qn } => qualified_name_to_dotted_string(qn: qn)
+  }
+}
+
+fn crg_node_repr(n: Node) -> String {
+  match declaration_reference_path_optional(node: n) {
+    Present { value: qn } => qualified_name_to_dotted_string(qn: qn)
+    Absent =>
+      match node_atom_identity_optional(node: n) {
+        Present { value: sym } => "#" + symbol_lexeme(sym: sym)
+        Absent => "?"
+      }
+  }
+}
+
+fn crg_args_repr(xs: List<Node>) -> String {
+  fold(xs, init: "", f: fn(acc, n) { if acc == "" { crg_node_repr(n: n) } else { acc + "," + crg_node_repr(n: n) } })
+}
+
+// The fact's own derived type, when it has one -- through the standing reader, never by taking the arm apart here.
+fn lookup_derived_type(t: ObligatedInferredTree, n: Node) -> Optional<Node> {
+  match t.facts.lookup(n) {
+    Absent => optional_absent()
+    Present { value: facts } => inferred_facts_resolved_type_optional(facts: facts)
+  }
+}
+
+fn crg_resolved_parts(t: ObligatedInferredTree, n: Node) -> CrgResolved {
+  match lookup_derived_type(t: t, n: n) {
+    Absent => CrgResolved { head: "", args: "" }
+    Present { value: ty } =>
+      if ty.kind == TypeNode { connective: Instantiation } {
+        match positional_child_target_nodes(node: ty) {
+          Cons { head: h, tail: rest } => CrgResolved { head: crg_node_repr(n: h), args: crg_args_repr(xs: rest) }
+          Empty => CrgResolved { head: "", args: "" }
+        }
+      } else {
+        CrgResolved { head: "", args: "" }
+      }
+  }
+}
+
+fn crg_grounding_repr(t: ObligatedInferredTree, n: Node) -> String {
+  match t.facts.lookup(n) {
+    Absent => "no-facts"
+    Present { value: facts } =>
+      match facts.grounding {
+        GroundingNotDerived { node: _, site: s, cause: c } =>
+          (if s == ConstructTypeAbsent { "ND-CTA" } else { "ND-other" }) + crg_cause_repr(c: c)
+        GroundingNoValue { node: _ } => "NoValue"
+        DerivedGrounding { grounding: _ } => "D"
+      }
+  }
+}
+
+fn crg_cause_repr(c: Optional<ConstructTypeAbsentCause>) -> String {
+  match c {
+    Absent => "/none"
+    Present { value: ObligationsUndecided } => "/undecided"
+    Present { value: InstanceMissing { binder: b } } => "/missing:" + symbol_lexeme(sym: b)
+  }
+}
+
+fn crg_reading(t: ObligatedInferredTree, n: Node) -> Optional<CrgConstructionReading> {
+  match construct_tag_optional(n: n) {
+    Absent => optional_absent()
+    Present { value: _ } =>
+      optional_present(
+        value: CrgConstructionReading {
+          tag: crg_dotted_opt(o: construct_tag_path_optional(n: n)),
+          grounding: crg_grounding_repr(t: t, n: n),
+          head: crg_resolved_parts(t: t, n: n).head,
+          args: crg_resolved_parts(t: t, n: n).args
+        }
+      )
+  }
+}
+
+fn crg_construction_readings(t: ObligatedInferredTree) -> List<CrgConstructionReading> {
+  list_reverse(
+    xs: fold(
+      node_subtree_nodes(root: t.root),
+      init: crg_no_readings,
+      f: fn(acc, n) {
+        match crg_reading(t: t, n: n) {
+          Absent => acc
+          Present { value: reading } => Cons { head: reading, tail: acc }
+        }
+      }
+    )
+  )
+}
+
+// EVERY construction carrying `tag`, in walk order. The controls count this list, so a second construction of the
+// same variant -- or none at all -- is a refusal, not a silent pass.
+fn crg_readings_with_tag(t: ObligatedInferredTree, tag: String) -> List<CrgConstructionReading> {
+  list_reverse(
+    xs: fold(
+      crg_construction_readings(t: t),
+      init: crg_no_readings,
+      f: fn(acc, reading) { if reading.tag == tag { Cons { head: reading, tail: acc } } else { acc } }
+    )
+  )
+}
+
+// THE INSTANCES THE PASS RECORDED for constructions typed as an `Instantiation` of `head`. This is what a positive
+// control asserts on: the nominal type AND the instance the pass itself wrote.
+fn crg_derived_instance_reprs(t: ObligatedInferredTree, head: String) -> List<String> {
+  list_reverse(
+    xs: fold(
+      crg_construction_readings(t: t),
+      init: crg_no_strings,
+      f: fn(acc, reading) {
+        if reading.grounding == "D" && reading.head == head { Cons { head: reading.args, tail: acc } } else { acc }
+      }
+    )
+  )
+}
+
+// PER-SITE PRIMITIVES. Each reads ONE construction by its tag path and says nothing about the rest of the tree, so a
+// fixture may contain a sibling that settled while this one did not (D11 below). A tag is named by its OWN resolved
+// path, never by a spelling this file invents.
+fn crg_site_settled(t: ObligatedInferredTree, tag: String, head: String, instance: String) -> Bool {
+  match crg_readings_with_tag(t: t, tag: tag) {
+    Cons { head: only, tail: rest } =>
+      length(xs: rest) == 0 && only.grounding == "D" && only.head == head && only.args == instance
+    Empty => false
+  }
+}
+
+fn crg_site_missing(t: ObligatedInferredTree, tag: String, binder: String) -> Bool {
+  match crg_readings_with_tag(t: t, tag: tag) {
+    Cons { head: only, tail: rest } =>
+      length(xs: rest) == 0 && only.grounding == "ND-CTA/missing:" + binder && only.head == ""
+    Empty => false
+  }
+}
+
+// The OTHER exit, measured at D9/D11: a PARENT construction reports `ObligationsUndecided` when a CHILD's failure put
+// diagnostics into the judging the siblings share. The cause names the exit, not an origin -- which is exactly why the
+// child's own site has to be read separately and the parent's report cannot stand in for it.
+fn crg_site_undecided(t: ObligatedInferredTree, tag: String) -> Bool {
+  match crg_readings_with_tag(t: t, tag: tag) {
+    Cons { head: only, tail: rest } =>
+      length(xs: rest) == 0 && only.grounding == "ND-CTA/undecided" && only.head == ""
+    Empty => false
+  }
+}
+
+// THE POSITIVE CONTROL'S READING. The intended constructor is named by its own tag path and asserted on its own
+// grounding: exactly one construction of that variant, Derived, typed as `Instantiation` of `head` with the single
+// recorded instance `instance`; no construction ANYWHERE in the tree lost its type (`crg_construct_site_causes`, the
+// structural list that keeps cause-absent sites); and no cause recorded beside another class. A lost cause, a second
+// construction, a different grounding failure or a different instance all refuse.
+fn crg_settled_as(src: String, tag: String, head: String, instance: String) -> Bool {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      crg_stray_cause_count(t: t) == 0
+        && length(xs: crg_construct_site_causes(t: t)) == 0
+        && crg_site_settled(t: t, tag: tag, head: head, instance: instance)
+        && match crg_derived_instance_reprs(t: t, head: head) {
+             Cons { head: only, tail: rest } => length(xs: rest) == 0 && only == instance
+             Empty => false
+           }
+  }
+}
+
+// THE NEGATIVE CONTROL'S READING. Exactly one construction of `tag`, and the pass wrote it as a construct-type-absent
+// site whose cause names `binder`; structurally, exactly one not-derived construct site in the whole tree, naming the
+// same binder; and NO construction of `head` was typed anywhere, so a different grounding failure cannot stand in for
+// this one and a half-settled coproduct cannot pass as a missing instance.
+fn crg_missing_instance_of(src: String, tag: String, head: String, binder: String) -> Bool {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      crg_stray_cause_count(t: t) == 0
+        && match crg_construct_site_causes(t: t) {
+             Cons { head: c, tail: rest } =>
+               length(xs: rest) == 0
+                 && match c {
+                      Present { value: InstanceMissing { binder: named } } => symbol_lexeme(sym: named) == binder
+                      _ => false
+                    }
+             Empty => false
+           }
+        && crg_site_missing(t: t, tag: tag, binder: binder)
+        && length(xs: crg_derived_instance_reprs(t: t, head: head)) == 0
+  }
+}
+
+// THE MEASUREMENT, not a control: the pass's own writing, per construction, for a fixture source. This is what the
+// header's regime table was read from, and it stays so a reader can re-measure the shape instead of trusting prose.
+fn crg_pack_fixture(src: String) -> String {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => "refused-before-facts"
+    Accepted { value: t, diagnostics: _ } =>
+      fold(
+        crg_construction_readings(t: t),
+        init: "",
+        f: fn(acc, reading) {
+          acc + "TAG=" + reading.tag + " " + reading.grounding + " HEAD=" + reading.head + " ARGS=" + reading.args + " || "
+        }
+      )
+  }
+}
+
+fn crg_probe_r1() -> String {
+  crg_pack_fixture(src: crg_closed_return)
+}
+
+fn crg_probe_r2() -> String {
+  crg_pack_fixture(src: crg_open_return)
+}
+
+fn crg_probe_r3() -> String {
+  crg_pack_fixture(src: crg_payload_names_parameter)
+}
+
+fn crg_probe_r7() -> String {
+  crg_pack_fixture(src: crg_payload_omits_parameter)
+}
+
+// THE CONTROLS. Each pins one regime against the pass itself. Positives assert the intended constructor's ACTUAL
+// grounding -- tag path, derived nominal type and the instance the pass recorded -- never merely the absence of a
+// cause-bearing site; negatives name the binder in BOTH readings (the structural site list and this file's rendering)
+// and require that no construction of the coproduct was typed anywhere.
+test fn crg_a_closed_declared_return_settles_the_construction() -> Bool {
+  crg_settled_as(src: crg_closed_return, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+test fn crg_a_open_declared_return_settles_the_construction() -> Bool {
+  crg_settled_as(src: crg_open_return, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#T")
+}
+
+test fn crg_a_payload_naming_the_parameter_settles_the_construction() -> Bool {
+  crg_settled_as(src: crg_payload_names_parameter, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+test fn crg_a_closed_formal_in_argument_position_names_the_coproduct_parameter() -> Bool {
+  crg_missing_instance_of(src: crg_closed_formal, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+test fn crg_a_open_coproduct_formal_names_the_coproduct_parameter() -> Bool {
+  crg_missing_instance_of(src: crg_open_formal, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+test fn crg_a_bare_binder_formal_names_the_coproduct_parameter() -> Bool {
+  crg_missing_instance_of(src: crg_binder_formal, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+// EVIDENCE CHAIN (the context-instance fold, 2026-12-10). The position is `fn g(x: Int) -> Outcome<Int>` and the
+// callee is `pass<C>(f: fn(Int) -> C) -> C`, so `infer_expected_return_seed` matches the callee's declared result `C`
+// against the position's `Outcome<Int>` and fixes C := Outcome<Int> BEFORE the callback is framed. That instance is
+// one of the two sources of the callback's instance environment, so the codomain the callee declares becomes ground
+// and the callback codomain delivery hands it to the body: the body's construction is typed by the POSITION, through
+// the callee's signature. This fixture is therefore no longer a counted site; the frontier for this shape is
+// crg_callback_position_names_nothing, pinned by the control that follows.
+test fn crg_a_callback_without_a_signature_settles_when_the_position_names_the_callees_codomain() -> Bool {
+  crg_settled_as(src: crg_payload_omits_parameter, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// THE FRONTIER SURVIVES WHERE NOTHING NAMES THE BINDER. `keep_open` returns Int, so the seed matches Int against Int
+// and fixes nothing, and this arm's payload (`diagnostics: Diagnostic`) names no parameter either: the site stays
+// counted, naming the coproduct's parameter.
+test fn crg_a_callback_with_nothing_in_the_position_still_names_the_coproduct_parameter() -> Bool {
+  crg_missing_instance_of(src: crg_callback_position_names_nothing, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+test fn crg_a_enclosing_return_does_not_reach_an_arguments_construction() -> Bool {
+  crg_missing_instance_of(src: crg_closed_formal_under_closed_return, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+// THE READER ITSELF IS CONTROLLED. A construct site whose cause was lost must NOT read as settled (regime 7 read
+// through the positive assertion), and a settled construction must NOT read as missing (regime 1 read through the
+// negative assertion). Both directions refuse, so neither reading can be a coincidence of the fixture.
+// THE TWO READINGS DO NOT BLUR, on the boundary that still exists. EVIDENCE CHAIN: `crg_closed_return` is settled by
+// its OWN declared return (the tail position names the parameter), while `crg_callback_position_names_nothing` has no
+// position to name it -- `keep_open` returns Int, so the seed fixes nothing -- and stays counted. The pair used to sit
+// on the `pass<C>` callback, which the position now settles; pairing a settled fixture with a still-counted one keeps
+// the anti-blurring claim what it was.
+test fn crg_a_settled_fixture_is_not_read_as_missing_and_versa_versa() -> Bool {
+  !crg_missing_instance_of(src: crg_closed_return, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+    && !crg_settled_as(src: crg_callback_position_names_nothing, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// THE DISCRIMINATOR CONTROLS. These pin the WHY, not just the WHERE: which boundary fails to hand a construction an
+// expected node, where an instance actually comes from, and what the answer does NOT depend on (variant name, variant
+// declaration order). Each reads the pass's own per-construction writing.
+// D1, read through the POSITIVE assertion. Before the callback-codomain delivery cut this control asserted the
+// opposite (`crg_missing_instance_of`), because an annotated formal delivered no expected node to its callback's body.
+// That was the conservation defect this cut closes: the callee said `fn(Int) -> Outcome<Int>` and the body was typed
+// against a minted return variable instead. The delivered expectation is the callee's OWN authored contract; a codomain
+// still naming a callee binder delivers nothing, which is what keeps this from being inference from a bare annotation
+// (regime D5 below, and `cbcd_e` in `v2.test.claim.infer_callback_codomain_delivery`).
+test fn crg_a_an_annotated_callbacks_codomain_reaches_the_bodys_construction() -> Bool {
+  crg_settled_as(src: crg_callback_with_declared_codomain, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+test fn crg_a_the_declared_return_does_not_cross_a_generic_callee_binder() -> Bool {
+  crg_missing_instance_of(src: crg_identity_through_binder, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+test fn crg_a_variant_declaration_order_does_not_decide_settlement() -> Bool {
+  crg_settled_as(src: crg_swapped_order_tail, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// DECLARATION ORDER DECIDES NOTHING ON THE SETTLED SIDE. EVIDENCE CHAIN: the position (`-> Outcome<Int>`) fixes the
+// callee's `C` via `infer_expected_return_seed`, so whichever order the coproduct declares its variants in, the same
+// instance is recorded for the body's construction.
+test fn crg_a_variant_declaration_order_in_a_callback_does_not_decide_the_settled_instance() -> Bool {
+  crg_settled_as(src: crg_payload_omits_parameter, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+    && crg_settled_as(src: crg_swapped_order_callback, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+}
+
+// AND IT DECIDES NOTHING ON THE FRONTIER SIDE: with nothing in the position to name the binder, both declaration
+// orders leave the same site counted, naming the same parameter.
+test fn crg_a_variant_declaration_order_does_not_decide_the_missing_instance() -> Bool {
+  crg_missing_instance_of(src: crg_callback_position_names_nothing, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+    && crg_missing_instance_of(src: crg_callback_position_names_nothing_swapped, tag: "p.Outcome.Rejected", head: "p.Outcome", binder: "T")
+}
+
+// THE EVIDENCE DECIDES, NOT THE NAME. EVIDENCE CHAIN: with NOTHING in the position (`keep_open` returns Int, so the
+// seed fixes no binder), the only source for the parameter is the arm's own payload -- so on a coproduct whose
+// parameter-bearing payload sits in the OTHER arm, the arm without payload evidence loses its type and the arm that
+// carries the parameter settles. Under a position that DOES name the binder this discriminator is not live: the
+// position supplies what an arm that names no parameter lacks (the next control), and a payload that MENTIONS the
+// parameter with a conflicting type is a refusal (cbci_i, in the context-instance-fold claim).
+test fn crg_a_the_missing_instance_follows_the_payload_evidence_not_the_variant_name() -> Bool {
+  crg_missing_instance_of(src: crg_carrier_ok_arm_no_position, tag: "p.Tagged.Ok", head: "p.Tagged", binder: "T")
+    && crg_settled_as(src: crg_carrier_bad_arm_no_position, tag: "p.Tagged.Bad", head: "p.Tagged", instance: "#dag_binding_type_int")
+}
+
+// WHAT A POSITION DOES FOR AN ARM THAT NAMES NO PARAMETER. `Ok { payload: Diagnostic }` does not mention `T`, so a
+// position instance T := Int contradicts nothing -- it supplies exactly what the payload does not -- and both arms of
+// the SAME coproduct settle as `Tagged<Int>` from the position. Read alongside the control above, this is what
+// "the evidence decides" means when there are two independent evidence sources: each arm takes what it lacks from the
+// position and nothing overrides the payload it does carry.
+test fn crg_a_the_position_supplies_what_an_arm_that_names_no_parameter_lacks() -> Bool {
+  crg_settled_as(src: crg_carrier_ok_arm, tag: "p.Tagged.Ok", head: "p.Tagged", instance: "#dag_binding_type_int")
+    && crg_settled_as(src: crg_carrier_bad_arm, tag: "p.Tagged.Bad", head: "p.Tagged", instance: "#dag_binding_type_int")
+}
+
+// THE TAIL ROUTE REACHES EVERY ARM: both arms of an `if` in a declared-return tail position settle from the declared
+// return, each with the instance the pass recorded. This is the route the callback and field positions never get.
+test fn crg_a_both_arms_of_a_tail_if_settle_from_the_declared_return() -> Bool {
+  match crg_inferred(src: crg_plain_if) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      crg_stray_cause_count(t: t) == 0
+        && crg_site_settled(t: t, tag: "p.Outcome.Rejected", head: "p.Outcome", instance: "#dag_binding_type_int")
+        && crg_site_settled(t: t, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+  }
+}
+
+// THE DECLARED FIELD TYPE IS NOT AN EXPECTED NODE. The construction in a field declared `Outcome<Int>` reports the
+// missing instance of the coproduct's own parameter, while the PARENT construction reports the undecided exit -- the
+// cascade, recorded honestly as an exit rather than dressed up as the child's origin.
+test fn crg_a_declared_field_type_is_not_handed_to_its_construction_as_an_expected_node() -> Bool {
+  match crg_inferred(src: crg_field_position) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      crg_stray_cause_count(t: t) == 0
+        && crg_site_missing(t: t, tag: "p.Outcome.Rejected", binder: "T")
+        && crg_site_undecided(t: t, tag: "p.Box2")
+        && length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
+  }
+}
+
+// And it is not an artifact of the field being closed: declared `Outcome<U>` with the use site closed at `BoxU<Int>`
+// reads the same.
+test fn crg_a_declared_field_type_is_not_handed_to_its_construction_even_when_closed_upstream() -> Bool {
+  match crg_inferred(src: crg_field_position_open) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      crg_stray_cause_count(t: t) == 0
+        && crg_site_missing(t: t, tag: "p.Outcome.Rejected", binder: "T")
+        && crg_site_undecided(t: t, tag: "p.BoxU")
+        && length(xs: crg_derived_instance_reprs(t: t, head: "p.Outcome")) == 0
+  }
+}
+
+// THE LOSS IS PER CONSTRUCTION, NOT PER FRAME. Two constructions, one frame, identical declared slot types: the one
+// whose payload names an instance settles and its sibling does not. A frame-level "no expected node" account would
+// have to refuse both.
+test fn crg_a_the_loss_is_per_construction_not_per_frame() -> Bool {
+  match crg_inferred(src: crg_two_siblings_one_frame) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      crg_stray_cause_count(t: t) == 0
+        && crg_site_missing(t: t, tag: "p.Outcome.Rejected", binder: "T")
+        && crg_site_settled(t: t, tag: "p.Outcome.Accepted", head: "p.Outcome", instance: "#dag_binding_type_int")
+        && crg_site_undecided(t: t, tag: "p.Box3")
+  }
+}

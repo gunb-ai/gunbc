@@ -24,7 +24,7 @@ import product.fabric.work { MaterializedProgram,
 }
 import product.fabric.demand { ObservationReceiptRef }
 import product.fabric.supply { SupplierOffer, QuotedPerSecond, ObservedSupply }
-import product.fabric.execution {
+import product.fabric.execution { execution_lease_identity,
   Attempt, InitialAttempt, ExecutionGrant, LeaseIdentity, FabricGrantEvidence,
   grant_admitting_posture_revision, grant_admitting_route_facts_revision, grant_admitting_route,
 }
@@ -43,6 +43,9 @@ import product.fabric.grant_issue {
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.algebra { Cons, Empty }
+import std.durable_exclusive_hold { hold_fence_of }
+import std.durable_compare_and_set { cas_generation_first }
+import gunbc.durable_exclusive_hold_file_store { file_hold_ref }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -205,11 +208,10 @@ data exhausted_threads: EncumbranceLedger<Count, One> = EncumbranceLedger {
   entries: [],
 }
 
-data fixture_lease: LeaseIdentity = LeaseIdentity {
-  lease_key: "lease-attempt-1",
+data fixture_lease: LeaseIdentity = execution_lease_identity(
+  resource: "lease-attempt-1",
   resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-  generation: 9,
-}
+  generation: 9)
 
 data fixture_evidence: FabricGrantEvidence = FabricGrantEvidence {
   fungibility_receipt: "fungibility-1",
@@ -266,6 +268,7 @@ fn issue(
     resource_reference: "reservation-threads-1",
     resource_liability: hardware_thread_count(8),
     lease: fixture_lease,
+    acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
     demand: subject_demand(),
     evidence: fixture_evidence,
     issued_at: "2026-09-04T00:10:00Z",
@@ -515,11 +518,10 @@ test fn a_different_lease_derives_a_different_grant_key() -> Bool {
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: LeaseIdentity {
-      lease_key: "lease-attempt-1-regenerated",
+    lease: execution_lease_identity(
+      resource: "lease-attempt-1-regenerated",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 10,
-    },
+      generation: 10),
   )
 }
 
@@ -581,20 +583,18 @@ test fn one_lease_key_over_two_slots_derives_two_grant_keys() -> Bool {
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: LeaseIdentity {
-      lease_key: "lease-attempt-1",
+    lease: execution_lease_identity(
+      resource: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 9,
-    },
+      generation: 9),
   ) != derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: LeaseIdentity {
-      lease_key: "lease-attempt-1",
+    lease: execution_lease_identity(
+      resource: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-8"),
-      generation: 9,
-    },
+      generation: 9),
   )
 }
 
@@ -605,20 +605,18 @@ test fn one_lease_at_two_generations_derives_two_grant_keys() -> Bool {
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: LeaseIdentity {
-      lease_key: "lease-attempt-1",
+    lease: execution_lease_identity(
+      resource: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 9,
-    },
+      generation: 9),
   ) != derive_grant_key(
     work: subject_work.id,
     attempt: first_attempt.id,
     offer: admitted_offer.id,
-    lease: LeaseIdentity {
-      lease_key: "lease-attempt-1",
+    lease: execution_lease_identity(
+      resource: "lease-attempt-1",
       resource_fingerprint: content_hash_of_value(value: "srv3-slot-7"),
-      generation: 10,
-    },
+      generation: 10),
   )
 }
 
@@ -661,6 +659,7 @@ fn issue_selected(
     resource_reference: "reservation-threads-1",
     resource_liability: hardware_thread_count(8),
     lease: fixture_lease,
+    acquired_fence: hold_fence_of(hold: file_hold_ref(root: "fixture-store", slot_key: "fixture-slot"), generation: cas_generation_first()),
     demand: subject_demand(),
     evidence: fixture_evidence,
     issued_at: "2026-09-04T00:10:00Z",

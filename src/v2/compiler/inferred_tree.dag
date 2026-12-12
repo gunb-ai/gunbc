@@ -7,7 +7,7 @@ import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrencePendi
 import std.algebra { list_snoc_item, PartialFunction, empty_map, map_insert, map_lookup }
 import std.optional { Absent, Optional, Present }
 import v2.std.constraints { CanonicalGrounding }
-import v2.std.node { node_same_occurrence, Node }
+import v2.std.node { node_same_occurrence, Node, Symbol }
 import std.optional { Optional, optional_absent }
 import v2.std.witness { Witness }
 import v2.std.inhabitance { TypeVariableInstance }
@@ -71,9 +71,27 @@ type NotDerivedSite
 // ^infer_branch_else_less_as_value, and the ONLY consumer that admits it is the statement Bind, whose
 // binder slot is Absent and which therefore owes no value. No wildcard arm over this coproduct may absorb
 // it; where one exists it is replaced by explicit arms.
+// WHY A CONSTRUCT TYPE WAS NOT SETTLED (construct-settlement observation, 2026-12-09).
+// `infer_record_construct_type` answers the grounding question through EXACTLY TWO Absent exits -- the formal-argument
+// judgments were not complete, or a declared type parameter had no recorded instance -- and until now both collapsed
+// into the one `ConstructTypeAbsent` site, so a reader could not tell which. That difference is the whole question when
+// a construction's type vanishes: one exit points at the judgments, the other at the instantiation. This is a CAUSE,
+// not a site: `ConstructTypeAbsent` stays the single counted class above, nothing here re-decides anything, and no
+// consumer counts it -- `infer_record_construct_type` hands it up beside the very answer that produced it.
+//
+// `InstanceMissing` names THE BINDER THAT STOPPED THE FOLD, never every remaining binder: the fold over the declared
+// type parameters stops at the first one whose instance is missing, and that one is what it names. Naming the rest
+// would be a claim about obligations this fold never reached.
+//
+// Absent on the arm below is the ordinary case and a real answer: this not-derived judgment is not a construct
+// settlement, so there is no settlement cause to give.
+type ConstructTypeAbsentCause
+  = ObligationsUndecided
+  | InstanceMissing { binder: Symbol }
+
 type NodeGrounding
   = DerivedGrounding { grounding: CanonicalGrounding }
-  | GroundingNotDerived { node: Node, site: NotDerivedSite }
+  | GroundingNotDerived { node: Node, site: NotDerivedSite, cause: Optional<ConstructTypeAbsentCause> }
   | GroundingNoValue { node: Node }
 
 // WHAT A NODE DENOTES IS AN INFERRED FACT ABOUT IT, WHICH IS WHY IT LIVES HERE AND NOT IN A SECOND

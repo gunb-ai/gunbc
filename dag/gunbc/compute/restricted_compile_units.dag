@@ -7,8 +7,13 @@ import std.measure { ByteSize, byte_size, byte_size_count, measure_fit_count_flo
 import std.nat { Nat }
 import std.decimal { decimal_digits_only }
 import std.checked_arithmetic { checked_int_to_nat }
+import std.content_hash { Sha256Digest }
 import extdeps.access.posix { FileMode, PermissionBits }
 import extdeps.exec.command { argv_words }
+import extdeps.toolchain.types { TargetTriple, Architecture, Aarch64, UnknownVendor, Linux, Gnu, architecture_diagnostic_name }
+import extdeps.rust.target_triple { render_rust_target_triple }
+import extdeps.rust.cargo_config { cargo_config_target_linker_env_name }
+import extdeps.gcc.linux_dynamic_linker { glibc_dynamic_linker_for }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command, cargo_build_jobs_flag }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
 import extdeps.tools.findutils { xargs_nul_items_appended_unless_empty_arguments, xargs_each_nul_item_replaced_arguments, xargs_replace_token, xargs_traced_line_records_unless_empty_arguments, xargs_trace_line }
@@ -89,9 +94,39 @@ fn restricted_compile_approved_systemd_version() -> String { concat(restricted_c
 fn restricted_compile_empty_root() -> String { concat(restricted_compile_install_root as String, "/root") }
 
 // THE APPROVED BUNDLE, BY VERSION: a root-owned folder holding the vendored crates, the pinned Rust, the
-// Cargo config and the manifest that lists a SHA-256 for every file (gunbc.compute.restricted_compile_bundle).
+// Cargo config and the manifest that lists a SHA-256 for every file. The version is `v1-` and the first twelve
+// hex digits of the main revision whose Cargo.lock the bundle vendors. Two builds of one lock are two folders, so
+// each build carries its own version; nothing derives one build's folder from another's.
+//
+// ONE BUNDLE PER TARGET TRIPLE, EVERY ONE OF THEM OVER ONE Cargo.lock (gunbc.design_ruling
+// remote_build_x86_restricted_compile_operator_approved_2026_12_11). The vendored crates are a function of
+// Cargo.lock alone -- `cargo vendor` copies every locked package whatever platform runs it -- while the Rust
+// toolchain in a bundle runs on one instruction set. So a bundle is one toolchain build of one dependency set,
+// and the host's architecture picks the build (restricted_compile_bundle_for).
+//
+// THE LOCKFILE DIGEST IS THE DEPENDENCY SET'S ONE FACT, held once for every build. The host admits a submitted
+// tree only when its Cargo.lock is the bundle's byte for byte (gunbc.compute.restricted_compile_serve
+// restricted_compile_keyed), so a revision of this repository whose Cargo.lock has another SHA-256 is refused on
+// every remote-build host. The repository's own Cargo.lock is held to this digest by
+// test.claim.compute.restricted_compile_bundle_lockfile_witness, so a dependency change cannot land while the
+// approved bundles still vendor the old lock; and because the digest is one field of the set, two builds of one
+// approval vendoring two locks has no spelling.
+type RestrictedCompileBundleBuild {
+  triple: TargetTriple
+  version: NonEmptyStr
+}
+
+type RestrictedCompileApprovedBundles {
+  lockfile_sha256: Sha256Digest
+  builds: List<RestrictedCompileBundleBuild>
+}
+
+// ONE SELECTED BUNDLE: a build of the set, with the set's lockfile digest beside it. Consumers read every bundle
+// fact from this value; it is derived by restricted_compile_bundle_for, never authored as a row.
 type RestrictedCompileBundle {
   version: NonEmptyStr
+  lockfile_sha256: Sha256Digest
+  triple: TargetTriple
 }
 
 fn restricted_compile_bundle_root(bundle: RestrictedCompileBundle) -> String {
@@ -293,7 +328,50 @@ fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
 // so the serving entry reads its standing without loading the setup's host work
 // (gunbc.compute.restricted_compile_setup). The final limits live below the capacity ledger, which prices a
 // host's seats by them (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits).
-data restricted_compile_approved_bundle: RestrictedCompileBundle? = Present { value: RestrictedCompileBundle { version: "v1-8e666aeb6e9b" } }
+//
+// ONE ROW, ITS BUILDS PER TRIPLE. Only the aarch64 build is approved: an x86_64 build joins this list in the change
+// that approves it, and until then an x86_64 host has no bundle and refuses (restricted_compile_bundle_for).
+data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = Present { value: RestrictedCompileApprovedBundles {
+  lockfile_sha256: Sha256Digest { hex: "d467657dbcfc419e0d240e8f072ea439dcd24982cb9732564beaf18b552a5105" },
+  builds: [
+    RestrictedCompileBundleBuild {
+      triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+      version: "v1-416a20162f34",
+    },
+  ],
+} }
+
+// WHICH BUILD SERVES A HOST OF ONE ARCHITECTURE. Exactly one build for the architecture is the answer; none
+// approved, none for this architecture, or two for it are each their own refusal, never a pick.
+type RestrictedCompileBundleSelection
+  = RestrictedCompileBundleSelected { bundle: RestrictedCompileBundle }
+  | RestrictedCompileNoBundleApproved
+  | RestrictedCompileNoBundleForArchitecture { architecture: Architecture }
+  | RestrictedCompileBundleArchitectureAmbiguous { architecture: Architecture }
+
+fn restricted_compile_bundle_for(approved: RestrictedCompileApprovedBundles?, architecture: Architecture) -> RestrictedCompileBundleSelection {
+  match approved {
+    Absent => RestrictedCompileNoBundleApproved
+    Present { value: set } => {
+      let matching = set.builds |> filter(b => b.triple.arch == architecture)
+      match matching |> first {
+        Absent => RestrictedCompileNoBundleForArchitecture { architecture: architecture }
+        Present { value: b } =>
+          if count(matching) > 1 { RestrictedCompileBundleArchitectureAmbiguous { architecture: architecture } }
+          else { RestrictedCompileBundleSelected { bundle: RestrictedCompileBundle { version: b.version, lockfile_sha256: set.lockfile_sha256, triple: b.triple } } }
+      }
+    }
+  }
+}
+
+fn restricted_compile_bundle_selection_refusal(selection: RestrictedCompileBundleSelection) -> String? {
+  match selection {
+    RestrictedCompileBundleSelected { bundle: _ } => none
+    RestrictedCompileNoBundleApproved => Present { value: "no bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles)" }
+    RestrictedCompileNoBundleForArchitecture { architecture } => Present { value: join(["no bundle is approved for ", architecture_diagnostic_name(arch: architecture) as String, " (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles)"], "") }
+    RestrictedCompileBundleArchitectureAmbiguous { architecture } => Present { value: join(["more than one approved bundle is for ", architecture_diagnostic_name(arch: architecture) as String, ", so none is chosen"], "") }
+  }
+}
 
 type RestrictedCompileStanding
   = RestrictedCompileApproved { bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits }
@@ -301,7 +379,7 @@ type RestrictedCompileStanding
 
 fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: RestrictedCompileLimits?) -> RestrictedCompileStanding {
   match bundle {
-    Absent => RestrictedCompileUnapproved { reason: "no bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundle)" }
+    Absent => RestrictedCompileUnapproved { reason: "no bundle is approved (gunbc.compute.restricted_compile_units restricted_compile_approved_bundles)" }
     Present { value: b } =>
       match limits {
         Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits)" }
@@ -315,8 +393,15 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
   }
 }
 
-fn restricted_compile_standing() -> RestrictedCompileStanding {
-  restricted_compile_standing_of(bundle: restricted_compile_approved_bundle, limits: restricted_compile_approved_limits)
+// THE STANDING FOR A HOST OF ONE ARCHITECTURE: its bundle, then the limits. A host's architecture is the fabric
+// executor class's answer (gunbc.compute.restricted_compile_serve restricted_compile_standing_for_host), supplied
+// here so this module reads no host roster.
+fn restricted_compile_standing_for(architecture: Architecture) -> RestrictedCompileStanding {
+  let selection = restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: architecture)
+  match selection {
+    RestrictedCompileBundleSelected { bundle } => restricted_compile_standing_of(bundle: Present { value: bundle }, limits: restricted_compile_approved_limits)
+    _ => RestrictedCompileUnapproved { reason: match restricted_compile_bundle_selection_refusal(selection: selection) { Present { value: r } => r  Absent => "" } }
+  }
 }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
@@ -557,15 +642,47 @@ fn restricted_compile_slice_unit(slice: RestrictedCompileSliceBounds) -> Systemd
   }
 }
 
+// WHAT THE UNIT TEXT NEEDS TO KNOW OF THE BUNDLE'S TRIPLE: Rust's spelling of it (the linker variable's name) and
+// the directory holding the program interpreter every program the unit runs names (the root must hold it). A
+// triple either upstream table does not carry has neither, and the units refuse rather than render a guess.
+type RestrictedCompileBundlePlatform {
+  rust_target: NonEmptyStr
+  interpreter_directory: NonEmptyStr
+}
+
+fn restricted_compile_bundle_platform(bundle: RestrictedCompileBundle) -> RestrictedCompileBundlePlatform? {
+  match render_rust_target_triple(triple: bundle.triple) {
+    Absent => none
+    Present { value: target } =>
+      match glibc_dynamic_linker_for(triple: bundle.triple) {
+        Absent => none
+        Present { value: interpreter } =>
+          match split(s: interpreter as String, delimiter: "/") |> skip(n: 1) |> first {
+            Present { value: top } => if top == "" { none } else { Present { value: RestrictedCompileBundlePlatform { rust_target: target, interpreter_directory: concat("/", top) as NonEmptyStr } } }
+            Absent => none
+          }
+      }
+  }
+}
+
+// THE SYSTEM DIRECTORIES BOUND BACK: /usr and /lib, and the interpreter's directory when it is neither. aarch64's
+// interpreter lives in /lib; x86_64's lives in /lib64, so its root holds that directory too, or no program in the
+// unit could start.
+data restricted_compile_system_binds: List<String> = ["/usr", "/lib"]
+
+fn restricted_compile_system_binds_for(platform: RestrictedCompileBundlePlatform) -> List<NonEmptyStr> {
+  let dir = platform.interpreter_directory as String
+  map(if any(restricted_compile_system_binds, d => d == dir) { restricted_compile_system_binds } else { concat(restricted_compile_system_binds, [dir]) }, d => d as NonEmptyStr)
+}
+
 // THE PATHS BOUND READ-ONLY BACK ONTO THE EMPTY ROOT: the system's programs and libraries, the approved
 // bundle, the approved copies the start checks compare against, and the slice's own cgroup.
-fn restricted_compile_read_only_binds(bundle: RestrictedCompileBundle) -> List<NonEmptyStr> {
-  [
-    "/usr", "/lib",
+fn restricted_compile_read_only_binds(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<NonEmptyStr> {
+  concat(restricted_compile_system_binds_for(platform: platform), [
     restricted_compile_bundle_root(bundle: bundle) as NonEmptyStr,
     restricted_compile_approved_dir() as NonEmptyStr,
     join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String], "") as NonEmptyStr,
-  ]
+  ])
 }
 
 fn rc_exec(setting: SystemdExecSetting) -> SystemdServiceDirective {
@@ -582,7 +699,7 @@ fn rc_exec(setting: SystemdExecSetting) -> SystemdServiceDirective {
 // every other setting is one of the closed exec settings no directive spells. Measured on systemd 255.4
 // with DynamicUser=yes before it was adopted: every start check below holds, gcc and the bundle's rustc
 // run, and /dev/shm is empty and not writable.
-fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdServiceDirective> {
+fn restricted_compile_sandbox(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<SystemdServiceDirective> {
   concat(concat(
     [
       rc_exec(setting: ExecDynamicUser),
@@ -592,7 +709,7 @@ fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdSe
       rc_exec(setting: ExecSystemCallDeny { calls: ["io_uring_setup", "io_uring_enter", "io_uring_register"] }),
       rc_exec(setting: ExecRootDirectory { path: restricted_compile_empty_root() as NonEmptyStr }),
     ],
-    map(restricted_compile_read_only_binds(bundle: bundle), p => BindReadOnlyPaths { source: p }),
+    map(restricted_compile_read_only_binds(bundle: bundle, platform: platform), p => BindReadOnlyPaths { source: p }),
   ), [
     rc_exec(setting: ExecMountApiVfs),
     rc_exec(setting: ExecPrivateDevices),
@@ -608,7 +725,7 @@ fn restricted_compile_sandbox(bundle: RestrictedCompileBundle) -> List<SystemdSe
   ])
 }
 
-fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle) -> List<String> {
+fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform) -> List<String> {
   [
     join(["PATH=", restricted_compile_bundle_root(bundle: bundle), "/rust/bin:/usr/bin"], ""),
     concat("HOME=", restricted_compile_scratch_dir as String),
@@ -617,7 +734,8 @@ fn restricted_compile_environment_assignments(bundle: RestrictedCompileBundle) -
     concat("CARGO_TARGET_DIR=", restricted_compile_target_dir()),
     concat("RUSTC=", restricted_compile_bundle_rustc(bundle: bundle)),
     concat("CC=", restricted_compile_cc_program as String),
-    concat("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=", restricted_compile_cc_program as String),
+    // The linker for the bundle's own triple, named the way cargo reads it.
+    join([cargo_config_target_linker_env_name(rust_target: platform.rust_target) as String, "=", restricted_compile_cc_program as String], ""),
     // The compiler's workspace is the unpacked tree, named by the receipt the archive carries
     // (restricted_compile_tree_receipt_member).
     join([gunbc_workspace_root_env_name, "=", restricted_compile_unpack_dir as String], ""),
@@ -643,7 +761,7 @@ fn rc_labelled(step: RestrictedCompileStartStep) -> List<List<String>> {
   [restricted_compile_step_label_command(step: step), step.command]
 }
 
-fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, slots: Nat) -> RestrictedCompileServiceRendering {
+fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: RestrictedCompileBundlePlatform, limits: RestrictedCompileLimits, command_seconds: Int, slots: Nat) -> RestrictedCompileServiceRendering {
   let checks = concat([restricted_compile_attribution_command()], flat_map(restricted_compile_check_commands(slice: restricted_compile_slice_bounds(limits: limits, slots: slots)), st => rc_labelled(step: st)))
   let mains = concat(rc_labelled(step: restricted_compile_unpack_step()), restricted_compile_main_commands(bundle: bundle, limits: limits))
   let all_commands = concat(concat(checks, mains), [restricted_compile_end_command()])
@@ -657,7 +775,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
         ],
         service: concat(concat(concat(
           [ServiceType { mode: OneshotMode }],
-          restricted_compile_sandbox(bundle: bundle),
+          restricted_compile_sandbox(bundle: bundle, platform: platform),
         ), concat(
           [
             ServiceStandardOutput { stream: OutputInherit },
@@ -676,7 +794,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
             // restricted_claim_run_outcomes), so the policy is the unit's own and not the host's default.
             ServiceOomPolicy { policy: OomPolicyStop },
           ],
-          map(restricted_compile_environment_assignments(bundle: bundle), a => Environment { assignment: a as NonEmptyStr }),
+          map(restricted_compile_environment_assignments(bundle: bundle, platform: platform), a => Environment { assignment: a as NonEmptyStr }),
         )), concat(concat(
           map(checks, ws => ExecStartPre { command: rc_rendered_line(words: ws) }),
           map(mains, ws => ExecStart { command: rc_rendered_line(words: ws) }),
@@ -725,13 +843,17 @@ fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: Restri
   } else if !restricted_compile_slots_admitted(slots: slots) {
     RestrictedCompileUnitsRefused { reason: "the count of builds at once is zero (restricted_compile_concurrency_of)" }
   } else {
-    match restricted_compile_service_unit(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
-      RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
-      RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
-        RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },
-        RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: serialize_systemd_unit_file(file: file) },
-        RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: restricted_compile_slice_bounds(limits: limits, slots: slots))) },
-      ] }
+    match restricted_compile_bundle_platform(bundle: bundle) {
+      Absent => RestrictedCompileUnitsRefused { reason: "the bundle's target triple has no Rust spelling or no program interpreter (extdeps.rust.target_triple, extdeps.gcc.linux_dynamic_linker)" }
+      Present { value: platform } =>
+        match restricted_compile_service_unit(bundle: bundle, platform: platform, limits: limits, command_seconds: command_seconds, slots: slots) {
+          RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
+          RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
+            RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },
+            RestrictedCompileUnitText { name: restricted_compile_service_template_name, text: serialize_systemd_unit_file(file: file) },
+            RestrictedCompileUnitText { name: restricted_compile_slice_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_slice_unit(slice: restricted_compile_slice_bounds(limits: limits, slots: slots))) },
+          ] }
+        }
     }
   }
 }

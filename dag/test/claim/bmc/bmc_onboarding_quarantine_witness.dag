@@ -1,0 +1,606 @@
+module test.claim.bmc.bmc_onboarding_quarantine_witness
+
+// THE QUARANTINE AS A DEPENDENCY/PRODUCER WALL (machine-intake ruling 3, merge-gate item 7), restored
+// on the KEYED READ.
+//
+// WHAT THE WALL CLAIMS. The legacy BMC onboarding lifecycle must not reach the machine-intake side:
+//
+//   consumers of the onboarding lifecycle inside the intake homes   = []
+//   declarations bridging the onboarding lifecycle to an intake carrier = []
+//
+// The fn that would convert a `FabricJoined` into an intake receipt would leave the two independent
+// structural facts (the legacy lifecycle reaches FabricJoined; an empty receipt list does not validate)
+// green, which is why this wall -- not those two facts -- is the guarantee.
+//
+// WHY IT WAS DELETED AND WHY IT COMES BACK HERE. Layer 0 (3839fd3e9b7 / gunbc#17517, node
+// layer-zero-bounded-checks-are-ported-to-the-keyed-read) deleted this witness because its instrument
+// was `v2.std.decl_index.decl_facts(pool_roots: ["dag/gunbc/machine_intake", "dag/gunbc/bmc"])` -- a
+// DIRECTORY-WIDE census. Two facts about that instrument were conflated in the deletion:
+//
+//   (a) the MEANS was a directory sweep: the population was every declaration under two directories
+//       (150 + 11 modules), which no keyed read can enumerate -- the keyed read is keyed on a MODULE
+//       NAME, not on a prefix; and
+//   (b) the ENDS were bounded and named: the two vocabularies are what `gunbc.bmc.bmc_onboarding` and
+//       `gunbc.machine_intake.receipt` declare, and the authored red that must fire is the three
+//       declarations of `test.fixture.onboarding_quarantine.machine_intake_probe`. Executed probe
+//       evidence, corrected at its source: the red-control probe 5ef0ba5f14c5... imports
+//       `IntakeLedgerValidation` from `gunbc.machine_intake.receipt` and plants a BRIDGE declaration in
+//       the onboarding module; it does NOT import the quarantine fixture. The fixture remains the named
+//       authored-red population this witness observes; the probe's bridge is what fires the wall.
+//
+// So the ends come back over the three NAMED homes, read through
+// `v2.compiler.module_file_read.home_module_read`, and the directory sweep does NOT come back: no pool
+// root is passed anywhere in this file, and no host reader returns. What the bounded restoration canno
+// establish -- that no module under `gunbc.machine_intake` OTHER than the named ones consumes the
+// legacy lifecycle, and that the bridging population (which the deleted instrument took over
+// EVERY declaration) is empty -- is recorded as a withheld obligation below, not as a pass.
+//
+// WITHHELD, AND AT WHAT (gunbc.design_argument::guarantee_ladder; never counted as an observed
+// absence). The deleted identity `parse_grain_onboarding_quarantine_wall_holds_on_the_live_pool` is
+// ported RENAMED, to `parse_grain_onboarding_quarantine_wall_holds_over_the_named_live_homes`: the pool
+// its old name carried was the two subject DIRECTORIES (150 + 11 modules), and the population it charges
+// today is the three named homes, so keeping the old name would overstate what the claim acquired. Its
+// bounded, named-home half -- the homes that own the two vocabularies, and the fixture that is the
+// authored red -- is what it acquires today.
+// The directory-wide sweep needs a per-directory listing authority the keyed read does not provide; it
+// is the same gap `roadmap node keyed-read-of-a-large-module-parses-in-proportion-to-its-size` and the
+// declaration-index seed-growth corridor exist for (`gunbc.declaration_index_seed_growth`), and the
+// fn-body grain (calls nested under match/let/block, and fn parameter types) is blocked on fn-body
+// reflection with resolved binding kinds (`v2.lens.enforcement.receipts.fn_body_reflection_blocker`,
+// the #5364 corridor). Those are the frontier rows this PR hands back; the wall here is bounded, so it
+// is cheap, and it is NOT the same guarantee as the sweep.
+//
+// ONE INHABITANCE CLAIM PER MODULE (gunbc.design_argument::witness_one_interface). `quarantine_acquire`
+// is the only place a home is read, and it is called by exactly one claim --
+// `parse_grain_onboarding_quarantine_wall_holds_over_the_named_live_homes` -- which reads each of the
+// three named homes ONCE (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run) and asserts
+// every live obligation: the two vocabularies are what the named homes declare, they share no spelling,
+// neither named home names the other's vocabulary, and the fixture fires on all three grains BY
+// IDENTITY. Every other claim in this file takes a supplied `List<OnboardingQuarantineHome>` shaped
+// exactly like that acquisition and runs it through the SAME wall fold, so the mechanism is falsifiable
+// without a second parse. No cache, no memo, no module-scope data row: the deleted file's
+// `data live_wall` / `data fixture_control_wall` rows are not restored -- the wall is computed inside
+// the claim that acquired its inputs.
+//
+// THE GRAIN IS DISCLOSED. Atoms come from the shared deep reader `v2.std.fn_index.atom_identities_in_subtree`,
+// whose reach (every atom a declaration's subtree names) is a SUPERSET of the deleted scanner's
+// pre-selected sub-node grain; the depth-one shared reader answers nothing at all on the node the keyed
+// read hands over. See `quarantine_lexemes`.
+//
+// A REFUSED read is an observation that reads NOTHING (`read: false`, with the reader's `cause`). It is
+// never counted as an observed absence: a home this file could not open cannot establish that it lacks a
+// consumer, so every wall here requires its inputs to be OPEN observations.
+
+import std.types { Bool, Int, List, String }
+import std.algebra { Cons, contains, list_map }
+import std.optional { Present, Absent }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import v2.std.decl_index { qualified_name_from_module }
+import v2.std.fn_index { atom_identities_in_subtree }
+import v2.std.node { Node, symbol_lexeme }
+import v2.compiler.lexical_scope { module_root_declaration_bindings }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.diagnostic { Accepted, Rejected }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// THE THREE NAMED HOMES. Two own the vocabularies; the third is the authored red. These are module
+// NAMES given to the keyed read -- not pool roots -- and they are the same three homes the deleted
+// instrument derived its vocabularies and its fixture control from.
+fn quarantine_onboarding_home() -> String {
+  "gunbc.bmc.bmc_onboarding"
+}
+
+fn quarantine_intake_home() -> String {
+  "gunbc.machine_intake.receipt"
+}
+
+fn quarantine_fixture_home() -> String {
+  "test.fixture.onboarding_quarantine.machine_intake_probe"
+}
+
+fn quarantine_named_homes() -> List<String> {
+  [ quarantine_onboarding_home(), quarantine_intake_home(), quarantine_fixture_home() ]
+}
+
+// AN OBSERVATION SHAPED LIKE THE KEYED READ'S OUTPUT: one row per root binding the home answered with,
+// carrying the atoms that declaration spells. `lexemes` is what the wall reads, exactly as the deleted
+// census's `node` column was; `cause` carries the reader's own refusal reason, so a withheld home is
+// distinguishable from an empty one rather than conflated with it.
+type OnboardingQuarantineDeclaration {
+  home: String
+  qualified: String
+  name: String
+  lexemes: List<String>
+}
+
+type OnboardingQuarantineHome {
+  home: String
+  read: Bool
+  cause: String
+  declarations: List<OnboardingQuarantineDeclaration>
+}
+
+// THE FINDING, in the shape the deleted instrument rendered: what the declaration is, which onboarding
+// names it spells, and -- only once it names one -- which intake names it spells. A bridge is defined as
+// consuming AND naming, so a non-consumer's intake hits decide nothing and are not computed.
+type OnboardingQuarantineFinding {
+  declaration: String
+  onboarding_hits: List<String>
+  intake_hits: List<String>
+}
+
+type OnboardingQuarantineWall {
+  onboarding_vocabulary: List<String>
+  intake_vocabulary: List<String>
+  shared_spellings: List<String>
+  declarations_examined: Int
+  intake_consumers_of_onboarding: List<OnboardingQuarantineFinding>
+  bridging_declarations: List<OnboardingQuarantineFinding>
+}
+
+fn quarantine_string_eq(a: String, b: String) -> Bool {
+  a == b
+}
+
+// ATOMS OF A DECLARATION, through the shared reader `v2.std.fn_index.atom_identities_in_subtree`.
+// The reach is every atom the declaration's own subtree names: field types, parameter and return types,
+// and callees at any depth. The deleted census carried a shallower grain -- a fn row's body SKELETON
+// (top-level callee and constructor spelling) and a type row's field-type atoms -- because its scanner
+// stored a pre-selected sub-node per row and the keyed read hands over the whole declaration node. The
+// depth-ONE shared reader (`atom_identities_in_node`) reads nothing on that node: measured on
+// `test.fixture.onboarding_quarantine.machine_intake_probe`, the depth-one read answers no atom at all
+// for the bridge type, while the subtree read answers its two field types. So the wall is read at the
+// subtree grain, which is a SUPERSET of the deleted reach: every name the old instrument could charge,
+// this one can, and more. The superset is disclosed rather than trimmed back, because trimming it would
+// need a witness-local test of what shape a declaration node has -- a second classifier of the very
+// thing this witness observes. What the claim observes is therefore named in its own name.
+fn quarantine_lexemes(node: Node) -> List<String> {
+  list_map(atom_identities_in_subtree(node: node), f: fn(sym) { symbol_lexeme(sym: sym) })
+}
+
+// ONE keyed read of ONE named home. The refusal shape yields NO declarations at all, and keeps the
+// reader's cause.
+// THE POPULATION IS THE MODULE'S OWN DECLARATIONS, decided by provenance and not by spelling. The root
+// bindings the read hands over carry, beside the declarations, names the surface parse stamped with an
+// AUTHORED label that no source token declared; `v2.compiler.module_root_bindings` keeps those and must,
+// because resolution builds its root frame from every binding the root carries. This witness asks what the
+// file DECLARES, so it reads through `v2.compiler.lexical_scope.module_root_declaration_bindings`, which
+// keeps exactly the edges whose own `declaration` field is `DeclaresAt` -- the provenance
+// `v2.std.node edge_declared` mints, and which every grammar edge lacks (`v2.extdeps.languages.dag`
+// `dag_surface_edge` builds them `NotADeclaration`). No word list and no shape test enters here: an
+// imported alias names another module's declaration and a grammar edge names nobody's, so neither may be
+// charged to this home's vocabulary. Measured on this file's three named homes: the declaring-edge read
+// answers 38 names for `gunbc.bmc.bmc_onboarding`, 33 for `gunbc.machine_intake.receipt` and 3 for the
+// fixture, which is exactly what those files author; the unfiltered root-binding list is a strict
+// superset of it, and it is the unfiltered list that made two homes importing the same name look like two
+// homes declaring it.
+fn quarantine_observe_home(
+  home: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules,
+) -> OnboardingQuarantineHome {
+  match home_module_read(home: home, prepared: prepared, lex: lex) {
+    HomeModuleParsed { home: read_home, file: _, root: root, imported: _, bindings: _ } =>
+      OnboardingQuarantineHome {
+        home: read_home,
+        read: true,
+        cause: "",
+        declarations: fold(module_root_declaration_bindings(root: root), init: [], f: fn(acc, binding) {
+          let name = symbol_lexeme(sym: binding.name)
+          Cons {
+            head: OnboardingQuarantineDeclaration {
+              home: read_home,
+              qualified: qualified_name_from_module(module_name: read_home, name: name),
+              name: name,
+              lexemes: quarantine_lexemes(node: binding.declaration),
+            },
+            tail: acc,
+          }
+        }),
+      }
+    HomeModuleUnread { home: refused_home, file: _, cause: cause } =>
+      OnboardingQuarantineHome { home: refused_home, read: false, cause: cause, declarations: [] }
+  }
+}
+
+// THE MODULE'S SINGLE ACQUISITION: three named homes, each read once, in one pass.
+fn quarantine_acquire(prepared: PreparedGrammar, lex: PreparedLexRules) -> List<OnboardingQuarantineHome> {
+  fold(quarantine_named_homes(), init: [], f: fn(acc, home) {
+    Cons { head: quarantine_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+  })
+}
+
+fn quarantine_home_of(homes: List<OnboardingQuarantineHome>, home: String) -> OnboardingQuarantineHome {
+  match homes.filter(candidate => candidate.home == home).first() {
+    Present { value: found } => found
+    Absent => OnboardingQuarantineHome { home: home, read: false, cause: "home was not acquired", declarations: [] }
+  }
+}
+
+fn quarantine_declarations_of(homes: List<OnboardingQuarantineHome>, home: String) -> List<OnboardingQuarantineDeclaration> {
+  quarantine_home_of(homes: homes, home: home).declarations
+}
+
+// A VOCABULARY IS DERIVED, NEVER LISTED: every name the named home answers with. This is the same
+// derivation the deleted instrument ran -- "every name declared under gunbc.bmc.bmc_onboarding is the
+// onboarding vocabulary" -- with the population given by the keyed read instead of a census.
+fn quarantine_vocabulary_of(homes: List<OnboardingQuarantineHome>, home: String) -> List<String> {
+  fold(quarantine_declarations_of(homes: homes, home: home), init: [], f: fn(acc, declaration) {
+    if contains(xs: acc, item: declaration.name, eq: quarantine_string_eq) {
+      acc
+    } else {
+      Cons { head: declaration.name, tail: acc }
+    }
+  })
+}
+
+fn quarantine_shared_spellings(a: List<String>, b: List<String>) -> List<String> {
+  a.filter(spelling => contains(xs: b, item: spelling, eq: quarantine_string_eq))
+}
+
+fn quarantine_hits(lexemes: List<String>, vocabulary: List<String>) -> List<String> {
+  fold(lexemes, init: [], f: fn(acc, lexeme) {
+    if contains(xs: vocabulary, item: lexeme, eq: quarantine_string_eq)
+      && !contains(xs: acc, item: lexeme, eq: quarantine_string_eq) {
+      Cons { head: lexeme, tail: acc }
+    } else {
+      acc
+    }
+  })
+}
+
+fn quarantine_finding_of(
+  declaration: OnboardingQuarantineDeclaration,
+  onboarding_vocabulary: List<String>,
+  intake_vocabulary: List<String>,
+) -> OnboardingQuarantineFinding {
+  let onboarding_hits = quarantine_hits(lexemes: declaration.lexemes, vocabulary: onboarding_vocabulary)
+  let intake_hits = if onboarding_hits.length() > 0 {
+    quarantine_hits(lexemes: declaration.lexemes, vocabulary: intake_vocabulary)
+  } else {
+    []
+  }
+  OnboardingQuarantineFinding {
+    declaration: declaration.qualified,
+    onboarding_hits: onboarding_hits,
+    intake_hits: intake_hits,
+  }
+}
+
+// THE WALL FOLD, shared by the live claim and every supplied control: nothing here re-reads a home, and
+// nothing here is a second implementation of the mechanism. A CLOSED (refused or unacquired) input
+// contributes nothing and refuses: an absence credited on a home that never opened is the failure mode
+// this witness exists to catch.
+// The findings population, built in ONE fold. Its element type is carried on the return annotation, so
+// the fold's accumulator is a `List<OnboardingQuarantineFinding>` and not the `List<Empty>` an unannotated
+// `init: []` would infer.
+fn quarantine_findings(
+  examined: List<OnboardingQuarantineDeclaration>,
+  onboarding_vocabulary: List<String>,
+  intake_vocabulary: List<String>,
+) -> List<OnboardingQuarantineFinding> {
+  fold(examined, init: [], f: fn(acc, declaration) {
+    Cons {
+      head: quarantine_finding_of(
+        declaration: declaration,
+        onboarding_vocabulary: onboarding_vocabulary,
+        intake_vocabulary: intake_vocabulary,
+      ),
+      tail: acc,
+    }
+  })
+}
+
+// THE WALL OVER A SUPPLIED EXAMINED POPULATION. One fold, shared by the inhabitance claim and every
+// supplied control: nothing here re-reads a home, and nothing here is a second implementation of the
+// mechanism. The VOCABULARIES always come from the named homes, so the examined population decides only
+// WHOSE declarations are charged, exactly as the deleted subject's `consumer_population` and
+// `bridging_population` did.
+fn quarantine_wall_over(
+  homes: List<OnboardingQuarantineHome>,
+  onboarding_home: String,
+  intake_home: String,
+  examined: List<OnboardingQuarantineDeclaration>,
+) -> OnboardingQuarantineWall {
+  let onboarding_vocabulary = quarantine_vocabulary_of(homes: homes, home: onboarding_home)
+  let intake_vocabulary = quarantine_vocabulary_of(homes: homes, home: intake_home)
+  let findings = quarantine_findings(
+    examined: examined,
+    onboarding_vocabulary: onboarding_vocabulary,
+    intake_vocabulary: intake_vocabulary,
+  )
+  OnboardingQuarantineWall {
+    onboarding_vocabulary: onboarding_vocabulary,
+    intake_vocabulary: intake_vocabulary,
+    shared_spellings: quarantine_shared_spellings(a: onboarding_vocabulary, b: intake_vocabulary),
+    declarations_examined: examined.length(),
+    intake_consumers_of_onboarding: findings.filter(f => f.onboarding_hits.length() > 0),
+    bridging_declarations: findings.filter(f => f.onboarding_hits.length() > 0 && f.intake_hits.length() > 0),
+  }
+}
+
+// THE WALL OVER ONE NAMED HOME'S DECLARATIONS. A CLOSED (refused or unacquired) home yields an empty
+// population, and every wall here is paired with an open-ness requirement: an absence credited on a home
+// that never opened is the failure mode this witness exists to catch.
+fn quarantine_wall(
+  homes: List<OnboardingQuarantineHome>,
+  onboarding_home: String,
+  intake_home: String,
+  examined_home: String,
+) -> OnboardingQuarantineWall {
+  quarantine_wall_over(
+    homes: homes,
+    onboarding_home: onboarding_home,
+    intake_home: intake_home,
+    examined: quarantine_declarations_of(homes: homes, home: examined_home),
+  )
+}
+
+// THE LIVE POPULATION THE WALL MAY CHARGE: the declarations of the two named homes that own the
+// vocabularies. The deleted instrument's bridging population was `EveryDeclaration` over the pool roots
+// dag/gunbc/machine_intake and dag/gunbc/bmc (161 modules); the bounded port charges the two homes that
+// author the two vocabularies, and the directory-wide sweep is recorded as retired, not as restored.
+fn quarantine_live_population(homes: List<OnboardingQuarantineHome>) -> List<OnboardingQuarantineDeclaration> {
+  fold([ quarantine_intake_home(), quarantine_onboarding_home() ], init: [], f: fn(acc, home) {
+    fold(quarantine_declarations_of(homes: homes, home: home), init: acc, f: fn(inner, declaration) {
+      Cons { head: declaration, tail: inner }
+    })
+  })
+}
+
+fn quarantine_all_open(homes: List<OnboardingQuarantineHome>) -> Bool {
+  homes.all(home => home.read && home.declarations.length() > 0)
+}
+
+fn quarantine_finding_named(findings: List<OnboardingQuarantineFinding>, declaration: String) -> Bool {
+  findings.any(f => f.declaration == declaration)
+}
+
+fn quarantine_finding_hits(
+  findings: List<OnboardingQuarantineFinding>,
+  declaration: String,
+  want: String,
+) -> Bool {
+  findings.any(f => f.declaration == declaration && contains(xs: f.onboarding_hits, item: want, eq: quarantine_string_eq))
+}
+
+fn quarantine_finding_intake_hits(
+  findings: List<OnboardingQuarantineFinding>,
+  declaration: String,
+  want: String,
+) -> Bool {
+  findings.any(f => f.declaration == declaration && contains(xs: f.intake_hits, item: want, eq: quarantine_string_eq))
+}
+
+// ---------------------------------------------------------------------------
+// THE ONE INHABITANCE CLAIM
+// ---------------------------------------------------------------------------
+//
+// Restored identity: layer 0 deleted this name along with the whole file. What it establishes, from ONE
+// pass over the three named homes:
+//
+//   1. every acquired home really opened (a refusal is never a pass), and each answered with bindings --
+//      an empty binding list is a read that answered nothing, and an absence credited on it is vacuity;
+//   2. the two vocabularies are what the named homes declare, and they share NO spelling: were one ever
+//      declared on both sides the wall would go red here rather than silently attribute it;
+//   3. the bounded live wall: the named intake home spells NO onboarding name, and the named onboarding
+//      home spells NO intake name -- neither side has grown a dependency on the other;
+//   4. THE AUTHORED RED FIRES, on all three grains, BY IDENTITY: the fixture's bridge is credited as a
+//      bridge with BOTH field spellings, its carrier as a consumer and NOT a bridge, and its fn whose
+//      top-level body is `bmc_factory_state()` as a consumer; and the control counts are exact (three
+//      declarations seen, three consumers, one bridge), so a wall that stopped seeing field-type atoms,
+//      top-level callee atoms, or the fixture directory goes red before the live wall could go
+//      vacuously green.
+test fn parse_grain_onboarding_quarantine_wall_holds_over_the_named_live_homes() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      // THE MODULE'S ONE ACQUISITION: the three named homes, each read once, feeding every obligation
+      // below. No second claim in this module re-reads a home.
+      let homes = quarantine_acquire(prepared: prepared, lex: lex)
+      let onboarding = quarantine_onboarding_home()
+      let intake = quarantine_intake_home()
+      let fixture = quarantine_fixture_home()
+      let bridge = "test.fixture.onboarding_quarantine.machine_intake_probe.OnboardingQuarantineProbeBridge"
+      let carrier = "test.fixture.onboarding_quarantine.machine_intake_probe.OnboardingQuarantineProbeCarrier"
+      let callee = "test.fixture.onboarding_quarantine.machine_intake_probe.onboarding_quarantine_probe_factory_state"
+      let intake_wall = quarantine_wall(homes: homes, onboarding_home: onboarding, intake_home: intake, examined_home: intake)
+      let live_wall = quarantine_wall_over(homes: homes, onboarding_home: onboarding, intake_home: intake, examined: quarantine_live_population(homes: homes))
+      let fixture_wall = quarantine_wall(homes: homes, onboarding_home: onboarding, intake_home: intake, examined_home: fixture)
+      // (1) every home the observation charges opened; a refusal withholds the observation, it is never
+      //     an observed absence.
+      quarantine_named_homes().length() == 3
+        && homes.length() == 3
+        && quarantine_all_open(homes: homes)
+        // (2) both vocabularies are ESTABLISHED -- a wall over empty vocabularies is green over nothing --
+        //     and no spelling is declared in both homes, which is what makes a hit mean a crossing.
+        && live_wall.onboarding_vocabulary.length() > 0
+        && live_wall.intake_vocabulary.length() > 0
+        && live_wall.shared_spellings.length() == 0
+        // (3) the quarantine: no declaration of the intake home consumes an onboarding name, and nothing
+        //     in the live population bridges one to an intake name.
+        && intake_wall.intake_consumers_of_onboarding.length() == 0
+        && intake_wall.bridging_declarations.length() == 0
+        && live_wall.bridging_declarations.length() == 0
+        && live_wall.declarations_examined == quarantine_live_population(homes: homes).length()
+        // (4) THE RED, EXECUTED THROUGH THE SAME KEYED READ: the authored fixture's three declarations are
+        //     found by identity, at the same grain, with the control counts exact. If the read stopped
+        //     answering field-type atoms, or the wall stopped charging them, these are the conjuncts that
+        //     go red.
+        && fixture_wall.declarations_examined == 3
+        && fixture_wall.intake_consumers_of_onboarding.length() == 3
+        && fixture_wall.bridging_declarations.length() == 1
+        && quarantine_finding_named(findings: fixture_wall.bridging_declarations, declaration: bridge)
+        && quarantine_finding_hits(findings: fixture_wall.intake_consumers_of_onboarding, declaration: bridge, want: "BmcOnboardingPhase")
+        && quarantine_finding_intake_hits(findings: fixture_wall.intake_consumers_of_onboarding, declaration: bridge, want: "IntakeLedgerValidation")
+        && quarantine_finding_hits(findings: fixture_wall.intake_consumers_of_onboarding, declaration: carrier, want: "BmcLifecycleState")
+        && quarantine_finding_hits(findings: fixture_wall.intake_consumers_of_onboarding, declaration: callee, want: "bmc_factory_state")
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// THE MECHANISM CONTROLS: SUPPLIED POPULATIONS THROUGH THE SAME WALL FOLD
+// ---------------------------------------------------------------------------
+//
+// Each takes an input shaped exactly like `quarantine_acquire`'s output -- one row per declaration, each
+// carrying the atoms it spells -- and runs it through the SAME `quarantine_wall`. They author rows that
+// replicate the fixture's three grains (the fixture's own header comment names them) plus the negatives
+// that make the wall falsifiable: a bridge whose intake field no longer spells an intake name is NOT a
+// bridge; a carrier that only spells an onboarding name is NOT a bridge; a CLOSED home contributes
+// nothing and is not credited as an absence. The real fixture is read once, above; nothing below parses
+// anything.
+
+fn quarantine_supplied_declaration(
+  home: String,
+  name: String,
+  lexemes: List<String>,
+) -> OnboardingQuarantineDeclaration {
+  OnboardingQuarantineDeclaration {
+    home: home,
+    qualified: qualified_name_from_module(module_name: home, name: name),
+    name: name,
+    lexemes: lexemes,
+  }
+}
+
+fn quarantine_supplied_open(home: String, declarations: List<OnboardingQuarantineDeclaration>) -> OnboardingQuarantineHome {
+  OnboardingQuarantineHome { home: home, read: true, cause: "", declarations: declarations }
+}
+
+fn quarantine_supplied_refused(home: String, cause: String) -> OnboardingQuarantineHome {
+  OnboardingQuarantineHome { home: home, read: false, cause: cause, declarations: [] }
+}
+
+fn quarantine_fixture_replica() -> List<OnboardingQuarantineHome> {
+  let onboarding = quarantine_onboarding_home()
+  let intake = quarantine_intake_home()
+  let fixture = quarantine_fixture_home()
+  [
+    quarantine_supplied_open(home: onboarding, declarations: [
+      quarantine_supplied_declaration(home: onboarding, name: "BmcOnboardingPhase", lexemes: ["BmcOnboardingPhase", "BmcLifecycleState", "Int", "Bool"]),
+      quarantine_supplied_declaration(home: onboarding, name: "BmcLifecycleState", lexemes: ["BmcLifecycleState"]),
+      quarantine_supplied_declaration(home: onboarding, name: "bmc_factory_state", lexemes: ["bmc_factory_state", "BmcLifecycleState"]),
+    ]),
+    quarantine_supplied_open(home: intake, declarations: [
+      quarantine_supplied_declaration(home: intake, name: "IntakeLedgerValidation", lexemes: ["IntakeLedgerValidation", "Int"]),
+      quarantine_supplied_declaration(home: intake, name: "IntakeReceipt", lexemes: ["IntakeReceipt", "String"]),
+    ]),
+    quarantine_supplied_open(home: fixture, declarations: [
+      quarantine_supplied_declaration(home: fixture, name: "OnboardingQuarantineProbeBridge", lexemes: ["OnboardingQuarantineProbeBridge", "BmcOnboardingPhase", "IntakeLedgerValidation"]),
+      quarantine_supplied_declaration(home: fixture, name: "OnboardingQuarantineProbeCarrier", lexemes: ["OnboardingQuarantineProbeCarrier", "BmcLifecycleState"]),
+      quarantine_supplied_declaration(home: fixture, name: "onboarding_quarantine_probe_factory_state", lexemes: ["onboarding_quarantine_probe_factory_state", "bmc_factory_state"]),
+    ]),
+  ]
+}
+
+// THE BRIDGE, BY IDENTITY ON BOTH FIELDS. Restored identity. The wall must credit the bridge with BOTH
+// its field spellings -- an instrument that saw only the onboarding field would call it a consumer, and
+// an instrument that saw only one field would still call it a bridge, which is why the negative below
+// drops the intake field and requires the bridge verdict to disappear.
+test fn fixture_bridge_type_is_found_by_identity_on_both_fields() -> Bool {
+  let fixture = quarantine_fixture_home()
+  let wall = quarantine_wall(
+    homes: quarantine_fixture_replica(),
+    onboarding_home: quarantine_onboarding_home(),
+    intake_home: quarantine_intake_home(),
+    examined_home: fixture,
+  )
+  let bridge = "test.fixture.onboarding_quarantine.machine_intake_probe.OnboardingQuarantineProbeBridge"
+  wall.bridging_declarations.length() == 1
+    && quarantine_finding_named(findings: wall.bridging_declarations, declaration: bridge)
+    && quarantine_finding_hits(findings: wall.intake_consumers_of_onboarding, declaration: bridge, want: "BmcOnboardingPhase")
+    && quarantine_finding_intake_hits(findings: wall.intake_consumers_of_onboarding, declaration: bridge, want: "IntakeLedgerValidation")
+    // the negative: with the intake field gone the SAME declaration is a consumer, not a bridge
+    && (quarantine_wall(
+      homes: [
+        quarantine_supplied_open(home: quarantine_onboarding_home(), declarations: [
+          quarantine_supplied_declaration(home: quarantine_onboarding_home(), name: "BmcOnboardingPhase", lexemes: ["BmcOnboardingPhase"]),
+        ]),
+        quarantine_supplied_open(home: quarantine_intake_home(), declarations: [
+          quarantine_supplied_declaration(home: quarantine_intake_home(), name: "IntakeLedgerValidation", lexemes: ["IntakeLedgerValidation"]),
+        ]),
+        quarantine_supplied_open(home: fixture, declarations: [
+          quarantine_supplied_declaration(home: fixture, name: "OnboardingQuarantineProbeBridge", lexemes: ["OnboardingQuarantineProbeBridge", "BmcOnboardingPhase"]),
+        ]),
+      ],
+      onboarding_home: quarantine_onboarding_home(),
+      intake_home: quarantine_intake_home(),
+      examined_home: fixture,
+    ).bridging_declarations.length() == 0)
+}
+
+// THE CARRIER IS A CONSUMER AND NOT A BRIDGE. Restored identity: the distinction between the two
+// findings is the wall's whole vocabulary, so it must be decided by the observations rather than by
+// which list a caller happened to look in.
+test fn fixture_carrier_type_is_found_and_is_not_a_bridge() -> Bool {
+  let fixture = quarantine_fixture_home()
+  let wall = quarantine_wall(
+    homes: quarantine_fixture_replica(),
+    onboarding_home: quarantine_onboarding_home(),
+    intake_home: quarantine_intake_home(),
+    examined_home: fixture,
+  )
+  let carrier = "test.fixture.onboarding_quarantine.machine_intake_probe.OnboardingQuarantineProbeCarrier"
+  quarantine_finding_named(findings: wall.intake_consumers_of_onboarding, declaration: carrier)
+    && quarantine_finding_hits(findings: wall.intake_consumers_of_onboarding, declaration: carrier, want: "BmcLifecycleState")
+    && (quarantine_finding_named(findings: wall.bridging_declarations, declaration: carrier) == false)
+    // and a closed home is not an empty population: the wall over a refused fixture credits nothing
+    && (quarantine_wall(
+      homes: [
+        quarantine_supplied_open(home: quarantine_onboarding_home(), declarations: [
+          quarantine_supplied_declaration(home: quarantine_onboarding_home(), name: "BmcLifecycleState", lexemes: ["BmcLifecycleState"]),
+        ]),
+        quarantine_supplied_open(home: quarantine_intake_home(), declarations: [
+          quarantine_supplied_declaration(home: quarantine_intake_home(), name: "IntakeLedgerValidation", lexemes: ["IntakeLedgerValidation"]),
+        ]),
+        quarantine_supplied_refused(home: fixture, cause: "unreadable fixture home"),
+      ],
+      onboarding_home: quarantine_onboarding_home(),
+      intake_home: quarantine_intake_home(),
+      examined_home: fixture,
+    ).intake_consumers_of_onboarding.length() == 0)
+}
+
+// THE TOP-LEVEL CALLEE GRAIN AND THE EXACT CONTROL COUNTS. Restored identity: the third grain the
+// parse-only census carried is a fn whose body IS a call into the legacy lifecycle, and the control must
+// count exactly -- a wall that silently examined nothing would report zero consumers too, which is why
+// the counts are asserted alongside the identities.
+test fn fixture_top_level_callee_is_found_and_the_control_counts_are_exact() -> Bool {
+  let fixture = quarantine_fixture_home()
+  let wall = quarantine_wall(
+    homes: quarantine_fixture_replica(),
+    onboarding_home: quarantine_onboarding_home(),
+    intake_home: quarantine_intake_home(),
+    examined_home: fixture,
+  )
+  let callee = "test.fixture.onboarding_quarantine.machine_intake_probe.onboarding_quarantine_probe_factory_state"
+  wall.declarations_examined == 3
+    && wall.intake_consumers_of_onboarding.length() == 3
+    && wall.bridging_declarations.length() == 1
+    && quarantine_finding_named(findings: wall.intake_consumers_of_onboarding, declaration: callee)
+    && quarantine_finding_hits(findings: wall.intake_consumers_of_onboarding, declaration: callee, want: "bmc_factory_state")
+    // the negative: rename the callee and the third consumer disappears -- the finding is by identity
+    // through the atoms the declaration spells, not by the count of declarations examined
+    && (quarantine_wall(
+      homes: [
+        quarantine_supplied_open(home: quarantine_onboarding_home(), declarations: [
+          quarantine_supplied_declaration(home: quarantine_onboarding_home(), name: "BmcOnboardingPhase", lexemes: ["BmcOnboardingPhase"]),
+        ]),
+        quarantine_supplied_open(home: quarantine_intake_home(), declarations: [
+          quarantine_supplied_declaration(home: quarantine_intake_home(), name: "IntakeLedgerValidation", lexemes: ["IntakeLedgerValidation"]),
+        ]),
+        quarantine_supplied_open(home: fixture, declarations: [
+          quarantine_supplied_declaration(home: fixture, name: "onboarding_quarantine_probe_factory_state", lexemes: ["onboarding_quarantine_probe_factory_state", "some_unrelated_helper"]),
+        ]),
+      ],
+      onboarding_home: quarantine_onboarding_home(),
+      intake_home: quarantine_intake_home(),
+      examined_home: fixture,
+    ).intake_consumers_of_onboarding.length() == 0)
+}

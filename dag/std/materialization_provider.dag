@@ -18,6 +18,8 @@ import std.content_hash {
   as_content_hash_structural,
   as_content_hash_cryptographic,
   Sha256Digest,
+  Sha256DigestHex,
+  sha256_hex_of_text,
   content_hash_of_value,
   Fnv1a64,
   Sha256Hash,
@@ -133,8 +135,6 @@ import gunbc.compute.work_request {
 }
 import extdeps.bazel.label { render_label }
 import extdeps.git.object_store { GitObjectId, git_object_id_wire_hex, git_object_id_content_hash }
-import extdeps.crypto.sha2 { sha256_computed_digest }
-import std.bytes { bytes_octets, utf8_encode_bytes }
 import std.fabric_blob { FabricBlobAddress }
 
 // The typed materialization-provider CONTRACT (parent mandate 6B, model-only, 2026-07-28): the one
@@ -651,8 +651,15 @@ fn persist_evaluation_store_address(bucket: EvaluationBucket) -> EvaluationStore
 // stated and claims nothing about whether its components may key a store: a request with a refused
 // component still has a name -- a record, a lease or a refusal has to call it something -- and no
 // persistent address. evaluation_store_address is this digest PLUS the judgment of every component.
+//
+// The digest is std.content_hash sha256_hex_of_text, whose meaning is exactly this one: the UTF-8 octets of the text,
+// SHA-256, 64 lowercase hex digits. It is a host seam on both routes (RustCrypto sha2), so a lookup no longer pays the
+// pure extdeps.crypto.sha2 fold's interpreted per-block cost (gunbc.host_crypto_digest_seed_growth); that fold stays the differential
+// oracle through the known answers in test.claim.materialization_provider_witness. The text is minted as the
+// refinement, as extdeps.crypto.sha2 sha256_computed_digest mints its own: the operation renders 64 lowercase hex
+// digits (test.claim.sha256_hex_of_text_declared_home_witness holds that the sha256_hex_digest wall admits it).
 fn canonical_preimage_sha256(preimage: NonEmptyStr) -> Sha256Digest {
-  sha256_computed_digest(message: bytes_octets(b: utf8_encode_bytes(s: preimage as String)))
+  Sha256Digest { hex: sha256_hex_of_text(text: preimage as String) as Sha256DigestHex }
 }
 
 fn request_canonical_digest(req: ArtifactRequest) -> Sha256Digest {

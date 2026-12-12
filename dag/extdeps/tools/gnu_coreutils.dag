@@ -312,6 +312,21 @@ fn ln_symbolic_force_command(target: String, link_name: String) -> ArgvCommand {
   )
 }
 
+// THE CREATE-ONLY SYMBOLIC LINK: `ln -sT` WITHOUT -f. Same -T discipline as the forced row above (the
+// link name is a NAME, never a directory to link into), but without -f's removal of an existing
+// destination: ln(1) refuses when the name is taken, so the command's own nonzero exit IS the race
+// guard. A caller that observed an established absence and then runs THIS either creates the link or
+// fails without touching whatever took the name — the half of the staging contract the forced builder
+// cannot express (it would overwrite the very foreign sibling the caller must leave untouched).
+data coreutils_ln_symbolic_create_only_flags: NonEmptyStr = "-sT"
+
+fn ln_symbolic_command(target: String, link_name: String) -> ArgvCommand {
+  argv_command(
+    program: ln_program(),
+    arguments: [coreutils_ln_symbolic_create_only_flags as String, target, link_name],
+  )
+}
+
 // THE INTO-DIRECTORY SIBLING, AND WHY IT IS NOT THE BUILDER ABOVE WITH FEWER FLAGS. configfs's
 // gadget procedure adds a function INSTANCE to a configuration DIRECTORY -- `ln -sf T D/` makes
 // basename(T) a symlink inside D, which is the operation the kernel's gadget_configfs procedure

@@ -1307,13 +1307,24 @@ data probe_names: List<String> = [
 ]
 
 // P2 CONTROL for the `unreadable: no_paths` initializer on ImportClosureBfsState. The reviewer asked
-// that the map-backed caller be EXERCISED, not just compiled: this runs the existing caller
-// v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam, which builds its own adjacency
-// Map and hands it to the census-fed entry v2.lens.module_graph.dependency_closure_over_adjacency
-// (the thin wrapper over the one walker). Both arms are asserted: a seam on the far rung of
-// a -> b -> c must be reached, and a seam that is not in the graph must not be. A missing
-// `unreadable` field on the state initializer is a compile failure here as much as on the keyed-door
-// caller; a wrong bucket merge in bfs_absorb_neighbor is a wrong answer here.
+// that the map-backed caller be EXERCISED, not just compiled: this runs the surviving closure
+// interface v2.lens.module_graph.dependency_closure_over_adjacency — the one walker over a supplied
+// adjacency Map (no corpus scan; running-program-closure-is-compiler-generated moved the former
+// map-backed caller v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam, which is
+// deleted with its corpus-scanning module, onto walker membership). Both arms are asserted: a seam
+// on the far rung of a -> b -> c -> d must be reached, and a seam that is not in the graph must not
+// be. A missing `unreadable` field on the state initializer is a compile failure here as much as on
+// the keyed-door caller; a wrong bucket merge in bfs_absorb_neighbor is a wrong answer here.
+fn contains_path(paths: FreeMonoid<String>, wanted: String) -> Bool {
+  std.algebra.fold_list(
+    xs: paths,
+    empty: false,
+    cons: fn(found, path) {
+      found || (path == wanted)
+    }
+  )
+}
+
 fn closure_map_backed_caller() -> std.process.ProcessExit {
   let adjacency = std.algebra.map_insert(
     m: std.algebra.map_insert(
@@ -1324,16 +1335,12 @@ fn closure_map_backed_caller() -> std.process.ProcessExit {
     key: "c",
     value: ["d"]
   )
-  let reached_seam = v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam(
+  let closure_from_a = v2.lens.module_graph.dependency_closure_over_adjacency(
     entry_path: "a",
-    adjacency: adjacency,
-    seam_paths: ["c"]
+    adjacency: adjacency
   )
-  let reached_absent = v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam(
-    entry_path: "a",
-    adjacency: adjacency,
-    seam_paths: ["zzz"]
-  )
+  let reached_seam = contains_path(paths: closure_from_a, wanted: "c")
+  let reached_absent = contains_path(paths: closure_from_a, wanted: "zzz")
   let _rows = std.algebra.fold_list(
     xs: v2.lens.module_graph.dependency_closure_over_adjacency(entry_path: "a", adjacency: adjacency),
     empty: true,

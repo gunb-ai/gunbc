@@ -114,7 +114,7 @@ fn fabric_event_log_probe_step(store: FabricStorageBinding, partition: Partition
                                           SeatStoreRefused { cause: _, attempts_used: _ } => 8
                                           SeatFull { wire: w, attempts_used: _ } =>
                                             if w != "pool-full" { 8 } else {
-                                              match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAt { id: ga.fence.grant as String as EventId }, at: 2002, payload: PoolReleased { reference: "turn-a" as NonEmptyStr, reason: "done" as NonEmptyStr }), expected: HeadAt { id: ga.fence.grant as String as EventId }) {
+                                              match event_log_append(store: store, partition: partition, event: probe_event(partition: partition, parent: HeadAt { id: ga.fence.resource as String as EventId }, at: 2002, payload: PoolReleased { reference: "turn-a" as NonEmptyStr, reason: "done" as NonEmptyStr }), expected: HeadAt { id: ga.fence.resource as String as EventId }) {
                                                 EventAppendRefused { cause: _ } => 9
                                                 EventAppendStale { expected: _, observed: _ } => 9
                                                 EventAppended { id: _ } =>

@@ -1,0 +1,235 @@
+module std.durable_fence
+
+// THE ONE FENCE. A fence is what a holder presents to prove it still stands behind a
+// grant, a reservation or a seat: the counter family it belongs to, the resource or slot
+// it names, and the generation that orders re-admissions of that resource. It is built on
+// std.durable_compare_and_set's CasGeneration -- the generation a fence carries IS a
+// CasGeneration -- and nothing else decides what a fence is.
+//
+// THE CORE FENCE CARRIES ONLY THE FACETS EVERY CONSUMER ACTUALLY HAS -- the least general
+// generalization of the survey forms. All three core facets are REACHABLE for every form:
+// two fences of different scope never match (the counter wall), two of different resource
+// never match (the resource wall), and two of the same identity at different generations
+// are stale. A facet a consumer could not fill would be a sentinel, and forcing a case
+// into a model with a sentinel is a fork (gunbc.design_argument::root_generalization); so
+// the claim is NOT in the core -- a form that genuinely carries an independent claim (the
+// exact reserved slice, the broker's winner) COMPOSES the core with a ContentHash, and a
+// form whose every fact is fixed by its resource (a capacity grant that IS the admitting
+// event's id) carries no claim and stays the plain core. Whether a fence can carry a
+// claim is a fact of the FORM (its scope), not of each value, so it is decided by the
+// record type -- a mixed core/claimed comparison does not typecheck (record identity, not
+// a phantom parameter, so the seed's applied-type-argument defect does not apply):
+//   - product.fabric.execution (ClaimedFence): scope the execution counter family,
+//       resource the lease key, generation the durable slot's; claim the exact reserved
+//       slice.
+//   - gunbc.fabric.fabric_control_plane CellReservation (ClaimedFence): scope the control
+//       plane, resource the cell, generation the occupancy counter; claim the broker's
+//       winning demand/work.
+//   - product.capacity.lease (Fence): scope the capacity ledger, resource the grant (the
+//       admitting event's id), generation the partition's at admission. No claim: the
+//       grant is the admitting event, so any claim is fixed by the resource.
+//   - std.durable_exclusive_hold (Fence): scope the hold table, resource the slot,
+//       generation the slot's. The occupant is a HOLDER owned by std.durable_exclusive_hold
+//       and is NOT re-encoded here (hold is the occupancy question, one of the two this
+//       layer is distinct from).
+//   - std.temporal_effect LeaseEpoch (ClaimedFence, carried): scope the standing fold,
+//       resource the lease key, generation the epoch counter; claim its resource fingerprint.
+//       Its owner_fingerprint is a HOLDER held by the consumer, not a fence facet.
+// Each facet a form fills comes from that form's own authority; none is a constant, so
+// none is a sentinel, and every whole-fence comparison can refuse on it.
+//
+// WHO HOLDS THIS HAS ONE HOME, AND IT IS NOT THE FENCE. The fence answers exactly one
+// question: is the whole identity a presenter offers the one the authority currently
+// stands behind. It does NOT answer who occupies a slot -- that is
+// std.durable_exclusive_hold's separate concern (it owns the holder type and holder
+// equality), and for execution the holder is the attempt's principal, compared by
+// product.fabric.execution's fabric_identity_eq in admit_receipt_for_grant. A consumer
+// with no holder of its own does NOT invent one as a fence facet; each keeps its holder at
+// its own single authority. What no consumer may ever do is compare only a generation.
+//
+// WHY THIS IS NOT A SECOND CAS. std.durable_compare_and_set judges whether a slot MOVED
+// since it was observed; std.durable_exclusive_hold judges whether a slot is OCCUPIED and
+// by whom. Neither expresses the third question -- is the identity a presenter offers the
+// one the admission authority currently stands behind -- so this layer is neither folded
+// into the other nor a re-implementation of them.
+//
+// WHY THE SCOPE IS DATA AND NOT A TYPE PARAMETER. A runtime counter_scope makes "two
+// counters of different scope never compare equal" a check that RUNS (rung 2 of the
+// guarantee ladder). A generic Fence<S> would be rung 3 (a cross-scope compare that does
+// not typecheck), but the v1 seed's argument-position judge compares nominal head names and
+// DISCARDS applied type arguments -- std.affine_space / std.coordinate_frame record the
+// same trap where Point3 matched Point3 and the frames were never read -- so a
+// Fence<ExecutionScope> and a Fence<SeatScope> would typecheck against each other and the
+// counter wall would live nowhere. So the counter family is a field. The CLAIM, by
+// contrast, IS a distinct record (core vs ClaimedFence): record identity is not subject to
+// the applied-argument defect, so a mixed comparison genuinely does not typecheck.
+//   NEXT-RUNG TRIGGER (what lifts the scope to rung 3), NAMED AS A CAPABILITY: product
+//   instance arguments judged at call-argument positions -- the v1 argument-position judge
+//   comparing applied type arguments through the same `applied_type_arguments_conflict`
+//   relation the declared-return arm consumes -- so a value of one generic instantiation
+//   admitted where another is declared would refuse, and a phantom scope could then be a
+//   real type argument. Home: the recurring-failure-mode row
+//   gunbc.recurring_failure_mode.product_instance_arguments_unjudged_at_call_argument (the
+//   same trap recorded by std.affine_space / std.coordinate_frame's Point3 note).
+//
+// A SHARED GENERATION TYPE DOES NOT MERGE COUNTERS. Execution leases, money epochs,
+// durable-record versions and seat generations now all carry the same CasGeneration TYPE.
+// That is a shared representation, NOT a shared counter: two fences whose counter_scope
+// names differ are never current against each other even when their generation numbers are
+// equal, because the comparison matches the whole identity and not the generation.
+
+import std.types { NonEmptyStr, String, Int, brand }
+import std.content_hash {
+  ContentHash, compare_content_hash, ContentHashEqual, ContentHashDifferent,
+  ContentHashCrossFamilyIncomparable,
+}
+import std.durable_compare_and_set { CasGeneration, cas_generation_count }
+
+// The counter family a fence belongs to. Which counter -- an execution lease, a money
+// epoch, a seat generation, a durable-record version -- this generation numbers. Each
+// consumer names its OWN family here from its OWN identity authority; the fence never
+// authors a family for a consumer. This is the facet that keeps two consumers' counters
+// from reading as one just because they share the CasGeneration type.
+type FenceScope = NonEmptyStr where brand("FenceScope")
+
+// The resource or slot the fence names. For a fabric lease this is the lease key; for a
+// cell reservation the slot key; for an exclusive hold the hold reference; for a capacity
+// grant the admitting event's id. It names the THING fenced, never the host -- naming the
+// host is the defect that makes two admitted slices of one machine indistinguishable at
+// the fence.
+type FenceResource = NonEmptyStr where brand("FenceResource")
+
+// THE CORE FENCE: the least general generalization over the survey forms. Only the facets
+// every consumer fills with a real, varying value -- no sentinel, and no invented holder,
+// authority or incarnation (see the header for why each stays at its own single home). A
+// consumer must never compare only a generation: the identity is matched before it.
+type Fence {
+  counter_scope: FenceScope
+  resource: FenceResource
+  generation: CasGeneration
+}
+
+// A fence whose FORM carries an independent claim -- a reserved slice, a broker's winner --
+// that can differ while the whole identity and generation stay equal. It COMPOSES the core
+// rather than adding a field the claim-less forms could never fill, so a core-vs-claimed
+// comparison is a type error, not a sentinel arm.
+type ClaimedFence {
+  fence: Fence
+  claim: ContentHash
+}
+
+// What a whole-fence comparison concludes, in TWO verdicts so no consumer is forced to spell
+// arms it can never reach. The CORE verdict covers a claim-less form: identity and generation
+// only. A claim difference is a property of a CLAIMED form, so those arms live only on
+// ClaimedFenceVerdict below -- putting them in the core coproduct would make every claim-less
+// consumer (capacity, the money arm, an exclusive hold) write unreachable arms, a sentinel
+// copied into each. A caller still cannot collapse "different scope" and "stale" into one Bool
+// that says only no: every presentable core difference has an arm.
+type FenceVerdict
+  = FenceCurrent
+  | FenceForeignScope { presented: FenceScope, current: FenceScope }
+  | FenceForeignResource { presented: FenceResource, current: FenceResource }
+  | FenceGenerationStale { presented: Int, current: Int }
+
+// The verdict of a claimed-fence comparison. The claim arms exist ONLY here. Order is identity,
+// then claim, then generation: an identity mismatch and a post-claim generation result are both
+// reported as a whole core verdict wrapped in FenceUnclaimed (the claim is not what distinguishes
+// those two fences), while a differing claim or a cross-family incomparable claim is its own arm.
+type ClaimedFenceVerdict
+  = FenceUnclaimed { verdict: FenceVerdict }
+  | FenceClaimDifferent
+  | FenceClaimIncomparable
+
+// THE IDENTITY STEP: the whole identity (scope, resource), matched BEFORE any claim or
+// generation. Returns none when the identity matches (the caller then continues to the
+// claim and generation steps), or the foreign-scope / foreign-resource refusal. The order
+// is deliberate: a difference in any identity facet means neither the claim nor the
+// generation is comparable at all -- comparing them across two fences that are not the
+// same fence is the exact defect this function exists to prevent. Exposed so both the core
+// and the claimed comparison REUSE it rather than restating it.
+fn fence_identity_verdict(current: Fence, presented: Fence) -> FenceVerdict? {
+  if (presented.counter_scope as String) != (current.counter_scope as String) {
+    Present {
+      value: FenceForeignScope {
+        presented: presented.counter_scope,
+        current: current.counter_scope,
+      },
+    }
+  } else if (presented.resource as String) != (current.resource as String) {
+    Present {
+      value: FenceForeignResource {
+        presented: presented.resource,
+        current: current.resource,
+      },
+    }
+  } else {
+    none
+  }
+}
+
+// THE GENERATION STEP: the durable counter, reached only once identity (and, for a
+// claimed fence, the claim) has matched. Returns FenceCurrent or FenceGenerationStale.
+// Exposed so both comparisons REUSE it rather than restating it.
+fn fence_generation_verdict(current: Fence, presented: Fence) -> FenceVerdict {
+  if cas_generation_count(g: presented.generation)
+    == cas_generation_count(g: current.generation) {
+    FenceCurrent
+  } else {
+    FenceGenerationStale {
+      presented: cas_generation_count(g: presented.generation),
+      current: cas_generation_count(g: current.generation),
+    }
+  }
+}
+
+// THE CORE COMPARISON: identity, then generation. Every claim-less admission that asks
+// "is this the fence the authority currently stands behind" routes here, so no consumer can
+// remember the generation and forget the scope or the resource.
+fn fence_verdict(current: Fence, presented: Fence) -> FenceVerdict {
+  match fence_identity_verdict(current: current, presented: presented) {
+    Present { value: refusal } => refusal
+    none => fence_generation_verdict(current: current, presented: presented)
+  }
+}
+
+// THE SHARED "IS CURRENT" READING. A caller that only needs a Bool answer to "is this the fence
+// the authority currently stands behind" (settle_money, release_money, grant_authorizes_reservation,
+// the caller_backlog money arm) calls THIS rather than re-spelling the match on FenceCurrent, so
+// there is one route to the bool, not one per consumer. It delegates to the core comparison; the
+// scope and resource are still checked (a caller cannot collapse a foreign-scope or foreign-resource
+// mismatch into an yes/no that skips them).
+fn fence_admits_current(current: Fence, presented: Fence) -> Bool {
+  match fence_verdict(current: current, presented: presented) {
+    FenceCurrent => true
+    FenceForeignScope { presented: _, current: _ } => false
+    FenceForeignResource { presented: _, current: _ } => false
+    FenceGenerationStale { presented: _, current: _ } => false
+  }
+}
+
+// THE CLAIMED COMPARISON: identity, then claim, then generation -- the same two core steps with
+// the claim inserted between them, not a restatement. A difference in the claim refuses before
+// the generation is ever compared, and a cross-family claim comparison REFUSES as incomparable
+// rather than reporting a definite difference. When the claim matches, the outcome is a whole
+// core verdict (current or stale) wrapped in FenceUnclaimed; an identity mismatch is reported the
+// same way. The claim arms therefore live only on ClaimedFenceVerdict, and the core arms are
+// reached only through FenceUnclaimed.
+fn claimed_fence_verdict(current: ClaimedFence, presented: ClaimedFence) -> ClaimedFenceVerdict {
+  match fence_identity_verdict(current: current.fence, presented: presented.fence) {
+    Present { value: refusal } => FenceUnclaimed { verdict: refusal }
+    none =>
+      match compare_content_hash(left: presented.claim, right: current.claim) {
+        ContentHashCrossFamilyIncomparable => FenceClaimIncomparable
+        ContentHashDifferent => FenceClaimDifferent
+        ContentHashEqual =>
+          FenceUnclaimed { verdict: fence_generation_verdict(current: current.fence, presented: presented.fence) }
+      }
+  }
+}
+
+// The generation of a fence as a plain count, for the consumers that render or settle
+// against an integer. Reading it through here keeps the ONE meaning of a fence's
+// generation; a consumer must not reach into the CasGeneration and reinterpret it.
+fn fence_generation_count(fence: Fence) -> Int {
+  cas_generation_count(g: fence.generation)
+}

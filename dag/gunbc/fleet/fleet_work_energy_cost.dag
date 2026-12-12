@@ -9,7 +9,7 @@ import std.measure {
 }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import extdeps.currency.currency { Usd }
-import extdeps.energy.con_edison { el1_marginal_volumetric_rate }
+import extdeps.eia.electric_power_monthly { pennsylvania_residential_2026_09 }
 import extdeps.cpu.ampere { altra_max_m12830_catalog }
 import gunbc.fleet.fleet_host_power {
   HostPowerProfile, PowerProvenance, MeasuredOnHost, InferredFromSimilarBuild,
@@ -43,17 +43,34 @@ import std.list { list_cover }
 // figure. That direction is stated on the carrier rather than left for a reader to discover: this
 // derivation UNDERSTATES cost, and it understates it most for the cheapest work.
 //
-// WHY THIS IS MARGINAL AND NOT TOTAL. con_edison.el1_marginal_volumetric_rate deliberately excludes
-// the fixed monthly service charge, because that charge is paid whether or not a job runs and
-// pricing a decision-invariant cost into a decision is the same error as amortizing sunk capacity
-// rent per job. The operator's framing was exactly this: the servers' capacity cost is already
-// committed, so what a job actually costs at the margin is the electricity it causes to be burned.
+// WHY THIS IS MARGINAL AND NOT TOTAL. The rate is per kWh and nothing else: a fixed monthly service charge is
+// paid whether or not a job runs, and pricing a decision-invariant cost into a decision is the same error as
+// amortizing sunk capacity rent per job. The operator's framing was exactly this: the servers' capacity cost is
+// already committed, so what a job actually costs at the margin is the electricity it causes to be burned. The site
+// rate below is an all-in AVERAGE (revenue over sales), which carries some fixed charge spread per kWh, so as a
+// marginal figure it leans slightly high; the direction is stated rather than a guessed magnitude.
 //
 // WHAT THIS IS NOT. It is not the cost of the job to the business (that would include the committed
 // capacity, the network, the operator's time), and it is not a price. It is one input a supplier
 // offer may quote against, and the fabric's selection layer owns what to do with it.
 
 data watt_seconds_per_kilowatt_hour: Nat = 3600000
+
+// THE SITE'S ELECTRICITY RATE: one figure, read by every consumer that prices this site's energy -- the per-job cost
+// below and the electricity term of cut 1's selection objective in gunbc.plans.host_thermal_operating_point
+// (declared frontier; trigger: cut 1 landing in the P5 home). A layer-2 parameter: retuned by a superseding ruling
+// or replaced by a reading of this site's own bill, never edited to agree with a figure computed elsewhere.
+//
+// ITS PROVENANCE is gunbc.design_ruling::electricity_is_priced_at_the_pennsylvania_residential_average_2026_12_09:
+// the operator's Con Edison account was a former site's, the current provider is unknown, and the operator
+// delegated the figure to Pennsylvania rates. So the rate IS the EIA Pennsylvania residential average for the
+// latest month published (extdeps.eia.electric_power_monthly pennsylvania_residential_2026_09, 0.222 USD per kWh,
+// preliminary), referenced rather than restated. It supersedes the operator's 0.18 of 2026-12-08 (gunbc.design_ruling::
+// electricity_is_priced_at_eighteen_cents_per_kwh_for_now_2026_12_08), which stays as history.
+//
+// THE CON EDISON EL1 BILL (extdeps.energy.con_edison) priced this module until 2026-12-09. It is a primary read of a
+// real bill, but of the operator's former provider, so it is not this site's tariff and nothing here reads it now.
+data site_electricity_rate: MoneyPerKilowattHour = pennsylvania_residential_2026_09.price
 
 type EnergyCostBasis
   = MarginalEnergyOnly { rate: MoneyPerKilowattHour }
@@ -130,7 +147,7 @@ type WorkEnergyCostOutcome
 
 fn marginal_energy_micros(draw: Watt, duration: Second) -> Nat {
   let watt_seconds = watt_count(w: draw) * second_count(s: duration)
-  let rate_micros = money_per_kilowatt_hour_micros(q: el1_marginal_volumetric_rate())
+  let rate_micros = money_per_kilowatt_hour_micros(q: site_electricity_rate)
   (watt_seconds * rate_micros) / watt_seconds_per_kilowatt_hour
 }
 

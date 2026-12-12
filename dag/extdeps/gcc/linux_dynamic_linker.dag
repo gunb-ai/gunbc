@@ -1,0 +1,66 @@
+module extdeps.gcc.linux_dynamic_linker
+
+import std.types { NonEmptyStr, List }
+import std.optional { Optional, Present, Absent }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.toolchain.types { TargetTriple, X86_64, Aarch64, UnknownVendor, Linux, Gnu }
+
+// THE PROGRAM INTERPRETER A GLIBC LINUX EXECUTABLE NAMES, as GCC's driver passes it to the linker by default.
+// GCC's Linux target headers define it per architecture: gcc/config/i386/linux64.h GLIBC_DYNAMIC_LINKER64 is
+// "/lib64/ld-linux-x86-64.so.2", and gcc/config/aarch64/aarch64-linux.h GLIBC_DYNAMIC_LINKER is
+// "/lib/ld-linux-aarch64%{mbig-endian:_be}%{mabi=ilp32:_ilp32}.so.1", which for little-endian LP64 is
+// "/lib/ld-linux-aarch64.so.1". rustc links a *-unknown-linux-gnu executable through the C compiler, so the
+// path is the PT_INTERP every such program carries and the kernel opens before the program runs.
+//
+// The subject is that one path and nothing else about GCC. It is deliberately partial: a triple this table does
+// not carry answers absent rather than a path assembled from parts, and growing it is adding a cited row.
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/config/i386/linux64.h"
+  }
+}
+
+data linux_dynamic_linker_aarch64_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "gcc.gnu.org/git/?p=gcc.git;a=blob;f=gcc/config/aarch64/aarch64-linux.h"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.gcc.linux_dynamic_linker",
+      decl_name: "glibc_dynamic_linker_for",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [linux_dynamic_linker_aarch64_authority]
+}
+
+type GlibcDynamicLinkerRow {
+  triple: TargetTriple
+  path: NonEmptyStr
+}
+
+data glibc_dynamic_linker_rows: List<GlibcDynamicLinkerRow> = [
+  GlibcDynamicLinkerRow {
+    triple: TargetTriple { arch: X86_64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+    path: "/lib64/ld-linux-x86-64.so.2",
+  },
+  GlibcDynamicLinkerRow {
+    triple: TargetTriple { arch: Aarch64, vendor: UnknownVendor, os: Linux, env: Present { value: Gnu } },
+    path: "/lib/ld-linux-aarch64.so.1",
+  },
+]
+
+fn glibc_dynamic_linker_for(triple: TargetTriple) -> NonEmptyStr? {
+  match glibc_dynamic_linker_rows |> filter(r => r.triple == triple) |> first {
+    Present { value: r } => Present { value: r.path }
+    Absent => none
+  }
+}

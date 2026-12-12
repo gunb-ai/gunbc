@@ -1,0 +1,131 @@
+module test.claim.compiler_identity_from_sources_witness
+
+// THE NATIVE COMPILER'S IDENTITY IS A FUNCTION OF ITS CAUSAL SOURCES, NOT OF ITS IMAGE.
+// node://compiler-identity-from-sources (root of S6).
+//
+// The compiler's identity is the single key input that every reuse authority in the native route
+// mixes: the structural typed-module key (`v1_compiler::closure_identity::KeyInputMaterials`, which
+// keys the reuse table) and the symbol-census reuse key (`symbol_census_key`). While it was the
+// content digest of the running executable, two builds of ONE cause set could not share it — because
+// the image embeds this checkout's commit — so every consumer's entries re-keyed on any commit,
+// including a corpus-only commit that changed no compiler source at all.
+//
+// It is now derived: `transform_content_digest` folds the build-slice identity (the SHA-256 over
+// length-framed paths and contents of exactly the build's source members — the read set) and the
+// build-time observation of the toolchain that produced the image, under a tag of its own. The fold
+// lives in `closure_identity` and nowhere else, so no consumer re-derives it and none can drift.
+//
+// WHAT THESE CLAIMS PIN. The three controls themselves are behavioural and live with the compiler in
+// `src/v1/stage0/tests/compiler_identity_from_sources.rs`, where they run as the compiler over real
+// workspaces and real process launches; one of them is recorded red against main on the probe branch
+// `red-control/compiler-identity-from-sources`. What is pinned HERE, on the real route, is the shape
+// that makes those controls meaningful and that a future edit must not silently undo: the fold exists
+// under its own tag over BOTH causal inputs, the producer reads no running image and folds no
+// checkout stamp, the build observes both inputs, the existing consumers reach the identity through
+// the one authority, the read set is the declared members only (no corpus root — a `dag/` edit must
+// not move it), and the controls are named and admitted.
+
+import std.types { Bool }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.output_policy { ExpectSuccess }
+
+data closure_identity_source_path: String = "src/v1/stage0/src/closure_identity.rs"
+data build_script_source_path: String = "src/v1/stage0/build.rs"
+data build_slice_identity_source_path: String = "src/v1/stage0/src/cli_run/build_slice_identity.rs"
+data controls_fixture_path: String = "src/v1/stage0/tests/compiler_identity_from_sources.rs"
+
+// A Rust `const NAME: &str = "VALUE";` line, spelled as the source must spell it.
+fn rust_str_const_line(name: String, value: String) -> String {
+  join(["const ", name, ": &str = \"", value, "\";"], "")
+}
+
+// THE FOLD IS ONE AUTHORITY OVER BOTH CAUSAL INPUTS, UNDER A TAG OF ITS OWN. A consumer that folded
+// its own inputs, or that folded only one, would not be reusing one identity.
+test fn the_identity_folds_both_causal_inputs_under_its_own_tag() -> Bool {
+  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  string_contains(s: source, pattern: rust_str_const_line(name: "COMPILER_IDENTITY_TAG", value: "gunbc.native-compiler.identity.v1"))
+    && string_contains(s: source, pattern: "pub fn compiler_identity_from_sources(read_set_identity: &str, toolchain_identity: &str) -> String")
+    && string_contains(s: source, pattern: "census_key_field(&mut hash, COMPILER_IDENTITY_TAG.as_bytes())")
+    && string_contains(s: source, pattern: "const READ_SET_AXIS: &[u8] = b\"read-set\";")
+    && string_contains(s: source, pattern: "const TOOLCHAIN_AXIS: &[u8] = b\"toolchain\";")
+    && string_contains(s: source, pattern: "CARRIED_BUILD_SLICE_IDENTITY,")
+    && string_contains(s: source, pattern: "CARRIED_BUILD_TOOLCHAIN_IDENTITY,")
+    && string_contains(s: source, pattern: "bytes_identity_hash(causal.as_bytes())")
+}
+
+// DELETE-FIRST, AND OBSERVE-AT-BUILD-TIME-ONLY. The read set is the causal sources; the executable's
+// bytes are a downstream EFFECT of them, and an image that also carries the checkout stamp is not a
+// cause of anything. And the fold must not OBSERVE anything when it is asked for the identity: both
+// axes are carried in from the build that produced this image, so a guest or store unit that runs the
+// binary cannot move the identity by running it on a different host or with a different toolchain on
+// PATH. A regression that reintroduces any of these re-keys every consumer at once.
+test fn the_identity_producer_observes_nothing_at_all_at_identity_time() -> Bool {
+  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  !string_contains(s: source, pattern: "/proc/self/exe")
+    && !string_contains(s: source, pattern: "current_exe")
+    && !string_contains(s: source, pattern: "std::fs::read")
+    && !string_contains(s: source, pattern: "std::process::Command")
+    && !string_contains(s: source, pattern: "env!(\"GUNBC_BUILD_IDENTITY\")")
+}
+
+// THE BUILD OBSERVES BOTH INPUTS AND REBUILDS WHEN EITHER MOVES. An input the build never looked at
+// cannot be a causal input: it would go stale inside the very image that carries it.
+test fn the_build_observes_both_causal_inputs() -> Bool {
+  let script = Filesystem.Read(path: build_script_source_path, expect: ExpectSuccess).content
+  let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  string_contains(s: script, pattern: "build_slice_identity::observed_build_toolchain_identity()")
+    && string_contains(s: script, pattern: "build_slice_identity::BUILD_TOOLCHAIN_IDENTITY_ENV")
+    && string_contains(s: script, pattern: "cargo:rerun-if-env-changed=RUSTC")
+    && string_contains(s: observer, pattern: rust_str_const_line(name: "BUILD_TOOLCHAIN_IDENTITY_ENV", value: "GUNBC_BUILD_TOOLCHAIN_IDENTITY"))
+    && string_contains(s: observer, pattern: ".arg(\"--version\")")
+    && string_contains(s: observer, pattern: ".arg(\"--verbose\")")
+    && string_contains(s: observer, pattern: "Ok(lines.join(\"; \"))")
+}
+
+// THE TOOLCHAIN AXIS SURVIVES THE STAMP IN FULL. `cargo:rustc-env` is read line by line, so a
+// multi-line answer arrives truncated to its first line — which would drop `commit-hash`, `host`,
+// `release` and the LLVM version, and two toolchains differing only there would share one identity.
+test fn the_toolchain_axis_is_one_line_so_no_field_is_lost_to_the_stamp() -> Bool {
+  let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  string_contains(s: observer, pattern: ".lines()")
+    && string_contains(s: observer, pattern: "Ok(lines.join(\"; \"))")
+    && !string_contains(s: observer, pattern: "Ok(raw)")
+}
+
+// ONE EXISTING CONSUMER, ONE AUTHORITY. The reuse key must take the identity through the single
+// derivation — the control that fails loudly if a consumer starts folding its own.
+test fn the_reuse_authorities_take_the_identity_through_the_one_authority() -> Bool {
+  let source = Filesystem.Read(path: closure_identity_source_path, expect: ExpectSuccess).content
+  string_contains(s: source, pattern: "KeyInputMaterials::new(closure_content_digest(sources), transform_content_digest())")
+    && string_contains(s: source, pattern: "let image = transform_content_digest();")
+    && string_contains(s: source, pattern: "census_key_field(&mut hash, image.as_bytes())")
+}
+
+// THE READ SET IS THE DECLARED SOURCE MEMBERS ONLY. A corpus root in the read set would make control
+// three — a file outside the read set does not move the identity — false by construction, because
+// every plan, claim and instrument would be a causal source.
+test fn the_read_set_is_the_declared_members_and_carries_no_corpus_root() -> Bool {
+  let observer = Filesystem.Read(path: build_slice_identity_source_path, expect: ExpectSuccess).content
+  string_contains(s: observer, pattern: "const SEED_BUILD_INPUT_FILES: &[&str] = &[")
+    && string_contains(s: observer, pattern: "\"rust-toolchain.toml\",")
+    && string_contains(s: observer, pattern: "const SEED_BUILD_INPUT_DIRS: &[&str] = &[\".cargo\"];")
+    && string_contains(s: observer, pattern: "const EXECUTABLE_PACKAGE_DIR: &str = \"src/v1/stage0\";")
+    && string_contains(s: observer, pattern: "const LINKED_PARTITION_CRATES_PROJECTION: &str = \"linked_partition_crates.generated.txt\";")
+    && !string_contains(s: observer, pattern: "\"dag\"")
+    && !string_contains(s: observer, pattern: "\"docs\"")
+    && !string_contains(s: observer, pattern: "\"tools\"")
+    && !string_contains(s: observer, pattern: "\"src/v1/tests\"")
+    && !string_contains(s: observer, pattern: "\"src/v1/testdata\"")
+}
+
+// THE THREE CONTROLS ARE ADMITTED AND NAMED, so a rename that quietly drops one cannot pass the lane.
+test fn the_three_controls_are_admitted_and_named() -> Bool {
+  let fixture = Filesystem.Read(path: controls_fixture_path, expect: ExpectSuccess).content
+  string_contains(s: fixture, pattern: "fn the_identity_is_the_fold_of_its_causal_inputs_and_not_the_running_image()")
+    && string_contains(s: fixture, pattern: "fn two_fresh_processes_over_one_cause_set_print_one_identity()")
+    && string_contains(s: fixture, pattern: "fn changing_one_causal_source_changes_the_identity()")
+    && string_contains(s: fixture, pattern: "fn adding_a_causal_member_changes_the_identity()")
+    && string_contains(s: fixture, pattern: "fn changing_a_file_outside_the_read_set_leaves_the_identity_alone()")
+    && string_contains(s: fixture, pattern: "fn the_read_set_is_the_declared_members_and_no_corpus_root()")
+    && string_contains(s: fixture, pattern: "fn the_census_reuse_key_is_keyed_on_the_derived_compiler_identity()")
+}

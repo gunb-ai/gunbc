@@ -313,6 +313,18 @@ fn with_authored_identity(identity: Node, structural: Node) -> Node {
   }
 }
 
+// A nominal_opaque alias (e.g. std.types `Secret nominal_opaque = String`) must keep its declared
+// identity on EVERY resolve path: it is NOT transparent to its carrier, so a String-shaped value
+// must not inhabit a Secret position and a Secret-returning fn must not settle to String. We ask the
+// TYPE's declared intent -- the `nominal_opaque` property recorded at parse -- the same reading as
+// type_has_sole_constructor, never the spelling and never the carrier. gunbc.plans.derived_types_keep_their_name.
+fn is_declared_nominal_opaque(env: TypeEnv, name: String) -> Bool {
+  match lookup_type_by_name(env: env, name: qualified_last_segment(name: name)) {
+    Present { value: decl } => decl.properties |> any(p => p.name == "nominal_opaque")
+    Absent => false
+  }
+}
+
 fn is_transparent_primitive_alias_rhs(structural: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   structural.connective == NoConnective && structural.children |> count == 0
     && is_kernel_type(name: authored_name_at(source_indices: source_indices, node: structural))
@@ -329,6 +341,7 @@ fn preserve_nominal_brand_on_resolve(
   if brand_name != "" && brand_name != authored_name_at(source_indices: source_indices, node: structural)
     && !is_declared_container_alias_spelling(name: brand_name)
     && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
+      || is_declared_nominal_opaque(env: env, name: brand_name)
       // SCALAR POPULATION, ASKED BY IDENTITY (P2, msg_04546a1e): the carve-out below fired for the eight
       // scalars via is_kernel_type; keep that population and add identity so a lookalike is not branded.
       || (is_kernel_type(name: qualified_last_segment(name: brand_name))
@@ -398,6 +411,7 @@ fn expand_nominal_alias_rhs_by_name(n: Node, env: TypeEnv, module_name: String) 
       if brand != "" && brand != authored_name_at(source_indices: source_indices, node: structural)
         && !is_declared_container_alias_spelling(name: brand)
         && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
+          || is_declared_nominal_opaque(env: env, name: brand)
           // SCALAR POPULATION, ASKED BY IDENTITY (P2, msg_04546a1e): same as the brand site above -- keep
           // is_kernel_type's eight-scalar population and add identity so a lookalike is not branded.
           || (is_kernel_type(name: qualified_last_segment(name: brand))

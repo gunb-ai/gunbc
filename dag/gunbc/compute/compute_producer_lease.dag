@@ -9,13 +9,14 @@ import std.durable_exclusive_hold {
   HoldSlotAbsent, HoldSlotFree, HoldSlotHeld, HoldSlotUndecodable, HoldObservationUnavailable,
   DurableHoldReleaseRefusal, HoldReleaseSlotAbsent, HoldReleaseAlreadyFree, HoldReleaseHeldByAnotherOwner,
   HoldReleaseAgainstAnotherGeneration, HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
+  Fence, hold_fence_of, DurableHoldRef,
 }
 import gunbc.durable_exclusive_hold_file_store {
   FileHoldAcquireOutcome, FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable,
   FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
   FileHoldReleasePlanned, FileHoldReleaseNotEligible, FileHoldReleased, FileHoldReleaseLost,
   FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
-  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, observe_file_hold,
+  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, observe_file_hold, file_hold_ref,
 }
 import gunbc.durable_cas_file_store { cas_key_of_slot_name }
 import std.algebra { trim }
@@ -161,6 +162,7 @@ type ComputeProducerHold {
   identity: String
   owner: String
   generation: CasGeneration
+  acquisition_fence: Fence
 }
 
 type ComputeProducerLeaseAcquire
@@ -188,7 +190,7 @@ type ComputeProducerLeaseFirstAttempt
 fn compute_producer_lease_acquire_once(leases: ComputeProducerLeases, identity: String, owner: String) -> ComputeProducerLeaseFirstAttempt {
   let location = compute_producer_lease_path(leases: leases, identity: identity)
   match file_hold_acquire(root: leases.root, slot_key: identity as NonEmptyStr, requested_owner: owner as NonEmptyStr as DurableHoldOwnerRef) {
-    FileHoldAcquired { slot_key: _, owner: _, generation: g } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseAcquired { hold: ComputeProducerHold { identity: identity, owner: owner, generation: g } } }
+    FileHoldAcquired { slot_key: _, owner: _, generation: g, acquisition_fence: fence } => ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseAcquired { hold: ComputeProducerHold { identity: identity, owner: owner, generation: g, acquisition_fence: fence } } }
     FileHoldOccupied { slot_key: _, holder: h, generation: g } => ComputeProducerLeaseHoldFound { holder: h as String, generation: g }
     FileHoldSlotUndecodable { slot_key: _, generation: g, detail: d } =>
       ComputeProducerLeaseAttempted { answer: ComputeProducerLeaseRefused { detail: join([location, " is not a hold at generation ", to_string(cas_generation_count(g: g)), " (a legacy plain-file lease; remove it by hand once no producer holds this identity): ", d as String], "") } }
@@ -202,7 +204,11 @@ fn compute_producer_lease_acquire_once(leases: ComputeProducerLeases, identity: 
 // another producer's, taken after this free, and its term is its own.
 fn compute_producer_lease_reclaim(leases: ComputeProducerLeases, identity: String, owner: String, expired_holder: String, generation: CasGeneration, now: EpochSecs) -> ComputeProducerLeaseAcquire {
   let released_by = join(["term expired (now ", to_string(value: now), ")"], "")
-  match file_hold_release_assess(root: leases.root, slot_key: identity as NonEmptyStr, owner: expired_holder as NonEmptyStr as DurableHoldOwnerRef, acquired_generation: generation, released_by: released_by as NonEmptyStr as DurableHoldReleaseRef) {
+  // OBSERVER RELEASE (named (c)): the reclaim path frees another producer's EXPIRED hold that it only ever
+  // OBSERVED (FileHoldOccupied), so this caller holds no acquisition of its own. It presents the head it
+  // observed -- same owner and generation it saw -- and the guard that acts here is owner-match and generation,
+  // not resource. There is no independent acquisition to conserve on this route.
+  match file_hold_release_assess(root: leases.root, slot_key: identity as NonEmptyStr, owner: expired_holder as NonEmptyStr as DurableHoldOwnerRef, presented: hold_fence_of(hold: file_hold_ref(root: leases.root, slot_key: identity as NonEmptyStr), generation: generation), released_by: released_by as NonEmptyStr as DurableHoldReleaseRef) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: r } =>
       ComputeProducerLeaseRefused { detail: join(["the expired lease could not be reclaimed: ", compute_producer_lease_release_refusal_text(refusal: r)], "") }
     FileHoldReleasePlanned { plan: p } => match file_hold_release_commit(plan: p) {
@@ -241,6 +247,8 @@ fn compute_producer_lease_release_refusal_text(refusal: DurableHoldReleaseRefusa
     HoldReleaseAlreadyFree { generation: g, released_by: _ } => join(["the lease is already free at generation ", to_string(cas_generation_count(g: g))], "")
     HoldReleaseHeldByAnotherOwner { generation: _, holder: h } => join(["the lease is held by ", h as String], "")
     HoldReleaseAgainstAnotherGeneration { acquired: _, observed: o } => join(["the lease moved to generation ", to_string(cas_generation_count(g: o))], "")
+    HoldReleasePresentedForAnotherHold { presented: p, current: c } =>
+      join(["the presented acquisition names ", p as String, ", not the lease being released ", c as String], "")
     HoldReleaseSlotUndecodable { generation: _, detail: d } => join(["the lease is not a hold: ", d as String], "")
     HoldReleaseObservationUnavailable { cause: c } => join(["the lease could not be read: ", cas_unreadable_slot_detail(cause: c)], "")
   }
@@ -257,10 +265,11 @@ type ComputeProducerLeaseHeldRelease
   | ComputeProducerHeldLeaseKept { detail: String }
 
 fn compute_producer_lease_release_held(leases: ComputeProducerLeases, hold: ComputeProducerHold, released_by: String) -> ComputeProducerLeaseHeldRelease {
-  match file_hold_release_assess(root: leases.root, slot_key: hold.identity as NonEmptyStr, owner: hold.owner as NonEmptyStr as DurableHoldOwnerRef, acquired_generation: hold.generation, released_by: released_by as NonEmptyStr as DurableHoldReleaseRef) {
+  match file_hold_release_assess(root: leases.root, slot_key: hold.identity as NonEmptyStr, owner: hold.owner as NonEmptyStr as DurableHoldOwnerRef, presented: hold.acquisition_fence, released_by: released_by as NonEmptyStr as DurableHoldReleaseRef) {
     FileHoldReleaseNotEligible { slot_key: _, refusal: r } => match r {
       HoldReleaseHeldByAnotherOwner { generation: _, holder: _ } => ComputeProducerHeldLeaseSuperseded { detail: compute_producer_lease_release_refusal_text(refusal: r) }
       HoldReleaseAgainstAnotherGeneration { acquired: _, observed: _ } => ComputeProducerHeldLeaseSuperseded { detail: compute_producer_lease_release_refusal_text(refusal: r) }
+      HoldReleasePresentedForAnotherHold { presented: _, current: _ } => ComputeProducerHeldLeaseSuperseded { detail: compute_producer_lease_release_refusal_text(refusal: r) }
       HoldReleaseAlreadyFree { generation: _, released_by: _ } => ComputeProducerHeldLeaseSuperseded { detail: compute_producer_lease_release_refusal_text(refusal: r) }
       HoldReleaseSlotAbsent => ComputeProducerHeldLeaseKept { detail: compute_producer_lease_release_refusal_text(refusal: r) }
       HoldReleaseSlotUndecodable { generation: _, detail: _ } => ComputeProducerHeldLeaseKept { detail: compute_producer_lease_release_refusal_text(refusal: r) }

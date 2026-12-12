@@ -48,14 +48,16 @@ import gunbc.fabric.fabric_m0_job_ending { end_required_job }
 import gunbc.cloudflare.r2_staged_transfer {
   WriteCredentialShredded, WriteCredentialResidueRemains,
 }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.cloudflare.r2_origin_object {
   OriginPut,
+  OriginPutStep,
+  OriginPutPreconditionRefused,
   put_is_clean,
-  OriginPutOutcome,
+  origin_put_outcome_admitted,
   OriginObjectStored,
   OriginObjectAlreadyPresent,
-  OriginPutRefused,
-  OriginPutOutcomeUnknown,
+  OriginPutStoreRefused,
   put_origin_object,
   OriginFetch,
   fetch_origin_object,
@@ -148,20 +150,23 @@ fn fetch_absent() -> ProcessExit {
 // separate fields of OriginPut and both are asked; a stored object under a leaked token is refused
 // here with the leak named, never read as clean.
 fn put_admitted(put: OriginPut) -> Bool {
-  put_is_clean(put: put) && (match put.verdict {
-    OriginObjectStored { key: _ } => true
-    OriginObjectAlreadyPresent { key: _ } => true
-    OriginPutRefused { key: _, cause: _ } => false
-    OriginPutOutcomeUnknown { key: _, cause: _ } => false
-  })
+  match put.verdict {
+    OriginPutStep { delivery: d } => put_is_clean(put: put) && origin_put_outcome_admitted(d: d)
+    OriginPutPreconditionRefused { key: _, cause: _ } => false
+  }
 }
 
 fn put_cause(put: OriginPut) -> String {
   let verdict = match put.verdict {
-    OriginObjectStored { key: _ } => "stored"
-    OriginObjectAlreadyPresent { key: _ } => "already present"
-    OriginPutRefused { key: _, cause: cause } => concat("PUT REFUSED: ", cause as String)
-    OriginPutOutcomeUnknown { key: _, cause: cause } => concat("PUT OUTCOME UNKNOWN: ", cause as String)
+    OriginPutPreconditionRefused { key: _, cause: cause } =>
+      concat("PUT REFUSED BEFORE SEND (local precondition, no delivery): ", cause as String)
+    OriginPutStep { delivery: d } => match d {
+      Answered { answer: OriginObjectStored { key: _ }, running: _ } => "stored"
+      Answered { answer: OriginObjectAlreadyPresent { key: _ }, running: _ } => "already present"
+      Answered { answer: OriginPutStoreRefused { key: _, cause: cause }, running: _ } => concat("PUT REFUSED: ", cause as String)
+      ProvenNotSent { cause: u } => concat("PUT NOT SENT: ", u.cause as String)
+      Uncertain { cause: u } => concat("PUT OUTCOME UNKNOWN: ", u.cause as String)
+    }
   }
   match put.credential {
     WriteCredentialShredded => verdict

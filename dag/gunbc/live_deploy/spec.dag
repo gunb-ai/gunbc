@@ -1123,6 +1123,96 @@ data release_pair_deliver_base_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_BASE_
 data release_pair_deliver_serve_unit_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_UNIT"
 data release_pair_deliver_repo_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_REPO_ROOT"
 
+// THE LAUNCHER'S LOCUS ROOT (A2 slice 2, side-chat ruling (ii)): the emitted PairDelivered serve unit sets
+// this from its mode's base_root, and the admission leg reads exactly this one name at one site. The launcher
+// resolves the selector ONCE through it — it is never reached through the mutable selector itself (the leg is
+// invoked by the unit's own stable binary; only the SERVED subject comes from the selector).
+data release_pair_launch_base_root_env: NonEmptyStr = "GUNBC_PAIR_LAUNCH_BASE_ROOT"
+
+// THE INVOCATION-PRIVATE HANDOFF ROW (side chat #17656 round-7 P1, reviewer's admitted-A/executed-B
+// reproduction; round-8 P1 correction): the launcher mints an INVOCATION-PRIVATE DIRECTORY per start
+// (`mktemp -d`, mode 0700) and names the record path inside it (<dir>/<release_pair_launch_private_plan_name>)
+// to the admission leg through THIS one name; the leg create-news the framing authority's record bytes there
+// — on an initially ABSENT path, so the create-only publish is a real effect and its EEXIST stays the race
+// guard — and nowhere else is read for the handoff. The public plan path stays the audit copy — the
+// trampoline never reads it, so a publisher racing onto it cannot change what the unit execs.
+data release_pair_launch_private_plan_path_env: NonEmptyStr = "GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH"
+
+// THE DELEGATE IDENTITY ROW (A2 slice 2, side-chat ruling (a)/(b)): SERVE_BINARY carries the unit's own
+// ExecStart binary into the flock-wrapped delegate, so the wrapped continuation is the unit ITSELF — the
+// same process, the same environment, under the held lease. The old GUNBC_PAIR_DELIVER_UNDER_LEASE marker
+// row was DELETED with the env-marker guard it served (P1-2): holding the lease is now proved by the
+// inherited fd's dev+inode against the derived lock path, never by an environment value. Unit identity
+// (the same category as the three rows above); not keep-last-good material.
+data release_pair_deliver_serve_binary_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_BINARY"
+
+// THE UNIT'S OWN INVOCATION, ONCE. The emitted pair-delivery ExecStart renders these words joined by
+// spaces (extdeps.emit consumes THIS fold — emission bytes unchanged) and the lease delegate re-runs the
+// same words as the wrapped continuation. One authority for the unit's own command; the two spellings
+// cannot drift, which is the point of the wrap being the unit itself rather than an invented child. It
+// lives HERE (not in the CLI, not in the emitter) because BOTH import this module and neither may
+// import the other: the CLI already depends on the deployed-tree observation that the emission
+// closure consumes — a direct emitter<->CLI edge would close a dependency cycle.
+fn release_pair_deliver_invocation_words(binary: String) -> List<String> {
+  [
+    binary,
+    "run",
+    "--source-root",
+    "dag",
+    "--source-root",
+    "src/v2",
+    "--entry",
+    "dag/gunbc/live_deploy/release_pair_deliver_cli.dag",
+    "--function",
+    "release_pair_deliver_once_cli",
+  ]
+}
+
+// THE ADMISSION LEG'S OWN INVOCATION, ONCE (A2 slice 2, ruling (ii)). The trampoline calls these words through
+// the unit's STABLE binary ($0), never through the selector: admission resolves the selector once, verifies the
+// executable and writes the framed launch plan; the trampoline then execs the ADMITTED subject. One authority:
+// the emitted trampoline embeds these words (minus the binary, which arrives as the positional $0), so the unit
+// text and the leg's identity cannot drift (gunbc.design_argument::single_authority).
+fn release_pair_launch_admit_invocation_words(binary: String) -> List<String> {
+  [
+    binary,
+    "run",
+    "--source-root",
+    "dag",
+    "--source-root",
+    "src/v2",
+    "--entry",
+    "dag/gunbc/live_deploy/release_pair_deliver_cli.dag",
+    "--function",
+    "release_pair_launch_admit_cli",
+  ]
+}
+
+// THE SERVED IMAGE'S OWN WORDS, ONCE (A2 slice 2, ruling (ii)): the FIXED argument structure the trampoline
+// execs — the same selector spelling the pair-delivery unit's own words above carry, with the served entry and
+// function, plus the binding arguments composed beside (gunbc.http_ingress http_ingress_binding_arguments,
+// consumed at the trampoline fold). The revision is a POSITIONAL HOLE ($7 — the frame position the admitted
+// record's revision value occupies) filled by the shell from the framed record at start time; nothing else in
+// this structure is dynamic. POSITIONAL, never named: systemd performs its own $NAME expansion on unit-line
+// words before the shell ever sees them, so a named hole would be eaten by the manager. Same spelling
+// precedent as release_pair_deliver_invocation_words above: both are word lists consumed verbatim, which is
+// why neither may grow a dynamic element.
+data release_pair_served_revision_hole: NonEmptyStr = "$7"
+
+fn release_pair_served_invocation_segments(entry: NonEmptyStr, binding_function: NonEmptyStr) -> List<String> {
+  [
+    "run",
+    "--source-root",
+    "dag",
+    "--source-root",
+    "src/v2",
+    "--entry",
+    entry as String,
+    "--function",
+    binding_function as String,
+  ]
+}
+
 // CONVERGE-0 loop member (operator directive 2026-08-09: 'timer in deployment membership').
 // The fleet-converge timer rides the belt-timer precedent EXACTLY — per-deployment names
 // derived from the instance stem (unconditional membership, so the twin mirror holds and

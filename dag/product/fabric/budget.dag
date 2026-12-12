@@ -11,6 +11,9 @@ import extdeps.accounting.encumbrance {
   reserve_encumbrance, settle_encumbrance, release_encumbrance, committed_total,
 }
 import std.algebra { Cons, Empty }
+import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_count }
+import std.durable_fence { Fence, FenceScope, FenceResource, fence_admits_current }
+import std.judgment_contract { length_prefixed_encode }
 
 // The fabric's money binding over the generic encumbrance kernel. Everything
 // about reserve-settle-release lives upstream; what is added here is the one
@@ -69,14 +72,16 @@ type MoneyAccount {
 // projects inward, which is the direction that keeps both true.
 type MoneyReservationRequest {
   reference: ReservationRef
-  generation: Int
+  generation: CasGeneration
   maximum_liability: MoneyAmountMicro
   currency: CurrencyCode
 }
 
 type MoneySettlementRequest {
   reference: ReservationRef
-  generation: Int
+  // The presenter carries its OWN fence (scope + resource + generation). The settlement boundary
+  // compares it against the held head; it does not rebuild the presented side from the reference.
+  fence: Fence
   actual_spend: MoneyAmountMicro
   currency: CurrencyCode
   settled_at: Timestamp
@@ -94,17 +99,67 @@ type MoneySettlementRequest {
 
 type MoneyLease {
   reference: ReservationRef
-  generation: Int
+  generation: CasGeneration
 }
 
-fn lease_generation_for(a: MoneyAccount, reference: ReservationRef) -> List<Int> {
+fn lease_generation_for(a: MoneyAccount, reference: ReservationRef) -> List<CasGeneration> {
   a.leases |> filter(l => l.reference == reference) |> map(l => l.generation)
 }
 
-fn fence_admits(a: MoneyAccount, reference: ReservationRef, presented: Int) -> Bool {
+// THE MONEY FENCE. The money-lease epoch is its own counter: it shares the fence TYPE but keeps
+// its OWN counter_scope, separate from the cell hold's CAS slot (two counters, two scopes, one
+// type). It is carried as a CasGeneration on MoneyLease and on every presenter, never as a loose
+// Int rebuilt at check time. fence_admits is GONE: every caller reads the held epoch, builds both
+// fences and calls the shared std fence_admits_current, so fence-current has one home.
+fn money_fence_scope() -> FenceScope { "product.fabric.budget" as FenceScope }
+
+// THE FENCE RESOURCE, UNAMBIGUOUSLY COMPOSED. The resource is the (account, reservation) pair. A
+// bare join with a separator is NOT injective: both account and reservation are NonEmptyStr with no
+// separator exclusion, so account "a|b"/reservation "c" and account "a"/reservation "b|c" would land
+// on the same resource and a settlement for one would be admitted against the other's head. We reuse
+// the existing length framing (std.judgment_contract::length_prefixed_encode, the same length-framed
+// composition the S6 compiler identity uses): each field is "<scalar_count>#<field>", self-delimiting,
+// so the concatenation is uniquely decodable and distinct pairs give distinct resources.
+fn money_fence_resource(account: BudgetAccountId, reference: ReservationRef) -> FenceResource {
+  join(
+    [length_prefixed_encode(s: account as String), length_prefixed_encode(s: reference as String)],
+    "",
+  ) as FenceResource
+}
+
+fn money_fence_of(account: BudgetAccountId, reference: ReservationRef, generation: CasGeneration) -> Fence {
+  Fence {
+    counter_scope: money_fence_scope(),
+    resource: money_fence_resource(account: account, reference: reference),
+    generation: generation,
+  }
+}
+
+// The held money-lease epoch for a reservation, if any, as the carried CasGeneration. The
+// presenter compares against THIS, never a loose Int.
+fn held_money_generation(a: MoneyAccount, reference: ReservationRef) -> CasGeneration? {
   match lease_generation_for(a: a, reference: reference) {
-    Empty {} => false
-    Cons { head: held, tail: _ } => held == presented
+    Empty {} => none
+    Cons { head: held, tail: _ } => Present { value: held }
+  }
+}
+
+// THE MONEY-LEASE READER: reads the held epoch (a carried CasGeneration), builds the CURRENT money
+// fence from the account and the reservation being acted on, and compares it against the PRESENTED
+// fence the caller supplies -- never a fence rebuilt from the expected identity. This is the money
+// equivalent of the caller_backlog seat arm calling fence_verdict: the presenter's OWN scope and
+// resource are really compared, so a fence for a different reservation (or account, or scope) at the
+// current generation is refused, not silently admitted. The fence-current DECISION lives once in
+// std.durable_fence::fence_admits_current. settle_money, release_money, grant_authorizes_reservation
+// and the caller_backlog money arm all route through here, so there is no second fence-current name.
+fn money_epoch_current(a: MoneyAccount, account_id: BudgetAccountId, reference: ReservationRef, presented: Fence) -> Bool {
+  match held_money_generation(a: a, reference: reference) {
+    none => false
+    Present { value: held } =>
+      fence_admits_current(
+        current: money_fence_of(account: account_id, reference: reference, generation: held),
+        presented: presented,
+      )
   }
 }
 
@@ -115,7 +170,7 @@ type MoneyRefusal =
       presented_currency: CurrencyCode,
     }
   | LedgerRefused { account: BudgetAccountId, refusal: EncumbranceRefusal<Currency, Micro> }
-  | StaleLeaseGeneration { reference: ReservationRef, presented: Int }
+  | StaleLeaseGeneration { reference: ReservationRef, presented: CasGeneration }
 
 type MoneyOutcome =
   | AccountAdvanced { account: MoneyAccount }
@@ -174,11 +229,11 @@ fn reserve_money(a: MoneyAccount, request: MoneyReservationRequest) -> MoneyOutc
 }
 
 fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcome {
-  if !fence_admits(a: a, reference: request.reference, presented: request.generation) {
+  if !money_epoch_current(a: a, account_id: a.account, reference: request.reference, presented: request.fence) {
     MoneyRefused {
       refusal: StaleLeaseGeneration {
         reference: request.reference,
-        presented: request.generation,
+        presented: request.fence.generation,
       }
     }
   } else if a.currency != request.currency {
@@ -210,13 +265,13 @@ fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcom
 fn release_money(
   a: MoneyAccount,
   reference: ReservationRef,
-  generation: Int,
+  fence: Fence,
   reason: NonEmptyStr,
   released_at: Timestamp,
 ) -> MoneyOutcome {
-  if !fence_admits(a: a, reference: reference, presented: generation) {
+  if !money_epoch_current(a: a, account_id: a.account, reference: reference, presented: fence) {
     MoneyRefused {
-      refusal: StaleLeaseGeneration { reference: reference, presented: generation }
+      refusal: StaleLeaseGeneration { reference: reference, presented: fence.generation }
     }
   } else {
     project_outcome(
@@ -236,7 +291,7 @@ fn release_money(
 // against. Recording only on success matters: a refused reservation that still
 // wrote a lease would let the fence admit a hold that does not exist.
 
-fn record_lease(o: MoneyOutcome, reference: ReservationRef, generation: Int) -> MoneyOutcome {
+fn record_lease(o: MoneyOutcome, reference: ReservationRef, generation: CasGeneration) -> MoneyOutcome {
   match o {
     AccountAdvanced { account: a } =>
       AccountAdvanced {
@@ -251,4 +306,22 @@ fn record_lease(o: MoneyOutcome, reference: ReservationRef, generation: Int) -> 
 
 fn account_committed(a: MoneyAccount) -> MoneyAmountMicro {
   committed_total(ledger: a.ledger)
+}
+
+// THE MONEY EPOCH's wire encoding — NOT a general CasGeneration wire form. The money epoch is the
+// per-account money-lease head (MoneyLease.generation, money_generation). Its LEGACY persisted wire
+// is 0-based (a record written before this change carried the first epoch as 0), so encode is
+// count-minus-1 and decode is stored-plus-1, refusing a negative stored value. Declared ONCE here
+// (the money epoch's authority) and called at BOTH money boundaries (gunbc.workspace_money_codec
+// MoneyLease, gunbc.workspace_allocation money_generation), so there is one authority for this
+// offset. A record written when the wire held 0 decodes to cas_generation_first() and re-encodes to
+// 0 byte-for-byte. NOTE: the cell-hold / CAS-slot generation is 1-based on the wire
+// (cas_generation_count directly) -- a DIFFERENT, legitimate encoding; this pair is only the money
+// epoch's, which is why it is named for the money epoch rather than for CasGeneration generally.
+fn money_epoch_to_wire(g: CasGeneration) -> Int {
+  cas_generation_count(g: g) - 1
+}
+
+fn money_epoch_from_wire(n: Int) -> CasGeneration? {
+  if n < 0 { none } else { cas_generation(n: n + 1) }
 }

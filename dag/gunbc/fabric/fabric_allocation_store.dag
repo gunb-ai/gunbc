@@ -3,6 +3,7 @@ module gunbc.fabric.fabric_allocation_store
 import std.types { NonEmptyStr, String }
 import std.durable_compare_and_set { CasSlotObservation, CasGeneration, CasOutcome, CasGenerationPublicationRefused }
 import std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldObservation }
+import std.durable_fence { Fence }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerOnly }
 import gunbc.host_state_root { HostStateTree, host_state_tree_path }
 import gunbc.durable_cas_file_store { file_slot_store, slot_observe, slot_commit, CasGenerationPublication, VerifiedCasAttempt }
@@ -109,8 +110,19 @@ fn fabric_allocation_foreign_plan(plan_root: NonEmptyStr) -> NonEmptyStr {
   join(["the hold plan was prepared against another allocation store: ", plan_root as String], "") as NonEmptyStr
 }
 
-fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, generation: CasGeneration, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
-  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, acquired_generation: generation, released_by: released_by)
+// ALLOCATOR RELEASE — THE PRESENTED FENCE IS THE RECORDED ACQUISITION FENCE.
+// The allocator (the fabric control plane's reservation release and the cell grant's settlement release) acts
+// under PREVIOUSLY ISSUED reservation or settlement authority, not a current observation. So the presented Fence
+// it releases against is the acquisition identity the authority CONSERVED from issuance through reservation,
+// receipt and settlement -- the full hold reference (root + slot key) and generation recorded when the hold was
+// acquired -- and this wrapper forwards it to the shared assessment UNCHANGED. It is NOT reconstructed here from
+// the operated store: the resource facet is the recorded one, so a cross-store release (the same slot key, owner
+// and generation in another store) is refused at this boundary by the assessment's own
+// HoldReleasePresentedForAnotherHold arm. Conservation of allocator resource identity therefore holds at this
+// boundary: the caller supplies the fence its authority recorded, and this function never overwrites its resource
+// with the operated store's own.
+fn fabric_allocation_assess_release(store: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, presented: Fence, released_by: DurableHoldReleaseRef) -> FileHoldReleaseAssessment {
+  file_hold_release_assess(root: store.root, slot_key: key, owner: owner, presented: presented, released_by: released_by)
 }
 
 fn fabric_allocation_commit_release(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> FileHoldReleaseOutcome {

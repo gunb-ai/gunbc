@@ -46,7 +46,8 @@ import product.capacity.pool {
 import std.measure { Measure, Count, One, second_count }
 import extdeps.api_rate_limit { UpstreamRateLimit }
 import gunbc.fabric.fabric_quota { QuotaLease, QuotaLeased, QuotaFull, QuotaLeaseRefused }
-import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity }
+import product.capacity.lease { LeaseGrant, capacity_fence_scope }
+import std.durable_fence { Fence, FenceResource }
 import std.durable_compare_and_set { cas_generation_first }
 import product.capacity.event_chain { PartitionId }
 import gunbc.fabric.fabric_storage_client { FabricStorageServed }
@@ -65,7 +66,7 @@ fn w_leased(reference: String) -> QuotaLease {
   QuotaLeased {
     grant: LeaseGrant {
       reference: reference as NonEmptyStr,
-      fence: LeaseFence { grant: join(["g-", reference], "") as GrantIdentity, generation: cas_generation_first() },
+      fence: Fence { counter_scope: capacity_fence_scope(), resource: join(["g-", reference], "") as FenceResource, generation: cas_generation_first() },
       granted_at: 100,
       maximum_duration_seconds: 60,
       expires_at: 160,

@@ -1,8 +1,10 @@
 module test.claim.import_view_union_witness
 
 import std.types { Bool, String }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_verdict_all }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture, rows_all, row_count, selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least,
+}
 
 fn import_view_union_probe_source(with_wrapper: Bool) -> String {
   "module probe_import_view_union\n"
@@ -11,9 +13,14 @@ fn import_view_union_probe_source(with_wrapper: Bool) -> String {
     + "fn probe() -> Int {\n  view_union_pick()\n}\n"
 }
 
-test fn w_a_call_reaching_two_same_named_functions_through_imports_refuses() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_class_census(source: import_view_union_probe_source(with_wrapper: true), wanted_class: "AmbiguousReference"), holds: fn(n) { n >= 1 }),
-    census_verdict(census: total_blocking_census(source: import_view_union_probe_source(with_wrapper: false)), holds: fn(n) { n == 0 }),
+test data w_a_call_reaching_two_same_named_functions_through_imports_refuses: CompileFixtureRow =
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: import_view_union_probe_source(with_wrapper: true))),
+      selector: selector_classes(classes: ["AmbiguousReference"], severity: severity_blocking()),
+      cmp: cmp_at_least(), k: 1),
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: import_view_union_probe_source(with_wrapper: false))),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(), k: 0),
   ])
-}

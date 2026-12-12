@@ -622,6 +622,7 @@ fn run_cli_wire_census(
         entry,
         &[function],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
@@ -919,6 +920,7 @@ fn native_claim_child_deadline_from_binding(
         READER,
         &[DEADLINE],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -1003,6 +1005,7 @@ fn run_cardinality_realization() -> InvocationOutcome {
         READER,
         &[PLAN, STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => return unreached(format!("resolve failed for {READER}: {cause}")),
@@ -1298,6 +1301,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         READER,
         &[STANDING],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -1403,6 +1407,7 @@ fn read_native_serve_binding(entry: &str) -> Result<NativeServeBindingRead, Stri
             UNIX_SOCKET,
         ],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     )
     .map_err(|cause| format!("resolve failed for {BINDINGS}: {cause}"))?;
     let ask = |function: &str| -> Result<crate::v1_interpreter::Value, String> {
@@ -1514,6 +1519,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         READER,
         &requested,
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -2798,6 +2804,14 @@ fn run_claim_selection(
 /// through `cli_run::build_slice_identity`. It is in the binary's bytes, so it travels with every
 /// copy (a store blob, a scratch path, a guest's staged seed) and no file beside the binary is read.
 pub const CARRIED_BUILD_SLICE_IDENTITY: &str = env!("GUNBC_BUILD_SLICE_IDENTITY");
+
+/// THE OTHER CAUSAL INPUT THIS BINARY CARRIES: the toolchain that compiled it, observed by build.rs
+/// under the same pin this checkout declares. Read together with `CARRIED_BUILD_SLICE_IDENTITY` by
+/// `closure_identity::transform_content_digest`, which folds the two into the native compiler's
+/// identity; neither is the identity on its own. Carried rather than observed at run time because
+/// the image's causes are fixed when it is built, and because the guest or store unit that runs a
+/// copied binary may have no toolchain to observe.
+pub const CARRIED_BUILD_TOOLCHAIN_IDENTITY: &str = env!("GUNBC_BUILD_TOOLCHAIN_IDENTITY");
 
 /// `gunbc.target_invocation` `BinaryProvenanceObservation`, mirrored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -4108,6 +4122,7 @@ fn typed_graph_exclusive_bytes_over(
         ENTRY,
         &[REPORT],
         crate::v1_interpreter::ExecutionMode::Wet,
+        None,
     ) {
         Ok(resolved) => resolved,
         Err(cause) => {
@@ -5648,6 +5663,7 @@ mod registry_rows_identity_tests {
             reader.to_str().expect("utf8 path"),
             &["instrument_bindings".to_string()],
             crate::v1_interpreter::ExecutionMode::Wet,
+            None,
         )
         .expect("resolve instrument_bindings");
         let value =

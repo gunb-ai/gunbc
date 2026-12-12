@@ -1,0 +1,433 @@
+module gunbc.live_deploy.release_pair_launcher_cli
+
+// THE PAIR-DELIVERY LAUNCHER (A2 slice 2, side-chat ruling (ii), 2026-12-08): the admitted subject reaches the
+// serve unit through a NARROW SHELL-TO-EXEC TRAMPOLINE — no supervising process, no new kernel effect, no second
+// selection authority. The admission leg resolves the selector ONCE (through the unit's own stable binary, never
+// through the mutable selector), verifies the executable and writes the admitted launch plan as a STRICTLY FRAMED
+// DATA RECORD at a derived path (gunbc.live_deploy.release_pair_activation release_pair_launch_plan_record /
+// _record_text / _record_parse — one framing authority, written here, read by the model's parser there, and
+// judged by the trampoline's shape test against the SAME framed literals). The trampoline then consumes exactly
+// three fields — executable, source root, revision — as QUOTED arguments into a FIXED argument structure and
+// execs it. There is no eval, no generated shell command and no unquoted expansion of admission data on that
+// path; if you find yourself adding one, the ruling is being violated — stop. MainPID becomes the admitted
+// image, so the (c4) /proc/<MainPID>/exe activation reading stands as ruled. The admission mechanism itself is
+// reached through the unit's STABLE binary and its own checkout, so every automatic restart (systemd Restart=)
+// repeats admission WITHOUT taking the publisher's deployment-execution lease — the publisher may hold that
+// lease across the very restart that started this unit, and a launcher that waited on it would deadlock the
+// serve path (side-chat ruling (c1)).
+//
+// The admitted subject is kept immutable between admission and exec by the placement discipline the pair path
+// already enforces: the locus members are create-only effects under the deployment-execution lease, so the file
+// verified here cannot be re-pointed by a later tick without a lease it does not hold.
+
+import std.types { String, NonEmptyStr, Bool, Int, List, FreeMonoid }
+import std.optional { Present, Absent }
+import std.algebra { trim, string_contains, Empty }
+import std.integer { int_to_decimal_string }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.disposition { Disposition, Scaffold, SingleAuthority }
+import std.dissolution { DissolutionCondition, unbound_dissolution }
+import gunbc.http_ingress {
+  HttpIngressListener,
+  http_ingress_binding_arguments,
+}
+import gunbc.live_deploy.spec {
+  release_pair_launch_base_root_env,
+  release_pair_launch_private_plan_path_env,
+  release_pair_launch_admit_invocation_words,
+  release_pair_served_invocation_segments,
+  release_pair_served_revision_hole,
+}
+import gunbc.live_deploy.release_pair_activation {
+  PairLaunchPlanRecord,
+  PairLaunchPlanRecordReady,
+  PairLaunchPlanRecordRefused,
+  StartupAdmissionBound,
+  StartupAdmissionRefused,
+  release_pair_launch_plan_record,
+  release_pair_launch_plan_record_text,
+  pair_launch_plan_frame_header,
+  pair_launch_plan_field_executable_word,
+  pair_launch_plan_field_source_root_word,
+  pair_launch_plan_field_revision_word,
+  release_pair_launch_private_plan_name,
+}
+
+// THE INTERPRETER FOR THE UNIT LINE. systemd ExecStart= requires an ABSOLUTE path — a PATH-resolved "sh"
+// (extdeps.posix.sh_invocation posix_sh_program_name, right for spawned commands) cannot stand in a unit file.
+// This is the same observation-claim category the deployment already carries for the pair path's other unit-line
+// programs (the flock row of gunbc.extdeps.tools.util_linux_flock, the serve binary rows): the hosts this unit
+// is emitted for run /bin/sh (the very hosts the admitted pair path executes its shell-as-medium legs on —
+// /bin/sh is the POSIX floor those legs already assume). Named, dated, and falsifiable: a host without it fails
+// the start loudly (exit 203/EXEC), never silently.
+data release_pair_launcher_interpreter_path: NonEmptyStr = "/bin/sh"
+
+// ---------------------------------------------------------------- shell-as-medium scaffold (declared, dissolved)
+
+// THE TRAMPOLINE IS SHELL AS MEDIUM, ADMITTED AS A NARROW SCAFFOLD beside the two shell-as-medium steps the
+// operator ruled on 2026-11-18 (gunbc.design_ruling::pair_delivery_shell_as_medium_steps_admitted) — that
+// ruling approved exactly those two steps and authorizes no new shell leg, so THIS leg carries its own scaffold
+// and its own dissolution trigger, named here and in the PR.
+data release_pair_launcher_shell_scaffold: Disposition = Scaffold {
+  dissolves_to: SingleAuthority,
+  bind: DeclarationRef {
+    module_path: "gunbc.live_deploy.release_pair_launcher_cli",
+    decl_name: "release_pair_launcher_execstart",
+    field: WholeDeclaration,
+  }
+}
+
+data release_pair_launcher_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the shell-to-exec trampoline exists ONLY to move three quoted fields from a framed record into a fixed exec; the moment an exec-in-place realization of the start path exists (a sealed-argv start effect that runs the admitted image directly from the model, without a shell intermediary), the script has no remaining job. DISSOLVES WHEN such a realization lands and the emitted PairDelivered ExecStart carries its sealed argv instead of this script — the framing authority (release_pair_launch_plan_record and its parse) stays; the medium goes.")
+
+
+// ---------------------------------------------------------------- the emitted trampoline (fixed shape)
+
+type LauncherExecStart
+  = LauncherExecStartReady { command: NonEmptyStr }
+  | LauncherExecStartRefused { cause: NonEmptyStr }
+
+// A word may be EMBEDDED in the script only if it is one shell token with NO QUOTING POWER: non-empty, no
+// whitespace, no newline, and none of the characters that a double-quoted embedding or the unit-line single
+// quoting would hand to the shell — ' " $ ` \. Anything else REFUSES the emission fail-closed; there is no
+// escaping path, because a value that needs escaping is a value that does not belong in this structure.
+fn launcher_word_safe(word: String) -> Bool {
+  word != ""
+    && !string_contains(s: word, pattern: " ")
+    && !string_contains(s: word, pattern: "\t")
+    && !string_contains(s: word, pattern: "\n")
+    && !string_contains(s: word, pattern: "'")
+    && !string_contains(s: word, pattern: "\"")
+    && !string_contains(s: word, pattern: "`")
+    && !string_contains(s: word, pattern: "\\")
+}
+
+// THE ONE WORD PERMITTED TO CARRY A '$' IS the release_revision word with the positional hole ($7) — the
+// shell reference to the shape-checked 40-hex record field, inside double quotes, and nothing else. Named
+// references are not permitted ANYWHERE in the emitted line: systemd expands $NAME before the shell sees it.
+fn launcher_allowed_revision_word() -> String {
+  concat("release_revision=", release_pair_served_revision_hole as String)
+}
+
+fn launcher_words_safe(words: List<String>) -> Bool {
+  !any(words, w => !launcher_word_safe(word: w))
+}
+
+fn launcher_words_safe_except_revision(words: List<String>) -> Bool {
+  !any(words, w =>
+    if w == launcher_allowed_revision_word() {
+      false
+    } else if string_contains(s: w, pattern: "$") {
+      true
+    } else {
+      !launcher_word_safe(word: w)
+    })
+}
+
+fn launcher_word_refused(cause: NonEmptyStr) -> LauncherExecStart {
+  LauncherExecStartRefused { cause: cause }
+}
+
+fn launcher_quote(word: String) -> String {
+  concat("'", concat(word, "'"))
+}
+
+fn launcher_double_quote(word: String) -> String {
+  concat("\"", concat(word, "\""))
+}
+
+// THE TRAMPOLINE FOLD. Everything the script embeds is an EMISSION-TIME constant validated word-by-word (the
+// admission leg's own words minus the binary, which arrives as the stable positional argument; the served
+// fixed argument structure from the two spec word authorities and the ONE http_ingress binding composition;
+// the mktemp template for the invocation-private handoff, admitted by launcher_template_safe). The ONLY
+// runtime-dynamic data are the framed record's three fields, read ONCE from this start's private copy into
+// captured shell variables and consumed from those captures only — never re-read, never tokenized. The
+// script's shape test judges the SAME framed literals the model's parser judges (the data rows are consumed
+// into both), so the two readers cannot disagree.
+// THE UNIT-LINE COMMAND: /bin/sh -c '<script>' '<stable binary>' '<plan path>'. The three tail tokens are
+// unit-line single-quoted; the script carries no single quote at all (every embedded word is guarded, and the
+// claim surface asserts it), so the quoting cannot be broken out of. The admission words arrive AS DATA from
+// the caller — the ONE authority (release_pair_launch_admit_invocation_words) — and the fold refuses any
+// mismatch between them and the unit's own binary, so the emitted leg call and the leg's identity cannot drift.
+fn release_pair_launcher_execstart(
+  binary: String,
+  admit_words: List<String>,
+  private_template: NonEmptyStr,
+  entry: NonEmptyStr,
+  binding_function: NonEmptyStr,
+  handler: NonEmptyStr,
+  listener: HttpIngressListener,
+  cpu_limit_ms: Int?,
+  wall_limit_ms: Int?
+) -> LauncherExecStart {
+  let served_words = concat(
+    release_pair_served_invocation_segments(entry: entry, binding_function: binding_function),
+    http_ingress_binding_arguments(
+      handler: handler as String,
+      listener: listener,
+      release_revision: release_pair_served_revision_hole as String,
+      cpu_limit_ms: cpu_limit_ms,
+      wall_limit_ms: wall_limit_ms,
+    ),
+  )
+  match admit_words {
+    Cons { head: words_binary, tail: admit_tail } =>
+      if words_binary != binary {
+        launcher_word_refused("the admission words were not minted for the unit's own binary (drift guard on release_pair_launch_admit_invocation_words)")
+      } else if !launcher_words_safe(concat([binary], concat(admit_tail, release_pair_served_invocation_segments(entry: entry, binding_function: binding_function)))) {
+        launcher_word_refused("a fixed word embedded in the launcher trampoline is not a safe single shell token (fail-closed: the emission refuses rather than escaping)")
+      } else if !launcher_words_safe_except_revision(served_words) {
+        launcher_word_refused("a served binding word embedded in the launcher trampoline is not a safe single shell token (fail-closed)")
+      } else if !launcher_template_safe(word: private_template as String) {
+        launcher_word_refused("the private handoff template is not a safe interpolated path (fail-closed: absolute, no whitespace, no shell-significant byte)")
+      } else {
+        LauncherExecStartReady {
+          command: join([
+            release_pair_launcher_interpreter_path as String, " ",
+            "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, served_words: served_words, private_template: private_template as String)),
+            " ", launcher_quote(binary),
+          ], "") as NonEmptyStr,
+        }
+      }
+    Empty => launcher_word_refused("the admission words are empty (fail-closed)")
+  }
+}
+
+// THE SCRIPT, ONE LINE, systemd-safe. Positional contract: the unit line supplies ONE positional — the
+// unit's stable binary, captured into gunbc_pair_launch_bin at script top; the leg AND the exec both run
+// through it (the stable launcher path; never the mutable selector). The published plan path is not a
+// positional at all: the launcher never reads that file (round-7 P1-1), only the mktemp'd private copy the
+// admission leg create-news under the name this start exported through the single private row. SYSTEMD
+// EXPANSION BYTES: every `$` in the script (named carriers, `$(...)` substitutions, `$$@`) is doubled to
+// `$$` at unit serialization by gunbc.live_deploy.emit::launcher_unit_expansion_escape — the one site that
+// emits the directive (side chat #17656 round-7 note 1) — so systemd hands the shell each word verbatim;
+// the script carries no `%` (specifiers) and no backtick.
+//
+// ONE FRAMING CONTRACT — THE DECLARED RECORD (round-6 P1-2: `set -- $(cat <plan>)` made shell whitespace
+// tokenization a SECOND framing authority, and reviewer-executed fixtures — missing terminating newline,
+// all fields on one line, an extra blank line, a tab as the separator, an absolute exe path bearing spaces —
+// sailed through the shell while the model's parser refused them). The admission leg writes exactly four
+// lines with a terminating newline (release_pair_launch_plan_record_text): the frame header, then
+// `<field word> <value>` for executable, source root and revision, judged line-wise by the model's parser.
+// The trampoline judges THE SAME contract and nothing else: line count (`wc -l` refuses a missing
+// terminating newline, a collapsed multi-field line and extra material; the `sed -n 5p` emptiness guard
+// refuses an unterminated fifth line), header equality, and per line a byte-span comparison of the field
+// NAME against the declared `<word> ` INCLUDING its trailing space — the span is computed from that very
+// data row, so a tab separator or a misnamed field cannot pass — after which each VALUE is taken by byte
+// span (`cut -c`) and consumed ONLY inside a double-quoted command substitution: values are preserved
+// exactly (an absolute exe path with spaces is admitted, as the model admits it) and never re-split,
+// re-parsed or re-evaluated. Whitespace tokenization is an authority nowhere. Exit 70: the admission leg
+// refused — no plan, no exec. Exit 71: the record is not framed — malformed admission output never execs.
+// Exit 72: the admitted source root cannot be entered.
+fn release_pair_launcher_trampoline_script(
+  admit_tail: List<String>, served_words: List<String>, private_template: String,
+) -> String {
+  join([
+    "set -u; set -f; ",
+    // THE FIXED ARGUMENT STRUCTURE'S OWN CARRIERS, initialized before any arm can reference them (set -u):
+    // $gunbc_pair_launch_bin is the unit's stable binary (the single positional the unit line supplies, $0 — the leg AND the exec run through
+    // it); $gunbc_pair_launch_dir is this start's invocation-private DIRECTORY; $gunbc_pair_launch_tmp is
+    // the handoff RECORD inside it (the one name the leg create-news's); l2..l4 are the captured record
+    // lines. Every $ in the script is doubled at unit serialization by
+    // gunbc.live_deploy.emit::launcher_unit_expansion_escape, so systemd hands the shell these words
+    // verbatim (side chat #17656 round-7 note 1: shell variables are permitted where correct; the
+    // unit-expansion byte is handled at SERIALIZATION, at the one site that emits the directive).
+    "gunbc_pair_launch_bin=\"$0\"; gunbc_pair_launch_dir=\"\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
+    // THE INVOCATION-PRIVATE RECORD (side chat #17656 round-7 P1-1, the reviewer's admitted-A/executed-B
+    // reproduction: validate and exec were SEPARATE reads of the published path, which publication renames
+    // onto atomically; round-8 P1, the reviewer's executed create-only refusal: the file-creating mktemp
+    // occupied the destination BEFORE the leg's WriteCreateNew ran, so the hard-link publish refused and
+    // the admitted image never started). This start mints its OWN PRIVATE DIRECTORY with `mktemp -d` (mode
+    // 0700, unpredictable name, failure refuses the start) under the admitted base root, and the handoff
+    // record is the ONE declared name inside that directory — an initially ABSENT path, so the leg's
+    // create-new is a real create-only effect whose EEXIST stays the race guard (no mktemp -u, no unlink to
+    // make room). The leg is named the record through the single private row, and the launcher reads that
+    // file EXACTLY ONCE — into shell variables. Every guard below and every cd/exec argument consumes
+    // THOSE CAPTURED VALUES (re-reading an unmodified shell variable re-reads no authority). The published
+    // plan path is never read on this route: a publisher racing a rename onto it between admission and exec
+    // cannot change what this start execs. The launcher still resolves nothing itself and holds no lease.
+    "gunbc_pair_launch_dir=$(mktemp -d \"", private_template, ".XXXXXX\") || exit 71; gunbc_pair_launch_tmp=\"$gunbc_pair_launch_dir/", release_pair_launch_private_plan_name as String, "\"; ",
+    launcher_leg_call(admit_tail: admit_tail),
+    // ONE PASS OVER THE PRIVATE COPY (round-7 P1-1: validate and consume the SAME captured values — the
+    // reviewer reproduced admitted-A/executed-B because the old script validated one read of the PUBLISHED
+    // path and exec'd a later one). A single sequential read stream (`{ ... } < file`, one open, lines
+    // consumed in order) captures the declared four lines and the ABSENCE of a fifth into shell variables;
+    // every guard below and every cd/exec argument consumes THOSE CAPTURES — the file is never read again,
+    // and the shell is never asked to tokenize. Each `&&` requires its line to be newline-terminated (read
+    // returns nonzero at EOF after delivering bytes, so an unterminated fourth line refuses); the negated
+    // fifth read plus its emptiness test refuses a fifth line whether terminated or not; a blank line
+    // survives capture verbatim and is refused by the name guards below.
+    "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\" || { ", launcher_cleanup_words(), "exit 71; }; ",
+    // The header line, whole.
+    "if [ \"$gunbc_pair_launch_l1\" != \"", pair_launch_plan_frame_header as String,
+    "\" ]; then ", launcher_refuse_words(), "71; fi; ",
+    // The three fields: name span judged against the declared row (including its trailing space), value
+    // admitted exactly as the model's parser admits it — absolute paths (spaces allowed) and 40 lower hex.
+    launcher_field_name_guard(line: 2, field_word: pair_launch_plan_field_executable_word as String),
+    "case ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String),
+    " in /*) ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
+    launcher_field_name_guard(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    "case ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    " in /*) ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
+    launcher_field_name_guard(line: 4, field_word: pair_launch_plan_field_revision_word as String),
+    "case ", launcher_value_substitution(line: 4, field_word: pair_launch_plan_field_revision_word as String),
+    " in ", launcher_hex40_case_pattern(), ") ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
+    // The private copy has served THIS invocation; it is discarded before anything is exec'd (and on every
+    // refusal arm above), so no second reader can exist.
+    launcher_discard_call(),
+    // The FIXED argument structure: the cd target and the executable arrive as the judged, quoted value
+    // substitutions over the captured lines — one argument each, whitespace inside preserved; no word of the
+    // structure comes from data, and the revision is bound into its single fixed argument beside the fixed
+    // served words.
+    "cd ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
+    " || { ", launcher_discard_call(), "exit 72; }; ",
+    launcher_set_command(served_words: served_words),
+    "exec \"$@\"",
+  ], "")
+}
+
+// THE REFUSAL ARM of every record-shape guard: BOTH halves of this start's private handoff — the record and
+// the invocation-private directory that held it — are removed, then the start refuses with the given status.
+// Composed from ONE cleanup row so no guard arm can forget a half. Removal is `rm -f` (the record, an
+// object THIS start's naming owns) then `rmdir` (the directory — succeeds only when empty, so the launcher
+// never recursively removes objects it did not create; a directory that refuses to go is left, inert: its
+// name was minted by mktemp -d for this start alone, nothing on the start path reads it again, and the arm
+// proceeds to its own exit status regardless).
+fn launcher_cleanup_words() -> String {
+  "rm -f -- \"$gunbc_pair_launch_tmp\"; rmdir -- \"$gunbc_pair_launch_dir\"; "
+}
+
+fn launcher_refuse_words() -> String {
+  concat(launcher_cleanup_words(), "exit ")
+}
+
+// The cleanup half of the arm, for the sites that continue or exit with their own status.
+fn launcher_discard_call() -> String {
+  launcher_cleanup_words()
+}
+
+// THE FIELD NAME GUARD: bytes 1..len(word)+1 of the line (the span is computed from the declared row, so
+// the judgment and the data cannot drift) must equal `<word> ` — the trailing space included, which is what
+// refuses a tab separator and a misnamed or nameless field alike.
+// THE FIELD NAME GUARD: stripping the declared `<word> ` PREFIX (the row's bytes, trailing space included)
+// from the captured line must CHANGE the line — a tab separator, a misnamed field or a missing name leaves
+// the line untouched and refuses. The pattern is the data row's own bytes, so judgment and data cannot
+// drift; the field words are fixed alnum/underscore literals (no pattern byte can enter).
+fn launcher_field_name_guard(line: Int, field_word: String) -> String {
+  join([
+    "if [ ", launcher_value_substitution(line: line, field_word: field_word),
+    " = \"", "$gunbc_pair_launch_l", to_string(value: line),
+    "\" ]; then ", launcher_cleanup_words(), "exit 71; fi; ",
+  ], "")
+}
+
+// THE VALUE SUBSTITUTION: the value of field <word> on captured line <line> is the line with the declared
+// `<word> ` prefix stripped — EVERYTHING after the name and its single space, preserved byte-for-byte,
+// inside double quotes (one argument; never re-split, never evaluated). Re-expanding an unmodified shell
+// variable re-reads no authority.
+fn launcher_value_substitution(line: Int, field_word: String) -> String {
+  concat("\"", concat(launcher_value_inner(line: line, field_word: field_word), "\""))
+}
+
+fn launcher_value_inner(line: Int, field_word: String) -> String {
+  join([
+    "$\{gunbc_pair_launch_l", to_string(value: line), "#", field_word, " }",
+  ], "")
+}
+
+// THE FORTY-REPETITION hex pattern, built by a bounded walk (no string-repeat builtin to trust).
+fn launcher_hex40_case_pattern() -> String {
+  launcher_hex40_pattern_walk(n: 40, acc: "")
+}
+
+fn launcher_hex40_pattern_walk(n: Int, acc: String) -> String {
+  if n == 0 {
+    acc
+  } else {
+    launcher_hex40_pattern_walk(n: n - 1, acc: concat(acc, "[0-9a-f]"))
+  }
+}
+
+/// A space-prefixed join of words onto one argument string. A recursive Cons/Empty match, not a
+/// mapping fold: the trampoline's argv construction must not depend on any builtin whose join
+/// semantics are not pinned claim-by-claim at this call site.
+fn launcher_join_prefixed(words: List<String>) -> String {
+  match words {
+    Empty => ""
+    Cons { head, tail } => concat(concat(" ", head), launcher_join_prefixed(words: tail))
+  }
+}
+
+// THE ADMISSION LEG CALL: the leg runs through the unit's OWN stable binary ($0) with the invocation's
+// private handoff path exported through the single private row (only that leg reads the name; the public
+// plan path is the audit copy it also writes, never read by the launcher). A refused admission removes the
+// private file and exits 70 — no plan, no exec.
+fn launcher_leg_call(admit_tail: List<String>) -> String {
+  concat(
+    concat(
+      concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
+      concat("\"$gunbc_pair_launch_bin\"", launcher_join_prefixed(words: admit_tail)),
+    ),
+    " || { ", launcher_cleanup_words(), "exit 70; }; ",
+  )
+}
+
+// THE PRIVATE-HANDOFF TEMPLATE VALIDATOR: the mktemp -d template is INTERPOLATED into the script (inside
+// double quotes), so it is admitted only as an absolute path free of every whitespace, quoting,
+// command-grouping and unit-expansion byte — strictly fail-closed. The template's only production source is
+// gunbc.live_deploy.release_pair_activation::release_pair_launch_private_plan_template over the admitted
+// base root (round-8 P1: the mint is DIRECTORY-form, `mktemp -d "<template>.XXXXXX"`, mode 0700).
+fn launcher_template_safe(word: String) -> Bool {
+  word != ""
+    && starts_with(s: word, prefix: "/")
+    && !string_contains(s: word, pattern: " ")
+    && !string_contains(s: word, pattern: "\t")
+    && !string_contains(s: word, pattern: "\n")
+    && !string_contains(s: word, pattern: "\r")
+    && !string_contains(s: word, pattern: "'")
+    && !string_contains(s: word, pattern: "\"")
+    && !string_contains(s: word, pattern: "`")
+    && !string_contains(s: word, pattern: "\\")
+    && !string_contains(s: word, pattern: "$")
+    && !string_contains(s: word, pattern: ";")
+    && !string_contains(s: word, pattern: "|")
+    && !string_contains(s: word, pattern: "&")
+    && !string_contains(s: word, pattern: "(")
+    && !string_contains(s: word, pattern: ")")
+    && !string_contains(s: word, pattern: "<")
+    && !string_contains(s: word, pattern: ">")
+    && !string_contains(s: word, pattern: "{")
+    && !string_contains(s: word, pattern: "}")
+    && !string_contains(s: word, pattern: "*")
+    && !string_contains(s: word, pattern: "?")
+    && !string_contains(s: word, pattern: "[")
+    && !string_contains(s: word, pattern: "]")
+    && !string_contains(s: word, pattern: "#")
+    && !string_contains(s: word, pattern: "%")
+    && !string_contains(s: word, pattern: "~")
+    && !string_contains(s: word, pattern: "=")
+    && !string_contains(s: word, pattern: "^")
+}
+
+fn launcher_set_command(served_words: List<String>) -> String {
+  let head_word = concat("set -- ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String))
+  concat(concat(head_word, launcher_join_prefixed(words: map(served_words, w => launcher_served_word_argument(word: w)))), "; ")
+}
+
+// ONE served word of the FIXED argument structure. The revision binding is the single word the record feeds:
+// the declared `<prefix><hole>` word (composed from the two authorities' rows — http_ingress's prefix and the
+// spec's hole) is replaced by the prefix plus the JUDGED revision value substitution, quoted as ONE
+// argument; every other word is emitted exactly as the emission-time constant it is. The hole never reaches
+// the shell as a positional reference — its value arrives only through the judged record read above.
+fn launcher_served_word_argument(word: String) -> String {
+  if word == launcher_allowed_revision_word() {
+    concat(
+      "\"",
+      concat(
+        http_ingress_release_argument_prefix as String,
+        concat(launcher_value_inner(line: 4, field_word: pair_launch_plan_field_revision_word as String), "\""),
+      ),
+    )
+  } else {
+    launcher_double_quote(word: word)
+  }
+}

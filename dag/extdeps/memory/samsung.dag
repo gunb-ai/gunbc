@@ -1,12 +1,13 @@
 module extdeps.memory.samsung
 
-import std.measure { ByteSize, byte_size, bit_width, Celsius, CelsiusDelta }
+import std.measure { ByteSize, byte_size, bit_width, celsius, nanosecond, Celsius, CelsiusDelta }
 import extdeps.memory.types { DramModuleCatalogRow, DimmBuffering, dram_generation_ddr4, DualDiePackage, ThreeDimensionalStacked }
 import extdeps.vendor.samsung { samsung }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedToAuthority }
 import extdeps.cited_field { RowField, FromCitedFigure, NeedsReading }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
+import extdeps.uri { Uri, Http, Https }
+import extdeps.memory.jedec { Ddr4RefreshBand }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -24,7 +25,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [samsung_ddr4_device_operations_rev_1_1_authority]
 }
 
 data stick_capacity_bytes_32g: ByteSize = byte_size(34359738368)
@@ -116,16 +117,52 @@ data m393a8g40d40_crb0q_catalog: DramModuleCatalogRow = DramModuleCatalogRow {
   rank_count: 8,
 }
 
+// SAMSUNG DDR4 SDRAM OPERATING BANDS, from Samsung's own device document: "DDR4 SDRAM Device Operations", Rev. 1.1,
+// October 2014, sections 2.8.1 and 2.8.2, read by the operator on 2026-12-08 and relayed to this session.
+//   - Normal temperature mode: 0 C <= TCASE <= 85 C, tREFI 7.8 us for 2, 4 and 8 Gb devices.
+//   - Extended temperature mode: 0 C <= TCASE <= 95 C, with a refresh interval of 3.9 us (twice as often) for
+//     85-95 C. The refresh table states the same as tREFI(base) at or below 85 C and tREFI(base)/2 for 85-95 C.
+// It is a Samsung primary source for Samsung DDR4 SDRAM, so it grounds the bands for the Samsung modules installed
+// in srv1, srv3, srv4 (M393A8G40D40-CRB) and butch (M393A8K40B22-CWD). It does NOT cover srv2's SK hynix modules;
+// for those, the part-agnostic rows in extdeps.memory.jedec remain the reading, uncited, with their read obligation.
+// The bands are on the DRAM CASE temperature, not on a module sensor reading (extdeps.memory.jedec
+// tse2004av_class_accuracy_requirement is on the sensor's own temperature; the offset between them is
+// m393a8g40d40_crb0q_case_to_sensor_offset below, unread).
+//
+// WHERE IT IS HELD. Samsung's original URL,
+// https://download.semiconductor.samsung.com/resources/device-operation-timing-diagram/DDR4_Device_Operations_Rev11_Oct_14-0.pdf,
+// returned 404 on 2026-12-08. The copy read is the Internet Archive snapshot cited below, sha256
+// 020af4beff3adeb18624055118bab48740f7a5a97eb449e8f0a6778afe36bca1. The shape of a band row is JEDEC's
+// (extdeps.memory.jedec Ddr4RefreshBand); its figures here are Samsung's.
+// Consumer: declared frontier, cut 1 of gunbc.plans.host_thermal_operating_point, which selects the band that
+// applies to each installed part (the C6 hard constraint and the B5 floor). Trigger: cut 1 landing in the P5 home.
+data samsung_ddr4_device_operations_rev_1_1_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Http
+    locator: "web.archive.org/web/20260201030031/https://download.semiconductor.samsung.com/resources/device-operation-timing-diagram/DDR4_Device_Operations_Rev11_Oct_14-0.pdf"
+  }
+}
+
+data samsung_ddr4_normal_refresh_band: RowField<Ddr4RefreshBand> = FromCitedFigure {
+  value: Ddr4RefreshBand { upper_tcase: celsius(85), refresh_interval: nanosecond(7800) },
+  standing: CitedToAuthority { authority: samsung_ddr4_device_operations_rev_1_1_authority },
+}
+
+data samsung_ddr4_extended_refresh_band: RowField<Ddr4RefreshBand> = FromCitedFigure {
+  value: Ddr4RefreshBand { upper_tcase: celsius(95), refresh_interval: nanosecond(3900) },
+  standing: CitedToAuthority { authority: samsung_ddr4_device_operations_rev_1_1_authority },
+}
+
 // PART-SPECIFIC TEMPERATURE FACTS the SAMSUNG PUBLICATION states for this registered 3DS module, each
 // NeedsReading: no Samsung datasheet for M393A8G40D40-CRB0Q was reachable (see above), and nothing here is
-// assumed equal to the JEDEC bands in extdeps.memory.jedec (themselves uncited). These are vendor assertions
+// assumed equal to the device-level bands above (Samsung DDR4 SDRAM, cited) or the part-agnostic ones in extdeps.memory.jedec (uncited): a module may support less than its devices. These are vendor assertions
 // about the SKU only. What an installed unit shows (its SPD-reported sensor, a thermocouple case-to-sensor
 // sweep) is an observation of one physical module and belongs downstream as a receipt keyed to that module
 // or host assembly, never in this upstream module; P5 selects the applicable source.
 // Consumer: declared frontier, the P5 decision subject and its margin derivation (trigger: P5 landing).
 // Consumer: P5 hard constraint (part-specific TCASE ceiling). Trigger: P5 landing.
 data m393a8g40d40_crb0q_tcase_limit: RowField<Celsius> = NeedsReading {
-  read_obligation: "Read Samsung's module datasheet or product-selection guide for M393A8G40D40-CRB0Q: its maximum operating TCASE and whether the extended (85-95 C, doubled refresh) range is supported. The document to read is Samsung's '288pin Registered DIMM based on 4Gb D-die' datasheet (a search index lists Rev. 1.3, April 2015, for this part; not read: no Samsung-hosted copy was found on 2026-12-08, and a third-party mirror would not be Samsung's authority)."
+  read_obligation: "Read Samsung's module datasheet or product-selection guide for M393A8G40D40-CRB0Q: its maximum operating TCASE and whether the module supports the extended (85-95 C, doubled refresh) range its DDR4 devices define (samsung_ddr4_extended_refresh_band, cited). The document to read is Samsung's '288pin Registered DIMM based on 4Gb D-die' datasheet (a search index lists Rev. 1.3, April 2015, for this part; not read: no Samsung-hosted copy was found on 2026-12-08, and a third-party mirror would not be Samsung's authority)."
 }
 
 // The sensor model the Samsung publication says is fitted, as a symbolic reference to an upstream sensor

@@ -2,11 +2,12 @@ module gunbc.fleet.fleet_acoustic_intent
 
 import std.types { NonEmptyStr }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
+import std.measure { Second, second }
 import extdeps.units.iec_61672 { AWeightedLevelDifference, tenths_dba }
 import product.acoustic_ceiling {
   AcousticTierScale,
   ListeningOffset,
-  ListeningOffsetAssumed,
+  ListeningOffsetCalibratedFromTierReport,
   OperatorStatedTolerance,
   SiteListeningPosition,
 }
@@ -54,15 +55,44 @@ data operator_site_tier_scale: AcousticTierScale = AcousticTierScale {
   basis: OperatorStatedTolerance { statement: "operator 2026-12-06: four tiers -- dead quiet 25, quiet across the room 32, audible 45, extremely audible above -- and no machine shape may breach the second; 'the tiers are fine for now, I would focus on making them easy to tune later'. The never-breach reading is superseded as the governing constraint by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 (2026-12-07); the figures stand as tunable parameters" },
 }
 
-// THE ONE LISTENING OFFSET THE SITE CARRIES TODAY: none. Fans are priced at their 1 m free-air figure and the
-// occupant is assumed to hear exactly that, which overstates what reaches the room (a chassis, distance and the
-// room itself all take some away) and so errs loud. The operator declined to model the listening position for now
-// ("the tables you listed and general wisdom are fine -- we can tune it later"); a measured 1 m-versus-room
-// difference, or a stated one, replaces this row, and every shape's ceilings move with it.
+// THE SITE'S LISTENING OFFSET, CALIBRATED 2026-12-09 (gunbc.design_ruling::site_listening_offset_calibrated_from_the_operators_tier_report_2026_12_09
+// carries the operator's words and is this row's provenance). Until then it was 0 dB, assumed: the loudest reading.
+//
+// The operator reported the room, at the duties the five ALTRAD8UD boards ran that day, as "a soft breeze from across
+// the room" -- the second tier's own descriptor -- so the room was in tier 2 at the listener (above 25.0, at most
+// 32.0). Those duties sum to 51.3 dB(A) at 1 m by product.acoustic_ceiling levels_sum (every fan group of srv1, srv2,
+// srv3, srv4 and butch, srv2's hand-held CPU fan at 100), so any offset from 19.3 dB up to but not including 26.3 dB
+// agrees with the report. The row takes the SMALLEST whole decibel in that interval, 20 dB: it predicts the room as
+// loud as the report allows, so a cap checked against it errs loud. Today's room then sits at 31.3 dB(A) at the
+// listener, the top of tier 2, with 13.7 dB below tier 3's edge.
+//
+// WHO READS IT: the room-sum cap of cut 1 of gunbc.plans.host_thermal_operating_point (I7, I9), a declared frontier
+// whose trigger is cut 1 landing. The frozen gunbc.fleet.fleet_fan_tier_policy does NOT read it: that module budgets
+// each fan group alone and never sums the room, so it keeps the offset it was built against as its own pinned input
+// (fan_tier_policy_frozen_listening_offset there), and the divergence is stated at that pin. A meter reading at the
+// listening position replaces this row.
 data operator_site_listening_offset: ListeningOffset = ListeningOffset {
-  attenuation: AWeightedLevelDifference { tenths_dba: 0 },
-  basis: ListeningOffsetAssumed { statement: "no attenuation assumed between the 1 m free-air figure and the listener: the loudest reading, held until a site reading or an operator statement replaces it (operator 2026-12-06: tune later)" },
+  attenuation: AWeightedLevelDifference { tenths_dba: 200 },
+  basis: ListeningOffsetCalibratedFromTierReport {
+    report: "operator 2026-12-09: \"i can hear a soft breeze from across the orom\" -- read by the coordinating session as the tier-2 descriptor of 2026-12-06 (quiet across the room, like a breeze)",
+    observed_on: "2026-12-09",
+    one_metre_sum: tenths_dba(513),
+    consistent_interval: "19.3 dB up to but not including 26.3 dB (51.3 at 1 m against tier 2's 32.0 and tier 1's 25.0 edges); the smallest whole decibel, 20, is taken as the conservative end",
+  },
 }
+
+// THE LONGEST ONE ALLOWANCE DRAW MAY LAST, 2026-12-09 (gunbc.design_ruling::thermal_allowance_episode_lasts_at_most_ten_minutes_2026_12_09
+// carries the operator's words and is this row's provenance). An allowance draw is the bounded, rare excursion above
+// the steady state that gunbc.design_ruling::thermal_allowance_draw_is_rare_and_an_error_2026_12_07 admits (about once
+// a day, each draw an incident); under gunbc.design_ruling::disruption_is_hard_capped_at_the_tier_bands_2026_12_08 a
+// draw may reach tier 3 and never tier 4. This row bounds ONE draw's duration. The operator called the figure "a nod
+// to having a policy at that level": it is a tunable parameter, not an engineering limit derived from a part, and
+// retuning it does not reopen the ruling. The cumulative bound stays unset by design.
+//
+// WHO READS IT: the allowance charge of cut 3 of gunbc.plans.host_thermal_operating_point (M3, C7), a declared
+// frontier whose trigger is the capability: a draw that is charged, persists across a restart and is read by the
+// next selection. Until then a draw is refused, not admitted (that plan's cut-3 acceptance).
+data thermal_allowance_episode_at_most: Second = second(count: 600)
 
 // THE OBSERVATION-SIDE ROUTE IS STILL A DECLARED FRONTIER (gunbc.design_argument::consumption).
 //

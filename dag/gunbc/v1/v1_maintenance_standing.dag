@@ -5,12 +5,22 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 // Why this carrier exists rather than a sentence in DESIGN.md: a status with a
 // closed allow/refuse vocabulary is exactly the machine-consumed fact gunbc.design_argument::source_annotations
-// says may not live as prose. The freeze it qualifies is stated in gunbc.design_argument::single_authority's
-// frozen-X carve-out, which this module is cited from rather than duplicated into.
+// says may not live as prose. The standing it qualifies is stated here and cited from, not
+// duplicated into, gunbc.design_argument::single_authority's frozen-X carve-out.
+//
+// THE THREE OPERATOR RULINGS GOVERN WHAT THIS STANDING SAYS, cited by symbol:
+// gunbc.design_ruling::v1_changes_are_planned_and_make_it_safer_2026_12_02,
+// gunbc.design_ruling::v1_seed_changes_permitted_and_aligned_to_v2_2026_12_03, and
+// gunbc.design_ruling::v1_is_not_frozen_for_improvements_and_v2_work_2026_12_12.
+// In their words: improvements, fixes and v2 work are admitted, semantic changes included when
+// that work needs them; a change is planned -- named in a roadmap or plan before the work starts;
+// a feature for its own sake needs operator sign-off. The earlier texts below that speak of a
+// freeze are dated receipts of the rulings they record; where one reads as a live standing the
+// three rulings supersede it, and the row says so where it stands.
 
 type SeedLifecycleStanding =
     FullyFrozen
-  | SemanticsFrozen { maintenance: MaintenanceStanding }
+  | AdmitsPlannedImprovements { maintenance: MaintenanceStanding }
 
 type MaintenanceStanding =
     MaintenanceActive
@@ -21,12 +31,19 @@ type MaintenanceStanding =
 // operator -- there is no PR review or side-chat artifact to cite; that
 // session is the record and this comment is the citation. Verbatim: "yes you
 // can change it, we recently unfroze the compiler ish, basically my logic is
-// anything in support of v2 self host is safe." Read together with the
-// 2026-08-18 ruling above ("it is pretty frozen but fixing issues is fine"),
-// the freeze is NOT repealed -- v1 is still not open for growth -- but the
-// admission test changes AXIS: the governing question is PURPOSE, not shape.
-// A change is admitted when it serves the v2 self-host program, full stop.
-// BehaviorPreservingCorrectness / BehaviorPreservingRedundancyRemoval /
+// anything in support of v2 self host is safe." This ruling's own framing --
+// "the freeze is NOT repealed -- v1 is still not open for growth" -- is a
+// dated receipt of what the ruling held THAT NIGHT, not the live standing: the
+// 2026-12-02 and 2026-12-12 rulings above supersede the freeze framing while
+// keeping its axis. What survives intact is the AXIS itself -- the governing
+// question is PURPOSE -- and the fact that the refused classes below dominate
+// every admission. Read together with the 2026-08-18 ruling above ("it is
+// pretty frozen but fixing issues is fine"), that pair recorded a narrowed
+// freeze; the three 2026-12 rulings are the live standing. A change is
+// admitted when it is planned and serves the program, semantic changes
+// included when that work needs them; a feature added for its own sake is
+// still refused, and now discriminates on operator sign-off rather than on a
+// freeze. BehaviorPreservingCorrectness / BehaviorPreservingRedundancyRemoval /
 // BoundedOperationalFix / DefectRepairDiagnosticsMayMove were framed around
 // behavior and defect because they predate this ruling; each one recorded
 // below is a receipt that the purpose test was satisfied by a change of that
@@ -36,7 +53,8 @@ type MaintenanceStanding =
 // not serve the program is still refused. deep-ant-102's own reading of the
 // boundary, flagged as a reading and not the operator's words, invited
 // correction and none has come: capability added to the seed for its own
-// sake still fails, because it supports v1 rather than v2. The refused
+// sake still fails, because it supports v1 rather than v2, and the 2026-12-02
+// ruling keeps it failed until the operator signs off. The refused
 // classes below are untouched by this ruling and still dominate every
 // admission, including this one -- a receipt: a proposed lane to author
 // missing OperatorSpec/TypeCheckpoint rows so the v1 emitter could render
@@ -45,18 +63,34 @@ type MaintenanceStanding =
 // frontier, and that refusal survives this ruling unchanged.
 type MaintenanceAdmission =
     SupportsV2SelfHostProgram { instance: MaintenanceAdmissionInstance }
+  | PlannedImprovementOrFix { instance: MaintenanceAdmissionInstance }
 
-// Recorded shapes the purpose test has been satisfied by so far -- an open,
-// growing receipt list, not an exhaustive membership test (see above).
+// The shapes recorded so far that an admission has been satisfied by -- an open,
+// growing receipt list, not an exhaustive membership test (see above). The three
+// 2026-12-12 classes are the first receipts under PlannedImprovementOrFix; the
+// rewrite of this standing itself (roadmap node v1-seed-standing-admits-improvements)
+// is the PlannedImprovement receipt, and the graft stall's rewrite named by
+// gunbc.design_ruling::v1_is_not_frozen_for_improvements_and_v2_work_2026_12_12
+// is the V2WorkAlignment receipt when it lands.
 type MaintenanceAdmissionInstance =
     BehaviorPreservingCorrectness
   | BehaviorPreservingRedundancyRemoval
   | BoundedOperationalFix
   | DefectRepairDiagnosticsMayMove
+  | PlannedImprovement
+  | PlannedDefectFix
+  | V2WorkAlignment
 
-// The five refused classes, and they DOMINATE the admitted ones above. These are
-// the growth surfaces gunbc.design_argument::single_authority names: a freeze that still accepts rows is not a
-// freeze, and MaintenanceActive does not reopen any of them.
+// The five refused classes, and they DOMINATE the admitted ones above: a change
+// admissible on one ground is still refused when it belongs to one of these.
+// Under the three 2026-12 rulings these are what "v1 is not open ground" (gunbc.design_ruling::
+// v1_changes_are_planned_and_make_it_safer_2026_12_02) MEANS in operation -- growth for its own
+// sake, absent operator sign-off. They are NOT shape-frozen: a semantic or language-behavior
+// change a planned improvement, fix or v2 work genuinely needs is admitted by the standing and
+// is not NewLanguageBehavior; what NewLanguageBehavior refuses is behavior change nobody planned
+// and no ruling or sign-off authorizes. The growth surfaces gunbc.design_argument::
+// single_authority names are the same list; what changed is the discriminator: operator
+// sign-off, not the word frozen. MaintenanceActive does not reopen any of them by itself.
 type MaintenanceRefusal =
     NewLanguageBehavior
   | NewCompatibilityObligation
@@ -93,7 +127,7 @@ type UnadjudicatedDisposition =
 // A REFUSED PROPOSAL, RECORDED BECAUSE A REFUSAL IS THE EVIDENCE THIS VOCABULARY STILL
 // DISCRIMINATES -- the same ground the realization-memo row above states for its own refusal, and
 // the standing danger this carrier names by name: if every proposal classifies as admissible, the
-// freeze has been repealed by drift rather than by ruling.
+// standing has been repealed by drift rather than by ruling.
 //
 // WHAT WAS PROPOSED, concretely enough to be re-adjudicated rather than re-derived. Partition
 // the seed's shared `run_dag_parse_sweep` return so that INSTRUMENT-CANNOT-COMPLETE is separable
@@ -160,7 +194,7 @@ data v1_maintenance_parse_sweep_partition_refusal: RefusedV1Proposal = RefusedV1
     reconsider_when: unbound_dissolution(description: "a consumer exists that MUST BRANCH on instrument-cannot-complete versus subject-refused -- not merely report it differently, but take a different action -- and that consumer serves the v2 self-host program. Naming a surface that would display the distinction does not satisfy this. Explicitly NOT satisfied by any local pre-push or pre-commit surface, for the reason recorded above. THIS FIELD IS NAMED reconsider_when AND NOT admits_when, AND THE DIFFERENCE IS THE WHOLE POINT: satisfying it makes the proposal ELIGIBLE FOR RE-ADJUDICATION, never admitted. Nothing here produces a classification -- this carrier declares its own rung as review diligence, and the standing states that any refusal DOMINATES every admission as a rule A REVIEWER APPLIES rather than a mechanism that fires. A field promising automatic admission on a stated condition would be a dissolution condition standing where a judgement is required, and it would be retired by nothing. AND THE DOMINATING REFUSAL IS NOT CLEARED BY THE CONSUMER ALONE, which is the part a later reader is most likely to skip: this was refused as SeedFeatureCompletion because the sweep emits nothing untrue, and a consumer that needs the distinction does not make the existing report FALSE -- it makes it INSUFFICIENT FOR THAT CONSUMER, which is still the seed failing to do something it never did. So a re-adjudication must decide that question afresh; it may well refuse again on the same class with the purpose test satisfied." as NonEmptyStr),
   }
 
-data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: MaintenanceActive }
+data v1_seed_standing: SeedLifecycleStanding = AdmitsPlannedImprovements { maintenance: MaintenanceActive }
 
 // OPERATOR RULING 2026-08-18, and the reason it is a reclassification rather than a loophole. The
 // v1 seed was carried as 'frozen' under gunbc.design_argument::single_authority's frozen-X carve-out: no new investment,
@@ -175,7 +209,7 @@ data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: Ma
 // scheduled and the cost is unbounded in time. Against an eight-hour implementation the payback is
 // 28,800 / 177.8, roughly 162 required-floor runs. THE STANDING DANGER, named so it can be checked:
 // MaintenanceActive is a candidate absorbing arm in exactly the gunbc.design_argument::fail_closed sense — if every proposed
-// v1 change classifies as admissible, the vocabulary has stopped discriminating and the freeze has
+// v1 change classifies as admissible, the vocabulary has stopped discriminating and the standing has
 // been repealed by drift rather than by ruling. The refused list is therefore load-bearing, not
 // decorative, and a proposal that fits no admitted class is refused rather than accommodated by
 // widening the list.
@@ -197,10 +231,13 @@ data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: Ma
 // MaintenanceAdmission is amended to wrap the four existing classes as recorded instances of the
 // purpose test rather than peer tests beside it.
 //
-// THE HEDGE THAT SURVIVES: the same operator said, of the same subject, 'it is pretty frozen but
-// fixing issues is fine' (2026-08-18). The freeze is not repealed by this ruling. v1 remains not
-// open for growth; what widened is which shapes of change count as serving the program, not whether
-// the seed may grow features for its own sake.
+// THE HEDGE THAT SURVIVED, AS THIS RULING READ THEN: the same operator said, of the same subject,
+// 'it is pretty frozen but fixing issues is fine' (2026-08-18). This ruling did not repeal the then
+// freeze; v1 then remained not open for growth, and what widened was which shapes of change count as
+// serving the program, not whether the seed may grow features for its own sake. The 2026-12-02 and
+// 2026-12-12 rulings above are the live standing and supersede this paragraph's freeze framing; the
+// hedge's surviving content is unchanged by them: features for the seed's own sake still need the
+// operator's sign-off.
 //
 // A READING, ATTRIBUTED TO deep-ant-102 AND NOT TO THE OPERATOR: capability added to the seed for
 // its own sake still fails the test, because it supports v1 rather than v2 -- deep-ant-102 stated
@@ -235,7 +272,7 @@ data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: Ma
 // MATTERS BEYOND HOUSEKEEPING: the stale three-class reading had already produced one wrong refusal
 // — a real lane declined on carrier strength alone — before this class existed, which is the
 // standing danger this carrier names elsewhere (an active-maintenance arm that misdescribes itself
-// contaminates every decision made near it, in either direction: too wide repeals the freeze by
+// contaminates every decision made near it, in either direction: too wide repeals the standing by
 // drift, too narrow refuses admitted work).
 
 // WHY THERE IS NO VERDICT TYPE HERE, since its absence is deliberate rather than an omission. An
@@ -320,7 +357,7 @@ data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: Ma
 // change with its own discriminating witness, not to a behavior-preserving class.
 
 // A PROPOSED V1 CHANGE RETIRED ON SOURCE EVIDENCE RATHER THAN REFUSED ON CLASS, recorded here
-// because this carrier's population is the record of what was proposed against the frozen seed and
+// because this carrier's population is the record of what was proposed against the seed and
 // because a retirement for the RIGHT reason is easily mistaken later for work someone forgot to do.
 // THE PROPOSAL (operator mandate item (b), ruled 2026-08-19): build one RecordLiteralTarget during
 // record-literal inference, carry it into structured call compatibility, and DELETE the downstream
@@ -361,7 +398,7 @@ data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: Ma
 //
 // CLASSIFICATION, so this does not read as an admission by omission. Carrying the target WITHOUT
 // deleting the downstream derivation removes no redundancy and is therefore not
-// BehaviorPreservingRedundancyRemoval; it is a shape change to the seed under a freeze, and refusal
+// BehaviorPreservingRedundancyRemoval; it is a shape change to the seed under the standing, and refusal
 // dominates. Carrying it WITH the deletion changes observable diagnostics. Neither arm is
 // admissible, and the item is retired rather than re-scoped.
 //
@@ -531,8 +568,8 @@ data v1_seed_standing: SeedLifecycleStanding = SemanticsFrozen { maintenance: Ma
 // not a classification. LITERALLY, the emitted seed's exported declarations DO gain one: `pub
 // struct RcStr` and its impls. The rung note above defines this class as a diff over exactly that
 // surface, so the literal reading fires. THE ARGUMENT FOR ADMISSION ANYWAY, stated as the judgment
-// it is: the class exists to stop the seed ACCUMULATING CAPABILITY -- a freeze that still accepts
-// rows is not a freeze -- and no capability is accumulated here. `RcStr::char_at` answers the same
+// it is: the class exists to stop the seed ACCUMULATING CAPABILITY -- a standing that still accepts
+// rows is not a standing -- and no capability is accumulated here. `RcStr::char_at` answers the same
 // question `v1_rt::char_at` already answered and returns the same value at every index,
 // `Value::Str` already exported a string payload, and no operation is expressible after this change
 // that was not expressible before. The exported type is the MECHANISM OF A REMOVAL, not a row on a

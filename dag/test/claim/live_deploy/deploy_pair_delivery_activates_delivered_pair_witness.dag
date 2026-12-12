@@ -107,6 +107,7 @@ import gunbc.live_deploy.release_pair_activation {
   ResumeRestartOnly,
   ResumePublishThenRestart,
   ResumeRefused,
+  ResumeHandoffToReconcile,
   release_pair_publication_resume,
   PairReceiptAdmission,
   ReceiptAdmitted,
@@ -1271,7 +1272,13 @@ test fn witness_resume_consumes_the_expected_digest() -> Bool {
 
 // A resume must not switch the selector when it names a DIFFERENT locus: that is the reconcile decision, gated by
 // the ancestry judgment — the resume itself refuses.
-test fn witness_resume_over_another_selection_refuses() -> Bool {
+// THE VERIFIED-COMPLETE / FOREIGN-SELECTOR STATE IS DISCLAIMED, NOT PUBLISHED (round-5 P1-a ruling): the
+// resume table neither refuses nor publishes when the pair is complete and the selector names another locus —
+// moving the selector is the RECONCILE's decision, minted only from the ancestry judgment. The refusal of a
+// publication without an authorized carrier is pinned where the carrier is consumed (the switch controls
+// witness_exec_authorized_A_B_refuses_when_selector_names_C and witness_exec_unauthorized_decision_buys_no_switch
+// in the activation-exec witness); this claim pins the table's DISCLAIMER, so it can never silently publish C away.
+test fn witness_resume_over_another_selection_hands_off_to_reconcile() -> Bool {
   match release_pair_publication_resume(
     base_root: lab_base_root(),
     incoming: head_b(),
@@ -1281,7 +1288,8 @@ test fn witness_resume_over_another_selection_refuses() -> Bool {
     receipt: receipt_present_obs(),
     member: member_verified_obs()
   ) {
-    ResumeRefused { cause: _ } => true
+    ResumeHandoffToReconcile {} => true
+    ResumeRefused { cause: _ } => false
     _ => false
   }
 }
@@ -1434,14 +1442,17 @@ test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
   }
 }
 
-// No reported revision observed at all: undetermined — never credited by default.
-test fn witness_unreported_revision_is_undetermined_not_credited() -> Bool {
+// No reported revision observed at all, with EVERY SUBJECT READING AGREEING: awaiting readiness — never
+// credited by default, and (round-6 P1-3) never a restart either: the same admitted invocation is still
+// starting; the fold separates it from a genuinely undetermined subject reading.
+test fn witness_unreported_revision_awaits_readiness_not_credited() -> Bool {
   match observing("service-start-4321", 4321, selection_b().executable, selection_b().source_root,
                   Present { value: digest_b_hex() as NonEmptyStr }, Absent) {
     ObservedMinted { observation: o } =>
       match release_pair_activation_verdict(selection: selection_b(), observed: o) {
-        ActivationUndetermined { reason: _ } => true
+        ActivationPendingReadiness { reason: _ } => true
         ActivatedWithRevision { revision: _ } => false
+        ActivationUndetermined { reason: _ } => false
         _ => false
       }
     MintRefused { cause: _ } => false

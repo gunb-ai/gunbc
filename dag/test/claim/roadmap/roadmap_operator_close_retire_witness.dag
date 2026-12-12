@@ -95,7 +95,8 @@ import gunbc.roadmap.roadmap_issue_command {
 import gunbc.roadmap.roadmap_event_cli {
   BuildAcceptCommand,
   BuildRevokeCommand,
-  roadmap_acceptance_operation_identity
+  roadmap_acceptance_operation_identity,
+  roadmap_acceptance_operation_identity_in
 }
 import gunbc.roadmap.roadmap_model {
   RoadmapAcceptanceRevocationFacts,
@@ -211,6 +212,9 @@ import gunbc.roadmap.roadmap_event_log {
   NodeReadyForReview,
   NodeOpen,
   roadmap_event_envelope,
+  RoadmapEventEnvelope,
+  AcceptanceRecordedEvent,
+  AcceptanceRevokedEvent,
   roadmap_issue_state,
   EventPrincipalAuthenticated,
   NodeStandingRow,
@@ -1433,4 +1437,57 @@ test fn an_acceptance_and_its_revocation_are_two_operations_and_a_retry_is_one()
     && claim("an acceptance and the revocation of that receipt are distinct operations", accept_id != revoke_id)
     && claim("a receipt is never shared across nodes by an identity", accept_id != other_node_id)
     && claim("the identity names the node it acts on", string_contains(s: accept_id, pattern: "node-operation"))
+}
+
+// A NODE ACCEPTED, REVOKED, AND EARNED AGAIN ON THE SAME CRITERIA. The second acceptance must be its own
+// operation, or it meets the first acceptance's operation receipt and is refused; and it must stay ONE
+// operation under a retry, which is why the round is read from the opposite kind's count. The red this
+// row carries is the identity without its history: for the second acceptance it equals the first one's.
+test fn a_revoked_acceptance_earned_again_on_the_same_criteria_is_a_new_operation() -> Bool {
+  let node = "node-operation"
+  let n = node as NonEmptyStr as RoadmapNodeId
+  let p = opr_principal()
+  let receipt = sample_receipt(node)
+  let accept = BuildAcceptCommand { receipt: receipt, evidence: earned(fact_set()) }
+  let revoke = BuildRevokeCommand {
+    facts: RoadmapAcceptanceRevocationFacts {
+      receipt: receipt, disposition: AcceptanceNodeReopensActiveFrontier,
+      reason: "recorded before the pull request merged" as NonEmptyStr,
+      revoked_by: "briansrls" as NonEmptyStr, revoked_on: "2026-11-04" as NonEmptyStr,
+    },
+  }
+  let e_accept = roadmap_event_envelope(e: RoadmapEvent {
+    node: n, author: p, parent: none,
+    kind: AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
+    recorded_at: "2026-11-04T08:00:00Z" })
+  let e_revoke = roadmap_event_envelope(e: RoadmapEvent {
+    node: n, author: p, parent: Present { value: e_accept.id },
+    kind: AcceptanceRevokedEvent {
+      receipt: receipt, disposition: AcceptanceNodeReopensActiveFrontier,
+      revoked_by: "briansrls" as NonEmptyStr, revoked_on: "2026-11-04" as NonEmptyStr,
+      reason: "recorded before the pull request merged" as NonEmptyStr },
+    recorded_at: "2026-11-04T09:00:00Z" })
+  let e_again = roadmap_event_envelope(e: RoadmapEvent {
+    node: n, author: p, parent: Present { value: e_revoke.id },
+    kind: AcceptanceRecordedEvent { receipt: receipt, evidence: earned(fact_set()) },
+    recorded_at: "2026-11-05T08:00:00Z" })
+  let fresh = [] as List<RoadmapEventEnvelope>
+  let first = roadmap_acceptance_operation_identity_in(history: fresh, node: node, choice: accept)
+  let first_retried = roadmap_acceptance_operation_identity_in(history: [e_accept], node: node, choice: accept)
+  let first_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept], node: node, choice: revoke)
+  let first_revoke_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], node: node, choice: revoke)
+  let second = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke], node: node, choice: accept)
+  let second_retried = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], node: node, choice: accept)
+  let second_revoke = roadmap_acceptance_operation_identity_in(history: [e_accept, e_revoke, e_again], node: node, choice: revoke)
+  claim("a node with no history keeps the key every operation on the branch was written under",
+      first == roadmap_acceptance_operation_identity(node: node, choice: accept))
+    && claim("the first acceptance retried after it committed is the same operation", first == first_retried)
+    && claim("the first revocation keeps its key, and retried after it committed is the same operation",
+         first_revoke == roadmap_acceptance_operation_identity(node: node, choice: revoke) && first_revoke == first_revoke_retried)
+    && claim("the acceptance earned again after the revocation is a NEW operation on the same criteria", second != first)
+    && claim("the identity without the history is the collision: it cannot tell the second acceptance from the first",
+         roadmap_acceptance_operation_identity(node: node, choice: accept) == first)
+    && claim("the second acceptance retried after it committed is the same operation", second == second_retried)
+    && claim("revoking the second acceptance is not the first revocation again", second_revoke != first_revoke)
+    && claim("no acceptance key is a revocation key", second != second_revoke && second != first_revoke)
 }
