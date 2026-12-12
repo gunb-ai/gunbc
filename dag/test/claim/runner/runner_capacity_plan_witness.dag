@@ -722,10 +722,8 @@ test fn at_the_committed_width_additions_follow_purpose_not_count() -> Bool {
     members: committed_members_of(host: operator_host_srv1),
     requested_width: committed_width_of(host: operator_host_srv1),
     observed: []
-  )) == [1, 2]
-    // SRV1'S COMMITTED POPULATION IS FOUR WIDE SINCE THE 2026-12-12 SESSIONS RULING (01, 02 + 13 + 14;
-    // gunbc.session_reservation_policy srv1_session_slice_memory_max 128 -> 200 GiB took 03/04 out).
-    // BEFORE THAT IT WAS SIX WIDE (01..04 + 13 + 14): the capacity ruling's CI-cost card
+  )) == [1, 2, 3, 4]
+    // SRV1'S COMMITTED POPULATION IS NOW SIX WIDE (01..04 + 13 + 14): the capacity ruling's CI-cost card
     // (gunbc.design_ruling::remote_build_capacity_ruling_ci_cost_option_a_default_approved_2026_11_27,
     // decision (2)) re-priced srv1's user-work slice to three footprint seats and the fold derives the
     // committed width 8 -> 6 -- probed on the real seam 2026-11-27: 01..04 and the two authored fabric
@@ -866,12 +864,11 @@ test fn the_additions_run_is_general_across_transitions() -> Bool {
     && nat_range_inclusive(lo: 6, hi: 7) == [6, 7]
     && nat_range_inclusive(lo: 1, hi: 3) == [1, 2, 3]
     && nat_range_inclusive(lo: 6, hi: 5) == []
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 2
-    // the two GitHub identities 01 and 02 of srv1's four-wide committed population (6 -> 4 by the
-    // 2026-12-12 sessions ruling; 8 -> 6 before that by the CI-cost card's decision (2)); 13/14 are
-    // fabric-purpose and never among the additions. The partial run is asked at width 1, the one
-    // request below srv1's GitHub population that still separates a run from a fill.
-    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 1, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 1
+    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 4
+    // the four GitHub identities 01..04 of srv1's six-wide committed population (width 8 -> 6 by the
+    // CI-cost card's decision (2), probed on the real seam 2026-11-27); 13/14 are fabric-purpose and
+    // never among the additions.
+    && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 3, observed: observed_prefix(host: operator_host_srv1, n: 0)).length() == 3
     && addition_actions(members: committed_members_of(host: operator_host_srv1), requested_width: 6, observed: observed_prefix(host: operator_host_srv1, n: 6)).length() == 0
 }
 

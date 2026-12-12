@@ -18,8 +18,13 @@ import gunbc.host.host_axis_caps { slice_control_converge_stmts_for_unit, slice_
 import gunbc.shell_command_text { shell_command_text_of_stmts }
 import gunbc.ci.ci_fleet { srv1_offer }
 import gunbc.ci.ci_budget_tree { srv1_host_ram }
-import gunbc.runner.runner_slot_allocation { HostWidthFacts, host_width_facts }
-import gunbc.session_reservation_policy { ReservationBytes }
+import gunbc.runner.runner_slot_allocation {
+  HostWidthFacts, host_width_facts, gunbc_runner_committed_width, RunnerWidthDerived, RunnerWidthUnresolved,
+  gunbc_runner_slot_desired_for, transitional_ci_slot_memory_max_of_envelope, runner_memory_envelope_bytes_of,
+  host_transitional_ci_slot_count,
+}
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
+import gunbc.session_reservation_policy { ReservationBytes, srv1_session_slice_memory_max }
 import gunbc.ci.ci_runner_placement {
   HostRunnerDeploymentStanding, HostRunnerDeploymentDerived, HostRunnerDeploymentRefused,
   HostAllocationOversubscribedOnHost, CommittedWidthUnresolved, host_deployment_standing_given,
@@ -95,7 +100,7 @@ test fn a_sessions_slice_without_a_derivable_cap_refuses_the_member() -> Bool {
 
 // THE RULED srv1 CAPS REACH THE CONVERGE THROUGH THE REAL PLAN (operator ruling 2026-12-12,
 // gunbc.session_reservation_policy srv1_session_slice_memory_max): srv1's production slice-control
-// plan sets sessions.slice MemoryMax 200 GiB and MemoryHigh 180 GiB, and before it sets them it
+// plan sets sessions.slice MemoryMax 137 GiB and MemoryHigh 119 GiB, and before it sets them it
 // unlinks the set-property file of each property it sets in BOTH system.control directories. The
 // /run copy is the one that would shadow the persistent write (systemctl(1) --runtime), so a
 // sequence that cleared only /etc would leave a runtime set-property answering for the slice.
@@ -110,7 +115,7 @@ fn argv_is(a: List<String>, words: List<String>) -> Bool {
   a == words
 }
 
-test fn srv1_sessions_slice_converges_the_ruled_200_180_gib_caps() -> Bool {
+test fn srv1_sessions_slice_converges_the_ruled_137_119_gib_caps() -> Bool {
   match slice_control_plan_for(host: operator_host_srv1) {
     SliceControlPlanNotOwed => false
     SliceControlPlanRefused { cause: _ } => false
@@ -119,8 +124,8 @@ test fn srv1_sessions_slice_converges_the_ruled_200_180_gib_caps() -> Bool {
       all(["MemoryMax", "MemoryHigh", "CPUQuota"], p =>
           any(argvs, a => argv_is(a: a, words: ["rm", "-f", join(["/etc/systemd/system.control/sessions.slice.d/50-", p, ".conf"], "")]))
             && any(argvs, a => argv_is(a: a, words: ["rm", "-f", join(["/run/systemd/system.control/sessions.slice.d/50-", p, ".conf"], "")])))
-        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryMax=214748364800"]))
-        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryHigh=193273528320"]))
+        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryMax=147102629888"]))
+        && any(argvs, a => argv_is(a: a, words: ["systemctl", "set-property", "sessions.slice", "MemoryHigh=127775277056"]))
         && !any(argvs, a => any(a, w => w == "MemoryMax=137438953472" || w == "MemoryHigh=120259084288"))
     }
   }
@@ -162,7 +167,7 @@ fn derives_runners(s: HostRunnerDeploymentStanding) -> Bool {
 }
 
 // THE DISCRIMINATING RED AT THE MEMORY BUDGET, PAIRED WITH THE REAL ROUTE. srv1's own facts,
-// carrying the ruled 200 GiB reservation, derive a runner deployment with a positive sessions CPU
+// carrying the ruled 137 GiB reservation, derive a runner deployment with a positive sessions CPU
 // share; the same facts with a sessions reservation of srv1's whole usable RAM -- a value no
 // partition of the host can hold beside its overhead and headroom -- refuse the host on the memory
 // budget rather than deploying runners beside it. Only the session term is supplied.
@@ -174,4 +179,48 @@ test fn srv1_sessions_slice_past_the_conserving_budget_refuses_the_host() -> Boo
       facts: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_host_ram())),
       control_plane_placement: fabric_control_plane_placement,
     ))
+}
+
+// srv1-01 is srv1's transitional CI slot, the one whose grant is the envelope's remainder.
+fn srv1_transitional_ci_slot() -> RunnerSlotIdentity {
+  RunnerSlotIdentity { host: operator_host_srv1, slot_index: 1 }
+}
+
+// The operator's floor for srv1-01 (ruling 2026-12-12): 14 GiB, the per-slot MemoryMax of the
+// 2026-08-05 runner row. No current row of gunbc.runner.runner_slot_allocation carries it -- the fleet
+// row is 25 GiB -- so it is the ruling's own number, stated once here beside the claim that reads it.
+fn srv1_transitional_ci_slot_working_floor_bytes() -> Int {
+  15032385536
+}
+
+fn srv1_committed_width() -> Int {
+  match gunbc_runner_committed_width(host: operator_host_srv1) {
+    RunnerWidthDerived { slots: n } => n
+    RunnerWidthUnresolved { cause: _ } => 0
+  }
+}
+
+// srv1-01's grant as the same remainder fold computes it, over facts whose session term is supplied.
+// The fold is called with the supplied envelope directly, because transitional_ci_slot_memory_max reads
+// srv1's AUTHORED facts and would answer for the authored row whatever session term a probe supplies.
+fn srv1_transitional_grant_given(f: HostWidthFacts) -> Int {
+  byte_size_count(b: transitional_ci_slot_memory_max_of_envelope(
+    envelope: byte_size(runner_memory_envelope_bytes_of(f: f)),
+    authored_slots: f.authored_slots,
+    transitional_count: host_transitional_ci_slot_count(host: operator_host_srv1),
+  ))
+}
+
+// WHY THE RULED VALUE IS WHAT IT IS (operator ruling 2026-12-12: the largest sessions cap that keeps all
+// six of srv1's runner slots working). At the authored Max srv1 commits six slots and srv1-01's desired
+// MemoryMax -- the row its unit is converged to -- is at least the 14 GiB floor; with one GiB more
+// session, the remainder fold grants srv1-01 less than the floor. The probe is the authored row plus
+// one GiB, so the control follows the row: lowering the row keeps the +1 GiB grant above the floor and
+// goes red, raising it past 137 GiB drops the row's own grant below it and goes red.
+test fn one_gib_above_the_ruled_sessions_cap_leaves_srv1_01_below_its_working_floor() -> Bool {
+  let real = host_width_facts(host: operator_host_srv1)
+  srv1_committed_width() == 6
+    && byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max) >= srv1_transitional_ci_slot_working_floor_bytes()
+    && srv1_transitional_grant_given(f: real) == byte_size_count(b: gunbc_runner_slot_desired_for(slot: srv1_transitional_ci_slot()).memory_max)
+    && srv1_transitional_grant_given(f: facts_with_session_bytes(f: real, bytes: byte_size_count(b: srv1_session_slice_memory_max) + 1073741824)) < srv1_transitional_ci_slot_working_floor_bytes()
 }
