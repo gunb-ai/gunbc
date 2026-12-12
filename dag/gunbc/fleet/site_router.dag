@@ -238,13 +238,16 @@ fn site_router_credential(router: PhysicalAssetIdentity) -> SiteRouterCredential
   }
 }
 
-// ================= ROUTER-01 ON THE OPERATOR LAN =================
+// ================= ROUTER-01, READ FROM ITS LAN SIDE =================
 //
-// The address is the DHCP lease srv1 saw on 2026-12-12 (hostname MikroTik, MAC d0:ea:11:ff:c4:dc),
-// not a reservation, so a renewed lease can move it. Plain HTTP: the router has no certificate the
-// interpreter can verify, so the password crosses the LAN in the clear until the read moves inside
-// the tailnet tunnel.
-data router_01_lan_rest_base: NonEmptyStr = "http://192.168.0.43"
+// srv3's 10G port 1 (enP3p3s0f1) is cabled to router-01's port 2 (2026-12-12), the port the site map
+// gives to box 1's data, so srv3 stands where a site's box stands; the router's internet port stays
+// on the operator LAN. The factory configuration answers on its LAN side at its setup address and
+// blocks its internet port, so the read needs no change to the router. Plain HTTP: the router has no
+// certificate the interpreter can verify, so the password crosses this one cable in the clear.
+fn router_01_lan_rest_base() -> String {
+  concat("http://", rb5009_factory_setup_address as String)
+}
 
 fn site_router_inspection_line(i: SiteRouterInspection) -> String {
   match i {
@@ -269,7 +272,7 @@ fn inspect_router_01() -> ProcessExit uses net: Network {
     SiteRouterCredentialReady { password: p } => {
       let inspection = inspect_site_router(
         router: router_01,
-        read: read_site_router(base: router_01_lan_rest_base as String, username: routeros_factory_admin_username as String, password: p),
+        read: read_site_router(base: router_01_lan_rest_base(), username: routeros_factory_admin_username as String, password: p),
       )
       match inspection {
         GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: GoalSatisfied { evidence: _ } } => ExitSuccess
