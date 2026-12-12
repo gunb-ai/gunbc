@@ -1,23 +1,22 @@
 module test.claim.namespace_step0_subject_collector_witness
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_rows_of_class,
-  census_total_count
-}
 import extdeps.git.object_store { GitObjectId, git_sha1_object_id, git_object_id_eq }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
-  FixtureSource,
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused,
-  FixtureCompileRefused,
-  FixtureCompileCompleted,
-  compile_fixture
+  CompileFixtureRow,
+  row_count,
+  single_module_fixture,
+  inline_fixture_module,
+  inline_fixture_module_at,
+  manifest_fixture,
+  selector_classes,
+  severity_either,
+  selector_all_blocking,
+  cmp_at_least,
+  cmp_eq,
+  row_completed_emission,
+  row_refused,
 }
 import gunbc.namespace_cut.namespace_step0_subject_collector {
   Step0SubjectVector,
@@ -303,37 +302,15 @@ fn dc_entry_source() -> String {
   "module dc.entry\n\nfn dc_entry() -> Bool {\n  dc_provided()\n}\n"
 }
 
-fn dc_compile(sources: List<FixtureSource>) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(fixture: MultiModuleCompileFixture { sources: sources, entry: dc_entry_path() })
+
+
+
+test fn dc_probe_complete_population_compiles() -> CompileFixtureRow {
+  row_completed_emission(manifest_fixture([inline_fixture_module_at("dc/provider.dag", dc_provider_source()), inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"))
 }
 
-fn dc_outcome_is_completed(outcome: MultiModuleCompileFixtureOutcome) -> Bool {
-  match outcome {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => true
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-fn dc_outcome_is_refused(outcome: MultiModuleCompileFixtureOutcome) -> Bool {
-  match outcome {
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => true
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => false
-    FixtureInstrumentRefused { cause: _ } => false
-  }
-}
-
-test fn dc_probe_complete_population_compiles() -> Bool {
-  dc_outcome_is_completed(outcome: dc_compile(sources: [
-    FixtureSource { path: dc_provider_path(), content: dc_provider_source() },
-    FixtureSource { path: dc_entry_path(), content: dc_entry_source() },
-  ]))
-}
-
-test fn dc_probe_omitting_one_whole_module_refuses() -> Bool {
-  dc_outcome_is_refused(outcome: dc_compile(sources: [
-    FixtureSource { path: dc_entry_path(), content: dc_entry_source() },
-  ]))
+test fn dc_probe_omitting_one_whole_module_refuses() -> CompileFixtureRow {
+  row_count(manifest_fixture([inline_fixture_module_at("dc/entry.dag", dc_entry_source())], "dc/entry.dag"), selector_all_blocking(), cmp_at_least(), 1)
 }
 
 // THE MINT IS UNREACHABLE FROM OUTSIDE THE LIVE FOLD, AND THIS ASKS CALL REACHABILITY RATHER THAN
@@ -348,12 +325,6 @@ test fn dc_probe_omitting_one_whole_module_refuses() -> Bool {
 // builtin assembles its source set by following imports), so it imports the collector and calls
 // the sealed mint the way an outside author would. Its expected result is the admission refusal,
 // not a false Bool.
-fn seal_violation_count(source: String, wanted: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_rows_of_class(rows: rows, wanted: wanted))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
-}
 
 data outside_caller_of_the_mint_source: String = "module probe_step0_mint_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { Step0SubjectVector, Step0SubjectMember, step0_mint_subject_vector }\nimport extdeps.git.object_store { GitObjectId }\nfn probe_forge(commit: GitObjectId, tree: GitObjectId, members: List<Step0SubjectMember>) -> Step0SubjectVector {\n  step0_mint_subject_vector(source_commit: commit, source_tree: tree, members: members)\n}\n"
 
@@ -363,12 +334,12 @@ data outside_caller_of_the_mint_source: String = "module probe_step0_mint_outsid
 // unreachable, or the census refusing to run.
 data outside_caller_of_a_public_fn_source: String = "module probe_step0_public_outside_caller\nimport gunbc.namespace_cut.namespace_step0_subject_collector { step0_subject_paths_at }\nimport std.types { List, String }\nfn probe_paths(blob: String) -> List<String> {\n  step0_subject_paths_at(paths_nul: blob)\n}\n"
 
-test fn an_outside_module_has_no_admitted_call_path_to_the_vector_mint() -> Bool {
-  seal_violation_count(source: outside_caller_of_the_mint_source, wanted: "ConstructorCallAdmissionRefused") >= 1
+test fn an_outside_module_has_no_admitted_call_path_to_the_vector_mint() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_the_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1)
 }
 
-test fn an_outside_module_calling_a_public_collector_fn_is_not_refused() -> Bool {
-  seal_violation_count(source: outside_caller_of_a_public_fn_source, wanted: "ConstructorCallAdmissionRefused") == 0
+test fn an_outside_module_calling_a_public_collector_fn_is_not_refused() -> CompileFixtureRow {
+  row_count(single_module_fixture(inline_fixture_module(outside_caller_of_a_public_fn_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_eq(), 0)
 }
 
 // A PATHNAME CONTAINING A TAB SURVIVES DECODING AND STAYS IN THE SUBJECT. `git ls-tree -z` leaves
