@@ -1,0 +1,92 @@
+module test.claim.workspace_teardown_settlement_inhabitance_witness
+
+// INHABITANCE DE-RISK for the workspace teardown settlement that feeds the real release route.
+// Nothing anywhere constructs a TeardownSettled or drives workspace_complete_teardown /
+// workspace_release_sanitized: the admitted teardown->release route had ZERO witnesses before this leaf.
+// The first gate that such a settlement must clear is workspace_admit_sanitized, which only reaches
+// the fabric release when the settlement and the persisted cell record agree with the reservation's
+// slot identity and generation. This claim builds that fully-inhabited settlement from the real schemas
+// and proves it is admitted -- the prerequisite the same-store positive (and then cross-store) control need.
+
+import std.types { Bool, NonEmptyStr, Int }
+import std.measure { money_amount_micro }
+import std.durable_compare_and_set { CasGeneration, cas_generation_first }
+import extdeps.currency.currency { Usd }
+import extdeps.accounting.encumbrance { EncumbranceLedger }
+import extdeps.accounting.budget { Appropriation }
+import product.fabric.budget { MoneyAccount }
+import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, DemandKey, OfferKey }
+import product.fabric.sanitation { CellReadiness, CellReady, CellId, cell_is_ready }
+import product.host_identity { HostIdentity }
+import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_instance_name }
+import gunbc.workspace_allocation { WorkspaceReservation, workspace_work, workspace_memory_grant }
+import gunbc.fabric.fabric_memory_grant_policy { MemoryGrantIssued }
+import gunbc.runner.runner_microvm_lifecycle { TeardownSettlement, TerminalTrigger, DeadlineReached }
+import gunbc.runner.runner_microvm_lifecycle_realize { TeardownRun, TeardownSettled, AttemptCleanupRun, CleanupPerformed }
+import gunbc.runner.runner_microvm_cell_readiness { CellSettled, CellReadinessWrite, WriteUnattributedResidue, readiness_cell }
+import gunbc.runner.runner_microvm_cell_readiness_store { CellReadinessStorePersist, StorePersisted }
+import gunbc.workspace_allocation_lifecycle { workspace_admit_sanitized, WorkspaceSanitationAdmitted, WorkspaceSanitationRefused }
+import test.claim.workspace_allocation_lifecycle_witness { allocation_test_request }
+
+fn settlement_fixture_reservation() -> WorkspaceReservation? {
+  let request = allocation_test_request(key: "settlement-fixture" as NonEmptyStr)
+  let work = workspace_work(request: request).id
+  match workspace_memory_grant(request: request, work: work, attempt: FabricIdentity { principal: work.principal, key: "settlement-attempt" as ExecutionAttemptKey }) {
+    MemoryGrantIssued { grant: committed } => Present { value: WorkspaceReservation {
+      request: request, slot: RunnerSlotIdentity { host: "srv1" as HostIdentity, slot_index: 7 }, generation: 1,
+      grant: committed, work: work,
+      demand: FabricIdentity { principal: work.principal, key: "settlement-demand" as DemandKey },
+      offer: FabricIdentity { principal: "fixture-provider", key: "settlement-offer" as OfferKey },
+      money_generation: cas_generation_first(), money_account: MoneyAccount {
+        account: "fixture-account", currency: Usd,
+        ledger: EncumbranceLedger { appropriation: Appropriation { ceiling: money_amount_micro(count: 100) }, entries: [] }, leases: [],
+      },
+    } }
+    other => Absent
+  }
+}
+
+// A settlement and a persisted cell record that both name the reservation's slot identity and its
+// generation, and both report the cell ready, are exactly what the admission gate requires before it
+// lets the fabric hold be freed.
+fn settlement_for(reservation: WorkspaceReservation) -> TeardownRun {
+  let cell = runner_slot_instance_name(slot: reservation.slot) as CellId
+  let readiness = CellReady { cell: cell }
+  TeardownSettled {
+    cleanup: CleanupPerformed { unmounted: [], steps: [] },
+    settlement: TeardownSettlement { trigger: DeadlineReached, readiness: readiness, record: WriteUnattributedResidue { cell: cell, generation: reservation.generation } },
+    persisted: StorePersisted { record: CellSettled { cell: cell, generation: reservation.generation, readiness: readiness } },
+    unit_released: true,
+  }
+}
+
+test fn the_fully_inhabited_settled_teardown_is_admitted_by_the_real_gate() -> Bool {
+  match settlement_fixture_reservation() {
+    Absent => false
+    Present { value: reservation } => match workspace_admit_sanitized(reservation: reservation, teardown: settlement_for(reservation: reservation)) {
+      WorkspaceSanitationAdmitted { sanitized: _ } => true
+      WorkspaceSanitationRefused { reason: _ } => false
+    }
+  }
+}
+
+// A settlement whose generation disagrees with the reservation must NOT be admitted: proves the gate's
+// identity binding is live, not vacuously true.
+test fn a_settlement_at_another_generation_is_not_admitted() -> Bool {
+  match settlement_fixture_reservation() {
+    Absent => false
+    Present { value: reservation } => {
+      let drifted = settlement_for(reservation: reservation)
+      match drifted {
+        TeardownSettled { cleanup: c, settlement: s, persisted: StorePersisted { record: CellSettled { cell: cell, generation: _, readiness: r } }, unit_released: u } => {
+          let stale = TeardownSettled { cleanup: c, settlement: s, persisted: StorePersisted { record: CellSettled { cell: cell, generation: reservation.generation + 1, readiness: r } }, unit_released: u }
+          match workspace_admit_sanitized(reservation: reservation, teardown: stale) {
+            WorkspaceSanitationRefused { reason: _ } => true
+            WorkspaceSanitationAdmitted { sanitized: _ } => false
+          }
+        }
+        other => false
+      }
+    }
+  }
+}
