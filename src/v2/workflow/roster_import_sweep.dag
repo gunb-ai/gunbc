@@ -5619,49 +5619,19 @@ fn roster_tag_ctx_in_match_of(x: Node, m: Node, matches: List<Node>, spans: Span
   }
 }
 
-fn roster_tag_ctx_item_binds(item: Node, name: String, ret_head: String, spans: SpanIndex) -> Bool {
-  match roster_tag_ctx_range(node: item, spans: spans) {
-    Absent => false
-    Present { value: ir } =>
-      let named = fold_list(xs: node_subtree_nodes(root: item), empty: false, cons: fn(acc, n) {
-        match roster_tag_ctx_atom_symbol(node: n) {
-          Absent => acc
-          Present { value: sym } =>
-            match roster_tag_ctx_range(node: n, spans: spans) {
-              Absent => acc
-              Present { value: nr } => acc || (nr.start == ir.start && symbol_lexeme(sym: sym) == name)
-            }
-        }
-      })
-      let next_start = fold_list(xs: node_subtree_nodes(root: item), empty: ir.start, cons: fn(acc, n) {
-        match roster_tag_ctx_atom_symbol(node: n) {
-          Absent => acc
-          Present { value: _ } =>
-            match roster_tag_ctx_range(node: n, spans: spans) {
-              Absent => acc
-              Present { value: nr } => if nr.start > ir.start && (acc == ir.start || nr.start < acc) { nr.start } else { acc }
-            }
-        }
-      })
-      let next_is_rethead = next_start > ir.start && fold_list(xs: node_subtree_nodes(root: item), empty: false, cons: fn(acc, n) {
-        match roster_tag_ctx_atom_symbol(node: n) {
-          Absent => acc
-          Present { value: sym } =>
-            match roster_tag_ctx_range(node: n, spans: spans) {
-              Absent => acc
-              Present { value: nr } => acc || (nr.start == next_start && symbol_lexeme(sym: sym) == ret_head)
-            }
-        }
-      })
-      named && next_is_rethead
-  }
+// The companion-call head starts and the file's parameter-list atoms are read ONCE per context (the walk
+// of the whole file is their own cost; per-match work is list lookups and item reads, never a subtree walk).
+// One atom of the file's parameter lists: byte start and lexeme. The param_list production's items
+// are NOT positional children (measured: positional_child_target_nodes on a param_list yields []),
+// so the scrutiny reads the list's atom stream flat and pairs `name : TypeHead` at read time.
+type RosterAtomPair {
+  at: Int
+  lex: String
 }
 
-// The companion-call head starts and the file's parameter items are read ONCE per context (the walk
-// of the whole file is their own cost; per-match work is list lookups and item reads, never a subtree walk).
 type RosterTagScrutiny {
   cap_starts: List<Int>
-  items: List<Node>
+  param_atoms: List<RosterAtomPair>
 }
 
 fn roster_tag_ctx_scrutiny(parse_root: Node, spans: SpanIndex, call: String, to: String) -> RosterTagScrutiny {
@@ -5673,13 +5643,81 @@ fn roster_tag_ctx_scrutiny(parse_root: Node, spans: SpanIndex, call: String, to:
         Present { value: hr } => list_snoc_item(xs: acc, item: hr.start)
       }
     }),
-    items: fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
+    param_atoms: fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
       if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) {
-        list_append(left: acc, right: positional_child_target_nodes(node: n))
+        list_append(left: acc, right: fold_list(xs: node_subtree_nodes(root: n), empty: [], cons: fn(a2, x) {
+          match roster_tag_ctx_atom_symbol(node: x) {
+            Absent => a2
+            Present { value: sym } =>
+              match roster_tag_ctx_range(node: x, spans: spans) {
+                Absent => a2
+                Present { value: xr } => list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+              }
+          }
+        }))
       } else {
         acc
       }
     })
+  }
+}
+
+// The scrutinee is a BARE NAME when its subtree holds exactly one atom and that atom starts at the
+// node's own start (a dotted or suffixed expression has more atoms and is never proved from the
+// parameter's declared type). Returns the name's lexeme.
+fn roster_tag_ctx_bare_name(node: Node, spans: SpanIndex) -> Optional<String> {
+  match roster_tag_ctx_range(node: node, spans: spans) {
+    Absent => Absent
+    Present { value: nr } =>
+      let atoms = fold_list(xs: node_subtree_nodes(root: node), empty: [], cons: fn(a2, x) {
+        match roster_tag_ctx_atom_symbol(node: x) {
+          Absent => a2
+          Present { value: sym } =>
+            match roster_tag_ctx_range(node: x, spans: spans) {
+              Absent => a2
+              Present { value: xr } => list_snoc_item(xs: a2, item: RosterAtomPair { at: xr.start, lex: symbol_lexeme(sym: sym) })
+            }
+        }
+      })
+      let count = fold_list(xs: atoms, empty: 0, cons: fn(n, _p) { n + 1 })
+      match atoms {
+        Cons { head: p, tail: _ } => if count == 1 && p.at == nr.start { Present { value: p.lex } } else { Absent }
+        _ => Absent
+      }
+  }
+}
+
+// Drop the atoms inside one level of generics (`<` .. `>`), resuming AFTER the closing `>`.
+fn roster_tag_param_skip_generics(xs: List<RosterAtomPair>) -> List<RosterAtomPair> {
+  match xs {
+    Cons { head: a, tail: as } =>
+      if a.lex == ">" { as } else { roster_tag_param_skip_generics(xs: as) }
+    _ => []
+  }
+}
+
+// Pair the flat atom stream of the file's parameter lists: `name : TypeHead , name : TypeHead ...`
+// becomes one pair (name byte start, type-head lexeme) per annotated parameter. A bare parameter
+// (no colon), its name, is dropped; so is any name whose annotation cannot be read this far.
+fn roster_tag_param_pairs(xs: List<RosterAtomPair>) -> List<RosterAtomPair> {
+  match xs {
+    Cons { head: a, tail: Cons { head: b, tail: bs } } =>
+      if b.lex == ":" {
+        list_append(left: [RosterAtomPair { at: a.at, lex: b.lex }], right: roster_tag_param_pairs(xs: bs))
+      } else if b.lex == "," {
+        roster_tag_param_pairs(xs: bs)
+      } else {
+        match bs {
+          Cons { head: c, tail: _ } =>
+            if c.lex == "<" {
+              roster_tag_param_pairs(xs: roster_tag_param_skip_generics(xs: bs))
+            } else {
+              roster_tag_param_pairs(xs: Cons { head: b, tail: bs })
+            }
+          _ => []
+        }
+      }
+    _ => []
   }
 }
 
@@ -5694,11 +5732,10 @@ fn roster_tag_ctx_provable(m: Node, scrutiny: RosterTagScrutiny, spans: SpanInde
           if cap_hit {
             true
           } else {
-            match roster_tag_ctx_atom_symbol(node: s) {
+            match roster_tag_ctx_bare_name(node: s, spans: spans) {
               Absent => false
-              Present { value: sym } =>
-                let name = symbol_lexeme(sym: sym)
-                fold_list(xs: scrutiny.items, empty: false, cons: fn(acc, item) { acc || roster_tag_ctx_item_binds(item: item, name: name, ret_head: ret_head, spans: spans) })
+              Present { value: name } =>
+                fold_list(xs: roster_tag_param_pairs(xs: scrutiny.param_atoms), empty: false, cons: fn(acc, p) { acc || (p.at == sr.start && p.lex == ret_head) })
             }
           }
       }
