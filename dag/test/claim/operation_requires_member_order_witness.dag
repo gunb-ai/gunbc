@@ -5,7 +5,7 @@ import v2.compiler.normalized_tree { CensusTree, census_tree_binding_source }
 import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
 import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
 import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.node { Atom, Node, TypeNode, core_edge_target_lookup, ArrowResourceRequirementsEdge, Found, node_subtree_nodes }
+import v2.std.node { Atom, Node, OccurrenceSynthetic, Symbol, TypeNode, core_edge_target_lookup, ArrowResourceRequirementsEdge, Found, node_subtree_nodes }
 import v2.std.node { symbol_lexeme }
 
 // PORTED FROM THE LAYER-0 DELETION (gunbc #17517 / 3839fd3e9b7^). The deleted
@@ -107,4 +107,153 @@ test fn two_requires_members_lower_onto_the_requirements_edge_in_declared_order_
 // predicate the route claim runs -- the claim's green cannot come from a shape-blind acceptor.
 test fn a_reversed_member_projection_refuses_the_order_predicate() -> Bool {
   !member_order_predicate(names: ["F", "N"])
+}
+
+// THE EXACT-MEANING PORTS (review of #17923). The deleted host seam
+// compile_dag_operation_requires answered each named operation with its exact carried clause:
+// One -> exactly that member; Quiet -> declared none; Exec -> declared opaque. The sibling
+// src/v2 claims cannot supply that credit: the atom claim counts the two words TREE-WIDE, so
+// swapping the two atoms in body_lower_operation_requires leaves it green (a missed regression).
+// These claims subject each named operation's own carrier to its own exact state.
+
+data requires_single_member_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n}\nservice S {\n  operation One {\n    requires N\n  }\n}\n"
+
+fn requires_single_member_stream() -> TokenStream {
+  token_stream_new(all: [
+    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
+    Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
+    Token { class: ^dag_token_ident, lexeme: "resource", file: ^member_order_probe, start: 9, end: 17 },
+    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 18, end: 19 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 20, end: 21 },
+    Token { class: ^dag_token_ident, lexeme: "kind", file: ^member_order_probe, start: 24, end: 28 },
+    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 28, end: 29 },
+    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^member_order_probe, start: 30, end: 40 },
+    Token { class: ^dag_token_ident, lexeme: "mode", file: ^member_order_probe, start: 43, end: 47 },
+    Token { class: ^dag_token_colon, lexeme: ":", file: ^member_order_probe, start: 47, end: 48 },
+    Token { class: ^dag_token_ident, lexeme: "Read", file: ^member_order_probe, start: 49, end: 53 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 54, end: 55 },
+    Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 56, end: 63 },
+    Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 64, end: 65 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 66, end: 67 },
+    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 70, end: 79 },
+    Token { class: ^dag_token_ident, lexeme: "One", file: ^member_order_probe, start: 80, end: 83 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 84, end: 85 },
+    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 90, end: 98 },
+    Token { class: ^dag_token_ident, lexeme: "N", file: ^member_order_probe, start: 99, end: 100 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 103, end: 104 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 105, end: 106 }
+  ])
+}
+
+test fn requires_single_member_stream_is_what_tokenize_produces_holds() -> Bool {
+  supplied_stream_matches_tokenize(text: requires_single_member_source, file: ^member_order_probe, supplied: requires_single_member_stream())
+}
+
+// THE TWO WHOLE-CLAUSE WORDS ON ONE MODULE, so each named operation is subject to its OWN state.
+data requires_words_source: String = "module m\nservice S {\n  operation Quiet {\n    requires none\n  }\n  operation Exec {\n    requires opaque\n  }\n}\n"
+
+fn requires_words_stream() -> TokenStream {
+  token_stream_new(all: [
+    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^member_order_probe, start: 0, end: 6 },
+    Token { class: ^dag_token_ident, lexeme: "m", file: ^member_order_probe, start: 7, end: 8 },
+    Token { class: ^dag_token_ident, lexeme: "service", file: ^member_order_probe, start: 9, end: 16 },
+    Token { class: ^dag_token_ident, lexeme: "S", file: ^member_order_probe, start: 17, end: 18 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 19, end: 20 },
+    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 23, end: 32 },
+    Token { class: ^dag_token_ident, lexeme: "Quiet", file: ^member_order_probe, start: 33, end: 38 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 39, end: 40 },
+    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 45, end: 53 },
+    Token { class: ^dag_token_ident, lexeme: "none", file: ^member_order_probe, start: 54, end: 58 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 61, end: 62 },
+    Token { class: ^dag_token_ident, lexeme: "operation", file: ^member_order_probe, start: 65, end: 74 },
+    Token { class: ^dag_token_ident, lexeme: "Exec", file: ^member_order_probe, start: 75, end: 79 },
+    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^member_order_probe, start: 80, end: 81 },
+    Token { class: ^dag_token_ident, lexeme: "requires", file: ^member_order_probe, start: 86, end: 94 },
+    Token { class: ^dag_token_ident, lexeme: "opaque", file: ^member_order_probe, start: 95, end: 101 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 104, end: 105 },
+    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^member_order_probe, start: 106, end: 107 }
+  ])
+}
+
+test fn requires_words_stream_is_what_tokenize_produces_holds() -> Bool {
+  supplied_stream_matches_tokenize(text: requires_words_source, file: ^member_order_probe, supplied: requires_words_stream())
+}
+
+// THE PER-OPERATION CARRIER: the requirements edge the operation's OWN Arrow carries. Reading the
+// named operation's own edge is what makes the states exact -- a tree-wide count cannot tell which
+// operation said which word.
+fn named_op_requirements_target(root: Node, op_name: String) -> Optional<Node> {
+  fold(node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
+    match acc {
+      Present { value: v } => Present { value: v }
+      Absent =>
+        match n.kind {
+          TypeNode { connective: Atom { identity: id } } =>
+            if symbol_lexeme(sym: id) == op_name {
+              match core_edge_target_lookup(children: n.children, marker: ArrowResourceRequirementsEdge) {
+                Found { target: t } => Present { value: t }
+                _ => Absent
+              }
+            } else {
+              Absent
+            }
+          _ => Absent
+        }
+    }
+  })
+}
+
+fn requirements_target_is_declared_word(target: Node, identity: Symbol) -> Bool {
+  match target.kind {
+    TypeNode { connective: Atom { identity: id } } => (id == identity) && (count(target.children) == 0)
+    _ => false
+  }
+}
+
+// ONE: the named operation's own edge carries EXACTLY the member it named -- one member, named N,
+// as a labelled Conj edge (not a whole-clause word).
+test fn the_single_member_operation_lowers_its_exact_member_holds() -> Bool {
+  match census_of_stream(tokens: requires_single_member_stream()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "One") {
+        Present { value: target } => requirement_atoms(n: target) == ["N"]
+        Absent => false
+      }
+  }
+}
+
+// QUIET: the named operation's own edge carries the declared none word and nothing else.
+test fn the_none_operation_lowers_declared_none_on_its_own_carrier_holds() -> Bool {
+  match census_of_stream(tokens: requires_words_stream()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "Quiet") {
+        Present { value: target } => requirements_target_is_declared_word(target: target, identity: ^requirements_declared_none)
+        Absent => false
+      }
+  }
+}
+
+// EXEC: the named operation's own edge carries the declared opaque word and nothing else. With
+// QUIET above this is discriminating per operation: a lowering that swaps the two whole-clause
+// atoms leaves every tree-wide count unchanged and turns BOTH these claims red.
+test fn the_opaque_operation_lowers_declared_opaque_on_its_own_carrier_holds() -> Bool {
+  match census_of_stream(tokens: requires_words_stream()) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: t, diagnostics: _ } =>
+      match named_op_requirements_target(root: census_tree_binding_source(t: t).root, op_name: "Exec") {
+        Present { value: target } => requirements_target_is_declared_word(target: target, identity: ^requirements_opaque)
+        Absent => false
+      }
+  }
+}
+
+// SUPPLIED SHAPE-CONTROL: the per-operation predicate refuses the sibling word in both
+// directions -- the route claims' greens cannot come from an acceptor that ignores which word.
+test fn the_declared_word_predicate_refuses_the_sibling_word_both_directions() -> Bool {
+  let none_node = Node { kind: TypeNode { connective: Atom { identity: ^requirements_declared_none } }, children: [], occurrence_id: OccurrenceSynthetic }
+  let opaque_node = Node { kind: TypeNode { connective: Atom { identity: ^requirements_opaque } }, children: [], occurrence_id: OccurrenceSynthetic }
+  (!requirements_target_is_declared_word(target: none_node, identity: ^requirements_opaque))
+    && (!requirements_target_is_declared_word(target: opaque_node, identity: ^requirements_declared_none))
 }

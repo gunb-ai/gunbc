@@ -88,6 +88,9 @@ fn concept_facts_hold(concepts: List<QualifiedConcept>) -> Bool {
       fields_contains(fields: c.concept.fields, fname: "beta", tname: "Int")
     })
     && count(filter(concepts, c => c.qualified_name == concat(own, ".NoSuchConceptZZZ"))) == 0
+    // The deleted witness's EXACT production-home exclusion (review of #17923): the enumeration
+    // must not fabricate this name in the home that actually declares FieldRef/QualifiedConcept.
+    && count(filter(concepts, c => c.qualified_name == concat(ci, ".NoSuchConceptZZZ"))) == 0
     && count(filter(concepts, c => c.qualified_name == "std.concept_index.FieldRef")) == 0
 }
 
