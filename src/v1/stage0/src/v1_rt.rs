@@ -63,6 +63,51 @@ pub fn record_source_chars_index_lookup() {
 #[cfg(not(feature = "text_lookup_work_counter"))]
 pub fn record_source_chars_index_lookup() {}
 
+// CONVERSIONS, not walks: the walkers above count work done ON a character list somebody
+// already converted, and none of them can see the conversion itself. This is the work the
+// seed pays once per source file at its lex (`v1_compiler.tokenize::tokenize_artifact`) and,
+// since node://v1-source-chars-converted-once, nowhere else on the ingest route -- the newline
+// index is folded over the lex's own list (`v1.std_core::newline_index_from_chars`) instead of
+// converting the text again here. A route that converts a file it already converted raises
+// this above the file count, which is how `parse_witness source_chars` reads one conversion per
+// file and refuses two. Its own counter, not another use of TEXT_LOOKUP_CHARS_WALKED: the walks
+// a lex performs are the same either way and would only blur the number.
+
+#[cfg(feature = "text_lookup_work_counter")]
+thread_local! {
+    static HOST_TEXT_CHARS_CONVERSIONS: Cell<u64> = Cell::new(0);
+}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn reset_host_text_chars_conversions() {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(0));
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn reset_host_text_chars_conversions() {}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn take_host_text_chars_conversions() -> u64 {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| {
+        let converted = c.get();
+        c.set(0);
+        converted
+    })
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn take_host_text_chars_conversions() -> u64 {
+    0
+}
+
+#[cfg(feature = "text_lookup_work_counter")]
+pub fn record_host_text_chars_conversion() {
+    HOST_TEXT_CHARS_CONVERSIONS.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(not(feature = "text_lookup_work_counter"))]
+pub fn record_host_text_chars_conversion() {}
+
 /// Read-only silent-pick telemetry for resolution divergence census slice 2.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GlobalBareLcpPickSite {

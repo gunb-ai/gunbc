@@ -21242,13 +21242,16 @@ fn emit_candidate_cli_host_method(sub: CliSubcommandRow, method: String) -> Stri
   // their variant: stage0_verb arrives from CliDelegatesToHostFn { symbol: "stage0_verb" } and
   // invoke_bound_target_producer from CliInvokesBoundTargetProducer (which carries no payload, so its
   // method name is fixed), and a body is emitted exactly when its method name has a renderer. run_verb
-  // is ALSO a CliDelegatesToHostFn, so the variant cannot be the discriminator; it has no renderer yet
-  // and falls to the located refusal. Adding the next moved body is one sibling arm here, not a new
-  // `if symbol == ...` branch -- this is the root-generalization that the second delegation triggers.
+  // is ALSO a CliDelegatesToHostFn, so the variant cannot be the discriminator; finding 3 gave it a
+  // renderer too, so all four host methods now emit a real body and the located refusal below is reached
+  // only by a body a FUTURE finding has not yet moved (none of the four remain). Adding a moved body is
+  // one sibling arm here, not a new `if symbol == ...` branch -- the root-generalization the second
+  // delegation triggered.
   match method {
     "retained_host_kernel" => emit_candidate_compile_host_method(params: params)
     "stage0_verb" => emit_candidate_stage0_host_method(sub: sub, method: method)
     "invoke_bound_target_producer" => emit_candidate_invoke_bound_host_method(sub: sub, method: method)
+    "run_verb" => emit_candidate_run_host_method(sub: sub, method: method)
     _ => emit_candidate_refusal_host_method(method: method, params: params, verb: sub.verb)
   }
 }
@@ -21314,9 +21317,37 @@ fn emit_candidate_invoke_bound_host_method(sub: CliSubcommandRow, method: String
     "    }\n")
 }
 
-// The candidate host bodies that are not yet moved behind an emitted boundary keep their located
-// refusal and exit 2. run_verb renders through here unchanged (it is also a CliDelegatesToHostFn but
-// has no emitted renderer yet -- a later finding).
+// THE run_verb HOST BODY IS NO LONGER A CANDIDATE REFUSAL (emitter-produces-main-rs, finding 3). It is
+// emitted verbatim so the candidate main.rs carries the SAME delegation the retained seed host body does:
+// `run_verb(&source_roots, &functions, entry.as_deref(), self.dry_run, &args).apply()` -- the free run verb
+// over the bound fields (the entry Option passed by as_deref, dry_run plumbed through CandidateCliHost as
+// main() sets it from cli.dry_run) and the apply that ends the process, byte-equal (modulo formatting) to
+// the committed body. Field names and types come from modeled_subcommand_bound_fields /
+// cli_dispatch_field_type, so host and surface cannot drift. The free run_verb it delegates to, and the
+// main() instrumentation that consumes the parse, arrive with findings E and B/F; standalone compilation of
+// the emitted candidate main.rs is restored at the handback.
+fn emit_candidate_run_host_method(sub: CliSubcommandRow, method: String) -> String {
+  let fields = modeled_subcommand_bound_fields(sub: sub)
+  let sig_fields = fields |> map(field => concat("        ", concat(field, concat(": ", concat(cli_dispatch_field_type(sub: sub, field: field), ",\n"))))) |> join(separator: "")
+  concat(
+    "    fn ", method, "(\n",
+    "        &self,\n",
+    sig_fields,
+    "    ) -> ! {\n",
+    "        run_verb(\n",
+    "            &source_roots,\n",
+    "            &functions,\n",
+    "            entry.as_deref(),\n",
+    "            self.dry_run,\n",
+    "            &args,\n",
+    "        )\n",
+    "        .apply()\n",
+    "    }\n")
+}
+
+// A host body not yet moved behind an emitted boundary keeps its located refusal and exit 2. All four
+// current host methods (compile, stage0_verb, invoke_bound_target_producer, run_verb) now have renderers,
+// so this arm is reached only by a body a FUTURE finding has not yet moved.
 fn emit_candidate_refusal_host_method(method: String, params: String, verb: String) -> String {
   concat(
     "    fn ", method, "(&self", if params == "" { "" } else { concat(", ", params) }, ") -> ! {\n",
@@ -22482,14 +22513,26 @@ fn emit_main_rs(modules: List<TypedModule>, has_services: Bool, crate_name: Stri
     concat(emit_main_pipeline_fns(crate_name: crate_name, pipeline_module: pipeline_module), emit_candidate_cli_host(crate_name: crate_name)),
     concat(
       "fn main() {\n",
-      "    let mut command = <", crate_name, "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command().version(env!(\"GUNBC_BUILD_IDENTITY\"));\n",
-      "    let mut matches = command.clone().get_matches();\n",
-      "    let cli = match <", crate_name, "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(&mut matches) {\n",
-      "        Ok(cli) => cli,\n",
-      "        Err(error) => error.format(&mut command).exit(),\n",
-      "    };\n",
+      "    ", crate_name, "::cli_run::pre_entry_phase::record_invocation_start();\n",
+      "    ", crate_name, "::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);\n",
+      "    let cli = parse_cli();\n",
       "    let host = CandidateCliHost {\n        dry_run: cli.dry_run,\n    };\n",
       "    ", crate_name, "::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)\n",
+      "}\n\n",
+      "const GUNBC_BUILD_IDENTITY: &str = env!(\"GUNBC_BUILD_IDENTITY\");\n\n",
+      "fn cli_command() -> clap::Command {\n",
+      "    <", crate_name, "::gunbc_cli_dispatch_generated::Cli as clap::CommandFactory>::command()\n",
+      "        .version(GUNBC_BUILD_IDENTITY)\n",
+      "}\n\n",
+      "fn parse_cli() -> ", crate_name, "::gunbc_cli_dispatch_generated::Cli {\n",
+      "    let mut command = cli_command();\n",
+      "    let mut matches = command.clone().get_matches();\n",
+      "    match <", crate_name, "::gunbc_cli_dispatch_generated::Cli as clap::FromArgMatches>::from_arg_matches_mut(\n",
+      "        &mut matches,\n",
+      "    ) {\n",
+      "        Ok(cli) => cli,\n",
+      "        Err(error) => error.format(&mut command).exit(),\n",
+      "    }\n",
       "}\n"), "\n",
     emit_main_diagnostic_fns(crate_name: crate_name)
   )
@@ -22506,7 +22549,7 @@ fn emit_retained_host_main_mod_uses(crate_name: String, pipeline_module: String)
     "use ", crate_name, "::", pipeline_mod, "::PipelineResult;\n",
     "use ", crate_name, "::", core_mod, "::", "{",
     "\n    diagnostic_to_message, diagnostic_to_span,\n",
-    "    byte_to_line_col, source_line_at, NewlineIndex, render_span_location, located_span_of,\n",
+    "    byte_to_line_col, source_line_at, NewlineIndex,\n",
     "    CompilerDiagnostic,\n",
     "}", ";\n",
     "use ", crate_name, "::cli_run;\n",
@@ -25466,7 +25509,7 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "            d.module_name.clone()\n",
     "        }\n",
     "    } else {\n",
-    "        ", core_mod, "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n",
+    "        ", crate_name, "::", core_mod, "::render_span_location(span.clone(), Rc::new(index_map.clone()))\n",
     "    };\n",
     "\n",
     "    if location.is_empty() {\n",
@@ -25481,7 +25524,7 @@ fn emit_main_diagnostic_fns(crate_name: String) -> String {
     "            // the authority, so the caret cannot drift away from the location printed above\n",
     "            // it. No located span, no excerpt: a caret at a column we do not know is the\n",
     "            // fabricated position this whole block exists to stop.\n",
-    "            let located = ", core_mod, "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n",
+    "            let located = ", crate_name, "::", core_mod, "::located_span_of(span.clone(), Rc::new(index_map.clone()));\n",
     "            if let Some(at) = located.as_ref() {\n",
     "            let line_text = source_line_at(idx.clone(), at.start_line);\n",
     "            let line_num = format!(\"{}\", at.start_line);\n",

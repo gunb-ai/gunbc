@@ -13,9 +13,13 @@ use std::time::Instant;
 
 use v1_compiler::cli_run::workspace_root;
 use v1_compiler::std_types::SourceSpan;
+use v1_compiler::v1_compiler_compile::{parse_frontend_files, FrontendAccum, SourceFile};
 use v1_compiler::v1_compiler_parse::ParseResult;
 use v1_compiler::v1_compiler_tokenize::{source_code_point, source_len, SourceRef};
-use v1_compiler::v1_rt::{reset_text_lookup_chars_walked, take_text_lookup_chars_walked};
+use v1_compiler::v1_rt::{
+    reset_host_text_chars_conversions, reset_text_lookup_chars_walked,
+    take_host_text_chars_conversions, take_text_lookup_chars_walked,
+};
 use v1_compiler::v1_std_core::{
     build_newline_index, diagnostic_to_message, diagnostic_to_span, source_text_at, InferredNode,
     Token, TokenShape,
@@ -948,6 +952,396 @@ fn keyword_as_field_name_forbidden() {
     }
 }
 
+// =============================================================================================
+// THE ONE-CONVERSION CONTROL -- roadmap row `v1-source-chars-converted-once`
+// (debt-payoff, owner parse; carrier src/v1/01_tokenize.dag).
+//
+// WHAT THE ROW CLAIMS: v1 tokenization and newline-index construction each converted the same
+// source text to characters, so every ingested file paid that conversion twice. The fix converts
+// once, in the lex, and the newline index is folded over the characters carried out on the lexical
+// artifact (`V1LexArtifact::source_chars` -> `v1_std_core::newline_index_from_chars`).
+//
+// WHY A COUNT, AND NOT A VALUE OR A POINTER: `chars` is a pure function of the text, so the fixed
+// route and the defective one answer IDENTICAL values -- no value-level pin can tell "the index
+// consumed the lex's characters" from "the index converted the text again", and a witness built only
+// on values cannot go RED at a production-only revert (gunbc.design_argument::fail_closed).
+// Allocation identity was tried first and cannot reach the route either: the ingest route publishes
+// `FrontendAccum { parse_results, module_inputs, newline_indices, intern_table, occurrence_allocator }`
+// and `Token` is `{ text, span, shape }`, so nothing published carries the lex's list -- a witness
+// comparing the route's index with the list from its OWN `tokenize_artifact` call was comparing two
+// different conversions and refused at the fixed head. Publishing the artifact so a test could see it
+// would be a production field whose only reader is the test. What CAN discriminate is how many times
+// the route converted, so claim (c) counts conversions at the two sites that convert, through the
+// registered measurement builtin `record_host_text_chars_conversion` (see claim (c)'s comment for its
+// homes). It rides the existing `text_lookup_work_counter` feature and emits to nothing without it;
+// claim (c) calibrates the instrument before it trusts a reading, so a build without the feature
+// refuses rather than passing on a zero.
+//
+// WHY THESE FIXTURES AND NOT THE CORPUS: the control is about the SHAPES under which a converted
+// character list could diverge from the text it came from -- line breaks inside and at the edges,
+// a carriage return before each line feed, code points above ASCII, and the empty source -- and
+// nothing else. A corpus sweep would measure the same property once per file at no added verdict
+// (gunbc.design_argument::minimize_redundancy), so this is bounded by design: five files.
+//
+// HOW TO RUN IT (the feature is what makes the counter non-constant):
+//   cargo build --release -p v1-compiler --features text_lookup_work_counter \
+//     --bin parse_witness --target-dir target
+//   target/release/parse_witness --suite source_chars
+// Executed by hand as this row's acceptance evidence; gunbc CI executes no claims, and this suite
+// is in neither `floor` nor `perf` nor `all`, so no existing claim's contents moved.
+
+/// One fixture: the file name it is ingested under, its bytes, and whether the route is EXPECTED
+/// to parse it. `expected_parse` is asserted, not assumed: a fixture that silently stopped parsing
+/// would shrink the work the route does without failing a claim.
+struct SourceCharsFixture {
+    file: &'static str,
+    source: &'static str,
+    expected_parse: bool,
+}
+
+fn source_chars_fixtures() -> Vec<SourceCharsFixture> {
+    vec![
+        SourceCharsFixture {
+            file: "sc_multiline.dag",
+            source: "module sc_multiline\n\nfn one() -> Int { 1 }\n\nfn two() -> Int { 2 }\n\nfn three() -> Int { 3 }\n",
+            expected_parse: true,
+        },
+        SourceCharsFixture {
+            file: "sc_crlf.dag",
+            source: "module sc_crlf\r\n\r\nfn four() -> Int { 4 }\r\n\r\nfn five() -> Int { 5 }\r\n",
+            // MEASURED, not assumed: the route REFUSES this source. The lexer does not skip a bare
+            // carriage return, so the parser meets a `\r` token where an item declaration belongs and
+            // answers `ParseError { message: "expected item declaration (alias, type, fn, service,
+            // resource, data, extern, pattern, interface)", span: { file: "sc_crlf.dag", start: 14,
+            // end: 15 } }` — main's behaviour, unchanged by this row (the parse stage is untouched
+            // here, and claim (b) pins that the newline index over these bytes is identical to the
+            // two-conversion construction, which is what this fixture is in the suite FOR: a `\r\n`
+            // pair must count as one line break, not two). Recorded as an observation on the PR.
+            expected_parse: false,
+        },
+        SourceCharsFixture {
+            file: "sc_non_ascii.dag",
+            source: "module sc_non_ascii\n\ndata note: String = \"\u{1f7e1} section \u{00df} \u{65e5}\u{672c}\u{8a9e}\"\n\nfn six() -> Int { 6 }\n",
+            expected_parse: true,
+        },
+        SourceCharsFixture {
+            file: "sc_empty.dag",
+            source: "",
+            expected_parse: false,
+        },
+        SourceCharsFixture {
+            file: "sc_trailing_newline.dag",
+            source: "module sc_trailing_newline\n\nfn seven() -> Int { 7 }\n\n\n",
+            expected_parse: true,
+        },
+    ]
+}
+
+/// The ONE digest used by this suite: the rows of a control, each terminated so a boundary between
+/// rows cannot be forged by moving a character from one row to the next.
+fn source_chars_digest(rows: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for row in rows {
+        hasher.update(row.as_bytes());
+        hasher.update([0u8]);
+    }
+    hex::encode(hasher.finalize())
+}
+
+fn token_rows(tokens: &im::Vector<Rc<Token>>) -> Vec<String> {
+    tokens
+        .iter()
+        .map(|token| {
+            format!(
+                "{:?}\t{}\t{}\t{}\t{:?}",
+                token.text, token.span.file, token.span.start, token.span.end, token.shape
+            )
+        })
+        .collect()
+}
+
+fn newline_index_rows(index: &v1_compiler::v1_std_core::NewlineIndex) -> Vec<String> {
+    vec![
+        format!("file\t{}", index.file),
+        format!("offsets\t{:?}", index.offsets),
+        format!("char_codes\t{:?}", index.char_codes),
+    ]
+}
+
+/// The ingest route itself -- the production function the row's handback is about, not a stand-in
+/// for it: one call ingests every fixture, exactly as the front end ingests a batch.
+fn source_chars_ingest(fixtures: &[SourceCharsFixture]) -> Rc<FrontendAccum> {
+    let sources: im::Vector<Rc<SourceFile>> = fixtures
+        .iter()
+        .map(|fixture| {
+            Rc::new(SourceFile {
+                path: fixture.file.to_string(),
+                content: fixture.source.to_string(),
+            })
+        })
+        .collect();
+    parse_frontend_files(
+        Rc::new(sources),
+        v1_compiler::v1_std_core::empty_intern_table(),
+        v1_compiler::std_occurrence_identity::occurrence_id_allocator_initial(),
+    )
+}
+
+/// The pinned token digests, one per fixture. Provenance: measured by THIS suite on the fixed
+/// tree, and re-measured by the same suite on the pre-fix tree at the probe commit
+/// red-control/v1-source-chars-converted-once -- where claims (a) and (b) must pass against these
+/// same constants. That pair, not the pinning, is what makes "tokens and newline indices identical
+/// before and after" a checked fact; a change to what the lex produces moves one of these and
+/// refuses this suite (the row's out_of_scope is "Changing token or index semantics").
+fn golden_token_digest(file: &str) -> &'static str {
+    match file {
+        "sc_multiline.dag" => "6971944d5ffc4ed976fcb0dfc0e801d76552b9606b4e2eda30e99e15adc03ca5",
+        "sc_crlf.dag" => "f715de0f31b1b182505522ae340bf2adaee9be434be888399792293d9b852930",
+        "sc_non_ascii.dag" => "f759389d4541aad29a2bee56367623be1767093007a3d163af47555499e56546",
+        "sc_empty.dag" => "7d3514590746b4ea07302b5ccb207ead8ec3e1a751ced21d9840b85532b257e2",
+        "sc_trailing_newline.dag" => {
+            "ecbc54f838832c04afb864902988221559031509bb5617f6bd7f3e026979c94d"
+        }
+        other => panic!("no golden token digest is pinned for {other}"),
+    }
+}
+
+/// The pinned newline-index digests, same provenance as the token goldens: offsets and character
+/// codes per file.
+fn golden_newline_index_digest(file: &str) -> &'static str {
+    match file {
+        "sc_multiline.dag" => "4efb9f726c93a7262c39c1bde04120b93a4b671e6cba1c3f754494a2884b25e0",
+        "sc_crlf.dag" => "79899d8b38104b1ea2e2b7076b9108507440eec802ad5b1598e779e7acd37b63",
+        "sc_non_ascii.dag" => "2765cd38f3fcdaf42cbb8662e2eb3dda9c2816a0585488acc6262d83bcbd74bb",
+        "sc_empty.dag" => "fe391189809423be745391f1f1e42fb5486c4b2994a2a3e0cff4beedb8d7a4cb",
+        "sc_trailing_newline.dag" => {
+            "67ec2e5dc6c31f7822544a5b5195a4e2646cdde70928fae758a7df98583d3bdf"
+        }
+        other => panic!("no golden newline-index digest is pinned for {other}"),
+    }
+}
+
+/// CLAIM (a) -- TOKENS IDENTICAL BEFORE AND AFTER. The tokens the ingest route parses are the
+/// artifact's, so the artifact's tokens are what "before" and "after" must agree on.
+///
+/// Every fixture is measured before the claim refuses: a claim that stopped at the first fixture
+/// would report one digest per run, and the digests it pins are read off the tree, not guessed.
+fn source_chars_tokens_identical() {
+    let mut mismatched: Vec<String> = Vec::new();
+    for fixture in source_chars_fixtures() {
+        let artifact = v1_compiler::v1_compiler_tokenize::tokenize_artifact(
+            fixture.source.to_string(),
+            fixture.file.to_string(),
+            v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
+        );
+        let measured = source_chars_digest(&token_rows(&artifact.tokens));
+        let golden = golden_token_digest(fixture.file);
+        eprintln!(
+            "MEASURE source_chars_tokens_identical {}: digest {measured} ({} tokens), pinned {golden}",
+            fixture.file,
+            artifact.tokens.len()
+        );
+        if measured != golden {
+            mismatched.push(format!(
+                "{}: the lex changed its tokens: digest {measured}, pinned {golden} ({} tokens)",
+                fixture.file,
+                artifact.tokens.len()
+            ));
+        } else {
+            eprintln!(
+                "PASS source_chars_tokens_identical {}: {} tokens, digest {}",
+                fixture.file,
+                artifact.tokens.len(),
+                &measured[..16]
+            );
+        }
+    }
+    if !mismatched.is_empty() {
+        panic!("{}", mismatched.join("\n"));
+    }
+}
+
+/// CLAIM (b) -- NEWLINE INDICES IDENTICAL BEFORE AND AFTER, AND EQUAL TO THE TWO-CONVERSION
+/// RESULT. Two readings, both required:
+///   b1 the index the ROUTE produced equals the result of the two-conversion construction
+///      `build_newline_index(file, source)` (the wrapper that converts its own text), and
+///   b2 it equals the index folded over THAT file's own characters, and over the characters the
+///      lex converted -- one list, read by both consumers.
+fn source_chars_newline_indices_identical() {
+    let fixtures = source_chars_fixtures();
+    let accum = source_chars_ingest(&fixtures);
+    if accum.newline_indices.len() != fixtures.len() {
+        panic!(
+            "the route produced {} newline indices for {} files",
+            accum.newline_indices.len(),
+            fixtures.len()
+        );
+    }
+    let mut refused: Vec<String> = Vec::new();
+    for (position, fixture) in fixtures.iter().enumerate() {
+        let route_index = &accum.newline_indices[position];
+        let two_conversion =
+            build_newline_index(fixture.file.to_string(), fixture.source.to_string());
+        if route_index.offsets != two_conversion.offsets
+            || route_index.char_codes != two_conversion.char_codes
+        {
+            refused.push(format!(
+                "{}: the route's newline index differs from the two-conversion result: route offsets {:?} char_codes {:?}, two-conversion offsets {:?} char_codes {:?}",
+                fixture.file,
+                route_index.offsets,
+                route_index.char_codes,
+                two_conversion.offsets,
+                two_conversion.char_codes
+            ));
+        }
+        let artifact = v1_compiler::v1_compiler_tokenize::tokenize_artifact(
+            fixture.source.to_string(),
+            fixture.file.to_string(),
+            v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
+        );
+        if route_index.char_codes != artifact.source_chars {
+            refused.push(format!(
+                "{}: the index's characters are not the characters the lex converted",
+                fixture.file
+            ));
+        }
+        let measured = source_chars_digest(&newline_index_rows(route_index));
+        let golden = golden_newline_index_digest(fixture.file);
+        eprintln!(
+            "MEASURE source_chars_newline_indices_identical {}: digest {measured} ({} offsets, {} characters, route==two-conversion==lex's own characters), pinned {golden}",
+            fixture.file,
+            route_index.offsets.len(),
+            route_index.char_codes.len()
+        );
+        if measured != golden {
+            refused.push(format!(
+                "{}: the newline index changed: digest {measured}, pinned {golden}",
+                fixture.file
+            ));
+        } else {
+            eprintln!(
+                "PASS source_chars_newline_indices_identical {}: {} offsets, {} characters, digest {}",
+                fixture.file,
+                route_index.offsets.len(),
+                route_index.char_codes.len(),
+                &measured[..16]
+            );
+        }
+    }
+    if !refused.is_empty() {
+        panic!("{}", refused.join("\n"));
+    }
+}
+
+/// CLAIM (c) -- ONE CONVERSION PER SOURCE FILE ON THE INGEST ROUTE.
+///
+/// WHAT IT HAS TO SEE, AND WHY ONLY A COUNT CAN. `chars` is a pure function of the text, so a route
+/// that folds the newline index over the lex's converted list and a route that converts the text
+/// again publish EQUAL values: claims (a) and (b) can pin those values but cannot tell the two
+/// routes apart, and no pinning makes them able to. The other candidate was allocation identity
+/// (`Rc::ptr_eq` on the index's list against the lex's) -- first draft, then dropped: nothing the
+/// ingest route publishes carries the lex's list. `parse_frontend_files` publishes
+/// `FrontendAccum { parse_results, module_inputs, newline_indices, intern_table, occurrence_allocator }`
+/// and `Token` is `{ text, span, shape }`; `SourceRef.source_chars` exists inside the lex and is not
+/// published with the tokens, so a witness holding its own `tokenize_artifact` answer is holding a
+/// DIFFERENT conversion, and the pointer test refused at the fixed head on every fixture. Publishing
+/// the artifact to make it observable would be a production field whose only reader is the test.
+/// So the claim counts the conversions, at the two sites that can convert host text into characters:
+/// the lex (`tokenize_artifact` in src/v1/01_tokenize.dag, the one conversion the route should pay
+/// per file) and the text-input wrapper (`build_newline_index` in src/v1/00_core.dag, which converts
+/// because it is handed text). One conversion per file is the handback; two per file is the probe.
+///
+/// THE COUNTER IS A REGISTERED BUILTIN, NOT A TEST-LOCAL HACK. `record_host_text_chars_conversion()`
+/// is a zero-argument, Unit-result measurement effect following `record_source_chars_index_lookup`
+/// home for home -- the builtin signature table (src/v1/04_method.dag), the primitive registry's
+/// free-call names (dag/std/primitives.dag), the Rust emit recipe's bridge row
+/// (dag/extdeps/languages/rust/emit.dag), its egress disposition
+/// (dag/gunbc/primitive_egress/dispositions_text.dag, category MeasurementEffect), the interpreter's
+/// dispatch roster (dag/gunbc/v1/v1_interpreter_primitive_surface.dag) and the emitted body
+/// (src/v1/runtime_rust.dag). It lives in the SAME existing `text_lookup_work_counter` cargo feature
+/// as the four walkers above, so with the feature off the emitted call is an empty function and the
+/// seed pays nothing. THIS SUITE IS THAT COUNTER'S ONLY CONSUMER, which is what the row in the
+/// egress dispositions names.
+fn source_chars_ingest_converts_once() {
+    let fixtures = source_chars_fixtures();
+
+    // CALIBRATION, not a fallback. A count of zero would otherwise mean either "the route converted
+    // nothing" or "this binary was built without the instrument, so every count reads zero" — and a
+    // zero from the second cause would PASS this claim, because a route that converted everything
+    // twice also differs from zero. So the claim first asks the instrument to count a conversion it
+    // can see: the text-input wrapper on one string. Nothing is asserted about the route before the
+    // instrument has answered with the one reading that construction can have.
+    reset_host_text_chars_conversions();
+    let _ = build_newline_index(
+        "source_chars_calibration.dag".to_string(),
+        "module calibration\n".to_string(),
+    );
+    let calibration = take_host_text_chars_conversions();
+    if calibration != 1 {
+        panic!(
+            "source_chars_ingest_converts_once: the conversion instrument did not answer -- building \
+             the newline index over one text source counted {calibration} conversions, and one is the \
+             only honest reading of a wrapper that converts what it is handed. Rebuild this witness \
+             with the existing instrument feature: cargo build --release -p v1-compiler --features \
+             text_lookup_work_counter --bin parse_witness",
+        );
+    }
+
+    reset_host_text_chars_conversions();
+    let accum = source_chars_ingest(&fixtures);
+    let conversions = take_host_text_chars_conversions();
+
+    let mut refused: Vec<String> = Vec::new();
+    if accum.newline_indices.len() != fixtures.len() {
+        panic!(
+            "the route published {} newline indices for {} fixture sources; it publishes exactly one \
+             per source file, so pairing one conversion per file with the file count would be unfounded",
+            accum.newline_indices.len(),
+            fixtures.len()
+        );
+    }
+    if conversions != fixtures.len() as u64 {
+        refused.push(format!(
+            "the ingest route converted its {} fixture sources to characters {} times: one conversion \
+             per source file is the handback, so a route that pays {} either converts a source its lex \
+             already converted or skipped a conversion the route owes",
+            fixtures.len(),
+            conversions,
+            conversions
+        ));
+    } else {
+        eprintln!(
+            "PASS source_chars_ingest_converts_once: {} fixture sources ingested, {} conversions \
+             counted at the lex and the newline-index wrapper -- one per file",
+            fixtures.len(),
+            conversions
+        );
+    }
+
+    for (position, fixture) in fixtures.iter().enumerate() {
+        let parsed = &accum.parse_results[position];
+        let parsed_ok = parsed.error.is_none() && parsed.module.is_some();
+        if parsed_ok != fixture.expected_parse {
+            refused.push(format!(
+                "{}: expected_parse {} but the route answered error={} module={}{}",
+                fixture.file,
+                fixture.expected_parse,
+                parsed.error.is_some(),
+                parsed.module.is_some(),
+                parsed
+                    .error
+                    .as_ref()
+                    .map(|e| format!(" diagnostic {:?}", e.diagnostic))
+                    .unwrap_or_default()
+            ));
+        }
+    }
+    if !refused.is_empty() {
+        panic!("{}", refused.join("\n"));
+    }
+}
+
 fn floor_suite() -> Vec<WitnessCase> {
     vec![
         ("fn_lambda_syntax", fn_lambda_syntax),
@@ -1076,6 +1470,23 @@ fn perf_suite() -> Vec<WitnessCase> {
     ]
 }
 
+fn source_chars_suite() -> Vec<WitnessCase> {
+    vec![
+        (
+            "source_chars_tokens_identical",
+            source_chars_tokens_identical,
+        ),
+        (
+            "source_chars_newline_indices_identical",
+            source_chars_newline_indices_identical,
+        ),
+        (
+            "source_chars_ingest_converts_once",
+            source_chars_ingest_converts_once,
+        ),
+    ]
+}
+
 fn all_suite() -> Vec<WitnessCase> {
     let mut tests = floor_suite();
     tests.extend(perf_suite());
@@ -1107,8 +1518,13 @@ fn main() -> ExitCode {
     let tests: Vec<WitnessCase> = match suite_name.as_str() {
         "floor" => floor_suite(),
         "perf" => perf_suite(),
+        "source_chars" => source_chars_suite(),
         "all" => all_suite(),
-        other => return fail(format!("unknown suite {other:?}; expected floor|perf|all")),
+        other => {
+            return fail(format!(
+                "unknown suite {other:?}; expected floor|perf|source_chars|all"
+            ))
+        }
     };
 
     run_suite(&tests)
