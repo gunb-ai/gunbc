@@ -190,7 +190,11 @@ import gunbc.live_deploy.deployment_execution_lease {
   deployment_execution_lease_entry_gate,
   deployment_execution_lease_child_role_env,
   deployment_execution_lease_self_digest_env,
+  DeploymentExecutionInstallAuthority,
+  DeploymentInstallAuthority,
+  NoInstallAuthority,
 }
+import extdeps.sudo.elevation { sudo_program }
 import std.integer { int_to_decimal_string }
 import gunbc.clock_read { clock_now_probed_at_or_unknown }
 import extdeps.languages.json.emit { serialize_json }
@@ -1538,6 +1542,19 @@ fn live_deploy_deployment_execution_gate(
       live_deploy_base_root_owner_ci_job_user,
       spec.service.service_user,
     ],
+    // THE INSTALL AUTHORITY (side-chat #17857 P1-1): these entries are dispatched through the deploy
+    // workflow under ci_deploy_srv1_access — LocalShell with the sudo -n roster the deployment SETUP
+    // itself installs with. That is the authority the lock's first publication rides: the gate may
+    // publish once, after the acquire-only bind refused an absent claim, and the published identity is
+    // the two install principals' (owner root, group the CI job user — the SAME rows the base-root
+    // owner list names above, never a fourth literal). No new privileged effect: sudo -n with the
+    // grants the setup already holds, and the pair-delivery service user — which is NOT a party here —
+    // binds only, never publishes.
+    install_authority: DeploymentInstallAuthority {
+      elevated_program: sudo_program(),
+      owner_user: live_deploy_base_root_owner_root,
+      owner_group: live_deploy_base_root_owner_ci_job_user,
+    },
     self_digest: shell.Env.Get(name: deployment_execution_lease_self_digest_env as String).value,
   )
 }
@@ -1602,8 +1619,9 @@ fn live_deploy_retract_prod_role_transaction_wet() -> ProcessExit {
 // THE RETRACTION VERDICT FOLD, production-consumed by the retraction entry and named for witnessing
 // (the claim mutates THIS fold's arms; the apply fold above is a separate claim surface). NotPairDelivered
 // proceeds UNLOCKED — the pre-flip arm, where no pair-delivery timer exists to race; the flip is what
-// makes PairDelivered the lease-bearing arm, and the manager-ruled tested pair is: PairDelivered mints
-// under the lease, NotPairDelivered applies/retracts unchanged byte-for-byte.
+// makes PairDelivered the lease-bearing arm, and the manager-ruled tested pair is: PairDelivered ACQUIRES
+// the published claim (acquire-only everywhere — the gate publishes only under install authority, never the
+// bind), NotPairDelivered applies/retracts unchanged byte-for-byte.
 fn live_deploy_retraction_gate_verdict_exit(
   deployment: DesiredDeployment,
   verdict: DeploymentExecutionEntryVerdict,

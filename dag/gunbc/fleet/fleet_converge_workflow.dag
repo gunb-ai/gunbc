@@ -2485,6 +2485,37 @@ fn fleet_converge_receipt_upload_step(id: String, name: String, artifact: String
   }
 }
 
+// THE OPTIONAL SIBLING: a receipt upload that ADMITS THE EMPTY SUCCESS (side-chat #17857 P1-3). The
+// shared uploader's AbsenceRefused is right for the plan and apply transactions, whose folds owe a
+// document on EVERY arm. The retraction transaction's fold writes its classified refusal document on every
+// REFUSAL arm — contention, outer failure, entry refusal, each witnessed with its own claim — and its
+// SUCCESS arm is the fenced child's own exit: a completed retraction is witnessed by the transaction's
+// exit status, the live pointer it moved, and the activation proof the child publishes, not by a fold
+// document. With AbsenceRefused the job would fail AFTER success — a contract that contradicts the fold
+// it uploads for. AbsenceExpected therefore means exactly one thing here: the honest-empty-success arm
+// (no fold verdict was ever written); a present directory still uploads every document, so refusal
+// behaviour, retention, and the artifact name are unchanged.
+fn fleet_converge_optional_receipt_upload_step(id: String, name: String, artifact: String, path: String, if_condition: String) -> Step {
+  UsesStep {
+    name: Present { value: name },
+    id: Present { value: id },
+    uses: upload_artifact_action,
+    with: Present {
+      value: workflow_artifact_upload_with(
+        name: artifact,
+        path: path,
+        retention_days: Present { value: 90 },
+        compression_level: Present { value: 0 },
+        absence: AbsenceExpected,
+      )
+    },
+    env: none,
+    if_condition: Present { value: if_condition },
+    continue_on_error: none,
+    timeout_minutes: Present { value: gunbc_ci_artifact_transfer_step_timeout_minutes }
+  }
+}
+
 fn fleet_converge_guest_image_observe_step() -> Outcome<Step> {
   bind_outcome(
     o: gunbc_ci_runner_guest_image_observe_invoke(),
@@ -5993,10 +6024,19 @@ fn fleet_converge_deployment_retraction_job() -> Outcome<Job> {
         ],
           fleet_converge_srv1_root_mutation_approval_steps(selects: []),
           [
-          fleet_converge_checkout_verify_step(if_condition: none),
+          // NO PLAN-RECEIPT CHECKOUT VERIFIER HERE (side-chat #17857 P1-2): the shared verifier's
+          // contract is 'the checkout equals the PLAN RECEIPT's revision' (fleet_converge_plan_revision
+          // ::verify_descending_main_at_plan_revision) and a retraction dispatch carries no plan receipt
+          // — with it in the job, a clean retraction would die at that step before reaching the fold.
+          // The retraction's ACTUAL revision contract is the one its sibling manual root-mutation jobs
+          // (microvm controller install, approval broker dark install) carry: the prelude checks out the
+          // dispatched ref, and ci_release_bins_download + unpack_verify pin the EXECUTING binary to the
+          // release the same run built — the fold, the receipts and the lease all run under that pinned
+          // image. The verifier itself is untouched for the plan-bound modes, where the refusal it
+          // raises against a missing plan receipt is exactly right.
           fleet_converge_host_budget_preflight_step(),
           fleet_converge_deployment_retraction_step(),
-          outcome_accepted(value: fleet_converge_receipt_upload_step(
+          outcome_accepted(value: fleet_converge_optional_receipt_upload_step(
           id: "retraction_receipt_upload",
           name: "Upload live-deploy retraction receipt documents",
           artifact: gunbc_live_deploy_receipt_artifact_name,

@@ -41,17 +41,10 @@ import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
 import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_link_create_new,
-  FilesystemLinked,
-  FilesystemLinkTargetOccupied,
-  FilesystemLinkCrossDevice,
-  FilesystemLinkRefused,
-  FilesystemLinkKindUnrecognized,
-}
-import extdeps.access.posix { FileMode, PermissionBits, file_mode_bits }
-import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture }
+import extdeps.access.posix { FileMode, PermissionBits, file_mode_octal }
+import gunbc.command_runner { process_outcome_admitted, run_shell_command_capture, run_shell_command_stdin_local }
+import std.process { ExitSuccess }
+import extdeps.sudo.elevation { sudo_non_interactive_flag }
 import std.optional { Optional, Present, Absent }
 import std.list { list_member }
 import std.coercion { unicode_scalar_fold }
@@ -510,87 +503,134 @@ fn deployment_execution_lease_stage_path(lock_path: NonEmptyStr, token: NonEmpty
   concat(concat(lock_path as String, ".stage."), token as String)
 }
 
+// THE INSTALL AUTHORITY THE SHARED GATE MAY USE (side-chat #17857 P1-1). Publication of the lock's FIRST
+// claim is the deployment SETUP's act under its EXISTING install privileges — the sudo -n roster the
+// dispatched transaction entries already carry (operator ruling 2026-12-12: no new privileged effect, no
+// one-time root step). Entries bound to ci_deploy_srv1_access carry DeploymentInstallAuthority with the
+// elevation program and the published identity (owner root, group the CI job user — the two install
+// principals the bind's owner guard admits, reused from their ONE naming in gunbc.live_deploy.apply); the
+// timer's own bind and any session route carry NoInstallAuthority: they acquire, and an absent claim
+// refuses them, located, with nothing created.
+type DeploymentExecutionInstallAuthority
+  = DeploymentInstallAuthority { elevated_program: ProgramIdentity, owner_user: NonEmptyStr, owner_group: NonEmptyStr }
+  | NoInstallAuthority {}
+
+// WHETHER THE BIND REFUSAL IS OWED AN INSTALL-ARM PUBLICATION — the pure fork the gate consults, witnessed
+// directly so the authority split is a tested arm and not control flow nobody reaches.
+fn deployment_execution_lease_elevated_publish_owed(
+  first: DeploymentExecutionLeaseBind,
+  authority: DeploymentExecutionInstallAuthority,
+) -> Bool {
+  match first {
+    LeaseBound {} => false
+    BindRefused { cause: _ } =>
+      match authority {
+        NoInstallAuthority {} => false
+        DeploymentInstallAuthority { elevated_program: _, owner_user: _, owner_group: _ } => true
+      }
+  }
+}
+
 type DeploymentExecutionLeasePublish
   = PublishAdmitted {}
   | PublishRaceOccupied {}
   | PublishRefused { cause: NonEmptyStr }
 
-// THE PUBLICATION JUDGMENT, pure over the two hosts' answers (supplied in witnesses; production-consumed
-// by the publisher below). The stage-write refusal is classified by the HOST's error kind, never its
-// text: "already existed" is the stranded-name refusal (this invocation did not create that file and
-// will not delete a file it does not own — a fresh invocation derives a fresh private name), everything
-// else is a located refusal. The link outcomes are the modeled arms: linked, occupied (race), cross
-// device (impossible for a same-directory publication, so a located refusal), and any other classified
-// host refusal.
-fn deployment_execution_lease_publish_judgment(
-  write_success: Bool,
-  write_error: String,
-  write_error_kind: String,
-  link: FilesystemLinkCreateNew,
+// THE ELEVATED PUBLICATION'S argv, ONE kernel act per command through the caller-named elevation program.
+// Production names extdeps/sudo::sudo_program (sudo -n); a witness names a scratch stub beside the same
+// kernel acts. The words carry the "--" end-of-options guard the module's other kernel commands use; no
+// shell stands anywhere in this path, and no argv word is ever derived from another process's output.
+fn deployment_execution_lease_elevated_argv(program: ProgramIdentity, words: List<String>) -> ArgvCommand {
+  argv_command(program: program, arguments: list_append(left: [sudo_non_interactive_flag as String], right: words))
+}
+
+// THE PRIVATE STAGE DIRECTORY: the derived lock path plus ".stage." plus the PUBLISHING ENTRY'S VALIDATED
+// PID, created 0700 by this publication alone. A live collision at that name refuses (this pid is alive and
+// did not create it — refuse, never truncate, never adopt); a crash leaves a corpse named by a dead pid,
+// and the next invocation derives a fresh private name. The stage lives INSIDE the base root because the
+// publication is a same-filesystem hard link — the elevated sequence is exactly what makes that ground
+// writable regardless of who owns the base root.
+fn deployment_execution_lease_elevated_stage_dir(lock_path: NonEmptyStr, token: NonEmptyStr) -> String {
+  concat(concat(lock_path as String, ".stage."), token as String)
+}
+
+// THE PUBLICATION JUDGMENT, PURE over the sequence's exit classes and the destination's post-link probe
+// (production-consumed by the sequence below; the matrix is witnessed claim-for-claim). mkdir's non-zero is
+// the stranded/collision refusal; tee's, chown's and chmod's non-zeros are located refusals (a LEASE
+// IDENTITY may not be published with the wrong bytes, owner or mode — partial publication is never
+// adopted); ln WITHOUT -f is the kernel's own create-only guard: zero admits, non-zero is decided by the
+// FRESH PROBE — a present destination is the race/already-published arm for the verify to judge by kernel
+// type and row (an occupied destination is never parsed out of an error message), an absent one is a
+// located refusal of a link that linked nothing. Cleanup is best effort everywhere: a corpse blocks
+// nothing (a fresh invocation derives a fresh name), a cleanup refusal is APPENDED to a refusal and
+// mutates an admission into nothing.
+fn deployment_execution_lease_elevated_publish_judgment(
+  mkdir_zero: Bool,
+  tee_zero: Bool,
+  chown_zero: Bool,
+  chmod_zero: Bool,
+  link_zero: Bool,
+  destination_present_after_link: Bool,
+  cleanup_zero: Bool,
 ) -> DeploymentExecutionLeasePublish {
-  if !write_success {
-    if write_error_kind == "already_exists" {
-      PublishRefused {
-        cause: "the private stage path is already occupied by a file this invocation did not create — a create-only writer never overwrites or unlinks a foreign stage (fail-closed; a fresh invocation derives a fresh private stage name)" as NonEmptyStr
-      }
-    } else {
-      PublishRefused {
-        cause: concat("staging the binding row was refused (host kind ", concat(write_error_kind, concat("): ", write_error))) as NonEmptyStr
-      }
-    }
+  if !mkdir_zero {
+    PublishRefused { cause: "the private elevated stage directory already exists or could not be created — the publication refuses rather than adopt or truncate a stage it did not create (fail-closed)" as NonEmptyStr }
+  } else if !tee_zero {
+    PublishRefused { cause: "staging the binding row through the elevated publication was refused by the host (fail-closed, nothing is linked)" as NonEmptyStr }
+  } else if !chown_zero {
+    PublishRefused { cause: "the elevated publication could not set the published identity's owner — a lease claim owned by anyone but the install principals would fail the acquisition's verify anyway, so a partial publication is refused rather than linked (fail-closed)" as NonEmptyStr }
+  } else if !chmod_zero {
+    PublishRefused { cause: "the elevated publication could not set the published identity's mode — a lease claim not readable by both writers of this deployment would fail the acquisition's verify anyway, so a partial publication is refused rather than linked (fail-closed)" as NonEmptyStr }
+  } else if link_zero {
+    PublishAdmitted {}
+  } else if destination_present_after_link {
+    // The race/already-published arm: the FRESH PROBE said a destination stands there, so the verify —
+    // kernel type then exact row — judges it. A cleanup failure here blocks nothing: the destination name,
+    // not the stage, is the lease, and a corpse carries a dead pid's name.
+    PublishRaceOccupied {}
+  } else if !cleanup_zero {
+    PublishRefused { cause: "the create-only link ran but named no destination and the private stage could not be cleaned either — written down as it is: the link published nothing and a corpse stands (fail-closed)" as NonEmptyStr }
   } else {
-    match link {
-      FilesystemLinked { path: _ } => PublishAdmitted {}
-      FilesystemLinkTargetOccupied { path: _ } => PublishRaceOccupied {}
-      FilesystemLinkCrossDevice { source: _, path: _ } =>
-        PublishRefused { cause: "the stage and the lock destination are the same directory, so the host reporting a cross-device link means the ground is not what the derivation said (fail-closed)" as NonEmptyStr }
-      FilesystemLinkRefused { path: _, kind: _, error: err } =>
-        PublishRefused { cause: concat("publishing the binding row was refused: ", err) as NonEmptyStr }
-      FilesystemLinkKindUnrecognized { path: _, observed: observed, error: _ } =>
-        PublishRefused { cause: concat("the publication refusal carries an error kind the host authority does not recognize: ", observed) as NonEmptyStr }
-    }
+    PublishRefused { cause: "the create-only link ran but named no destination — the publication published nothing (fail-closed)" as NonEmptyStr }
   }
 }
 
-// THE PUBLISHER (production route): two create-only effects through the modeled authority, one judgment.
-// THE STAGE IS OURS THE MOMENT THE CREATE-ONLY WRITE ADMITS IT, AND THE PUBLISHER OWNS ITS CLEANUP ON
-// EVERY ARM — a refusal to remove it is appended to the refusal cause (both facts, never one); on the
-// admitted and race arms a failed cleanup blocks nothing, because the DESTINATION NAME, not the stage,
-// is the lease. The stage write and the publication are separate modeled effects so each carries its own
-// host classification; there is deliberately no shell in this path.
-fn deployment_execution_lease_publish_lock(
+// THE ELEVATED SEQUENCE, production-consumed by the publisher: mkdir 0700, tee from stdin, chown, chmod,
+// the create-only ln, then rm + rmdir best effort. Each step's EXIT class feeds the pure judgment above;
+// no message text is parsed anywhere. tee echoes to the entry's stdout — the deployment's ground stays
+// silent and the bytes of the claim are verified from the destination afterwards, never trusted from here.
+fn deployment_execution_lease_elevated_publish_sequence(
+  program: ProgramIdentity,
+  stage_dir: NonEmptyStr,
+  stage_file: NonEmptyStr,
+  row: NonEmptyStr,
   lock_path: NonEmptyStr,
-  binding_row: NonEmptyStr,
-  stage_path: String,
+  owner_user: NonEmptyStr,
+  owner_group: NonEmptyStr,
+  mode_word: NonEmptyStr,
 ) -> DeploymentExecutionLeasePublish {
-  let wrote = Filesystem.WriteCreateNewWithMode(
-    path: stage_path,
-    content: concat(binding_row as String, "\n"),
-    mode: file_mode_bits(mode: deployment_execution_lease_lock_file_mode),
-  )
-  let linked = Filesystem.LinkCreateNew(source: stage_path, path: lock_path as String)
-  let judgment = deployment_execution_lease_publish_judgment(
-    write_success: wrote.success,
-    write_error: wrote.error,
-    write_error_kind: wrote.error_kind,
-    link: filesystem_link_create_new(
-      source: stage_path,
-      path: lock_path as String,
-      success: linked.success,
-      error: linked.error,
-      error_kind: linked.error_kind,
-    ),
-  )
-  let cleanup = Filesystem.Delete(path: stage_path)
-  match judgment {
-    PublishAdmitted {} => PublishAdmitted {}
-    PublishRaceOccupied {} => PublishRaceOccupied {}
-    PublishRefused { cause: cause } =>
-      if cleanup.success {
-        PublishRefused { cause: cause }
-      } else {
-        PublishRefused { cause: concat(cause, concat("; the private stage could not be removed either: ", cleanup.error)) as NonEmptyStr }
-      }
+  let mkdir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["mkdir", "-m", "0700", "--", stage_dir as String]), transport: LocalExec)
+  if !process_outcome_admitted(outcome: mkdir) {
+    deployment_execution_lease_elevated_publish_judgment(mkdir_zero: false, tee_zero: false, chown_zero: false, chmod_zero: false, link_zero: false, destination_present_after_link: false, cleanup_zero: true)
+  } else {
+    let tee = run_shell_command_stdin_local(command: deployment_execution_lease_elevated_argv(program: program, words: ["tee", "--", stage_file as String]), stdin_payload: concat(row as String, "\n"))
+    let chown = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["chown", "--", concat(concat(owner_user as String, ":"), owner_group as String), stage_file as String]), transport: LocalExec)
+    let chmod = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["chmod", "--", mode_word as String, stage_file as String]), transport: LocalExec)
+    let link = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["ln", "--", stage_file as String, lock_path as String]), transport: LocalExec)
+    let probe_now = deployment_execution_lease_path_probe(
+      read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+    )
+    let rm = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rm", "-f", "--", stage_file as String]), transport: LocalExec)
+    let rmdir = run_shell_command_capture(command: deployment_execution_lease_elevated_argv(program: program, words: ["rmdir", "--", stage_dir as String]), transport: LocalExec)
+    deployment_execution_lease_elevated_publish_judgment(
+      mkdir_zero: true,
+      tee_zero: match tee { ExitSuccess => true _ => false },
+      chown_zero: process_outcome_admitted(outcome: chown),
+      chmod_zero: process_outcome_admitted(outcome: chmod),
+      link_zero: process_outcome_admitted(outcome: link),
+      destination_present_after_link: match probe_now { PathPresentObserved { inode_identity: _, kind: _ } => true _ => false },
+      cleanup_zero: process_outcome_admitted(outcome: rm) && process_outcome_admitted(outcome: rmdir),
+    )
   }
 }
 
@@ -943,16 +983,18 @@ type DeploymentExecutionLeaseBind
   = LeaseBound {}
   | BindRefused { cause: NonEmptyStr }
 
-// ACQUISITION IS ACQUIRE-ONLY (operator ruling 2026-12-12, retraction lease adoption). The writers of a
-// deployment — the apply transaction, the retraction transaction, the pair-delivery timer — ACQUIRE the
-// published claim; NONE of them creates it. An absent lock at acquisition is a LOCATED REFUSAL, not a
-// licence to mint: the lock's first publication rides the deployment setup's existing install privileges
-// (deployment_execution_lease_publish_claim, consumed by the release-pair delivery entry BEFORE it wraps —
-// the one setup leg that necessarily runs lease-free, because publishing the claim is not executing the
-// deployment). This ordering is the guarantee the manager's condition asked for: the selector flips to
-// PairDelivered only inside the pair-delivery body, which the same entry wraps AFTER the claim is
-// published, so any PairDelivered apply/retraction finds the claim; one that does not is a broken or
-// tampered setup and refuses, located, unlocked, with zero effects.
+// ACQUISITION IS ACQUIRE-ONLY (operator ruling 2026-12-12, retraction lease adoption; side-chat #17857
+// P1-1). The writers of a deployment — the apply transaction, the retraction transaction, the pair-delivery
+// timer — ACQUIRE the published claim; NONE of them creates it. An absent lock at acquisition is a LOCATED
+// REFUSAL, not a licence to mint. The lock's first publication rides the DEPLOYMENT SETUP's existing install
+// privileges through the shared entry gate (deployment_execution_lease_publish_claim_elevated, consumed only
+// by entries that carry DeploymentInstallAuthority — the dispatched transaction entries under the sudo -n
+// roster the setup already runs with). It is NOT the pair-delivery unit's act: that unit runs as the
+// deployment's service user, which can neither stage into a root-owned 0755 base root nor own one that
+// passes the bind's owner guard (the reviewer's reproduction). The ordering that follows: the flip's first
+// PairDelivered acquisition finds NO claim, the gate publishes it once under the install authority and
+// re-binds; an entry without install authority refuses, located, with nothing created.
+
 fn deployment_execution_lease_bind(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
@@ -999,7 +1041,7 @@ fn deployment_execution_lease_bind(
               // writer silently self-authorize its own lease, or die at exit 91 in a root-owned 0755 base
               // root — the reviewer's reproduction. Neither is acquisition's business.
               BindRefused {
-                cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the pair-delivery install arm publishes it through the existing install privileges, and acquisition never mints (fail-closed, nothing was created)")) as NonEmptyStr
+                cause: concat("no lease claim is published at the derived path (", concat(lock_path as String, ") — the deployment setup has not published this deployment's claim; the shared gate publishes it exactly once under the deployment's existing install privileges (sudo -n, the setup's own sudo row), and acquisition never mints (fail-closed, nothing was created)")) as NonEmptyStr
               }
           }
       }
@@ -1007,71 +1049,82 @@ fn deployment_execution_lease_bind(
   }
 }
 
-// THE CLAIM PUBLICATION — the setup arm that rides the deployment's EXISTING install privileges (operator
-// ruling 2026-12-12: no new privileged effect, no one-time root step). Consumed by the release-pair
-// delivery entry BEFORE it builds any wrap: publication precedes the flip that makes PairDelivered the
-// lease-bearing mode, so every later acquisition (apply transaction, retraction transaction, the timer's
-// own bind) finds a published claim and takes THIS inode. Idempotent by judgment, not by luck: an
-// already-published claim is decided by the same verify the acquisition takes — the same row admits
-// (re-install, second publisher), a foreign row refuses, a directory or other object refuses by kernel
-// type, and nothing is ever unlinked or overwritten. Creation is the established-absence arm only:
-// private stage named by THIS invocation's validated pid, create-only through the modeled filesystem
-// authority, an occupied destination decided by the same verify — never by parsing an error message.
-fn deployment_execution_lease_publish_claim(
+// THE CLAIM PUBLICATION — the deployment setup's act under its EXISTING install privileges (operator
+// ruling 2026-12-12; side-chat #17857 P1-1). Consumed by the shared entry gate ONLY for entries that carry
+// DeploymentInstallAuthority, ONLY after the acquire-only bind refused an absent claim, and ONLY before any
+// wrap word exists: publication precedes the first acquisition ever succeeding, so every later
+// acquisition (apply transaction, retraction transaction, the timer's own bind) finds a published claim and
+// takes THIS inode. Idempotent by judgment, not by luck: an already-published claim is decided by the same
+// verify the acquisition takes — the same row admits (re-install, second publisher), a foreign row refuses,
+// a directory or other object refuses by kernel type, and nothing is ever unlinked or overwritten. The
+// stage is this invocation's private 0700 directory named by its validated pid; the link is the kernel's
+// own create-only ln; the post-link probe, not an error message, decides an occupied destination.
+fn deployment_execution_lease_publish_claim_elevated(
   lock_path: NonEmptyStr,
   host_identity: NonEmptyStr,
   deployment_name: NonEmptyStr,
   instance_id: NonEmptyStr,
   base_root: String,
   mint_token: NonEmptyStr,
+  authority: DeploymentExecutionInstallAuthority,
   allowed_base_root_owners: List<NonEmptyStr>,
 ) -> DeploymentExecutionLeaseBind {
-  match deployment_execution_lease_identity_values(
-    host_identity: host_identity,
-    deployment_name: deployment_name,
-    instance_id: instance_id,
-    base_root: base_root,
-  ) {
-    IdentityValuesRefused { cause: cause } => BindRefused { cause: cause }
-    IdentityValuesAdmitted {} => {
-      let row = deployment_execution_lease_binding_row(
+  match authority {
+    NoInstallAuthority {} =>
+      BindRefused { cause: "publication is the deployment setup's act under its install privileges; this caller carries no install authority and never publishes (acquisition, not publication, is this route's business — fail-closed)" as NonEmptyStr }
+    DeploymentInstallAuthority { elevated_program: elevated_program, owner_user: owner_user, owner_group: owner_group } =>
+      match deployment_execution_lease_identity_values(
         host_identity: host_identity,
         deployment_name: deployment_name,
         instance_id: instance_id,
         base_root: base_root,
-      )
-      match deployment_execution_lease_base_root_guard(
-        read: run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: base_root), transport: LocalExec),
-        base_root: base_root,
-        allowed_owners: allowed_base_root_owners,
       ) {
-        BaseRootRefused { cause: cause } => BindRefused { cause: cause }
-        BaseRootAdmitted {} =>
-          match deployment_execution_lease_path_probe(
-            read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+        IdentityValuesRefused { cause: cause } => BindRefused { cause: cause }
+        IdentityValuesAdmitted {} => {
+          let row = deployment_execution_lease_binding_row(
+            host_identity: host_identity,
+            deployment_name: deployment_name,
+            instance_id: instance_id,
+            base_root: base_root,
+          )
+          match deployment_execution_lease_base_root_guard(
+            read: run_shell_command_capture(command: deployment_execution_lease_base_root_guard_command(base_root: base_root), transport: LocalExec),
+            base_root: base_root,
+            allowed_owners: allowed_base_root_owners,
           ) {
-            ProbeUnobservable { cause: cause } => BindRefused { cause: cause }
-            PathPresentObserved { inode_identity: _, kind: _ } =>
-              deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-            PathNameAbsent {} =>
-              if !deployment_execution_lease_fd_digits(s: mint_token as String) {
-                BindRefused {
-                  cause: concat("the mint token is outside the kernel-digit shape (it is the publishing entry's validated pid — nothing else may name a private stage): ", mint_token as String) as NonEmptyStr
-                }
-              } else {
-                match deployment_execution_lease_publish_lock(
-                  lock_path: lock_path,
-                  binding_row: row,
-                  stage_path: deployment_execution_lease_stage_path(lock_path: lock_path, token: mint_token),
-                ) {
-                  PublishRefused { cause: cause } => BindRefused { cause: cause }
-                  PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                  PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
-                }
+            BaseRootRefused { cause: cause } => BindRefused { cause: cause }
+            BaseRootAdmitted {} =>
+              match deployment_execution_lease_path_probe(
+                read: run_shell_command_capture(command: deployment_execution_lease_probe_command(path: lock_path), transport: LocalExec),
+              ) {
+                ProbeUnobservable { cause: cause } => BindRefused { cause: cause }
+                PathPresentObserved { inode_identity: _, kind: _ } =>
+                  deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                PathNameAbsent {} =>
+                  if !deployment_execution_lease_fd_digits(s: mint_token as String) {
+                    BindRefused {
+                      cause: concat("the publishing entry's pid is outside the kernel-digit shape (it is the gate's own validated self-image pid — nothing else may name the private stage): ", mint_token as String) as NonEmptyStr
+                    }
+                  } else {
+                    match deployment_execution_lease_elevated_publish_sequence(
+                      program: elevated_program,
+                      stage_dir: deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token) as NonEmptyStr,
+                      stage_file: concat(deployment_execution_lease_elevated_stage_dir(lock_path: lock_path, token: mint_token), "/row") as NonEmptyStr,
+                      row: row,
+                      lock_path: lock_path,
+                      owner_user: owner_user,
+                      owner_group: owner_group,
+                      mode_word: concat("0", file_mode_octal(mode: deployment_execution_lease_lock_file_mode)) as NonEmptyStr,
+                    ) {
+                      PublishRefused { cause: cause } => BindRefused { cause: cause }
+                      PublishAdmitted {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                      PublishRaceOccupied {} => deployment_execution_lease_verify_arm(lock_path: lock_path, row: row)
+                    }
+                  }
               }
           }
+        }
       }
-    }
   }
 }
 
@@ -1774,6 +1827,7 @@ fn deployment_execution_lease_entry_gate(
   expected_entry_file: NonEmptyStr,
   expected_entry_function: NonEmptyStr,
   allowed_base_root_owners: List<NonEmptyStr>,
+  install_authority: DeploymentExecutionInstallAuthority,
   self_digest: String?,
 ) -> DeploymentExecutionEntryVerdict {
   match deployment_execution_lease_gate_decision(marker: marker, mode: mode) {
@@ -1831,14 +1885,41 @@ fn deployment_execution_lease_entry_gate(
               ) {
                 InvocationRefused { cause: cause } => EntryRefused { cause: cause }
                 InvocationCaptured { argv_tail: argv_tail } =>
-                  match deployment_execution_lease_bind(
+                  let first_bind = deployment_execution_lease_bind(
                     lock_path: lock_path,
                     host_identity: host_identity,
                     deployment_name: deployment_name,
                     instance_id: instance_id,
                     base_root: base_root as String,
                     allowed_base_root_owners: allowed_base_root_owners,
-                  ) {
+                  )
+                  // THE INSTALL-ARM PUBLICATION (side-chat #17857 P1-1): an acquire-only bind refusal at a
+                  // deployment whose setup HAS install privilege is the flip's first tick — the one moment
+                  // the claim must come into being. The gate, not the bind and never the service-user
+                  // timer, publishes it once through the deployment's existing install privileges (the
+                  // sudo -n roster the setup itself runs under — no new privileged effect), and re-binds.
+                  // An entry without install authority keeps the plain located refusal: nothing is created
+                  // and the cause names the remedy. The bind itself stays acquire-only for every caller.
+                  let bound =
+                    match first_bind {
+                      LeaseBound {} => first_bind
+                      BindRefused { cause: _ } =>
+                        if !deployment_execution_lease_elevated_publish_owed(first: first_bind, authority: install_authority) {
+                          first_bind
+                        } else {
+                          deployment_execution_lease_publish_claim_elevated(
+                            lock_path: lock_path,
+                            host_identity: host_identity,
+                            deployment_name: deployment_name,
+                            instance_id: instance_id,
+                            base_root: base_root as String,
+                            mint_token: pid,
+                            authority: install_authority,
+                            allowed_base_root_owners: allowed_base_root_owners,
+                          )
+                        }
+                    }
+                  match bound {
                     BindRefused { cause: cause } => EntryRefused { cause: cause }
                     LeaseBound {} =>
                       match deployment_execution_under_lease_argv(

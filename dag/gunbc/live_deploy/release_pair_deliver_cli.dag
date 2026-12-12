@@ -44,8 +44,6 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseAcquiredRan,
   LeaseHeldByOther,
   LeaseCommandFailed,
-  deployment_execution_lease_publish_claim,
-  deployment_execution_lease_self_image,
   SelfImageUnobservable,
   SelfImageObserved,
   deployment_execution_lease_admit_child,
@@ -974,6 +972,16 @@ fn release_pair_deliver_read_repo_root(base_root: String, serve_unit: String) ->
 // fenced flock wrap and reports what the wrap says. The wrapped child re-enters THIS entry, passes the
 // admission on the inherited descriptor, and runs the body. There is no path from "not holding the lease"
 // to an effect.
+// THE CLAIM PUBLICATION IS NOT THIS ENTRY'S AUTHORITY (side-chat #17857 P1-1): the pair-delivery unit runs
+// as the deployment's SERVICE USER (emit.dag live_deploy_belt_pair_delivery_unit_file), which holds no
+// install privilege — it can neither stage a file into a root-owned 0700/0755 base root (the reviewer's
+// exit-91 reproduction) nor own a base root that passes the bind's owner guard. This entry therefore only
+// ACQUIRES: the bind below is acquire-only, an already-published claim is verified and taken by inode, and
+// an absent claim refuses, located, with nothing created and the timer re-arming. The lock's first
+// publication rides the DEPLOYMENT SETUP's existing install privileges through the shared entry gate
+// (deployment_execution_lease_publish_claim_elevated, consumed only by the dispatched transaction entries
+// under the sudo -n roster), so by the time this timer exists at all — the flip's apply published before
+// it installed the timer's own unit — the claim stands and this bind takes that inode.
 fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: String, repo_root: String) -> ProcessExit {
   match dashboard_instance_for_repo_root(repo_root: repo_root) {
     DashboardInstanceRootUnknown { repo_root: _ } =>
@@ -986,59 +994,30 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
           host_identity: instance.host_identity,
           base_root: base_root,
         )
-      // THE CLAIM PUBLICATION (operator ruling 2026-12-12): the lock's first publication rides this entry —
-      // the deployment setup's install route, under its EXISTING install privileges — and it happens HERE,
-      // before any wrap word exists. This is the one leg that necessarily runs lease-free: publishing the
-      // claim is not executing the deployment, and acquisition everywhere else is acquire-only, so without
-      // this arm nothing PairDelivered could ever bind. It is idempotent by judgment: an already-published
-      // claim is decided by the same verify the acquisition takes (same row admits, foreign row refuses,
-      // foreign object refuses), creation is create-only through the modeled authority, and nothing is ever
-      // unlinked or overwritten. The wrapped child re-enters and re-publishes as a pure verify — no second
-      // effect. Owner admission is the INSTALL principals' list (root, the CI job user): the pair-delivery
-      // setup route serves deployments whose base root the install established; a base root owned by any
-      // other principal — including a deployment that installed under its own service user — refuses here,
-      // located, before any effect, and the fix is at deployment setup, not at this entry.
-      match deployment_execution_lease_self_image() {
-        SelfImageUnobservable { cause: cause } =>
-          exit_failure(reason: concat("pair-deliver: the publishing entry's own running image is unobservable — the lease claim is not published, nothing is delivered (fail-closed): ", cause))
-        SelfImageObserved { pid: pid, path: _, digest: _ } => {
-          let publish = deployment_execution_lease_publish_claim(
+      // THE ROUTE IS JUDGED BY THE FOLD, not by ad-hoc control flow: the marker selects the ROUTE only,
+      // and the child route stands or falls on the descriptor admission. A refused child terminates LOUD
+      // here — the only leg that ever builds a flock wrap is the outer route, so a refused child cannot
+      // and does not re-wrap (recursion is impossible by construction, side-chat P1-1).
+      let marker = shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value
+      match deployment_execution_lease_route(
+        marker: marker,
+        holding: deployment_execution_lease_admit_child(
+          lock_path: lock_path,
+          host_identity: instance.host_identity,
+          deployment_name: instance.deployment.name,
+          instance_id: instance.instance_id,
+          base_root: base_root,
+        ),
+      ) {
+        RouteWrapAsOuter {} =>
+          match deployment_execution_lease_bind(
             lock_path: lock_path,
             host_identity: instance.host_identity,
             deployment_name: instance.deployment.name,
             instance_id: instance.instance_id,
             base_root: base_root,
-            mint_token: pid,
             allowed_base_root_owners: [live_deploy_base_root_owner_root, live_deploy_base_root_owner_ci_job_user],
-          )
-          match publish {
-        BindRefused { cause: cause } =>
-          exit_failure(reason: concat("pair-deliver: the deployment-execution lease claim could not be published through the install arm — the tick delivers nothing (fail-closed; the timer re-arms): ", cause))
-        LeaseBound {} => {
-          // THE ROUTE IS JUDGED BY THE FOLD, not by ad-hoc control flow: the marker selects the ROUTE only,
-          // and the child route stands or falls on the descriptor admission. A refused child terminates LOUD
-          // here — the only leg that ever builds a flock wrap is the outer route, so a refused child cannot
-          // and does not re-wrap (recursion is impossible by construction, side-chat P1-1).
-          let marker = shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value
-          match deployment_execution_lease_route(
-            marker: marker,
-            holding: deployment_execution_lease_admit_child(
-              lock_path: lock_path,
-              host_identity: instance.host_identity,
-              deployment_name: instance.deployment.name,
-              instance_id: instance.instance_id,
-              base_root: base_root,
-            ),
           ) {
-            RouteWrapAsOuter {} =>
-              match deployment_execution_lease_bind(
-                lock_path: lock_path,
-                host_identity: instance.host_identity,
-                deployment_name: instance.deployment.name,
-                instance_id: instance.instance_id,
-                base_root: base_root,
-                allowed_base_root_owners: [live_deploy_base_root_owner_root, live_deploy_base_root_owner_ci_job_user],
-              ) {
             BindRefused { cause: cause } =>
               exit_failure(reason: concat("pair-deliver: the deployment-execution lease refused to bind — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
             LeaseBound {} =>
@@ -1054,10 +1033,6 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
           release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
         RouteChildRefusedTerminal { cause: cause } =>
           exit_failure(reason: concat("pair-deliver: the fenced continuation's lease admission refused terminally — no re-wrap (the marker selects the route, only the inherited descriptor proves the hold): ", cause))
-          }
-        }
-        }
-      }
       }
     }
   }
