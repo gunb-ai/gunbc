@@ -5654,20 +5654,40 @@ fn roster_tag_ctx_item_binds(item: Node, name: String, ret_head: String, spans: 
   }
 }
 
-fn roster_tag_ctx_provable(m: Node, parse_root: Node, spans: SpanIndex, call: String, to: String, ret_head: String) -> Bool {
+// The companion-call head starts and the file's parameter items are read ONCE per context (the walk
+// of the whole file is their own cost; per-match work is list lookups and item reads, never a subtree walk).
+type RosterTagScrutiny {
+  cap_starts: List<Int>
+  items: List<Node>
+}
+
+fn roster_tag_ctx_scrutiny(parse_root: Node, spans: SpanIndex, call: String, to: String) -> RosterTagScrutiny {
+  let caps = list_append(left: roster_primary_heads(parse_root: parse_root, call: call), right: roster_primary_heads(parse_root: parse_root, call: to))
+  RosterTagScrutiny {
+    cap_starts: fold_list(xs: caps, empty: [], cons: fn(acc, h) {
+      match roster_tag_ctx_range(node: h, spans: spans) {
+        Absent => acc
+        Present { value: hr } => list_snoc_item(xs: acc, item: hr.start)
+      }
+    }),
+    items: fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
+      if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) {
+        list_append(left: acc, right: positional_child_target_nodes(node: n))
+      } else {
+        acc
+      }
+    })
+  }
+}
+
+fn roster_tag_ctx_provable(m: Node, scrutiny: RosterTagScrutiny, spans: SpanIndex, ret_head: String) -> Bool {
   match roster_tag_ctx_scrutinee(node: m) {
     Absent => false
     Present { value: s } =>
       match roster_tag_ctx_range(node: s, spans: spans) {
         Absent => false
         Present { value: sr } =>
-          let caps = list_append(left: roster_primary_heads(parse_root: parse_root, call: call), right: roster_primary_heads(parse_root: parse_root, call: to))
-          let cap_hit = fold_list(xs: caps, empty: false, cons: fn(acc, h) {
-            match roster_tag_ctx_range(node: h, spans: spans) {
-              Absent => acc
-              Present { value: hr } => acc || hr.start == sr.start
-            }
-          })
+          let cap_hit = fold_list(xs: scrutiny.cap_starts, empty: false, cons: fn(acc, at) { acc || at == sr.start })
           if cap_hit {
             true
           } else {
@@ -5675,14 +5695,7 @@ fn roster_tag_ctx_provable(m: Node, parse_root: Node, spans: SpanIndex, call: St
               Absent => false
               Present { value: sym } =>
                 let name = symbol_lexeme(sym: sym)
-                let items = fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
-                  if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) {
-                    list_append(left: acc, right: positional_child_target_nodes(node: n))
-                  } else {
-                    acc
-                  }
-                })
-                fold_list(xs: items, empty: false, cons: fn(acc, item) { acc || roster_tag_ctx_item_binds(item: item, name: name, ret_head: ret_head, spans: spans) })
+                fold_list(xs: scrutiny.items, empty: false, cons: fn(acc, item) { acc || roster_tag_ctx_item_binds(item: item, name: name, ret_head: ret_head, spans: spans) })
             }
           }
       }
@@ -5740,8 +5753,9 @@ fn roster_tag_ctx_toplevel_starts(m: Node, subs: List<Node>, matches: List<Node>
 fn roster_tag_context(parse_root: Node, spans: SpanIndex, call: String, to: String, ret_head: String) -> RosterTagContext {
   let subs = node_subtree_nodes(root: parse_root)
   let matches = fold_list(xs: subs, empty: [], cons: fn(acc, n) { if roster_tag_ctx_is_match(node: n) { list_snoc_item(xs: acc, item: n) } else { acc } })
+  let scrutiny = roster_tag_ctx_scrutiny(parse_root: parse_root, spans: spans, call: call, to: to)
   let starts = fold_list(xs: matches, empty: [], cons: fn(acc, m) {
-    if roster_tag_ctx_provable(m: m, parse_root: parse_root, spans: spans, call: call, to: to, ret_head: ret_head) {
+    if roster_tag_ctx_provable(m: m, scrutiny: scrutiny, spans: spans, ret_head: ret_head) {
       list_append(left: acc, right: roster_tag_ctx_toplevel_starts(m: m, subs: subs, matches: matches, spans: spans))
     } else {
       acc
