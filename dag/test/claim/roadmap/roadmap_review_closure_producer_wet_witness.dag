@@ -25,7 +25,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_change_dependency_closure_of_window, belt_window_evidence, belt_module_text, belt_review_graph_checkout, belt_revision_graph, BeltGraph, GraphReady, GraphRefused,
   dependency_relation_declared_inputs,
   BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
-  dependency_relation_materialization_path, dependency_relation_declared_source, dependency_relation_materialized_source,
+  dependency_relation_materialization_path, dependency_relation_declared_source,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
@@ -33,9 +33,28 @@ import gunbc.roadmap.roadmap_review_criteria {
 }
 import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, RevisionGraph, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable, revision_graph,
-  BeltWindowEvidence,
+  BeltWindowEvidence, dependency_relation_materialized_source,
 }
 import gunbc.source_layout { layout_module_storage_path }
+
+// A refusal from the host is a FALSE here, never a silent success: these two are how a claim removes a
+// materialization it wants to re-establish and how it plants bytes that were NOT produced by the
+// computation whose name the file carries.
+fn run_argv(program: String, arguments: List<String>) -> Bool {
+  match belt_exec(cmd: host_exec_argv(program: program, args: arguments), workdir: ".") {
+    ExecOk { stdout: _ } => true
+    ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    ExecRefused { program: _, reason: _ } => false
+  }
+}
+
+fn rm_tree(path: String) -> Bool {
+  run_argv(program: "rm", arguments: ["-rf", path])
+}
+
+fn write_file(path: String, content: String) -> Bool {
+  make_parents(path: path) && Filesystem.Write(path: path, content: content).success
+}
 
 fn run_git(dir: String, args: List<String>) -> Bool {
   match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
@@ -389,7 +408,7 @@ test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_material
     GraphCheckoutRefused { revision: _, cause: _ } => false
     GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } =>
       // start from nothing, so "the second one came from the file" cannot be true by accident
-      let cleared = wet_argv_ok(program: "rm", arguments: ["-rf", join([real_candidate_repository, "/target/review-graphs/relations"], "")])
+      let cleared = rm_tree(path: join([real_candidate_repository, "/target/review-graphs/relations"], ""))
       if !cleared {
         false
       } else {

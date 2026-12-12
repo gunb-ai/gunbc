@@ -52,6 +52,7 @@ import gunbc.roadmap.roadmap_review_function {
 import std.computation_identity { identity_permits_share }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_change_dependency_closure_of_window, belt_window_evidence, belt_revision_graph, GraphReady, GraphRefused, belt_review_receipt_source, belt_review_call_key, belt_review_call_needs_launch, belt_review_observations,
+  belt_module_text, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent, ModuleTextUnreadable,
 }
 import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
 import test.claim.roadmap.witness_supplied_instance {
@@ -464,4 +465,48 @@ test fn the_comparison_document_the_entry_writes_names_the_reviewer_and_the_reas
     // a planned call with no verdict is rendered as awaiting, never as silence and never as approval
     && string_contains(s: document, pattern: "awaiting")
     && !string_contains(s: document, pattern: join([leasing_key, ": approved"], ""))
+}
+
+// CONTROL 18 -- THE BELT'S OWN MEMBERSHIP ANSWER, ON A REAL REPOSITORY. main asked `git cat-file -e`, whose
+// exit code is the same whether the path is missing from the tree, the revision does not resolve, or there is
+// no repository where the walk thinks one is. A walk that was never allowed to ask then reports what a walk
+// that asked and was told "no" reports: the change reaches nothing, so a Rust-only change -- or any window
+// whose tree the host could not show -- skips every conformance reviewer. Here the ONLY answer that means
+// absence is a listing the host PRODUCED and that did not name the path; the same question with an
+// unresolvable revision is carried, with git's own words, and a side carried unreadable keeps every reviewer
+// (control2 and control6 in the hermetic witness are where that consequence is pinned; what is pinned HERE,
+// which no hermetic reader can pin, is which host answer produces which of the two).
+test fn the_belts_membership_answer_distinguishes_a_refused_lookup_from_an_established_absence() -> Bool {
+  let fx = round_fixture(tag: "membership")
+  if !fx.ok {
+    false
+  } else {
+    match belt_revision_graph(workspace_root: witness_workspace_root, repo_root: fx.candidate, git: "git", revision: fx.head) {
+      GraphRefused { revision: _, cause: _ } => false
+      GraphReady { graph: graph, source: _ } => {
+        // ASKED AND ANSWERED: the bytes of a module the tree holds, from the revision the graph is read at.
+        let held = belt_module_text(worktree: fx.candidate, git: "git", revision: fx.head, graph: graph, module_name: "gunbc.witness_round.helper")
+        // ASKED AND ANSWERED "NO": a listing the host produced, which did not name the path. THIS is absence.
+        let missing = belt_module_text(worktree: fx.candidate, git: "git", revision: fx.head, graph: graph, module_name: "gunbc.witness_round.never_planted")
+        // NEVER ASKED: the revision does not resolve, so membership was never answered -- and a walk may not
+        // read that as the tree having said no.
+        let refused = belt_module_text(worktree: fx.candidate, git: "git", revision: "not-a-revision-in-this-repository", graph: graph, module_name: "gunbc.witness_round.helper")
+        let held_is_bytes = match held {
+          ModuleTextAvailable { module_name: name, source: source } =>
+            name == "gunbc.witness_round.helper" && string_contains(s: source, pattern: "import std.temporal_effect { HeldLease }")
+          _ => false
+        }
+        let missing_is_absence = match missing {
+          ModuleTextAbsent { module_name: name } => name == "gunbc.witness_round.never_planted"
+          _ => false
+        }
+        let refused_is_carried = match refused {
+          ModuleTextUnreadable { module_name: name, cause: cause } =>
+            name == "gunbc.witness_round.helper" && string_contains(s: cause, pattern: "ls-tree") && count(cause) > 8
+          _ => false
+        }
+        held_is_bytes && missing_is_absence && refused_is_carried
+      }
+    }
+  }
 }
