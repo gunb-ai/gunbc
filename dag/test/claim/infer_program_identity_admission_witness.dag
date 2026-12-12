@@ -56,7 +56,7 @@ test fn w_new_program_claimed_cataloged_outside_the_catalog_is_refused() -> Comp
   row_count(single_module_fixture(inline_fixture_module(unlisted_cataloged_mint_source)), selector_classes(["ConstructorCallAdmissionRefused"], severity_either()), cmp_at_least(), 1)
 }
 
-data direct_record_source: String = "module probe_program_identity_direct_record\nimport extdeps.exec.program { ProgramIdentity, CatalogCarried }\nfn probe_spelled_program() -> ProgramIdentity = ProgramIdentity { invocation: \"probe-new-tool\", catalog: CatalogCarried }\n"
+data direct_record_source: String = "module probe_program_identity_direct_record\nimport extdeps.exec.program { ProgramIdentity, cataloged_program }\nfn probe_spelled_program() -> ProgramIdentity = cataloged_program(invocation: \"probe-new-tool\")\n"
 
 test fn w_program_identity_spelled_as_a_record_is_refused() -> CompileFixtureRow {
   row_count(single_module_fixture(inline_fixture_module(direct_record_source)), selector_classes(["SoleConstructorViolation"], severity_either()), cmp_at_least(), 1)
