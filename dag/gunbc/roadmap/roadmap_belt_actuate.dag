@@ -10868,6 +10868,9 @@ fn belt_run_claim_through_compute(
     // below joins its decision through belt_claim_run_population. An arm may not write a ran unit for
     // a claim the document does not speak of, and an uncitable or unreadable reading never inherits an
     // earlier arm's confidence.
+    // THE ENDING IS READ FIRST: the population below is decided from the document, the host record and
+    // this ending, and a `let` may not reach forward to a binding it has not seen yet.
+    let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
     let refusal = provider_refusal_observation(document: document)
     let claim_evidence = belt_claim_run_evidence(
       document: document,
@@ -10878,7 +10881,6 @@ fn belt_run_claim_through_compute(
       run_exit: run_exit,
     )
     let claim_population = belt_claim_run_population(prior: acc.executed, evidence: claim_evidence, refusal: refusal)
-    let run_exit = match work_ending_decode(word: ending) { Present { value: e } => match e { WorkEndedSucceeded => 0  WorkEndedFailed => 1  WorkEndedRefusedByInfrastructure => 1  WorkEndedCancelled => 1  WorkEndedOutputMismatch => 1  WorkEndedLeaseExpired => 1 }  Absent => 1 }
     if match citation { Present { value: _ } => false  Absent => true } {
       BeltValidationRun {
         executed: executed_population_join(
