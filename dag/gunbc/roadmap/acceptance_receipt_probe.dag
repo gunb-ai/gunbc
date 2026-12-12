@@ -52,9 +52,12 @@ fn report_for(node: String) -> String {
       node, ": ", to_string(value: count(rows)),
       " declared roadmap rows carry this node id (the probe expects exactly 1)"], "")
   } else {
-    join([
-      "node_criteria_digest(", node, ") = ", digest_hex(rn: first(rows)),
-      "  [criteria = (brief=boundary, red_control, handback) of the declared row]"], "")
+    match first(rows) {
+      Present { value: rn } => join([
+        "node_criteria_digest(", node, ") = ", digest_hex(rn: rn),
+        "  [criteria = (brief=boundary, red_control, handback) of the declared row]"], "")
+      Absent => join([node, ": the single matched row did not project a head"], "")
+    }
   }
 }
 
@@ -75,15 +78,24 @@ fn criteria_digest_check_cli(node: String, expected: String) -> ProcessExit {
         "criteria_digest_check_cli: ", node, " is named by ", to_string(value: count(rows)),
         " declared rows (expect exactly 1); no digest comparison is made"], "") }
   } else {
-    let actual = digest_hex(rn: first(rows))
-    if actual == expected {
-      ExitSuccess
-    } else {
-      ExitFailure {
+    match first(rows) {
+      Present { value: rn } => {
+        let actual = digest_hex(rn: rn)
+        if actual == expected {
+          ExitSuccess
+        } else {
+          ExitFailure {
+            code: 1,
+            reason: join([
+              "criteria_digest_check_cli: ", node, " current criteria_digest=", actual,
+              " expected=", expected], "") }
+        }
+      }
+      Absent => ExitFailure {
         code: 1,
         reason: join([
-          "criteria_digest_check_cli: ", node, " current criteria_digest=", actual,
-          " expected=", expected], "") }
+          "criteria_digest_check_cli: ", node,
+          " has one matched row but it did not project a head; no digest comparison is made"], "") }
     }
   }
 }
