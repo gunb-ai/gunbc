@@ -1,0 +1,59 @@
+module extdeps.network.mikrotik_rb5009
+
+import std.types { NonEmptyStr }
+import std.nat { Nat }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+
+// THE RB5009UG+S+IN, MIKROTIK'S DESKTOP ROUTER, read 2026-12-12 from MikroTik's product page and its
+// user manual. Only the facts a consumer reads are carried; the operating system it runs is
+// extdeps.mikrotik.routeros, a separate upstream.
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "mikrotik.com/product/rb5009ug_s_in"
+  },
+}
+
+data rb5009_manual_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "manual.mikrotik.com/hardware/rb5009ug-plus-s-plus-in/"
+  },
+}
+
+type Rb5009Facts {
+  product_code: NonEmptyStr
+  gigabit_ethernet_ports: Nat
+  multigigabit_ethernet_ports: Nat
+  sfp_plus_ports: Nat
+  routeros_major_version: Nat
+}
+
+// Product page: "10/100/1000 Ethernet ports 7", "2.5G Ethernet ports 1", "SFP+ ports 1",
+// "Operating System RouterOS v7".
+data rb5009_facts: Rb5009Facts = Rb5009Facts {
+  product_code: "RB5009UG+S+IN",
+  gigabit_ethernet_ports: 7,
+  multigigabit_ethernet_ports: 1,
+  sfp_plus_ports: 1,
+  routeros_major_version: 7,
+}
+
+// User manual: "Connect the ISP cable to the Ethernet1 port", "all access is blocked from the
+// Internet port by default", and setup at https://192.168.88.1 from "any port except Ethernet1".
+data rb5009_factory_internet_port: NonEmptyStr = "Ethernet1"
+data rb5009_factory_setup_address: NonEmptyStr = "192.168.88.1"
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.network.mikrotik_rb5009",
+      decl_name: "rb5009_facts",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [rb5009_manual_authority]
+}

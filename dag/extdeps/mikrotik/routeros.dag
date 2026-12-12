@@ -1,0 +1,131 @@
+module extdeps.mikrotik.routeros
+
+import std.types { String, List, NonEmptyStr, Secret }
+import std.resources { Network }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.transports.rest { RestResult }
+
+// ROUTEROS, MIKROTIK'S OPERATING SYSTEM, AS ITS REST API PRESENTS IT. It is its own upstream, versioned
+// apart from any board it runs on (gunbc.design_argument::external_upstreams): the CRS812 switch and the
+// RB5009 router answer the same resource paths with the same encodings, so those facts live here once and
+// each board module keeps only what is the board's.
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "help.mikrotik.com/docs/spaces/ROS/pages/47579162/REST+API"
+  },
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.mikrotik.routeros",
+      decl_name: "routeros.Rest",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+// RouterOS renders booleans as the strings "true"/"false" in the REST JSON. A value that is neither
+// is not coerced: the caller that needs a Bool gets a typed refusal, so a wire the device never
+// sends (or a schema change) is caught rather than read as false.
+type RouterOsWireBool
+  = WireBoolTrue
+  | WireBoolFalse
+  | WireBoolUnmodelled { wire: String }
+
+fn routeros_wire_bool(w: String) -> RouterOsWireBool {
+  if w == "true" { WireBoolTrue }
+  else if w == "false" { WireBoolFalse }
+  else { WireBoolUnmodelled { wire: w } }
+}
+
+// THE RECORDS THE READ OPERATIONS RETURN, carrying only the members a consumer reads. RouterOS spells
+// its members in kebab case (board-name); an operation output maps one with `from "board-name"`.
+type RouterOsIdentityWire {
+  name: String
+}
+
+type RouterOsResourceWire {
+  version: String
+}
+
+type RouterOsEthernetWire {
+  name: String
+  disabled: String
+  running: String
+}
+
+// THE REST SERVICE, AT ONE DEVICE PER CALL. `base` is the device's scheme and authority
+// (http://<address>); the caller chooses it, because which address reaches a device and whether the
+// path is encrypted (a WireGuard tunnel carries plain HTTP encrypted) are the caller's facts, not
+// RouterOS's. Every operation is a GET of a `print`, so none changes the device.
+service routeros.Rest {
+  config {
+    endpoint: base
+  }
+
+  operation GetIdentity {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { name: String from "name" }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/identity",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsIdentityWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation GetResource {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output {
+      board_name: String from "board-name",
+      version: String from "version",
+    }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/system/resource",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => RouterOsResourceWire
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+
+  operation ListEthernet {
+    requires Network
+    input { base: String, username: String, password: Secret }
+    output { interfaces: List<RouterOsEthernetWire> }
+    readonly
+    transport rest {
+      method: GET,
+      path: "/rest/interface/ethernet",
+      auth_basic: { username: username, password: password }
+    }
+    response {
+      200 => List<RouterOsEthernetWire>
+      401 => String
+      403 => String
+      404 => String
+      5xx => String
+    }
+  }
+}
