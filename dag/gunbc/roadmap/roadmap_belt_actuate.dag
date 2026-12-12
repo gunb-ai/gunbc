@@ -20,6 +20,11 @@ import extdeps.systemd.service_exec { ServiceResultSuccess }
 import gunbc.output_policy { OutcomeIsData }
 import std.types { String, Int, Bool, List, NonEmptyStr, FilePath, CommitSha, GitRef, EpochSecs, checked_int_to_epoch_secs }
 import std.integer { nat_to_int }
+import gunbc.target_invocation {
+  ClaimRouteLocatedLine, ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
+  claim_route_located_line, claim_route_outcome_kind_pass,
+}
+import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
 import gunbc.roadmap.roadmap_attempt_metering {
   MeteringPersist, MeteringPersisted, MeteringAlreadyFinal, MeteringNotDue, MeteringPersistRefused, metering_persist_for_attempt,
   RosterAdmitted, RosterAdmissionRefused, MeteredReviewer, MeteredAuditor, metering_roster_admit,
@@ -10314,39 +10319,98 @@ fn belt_claim_function_names(covered: List<ValidationOperation>) -> List<String>
   })
 }
 
-// EACH COVERED CLAIM KEEPS ITS OWN VERDICT. claim_batch prints one line per function (`PASS f`, `FAIL f ...`,
-// `UNOBSERVED f ...`, `PANICKED f ...`); a claim passed only if its own `PASS f` line is present AND the run
-// ended succeeded. A function with no line of its own is not a pass (no observation is never green), and one
-// failing function never turns another's line red or green: each execution is read from its own line.
-fn belt_claim_lines(document: String, function: NonEmptyStr) -> List<String> {
-  let f = function as String
-  filter(split(s: document, delimiter: "\n"), l =>
-    belt_line_is_status_of(line: l, status: "PASS", name: f)
-      || belt_line_is_status_of(line: l, status: "FAIL", name: f)
-      || belt_line_is_status_of(line: l, status: "UNOBSERVED", name: f)
-      || belt_line_is_status_of(line: l, status: "PANICKED", name: f))
+// EACH COVERED CLAIM KEEPS ITS OWN VERDICT, READ AS THE ROUTE PRINTS IT. The runner of a claim batch is
+// `gunbc test` (gunbc.compute.work_provider_local compute_claim_argv -> gunbc.gunbc_cli_command), and its fold
+// (src target_invocation_host claim_route_fold) prints one line per claim: the FULL admitted label, the verdict
+// word (HELD / DID-NOT-HOLD / UNOBSERVED), then `outcome=<closed kind>` and metrics -- not the retired
+// claim_batch `PASS f` grammar, which a real success matches on none of its four prefixes (reading that
+// retired shape read every real run as silence). The line is read by the route's own authority,
+// gunbc.target_invocation claim_route_located_line, and matched on the claim's FULL identity -- the label
+// derived by the label authority (gunbc.instruments.claim_operand claim_identity_operand) from the SAME
+// (entry, function) the validation carries -- so a function name under another module's label never attests
+// this claim, and a sibling whose name merely begins with this one's cannot borrow its line.
+//
+// THE OUTCOME DISTINCTION SURVIVES THE PARSE. Only HELD and DID-NOT-HOLD name an execution: a printed
+// UNOBSERVED label is the route saying this claim never resolved, and turning it into an execution would
+// manufacture the ran the population field exists to refuse. A pass is exactly one HELD line whose outcome
+// is the route's own `Pass` kind; a second line for the same label (the route prints one per operand) is
+// an anomaly that passes nothing.
+fn belt_claim_expected_label(entry: String, function: String) -> String {
+  match claim_identity_operand(entry: entry, function: function) {
+    ClaimOperand { label } => label
+    ClaimOperandUnnameable { entry: _, function: _, reason: _ } => ""
+  }
 }
 
-// A status line belongs to a claim only on the whole name: the bare line, or the name then a space.
-// A name that merely begins with another claim's name (holds / holds_after_merge) is not that claim.
-fn belt_line_is_status_of(line: String, status: String, name: String) -> Bool {
-  line == join([status, " ", name], "")
-    || starts_with(s: line, prefix: join([status, " ", name, " "], ""))
+// THE LOCATED LINES ONE CLAIM OWNS, as the route's authority reads them. An unnameable identity owns no
+// line: a claim the label authority refuses establishes nothing here either, conservatively.
+fn belt_claim_located_lines(text: String, entry: String, function: NonEmptyStr) -> List<ClaimRouteLocatedLine> {
+  let label = belt_claim_expected_label(entry: entry, function: function as String)
+  if label == "" {
+    []
+  } else {
+    fold(split(s: text, delimiter: "\n"), init: [] as List<ClaimRouteLocatedLine>, f: fn(acc, l) {
+      match claim_route_located_line(line: l) {
+        Absent => acc
+        Present { value } => if value.label == label { concat(acc, [value]) } else { acc }
+      }
+    })
+  }
 }
 
-fn belt_claim_passed(document: String, function: NonEmptyStr) -> Bool {
-  count(filter(belt_claim_lines(document: document, function: function), l => starts_with(s: l, prefix: "PASS "))) == 1
-    && count(belt_claim_lines(document: document, function: function)) == 1
+// A LINE IS AN EXECUTION WHEN ITS VERDICT SAYS THE CLAIM WAS ATTEMPTED AND ANSWERED; an UNOBSERVED
+// located line is the route reporting it was not, so it joins neither side of the population.
+fn belt_claim_located_line_is_execution(line: ClaimRouteLocatedLine) -> Bool {
+  match line.verdict {
+    ClaimHeld => true
+    ClaimDidNotHold => true
+    ClaimUnobserved => false
+  }
 }
 
-fn belt_claim_stdout(document: String, function: NonEmptyStr) -> String {
-  let ls = belt_claim_lines(document: document, function: function)
+fn belt_claim_located_line_is_pass(line: ClaimRouteLocatedLine) -> Bool {
+  match line.verdict {
+    ClaimHeld => line.outcome == claim_route_outcome_kind_pass
+    _ => false
+  }
+}
+
+// THE RAW LINES ONE CLAIM OWNS (what its execution's stdout shows): the located lines themselves, so a
+// stranger's bytes never ride along, and everything else when the claim owns no line at all (the run
+// said nothing about it -- the caller reads that as unattested, not as empty output).
+fn belt_claim_lines(document: String, entry: String, function: NonEmptyStr) -> List<String> {
+  let label = belt_claim_expected_label(entry: entry, function: function as String)
+  if label == "" {
+    []
+  } else {
+    filter(split(s: document, delimiter: "\n"), l => match claim_route_located_line(line: l) {
+      Absent => false
+      Present { value } => value.label == label
+    })
+  }
+}
+
+fn belt_claim_executed_line_count(document: String, entry: String, function: NonEmptyStr) -> Int {
+  count(filter(
+    belt_claim_located_lines(text: document, entry: entry, function: function),
+    line => belt_claim_located_line_is_execution(line: line),
+  ))
+}
+
+fn belt_claim_passed(document: String, entry: String, function: NonEmptyStr) -> Bool {
+  let lines = belt_claim_located_lines(text: document, entry: entry, function: function)
+  count(filter(lines, line => belt_claim_located_line_is_execution(line: line))) == 1
+    && count(filter(lines, line => belt_claim_located_line_is_pass(line: line))) == 1
+}
+
+fn belt_claim_stdout(document: String, entry: String, function: NonEmptyStr) -> String {
+  let ls = belt_claim_lines(document: document, entry: entry, function: function)
   if count(ls) == 0 { document } else { join(ls, "\n") }
 }
 
 fn belt_covered_claims_all_passed(covered: List<ValidationOperation>, document: String) -> Bool {
   count(filter(covered, v => match v {
-    GunbcClaimValidation { entry: _, function } => !belt_claim_passed(document: document, function: function)
+    GunbcClaimValidation { entry, function } => !belt_claim_passed(document: document, entry: entry as String, function: function)
     _ => true
   })) == 0
 }
@@ -10618,16 +10682,16 @@ fn belt_claim_attestation(
   run_exit: Int,
 ) -> BeltClaimAttestation {
   match validation {
-    GunbcClaimValidation { entry: _, function } =>
-      if count(belt_claim_lines(document: document, function: function)) == 0 {
+    GunbcClaimValidation { entry, function } =>
+      if belt_claim_executed_line_count(document: document, entry: entry as String, function: function) == 0 {
         ClaimNotAttested { validation: validation }
       } else {
         ClaimAttested {
           execution: ValidationExecution {
             validation: validation,
             command: command,
-            exit_code: if run_exit == 0 && belt_claim_passed(document: document, function: function) { 0 } else { 1 },
-            stdout: belt_claim_stdout(document: document, function: function),
+            exit_code: if run_exit == 0 && belt_claim_passed(document: document, entry: entry as String, function: function) { 0 } else { 1 },
+            stdout: belt_claim_stdout(document: document, entry: entry as String, function: function),
             stderr: if host_record_was_written(h: record) { "" } else { host_record_wire(h: record) },
             computation: citation,
           },

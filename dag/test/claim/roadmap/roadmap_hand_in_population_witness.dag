@@ -161,7 +161,11 @@ import gunbc.roadmap.roadmap_belt_actuate {
   shared_computation_reading_of_population,
   belt_claim_run_evidence,
   belt_claim_run_evidence_of,
+  belt_claim_run_evidence_from_output,
   belt_claim_run_output,
+  BeltClaimRunEvidence,
+  ClaimRunEvidenceAllAttested,
+  ClaimRunEvidencePartialAttestation,
   BeltClaimRunOutput,
   RunOutputPresent,
   RunOutputAbsent,
@@ -1076,6 +1080,29 @@ fn covered_two() -> List<ValidationOperation> {
   [claim_validation(name: "alpha_holds"), claim_validation(name: "beta_holds")]
 }
 
+// THE RUNNER'S REAL GRAMMAR. A claim batch runs through `gunbc test`, whose fold (src
+// target_invocation_host claim_route_fold, read back through gunbc.target_invocation
+// claim_route_located_line) prints ONE line per admitted claim: its FULL admitted label, the verdict
+// word HELD / DID-NOT-HOLD / UNOBSERVED, then `outcome=<closed kind>` and metrics. The fixture claims
+// live at THIS file's entry, so their admitted labels are exactly the full identities below -- the
+// retired `PASS fn` grammar is not written anywhere a population reader reads.
+fn alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+fn beta_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+fn beta_failed_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=0"
+}
+fn beta_unobserved_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
+}
+// The SAME function name under ANOTHER module's label -- the route's answer for a stranger's claim.
+fn foreign_alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+
 // THE POPULATION OF A CLAIM RUN, DECIDED AS THE BELT DECIDES IT: one document feeds the attestation
 // evidence and the provider-refusal reading, and the decision is joined onto what an earlier claim of
 // the same subject already established.
@@ -1132,7 +1159,7 @@ test fn the_claim_run_population_is_decided_on_what_the_document_attests() -> Bo
   let both_ran = belt_claim_run_population(
     prior: population_nothing_ran(),
     evidence: belt_claim_run_evidence_of(
-      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+      output: RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
       covered: covered,
       command: one_execution().command,
       citation: none,
@@ -1141,10 +1168,21 @@ test fn the_claim_run_population_is_decided_on_what_the_document_attests() -> Bo
     ),
     refusal: provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-witness\"}"),
   )
-  let half_spoke = claim_run_population_of(
-    document: "PASS alpha_holds",
-    prior: population_nothing_ran(),
+  // HALF A REPORT: the referenced log carries ONE covered claim's located line. The evidence arm is
+  // partial attestation -- neither a one-member ran (which would silently drop the other claim) nor
+  // a nothing-ran (which would deny the line the log really carries).
+  let half_evidence = belt_claim_run_evidence_of(
+    output: RunOutputPresent { path: "witness-half.log", text: alpha_line() },
     covered: covered,
+    command: one_execution().command,
+    citation: none,
+    record: HostRecordWritten,
+    run_exit: 0,
+  )
+  let half_spoke = belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: half_evidence,
+    refusal: provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-half\"}"),
   )
   let never_invoked = claim_run_population_of(
     document: provider_before_turn_document(),
@@ -1169,6 +1207,11 @@ test fn the_claim_run_population_is_decided_on_what_the_document_attests() -> Bo
     && executed_population_was_unreadable(population: half_spoke)
     && !executed_population_establishes_nothing_ran(population: half_spoke)
     && !executed_population_establishes_ran(population: half_spoke)
+    && (match half_evidence {
+      ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
+        attested_count == 1 && count(unattested) == 1 && count(filter(unattested, u => u == "beta_holds")) == 1
+      _ => false
+    })
     // THE BUILD FAILED BEFORE THE CLAIM WAS INVOKED: the provider's own document says so, and the
     // population becomes an ESTABLISHED nothing-ran naming that refusal -- the case that used to be
     // recorded as two executions that had never existed.
@@ -1195,19 +1238,56 @@ test fn the_population_join_never_lets_a_nothing_ran_erase_a_ran_unit() -> Bool 
     prior: prior_ran,
     covered: covered,
   )
-  let ran_then_half = claim_run_population_of(document: "PASS alpha_holds", prior: prior_ran, covered: covered)
+  // The half-report reaching a subject whose earlier claim demonstrably ran: the partial attestation
+  // arm makes the joined population unreadable -- the unreadable is not overwritten by confidence,
+  // and the one line never shrinks the population to the claim that did speak.
+  let ran_then_half_evidence = belt_claim_run_evidence_of(
+    output: RunOutputPresent { path: "witness-half.log", text: alpha_line() },
+    covered: covered,
+    command: one_execution().command,
+    citation: none,
+    record: HostRecordWritten,
+    run_exit: 0,
+  )
+  let ran_then_half = belt_claim_run_population(
+    prior: prior_ran,
+    evidence: ran_then_half_evidence,
+    refusal: provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-join-half\"}"),
+  )
   let prior_unreadable = ExecutedPopulationUnreadable {
     reason: "an earlier run of this subject reported no citable outcome",
   }
-  let unreadable_then_ran = claim_run_population_of(
-    document: join(["PASS alpha_holds", "PASS beta_holds"], "\n"),
-    prior: prior_unreadable,
+  // A LATER COMPLETE READING DOES NOT ERASE AN EARLIER GAP: the later run's own evidence is full
+  // attestation -- both located lines, two executions -- and its own population is a ran; joined onto
+  // the earlier unreadable reading of the same subject, the population stays unreadable.
+  let later_all_evidence = belt_claim_run_evidence_of(
+    output: RunOutputPresent { path: "witness-both.log", text: join([alpha_line(), beta_line()], "\n") },
     covered: covered,
+    command: one_execution().command,
+    citation: none,
+    record: HostRecordWritten,
+    run_exit: 0,
   )
+  let later_ran = belt_claim_run_population(
+    prior: population_nothing_ran(),
+    evidence: later_all_evidence,
+    refusal: provider_refusal_observation(document: "{\"ending\":\"succeeded\",\"identity\":\"outcome-join-ran\"}"),
+  )
+  let unreadable_then_ran = executed_population_join(earlier: prior_unreadable, later: later_ran)
   executed_population_establishes_ran(population: ran_then_nothing)
     && (count(executed_ran_executions(population: ran_then_nothing)) == 1)
     && !executed_population_establishes_nothing_ran(population: ran_then_nothing)
     && executed_population_was_unreadable(population: ran_then_half)
+    && (match ran_then_half_evidence {
+      ClaimRunEvidencePartialAttestation { attested_count, unattested } =>
+        attested_count == 1 && count(unattested) == 1 && count(filter(unattested, u => u == "beta_holds")) == 1
+      _ => false
+    })
+    && (match later_all_evidence {
+      ClaimRunEvidenceAllAttested { executions } => count(executions) == 2
+      _ => false
+    })
+    && executed_population_establishes_ran(population: later_ran)
     && executed_population_was_unreadable(population: unreadable_then_ran)
 }
 
@@ -1223,7 +1303,7 @@ test fn an_uncorroborated_claim_run_leaves_no_earlier_confidence() -> Bool {
   let cited_submission = belt_claim_run_population(
     prior: population_nothing_ran(),
     evidence: belt_claim_run_evidence_of(
-      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+      output: RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
       covered: covered_two(),
       command: one_execution().command,
       citation: present_citation(),
@@ -1890,7 +1970,7 @@ fn after_run_with_spoken_output_is_ran(document: String) -> Bool {
   let population = belt_claim_run_population(
     prior: population_nothing_ran(),
     evidence: belt_claim_run_evidence_of(
-      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+      output: RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
       covered: covered_two(),
       command: one_execution().command,
       citation: none,
@@ -2095,15 +2175,15 @@ test fn the_output_resolver_reads_the_reference_not_the_envelope() -> Bool {
 test fn a_pass_is_read_from_the_output_and_never_from_the_envelope() -> Bool {
   belt_covered_claims_all_passed_output(
     covered: covered_two(),
-    output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "PASS beta_holds"], "\n") },
+    output: RunOutputPresent { path: "witness", text: join([alpha_line(), beta_line()], "\n") },
   )
     && !belt_covered_claims_all_passed_output(
       covered: covered_two(),
-      output: RunOutputPresent { path: "witness", text: join(["PASS alpha_holds", "FAIL beta_holds"], "\n") },
+      output: RunOutputPresent { path: "witness", text: join([alpha_line(), beta_failed_line()], "\n") },
     )
     && !belt_covered_claims_all_passed_output(
       covered: covered_two(),
-      output: RunOutputPresent { path: "witness", text: "PASS alpha_holds" },
+      output: RunOutputPresent { path: "witness", text: alpha_line() },
     )
     && !belt_covered_claims_all_passed_output(
       covered: covered_two(),

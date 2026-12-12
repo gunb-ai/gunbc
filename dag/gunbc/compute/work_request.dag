@@ -1047,18 +1047,28 @@ fn work_outcome_wire_refused_after_run(
   serialize_json(v: work_outcome_json_refused_after_run(o: o, subject: subject, op: op, ended_as: ended_as, log_path: log_path))
 }
 
-// WHICH ENDINGS CAN ONLY HAPPEN TO A UNIT THAT GOT ITS TURN. `succeeded`, `failed`, `output-mismatch`
-// and `lease-expired` all report a unit that ran: outputs came back, an exit code came back, outputs
-// came back wrong, or the seat was evicted while the work held it. A refusal ending and a cancellation
-// do not: they can be written before the unit ever started, so a provider that holds one says nothing
-// about invocation by filing them, and the reader is left unestablished -- which reads as unreadable,
-// never as a nothing-ran.
+// WHICH ENDINGS CAN ONLY HAPPEN TO A UNIT THAT GOT ITS TURN. `succeeded`, `failed` and
+// `output-mismatch` report a unit that ran: outputs came back, an exit code came back, outputs came
+// back wrong. A refusal ending and a cancellation do not: they can be written before the unit ever
+// started, so a provider that holds one says nothing about invocation by filing them, and the reader
+// is left unestablished -- which reads as unreadable, never as a nothing-ran.
+//
+// LEASE EXPIRY IS NOT ONE ENDING, IT IS THREE, AND ONLY ONE OF THEM SAYS A UNIT RAN. The stage is the
+// provider's own record of how far the attempt got: `expired-while-running` can only evict a seat a
+// command was holding, while `expired-before-launch` submitted no unit and `expired-before-start`
+// skipped the command on the unit. Reporting the two early stages as a run would let a failed seat
+// release (which files the settled refusal beside whatever the attempt ended as) claim an execution
+// that never happened; they leave the invocation unestablished like the refusal endings do. Only
+// `expired-while-running` reports the turn it took.
 fn work_outcome_ended_after_execution(o: WorkOutcome) -> Bool {
   match o {
     WorkSucceeded { identity: _, outputs: _, log_path: _ } => true
     WorkFailed { identity: _, exit_code: _, log_path: _ } => true
     WorkOutputMismatch { identity: _, detail: _ } => true
-    WorkLeaseExpired { identity: _, stage: _, detail: _ } => true
+    WorkLeaseExpired { identity: _, stage, detail: _ } => match stage {
+      ExpiredWhileRunning => true
+      _ => false
+    }
     WorkRefusedByInfrastructure { identity: _, cause: _ } => false
     WorkCancelled { identity: _, detail: _ } => false
   }

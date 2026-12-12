@@ -40,6 +40,7 @@ import extdeps.languages.json.emit {
 }
 import extdeps.languages.json.parse {
   parse_json_document,
+  json_document_gap_text,
   JsonDocumentParsed,
   JsonDocumentUnreadable,
 }
@@ -176,12 +177,24 @@ import gunbc.compute.work_request {
   work_default_build,
   WorkRefusedByInfrastructure,
   WorkSucceeded,
+  WorkFailed,
+  WorkOutcome,
+  WorkLeaseExpired,
+  ExpiredBeforeLaunch,
+  ExpiredBeforeStart,
+  ExpiredWhileRunning,
   DependencyNotSucceeded,
   ComputeCapacityLedgerUnavailable,
   WorkSubject,
   GitTreeProvenance,
   provider_refusal_observation,
   provider_refusal_reports_work_ran,
+  work_invocation_phase_decode,
+  WorkInvocationPhase,
+  PhaseNotStated,
+  PhaseBeforeInvocation,
+  PhaseAttemptRan,
+  PhaseUnreadable,
 }
 import gunbc.compute.work_provider_local {
   ComputeLayout,
@@ -614,6 +627,25 @@ fn consumer_covered() -> List<ValidationOperation> {
   [consumer_claim(name: "alpha_holds"), consumer_claim(name: "beta_holds")]
 }
 
+// THE RUNNER'S REAL GRAMMAR. The batch runs through `gunbc test`; its fold prints one line per
+// admitted claim -- the FULL label, the verdict word HELD / DID-NOT-HOLD / UNOBSERVED, the closed
+// `outcome=<kind>` -- and the belt's readers consume exactly those lines through the route's own
+// authority. The fixture claims live at THIS file's entry, so the admitted labels are the full
+// identities below; the retired `PASS fn` grammar is written nowhere a reader reads.
+fn consumer_alpha_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:alpha_holds HELD outcome=Pass eval_steps=2 cpu_ms=0"
+}
+fn consumer_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+fn consumer_beta_unobserved_line() -> String {
+  "//test/claim/roadmap/roadmap_verify_one_consumer_witness:beta_holds UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0"
+}
+// The SAME function name under ANOTHER module's label: the route's answer for a stranger's claim.
+fn foreign_beta_line() -> String {
+  "//test/claim/roadmap/roadmap_hand_in_population_witness:beta_holds HELD outcome=Pass eval_steps=3 cpu_ms=0"
+}
+
 fn nothing_prior() -> ExecutedPopulation {
   ExecutedNothingRan { established_by: "witness: an earlier claim of this subject ran nothing" }
 }
@@ -650,7 +682,10 @@ fn success_envelope(log_path: String) -> String {
 test fn a_real_success_reads_as_ran_from_the_log_its_envelope_references() -> Bool {
   let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_run.XXXXXX").path
   let log = join([dir as String, "/run.log"], "")
-  let wrote = Filesystem.Write(path: log, content: join(["PASS alpha_holds", "PASS beta_holds", ""], "\n"))
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
+  )
   let result = wrote.success
     && executed_population_establishes_ran(population: claim_population_of_envelope(document: success_envelope(log_path: log)))
     && (count(executed_ran_executions(population: claim_population_of_envelope(document: success_envelope(log_path: log)))) == 2)
@@ -718,6 +753,23 @@ fn settled_instance(root: String) -> HostDashboardInstance {
 // THE ACTUAL WRITER OF THE SETTLED RECORD: the provider mints the layout it is holding when its
 // release fails; this witness supplies one of the same shape, records and all.
 fn settled_record(instance: HostDashboardInstance, ended_log: String) -> ProvideResult {
+  settled_record_ending(
+    instance: instance,
+    ended_log: ended_log,
+    identity: "outcome-settled",
+    outcome: WorkSucceeded { identity: "outcome-settled", outputs: [], log_path: ended_log },
+  )
+}
+
+// THE SAME WRITER, ANY ENDING. Lease expiry is three endings, not one: before-launch submitted no
+// unit, before-start skipped the command, while-running evicted a command that was holding the seat.
+// This is the ACTUAL writer the release path calls -- only the outcome it is handed changes.
+fn settled_record_ending(
+  instance: HostDashboardInstance,
+  ended_log: String,
+  identity: String,
+  outcome: WorkOutcome,
+) -> ProvideResult {
   compute_unreleased_record(
     layout: ComputeLayout {
       root: "target/wb850-settle",
@@ -729,15 +781,15 @@ fn settled_record(instance: HostDashboardInstance, ended_log: String) -> Provide
       identity_hex: "wb850settled",
       staging_dir: "target/wb850-settle/staging",
       target_dir: "target/wb850-settle/target",
-      records: compute_work_records(instance: instance, identity: "outcome-settled"),
+      records: compute_work_records(instance: instance, identity: identity),
     },
-    identity: "outcome-settled",
+    identity: identity,
     subject: WorkSubject {
       manifest: Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" },
       provenance: GitTreeProvenance { tree: git_null_sha1_object_id },
     },
     op: work_default_build(),
-    outcome: WorkSucceeded { identity: "outcome-settled", outputs: [], log_path: ended_log },
+    outcome: outcome,
     reservation: ComputeReservationRefused { detail: "witness: the reservation was held; this record reports its release" },
     returned: ComputeReleaseRefused { detail: "the ledger could not be reached to discharge the charge" },
     reference: "outcome-settled#w1" as NonEmptyStr,
@@ -755,7 +807,10 @@ test fn the_release_that_could_not_discharge_a_settled_seat_reads_what_actually_
   let log = join([dir as String, "/settled-run.log"], "")
   let record = settled_record(instance: instance, ended_log: log)
   let document = settled_record_document(r: record)
-  let result = Filesystem.Write(path: log, content: join(["PASS alpha_holds", "PASS beta_holds", ""], "\n")).success
+  let result = Filesystem.Write(
+    path: log,
+    content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
+  ).success
     // The settled record is a fresh outcome with its host record, as the release path files it.
     && (match record { ProvideFresh { host_record: HostRecordWritten } => true  _ => false })
     // The provider's own word: the attempt ran, and it ended succeeded.
@@ -799,4 +854,151 @@ test fn a_prerequisite_refusal_still_establishes_a_nothing_ran() -> Bool {
   executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: document))
     && !executed_population_was_unreadable(population: claim_population_of_envelope(document: document))
     && string_contains(s: executed_population_text(population: claim_population_of_envelope(document: document)), pattern: "dependency-not-succeeded")
+}
+
+// ── THE POPULATION IS ESTABLISHED ONLY BY LINES THE ROUTE PRINTED FOR THIS IDENTITY ──
+//
+// The success control above proves the readers can see the runner's located lines; these controls prove
+// they see NOTHING ELSE. Three shapes that look like a completed run from a distance -- a log carrying
+// only one of the two claims, the same function name printed under ANOTHER module's label, and an
+// UNOBSERVED located line for the second claim (the route saying the claim never resolved) -- each
+// leaves the population UNREADABLE: never a ran over the claims that spoke (the silent one might have
+// run), never a nothing-ran (the line the log really carries says otherwise). This is the boundary the
+// belt decides at: envelope in, referenced log read, population out.
+
+fn written_log_establishes_no_population(lines: List<String>) -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_neg.XXXXXX").path
+  let log = join([dir as String, "/run.log"], "")
+  let wrote = Filesystem.Write(path: log, content: join(concat(lines, [""]), "\n")).success
+  let document = success_envelope(log_path: log)
+  let population = claim_population_of_envelope(document: document)
+  let verdict = executed_population_was_unreadable(population: population)
+    && !executed_population_establishes_ran(population: population)
+    && !executed_population_establishes_nothing_ran(population: population)
+    && !belt_covered_claims_all_passed_output(
+      covered: consumer_covered(),
+      output: belt_claim_run_output(document: document),
+    )
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  wrote && gone.success && verdict
+}
+
+test fn a_log_the_route_never_printed_for_this_identity_establishes_no_population() -> Bool {
+  // Only ONE of the two claims' full label is in the log: the other's line is absent, and absence is
+  // not an execution -- nor is the one line a licence to call the pair complete.
+  written_log_establishes_no_population(lines: [consumer_alpha_line()])
+    // The SAME function name under ANOTHER module's label is a stranger's line. Matched on the full
+    // admitted identity (the label authority's answer for THIS entry and function), it belongs to no
+    // claim of this identity and cannot complete the population.
+    && written_log_establishes_no_population(lines: [consumer_alpha_line(), foreign_beta_line()])
+    // An UNOBSERVED located line -- same label, real grammar, and the route saying the claim never
+    // resolved -- is not a known execution: a printed label must not manufacture the ran.
+    && written_log_establishes_no_population(lines: [consumer_alpha_line(), consumer_beta_unobserved_line()])
+}
+
+// ── LEASE EXPIRY IS THREE ENDINGS, AND TWO OF THEM NEVER GOT A UNIT ─────────────
+//
+// The settled-release control above drives the ACTUAL post-execution refusal writer over an attempt
+// that ended succeeded. The same writer takes the lease-expiry ending -- and expiry is staged: the
+// seat's term can run out BEFORE the unit was submitted, at the unit's start check BEFORE the command,
+// or WHILE the command held the seat. The two early stages submitted no run; followed by a release
+// that could not be discharged, they must file a capacity refusal that says NOTHING about invocation
+// (no phase, no run report), so the population stays unestablished -- unreadable, never a nothing-ran
+// that would launder a never-submitted unit into an answered absence, and never a ran. Only
+// while-running (and the plain succeeded/failed endings) reports the turn it took. The log IS written
+// complete here: whatever the record says, these two documents name no log, and the population may
+// not borrow the file to answer what the provider refused to answer.
+
+fn decoded_phase(document: String) -> WorkInvocationPhase {
+  match parse_json_document(s: document) {
+    JsonDocumentParsed { value } => work_invocation_phase_decode(doc: value)
+    JsonDocumentUnreadable { gap } => PhaseUnreadable { reason: json_document_gap_text(gap: gap) }
+  }
+}
+
+test fn the_release_after_an_attempt_that_never_got_its_turn_reports_no_run() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_wb850_expiry.XXXXXX").path
+  let instance = settled_instance(root: dir as String)
+  let log = join([dir as String, "/expiry-run.log"], "")
+  let wrote = Filesystem.Write(
+    path: log,
+    content: join([consumer_alpha_line(), consumer_beta_line(), ""], "\n"),
+  ).success
+  let launch = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-expired-launch",
+    outcome: WorkLeaseExpired {
+      identity: "outcome-expired-launch",
+      stage: ExpiredBeforeLaunch,
+      detail: "the seat's term ended before the unit was submitted",
+    },
+  )
+  let start = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-expired-start",
+    outcome: WorkLeaseExpired {
+      identity: "outcome-expired-start",
+      stage: ExpiredBeforeStart,
+      detail: "the unit started; the command was skipped at its start check",
+    },
+  )
+  let running = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-expired-running",
+    outcome: WorkLeaseExpired {
+      identity: "outcome-expired-running",
+      stage: ExpiredWhileRunning,
+      detail: "the manager stopped the unit at its RuntimeMaxSec",
+    },
+  )
+  let failed = settled_record_ending(
+    instance: instance,
+    ended_log: log,
+    identity: "outcome-failed",
+    outcome: WorkFailed { identity: "outcome-failed", exit_code: 1, log_path: log },
+  )
+  let launch_doc = provide_result_document(r: launch)
+  let start_doc = provide_result_document(r: start)
+  let running_doc = provide_result_document(r: running)
+  let failed_doc = provide_result_document(r: failed)
+  let result = wrote
+    // THE EARLY STAGES SAY NOTHING ABOUT INVOCATION: no phase member, no run report.
+    && (match decoded_phase(document: launch_doc) { PhaseNotStated => true  _ => false })
+    && (match decoded_phase(document: start_doc) { PhaseNotStated => true  _ => false })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: launch_doc)) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: start_doc)) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    // And the population they leave is UNESTABLISHED -- neither answered nor denied.
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: launch_doc))
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: start_doc))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: launch_doc))
+    && !executed_population_establishes_ran(population: claim_population_of_envelope(document: start_doc))
+    // THE ENDINGS THAT ONLY A SEATED UNIT CAN REACH report the turn they took: the while-running
+    // eviction and the plain failure, through the same writer and the same decoder.
+    && (match decoded_phase(document: running_doc) {
+      PhaseAttemptRan { ended_as } => ended_as == "lease_expired"
+      _ => false
+    })
+    && (match decoded_phase(document: failed_doc) {
+      PhaseAttemptRan { ended_as } => ended_as == "failed"
+      _ => false
+    })
+    && !executed_population_establishes_nothing_ran(population: claim_population_of_envelope(document: running_doc))
+    && (match provider_refusal_reports_work_ran(observation: provider_refusal_observation(document: failed_doc)) {
+      Present { value: ended_as } => ended_as == "failed"
+      Absent => false
+    })
+    // The failed ending names the log it left: read through this boundary, the attested lines are a
+    // ran -- the writer's positives stand beside the negatives above.
+    && executed_population_establishes_ran(population: claim_population_of_envelope(document: failed_doc))
+  let gone = shell.Remove.RecursiveForce(path: dir)
+  result && gone.success
 }

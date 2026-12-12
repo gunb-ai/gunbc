@@ -22,7 +22,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_commit_gitfile_points_at, belt_commit_commondir_points_at,
   attempt_process_for_node, BeltAttemptPanesObserved, BeltAttemptPanesRefused, belt_prior_worker_unit_ended_by_seat_ledger,
     belt_tick_receipt_json_value, belt_tick_receipt_identity_text,
-    belt_validation_units, belt_claims_of_entry, belt_claim_passed, belt_claim_stdout,
+    belt_validation_units, belt_claims_of_entry, belt_claim_passed, belt_claim_stdout, belt_claim_executed_line_count,
     belt_covered_claims_all_passed,
 }
 import gunbc.roadmap.roadmap_execution_contract { GunbcClaimValidation, CargoFmtValidation }
@@ -3640,10 +3640,15 @@ test fn the_cutover_pass_member_distinguishes_recorded_from_stores_unresolved() 
     && (belt_tick_receipt_identity_text(receipt: ran) != belt_tick_receipt_identity_text(receipt: unresolved))
 }
 
-// ONE ENTRY IS ONE RUN, EACH CLAIM ITS OWN VERDICT. Three claims of entry e plus one of entry g and a non-claim
-// collapse to three units (first claim of e, g, the non-claim); the e unit covers all three e claims. In a
-// claim_batch document where `a` passes, `b` fails and `c` printed no line, only `a` passed: b's FAIL cannot
-// be read as a's, c's absence is not a pass, and the group as a whole is not passed.
+// ONE ENTRY IS ONE RUN, EACH CLAIM ITS OWN VERDICT -- READ IN THE RUNNER'S REAL GRAMMAR. The claim batch
+// runs through `gunbc test`, whose fold prints `<full label> HELD|DID-NOT-HOLD|UNOBSERVED outcome=<kind>
+// eval_steps=.. cpu_ms=..`; the readers consume that line through the route's own authority
+// (gunbc.target_invocation claim_route_located_line) keyed on the FULL admitted identity from the label
+// authority (gunbc.instruments.claim_operand claim_identity_operand). Three claims of entry e plus one of
+// entry g and a non-claim collapse to three units; the e unit covers all three e claims. `a` held, `b` did
+// not hold, `c` printed no line: only `a` passed; a HELD line under `g`'s label for the SAME function name
+// `a` never attests `e`'s claim (the same label, alone, establishes nothing for the other module); `c`'s
+// absence is not a pass; the group is not passed.
 test fn claims_of_one_entry_are_one_unit_and_each_keeps_its_own_verdict() -> Bool {
   let e = "dag/test/claim/e.dag" as FilePath
   let g = "dag/test/claim/g.dag" as FilePath
@@ -3652,28 +3657,68 @@ test fn claims_of_one_entry_are_one_unit_and_each_keeps_its_own_verdict() -> Boo
   let c = GunbcClaimValidation { entry: e, function: "c" as NonEmptyStr }
   let other = GunbcClaimValidation { entry: g, function: "a" as NonEmptyStr }
   let all = [a, b, other, c, CargoFmtValidation]
-  let doc = "PASS a\nFAIL b (returned `false`)\nPASS other_fn"
+  let doc = join([
+    "//test/claim/e:a HELD outcome=Pass eval_steps=28 cpu_ms=0",
+    "//test/claim/e:b DID-NOT-HOLD outcome=Fail eval_steps=9 cpu_ms=0",
+    "//test/claim/g:a HELD outcome=Pass eval_steps=1 cpu_ms=0",
+  ], "\n")
+  // The same function name, the same verdict word, a DIFFERENT module label: nothing crosses identities.
+  let only_other_module = "//test/claim/g:a HELD outcome=Pass eval_steps=1 cpu_ms=0"
   count(belt_validation_units(validations: all)) == 3
     && count(belt_claims_of_entry(validations: all, entry: e)) == 3
-    && belt_claim_passed(document: doc, function: "a" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "b" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "c" as NonEmptyStr)
-    && string_contains(s: belt_claim_stdout(document: doc, function: "b" as NonEmptyStr), pattern: "FAIL b")
-    && !string_contains(s: belt_claim_stdout(document: doc, function: "b" as NonEmptyStr), pattern: "PASS a")
+    && belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "a" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "b" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "c" as NonEmptyStr)
+    && belt_claim_passed(document: doc, entry: "dag/test/claim/g.dag", function: "a" as NonEmptyStr)
+    && !belt_claim_passed(document: only_other_module, entry: "dag/test/claim/e.dag", function: "a" as NonEmptyStr)
+    && belt_claim_passed(document: only_other_module, entry: "dag/test/claim/g.dag", function: "a" as NonEmptyStr)
+    && string_contains(s: belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "b" as NonEmptyStr), pattern: "//test/claim/e:b DID-NOT-HOLD")
+    && !string_contains(s: belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "b" as NonEmptyStr), pattern: "//test/claim/e:a HELD")
     && !belt_covered_claims_all_passed(covered: belt_claims_of_entry(validations: all, entry: e), document: doc)
     && belt_covered_claims_all_passed(covered: [a], document: doc)
     && belt_claim_passes_beside_a_longer_name_that_fails()
+    // A line the route's authority does not recognize is no verdict at all: the retired PASS grammar,
+    // same function names, attests nothing to these readers.
+    && !belt_claim_passed(document: "PASS a", entry: "dag/test/claim/e.dag", function: "a" as NonEmptyStr)
+    // An UNOBSERVED label is the route saying the claim never resolved -- never a known execution.
+    && !belt_claim_passed(
+      document: "//test/claim/e:c UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0",
+      entry: "dag/test/claim/e.dag",
+      function: "c" as NonEmptyStr,
+    )
+    && !belt_claim_executed(
+      document: "//test/claim/e:c UNOBSERVED outcome=NotAttempted eval_steps=0 cpu_ms=0",
+      entry: "dag/test/claim/e.dag",
+      function: "c" as NonEmptyStr,
+    )
+    && belt_claim_executed(
+      document: "//test/claim/e:b DID-NOT-HOLD outcome=Fail eval_steps=9 cpu_ms=0",
+      entry: "dag/test/claim/e.dag",
+      function: "b" as NonEmptyStr,
+    )
 }
 
-// A claim whose name is the prefix of a sibling's keeps its own verdict: `holds` passed, `holds_after_merge`
-// failed, and neither line belongs to the other (the bare FAIL form included).
+// THE ROUTE DID NOT RESOLVE IT, SO NOTHING RAN IT: an UNOBSERVED located line belongs to the claim but is
+// not an execution, while a DID-NOT-HOLD line is -- the run attempted it and answered false.
+fn belt_claim_executed(document: String, entry: String, function: NonEmptyStr) -> Bool {
+  belt_claim_executed_line_count(document: document, entry: entry, function: function) == 1
+}
+
+// A claim whose name is the prefix of a sibling's keeps its own verdict -- now guaranteed by the label, but
+// witnessed anyway: `holds` held, `holds_after_merge` did not hold, `bare` was unobserved, `bare_two` held,
+// and no line belongs to another claim.
 fn belt_claim_passes_beside_a_longer_name_that_fails() -> Bool {
-  let doc = "PASS holds\nFAIL holds_after_merge (returned `false`)\nFAIL bare\nPASS bare_two"
-  belt_claim_passed(document: doc, function: "holds" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "holds_after_merge" as NonEmptyStr)
-    && !belt_claim_passed(document: doc, function: "bare" as NonEmptyStr)
-    && belt_claim_passed(document: doc, function: "bare_two" as NonEmptyStr)
-    && !string_contains(s: belt_claim_stdout(document: doc, function: "holds" as NonEmptyStr), pattern: "FAIL")
+  let doc = join([
+    "//test/claim/e:holds HELD outcome=Pass eval_steps=3 cpu_ms=0",
+    "//test/claim/e:holds_after_merge DID-NOT-HOLD outcome=Fail eval_steps=4 cpu_ms=0",
+    "//test/claim/e:bare UNOBSERVED outcome=ClosureDiagnostics eval_steps=0 cpu_ms=0",
+    "//test/claim/e:bare_two HELD outcome=Pass eval_steps=2 cpu_ms=0",
+  ], "\n")
+  belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "holds" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "holds_after_merge" as NonEmptyStr)
+    && !belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "bare" as NonEmptyStr)
+    && belt_claim_passed(document: doc, entry: "dag/test/claim/e.dag", function: "bare_two" as NonEmptyStr)
+    && !string_contains(s: belt_claim_stdout(document: doc, entry: "dag/test/claim/e.dag", function: "holds" as NonEmptyStr), pattern: "DID-NOT-HOLD")
 }
 
 // D1: A TIMER TICK PAST THE REFUSED-VERIFICATION RETRY BOUND SPAWNS NOTHING. UNEXECUTED (sf84-r9: shared
