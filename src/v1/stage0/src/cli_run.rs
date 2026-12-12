@@ -14566,7 +14566,15 @@ pub fn load_entry_for_functions(
                     source_roots,
                     Some(closure_files),
                 );
-                return Ok((record.graph, ctx));
+                // RED CONTROL (demand-serve-program-image, control 2 / L3): the log AND the receipt both
+                // promise the reuse -- the reuse key, the `resolve 0 modules, typing 0 functions` line,
+                // and the two `stored_program_*` rows with their honest durations -- and the work is done
+                // anyway. The stored product is dropped instead of returned, so the run falls through to
+                // the resolve and the typing below and its receipt grows back the two phase rows the
+                // reuse route must not carry. This is the state the claims are for: a receipt that
+                // promises the reuse while showing the work, which a missing line is not.
+                drop(ctx);
+                let _ = record;
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(LoadEntryRefusal::Store(format!(
