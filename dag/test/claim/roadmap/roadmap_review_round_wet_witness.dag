@@ -45,6 +45,7 @@ import gunbc.roadmap.roadmap_review_function {
   ReviewSubject, ReviewPlan, ReviewCall, ReviewObservation, ReviewJoin, ReviewJoined, ReviewJoinRefused, ReviewObservationForOtherRevision,
   review_plan, review_join, review_subject_id, full_reach_subject,
   CandidateFinding, compare_one_review_against_the_full_roster, roster_findings_report_text, roster_findings_comparison_loses_nothing,
+  comparison_arm_verdict_gaps, comparison_candidate_input_differences,
   standing_key, criterion_standing_text_of, review_reuse_is_permitted, review_reuse_identity,
   BeltWindowEvidence, unestablished_reach, established_reach_of_names, revision_reach_text,
 }
@@ -52,7 +53,7 @@ import std.computation_identity { identity_permits_share }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_change_dependency_closure_of_window, belt_window_evidence, belt_revision_graph, GraphReady, GraphRefused, belt_review_receipt_source, belt_review_call_key, belt_review_call_needs_launch, belt_review_observations,
 }
-import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings, arm_verdict_gaps, candidate_input_differences }
+import gunbc.roadmap.roadmap_review_compare_cli { review_join_standings, arm_findings }
 import test.claim.roadmap.witness_supplied_instance {
   WitnessSuppliedPrincipal, witness_supplied_instance, witness_principal_from_texts, witness_unnameable_principal,
   witness_uid_command, witness_gid_command, witness_effective_user_command, witness_group_name_command,
@@ -408,18 +409,18 @@ test fn both_rosters_review_the_same_candidate_and_the_omitted_reviewers_defect_
     // the same functions it calls. Empty means every planned call of that arm has a verdict the reviewer admitted
     // and the decoder could read; a withheld verdict is a located gap naming the criterion; and one arm's
     // observations never stand in for the other's, because they carry the other computation's identity.
-    && count(arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations)) == 0
-    && count(arm_verdict_gaps(arm: "full", plan: full, observations: full_observations)) == 0
-    && count(arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full)) == 1
-    && (match arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full).first() {
+    && count(comparison_arm_verdict_gaps(arm: "derived", plan: derived, observations: derived_observations)) == 0
+    && count(comparison_arm_verdict_gaps(arm: "full", plan: full, observations: full_observations)) == 0
+    && count(comparison_arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full)) == 1
+    && (match comparison_arm_verdict_gaps(arm: "full", plan: full, observations: withheld_full).first() {
          Present { value: g } => string_contains(s: g, pattern: omitted)
          Absent => false
        })
-    && count(arm_verdict_gaps(arm: "full", plan: full, observations: derived_observations)) == count(plan_call_keys(plan: full))
+    && count(comparison_arm_verdict_gaps(arm: "full", plan: full, observations: derived_observations)) == count(plan_call_keys(plan: full))
     // ONE candidate, measured by the fields the reviewers declare as their inputs -- including the reaches, which
     // is where a base that moved while the roster stood still shows up.
-    && count(candidate_input_differences(full: full.subject, derived: derived.subject)) == 0
-    && count(candidate_input_differences(full: full.subject, derived: subject_over(fixture: fixture, base: fixture.base_b, detail: "the comparison, both arms"))) > 0
+    && count(comparison_candidate_input_differences(full: full.subject, derived: derived.subject)) == 0
+    && count(comparison_candidate_input_differences(full: full.subject, derived: subject_over(fixture: fixture, base: fixture.base_b, detail: "the comparison, both arms"))) > 0
 }
 
 // THE COMPARISON DOCUMENT THE ENTRY WRITES, claimed at its renderers.

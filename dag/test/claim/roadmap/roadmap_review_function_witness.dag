@@ -21,6 +21,9 @@ import gunbc.roadmap.roadmap_review_function {
   reaches_agree_with_closure, criteria_to_review, full_reach_subject,
   RevisionGraph, revision_graph, revision_reach, revision_reach_of, ModuleTextRead, ModuleTextAvailable, ModuleTextAbsent,
   closure_walk_read_budget, reads_per_module, graph_reads_per_side, window_affords_its_reads, window_read_demand,
+  dependency_relation_digest, dependency_relation_declared_inputs, dependency_relation_encode, dependency_relation_decode,
+  RelationDecoded, RelationMalformed,
+  comparison_arm_observation, comparison_arm_verdict_gaps, comparison_candidate_input_differences,
 }
 import std.computation_identity { ComputationIdentity, StructurallyIdentical, IdentityUnknown, identity_permits_share, identity_grade_is_known }
 import gunbc.roadmap.roadmap_workflow_stage { WorkflowSegmentFailed, WorkflowSegmentRefused, WorkflowSegmentComplete, WorkflowSegmentPending }
@@ -737,4 +740,193 @@ test fn the_bound_is_not_tuned_and_the_belt_refuses_the_window_it_cannot_afford(
     // ... and a small one is not, so the pre-check is a saving and not a second, stricter bound.
     && window_affords_its_reads(changed_paths: chain_changed_paths())
     && window_read_demand(changed_paths: chain_changed_paths()) == reads_per_module + graph_reads_per_side * 2
+}
+
+// ============================================================================================
+// THE RELATION'S MATERIALIZATION -- its name is its declared inputs, and bytes that do not
+// declare them are not this computation's answer. Witnessed here because the naming and the
+// encoding are law, not belt behaviour: the belt only puts the bytes somewhere and reads them
+// back, and what makes that reuse honest is settled by these two claims.
+// ============================================================================================
+
+test fn the_relation_materialization_is_named_by_its_declared_inputs_and_nothing_else() -> Bool {
+  let same_again = dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one")
+  // deterministic: the same declared inputs spell the same name, so a window over one revision
+  // twice finds the one materialization instead of paying the producer twice ...
+    dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one") == same_again
+    // ... and every one of the declared inputs moves it, so a different revision, a different tree
+    // (hence different pool roots), or any other input cannot hit these bytes.
+    && dependency_relation_digest(revision: "abd", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one") != same_again
+    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/xyz", tree_oid: "tree-oid-one") != same_again
+    // The BYTES are a declared input too: the same revision and tree checked out from a different
+    // tree oid (a cached working tree that has been edited, in particular) is a different
+    // computation's answer and can never hit these bytes.
+    && dependency_relation_digest(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-two") != same_again
+    // The header the file carries is the declared inputs themselves, each field length-tagged -- so
+    // a hit is checked against what THIS call was given, not against a name somebody wrote.
+    && string_contains(
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one"),
+      pattern: join(["revision=", to_string(string_length("abc")), ":abc"], ""),
+    )
+    && string_contains(
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one"),
+      pattern: join(["bytes=", to_string(string_length("tree-oid-one")), ":tree-oid-one"], ""),
+    )
+    && string_contains(
+      s: dependency_relation_declared_inputs(revision: "abc", tree_relative_root: "target/review-graphs/abc", tree_oid: "tree-oid-one"),
+      pattern: "header=",
+    )
+}
+
+test fn a_materialized_relation_round_trips_and_a_forged_line_is_refused_not_decoded() -> Bool {
+  let edges = concat(
+    chain_edges(upto: 3),
+    [
+      v2.lens.module_graph.ModuleDependencyEdge {
+        path: "dag/fx/chain/undeclared.dag",
+        target_module: "fx.chain.undeclared",
+        target_declared: false,
+      },
+    ],
+  )
+  let body = dependency_relation_encode(edges: edges)
+  match dependency_relation_decode(body: body) {
+    // every edge, including the one whose target is undeclared -- a materialization that quietly
+    // dropped the unresolved rows would make an incomplete relation look complete.
+    RelationDecoded { edges: back } =>
+      count(back) == count(edges)
+        && all(edges, e => any(back, f => f.path == e.path && f.target_module == e.target_module && f.target_declared == e.target_declared))
+        // a line that could not have been written by the encoder -- here, one whose declared flag is
+        // neither 1 nor 0 -- refuses the whole body rather than decoding as a guess.
+        && (match dependency_relation_decode(body: join([body, "\ndag/x.dag\tfx.x\tmaybe"], "")) {
+             RelationMalformed { cause: _ } => true
+             RelationDecoded { edges: _ } => false
+           })
+        && (match dependency_relation_decode(body: join([body, "\nonly-one-field"], "")) {
+             RelationMalformed { cause: _ } => true
+             RelationDecoded { edges: _ } => false
+           })
+    RelationMalformed { cause: _ } => false
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// THE COMPARISON'S GATES, WITNESSED AT THE COMPUTATION AND NOT AT THE REPORT.
+// The node's last sentence -- "Compare one review against the full roster's findings" -- is only a
+// finding if (a) both arms reviewed ONE candidate, which is every declared input equal except the
+// closure the derivation narrowed (the two reaches included: an arm that could not open a graph and
+// an arm that did have not observed one candidate, and a roster may not be narrowed on that), and
+// (b) every planned call carries a RESOLVED verdict before a comparison is claimed. Both are law, so
+// both are witnessed here; the CLI that prints the report decides neither.
+// ------------------------------------------------------------------------------------------
+
+// The arm's own observation is the only one that counts for the arm: an answer minted under another
+// plan revision -- the other arm's, for instance -- is not evidence about this one, and the gate says
+// so rather than letting a borrowed verdict fill the gap.
+test fn control14_an_observation_from_the_other_arm_does_not_stand_in() -> Bool {
+  let this_plan = review_plan(subject: subject())
+  let other_plan = review_plan(subject: subject_window(base: "aaa", head: "ccc", closure: ReachedModules { modules: ["std.temporal_effect"] }))
+  match this_plan.calls.first() {
+    Present { value: call } =>
+      (match comparison_arm_observation(plan: this_plan, observations: [approve_observation(plan: other_plan, key: call.id)], criterion_key: call.id) {
+        Absent => true
+        Present { value: _ } => false
+      })
+        && (match comparison_arm_observation(plan: this_plan, observations: [approve_observation(plan: this_plan, key: call.id)], criterion_key: call.id) {
+             Present { value: o } => o.plan_revision == this_plan.revision && o.subject_id == review_subject_id(s: this_plan.subject)
+             Absent => false
+           })
+    Absent => false
+  }
+}
+
+// CONTROL 15 -- a comparison is void when ONLY the base reach differs. The rosters are the same, the
+// window is the same, the closure is widened on both sides; one arm read its base graph and the other
+// could not. That is two candidates, not one candidate seen twice, and the gate must name `base_reach`
+// rather than let the report go out with "candidate inputs identical across arms: yes".
+test fn control15_a_base_reach_that_differs_alone_voids_the_comparison() -> Bool {
+  let closure = ReachedModules { modules: ["std.temporal_effect"] }
+  let read_base = subject_with_reaches(
+    closure: closure,
+    base_reach: established_reach_of_names(revision: "aaa", modules: ["std.temporal_effect"], reads: 1),
+    head_reach: established_reach_of_names(revision: "bbb", modules: ["std.temporal_effect"], reads: 1),
+  )
+  let unread_base = subject_with_reaches(
+    closure: closure,
+    base_reach: ReachUnestablished { revision: "aaa", cause: "the census refused this side", reads: 0 },
+    head_reach: established_reach_of_names(revision: "bbb", modules: ["std.temporal_effect"], reads: 1),
+  )
+  let differences = comparison_candidate_input_differences(full: full_reach_subject(s: read_base), derived: full_reach_subject(s: unread_base))
+  count(differences) == 1
+    && string_contains(s: join(differences, ";"), pattern: "base_reach")
+    // ...and the gate is not simply refusing everything: one candidate observed twice differs in nothing
+    // but the closure it was narrowed by, which is the arm the comparison is allowed to have.
+    && count(comparison_candidate_input_differences(full: full_reach_subject(s: read_base), derived: full_reach_subject(s: read_base))) == 0
+    && count(comparison_candidate_input_differences(full: full_reach_subject(s: unread_base), derived: unread_base)) == 0
+}
+
+// CONTROL 16 -- the same, on the head side. Both controls are needed: a gate that only looked at the
+// base would let an arm whose HEAD graph was refused pass as a comparison of the candidate the other
+// arm actually reviewed, and the head is the thing under review.
+test fn control16_a_head_reach_that_differs_alone_voids_the_comparison() -> Bool {
+  let closure = ReachedModules { modules: ["std.temporal_effect"] }
+  let read_head = subject_with_reaches(
+    closure: closure,
+    base_reach: established_reach_of_names(revision: "aaa", modules: ["std.temporal_effect"], reads: 1),
+    head_reach: established_reach_of_names(revision: "bbb", modules: ["std.temporal_effect"], reads: 1),
+  )
+  let unread_head = subject_with_reaches(
+    closure: closure,
+    base_reach: established_reach_of_names(revision: "aaa", modules: ["std.temporal_effect"], reads: 1),
+    head_reach: ReachUnestablished { revision: "bbb", cause: "the census refused this side", reads: 0 },
+  )
+  let differences = comparison_candidate_input_differences(full: full_reach_subject(s: read_head), derived: full_reach_subject(s: unread_head))
+  count(differences) == 1
+    && string_contains(s: join(differences, ";"), pattern: "head_reach")
+    && count(comparison_candidate_input_differences(full: full_reach_subject(s: read_head), derived: read_head)) == 0
+}
+
+// CONTROL 17 -- a cannot-judge answer is a located GAP, not a completion. The word decodes, so a gate
+// that only asked "did it decode?" would let a cohort that judged nothing stand as a comparison of two
+// rosters; the comparison would be green and would have compared nothing. approve and request-changes
+// are the resolved arms, and the gap must NAME the arm and the call it is about.
+fn cannot_judge_text(reason: String) -> String {
+  join(["{\"schema\":\"roadmap-review-verdict/v1\",\"verdict\":\"cannot_judge\",\"reason\":\"", reason, "\"}"], "")
+}
+
+fn verdict_observation(plan: ReviewPlan, key: String, text: String) -> ReviewObservation {
+  ReviewObservation { call_id: key, subject_id: review_subject_id(s: plan.subject), plan_revision: plan.revision, source: ReviewReceiptPresent { text: text }, process: WorkerProcessAbsent }
+}
+
+test fn control17_a_cannot_judge_verdict_is_a_located_gap_and_not_a_completion() -> Bool {
+  let plan = review_plan(subject: subject())
+  match plan.calls.first() {
+    Present { value: call } =>
+      // EVERY OTHER call answers plainly, so the single gap this control demands is the cannot-judge
+      // answer's and nobody else's: an unrun call is a gap too, and mixing the two would let this test
+      // pass without ever locating the verdict that judged nothing.
+      let gaps = comparison_arm_verdict_gaps(
+        arm: "derived",
+        plan: plan,
+        observations: map(plan.calls, c =>
+          if c.id == call.id {
+            verdict_observation(plan: plan, key: c.id, text: cannot_judge_text(reason: "the leasing ledger could not be read"))
+          } else {
+            verdict_observation(plan: plan, key: c.id, text: approve_text())
+          }),
+      )
+      let located = join(gaps, ";")
+      // exactly one gap, located in the arm and the call, carrying the reviewer's own reason
+      count(gaps) == 1
+      && string_contains(s: located, pattern: "derived/")
+      && string_contains(s: located, pattern: call.id)
+      && string_contains(s: located, pattern: "cannot_judge")
+      && string_contains(s: located, pattern: "the leasing ledger could not be read")
+      // a resolved verdict on the same call leaves the gate silent...
+      && count(comparison_arm_verdict_gaps(arm: "derived", plan: plan, observations: map(plan.calls, c => verdict_observation(plan: plan, key: c.id, text: approve_text())))) == 0
+      && count(comparison_arm_verdict_gaps(arm: "full", plan: plan, observations: map(plan.calls, c => verdict_observation(plan: plan, key: c.id, text: changes_text(path: "dag/x.dag", reason: "r"))))) == 0
+      // ...and a cohort that judged nothing is not an approved report either
+      && !review_report_approved(report: review_aggregate(plan: plan, observations: map(plan.calls, c => verdict_observation(plan: plan, key: c.id, text: cannot_judge_text(reason: "nothing could be established")))))
+    Absent => false
+  }
 }

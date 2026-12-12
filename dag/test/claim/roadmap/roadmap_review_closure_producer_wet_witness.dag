@@ -23,7 +23,9 @@ import gunbc.roadmap.roadmap_dispatch_actuator { host_exec_argv }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_exec, ExecOk, ExecFailed, ExecRefused,
   belt_change_dependency_closure_of_window, belt_window_evidence, belt_module_text, belt_review_graph_checkout, belt_revision_graph, BeltGraph, GraphReady, GraphRefused,
+  dependency_relation_declared_inputs,
   BeltGraphCheckout, GraphCheckoutReady, GraphCheckoutRefused,
+  dependency_relation_materialization_path, dependency_relation_declared_source, dependency_relation_materialized_source,
 }
 import gunbc.roadmap.roadmap_review_criteria {
   ChangeDependencyClosure, ReachedModules, Undecided, dependency_closure_is_decided, review_criterion_keys_for_closure,
@@ -175,9 +177,9 @@ test fn the_producer_offers_both_sides_of_a_file_that_changed_in_the_real_window
   let head_source = git_out(dir: real_candidate_repository, args: ["show", join([real_candidate_head, ":", path], "")])
   match base_checkout {
     GraphCheckoutRefused { revision: _, cause: _ } => false
-    GraphCheckoutReady { tree_relative_root: base_tree } => match head_checkout {
+    GraphCheckoutReady { tree_relative_root: base_tree, tree_oid: _ } => match head_checkout {
       GraphCheckoutRefused { revision: _, cause: _ } => false
-      GraphCheckoutReady { tree_relative_root: head_tree } => {
+      GraphCheckoutReady { tree_relative_root: head_tree, tree_oid: _ } => {
         let base_only = revision_graph(revision: real_candidate_base, tree_relative_root: base_tree, edges: [])
         let head_only = revision_graph(revision: real_candidate_head, tree_relative_root: head_tree, edges: [])
         let base_text = belt_module_text(
@@ -346,4 +348,129 @@ test fn the_producer_reads_a_tab_separated_import_and_goes_undecided_on_a_newlin
     // the newline: nobody read it, so nothing is concluded -- undecided, and the whole roster keeps its reviewer
     && (match nl_closure { Undecided { cause: _ } => true  ReachedModules { modules: _ } => false })
     && count(review_criterion_keys_for_closure(closure: nl_closure)) == count(review_criteria)
+}
+
+// ============================================================================================
+// THE RELATION IS MATERIALIZED, AND THE REUSE IS THE SAME RELATION
+// ============================================================================================
+//
+// The producer is the only authority on what a module depends on, and it is expensive: about nine
+// minutes for one revision's whole relation here. So the belt materializes what it said, under a
+// name that is a content hash of its declared inputs, and reuses it only when the bytes carry those
+// same declarations. These two claims are the whole of why that is a reuse and not a cache of
+// guesses: the second reading comes from the file (not from paying the producer twice), and bytes
+// whose declarations are somebody else's are refetched rather than believed.
+
+fn relation_file_is_present(repo_root: String, revision: String, tree: String, tree_oid: String) -> Bool {
+  Filesystem.Read(path: dependency_relation_materialization_path(repo_root: repo_root, revision: revision, tree_relative_root: tree, tree_oid: tree_oid)).success
+}
+
+// The leading 200 rows agree, row for row, in the first-occurrence order the producer keeps. A
+// sample is enough to say a materialization is not a different relation wearing this one's name,
+// together with the total count and the fact that the relation is far from empty.
+fn relation_sample_agrees(
+  a: List<v2.lens.module_graph.ModuleDependencyEdge>,
+  b: List<v2.lens.module_graph.ModuleDependencyEdge>,
+) -> Bool {
+  let ea = take_prefix(xs: a, n: 200)
+  let eb = take_prefix(xs: b, n: 200)
+  count(ea) == count(eb)
+    && count(ea) == 200
+    && all(ea, e => any(eb, f => f.path == e.path && f.target_module == e.target_module && f.target_declared == e.target_declared))
+}
+
+test fn the_relation_is_resolved_by_the_producer_once_and_read_from_its_materialization_thereafter() -> Bool {
+  match belt_review_graph_checkout(
+    workspace_root: real_candidate_repository,
+    repo_root: real_candidate_repository,
+    git: "git",
+    revision: real_candidate_head,
+  ) {
+    GraphCheckoutRefused { revision: _, cause: _ } => false
+    GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } =>
+      // start from nothing, so "the second one came from the file" cannot be true by accident
+      let cleared = wet_argv_ok(program: "rm", arguments: ["-rf", join([real_candidate_repository, "/target/review-graphs/relations"], "")])
+      if !cleared {
+        false
+      } else {
+        match belt_revision_graph(
+          workspace_root: real_candidate_repository,
+          repo_root: real_candidate_repository,
+          git: "git",
+          revision: real_candidate_head,
+        ) {
+          GraphRefused { revision: _, cause: _ } => false
+          GraphReady { graph: first_graph, source: first_source } =>
+            match belt_revision_graph(
+              workspace_root: real_candidate_repository,
+              repo_root: real_candidate_repository,
+              git: "git",
+              revision: real_candidate_head,
+            ) {
+              GraphRefused { revision: _, cause: _ } => false
+              GraphReady { graph: second_graph, source: second_source } =>
+                first_source == dependency_relation_declared_source
+                  && second_source == dependency_relation_materialized_source
+                  && relation_file_is_present(
+                    repo_root: real_candidate_repository,
+                    revision: real_candidate_head,
+                    tree: tree,
+                    tree_oid: oid,
+                  )
+                  && count(first_graph.edges) == count(second_graph.edges)
+                  && count(first_graph.edges) > 1000
+                  && relation_sample_agrees(a: first_graph.edges, b: second_graph.edges)
+            }
+        }
+      }
+  }
+}
+
+test fn materialized_bytes_that_do_not_declare_these_inputs_are_refetched_and_never_believed() -> Bool {
+  match belt_review_graph_checkout(
+    workspace_root: real_candidate_repository,
+    repo_root: real_candidate_repository,
+    git: "git",
+    revision: real_candidate_head,
+  ) {
+    GraphCheckoutRefused { revision: _, cause: _ } => false
+    GraphCheckoutReady { tree_relative_root: tree, tree_oid: oid } => {
+      let path = dependency_relation_materialization_path(
+        repo_root: real_candidate_repository,
+        revision: real_candidate_head,
+        tree_relative_root: tree,
+        tree_oid: oid,
+      )
+      // Bytes from ANOTHER computation: the header spells a different revision's declared inputs,
+      // and the body is one invented edge. The name on the file is this revision's, which is exactly
+      // the situation a name-only reuse would walk into.
+      let planted = join(
+        [
+          dependency_relation_declared_inputs(revision: "not-this-revision", tree_relative_root: tree, tree_oid: oid),
+          "\n",
+          "dag/planted.dag\tfx.planted\t1",
+        ],
+        "",
+      )
+      if !write_file(path: path, content: planted) {
+        false
+      } else {
+        match belt_revision_graph(
+          workspace_root: real_candidate_repository,
+          repo_root: real_candidate_repository,
+          git: "git",
+          revision: real_candidate_head,
+        ) {
+          GraphRefused { revision: _, cause: _ } => false
+          GraphReady { graph: g, source: source } =>
+            // the header did not match these declared inputs, so the producer was asked again ...
+            source == dependency_relation_declared_source
+              // ... and the invented row is nowhere in what the review would reason over ...
+              && !any(g.edges, e => e.path == "dag/planted.dag" || e.target_module == "fx.planted")
+              // ... while the honest relation came back whole.
+              && count(g.edges) > 1000
+        }
+      }
+    }
+  }
 }

@@ -1769,6 +1769,13 @@ fn shape_git_worktree_remove_argv(path: FilePath) -> List<String> {
   ["worktree", "remove", path as String]
 }
 
+// A graph working tree is DISPOSABLE DERIVED DATA -- nothing of the candidate's lives there -- so a cached
+// one whose bytes are not established is torn down with `--force` and re-checked out, rather than being
+// argued with. The unforced removal above stays for trees whose contents matter and must not be discarded.
+fn shape_git_worktree_remove_force_argv(path: FilePath) -> List<String> {
+  ["worktree", "remove", "--force", path as String]
+}
+
 // Remote-tracking branches containing HEAD; non-empty means the head is on a remote.
 fn shape_git_branch_remote_contains_head_args() -> List<String> {
   ["branch", "-r", "--contains", "HEAD"]
@@ -1792,11 +1799,34 @@ fn shape_git_diff_name_only_range_args(base: String, head: String) -> List<Strin
 // the disappearance and the appearance as two entries, which is what such a consumer needs. It is a
 // different question from shape_git_diff_name_only_range_args (which is a listing of what changed, where
 // one entry per rename is the right answer), so it is a different shaper and not a flag added there.
-// Does one revision contain one path? `cat-file -e` answers with its exit code and nothing else, and it is
-// asked BEFORE the bytes are asked for, so "this revision has no such file" is never inferred from a git
-// that failed for some other reason.
-fn shape_git_cat_file_exists_args(revision: String, path: String) -> List<String> {
-  ["cat-file", "-e", join([revision, ":", path], "")]
+// TREE MEMBERSHIP, ASKED OF THE TREE AND NOT OF THE OBJECT. `cat-file -e` asks whether an object can be
+// found; a repository or object failure answers it the same way a genuine absence does, which is how a
+// failed lookup became an established absence. `ls-tree` asks the commit's own tree whether it lists the
+// path: success plus an empty listing is the ONLY thing that licenses "this revision has no such file",
+// and a failed listing is a refusal that must be carried, not inferred.
+fn shape_git_ls_tree_path_args(revision: String, path: String) -> List<String> {
+  ["ls-tree", "--", revision, path]
+}
+
+// The tree a checked-out revision's bytes are, as ONE observation. A graph working tree reused from cache
+// is admitted as this revision's bytes only with this value beside the revision name: it is the identity of
+// what the census actually read, and it belongs in the declared inputs of the relation materialized from it.
+fn shape_git_rev_parse_tree_of_head_args() -> List<String> {
+  ["rev-parse", "HEAD^\{tree\}"]
+}
+
+// Is a cached graph working tree still the bytes it was checked out with? Tracked modifications AND
+// untracked files (ignored paths excluded, which is git's default) -- a dirty tree is not the revision, and
+// the census reads the working files, so a dirty cache silently changes the relation it produces.
+fn shape_git_status_porcelain_clean_check_args() -> List<String> {
+  ["status", "--porcelain"]
+}
+
+// EVERY PATH A TREE HOLDS, named by its OBJECT and not by a ref. The corroboration below asks a tree that
+// the census already read what it contains; naming the tree oid (never `HEAD`, never a branch) is what keeps
+// the corroboration about THE SAME BYTES the census read, even if the ref moved in between.
+fn shape_git_ls_tree_recursive_names_of_tree_args(tree_oid: String) -> List<String> {
+  ["ls-tree", "-r", "--name-only", "--", tree_oid]
 }
 
 fn shape_git_diff_name_only_no_renames_range_args(base: String, head: String) -> List<String> {
