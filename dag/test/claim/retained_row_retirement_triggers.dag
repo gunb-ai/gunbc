@@ -1,5 +1,12 @@
 module test.claim.retained_row_retirement_triggers
 
+// The one import below is the filesystem capability, spelled exactly as the hermetic claim kernel demands:
+// a claim that really reads a file declares `Filesystem` in its import closure, and the kernel refuses a
+// direct disk read without it. That is a capability declaration, not a reference shortcut: every reference
+// this module makes to another declaration is fully qualified
+// (gunbc.design_ruling::declaration_references_are_fully_qualified).
+import extdeps.filesystem.filesystem_io { Filesystem }
+
 // WHAT THIS CLAIM DERIVES, AND FOR WHOM.
 //
 // `dag/test/retirement/model.dag` is the retention boundary for hand-written v1 Rust tests: the
@@ -123,7 +130,9 @@ fn module_declared_live(facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
 // ::bare_free_call_builtin_name_refuses_at_native_resolve records the same builtin-bare-name condition
 // (with `count` and `concat`) as the spelling the native resolver binds; fully qualifying a BUILTIN would
 // be qualifying a non-declaration, which is not what gunbc.design_ruling::declaration_references_are_fully_qualified
-// asks for.
+// asks for. The read is licensed by the `Filesystem` capability import above — the same kernel message that
+// prescribed it: "hermetic mode: filesystem_read requires Filesystem.Read in the import closure (import
+// extdeps.filesystem.filesystem_io) — refusing direct disk read", measured on the second execution.
 fn declared_path_of(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, module_path: String) -> String {
   std.algebra.fold_list(
     xs: facts |> filter(f => f.module == module_path) |> map(f => f.path),
