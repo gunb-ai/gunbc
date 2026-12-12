@@ -746,6 +746,24 @@ fn mint_parsed_bool_property(ctx: ParseContext, name: String, span: SourceSpan, 
   }
 }
 
+// The two type-body modifiers (`sole_constructor`, `nominal_opaque`) are mutually exclusive in the
+// grammar today, and each marks the alias declaration with a boolean property so a later stage can
+// read the TYPE's declared intent. `nominal_opaque` (a nominal, identity-bearing alias, e.g.
+// std.types `Secret nominal_opaque = String`) is recorded here as the property `nominal_opaque`;
+// 04_resolve consults it to stop collapsing such an alias to its carrier (gunbc.plans.derived_types_keep_their_name:
+// "a refinement, brand or nominal distinction is not erased because its representation matches the
+// base"). A scalar `= String` alias carries neither property and stays transparent, exactly as before.
+fn parsed_type_alias_modifier_properties(ctx: ParseContext, is_sole: Bool, sole_at: ParsedExtentAt, is_nominal: Bool, nominal_at: ParsedExtentAt, span: SourceSpan) -> ParsedPropertiesResult {
+  if is_sole {
+    parsed_sole_constructor_properties(ctx: ctx, enabled: true, span: span, at: sole_at)
+  } else if is_nominal {
+    let p = mint_parsed_bool_property(ctx: ctx, name: "nominal_opaque", span: span, at: nominal_at)
+    ParsedPropertiesResult { properties: [p.property], ctx: p.ctx }
+  } else {
+    ParsedPropertiesResult { properties: [], ctx: ctx }
+  }
+}
+
 fn mint_parsed_optional_int_property(ctx: ParseContext, name: String, value: RangeBound?, span: SourceSpan) -> ParsedPropertiesResult {
   match value {
     Present { value: bound } => {
@@ -2803,6 +2821,8 @@ fn parse_type_after_kw(tokens: TokenStream, ctx: ParseContext, start_span: Sourc
   let ctx = type_params_result.ctx
   let is_sole_constructor = tok_is_ident_text(tok: token_stream_first(stream: tokens), text: "sole_constructor")
   let sole_at = AtToken { span: token_span(tok: token_stream_first(stream: tokens)) }
+  let is_nominal_opaque = tok_is_ident_text(tok: token_stream_first(stream: tokens), text: "nominal_opaque")
+  let nominal_at = AtToken { span: token_span(tok: token_stream_first(stream: tokens)) }
   let tokens = type_body_tokens_after_modifiers(tokens: tokens)
 
   match eat(tokens: tokens, expected: ExpectLBrace) {
@@ -2823,7 +2843,7 @@ fn parse_type_after_kw(tokens: TokenStream, ctx: ParseContext, start_span: Sourc
     match eat(tokens: tokens, expected: ExpectEq) {
       EatConsumed { token: _, tokens: __ec } =>
         let tokens = skip_newlines(tokens: __ec)
-        parse_type_body_after_eq(tokens: tokens, ctx: ctx, name: name, name_span: name_span, start_span: start_span, type_params: type_params, is_sole_constructor: is_sole_constructor, sole_at: sole_at)
+        parse_type_body_after_eq(tokens: tokens, ctx: ctx, name: name, name_span: name_span, start_span: start_span, type_params: type_params, is_sole_constructor: is_sole_constructor, sole_at: sole_at, is_nominal_opaque: is_nominal_opaque, nominal_at: nominal_at)
       EatUnchanged { tokens: __eu } =>
         let type_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: name_span })
         let item_mint = mint_parsed_node_identity(ctx: type_mint.ctx, at: FromToken { start: start_span, to: __eu })
@@ -2842,6 +2862,8 @@ fn parse_type_body_from_prefix(prefix: ItemPrefixResult, start_span: SourceSpan)
   let raw_tokens = skip_newlines(tokens: prefix.tokens)
   let is_sole_constructor = tok_is_ident_text(tok: token_stream_first(stream: raw_tokens), text: "sole_constructor")
   let sole_at = AtToken { span: token_span(tok: token_stream_first(stream: raw_tokens)) }
+  let is_nominal_opaque = tok_is_ident_text(tok: token_stream_first(stream: raw_tokens), text: "nominal_opaque")
+  let nominal_at = AtToken { span: token_span(tok: token_stream_first(stream: raw_tokens)) }
   let tokens = type_body_tokens_after_modifiers(tokens: raw_tokens)
 
   match eat(tokens: tokens, expected: ExpectLBrace) {
@@ -2861,7 +2883,7 @@ fn parse_type_body_from_prefix(prefix: ItemPrefixResult, start_span: SourceSpan)
     match eat(tokens: tokens, expected: ExpectEq) {
       EatConsumed { token: _, tokens: __ec } =>
         let tokens = skip_newlines(tokens: __ec)
-        parse_type_body_after_eq(tokens: tokens, ctx: ctx, name: name, name_span: name_span, start_span: start_span, type_params: type_params, is_sole_constructor: is_sole_constructor, sole_at: sole_at)
+        parse_type_body_after_eq(tokens: tokens, ctx: ctx, name: name, name_span: name_span, start_span: start_span, type_params: type_params, is_sole_constructor: is_sole_constructor, sole_at: sole_at, is_nominal_opaque: is_nominal_opaque, nominal_at: nominal_at)
       EatUnchanged { tokens: __eu } =>
         let type_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: name_span })
         let item_mint = mint_parsed_node_identity(ctx: type_mint.ctx, at: FromToken { start: start_span, to: __eu })
@@ -2912,7 +2934,7 @@ fn type_item_from_alias_rhs(occurrence_identity: NodeOccurrenceIdentity, name: S
   }
 }
 
-fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String, name_span: SourceSpan, start_span: SourceSpan, type_params: List<Node>, is_sole_constructor: Bool, sole_at: ParsedExtentAt) -> ItemResult {
+fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String, name_span: SourceSpan, start_span: SourceSpan, type_params: List<Node>, is_sole_constructor: Bool, sole_at: ParsedExtentAt, is_nominal_opaque: Bool, nominal_at: ParsedExtentAt) -> ItemResult {
   let rhs_from = tokens
   let dummy = Node { ident: Absent, occurrence_identity: OccurrenceSynthetic, name: name, span: start_span, ident_span: Present { value: name_span }, children: [], params: type_params, inferred: none, return_cardinality: Required, uses: [], body: none, connective: NoConnective, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData }
 
@@ -2958,7 +2980,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
       if has_err(err: r.err) { return ItemResult { item: dummy, tokens: r.tokens, ctx: r.ctx, err: r.err } }
       let wr = try_where_clause(tokens: r.tokens, ctx: r.ctx, base_te: r.type_expr, base_from: rhs_from, start_span: start_span)
       if has_err(err: wr.err) { return ItemResult { item: dummy, tokens: wr.tokens, ctx: wr.ctx, err: wr.err } }
-      let sole = parsed_sole_constructor_properties(ctx: wr.ctx, enabled: is_sole_constructor, span: start_span, at: sole_at)
+      let sole = parsed_type_alias_modifier_properties(ctx: wr.ctx, is_sole: is_sole_constructor, sole_at: sole_at, is_nominal: is_nominal_opaque, nominal_at: nominal_at, span: start_span)
       let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: wr.tokens })
       let item = type_item_from_alias_rhs(occurrence_identity: minted.identity, name: name, name_span: name_span, start_span: start_span, type_params: type_params, te: wr.type_expr, sole_constructor_properties: sole.properties)
       ItemResult { item: item, tokens: skip_newlines(tokens: wr.tokens), ctx: minted.ctx, err: none }
@@ -2968,7 +2990,7 @@ fn parse_type_body_after_eq(tokens: TokenStream, ctx: ParseContext, name: String
     if has_err(err: r.err) { return ItemResult { item: dummy, tokens: r.tokens, ctx: r.ctx, err: r.err } }
     let wr = try_where_clause(tokens: r.tokens, ctx: r.ctx, base_te: r.type_expr, base_from: rhs_from, start_span: start_span)
     if has_err(err: wr.err) { return ItemResult { item: dummy, tokens: wr.tokens, ctx: wr.ctx, err: wr.err } }
-    let sole = parsed_sole_constructor_properties(ctx: wr.ctx, enabled: is_sole_constructor, span: start_span, at: sole_at)
+    let sole = parsed_type_alias_modifier_properties(ctx: wr.ctx, is_sole: is_sole_constructor, sole_at: sole_at, is_nominal: is_nominal_opaque, nominal_at: nominal_at, span: start_span)
     let minted = mint_parsed_node_identity(ctx: sole.ctx, at: FromToken { start: start_span, to: wr.tokens })
     let item = type_item_from_alias_rhs(occurrence_identity: minted.identity, name: name, name_span: name_span, start_span: start_span, type_params: type_params, te: wr.type_expr, sole_constructor_properties: sole.properties)
     ItemResult { item: item, tokens: skip_newlines(tokens: wr.tokens), ctx: minted.ctx, err: none }

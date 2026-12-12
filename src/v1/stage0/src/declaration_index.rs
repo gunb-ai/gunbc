@@ -324,8 +324,8 @@ pub struct ModuleDeclarationRecord {
 }
 
 /// The names an `import m { X }` may legitimately claim — the same surface
-/// `v1.03_resolve` `get_exported_names` admits, minus the kernel types it appends
-/// (those are never authored as import members and are handled by the caller).
+/// `v1.03_resolve` `get_exported_names` admits, minus the kernel types it appends to
+/// `std.types` alone (handled by the caller, `import_member_is_kernel_named`).
 pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool {
     record.declared.contains(name)
         || record.variants.contains(name)
@@ -1663,7 +1663,7 @@ pub struct DeclarationIndexPopulation {
     /// Retained citees under `src/v2/`, which that invocation indexes only as a dependency
     /// pool. With no inbound import edge these identities are structurally unreachable there.
     pub cited_authorities_in_src_v2_dependency_pool_only: Vec<String>,
-    /// Import members admitted ONLY because they name a kernel type, over a target that
+    /// Import members admitted ONLY because they name a kernel type, over `std.types`, which
     /// declares no such name. Counted rather than skipped — see `import_member_findings`.
     pub import_members_kernel_named: usize,
     pub lens_modules: usize,
@@ -1899,36 +1899,31 @@ fn citation_is_outside_index(index: &DeclarationIndex, module_path: &str) -> boo
 
 /// Whether an import member is admitted ONLY by the kernel-type escape below.
 ///
-/// A REAL HOLE IN THE WALL, THE ONE PLACE THIS FILE DOES NOT CLOSE. `v1.03_resolve`
-/// `get_exported_names` appends `map_keys(kernel_type_set)` to every module's export surface,
-/// so EVERY module exports every kernel type name; `import m { Int }` is admitted whatever `m`
-/// is, and the index must admit it too or refuse source the compiler accepts.
+/// THE HOLE, NARROWED TO ONE MODULE. `v1.03_resolve` `get_exported_names` used to append
+/// `map_keys(kernel_type_set)` to EVERY module's export surface, so `import m { Int }` was
+/// admitted whatever `m` was. It now appends them only to `std.types`
+/// (`module_exports_kernel_spellings`), the module that declares `kernel_type_set`; a kernel
+/// name claimed from any other module that neither declares nor imports it refuses at resolve
+/// with `MissingExport`, so the index refuses it here too as an ordinary `ImportMemberAbsent`.
+/// The cost that forced the cut: 337 `import std.logic { Bool }`-shaped clauses bound nothing,
+/// and once the Rust emitter read what an import names, each emitted `use crate::std_logic::Bool`
+/// (E0432) -- the fleet-converge release-bins build of `approval_device_crypto_serve` from
+/// 2026-12-07.
 ///
-/// MEASURED against the installed compiler on a throwaway source root: a module whose whole
-/// body is one `fn` returning `Int`, imported as
-/// `import extdeps.probe_missing_anchor { Int, String, Bool }`, compiled to 6 files with 0
-/// diagnostics. The zero is readable because the nonzero ran beside it — the same root with
-/// `{ probe_absent_member_RED }` refused with a located `MissingExport` at the member token.
-/// The wall is live and this class walks through it.
+/// THE RESIDUAL SPECIMEN IS NOT SYNTHETIC. `std.types` declares no `Int`, `String` or `Float` —
+/// it names them as KEYS of `kernel_type_set`, a different fact — and thousands of modules
+/// author `import std.types { Int, String }`. Every such claim is false about `std.types`;
+/// counted rather than refused because refusing them is the per-type home migration, not a
+/// resolver edit. A bare `continue` would zero the deficit by construction so the class never
+/// ranks for fixing (gunbc.design_argument::fail_closed); counted, it can be burned down.
 ///
-/// THE LIVE SPECIMEN IS NOT SYNTHETIC. `std.types` declares no `Int`, `String` or `Float` —
-/// it names them as KEYS of `kernel_type_set`, a different fact — and hundreds of modules
-/// author `import std.types { Int, String }`. Every such claim is false about `std.types` and
-/// always was; nobody noticed because the escape makes it unfalsifiable.
-///
-/// WHY COUNTED RATHER THAN REFUSED. Refusing changes what the SEED COMPILER ACCEPTS —
-/// `get_exported_names` is the authority and editing it is `NewLanguageBehavior`, which
-/// `gunbc.v1.v1_maintenance_standing` refuses, a refusal dominating every admission. What this
-/// may do, and what gunbc.design_argument::fail_closed requires of any widening arm, is make the frequency OBSERVABLE:
-/// a bare `continue` zeroes the deficit by construction so the class never ranks for fixing
-/// (gunbc.design_argument::how_to_work prices by displaced cost; a masked cost displaces nothing). Counted, it can be watched,
-/// prioritized, and burned down.
-///
-/// NEXT-RUNG TRIGGER: `get_exported_names` grounds its export surface in DEFINITIONS rather
-/// than appending the kernel set to every module, at which point this predicate deletes and
-/// the members it admits become ordinary `ImportMemberAbsent` findings.
+/// NEXT-RUNG TRIGGER: each kernel name's declaration reaches its home and the `std.types`
+/// clauses move with it, at which point `module_exports_kernel_spellings` and this predicate
+/// delete and the members it admits become ordinary `ImportMemberAbsent` findings.
 fn import_member_is_kernel_named(target: &ModuleDeclarationRecord, name: &str) -> bool {
-    !import_surface_has(target, name) && crate::std_types::kernel_type_set().contains_key(name)
+    target.module_path == "std.types"
+        && !import_surface_has(target, name)
+        && crate::std_types::kernel_type_set().contains_key(name)
 }
 
 fn import_member_kernel_named_count(index: &DeclarationIndex) -> usize {

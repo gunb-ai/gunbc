@@ -1349,6 +1349,39 @@ pub fn mint_parsed_bool_property(
     }
 }
 
+pub fn parsed_type_alias_modifier_properties(
+    ctx: Rc<ParseContext>,
+    is_sole: bool,
+    sole_at: Rc<ParsedExtentAt>,
+    is_nominal: bool,
+    nominal_at: Rc<ParsedExtentAt>,
+    span: Rc<SourceSpan>,
+) -> Rc<ParsedPropertiesResult> {
+    if is_sole.clone() {
+        parsed_sole_constructor_properties(ctx.clone(), true, span.clone(), sole_at)
+    } else {
+        if is_nominal.clone() {
+            {
+                let p = mint_parsed_bool_property(
+                    ctx.clone(),
+                    "nominal_opaque".to_string(),
+                    span.clone(),
+                    nominal_at,
+                );
+                Rc::new(ParsedPropertiesResult {
+                    properties: Rc::new(vec![p.property.clone()]),
+                    ctx: p.ctx.clone(),
+                })
+            }
+        } else {
+            Rc::new(ParsedPropertiesResult {
+                properties: Rc::new(vec![]),
+                ctx: ctx.clone(),
+            })
+        }
+    }
+}
+
 pub fn mint_parsed_optional_int_property(
     ctx: Rc<ParseContext>,
     name: String,
@@ -5352,6 +5385,13 @@ pub fn parse_type_after_kw(
         let sole_at = Rc::new(ParsedExtentAt::AtToken {
             span: token_span(token_stream_first(tokens.clone())),
         });
+        let is_nominal_opaque = tok_is_ident_text(
+            token_stream_first(tokens.clone()),
+            "nominal_opaque".to_string(),
+        );
+        let nominal_at = Rc::new(ParsedExtentAt::AtToken {
+            span: token_span(token_stream_first(tokens.clone())),
+        });
         let tokens = type_body_tokens_after_modifiers(tokens.clone());
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
             EatResult::EatConsumed { tokens: __ec, .. } => {
@@ -5463,6 +5503,8 @@ pub fn parse_type_after_kw(
                             type_params.clone(),
                             is_sole_constructor.clone(),
                             sole_at.clone(),
+                            is_nominal_opaque,
+                            nominal_at,
                         )
                     }
                     EatResult::EatUnchanged { tokens: __eu, .. } => {
@@ -5563,6 +5605,13 @@ pub fn parse_type_body_from_prefix(
         let sole_at = Rc::new(ParsedExtentAt::AtToken {
             span: token_span(token_stream_first(raw_tokens.clone())),
         });
+        let is_nominal_opaque = tok_is_ident_text(
+            token_stream_first(raw_tokens.clone()),
+            "nominal_opaque".to_string(),
+        );
+        let nominal_at = Rc::new(ParsedExtentAt::AtToken {
+            span: token_span(token_stream_first(raw_tokens.clone())),
+        });
         let tokens = type_body_tokens_after_modifiers(raw_tokens.clone());
         match (*eat(tokens.clone(), Rc::new(ExpectedToken::ExpectLBrace))).clone() {
             EatResult::EatConsumed { tokens: __ec, .. } => {
@@ -5650,6 +5699,8 @@ pub fn parse_type_body_from_prefix(
                             type_params.clone(),
                             is_sole_constructor.clone(),
                             sole_at.clone(),
+                            is_nominal_opaque,
+                            nominal_at,
                         )
                     }
                     EatResult::EatUnchanged { tokens: __eu, .. } => {
@@ -5786,6 +5837,8 @@ pub fn parse_type_body_after_eq(
     type_params: Rc<Vec<Rc<Node>>>,
     is_sole_constructor: bool,
     sole_at: Rc<ParsedExtentAt>,
+    is_nominal_opaque: bool,
+    nominal_at: Rc<ParsedExtentAt>,
 ) -> Rc<ItemResult> {
     {
         let rhs_from = tokens.clone();
@@ -6041,11 +6094,13 @@ pub fn parse_type_body_after_eq(
                                         err: wr.err.clone(),
                                     });
                                 }
-                                let sole = parsed_sole_constructor_properties(
+                                let sole = parsed_type_alias_modifier_properties(
                                     wr.ctx.clone(),
                                     is_sole_constructor.clone(),
-                                    start_span.clone(),
                                     sole_at.clone(),
+                                    is_nominal_opaque.clone(),
+                                    nominal_at.clone(),
+                                    start_span.clone(),
                                 );
                                 let minted = mint_parsed_node_identity(
                                     sole.ctx.clone(),
@@ -6098,11 +6153,13 @@ pub fn parse_type_body_after_eq(
                                 err: wr.err.clone(),
                             });
                         }
-                        let sole = parsed_sole_constructor_properties(
+                        let sole = parsed_type_alias_modifier_properties(
                             wr.ctx.clone(),
                             is_sole_constructor.clone(),
-                            start_span.clone(),
                             sole_at.clone(),
+                            is_nominal_opaque.clone(),
+                            nominal_at.clone(),
+                            start_span.clone(),
                         );
                         let minted = mint_parsed_node_identity(
                             sole.ctx.clone(),
