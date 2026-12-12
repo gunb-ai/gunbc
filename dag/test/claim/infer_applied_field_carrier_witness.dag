@@ -1,15 +1,11 @@
 module test.claim.infer_applied_field_carrier_witness
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
-}
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { String, Bool, Int }
+import std.types { String }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, cmp_eq, inline_fixture_module, row_count, rows_all, selector_all_blocking,
+  selector_classes, severity_blocking, single_module_fixture,
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -45,34 +41,30 @@ data bare_carrier_source: String = "module afc.bare\nimport std.types { Int, Lis
 
 data concat_carrier_source: String = "module afc.concat\nimport std.types { Int, List }\ntype Step<S> { state: S }\ntype Binding<S> { handler: fn(S) -> Step<S> }\ntype Realization<S> { initial: S, bindings: List<Binding<S>> }\nfn make_realization() -> Realization<Int> { Realization { initial: 0, bindings: concat([ Binding { handler: fn(state) { Step { state: state + 1 } } } ], []) } }\nfn probe() -> Int { make_realization().initial }\n"
 
-fn arithmetic_carrier_refusal_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "ArithmeticWithoutCarrier")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
-// ZERO BLOCKING DIAGNOSTICS OVERALL (every class), not just ArithmeticWithoutCarrier -- a clean
-// compile must emit no blocking diagnostic of any kind for these well-typed programs. CensusNotRunnable
-// returns -1 so the == 0 assertion fails: a census that cannot run is a witness failure, never a pass.
-fn total_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
+// PORTED (leaf L3, node diagnostic-census-fixtures-are-compiled-by-the-test-runner): the two seed
+// census helpers here compiled the source with the seed fold and folded census_total_count over
+// census_blocking_rows(census_rows_of_class(...)) -- a class filter then a BLOCKING-only sum, and a
+// whole-census blocking sum. The runner route mirrors both exactly: a class-blocking count via
+// selector_classes([class], severity_blocking()) and an all-blocking count via selector_all_blocking()
+// -- severity_blocking because the original summed only census_blocking_rows. Each claim's two
+// conjuncts stay ONE rows_all identity, matching the original single && predicate.
 
 // RED on unmodified main (== 1: the bare handler refuses with ArithmeticWithoutCarrier);
 // GREEN on the repair (== 0). This is the control arm the PR must flip. Assert BOTH the class count
 // AND zero blocking diagnostics overall, so a regression that surfaces a different class also reds.
-test fn a_bare_list_field_carries_instantiated_state_type() -> Bool {
-  arithmetic_carrier_refusal_count(source: bare_carrier_source) == 0 && total_blocking_count(source: bare_carrier_source) == 0
+test fn a_bare_list_field_carries_instantiated_state_type() -> CompileFixtureRow {
+  rows_all([
+    row_count(single_module_fixture(inline_fixture_module(bare_carrier_source)), selector_classes(["ArithmeticWithoutCarrier"], severity_blocking()), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(bare_carrier_source)), selector_all_blocking(), cmp_eq(), 0),
+  ])
 }
 
 // The discriminator: already 0 on main and on the repair -- it must not move. Same value as the bare
 // arm, opposite verdict on main, which is what proves the refusal was a checker defect, not a witness
 // authoring error. Zero blocking overall, and a non-runnable census is a failure.
-test fn a_concat_list_field_carries_instantiated_state_type() -> Bool {
-  arithmetic_carrier_refusal_count(source: concat_carrier_source) == 0 && total_blocking_count(source: concat_carrier_source) == 0
+test fn a_concat_list_field_carries_instantiated_state_type() -> CompileFixtureRow {
+  rows_all([
+    row_count(single_module_fixture(inline_fixture_module(concat_carrier_source)), selector_classes(["ArithmeticWithoutCarrier"], severity_blocking()), cmp_eq(), 0),
+    row_count(single_module_fixture(inline_fixture_module(concat_carrier_source)), selector_all_blocking(), cmp_eq(), 0),
+  ])
 }
