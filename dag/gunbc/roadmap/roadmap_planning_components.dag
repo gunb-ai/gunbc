@@ -34,7 +34,6 @@ fn component_tally(rows: List<PlanningIssue>) -> ComponentTally {
   })
 }
 
-fn component_unfinished(t: ComponentTally) -> Int { t.ready+t.underway+t.waiting }
 
 fn component_prefix(component: String, depth: Int) -> String {
   if component=="" { "No module cited" } else { join(take(split(s:component,delimiter:"."),depth),".") }
@@ -53,7 +52,7 @@ fn component_groups(rows: List<PlanningIssue>, depth: Int) -> Map<String,List<Pl
 }
 
 fn component_ordered_keys(groups: Map<String,List<PlanningIssue>>) -> List<String> {
-  sort_by(sort_by(map_keys(groups),key=>key),key=>0-component_unfinished(t:component_tally(rows:component_rows(groups:groups,key:key))))
+  sort_by(map_keys(groups),key=>key)
 }
 
 fn component_bar_part(state: String, n: Int) -> List<Fragment> {
@@ -64,10 +63,10 @@ fn component_summary(label: String, t: ComponentTally) -> Fragment {
   el("summary",[
     el_class("span","planning-component-name",[txt(label)]),
     el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
-      concat(component_bar_part(state:"ready",n:t.ready),concat(component_bar_part(state:"underway",n:t.underway),
-        concat(component_bar_part(state:"waiting",n:t.waiting),component_bar_part(state:"finished",n:t.finished))))),
-    el_class("span","planning-component-counts",[txt(join([to_string(t.ready)," ready · ",to_string(t.underway)," underway · ",
-      to_string(t.waiting)," waiting · ",to_string(t.finished)," finished"],""))]),
+      concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
+        concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
+    el_class("span","planning-component-counts",[txt(join([to_string(t.finished)," done · ",to_string(t.underway)," in progress · ",
+      to_string(t.ready+t.waiting)," remaining",if t.ready>0 { concat(", ",concat(to_string(t.ready)," ready")) } else { "" }],""))]),
   ])
 }
 
@@ -78,6 +77,15 @@ fn component_open_prerequisites(issue: PlanningIssue, graph: PlanningGraph) -> I
   }))
 }
 
+fn component_summary_line(t: ComponentTally) -> Fragment {
+  el_class("p","planning-component-total",[
+    el_attrs("span",[attr(name:"class",value:"planning-component-bar"),attr(name:"aria-hidden",value:"true")],
+      concat(component_bar_part(state:"finished",n:t.finished),concat(component_bar_part(state:"underway",n:t.underway),
+        concat(component_bar_part(state:"ready",n:t.ready),component_bar_part(state:"waiting",n:t.waiting))))),
+    el_class("span","planning-component-counts",[txt(join([to_string(t.finished)," done · ",to_string(t.underway)," in progress · ",
+      to_string(t.ready+t.waiting)," remaining, ",to_string(t.ready)," ready"],""))]),
+  ])
+}
 fn component_issue(issue: PlanningIssue, graph: PlanningGraph, show_module: Bool) -> Fragment {
   let state = component_state(issue:issue)
   let waits = component_open_prerequisites(issue:issue,graph:graph)
@@ -137,41 +145,21 @@ fn component_ready_list(rows: List<PlanningIssue>, graph: PlanningGraph) -> List
   ] }
 }
 
-fn component_outcome(label: String, about: String, rows: List<PlanningIssue>, graph: PlanningGraph, open: Bool) -> Fragment {
-  el_attrs("details",concat([attr(name:"class",value:"planning-outcome"),attr(name:"name",value:"planning-outcome")],if open { [attr(name:"open",value:"")] } else { [] }),
-    concat([component_summary(label:label,t:component_tally(rows:rows))],
-      concat(if about=="" { [] } else { [el_class("p","planning-subtle",[txt(about)])] },
-        concat(component_ready_list(rows:rows,graph:graph),[component_tree(rows:rows,graph:graph)]))))
-}
 
-// An outcome is a direct member of the admitted root. Closing checks are counted with the node
-// they verify, so they are not rows here.
+// Closing checks are counted with the node they verify, so they are not rows here.
 fn planning_component_overview(graph: PlanningGraph) -> Fragment {
   let rows = filter(graph.issues,n=>n.placement.closes=="")
-  let empty: Map<String,List<PlanningIssue>> = empty_map()
-  let outcomes = fold(rows,init:empty,f:(acc,n)=>map_insert(acc,n.placement.project,concat(component_rows(groups:acc,key:n.placement.project),[n])))
-  let keys = filter(component_ordered_keys(groups:outcomes),key=>key!="")
   el_attrs("section",[attr(name:"id",value:"planning-components"),attr(name:"class",value:"planning-components")],concat([
-    el("h3",[txt("Work by outcome and component")]),
-    el_class("p","planning-subtle",[txt("Outcomes are the goal's own member projects. Inside each, work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now.")]),
-    el_class("p","planning-legend",[el_attrs("span",[attr(name:"data-state",value:"ready")],[txt("Ready")]),el_attrs("span",[attr(name:"data-state",value:"underway")],[txt("Underway")]),
-      el_attrs("span",[attr(name:"data-state",value:"waiting")],[txt("Waiting")]),el_attrs("span",[attr(name:"data-state",value:"finished")],[txt("Finished")])]),
-    component_outcome(label:"All work",about:"",rows:rows,graph:graph,open:true),
-  ],concat(map(keys,key=>{
-    let members = component_rows(groups:outcomes,key:key)
-    match map_get(graph.by_id,key) {
-      Present {value:n} => component_outcome(label:n.title,about:n.placement.contribution,rows:members,graph:graph,open:false)
-      Absent => component_outcome(label:key,about:"",rows:members,graph:graph,open:false)
-    }
-  }),if count(component_rows(groups:outcomes,key:""))==0 { [] } else {
-    [component_outcome(label:"Not under any outcome",about:"These have no parent chain to the goal.",rows:component_rows(groups:outcomes,key:""),graph:graph,open:false)]
-  })))
+    el("h3",[txt("All work by component")]),
+    el_class("p","planning-subtle",[txt("Work is grouped by the module it cites. Ready means the dispatch frontier would hand it out now.")]),
+    el_class("p","planning-legend",[el_class("span","planning-legend-done",[txt("Done")]),el_class("span","planning-legend-progress",[txt("In progress")]),
+      el_class("span","planning-legend-attempt",[txt("Remaining")])]),
+    component_summary_line(t:component_tally(rows:rows)),
+  ],concat(component_ready_list(rows:rows,graph:graph),[component_tree(rows:rows,graph:graph)])))
 }
 
 fn component_rules() -> List<BuildRule> { [
   planning_rule(".planning-components details > summary", [decl(Display,"flex"),decl(AlignItems,"center"),decl(Gap,"12px"),decl(Padding,"7px 4px"),planning_svg_property("cursor","pointer"),planning_svg_property("border-bottom","1px solid var(--issue-border)")]),
-  planning_rule(".planning-outcome > summary", [decl(FontSize,"17px"),decl(FontWeight,"600")]),
-  planning_rule(".planning-outcome[open]", [decl(Margin,"0 0 22px")]),
   planning_rule(".planning-component-name", [planning_svg_property("flex","1 1 auto"),planning_svg_property("min-width","0")]),
   planning_rule(".planning-component .planning-component-name", [planning_svg_property("font-family","ui-monospace,SFMono-Regular,Menlo,monospace"),decl(FontSize,"13px"),decl(FontWeight,"400")]),
   planning_rule(".planning-component-bar", [decl(Display,"flex"),planning_svg_property("flex","0 0 150px"),planning_svg_property("height","8px"),decl(BorderRadius,"4px"),planning_svg_property("overflow","hidden"),decl(Background,"var(--issue-border)")]),
@@ -179,12 +167,12 @@ fn component_rules() -> List<BuildRule> { [
   planning_rule(".planning-component-children, .planning-component-issues", [decl(Margin,"0"),decl(Padding,"0 0 0 18px")]),
   planning_rule(".planning-component-issues", [planning_svg_property("list-style","none")]),
   planning_rule(".planning-component-issues li", [decl(Padding,"5px 0"),planning_svg_property("border-bottom","1px solid var(--issue-border)")]),
-  planning_rule(".planning-component-issues li::before, .planning-components .planning-legend span::before", [planning_svg_property("content","''"),decl(Display,"inline-block"),planning_svg_property("width","9px"),planning_svg_property("height","9px"),decl(BorderRadius,"50%"),decl(Margin,"0 8px 0 0"),decl(Background,"var(--issue-text-dim)")]),
-  planning_rule(".planning-components [data-state=ready], .planning-components li[data-state=ready]::before, .planning-components .planning-legend span[data-state=ready]::before", [decl(Background,"var(--meter-success, #21865b)")]),
-  planning_rule(".planning-components [data-state=underway], .planning-components li[data-state=underway]::before, .planning-components .planning-legend span[data-state=underway]::before", [decl(Background,"var(--issue-action)")]),
-  planning_rule(".planning-components [data-state=waiting], .planning-components li[data-state=waiting]::before, .planning-components .planning-legend span[data-state=waiting]::before", [decl(Background,"var(--issue-warn, #d79827)")]),
-  planning_rule(".planning-components [data-state=finished], .planning-components li[data-state=finished]::before, .planning-components .planning-legend span[data-state=finished]::before", [decl(Background,"var(--issue-text-dim)")]),
-  planning_rule(".planning-components li[data-state], .planning-components .planning-legend span[data-state]", [decl(Background,"transparent")]),
+  planning_rule(".planning-component-issues li::before", [planning_svg_property("content","''"),decl(Display,"inline-block"),planning_svg_property("width","7px"),planning_svg_property("height","7px"),decl(BorderRadius,"50%"),decl(Margin,"0 9px 0 0"),decl(Border,"1px solid var(--issue-text-dim)")]),
+  planning_rule(".planning-component-bar [data-state=finished], .planning-component-issues li[data-state=finished]::before", [decl(Background,"var(--meter-success, #21865b)"),planning_svg_property("border-color","var(--meter-success, #21865b)")]),
+  planning_rule(".planning-component-bar [data-state=underway], .planning-component-issues li[data-state=underway]::before", [decl(Background,"var(--issue-action)"),planning_svg_property("border-color","var(--issue-action)")]),
+  planning_rule(".planning-component-issues li[data-state=underway]::before", [decl(BorderRadius,"0"),planning_svg_property("transform","rotate(45deg)")]),
+  planning_rule(".planning-component-bar [data-state=ready], .planning-component-bar [data-state=waiting]", [decl(Background,"var(--issue-border)")]),
+  planning_rule(".planning-component-total", [decl(Display,"flex"),decl(AlignItems,"center"),decl(Gap,"12px"),decl(Margin,"8px 0")]),
   planning_rule(".planning-components li[data-state=finished] a", [decl(Color,"var(--issue-text-dim)")]),
   planning_rule(".planning-component-note", [decl(Display,"block"),decl(Margin,"0 0 0 17px"),decl(Color,"var(--issue-text-dim)"),decl(FontSize,"12px")]),
 ] }
