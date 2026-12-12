@@ -5697,11 +5697,13 @@ fn roster_tag_ctx_bare_name(node: Node, spans: SpanIndex) -> Optional<String> {
   }
 }
 
-// Drop the atoms inside one level of generics (`<` .. `>`), resuming AFTER the closing `>`.
+// Drop the atoms inside one level of generics (`dag_token_lt` .. `dag_token_gt`), resuming AFTER the
+// closing token. Single-level only, which is enough for a type HEAD: everything up to the first
+// top-level `>` is dropped, and the head never lives inside generics.
 fn roster_tag_param_skip_generics(xs: List<RosterAtomPair>) -> List<RosterAtomPair> {
   match xs {
     Cons { head: a, tail: as } =>
-      if a.lex == ">" { as } else { roster_tag_param_skip_generics(xs: as) }
+      if a.lex == "dag_token_gt" { as } else { roster_tag_param_skip_generics(xs: as) }
     _ => []
   }
 }
@@ -5709,25 +5711,26 @@ fn roster_tag_param_skip_generics(xs: List<RosterAtomPair>) -> List<RosterAtomPa
 // Pair the flat atom stream of the file's parameter lists: `name : TypeHead , name : TypeHead ...`
 // becomes one pair (name byte start, type-head lexeme) per annotated parameter — the pair carries the
 // atom AFTER the colon, never the colon. A bare parameter (no colon) is dropped with its name; so is
-// any name whose annotation cannot be read this far.
+// any name whose annotation cannot be read this far. Punctuation reads as its TOKEN identity (measured:
+// the atom lexeme of `:` is dag_token_colon), so the separators are matched by token name.
 fn roster_tag_param_pairs(xs: List<RosterAtomPair>) -> List<RosterAtomPair> {
   match xs {
     Cons { head: a, tail: Cons { head: b, tail: bs } } =>
-      if b.lex == ":" {
+      if b.lex == "dag_token_colon" {
         match bs {
           Cons { head: c, tail: cs } =>
             list_append(
               left: [RosterAtomPair { at: a.at, lex: c.lex }],
-              right: roster_tag_param_pairs(xs: (if c.lex == "<" { roster_tag_param_skip_generics(xs: cs) } else { cs }))
+              right: roster_tag_param_pairs(xs: (match cs { Cons { head: d, tail: _ } => if d.lex == "dag_token_lt" { roster_tag_param_skip_generics(xs: cs) } else { cs }  _ => cs }))
             )
           _ => []
         }
-      } else if b.lex == "," {
+      } else if b.lex == "dag_token_comma" {
         roster_tag_param_pairs(xs: bs)
       } else {
         match bs {
           Cons { head: c, tail: _ } =>
-            if c.lex == "<" {
+            if c.lex == "dag_token_lt" {
               roster_tag_param_pairs(xs: roster_tag_param_skip_generics(xs: bs))
             } else {
               roster_tag_param_pairs(xs: Cons { head: b, tail: bs })
