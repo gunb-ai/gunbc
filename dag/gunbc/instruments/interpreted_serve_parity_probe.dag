@@ -464,7 +464,7 @@ fn interpreted_serve_parity_report(
   boot2_statuses: List<Int>,
   boot2_bodies: List<String>,
 ) -> String {
-  report_at(
+  let said = report_at(
     requests: requests,
     boot1_statuses: boot1_statuses,
     boot1_bodies: boot1_bodies,
@@ -473,6 +473,23 @@ fn interpreted_serve_parity_report(
     at: 0,
     so_far: "",
   )
+  if said == "" {
+    // WHAT THE READER SAYS WHEN IT ACCEPTED NOTHING, in its own words, so that a stem owed outright
+    // agreement can be told apart from one that was quietly let through. It states only what this walk
+    // establishes -- that it consulted every request the entry owes and no exception predicate fired --
+    // and not that the arms agreed: that is the judge's to establish, and a report that said it here would
+    // still be a true sentence about the walk when a boot had already refused on its own gate, which is a
+    // fact about the run this function was never told.
+    join(
+      [
+        "the reader walked every request the entry owes and accepted no exception: no freshness exception ",
+        "and no normalised member fired on any of them.",
+      ],
+      "",
+    )
+  } else {
+    said
+  }
 }
 
 fn report_at(
@@ -635,7 +652,15 @@ fn first_difference(b1: String, b2: String) -> Int {
   if scan.found {
     scan.at
   } else if scalar_count(text: b1) != n2 {
-    n2
+    // The two texts agree as far as the shorter one goes and then one of them ends. The difference is at
+    // the END of the shorter one, which is where the window has to be pointed: the shorter body has
+    // nothing there and the longer one has what it carried past the other's answer.
+    let n1 = scalar_count(text: b1)
+    if n1 < n2 {
+      n1
+    } else {
+      n2
+    }
   } else {
     -1
   }
@@ -868,10 +893,11 @@ fn clock_normalisation(
         Absent => optional_absent()
         Present { value: n2 } =>
           if b1 == b2 {
-            // No exception is needed where the two arms already answered the same bytes: the reader
-            // that reports an accepted exception must be reporting a difference it accepted, not
-            // naming a member both bodies carry. `held` caught this -- the canned positive, whose
-            // arms are byte-identical, refused for as long as this arm fired on equal bodies.
+            // No exception is needed where the two arms already answered the same bytes: a reader that
+            // reports an accepted exception must be reporting a difference it accepted, not naming a
+            // member both bodies carry. `held` is the stem that shows why -- its arms are byte-identical,
+            // so any exception named there is one the reader invented, and a green that invents a
+            // difference is no better evidence than one that overlooks it.
             optional_absent()
           } else if n1 != n2 {
             optional_absent()
