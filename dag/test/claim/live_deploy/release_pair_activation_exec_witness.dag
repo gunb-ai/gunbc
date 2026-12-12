@@ -2712,6 +2712,176 @@ test fn witness_lease_adoption_real_two_acquisitions_take_the_one_inode() -> Boo
   }
 }
 
+test fn witness_lease_adoption_real_bind_never_mints_an_absent_claim() -> Bool {
+  // ACQUISITION IS ACQUIRE-ONLY (operator ruling 2026-12-12): with the name absent, bind REFUSES with
+  // the located deployment-setup remedy and creates NOTHING — the path is still absent after the call.
+  // The old bind minted here: an unprivileged writer either self-authorized a lease it never set up or
+  // died at exit 91 in a root-owned base root. Both are now impossible for the writers' routes.
+  if !w_lease_adopt_setup("nomint") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("nomint")
+    match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("nomint"),
+      allowed_base_root_owners: w_lease_adopt_owners(),
+    ) {
+      BindRefused { cause: why } => {
+        let still_absent = w_exec_text(w_argv(
+          program: w_uncataloged(name: "sh"),
+          arguments: ["-c", "if [ -e \"$1\" ]; then echo present; else echo absent; fi", "sh", lock as String],
+        ))
+        string_contains(s: why as String, pattern: "never mints") && still_absent == "absent"
+      }
+      LeaseBound {} => false
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_existing_lock_needs_no_directory_write() -> Bool {
+  // THE P1-1 REPRODUCTION, MADE IMPOSSIBLE: with a VALID published lock in place and the DIRECTORY
+  // CLOSED TO WRITES (mode 0555 — even the owner cannot create a name in it now), a second bind still
+  // verifies and admits: dev:inode of the lock is identical before and after, proving the SAME inode
+  // was taken, not a re-created one. The old shell mint died here with exit 91.
+  if !w_lease_adopt_setup("noexist") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("noexist")
+    let row = deployment_execution_lease_binding_row(
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("noexist"),
+    )
+    let planted = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "umask 022; printf '%s\\n' \"$2\" > \"$1\" && chmod 0644 \"$1\" && chmod 0555 \"$3\"", "sh", lock as String, row as String, w_lease_adopt_dir("noexist")],
+    ))
+    if !planted {
+      false
+    } else {
+      let before = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+      match deployment_execution_lease_bind(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: w_lease_adopt_dir("noexist"),
+          allowed_base_root_owners: w_lease_adopt_owners(),
+      ) {
+        LeaseBound {} => {
+          let after = w_exec_text(w_argv(program: w_uncataloged(name: "stat"), arguments: ["-c", "%d:%i", lock as String]))
+          let unlocked = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", w_lease_adopt_dir("noexist")]))
+          before == after && unlocked
+        }
+        BindRefused { cause: _ } => {
+          let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", w_lease_adopt_dir("noexist")]))
+          false
+        }
+      }
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_refuses_a_foreign_lock_file() -> Bool {
+  // A PRE-EXISTING file at the DERIVED path that does not name this deployment is never this
+  // deployment's lease — fail-closed at the verify, with the found row located (host-lane claim).
+  if !w_lease_adopt_setup("foreign") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("foreign")
+    let planted = w_exec_ok(w_argv(
+      program: w_uncataloged(name: "sh"),
+      arguments: ["-c", "printf '%s\\n' \"$2\" > \"$1\"", "sh", lock as String, "gunbc-deployment-execution-lease/1 host=elsewhere deployment=other instance=x base=/y"],
+    ))
+    if !planted {
+      false
+    } else {
+      match deployment_execution_lease_bind(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: w_lease_adopt_dir("foreign"),
+          allowed_base_root_owners: w_lease_adopt_owners(),
+      ) {
+        BindRefused { cause: why } => string_contains(s: why as String, pattern: "elsewhere")
+        LeaseBound {} => false
+      }
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_refuses_a_directory_at_the_lock_path() -> Bool {
+  // THE REVIEWER'S `ln` REPRODUCTION, CLOSED: a DIRECTORY at the derived path refuses by kernel type
+  // word, and — the part the old mint got wrong — NOTHING is created inside it: the fixture directory
+  // that sits at the lock path is provably still empty after the refusal.
+  if !w_lease_adopt_setup("dirlock") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("dirlock")
+    let made = w_exec_ok(w_argv(program: w_uncataloged(name: "mkdir"), arguments: ["-p", lock as String]))
+    if !made {
+      false
+    } else {
+      match deployment_execution_lease_bind(
+        lock_path: lock,
+        host_identity: "srv1" as NonEmptyStr,
+        deployment_name: "dashboard" as NonEmptyStr,
+        instance_id: "srv1-live" as NonEmptyStr,
+        base_root: w_lease_adopt_dir("dirlock"),
+          allowed_base_root_owners: w_lease_adopt_owners(),
+      ) {
+        BindRefused { cause: why } => {
+          let inside = w_exec_text(w_argv(program: w_uncataloged(name: "ls"), arguments: ["-A", lock as String]))
+          string_contains(s: why as String, pattern: "directory") && inside == ""
+        }
+        LeaseBound {} => false
+      }
+    }
+  }
+}
+
+test fn witness_lease_adoption_real_bind_refuses_writable_ground() -> Bool {
+  // THE DIRECTORY, NOT JUST THE FILE: with the base root GROUP-WRITABLE the bind refuses before any
+  // probe or create effect (a foreign writer could replace the lock inode while a holder has it), and
+  // an owner outside the admitted principals refuses too — the same rule the pure guard states, run
+  // against the kernel's own report.
+  if !w_lease_adopt_setup("ground") {
+    false
+  } else {
+    let lock = w_lease_adopt_lock("ground")
+    let opened = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0775", w_lease_adopt_dir("ground")]))
+    let writable_answer = match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("ground"),
+      allowed_base_root_owners: ["root", "ghrunner", "briansrls"],
+    ) {
+      BindRefused { cause: why } => string_contains(s: why as String, pattern: "group- or other-writable")
+      LeaseBound {} => false
+    }
+    let _ = w_exec_ok(w_argv(program: w_uncataloged(name: "chmod"), arguments: ["0755", w_lease_adopt_dir("ground")]))
+    let foreign_owner_answer = match deployment_execution_lease_bind(
+      lock_path: lock,
+      host_identity: "srv1" as NonEmptyStr,
+      deployment_name: "dashboard" as NonEmptyStr,
+      instance_id: "srv1-live" as NonEmptyStr,
+      base_root: w_lease_adopt_dir("ground"),
+      allowed_base_root_owners: ["someone-else"],
+    ) {
+      BindRefused { cause: why } => string_contains(s: why as String, pattern: "owned by")
+      LeaseBound {} => false
+    }
+    writable_answer && foreign_owner_answer
+  }
+}
+
 test fn witness_lease_adoption_fold_contention_refuses_and_never_claims_a_start() -> Bool {
   let e = live_deploy_prod_role_gate_verdict_exit(
     deployment: srv1_production_desired_deployment(),
