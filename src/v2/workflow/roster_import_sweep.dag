@@ -87,6 +87,7 @@ import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
 import v2.std.diagnostic { Accepted, ByteRange, Rejected, Textual, Extent, WholeFile, NodeLocus, SourcePortLocus, InvariantPortLocus, DeclarationLocus, NonEmptyDiagnostics, diagnostics_fatal }
 import v2.std.grammar { parse_production_emitted_identity_optional, node_atom_identity_optional }
 import v2.std.node_query { find_named_child }
+import v2.std.compilers.sugar { sugar_unwrap_surface_shell, sugar_deep_unwrap_optional }
 import v2.std.node { Atom, Authored, ComputationNode, Conj, Edge, Match, Node, Positional, TypeNode, symbol_intern_lexeme, symbol_lexeme, node_subtree_nodes, Symbol, NotADeclaration, StructuralLabel, positional_child_target_nodes }
 import v2.std.provenance { RecordedSourceExtent, SourceExtentKnown, span_index_extent, span_index_textual_locus_optional, SpanIndex }
 import v2.std.namespace_alias { AliasBindingRow }
@@ -3439,7 +3440,7 @@ fn roster_rename_expect_text(sides: List<RosterHomeSide>, companions: List<Roste
 // (roster_run_walk over the production map_get row) and require it to be exactly std.optional's two variants.
 fn roster_companion_derived_check(companions: List<RosterCompanion>) -> String {
   match companions {
-    Cons { head: CompanionDerived { call: _, to: _, module: m, tags: ts, closure: _ }, tail: Empty } =>
+    Cons { head: CompanionDerived { call: _, to: _, module: m, ret_head: _, tags: ts, closure: _ }, tail: Empty } =>
       if (m == "std.optional") && (roster_join(xs: ts, sep: ",") == "Absent,Present") { "" } else { "CONTROL-FAIL companion-derivation: got " + m + " {" + roster_join(xs: ts, sep: ",") + "}\n" }
     Cons { head: CompanionUnderivable { call: _, to: _, detail: d }, tail: _ } => "CONTROL-FAIL companion-derivation: underivable " + d + "\n"
     _ => "CONTROL-FAIL companion-derivation: not exactly one derived companion\n"
@@ -3475,6 +3476,7 @@ fn roster_rename_control_names() -> List<String> {
     "rename-named-argument-mismatched",
     "rename-named-argument-reordered",
     "rename-companion-tag-undecided",
+    "rename-foreign-scrutinee-tag-undecided",
     "rename-arity",
     "rename-parameter-bound",
     "rename-method-spelling",
@@ -3592,6 +3594,7 @@ fn roster_rename_control_verdicts(sides: List<RosterHomeSide>, prepared: Prepare
     roster_control_verdict(name: "rename-named-argument-mismatched", fail: roster_rename_expect_refusal(sides: sides, companions: companions, name: "rename-named-argument-mismatched", text: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  map_get(m: m, k: k)\n}\n", want: "rename-call-named-argument call=map_get", prepared: prepared, lex: lex)),
     roster_control_verdict(name: "rename-named-argument-reordered", fail: roster_rename_expect_refusal(sides: sides, companions: companions, name: "rename-named-argument-reordered", text: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  map_get(key: k, m: m)\n}\n", want: "rename-call-named-argument call=map_get", prepared: prepared, lex: lex)),
     roster_control_verdict(name: "rename-companion-tag-undecided", fail: roster_rename_expect_refusal(sides: sides, companions: companions, name: "rename-companion-tag-undecided", text: "module c.rename\n\nimport std.algebra { Cons, map_lookup }\n\nfn f(m: Map<String, String>, k: String, o: Optional<String>) -> String {\n  match o {\n    Present { value: Present } => match map_lookup(m: m, key: k) {\n      Present { value: v } => v\n      Absent => k\n    }\n    Absent => k\n  }\n}\n", want: "companion-tag-undecided call=map_get tag=Present", prepared: prepared, lex: lex)),
+    roster_control_verdict(name: "rename-foreign-scrutinee-tag-undecided", fail: roster_rename_expect_refusal(sides: sides, companions: companions, name: "rename-foreign-scrutinee-tag-undecided", text: "module c.rename\n\nimport std.algebra { Cons, map_lookup }\n\nfn f(m: Map<String, String>, k: String, x: Widget) -> String {\n  match x {\n    Absent => map_lookup(m: m, key: k)\n    Present => k\n  }\n}\n", want: "companion-tag-undecided call=map_get tag=Absent", prepared: prepared, lex: lex)),
     roster_control_verdict(name: "rename-arity", fail: roster_rename_expect_refusal(sides: sides, companions: companions, name: "rename-arity", text: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  map_get(m)\n}\n", want: "rename-call-arity call=map_get", prepared: prepared, lex: lex)),
     roster_control_verdict(name: "rename-parameter-bound", fail: roster_rename_expect_text(sides: sides, companions: companions, name: "rename-parameter-bound", before: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(map_get: fn(String) -> String, k: String) -> String {\n  map_get(k)\n}\n", after: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(map_get: fn(String) -> String, k: String) -> String {\n  map_get(k)\n}\n", prepared: prepared, lex: lex)),
     roster_control_verdict(name: "rename-method-spelling", fail: roster_rename_expect_text(sides: sides, companions: companions, name: "rename-method-spelling", before: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  m.map_get(k)\n}\n", after: "module c.rename\n\nimport std.algebra { Cons }\n\nfn f(m: Map<String, String>, k: String) -> Optional<String> {\n  m.map_get(k)\n}\n", prepared: prepared, lex: lex)),
@@ -4409,7 +4412,7 @@ fn roster_exit_reason_is(exit: ProcessExit, reason: String) -> Bool {
 // std.algebra and std.optional on every run (that derivation normalizes the 93KB std.algebra). The real producer is
 // asserted to emit exactly these values by roster_import_sweep_real_route_inhabitance, which is NOT on the controls label.
 fn roster_control_supplied_companion() -> List<RosterCompanion> {
-  [CompanionDerived { call: "map_get", to: "map_lookup", module: "std.optional", tags: ["Absent", "Present"], closure: RosterClosureRead { home: "std.optional", modules: ["std.optional"] } }]
+  [CompanionDerived { call: "map_get", to: "map_lookup", module: "std.optional", ret_head: "Optional", tags: ["Absent", "Present"], closure: RosterClosureRead { home: "std.optional", modules: ["std.optional"] } }]
 }
 
 data roster_control_ghost_underivable_detail: String = "home std.algebra declares no no_such_lookup"
@@ -4465,7 +4468,7 @@ fn roster_inhabitance_line(name: String, fail: String) -> String {
 
 fn roster_companion_text(c: RosterCompanion) -> String {
   match c {
-    CompanionDerived { call: c1, to: t, module: m, tags: ts, closure: cl } => "derived " + c1 + "->" + t + " " + m + " {" + roster_join(xs: ts, sep: ",") + "} " + roster_closure_text(c: cl)
+    CompanionDerived { call: c1, to: t, module: m, ret_head: rh, tags: ts, closure: cl } => "derived " + c1 + "->" + t + " " + m + " ret:" + rh + " {" + roster_join(xs: ts, sep: ",") + "} " + roster_closure_text(c: cl)
     CompanionUnderivable { call: c1, to: t, detail: d } => "underivable " + c1 + "->" + t + " " + d
     CompanionNone => "none"
   }
@@ -5196,7 +5199,7 @@ fn roster_control_moved_report(root_dir: String) -> String {
 // imports (or the home itself), and the declaring module's coproduct variants (v2.std.type_binder type_decl_view). A row
 // whose chain does not read carries CompanionUnderivable, and any file it would govern refuses, located by the link.
 type RosterCompanion
-  = CompanionDerived { call: String, to: String, module: String, tags: List<String>, closure: RosterHomeClosure }
+  = CompanionDerived { call: String, to: String, module: String, ret_head: String, tags: List<String>, closure: RosterHomeClosure }
   | CompanionUnderivable { call: String, to: String, detail: String }
   | CompanionNone
 
@@ -5331,7 +5334,7 @@ fn roster_variant_tags(decl: Node) -> List<String> {
 //      route for a closure), never one acquisition per row.
 // A module table is a Map keyed by module name (a lookup is logarithmic, an insert never rescans), not a list scan.
 type RosterOwner
-  = OwnerDerived { owner: String }
+  = OwnerDerived { owner: String, ret_head: String }
   | OwnerUnderivable { companion: RosterCompanion }
 
 fn roster_modules_read_into(reads: Map<String, RosterModuleRead>, names: List<String>, prepared: PreparedGrammar, lex: PreparedLexRules) -> Map<String, RosterModuleRead> {
@@ -5380,14 +5383,14 @@ fn roster_companion_owner(row: RosterHeadRow, to: String, reads: Map<String, Ros
             Present { value: ret } =>
               match roster_type_owner(home: home, imports: himports, root: hroot, spelling: ret) {
                 Absent => OwnerUnderivable { companion: CompanionUnderivable { call: row.call, to: to, detail: "return type " + ret + " is neither imported nor declared by " + home } }
-                Present { value: owner } => OwnerDerived { owner: owner }
+                Present { value: owner } => OwnerDerived { owner: owner, ret_head: ret }
               }
           }
       }
   }
 }
 
-fn roster_companion_from_owner(row: RosterHeadRow, to: String, owner: String, reads: Map<String, RosterModuleRead>, closures: List<RosterHomeClosure>) -> RosterCompanion {
+fn roster_companion_from_owner(row: RosterHeadRow, to: String, owner: String, ret_head: String, reads: Map<String, RosterModuleRead>, closures: List<RosterHomeClosure>) -> RosterCompanion {
   let module = roster_dotted_init(q: owner)
   match roster_module_of_read(reads: reads, name: module) {
     ModuleReadFailed { detail: d } => CompanionUnderivable { call: row.call, to: to, detail: d }
@@ -5396,7 +5399,7 @@ fn roster_companion_from_owner(row: RosterHeadRow, to: String, owner: String, re
         Absent => CompanionUnderivable { call: row.call, to: to, detail: module + " declares no " + roster_dotted_last(q: owner) }
         // A return type that is not a coproduct has no tags an ambient pattern could stand in for: nothing to import.
         Present { value: decl } =>
-          CompanionDerived { call: row.call, to: to, module: module, tags: roster_variant_tags(decl: decl), closure: roster_closure_of_home(closures: closures, module: module) }
+          CompanionDerived { call: row.call, to: to, module: module, ret_head: ret_head, tags: roster_variant_tags(decl: decl), closure: roster_closure_of_home(closures: closures, module: module) }
       }
   }
 }
@@ -5424,7 +5427,7 @@ fn roster_head_is_qualify(row: RosterHeadRow) -> Bool {
 fn roster_owner_modules(owners: List<RosterRenameOwner>) -> List<String> {
   roster_distinct(xs: fold_list(xs: owners, empty: [], cons: fn(acc, o) {
     match o.owner {
-      OwnerDerived { owner: q } => list_snoc_item(xs: acc, item: roster_dotted_init(q: q))
+      OwnerDerived { owner: q, ret_head: _ } => list_snoc_item(xs: acc, item: roster_dotted_init(q: q))
       OwnerUnderivable { companion: _ } => acc
     }
   }))
@@ -5457,11 +5460,11 @@ fn roster_run_walk(root: String, rows: List<RosterHeadRow>, prepared: PreparedGr
     companions: list_map(xs: owners, f: fn(p) {
       match p.owner {
         OwnerUnderivable { companion: c } => c
-        OwnerDerived { owner: q } =>
+        OwnerDerived { owner: q, ret_head: rh } =>
           // An owner is read off its home's own imports, so it is inside that home's closure by construction; one outside every
           // home closure contradicts that, and refuses here rather than walking on.
           if roster_in_any_closure(closures: home_closures, module: roster_dotted_init(q: q)) {
-            roster_companion_from_owner(row: p.rename.row, to: p.rename.to, owner: q, reads: reads, closures: walk)
+            roster_companion_from_owner(row: p.rename.row, to: p.rename.to, owner: q, ret_head: rh, reads: reads, closures: walk)
           } else {
             CompanionUnderivable { call: p.rename.row.call, to: p.rename.to, detail: roster_dotted_init(q: q) + " is outside every home closure of the run" }
           }
@@ -5515,7 +5518,246 @@ type RosterTagSite
   | TagSiteNotAmbient
   | TagSiteUndecided
 
-fn roster_tag_site(st: ScopedReferenceSite, tag: String, imported: List<AliasBindingRow>) -> RosterTagSite {
+// THE COMPANION-TAG DECISION'S CONTEXT: which pattern-atom starts belong to a TOP-LEVEL arm pattern
+// of a match the walk can PROVE is over the companion's return type. A top-level arm atom whose match
+// the walk cannot tie stays out of the list and its head stays Undecided: the companion REFUSES rather
+// than bind the scrutinee's variant under a foreign prefix (the recurring misbinding class -- a match
+// over a DIFFERENT coproduct that also spells a variant `Absent` must not earn std.optional's import).
+// The ties the walk accepts are exactly two, both readable from the parse alone: (i) the scrutinee IS
+// the companion call -- its spine-left is a primary-expression head spelled `call` or `to` -- and
+// (ii) the scrutinee is a bare name that is the FIRST atom of one of this file's parameter-list items
+// whose next atom is the companion's declared return-type head. Nothing else ties: a local of an
+// annotated type, a field, or a same-named parameter of another fn is not read, and a missing tie is
+// Undecided -- never a guessed Ambient (roster_tag_site's three answers stand; this only feeds (a)).
+type RosterTagContext {
+  spans: SpanIndex
+  provable_toplevel_starts: List<Int>
+}
+
+fn roster_tag_ctx_seq(node: Node, projection: Symbol) -> Optional<Node> {
+  match find_named_child(root: node, name: projection) {
+    Accepted { value: v, diagnostics: _ } => Present { value: v }
+    Rejected { diagnostics: _ } => Absent
+  }
+}
+
+fn roster_tag_ctx_atom_symbol(node: Node) -> Optional<Symbol> {
+  match node_atom_identity_optional(node: sugar_deep_unwrap_optional(node: node)) {
+    Present { value: sym } => Present { value: sym }
+    Absent => Absent
+  }
+}
+
+fn roster_tag_ctx_is_match(node: Node) -> Bool {
+  match roster_tag_ctx_seq(node: sugar_unwrap_surface_shell(node: node), projection: ^grammar_sequence_left_node_projection) {
+    Absent => false
+    Present { value: head } =>
+      match roster_tag_ctx_atom_symbol(node: head) {
+        Present { value: id } => id == ^dag_token_kw_match
+        Absent => false
+      }
+  }
+}
+
+fn roster_tag_ctx_scrutinee(node: Node) -> Optional<Node> {
+  match roster_tag_ctx_seq(node: sugar_unwrap_surface_shell(node: node), projection: ^grammar_sequence_right_node_projection) {
+    Absent => Absent
+    Present { value: after_kw } => roster_tag_ctx_seq(node: after_kw, projection: ^grammar_sequence_left_node_projection)
+  }
+}
+
+fn roster_tag_ctx_emitted_is(node: Node, id: Symbol) -> Bool {
+  match parse_production_emitted_identity_optional(node: node) {
+    Present { value: got } => got == id
+    Absent => false
+  }
+}
+
+fn roster_tag_ctx_range(node: Node, spans: SpanIndex) -> Optional<RosterByteRange> {
+  roster_node_byte_range(node: node, spans: spans)
+}
+
+fn roster_tag_ctx_inside(inner: RosterByteRange, outer: RosterByteRange) -> Bool {
+  outer.start <= inner.start && inner.end <= outer.end
+}
+
+// The range of the match that names `x` most tightly: the containing match with the LATEST start.
+// Attribution is by BYTE RANGE, never by node value (Node == Node is the proven misreading:
+// v2.test.claim.callexec.synthetic_facts_key_collision). Absent = no containing match.
+fn roster_tag_ctx_owner_range(x: RosterByteRange, matches: List<Node>, spans: SpanIndex) -> Optional<RosterByteRange> {
+  fold_list(xs: matches, empty: Absent, cons: fn(acc, m) {
+    match roster_tag_ctx_range(node: m, spans: spans) {
+      Absent => acc
+      Present { value: mr } =>
+        if roster_tag_ctx_inside(inner: x, outer: mr) {
+          match acc {
+            Absent => Present { value: mr }
+            Present { value: br } => if mr.start > br.start { Present { value: mr } } else { acc }
+          }
+        } else {
+          acc
+        }
+    }
+  })
+}
+
+fn roster_tag_ctx_in_match_of(x: Node, m: Node, matches: List<Node>, spans: SpanIndex) -> Bool {
+  match roster_tag_ctx_range(node: x, spans: spans) {
+    Absent => false
+    Present { value: xr } =>
+      match roster_tag_ctx_owner_range(x: xr, matches: matches, spans: spans) {
+        Absent => false
+        Present { value: or } =>
+          match roster_tag_ctx_range(node: m, spans: spans) {
+            Absent => false
+            Present { value: mr } => or.start == mr.start && or.end == mr.end
+          }
+      }
+  }
+}
+
+fn roster_tag_ctx_item_binds(item: Node, name: String, ret_head: String, spans: SpanIndex) -> Bool {
+  match roster_tag_ctx_range(node: item, spans: spans) {
+    Absent => false
+    Present { value: ir } =>
+      let named = fold_list(xs: node_subtree_nodes(root: item), empty: false, cons: fn(acc, n) {
+        match roster_tag_ctx_atom_symbol(node: n) {
+          Absent => acc
+          Present { value: sym } =>
+            match roster_tag_ctx_range(node: n, spans: spans) {
+              Absent => acc
+              Present { value: nr } => acc || (nr.start == ir.start && symbol_lexeme(sym: sym) == name)
+            }
+        }
+      })
+      let next_start = fold_list(xs: node_subtree_nodes(root: item), empty: ir.start, cons: fn(acc, n) {
+        match roster_tag_ctx_atom_symbol(node: n) {
+          Absent => acc
+          Present { value: _ } =>
+            match roster_tag_ctx_range(node: n, spans: spans) {
+              Absent => acc
+              Present { value: nr } => if nr.start > ir.start && (acc == ir.start || nr.start < acc) { nr.start } else { acc }
+            }
+        }
+      })
+      let next_is_rethead = next_start > ir.start && fold_list(xs: node_subtree_nodes(root: item), empty: false, cons: fn(acc, n) {
+        match roster_tag_ctx_atom_symbol(node: n) {
+          Absent => acc
+          Present { value: sym } =>
+            match roster_tag_ctx_range(node: n, spans: spans) {
+              Absent => acc
+              Present { value: nr } => acc || (nr.start == next_start && symbol_lexeme(sym: sym) == ret_head)
+            }
+        }
+      })
+      named && next_is_rethead
+  }
+}
+
+fn roster_tag_ctx_provable(m: Node, parse_root: Node, spans: SpanIndex, call: String, to: String, ret_head: String) -> Bool {
+  match roster_tag_ctx_scrutinee(node: m) {
+    Absent => false
+    Present { value: s } =>
+      match roster_tag_ctx_range(node: s, spans: spans) {
+        Absent => false
+        Present { value: sr } =>
+          let caps = list_append(left: roster_primary_heads(parse_root: parse_root, call: call), right: roster_primary_heads(parse_root: parse_root, call: to))
+          let cap_hit = fold_list(xs: caps, empty: false, cons: fn(acc, h) {
+            match roster_tag_ctx_range(node: h, spans: spans) {
+              Absent => acc
+              Present { value: hr } => acc || hr.start == sr.start
+            }
+          })
+          if cap_hit {
+            true
+          } else {
+            match roster_tag_ctx_atom_symbol(node: s) {
+              Absent => false
+              Present { value: sym } =>
+                let name = symbol_lexeme(sym: sym)
+                let items = fold_list(xs: node_subtree_nodes(root: parse_root), empty: [], cons: fn(acc, n) {
+                  if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_param_list) {
+                    list_append(left: acc, right: positional_child_target_nodes(node: n))
+                  } else {
+                    acc
+                  }
+                })
+                fold_list(xs: items, empty: false, cons: fn(acc, item) { acc || roster_tag_ctx_item_binds(item: item, name: name, ret_head: ret_head, spans: spans) })
+            }
+          }
+      }
+  }
+}
+
+// The top-level arm-pattern atom starts of ONE match: each own arm's start (a bare pattern's head
+// atom shares it) and each own field pattern's start (its head atom shares it), where OWN means the
+// match that names the arm/field pattern most tightly is `m` -- arms and patterns of a nested match
+// in an arm's body belong to the INNER match and are decided against ITS scrutinee.
+fn roster_tag_ctx_toplevel_starts(m: Node, subs: List<Node>, matches: List<Node>, spans: SpanIndex) -> List<Int> {
+  let arms = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
+    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_match_arm) && roster_tag_ctx_in_match_of(x: n, m: m, matches: matches, spans: spans) {
+      match roster_tag_ctx_range(node: n, spans: spans) {
+        Absent => acc
+        Present { value: r } => list_snoc_item(xs: acc, item: r)
+      }
+    } else {
+      acc
+    }
+  })
+  let fps = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
+    if roster_tag_ctx_emitted_is(node: n, id: ^dag_surface_field_pattern) && roster_tag_ctx_in_match_of(x: n, m: m, matches: matches, spans: spans) {
+      match roster_tag_ctx_range(node: n, spans: spans) {
+        Absent => acc
+        Present { value: r } => list_snoc_item(xs: acc, item: r)
+      }
+    } else {
+      acc
+    }
+  })
+  let bare_atom_starts = fold_list(xs: subs, empty: [], cons: fn(acc, n) {
+    match roster_tag_ctx_atom_symbol(node: n) {
+      Absent => acc
+      Present { value: _ } =>
+        match roster_tag_ctx_range(node: n, spans: spans) {
+          Absent => acc
+          Present { value: nr } => if roster_tag_ctx_in_match_of(x: n, m: m, matches: matches, spans: spans) { list_snoc_item(xs: acc, item: nr.start) } else { acc }
+        }
+    }
+  })
+  let arm_starts = fold_list(xs: arms, empty: [], cons: fn(acc, ar) {
+    let bare = fold_list(xs: bare_atom_starts, empty: false, cons: fn(hit, at) { hit || at == ar.start })
+    if bare { list_snoc_item(xs: acc, item: ar.start) } else { acc }
+  })
+  fold_list(xs: fps, empty: arm_starts, cons: fn(acc, fr) {
+    let in_own_arm = fold_list(xs: arms, empty: false, cons: fn(hit, ar) { hit || roster_tag_ctx_inside(inner: fr, outer: ar) })
+    let nested_in_fp = fold_list(xs: fps, empty: false, cons: fn(hit, gor) {
+      hit || ((gor.start < fr.start || gor.end > fr.end) && roster_tag_ctx_inside(inner: fr, outer: gor))
+    })
+    if in_own_arm && !nested_in_fp { list_snoc_item(xs: acc, item: fr.start) } else { acc }
+  })
+}
+
+fn roster_tag_context(parse_root: Node, spans: SpanIndex, call: String, to: String, ret_head: String) -> RosterTagContext {
+  let subs = node_subtree_nodes(root: parse_root)
+  let matches = fold_list(xs: subs, empty: [], cons: fn(acc, n) { if roster_tag_ctx_is_match(node: n) { list_snoc_item(xs: acc, item: n) } else { acc } })
+  let starts = fold_list(xs: matches, empty: [], cons: fn(acc, m) {
+    if roster_tag_ctx_provable(m: m, parse_root: parse_root, spans: spans, call: call, to: to, ret_head: ret_head) {
+      list_append(left: acc, right: roster_tag_ctx_toplevel_starts(m: m, subs: subs, matches: matches, spans: spans))
+    } else {
+      acc
+    }
+  })
+  RosterTagContext { spans: spans, provable_toplevel_starts: starts }
+}
+
+fn roster_tag_ctx_is_provable(ctx: RosterTagContext, st: ScopedReferenceSite) -> Bool {
+  match roster_identity_start(identity: st.occurrence, spans: ctx.spans) {
+    Absent => false
+    Present { value: at } => fold_list(xs: ctx.provable_toplevel_starts, empty: false, cons: fn(hit, s) { hit || s == at })
+  }
+}
+
+fn roster_tag_site(st: ScopedReferenceSite, tag: String, imported: List<AliasBindingRow>, ctx: RosterTagContext) -> RosterTagSite {
   let at_tag = match st.position {
     PatternTagPosition => true
     LabelPosition => false
@@ -5531,18 +5773,27 @@ fn roster_tag_site(st: ScopedReferenceSite, tag: String, imported: List<AliasBin
       HeadBoundAtRootValue => TagSiteNotAmbient
       HeadBoundInFrame => TagSiteNotAmbient
       HeadBindingUndecided =>
-        if fold_list(xs: imported, empty: false, cons: fn(g, b) { g || (symbol_lexeme(sym: b.binding) == tag) }) { TagSiteNotAmbient } else { TagSiteUndecided }
+        if fold_list(xs: imported, empty: false, cons: fn(g, b) { g || (symbol_lexeme(sym: b.binding) == tag) }) {
+          TagSiteNotAmbient
+        } else if roster_tag_ctx_is_provable(ctx: ctx, st: st) {
+          // A top-level arm atom of a match the walk proved is over the companion's return type: the
+          // resolution namespace it could not consult at the walk is the companion's own read tags,
+          // and they answer CONSTRUCTOR -- an ambient mention whose import the companion must add.
+          TagSiteAmbient
+        } else {
+          TagSiteUndecided
+        }
     }
   }
 }
 
 // One tag over every site of the file: Undecided anywhere wins (the need is unknown), then Ambient anywhere.
-fn roster_tag_need(sites: FreeMonoid<ScopedReferenceSite>, tag: String, imported: List<AliasBindingRow>) -> RosterTagSite {
+fn roster_tag_need(sites: FreeMonoid<ScopedReferenceSite>, tag: String, imported: List<AliasBindingRow>, ctx: RosterTagContext) -> RosterTagSite {
   fold_list(xs: sites, empty: TagSiteNotAmbient, cons: fn(acc, st) {
     match acc {
       TagSiteUndecided => TagSiteUndecided
       _ =>
-        match roster_tag_site(st: st, tag: tag, imported: imported) {
+        match roster_tag_site(st: st, tag: tag, imported: imported, ctx: ctx) {
           TagSiteUndecided => TagSiteUndecided
           TagSiteAmbient => TagSiteAmbient
           TagSiteNotAmbient => acc
@@ -5560,15 +5811,16 @@ fn roster_one_companion(c: RosterCompanion, parse_root: Node, spans: SpanIndex, 
     CompanionNone => RosterClean
     CompanionUnderivable { call: call, to: to, detail: d } =>
       if roster_callee_imported(imported: imported, homes: homes, call: call, to: to) { RosterRefused { reason: RefusalCompanionUnderivable { call: call, detail: d } } } else { RosterClean }
-    CompanionDerived { call: call, to: to, module: module, tags: tags, closure: closure } =>
+    CompanionDerived { call: call, to: to, module: module, ret_head: ret_head, tags: tags, closure: closure } =>
       if !roster_callee_imported(imported: imported, homes: homes, call: call, to: to) {
         RosterClean
       } else {
+        let ctx = roster_tag_context(parse_root: parse_root, spans: spans, call: call, to: to, ret_head: ret_head)
         let needed = fold_list(xs: tags, empty: TagsNeeded { tags: [] }, cons: fn(acc, t) {
           match acc {
             TagUndecided { tag: u } => acc
             TagsNeeded { tags: ts } =>
-              match roster_tag_need(sites: sites, tag: t, imported: imported) {
+              match roster_tag_need(sites: sites, tag: t, imported: imported, ctx: ctx) {
                 TagSiteUndecided => TagUndecided { tag: t }
                 TagSiteAmbient => TagsNeeded { tags: list_snoc_item(xs: ts, item: t) }
                 TagSiteNotAmbient => acc
