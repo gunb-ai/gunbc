@@ -1163,10 +1163,12 @@ data dfi_fixture_infer_value: Optional<Outcome<InferredTree>> = match dfi_fixtur
   Present { value: resolved } => optional_present(value: infer_and_discharge(tree: resolved))
 }
 
-// THE SUPPLIED SUBJECT -- WHAT IT IS AND WHAT IT IS NOT. Its declaration text is this module's own authorship
-// (the repository fixture's data declarations, with the members the self-host typecheck refuses cut, under a
-// probe name), handed to the compiler as ONE additional read in the ingest the acquirer produced for the
-// repository files. Nothing about it is a second compiler: the admission, the assembly, the typecheck and the
+// THE SUPPLIED SUBJECT -- WHAT IT IS AND WHAT IT IS NOT. Its declaration text is this module's own authorship:
+// all 21 of the repository fixture's `data` declarations, verbatim -- measured against
+// dag/test/fixture/decl_facts_reflection/specimens.dag, every `data` member the fixture authors is present and
+// nothing is omitted; only the fixture's two `fn` members are absent, and they are not data declarations. It is
+// authored under a probe module name and handed to the compiler as ONE additional read in the ingest the
+// acquirer produced for the repository files. Nothing about it is a second compiler: the admission, the assembly, the typecheck and the
 // producer are the same doors the fixture route uses, and the types its initializers name --
 // std.disposition.Disposition / ConstructionMechanism and std.decl_ref.DeclarationRef / DeclField -- are the
 // repository's own modules, read from disk and resolved by the compiler. What is supplied is the SUBJECT: the
@@ -1263,6 +1265,18 @@ fn dfi_diagnostics_demand_the_typecheck(diagnostics: NonEmptyDiagnostics) -> Boo
     || dfi_any_diagnostic_is_a_typecheck_refusal(tail: diagnostics.tail)
 }
 
+// WHAT THIS WITNESSES, AND WHAT IT DOES NOT. On the repository route the resolution is present, the
+// compiler's own typecheck refuses the fixture, and no carrier is minted -- so the projection is unavailable
+// BY REFUSAL, not by an empty answer. The reason is one of refinement_discharge's two atoms (the only two
+// `reason: ^` atoms that function emits, at v2/compiler/refinement_discharge.dag:44 and :101), and the locus is
+// the discharge's declaration locus.
+// OWED for this node (named, not hidden): the single (atom, locus) PAIR this refusal actually carries, so the
+// claim reads one named refusal instead of bounding the discharge vocabulary. Naming it needs the refusal's
+// rendered diagnostics, and every run that renders them on this box was starved or OOM-killed before a verdict
+// (three attempts at this head, longest 63 minutes; the same suite's other route completes in ~56 minutes). The
+// bound below is therefore the honest measured floor, and the pin is recorded as outstanding rather than filled
+// with an unverified atom. The two-lane disagreement this leaves open is filed as a gunbc.integration_concern
+// row (SuspectedFork), because `gunbc compile` on the same fixture exits 0 with 0 blocking.
 test fn w_the_repository_fixture_is_refused_where_its_typecheck_is_demanded() -> Bool {
   match dfi_fixture_resolved_value {
     Absent => false
@@ -2113,19 +2127,25 @@ fn dfi_b_side_program() -> Optional<DfiProgram> {
 
 // A SUBJECT THE RESOLUTION DOES NOT CARRY, and a tree that carries no `data` at all, are refused BY NAME — not
 // answered with an empty row list, and not answered by borrowing the rows of whatever module the tree really is.
+// The inline routes carry this control: its subject is the MISMATCH between the subject a caller names and the
+// subject the resolution actually covers, not any particular fixture, so it needs only a resolution that exists
+// (the probe route's) plus a name that resolution does not cover. Measured at head 6f1bb06c012 it DNHed while
+// based on the repository route, because that route's `infer_and_discharge` refuses the fixture and so hands over
+// no checked output at all -- an absent route is not the producer refusing, and a control must not depend on a
+// route that cannot answer.
 test fn w_producer_refuses_a_subject_it_did_not_resolve() -> Bool {
-  match dfi_fixture_program() {
+  match dfi_probe_program() {
     Absent => false
     Present { value: fixture } =>
       match dfi_produce_from(
         resolved: fixture.resolved,
         checked: fixture.checked,
-        subject_text: "test.fixture.decl_facts_reflection.not_a_module"
+        subject_text: "test.claim.decl_facts_reflection.probe.not_a_module"
       ) {
         ResolvedInitializerProjectionsRefused {
           refusal: ProjectionMemberAbsentFromIndex { qualified_name: qualified_name }
         } =>
-          qualified_name.contains("test.fixture.decl_facts_reflection.not_a_module.")
+          qualified_name.contains("test.claim.decl_facts_reflection.probe.not_a_module.")
             && match dfi_relay_program() {
               Absent => false
               Present { value: relay } =>
@@ -2151,26 +2171,30 @@ test fn w_producer_refuses_a_subject_it_did_not_resolve() -> Bool {
 // with the member or subject named. The first is the seal on the pairing — the carrier's rows cannot be minted
 // from a checked tree taken from a different program. The second is the node's own ask: a member whose type the
 // compiler did not derive produces NO projection, and says so, rather than a row read off the spelling.
+// Also on the inline routes, for the same reason: the claim needs TWO resolutions of different subjects, one to
+// supply the resolution and one to supply a checked output that is not its own. The probe route and the b-side
+// route give exactly that pair cheaply, and the second half (a checked output stripped of every inferred fact)
+// shows the refusal names the member rather than reporting that nothing was assembled.
 test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bool {
-  match dfi_supplied_program() {
+  match dfi_probe_program() {
     Absent => false
     Present { value: fixture } =>
-      match dfi_probe_program() {
+      match dfi_b_side_program() {
         Absent => false
         Present { value: probe } =>
           match dfi_produce_from(
             resolved: fixture.resolved,
             checked: probe.checked,
-            subject_text: dfi_supplied_subject
+            subject_text: dfi_probe_subject
           ) {
             ResolvedInitializerProjectionsRefused {
               refusal: ProjectionCheckedTreeNotOfThisResolution { subject: subject }
             } =>
-              subject == dfi_supplied_subject
+              subject == dfi_probe_subject
                 && match dfi_produce_from(
                   resolved: fixture.resolved,
                   checked: dfi_unfacted(checked: fixture.checked),
-                  subject_text: dfi_supplied_subject
+                  subject_text: dfi_probe_subject
                 ) {
                   ResolvedInitializerProjectionsRefused {
                     refusal: ProjectionMemberTypeUnresolved {
@@ -2182,7 +2206,7 @@ test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bo
                     // THE BOUNDED REFUSAL NAMES A MEMBER, and the member it names is the one the healthy route
                     // produced a row for first -- the same iteration, the same filter, so the refusal is the
                     // producer's own boundary and not an anonymous "nothing was assembled".
-                    match dfi_supplied_rows() {
+                    match dfi_probe_rows() {
                       Empty => false
                       Cons { head: first_row, tail: _ } => qualified_name == first_row.qualified_name
                     }
@@ -2195,3 +2219,5 @@ test fn w_producer_refuses_a_checked_output_that_is_not_this_resolutions() -> Bo
       }
   }
 }
+
+
