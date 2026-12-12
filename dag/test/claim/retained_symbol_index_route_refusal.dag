@@ -1,0 +1,120 @@
+module test.claim.retained_symbol_index_route_refusal
+
+// WHAT THIS CLAIM DERIVES, AND FOR WHOM.
+//
+// The retained seed module src/v1/tests/src/declaration_named_in_module_reexport_test.rs stays in
+// Rust on the strength of one sentence: `dag/test/retirement/model.dag`
+// `retained_declaration_named_in_module_reexport` says no claim can call the seed fn
+// `v1.compiler.infer_env` `declaration_named_in_module`, and the test's own header says the same —
+// "A `dag/test/claim` module cannot import `v1.compiler.*` (src/v1 is not a discovery root;
+// measured: every claim of such a witness failed `module 'v1.std.core' not found`)". An argued
+// absence is not an executed refusal (gunbc.design_ruling
+// ::work_is_reasoned_from_first_principles_not_measured_2026_12_06): the deletion program cannot say the
+// route stays closed, only that someone measured it once and wrote it down. So the row's protection
+// rests on a claim that ATTEMPTS the reach and is REFUSED, and that goes red the day the route opens.
+//
+// WHO READS IT: the v1 deletion program (`gunbc.v1.v1_deletion_plan`, roadmap node
+// v1-retained-test-routes-refuse-and-retire). Its question is not "is this test useful" but "is the
+// reason this test stays a fact the substrate can re-check".
+//
+// WHAT THIS CLAIM DOES NOT SAY. It does not say the seed fn has no substrate-side declaration:
+// src/v1/04_env.dag IS module `v1.compiler.infer_env` and declares `SymbolIndex`,
+// `empty_symbol_index`, `empty_type_env` and `declaration_named_in_module` itself. The refusal these
+// rows observe is about what a `dag/test/claim` module may REACH — the discovery route — not about
+// whether the computation exists. That is exactly why the controls below are load-bearing: without
+// them, a probe that refuses everything would satisfy the top row.
+//
+// THE INSTRUMENT, AND WHY THIS ONE. `gunbc.compile_census_probe` compiles one authored source string
+// and hands back the compile's own diagnostic census (`CensusObserved | CensusNotRunnable`, so a
+// census that never ran is NOT a zero — `census_verdict` only ever hands the predicate an observed
+// number, and a probe that could not run renders as UNOBSERVED, which satisfies neither a red nor a
+// control). The fixture is a source string rather than a file in this tree deliberately: were the
+// v1 import authored at the top of THIS module, the day the route opens would take the whole witness
+// closure down with it instead of reddening one row — the guarantee_ladder argument
+// `test.claim.alias_cycle_refusal_witness` records for its own planted cycles.
+//
+// THE CLASS, AND WHY IT IS THE DISCRIMINATOR. The seed renders an unresolved import as
+// `CompilerDiagnostic::UnresolvedImport { module_path, importing_module }` ("unresolved import:
+// module '<m>' not found (imported by '<i>')", `v1.std.core`) and a missing member as
+// `MissingExport` ("name '<n>' not found in module '<m>' ..."). Those are two different refusals and
+// only one of them is the route being closed, so `the_route_refusal_is_the_closed_route_not_a_missing_
+// name` requires the absent one to be ABSENT, and `a_missing_name_in_a_reachable_module_refuses_as_a_
+// missing_export` plants the other arm so that requirement cannot be satisfied by an arbitrary count.
+//
+// THE EXECUTED RED IS NOT LANDED. The discriminating red for this witness is R1's predicate pointed
+// at a REACHABLE import — a planted import that resolves while still expecting refusal — and it must
+// FAIL. It is executed and its raw FAIL line and exit status are recorded in the handback run, and it
+// is not merged: a permanently failing row is not a witness, it is an outage. `gunbc.design_argument`
+// ::source_annotations homes the finding; the row lives in the run log.
+
+// EVERY REFERENCE HERE IS FULLY QUALIFIED, with no import line (gunbc.design_ruling
+// ::declaration_references_are_fully_qualified, operator 2026-11-17: "every reference to a declaration
+// is spelled by its fully qualified path, all the time, for now"). A bare `census_verdict(...)` would
+// be a name reached by ambient spelling uniqueness, which is the ambiguity that ruling exists to close.
+
+// THE SUBJECT OF THE REFUSAL: the exact interface the retained Rust test hand-builds — the `SymbolIndex`
+// type, its empty constructor, the `TypeEnv` it hands to the fn, and the fn itself. Every one of the four
+// is reached, in type position and as a call, so an opened route would BIND them rather than merely
+// mention a module name.
+data v1_symbol_index_route_source: String = "module probe_symbol_index_route\nimport v1.compiler.infer_env { SymbolIndex, empty_symbol_index, empty_type_env, declaration_named_in_module }\nfn names_the_index(idx: SymbolIndex) -> Bool { true }\nfn probe() -> Bool {\n  let built = names_the_index(idx: empty_symbol_index())\n  let judged = match declaration_named_in_module(name: \"Byte\", module_path: \"v2.std.machine\", env: empty_type_env()) { Present { value: _ } => true Absent => false }\n  built && judged\n}\n"
+
+// THE POSITIVE CONTROL'S SUBJECT: a module the claim route DOES reach, in the same subtree this node
+// edits. It is imported AND called, so a clean census here means the probe resolved a real corpus
+// module rather than skipping the import.
+data reachable_corpus_import_source: String = "module probe_retirement_model_reachable\nimport test.retirement.model { retained_legacy_rust_test_modules }\nfn probe() -> Bool { (retained_legacy_rust_test_modules() |> count) > 0 }\n"
+
+// THE PAIRED CONTROL'S SUBJECT: the same reachable module, with a name it does not export. Only the
+// name is absent here; the module is on the route. This is what makes the class asserted above mean
+// "route closed" and not "something was not found".
+data missing_name_in_reachable_module_source: String = "module probe_missing_name_in_reachable_module\nimport test.retirement.model { SymbolIndex }\nfn names_the_name(x: SymbolIndex) -> Bool { true }\nfn probe() -> Bool { true }\n"
+
+// THE CLAIM PROPER — executed, not argued: reaching the retained test's route from a claim fixture
+// refuses. RED the day `v1.compiler.infer_env` becomes reachable from a claim: the count then drops to
+// 0 and this row fails, which is the "a route that later opens goes unseen" hole
+// `dag/gunbc/roadmap/roadmap_authority.dag` names as this node's displaced cost.
+test fn the_v1_symbol_index_route_is_refused_from_a_claim_fixture() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(
+    census: gunbc.compile_census_probe.blocking_class_census(source: v1_symbol_index_route_source, wanted_class: "UnresolvedImport"),
+    holds: fn(n) { n >= 1 }))
+}
+
+// THE REFUSAL IS THE CLOSED ROUTE, NOT AN ABSENT NAME — and the compile really did refuse, rather than
+// reporting zero blocking rows for some unrelated reason.
+test fn the_route_refusal_is_the_closed_route_not_a_missing_name() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_class_census(source: v1_symbol_index_route_source, wanted_class: "MissingExport"),
+      holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.total_blocking_census(source: v1_symbol_index_route_source),
+      holds: fn(n) { n >= 1 }),
+  ])
+}
+
+// THE PLANTED POSITIVE CONTROL: the probe does see the corpus, so the refusal above is about the
+// route and not about an isolated harness that refuses everything. Deleting the corpus root, or
+// breaking probe-side import resolution, reddens this row and thereby reddens the claim above.
+test fn a_reachable_corpus_import_still_compiles_clean() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_class_census(source: reachable_corpus_import_source, wanted_class: "UnresolvedImport"),
+      holds: fn(n) { n == 0 }),
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.total_blocking_census(source: reachable_corpus_import_source),
+      holds: fn(n) { n == 0 }),
+  ])
+}
+
+// THE OTHER ARM, PLANTED: when only the NAME is absent and the module is on the route, the census says
+// `MissingExport` and never `UnresolvedImport`. Without this row, "UnresolvedImport >= 1" could be
+// satisfied by any not-found, and the claim would be about a diagnostic rather than about the route.
+test fn a_missing_name_in_a_reachable_module_refuses_as_a_missing_export() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all([
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_class_census(source: missing_name_in_reachable_module_source, wanted_class: "MissingExport"),
+      holds: fn(n) { n >= 1 }),
+    gunbc.compile_census_probe.census_verdict(
+      census: gunbc.compile_census_probe.blocking_class_census(source: missing_name_in_reachable_module_source, wanted_class: "UnresolvedImport"),
+      holds: fn(n) { n == 0 }),
+  ])
+}
