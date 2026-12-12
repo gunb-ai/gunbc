@@ -186,7 +186,7 @@ pub fn sha256_hex_digest(hex: String) -> Option<Rc<Sha256Digest>> {
 }
 
 pub fn sha256_hex_of_text(text: String) -> String {
-    v1_rt::sha256_hex_of_text(text)
+    panic!("unrealized host seam 'sha256_hex_of_text' in std.content_hash: this declaration's whole body is a self-call, so it has no behaviour on this target. It compiles as a refusal rather than as recursion. Give it a row in std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.")
 }
 
 pub fn sha1_hex_digest(hex: String) -> Option<Rc<Sha1Digest>> {
