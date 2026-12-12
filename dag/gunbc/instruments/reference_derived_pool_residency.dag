@@ -3775,3 +3775,171 @@ fn missing_subject_refusal() -> std.process.ProcessExit {
     }
   }
 }
+
+// ================================================================ SLICE ATTRIBUTION (measurement only)
+// (node://namespace-reference-derived-producer-bounded; manager stern-ant-257 msg_00ca47fd, msg_1b89a501.)
+// The host-scale deaths sit between the host_importers mark and the bounded_walk marks: inside
+// bounded_drain, in flight. Three retention candidates: (a) the module_graph demand path retains the
+// parsed subject; (b) interpreter/host retention of read+parse (still-cat s11: the interpreter never
+// frees parsed modules in the walk phase); (c) activation retention of the drain's deep recursion
+// (bounded_drain and its production twin import_closure_bfs_walk are both self-recursive, not TCL).
+// Slices run WALK, demand-path PARSE, and BARE read+locate (RAW) over the SAME path-sorted first N
+// importer facts so the gradients separate. Additive only: no existing function touched.
+// Prediction rows are on record with the manager (msg_e8d3e0ec, msg_1b89a501 answer).
+
+fn slice_importer_facts(n: Int) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  let all = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+    }
+  )
+  let sorted = std.algebra.list_sort_by_key(
+    xs: all,
+    key: fn(fact) { fact.path },
+    order: std.algebra.string_total_order()
+  )
+  std.algebra.take_prefix(xs: sorted, n: n)
+}
+
+fn one_fact(fact: v2.lens.module_graph.ModuleDeclarationFact) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  std.algebra.list_snoc_item(xs: [], item: fact)
+}
+
+type SliceTally {
+  ok: Int
+  refused: Int
+  payload: Int
+}
+
+fn slice_step_add(acc: SliceTally, ok: Bool, payload: Int) -> SliceTally {
+  if ok {
+    SliceTally { ok: acc.ok + 1, refused: acc.refused, payload: acc.payload + payload }
+  } else {
+    SliceTally { ok: acc.ok, refused: acc.refused + 1, payload: acc.payload }
+  }
+}
+
+// Demand-path parse: the closure step's importer branch door, result DISCARDED (tally only).
+fn slice_parse_step(acc: SliceTally, fact: v2.lens.module_graph.ModuleDeclarationFact) -> SliceTally {
+  match v2.lens.module_graph.located_import_demands_minted(
+    facts: one_fact(fact: fact),
+    pool_roots: full_roots,
+    mint: v2.lens.module_graph.observed_source_mint
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => slice_step_add(acc: acc, ok: false, payload: 0)
+    v2.std.diagnostic.Accepted { value: demands, diagnostics: _ } =>
+      slice_step_add(acc: acc, ok: true, payload: std.algebra.length(xs: demands))
+  }
+}
+
+// Bare source/parse door (NOT module_graph's demand path): mint refs, ingest bytes, locate + parse +
+// normalize through program_assembly, result DISCARDED (tally only).
+fn slice_raw_step(acc: SliceTally, fact: v2.lens.module_graph.ModuleDeclarationFact) -> SliceTally {
+  match v2.lens.module_graph.source_refs_from_declared_minted(
+    declared: one_fact(fact: fact),
+    pool_roots: full_roots,
+    mint: v2.lens.module_graph.observed_source_mint
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => slice_step_add(acc: acc, ok: false, payload: 0)
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } =>
+      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => slice_step_add(acc: acc, ok: false, payload: 0)
+        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } =>
+          match v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(
+            ingest: ingest,
+            lm: v2.extdeps.languages.dag.dag_language_model()
+          ) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => slice_step_add(acc: acc, ok: false, payload: 0)
+            v2.std.diagnostic.Accepted { value: located, diagnostics: _ } =>
+              slice_step_add(acc: acc, ok: true, payload: std.algebra.length(xs: located))
+          }
+      }
+  }
+}
+
+fn slice_walk(tag: String, n: Int) -> std.process.ProcessExit {
+  let _leg = mark(field: "leg", value: tag)
+  let facts = slice_importer_facts(n: n)
+  let _n_line = mark(field: "slice_n", value: to_string(value: std.algebra.length(xs: facts)))
+  match bounded_fill(importers: facts, pool_roots: full_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _r = mark(field: "refused_stage", value: "slice_walk")
+      let _c = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the slice walk refused")
+    }
+    v2.std.diagnostic.Accepted { value: out_facts, diagnostics: _ } => {
+      let _f = mark(field: "slice_walk_facts", value: to_string(value: std.algebra.length(xs: out_facts)))
+      let _p = mark_peak(stage: "slice_walk_done")
+      std.process.ExitSuccess
+    }
+  }
+}
+
+fn slice_parse(tag: String, n: Int) -> std.process.ProcessExit {
+  let _leg = mark(field: "leg", value: tag)
+  let facts = slice_importer_facts(n: n)
+  let _n_line = mark(field: "slice_n", value: to_string(value: std.algebra.length(xs: facts)))
+  let folded = std.algebra.fold_list(
+    xs: facts,
+    empty: SliceTally { ok: 0, refused: 0, payload: 0 },
+    cons: fn(acc, fact) { slice_parse_step(acc: acc, fact: fact) }
+  )
+  let _ok = mark(field: "slice_ok", value: to_string(value: folded.ok))
+  let _rf = mark(field: "slice_refused", value: to_string(value: folded.refused))
+  let _pl = mark(field: "slice_payload", value: to_string(value: folded.payload))
+  let _p = mark_peak(stage: "slice_fold_done")
+  std.process.ExitSuccess
+}
+
+fn slice_raw(tag: String, n: Int) -> std.process.ProcessExit {
+  let _leg = mark(field: "leg", value: tag)
+  let facts = slice_importer_facts(n: n)
+  let _n_line = mark(field: "slice_n", value: to_string(value: std.algebra.length(xs: facts)))
+  let folded = std.algebra.fold_list(
+    xs: facts,
+    empty: SliceTally { ok: 0, refused: 0, payload: 0 },
+    cons: fn(acc, fact) { slice_raw_step(acc: acc, fact: fact) }
+  )
+  let _ok = mark(field: "slice_ok", value: to_string(value: folded.ok))
+  let _rf = mark(field: "slice_refused", value: to_string(value: folded.refused))
+  let _pl = mark(field: "slice_payload", value: to_string(value: folded.payload))
+  let _p = mark_peak(stage: "slice_fold_done")
+  std.process.ExitSuccess
+}
+
+fn slice_parse_500() -> std.process.ProcessExit {
+  slice_parse(tag: "slice_parse_500", n: 500)
+}
+
+fn slice_parse_2000() -> std.process.ProcessExit {
+  slice_parse(tag: "slice_parse_2000", n: 2000)
+}
+
+fn slice_parse_6000() -> std.process.ProcessExit {
+  slice_parse(tag: "slice_parse_6000", n: 6000)
+}
+
+fn slice_raw_500() -> std.process.ProcessExit {
+  slice_raw(tag: "slice_raw_500", n: 500)
+}
+
+fn slice_raw_2000() -> std.process.ProcessExit {
+  slice_raw(tag: "slice_raw_2000", n: 2000)
+}
+
+fn slice_raw_6000() -> std.process.ProcessExit {
+  slice_raw(tag: "slice_raw_6000", n: 6000)
+}
+
+fn slice_walk_500() -> std.process.ProcessExit {
+  slice_walk(tag: "slice_walk_500", n: 500)
+}
+
+fn slice_walk_2000() -> std.process.ProcessExit {
+  slice_walk(tag: "slice_walk_2000", n: 2000)
+}
+
+fn slice_walk_6000() -> std.process.ProcessExit {
+  slice_walk(tag: "slice_walk_6000", n: 6000)
+}
