@@ -8,6 +8,8 @@ import gunbc.roadmap.roadmap_attempt_request_binding {
   AttemptLaunchRequest, LaunchAutonomous, LaunchForClaim,
   attempt_request_binding_commit_for_instance, RequestBindingCommitted, RequestBindingCommitRefused,
   dispatch_declaration_admission_before_staging, DispatchDeclarationAdmitted, DispatchDeclarationRefused,
+  DispatchDeclarationRoute, DispatchEstablishesBinding, DispatchConsumesBinding,
+  dispatch_grain_admission, DispatchGrainAdmission, DispatchGrainAdmitted, DispatchGrainRefused,
 }
 import gunbc.roadmap.roadmap_attempt_request_record {
   AttemptRequestBindingRead,
@@ -971,6 +973,7 @@ fn belt_grain_admission_before_staging(
   request: AttemptLaunchRequest,
   cause: LaunchCause,
   recorded_at: String,
+  route: DispatchDeclarationRoute,
 ) -> BeltGrainRefusal? {
   match request {
     LaunchAutonomous { grain } =>
@@ -981,6 +984,7 @@ fn belt_grain_admission_before_staging(
         grain: grain,
         cause: cause,
         recorded_at: recorded_at,
+        route: route,
       ) {
         DispatchDeclarationAdmitted { grain: _ } => none
         DispatchDeclarationRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
@@ -988,6 +992,37 @@ fn belt_grain_admission_before_staging(
     // A launch for a claim carries a claim a human assignment already opened and admitted, and the request
     // holds no grain to judge: inventing Pathless for it would refuse a launch the assignment earned.
     LaunchForClaim { node: _, claim: _ } => none
+  }
+}
+
+// A FRESH LAUNCH'S GRAIN, JUDGED BEFORE ITS IDENTITY IS MINTED (merge review of eb2c116eed9, P1-B).
+// An operator order is spent by the one first-attempt slot its mint claims (belt_spawn_order_key ->
+// gunbc.roadmap.roadmap_dispatch_actuator dispatch_attempt_identity_mint_for_order ->
+// gunbc.roadmap.roadmap_attempt_identity_store_root attempt_identity_claim_first_for_order), and that hold has
+// no release: the rule at the head of belt_spawn_order_prepared is that every check which can refuse WITHOUT
+// writing runs before the mint, because the srv1 lab's first order was spent by a selection that refused
+// after it. The grain check of this leaf was not one of them -- it sat below the mint, in the spawn -- so an
+// order for a DECOMPOSED node spent itself to be refused: the slot held, the order was used, and no claim,
+// binding or session ever answered for it. A decomposed item's Pathless dispatch is a refusal by the grain
+// law (roadmap_claimed_grain_admissible PathlessOnDecomposed), it is knowable from the node alone, and it
+// writes nothing: so it belongs here, above the executor check, the selection, the provider preflight, the
+// drain's helper revision and the mint. It is the SAME law the assignment routes ask and the pre-staging
+// admission asks -- gunbc.roadmap.roadmap_attempt_request_binding dispatch_grain_admission, one law, a further
+// caller, never a second grain law -- and it is asked of a FRESH start only: a continuation of an attempt that
+// already carries its binding is judged by the binding-aware admission in belt_actuate_spawn_with_origin
+// (gunbc.design_ruling::automatic_dispatch_declares_the_leaf_it_dispatches_2026_12_11, msg_950950e2), which
+// runs on every branch below. A launch for a claim carries a grain a human assignment already admitted, and
+// passes.
+fn belt_fresh_launch_grain_admission(node: RoadmapNode, decision: ContinuationPlan, request: AttemptLaunchRequest) -> BeltGrainRefusal? {
+  match decision {
+    StartInitial { reason: _ } => match request {
+      LaunchAutonomous { grain } => match dispatch_grain_admission(node_id: node.node, grain: grain) {
+        DispatchGrainAdmitted { grain: _ } => none
+        DispatchGrainRefused { step: step, reason: reason } => Present { value: BeltGrainRefusal { step: step, reason: reason } }
+      }
+      LaunchForClaim { node: _, claim: _ } => none
+    }
+    _ => none
   }
 }
 
@@ -1055,7 +1090,10 @@ fn belt_attempt_state_initialize_for_instance(
   // gunbc.roadmap.roadmap_event_cli ask, and measures an explicit declaration against the claim the attempt's
   // own binding record holds); this is a second caller of that law, not a second grain law, and
   // LaunchForClaim passes it because its claim's grain was admitted when a human assignment opened the claim.
-  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+  // THIS ROUTE ESTABLISHES the binding: it is the initializer that appends the claim and commits the record,
+  // so a record that is not there yet is the state a fresh dispatch starts from, not a lost fact (merge
+  // review of eb2c116eed9, P1-A: the two ends of the binding are different questions).
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: DispatchEstablishesBinding) {
     Present { value: refused } =>
       AttemptStateInitializationFailed { step: refused.step, detail: join(["nothing was staged for this attempt: ", refused.reason], "") }
     Absent =>
@@ -2898,6 +2936,20 @@ fn belt_actuate_spawn_for_instance(
   executor: DispatchExecutorRequest,
 ) -> BeltSpawnOutcome {
   let decision = belt_continuation_decision_for_instance(instance: instance, node_id: node.node)
+  // NOTHING THIS LAUNCH COULD BE REFUSED FOR IS WRITTEN FIRST: the grain of a fresh start is judged here,
+  // above the footprint, the environment, the selection, the provider preflight, the drain's helper revision
+  // and the attempt identity's one durable mint (merge review of eb2c116eed9, P1-B -- an order for a decomposed
+  // node used to spend its first-attempt slot to be refused below it).
+  match belt_fresh_launch_grain_admission(node: node, decision: decision, request: request) {
+    Present { value: refused } =>
+      SpawnFailed {
+        node_id: node.node as String,
+        step: refused.step,
+        detail: join(["nothing was minted, selected, placed or staged for this launch: ", refused.reason], ""),
+        provider: belt_dispatch_spawn_unselected_provider_wire_label(),
+        launch: launch,
+      }
+    Absent =>
   match belt_footprint_admission_for_instance(instance: instance) {
     FootprintRefused { step: fst, detail: fd } =>
       SpawnFailed {
@@ -2975,6 +3027,7 @@ fn belt_actuate_spawn_for_instance(
         }
       }
     }
+  }
   }
   }
 }
@@ -3515,7 +3568,17 @@ fn belt_actuate_spawn_with_origin(
   // gunbc.roadmap.roadmap_decomposition roadmap_claimed_grain_admissible, in its own words, and the same
   // carrier prior the commit asks): ONE law, a second caller, never a second law. LaunchForClaim carries a
   // claim a human assignment already opened and admitted, so its grain is not this route's to re-judge.
-  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at) {
+  // WHICH END OF THE BINDING THIS LAUNCH IS ON is the run's own words: the worker that ADDS a worktree is
+  // the launch that establishes the record, and the RESUMED worker -- the one arm of this route that runs no
+  // initializer, and so commits nothing -- consumes the record its own dispatch wrote. A resume that declares
+  // a leaf therefore has to be answered by that record, and a record that is absent or unreadable refuses
+  // located, before the placement and the staging (merge review of eb2c116eed9, P1-A).
+  let declaration_route = match run {
+    DispatchWorkerResumed { ordinal: _ } => DispatchConsumesBinding
+    DispatchWorkerFirst => DispatchEstablishesBinding
+    DispatchWorkerContinuedFrom { branch: _ } => DispatchEstablishesBinding
+  }
+  match belt_grain_admission_before_staging(instance: instance, node_id: node.node, attempt_key: attempt_key, request: request, cause: launch.cause, recorded_at: probed_at, route: declaration_route) {
     Present { value: refused } =>
       SpawnFailed { node_id: node.node as String, step: refused.step, detail: join(["nothing was staged for this launch: ", refused.reason], ""), provider: provider_wire_label, launch: launch }
     Absent =>

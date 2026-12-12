@@ -304,6 +304,17 @@ type DispatchDeclarationAdmission
   = DispatchDeclarationAdmitted { grain: ClaimGrain }
   | DispatchDeclarationRefused { step: String, reason: String }
 
+// WHICH END OF THE BINDING A LAUNCH IS ON, said by the route that asks (merge review of eb2c116eed9, P1-A).
+// A FRESH dispatch ESTABLISHES a binding: its initializer appends the claim and commits the record, so a
+// missing record is the state a fresh launch is supposed to start from. A RESUMED worker CONSUMES one: it runs
+// no initializer and commits nothing, so its declaration has to be answered by the record its own launch
+// wrote -- and a record that is missing or unreadable is not a pass, it is the loss of the only thing that
+// could answer. Before this, both fell to the grain guard, so losing the evidence made admission MORE
+// permissive: an explicit leaf with nothing behind it walked toward placement.
+type DispatchDeclarationRoute
+  = DispatchEstablishesBinding
+  | DispatchConsumesBinding
+
 fn dispatch_declaration_admission_before_staging(
   instance: HostDashboardInstance,
   node_id: RoadmapNodeId,
@@ -311,6 +322,7 @@ fn dispatch_declaration_admission_before_staging(
   grain: ClaimGrain,
   cause: LaunchCause,
   recorded_at: String,
+  route: DispatchDeclarationRoute,
 ) -> DispatchDeclarationAdmission {
   match attempt_request_binding_read_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     RequestBindingRead { binding: RequestClaimBound { claim: bound } } =>
@@ -336,8 +348,49 @@ fn dispatch_declaration_admission_before_staging(
           reason: "this attempt's record binds no claim, so a dispatch that declares a leaf declares a claim this attempt's own operation never opened: the launch that opened the attempt opens its claim, and a resume declares nothing",
         }
       }
-    RequestBindingAbsent => grain_admission_answer(node_id: node_id, grain: grain)
-    RequestBindingUnreadable { reason: _ } => grain_admission_answer(node_id: node_id, grain: grain)
+    RequestBindingAbsent =>
+      match route {
+        // The fresh launch's own initializer is what writes this record; nothing is lost by its absence yet.
+        DispatchEstablishesBinding => grain_admission_answer(node_id: node_id, grain: grain)
+        // A launch that declares a leaf on a record-less attempt declares a claim no operation of this
+        // attempt ever opened: the guard would pass a WELL-FORMED leaf, and nothing downstream would catch
+        // it -- the resumed branch runs no commit and no carrier check. Refused HERE, located, before
+        // placement, and with nothing written.
+        DispatchConsumesBinding =>
+          if !grain_declares_a_leaf(grain: grain) {
+            grain_admission_answer(node_id: node_id, grain: grain)
+          } else {
+            DispatchDeclarationRefused {
+              step: "dispatch-claim-binding-absent",
+              reason: join([
+                "this attempt carries no request record, so the leaf this launch declares is not one this attempt's own dispatch opened: ",
+                "the launch that opened the attempt committed the claim its binding answers, and a resumed worker consumes that binding and declares nothing",
+              ], ""),
+            }
+          }
+      }
+    RequestBindingUnreadable { reason } =>
+      match route {
+        // The crash window this head already recovers: a fresh re-entry reads the record it cannot decode,
+        // the grain guard judges what it declares, and the commit's read-back decides whether the claim it
+        // already appended stands. Losing the decode is not a refusal of the recovery.
+        DispatchEstablishesBinding => grain_admission_answer(node_id: node_id, grain: grain)
+        // The same argument as the absent record, with the read's OWN cause carried into the refusal: a
+        // declaration that cannot be checked against the binding is not a declaration that passed.
+        DispatchConsumesBinding =>
+          if !grain_declares_a_leaf(grain: grain) {
+            grain_admission_answer(node_id: node_id, grain: grain)
+          } else {
+            DispatchDeclarationRefused {
+              step: "dispatch-claim-binding-unreadable",
+              reason: join([
+                "this attempt's request record cannot be read, so the claim this launch's declaration must answer cannot be established: ",
+                reason,
+                " -- a refused read is not a passed check, and a resumed worker declares nothing",
+              ], ""),
+            }
+          }
+      }
   }
 }
 
