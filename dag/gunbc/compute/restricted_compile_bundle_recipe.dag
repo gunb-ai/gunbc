@@ -14,7 +14,8 @@ import extdeps.rust.standalone_installer { rust_dist_unpacked_dir_name, rust_dis
 import extdeps.git { git_archive_tar_command }
 import extdeps.tools.tar { tar_extract_command, TarOverwriteDir, tar_create_reproducible_command, tar_create_reproducible_member_command }
 import extdeps.tools.curl { curl_download_command }
-import extdeps.tools.findutils { find_regular_files_sha256_command }
+import extdeps.tools.findutils { find_regular_files_sha256_command, find_typed_named_entries_exec_command }
+import extdeps.tools.chmod { chmod_recursive_set_mode_command, chmod_set_mode_command, chmod_mode_words, chmod_path_resolved_program }
 import extdeps.tools.gnu_coreutils { rm_recursive_force_command, rm_force_command }
 import extdeps.tools.mkdir { mkdir_parents_command }
 import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_file_digest_via_shell }
@@ -272,9 +273,51 @@ fn restricted_compile_bundle_assemble_run(root: String, bundle: RestrictedCompil
   }
 }
 
+// ── the bundle's modes ───────────────────────────────────────────────────────────────────────────────
+//
+// THE ARCHIVE CARRIES EVERY MEMBER'S MODE (the reproducible pack fixes order, time, owner and group, not mode), and
+// a mode the build did not set is the builder's umask: the parent's Filesystem.Write of Cargo.lock,
+// cargo-config.toml and manifest.sha256, cargo vendor's directories and checksum files, and every extracted member
+// take it. So the same inputs under umask 0022 and 0077 packed different archives (gunb-ai/gunbc#17845 review). A
+// child shell's umask cannot fix that: the parent's writes do not pass through it.
+//
+// THE MODES ARE SET BY MEMBER CLASS, and the classes are the ones the approved x86_64 archive carries (read from it
+// with tar -tv, 2026-12-12): the installer's tree under rust/ and the vendored upstream files have directories 0755
+// and files 0644, with 0755 where the file is executable; the bundle root and every directory under vendor/, which
+// the build itself creates, are 0775; the files the build itself writes -- each crate's .cargo-checksum.json and
+// the bundle's Cargo.lock, cargo-config.toml and manifest.sha256 -- are 0664. Executable means executable by
+// someone (chmod's X), so a 0700 file under umask 0077 is still the toolchain's executable. The steps run after
+// the manifest, whose lines carry no mode, and before the pack.
+data rcb_tree_mode: NonEmptyStr = "u=rwX,go=rX"
+data rcb_built_directory_mode: NonEmptyStr = "0775"
+data rcb_built_file_mode: NonEmptyStr = "0664"
+data rcb_vendor_checksum_name: NonEmptyStr = ".cargo-checksum.json"
+
+fn restricted_compile_bundle_mode_commands(bundle_dir: String) -> List<ArgvCommand> {
+  let vendor = concat(bundle_dir, "/vendor")
+  [
+    chmod_recursive_set_mode_command(chmod_program: chmod_path_resolved_program, mode: rcb_tree_mode, path: bundle_dir),
+    chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: rcb_built_directory_mode, path: bundle_dir),
+    find_typed_named_entries_exec_command(root: vendor, kind: "d", name_glob: "*", exec_argv: chmod_mode_words(mode: rcb_built_directory_mode)),
+    find_typed_named_entries_exec_command(root: vendor, kind: "f", name_glob: rcb_vendor_checksum_name, exec_argv: chmod_mode_words(mode: rcb_built_file_mode)),
+    chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: rcb_built_file_mode, path: concat(bundle_dir, "/Cargo.lock")),
+    chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: rcb_built_file_mode, path: concat(bundle_dir, "/cargo-config.toml")),
+    chmod_set_mode_command(chmod_program: chmod_path_resolved_program, mode: rcb_built_file_mode, path: concat(bundle_dir, "/manifest.sha256")),
+  ]
+}
+
+// THE PACK: the old archive removed, the modes set, then the reproducible archive of the one member.
+fn restricted_compile_bundle_pack_commands(root: String, parts: RestrictedCompileBundleRecipeReadyParts) -> List<ArgvCommand> {
+  let archive = rcb_archive(root: root, recipe: parts)
+  concat(
+    concat([rm_force_command(path: archive)], restricted_compile_bundle_mode_commands(bundle_dir: rcb_bundle_dir(root: root, recipe: parts))),
+    [tar_create_reproducible_member_command(archive: archive, from_directory: rcb_bundle_parent(root: root), member: parts.version)],
+  )
+}
+
 fn restricted_compile_bundle_pack_run(root: String, build: RestrictedCompileBundleBuild, parts: RestrictedCompileBundleRecipeReadyParts, manifest_hex: String) -> ProcessExit {
   let archive = rcb_archive(root: root, recipe: parts)
-  match run_shell_commands(commands: [rm_force_command(path: archive), tar_create_reproducible_member_command(archive: archive, from_directory: rcb_bundle_parent(root: root), member: parts.version)], transport: LocalExec) {
+  match run_shell_commands(commands: restricted_compile_bundle_pack_commands(root: root, parts: parts), transport: LocalExec) {
     ExitFailure { code, reason } => ExitFailure { code: code, reason: concat("RestrictedCompileBundleRecipeRefused: the archive could not be written: ", reason) }
     ExitSuccess =>
       match rcb_digest_hex(path: archive) {

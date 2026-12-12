@@ -81,6 +81,10 @@ fn tar_extract_command(archive: String, into_directory: String, strip_components
 // A REPRODUCIBLE ARCHIVE OF ONE DIRECTORY: the same files produce the same bytes. GNU tar's
 // --sort=name fixes member order, and --mtime/--owner/--group/--numeric-owner fix the metadata a
 // second run would otherwise vary, so a content digest over the archive names its content.
+// MODE IS NOT AMONG THEM: each member's permission bits are stored as found, and a mode the producer did not set is
+// the builder's umask. These flags do not take one mode for every member, because members differ (an executable is
+// not a data file); a caller whose members' modes vary with the builder sets them before packing
+// (gunbc.compute.restricted_compile_bundle_recipe restricted_compile_bundle_mode_commands).
 fn tar_create_reproducible_command(archive: String, from_directory: String) -> ArgvCommand {
   argv_command(
     program: tar_program(),
