@@ -59,7 +59,7 @@ import v2.std.fn_index { FnArrowDecl, FnArrowParam }
 import v2.std.grammar { node_atom_identity_optional }
 import v2.std.text { string_contains_char, string_head, string_join }
 import v2.std.member_declaration_kind { DeclaredDataMember, DeclaredFnMember, DeclaredMember }
-import v2.std.node { ArrowBodyEdge, Edge, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { ArrowBodyEdge, Edge, NodeKind, Transform, FirstPositionalAbsent, FirstPositionalFound, Node, NotADeclaration, Positional, Symbol, arrow_first_positional_target, edge_is_core, node_same_occurrence, node_synthetic, positional_child_target_nodes, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
 
 // ---- what the producer refuses -----------------------------------------------------------------------------------------------
 //
@@ -694,7 +694,7 @@ fn skeleton_walk_application(node: Node, locals: List<Symbol>) -> FnSkeleton {
 
 fn skeleton_walk_application_children(node: Node, edges: List<Edge>, kept: List<Edge>, reaches: List<Symbol>, locals: List<Symbol>, head_pending: Bool) -> FnSkeleton {
   match edges {
-    Empty => FnSkeleton { node: node_synthetic(kind: node.kind, children: kept), reaches: reaches }
+    Empty => FnSkeleton { node: node_synthetic(kind: red_conj_kind(kind: node.kind), children: kept), reaches: reaches }
     Cons { head: e, tail: rest } =>
       if head_pending && edge_label_is_positional(e: e) {
         let child = skeleton_walk_scoped(node: edge_target(e: e), locals: locals, head: true)
@@ -859,4 +859,13 @@ fn fn_index_refusal_diagnostic(refusal: FnIndexSourceRefusal) -> Diagnostic {
     module_file: fn_index_refusal_file(refusal: refusal),
     correction: Unavailable { reason: ExternalContractUnknown }
   )
+}
+
+// RED CONTROL: a named call is spelled as a bare conjunction, the pre-#10282 marshal spelling that
+// `application_head_read` answers `NotApplicationHead` for.
+fn red_conj_kind(kind: NodeKind) -> NodeKind {
+  match kind {
+    ComputationNode { behavior: Transform } => TypeNode { connective: Conj }
+    _ => kind
+  }
 }
