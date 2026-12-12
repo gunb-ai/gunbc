@@ -440,15 +440,7 @@ fn close_over_layout(
         for (dot, _) in module.match_indices('.') {
             ancestors.insert(module[..dot].to_string());
         }
-        reference_demands.extend(
-            demanded
-                .iter()
-                .filter(|name| {
-                    !ancestors.contains(*name) && !parsed_imports.iter().any(|i| i == *name)
-                })
-                .cloned()
-                .map(|target| (source.path.clone(), target)),
-        );
+        let _ = &mut reference_demands;
         imports.extend(
             parsed_imports
                 .into_iter()
