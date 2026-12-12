@@ -271,6 +271,37 @@ enum CensusSelector {
         subject: String,
         severity: Severity,
     },
+    /// THE ONE GENERALIZED SELECTION: an independent class filter x an independent subject filter, at a
+    /// severity. Every "count rows by class and/or subject" question the corpus asks is one setting of
+    /// these two axes, so they are not separate variants: `Located` is `Is(c) x Is(s)`, the class-scoped
+    /// complement is `Is(c) x IsNot(s)`, a subject-only blocking wall is `Any x Is(s)`, and a class
+    /// counted anywhere is `Is(c) x Any`. `NotLocated` stays its own variant because it excludes a
+    /// `(class, subject)` PAIR, which is not a conjunction of per-axis filters.
+    Filtered {
+        class_filter: ClassFilter,
+        subject_filter: SubjectFilter,
+        severity: Severity,
+    },
+}
+
+/// THE CLASS AXIS of `CensusSelector::Filtered`: no class filter, or rows of one class.
+#[derive(Clone, Debug, PartialEq)]
+enum ClassFilter {
+    Any,
+    Is(String),
+}
+
+/// THE SUBJECT AXIS of `CensusSelector::Filtered`: no subject filter, rows at one subject, rows at
+/// any subject OTHER than one (the complement form, which is what makes "a row of this class sits
+/// somewhere else" expressible without a second selector or a literal count), or rows whose subject
+/// CONTAINS a phrase. `Contains` matches the census row's SUBJECT field only and never cause text —
+/// the row type carries no cause field, so a phrase cannot leak from a diagnostic message here.
+#[derive(Clone, Debug, PartialEq)]
+enum SubjectFilter {
+    Any,
+    Is(String),
+    IsNot(String),
+    Contains(String),
 }
 
 /// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
@@ -532,6 +563,11 @@ fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<Census
                 subject: str_field(ctx, fields, "subject_name")?,
                 severity: parse_census_severity(ctx, fields)?,
             }),
+            "Filtered" => Ok(CensusSelector::Filtered {
+                class_filter: parse_class_filter(ctx, fields)?,
+                subject_filter: parse_subject_filter(ctx, fields)?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
             other => Err(format!(
                 "`CensusSelector` variant `{other}` is not one the runner realizes"
             )),
@@ -561,6 +597,68 @@ fn parse_census_severity(
             ctx.format_value(other)
         )),
         None => Err("`severity` is absent".to_string()),
+    }
+}
+
+/// THE CLASS AXIS of `CensusSelector::Filtered`, read from a `ClassFilter` value: `ClassAny`, or
+/// `ClassIs { diagnostic_class }`. An axis that cannot be parsed is a REFUSAL naming the axis -- never
+/// a silent `Any`, because a filter that quietly vanished would report a WIDER census than the claim
+/// asked for and could turn a did-not-hold into a held.
+fn parse_class_filter(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<ClassFilter, String> {
+    match ctx.field(fields, "class_filter") {
+        Some(Value::Variant {
+            variant_name,
+            fields: inner,
+            ..
+        }) => match ctx.resolve(*variant_name).as_str() {
+            "ClassAny" => Ok(ClassFilter::Any),
+            "ClassIs" => Ok(ClassFilter::Is(str_field(ctx, inner, "diagnostic_class")?)),
+            other => Err(format!(
+                "`ClassFilter` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`class_filter` is `{}`, expected a ClassFilter",
+            ctx.format_value(other)
+        )),
+        None => Err("`class_filter` is absent".to_string()),
+    }
+}
+
+/// THE SUBJECT AXIS of `CensusSelector::Filtered`, read from a `SubjectFilter` value: `SubjectAny`,
+/// `SubjectContains { subject_substring }`, `SubjectIs { subject_name }`, or
+/// `SubjectIsNot { subject_name }`. Refuses rather than defaulting,
+/// for the same reason as the class axis.
+fn parse_subject_filter(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<SubjectFilter, String> {
+    match ctx.field(fields, "subject_filter") {
+        Some(Value::Variant {
+            variant_name,
+            fields: inner,
+            ..
+        }) => match ctx.resolve(*variant_name).as_str() {
+            "SubjectAny" => Ok(SubjectFilter::Any),
+            "SubjectContains" => Ok(SubjectFilter::Contains(str_field(
+                ctx,
+                inner,
+                "subject_substring",
+            )?)),
+            "SubjectIs" => Ok(SubjectFilter::Is(str_field(ctx, inner, "subject_name")?)),
+            "SubjectIsNot" => Ok(SubjectFilter::IsNot(str_field(ctx, inner, "subject_name")?)),
+            other => Err(format!(
+                "`SubjectFilter` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`subject_filter` is `{}`, expected a SubjectFilter",
+            ctx.format_value(other)
+        )),
+        None => Err("`subject_filter` is absent".to_string()),
     }
 }
 
@@ -1953,6 +2051,23 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
                 severity_matches(severity, *blocking)
                     && !(class == want_class && subject == want_subject)
             }
+            CensusSelector::Filtered {
+                class_filter,
+                subject_filter,
+                severity,
+            } => {
+                let class_ok = match class_filter {
+                    ClassFilter::Any => true,
+                    ClassFilter::Is(want_class) => class == want_class,
+                };
+                let subject_ok = match subject_filter {
+                    SubjectFilter::Any => true,
+                    SubjectFilter::Contains(needle) => subject.contains(needle.as_str()),
+                    SubjectFilter::Is(want_subject) => subject == want_subject,
+                    SubjectFilter::IsNot(want_subject) => subject != want_subject,
+                };
+                severity_matches(severity, *blocking) && class_ok && subject_ok
+            }
         })
         .map(|(_, _, _, count)| *count)
         .sum()
@@ -2744,6 +2859,169 @@ mod tests {
                 &rows
             ),
             census_count_sum(&CensusSelector::AllBlocking, &rows)
+        );
+    }
+
+    #[test]
+    fn the_filtered_selector_applies_the_class_and_subject_axes_independently() {
+        // ONE population, four settings of the two axes. Every assert is a number, so dropping either
+        // conjunct in the eval arm changes a sum and fails a line, rather than drifting silently.
+        //   (EqualityOnFunctionMember, Broken, blocking)
+        //   (EqualityOnFunctionMember, Other,  blocking)
+        //   (OtherClass,               Broken, blocking)
+        //   (OtherClass,               Other,  advisory)
+        let row = |c: &str, t: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), t.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 1),
+            row("EqualityOnFunctionMember", "Other", true, 1),
+            row("OtherClass", "Broken", true, 1),
+            row("OtherClass", "Other", false, 1),
+        ];
+        let filtered = |cf: ClassFilter, sf: SubjectFilter, sev: Severity| -> i64 {
+            census_count_sum(
+                &CensusSelector::Filtered {
+                    class_filter: cf,
+                    subject_filter: sf,
+                    severity: sev,
+                },
+                &rows,
+            )
+        };
+
+        // SHAPE 1 -- Is(class) x IsNot(subject), the class-scoped complement. Only the wanted class,
+        // only outside the key => 1. Drop the class conjunct and this reports 2 (the OtherClass@Other
+        // row joins); drop the subject conjunct and it reports 2 as well.
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("EqualityOnFunctionMember".to_string()),
+                SubjectFilter::IsNot("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            1
+        );
+        // And strictly less than the BROAD pair-complement, which also counts OtherClass@Broken.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::NotLocated {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            2
+        );
+
+        // SHAPE 2 -- Any(class) x Is(subject): a SUBJECT-ONLY blocking wall, which no existing leaf
+        // expresses. TWO DIFFERENT classes sit at `Broken`, so the sum is 2; `Located` at the same
+        // subject could only ever report 1, and if the class conjunct were dropped from the eval arm
+        // this line would be the one that stayed green while shape 1 went wrong -- the pair is the guard.
+        assert_eq!(
+            filtered(
+                ClassFilter::Any,
+                SubjectFilter::Is("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            2
+        );
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Located {
+                    class: "EqualityOnFunctionMember".to_string(),
+                    subject: "Broken".to_string(),
+                    severity: Severity::Blocking,
+                },
+                &rows
+            ),
+            1
+        );
+
+        // SHAPE 3 -- Is(class) x Any(subject): a class counted anywhere agrees with the existing
+        // Classes leaf at both severities (blocking 1, either 2). Swap Is/IsNot on the subject axis and
+        // this reports 3 instead of 1.
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("OtherClass".to_string()),
+                SubjectFilter::Any,
+                Severity::Blocking,
+            ),
+            1
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("OtherClass".to_string()),
+                SubjectFilter::Any,
+                Severity::Either,
+            ),
+            2
+        );
+
+        // SHAPE 4 -- Contains on the subject axis: a phrase matched against the row's SUBJECT FIELD
+        // only. Two different classes at `Broken` both join the phrase "Broken" (2), and narrowing the
+        // class axis narrows the phrase count (1); a phrase no subject carries counts 0. Drop the
+        // contains test in the eval arm (treat it as always-true) and the absent-phrase line reports
+        // 3 instead of 0 -- the witness guard row flips the same way in the executed control.
+        assert_eq!(
+            filtered(
+                ClassFilter::Any,
+                SubjectFilter::Contains("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            2
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("OtherClass".to_string()),
+                SubjectFilter::Contains("Broken".to_string()),
+                Severity::Blocking,
+            ),
+            1
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Is("EqualityOnFunctionMember".to_string()),
+                SubjectFilter::Contains("ther".to_string()),
+                Severity::Blocking,
+            ),
+            1
+        );
+        assert_eq!(
+            filtered(
+                ClassFilter::Any,
+                SubjectFilter::Contains("zz_absent_phrase".to_string()),
+                Severity::Blocking,
+            ),
+            0
+        );
+
+        // BOTH axes open is the whole census at that severity: Any x Any == AllRows.
+        assert_eq!(
+            filtered(ClassFilter::Any, SubjectFilter::Any, Severity::Either),
+            census_count_sum(&CensusSelector::AllRows, &rows)
+        );
+        assert_eq!(
+            filtered(ClassFilter::Any, SubjectFilter::Any, Severity::Blocking),
+            census_count_sum(&CensusSelector::AllBlocking, &rows)
+        );
+
+        // A wanted class that exists ONLY at the key contributes nothing to the complement: this is the
+        // list-element-only census that must read 0, not 1.
+        let only_at_key = vec![
+            row("EqualityOnFunctionMember", "Broken", true, 3),
+            row("OtherClass", "Other", true, 1),
+        ];
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Filtered {
+                    class_filter: ClassFilter::Is("EqualityOnFunctionMember".to_string()),
+                    subject_filter: SubjectFilter::IsNot("Broken".to_string()),
+                    severity: Severity::Blocking,
+                },
+                &only_at_key
+            ),
+            0
         );
     }
 
