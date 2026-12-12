@@ -37,6 +37,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_dispatch_attempt_state_root, dashboard_instance_dispatch_worktree_root,
   WorkerIsServiceUser, WorkerDedicatedAccount,
 }
+import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Test }
 
 // THE EXECUTOR AXIS, AND WHY THE HARNESS ARM BELONGS HERE AND NOT IN ProviderKind.
 //
@@ -177,15 +178,14 @@ fn dispatch_model_driven_privilege_confinement_properties(launch_route: UnitLaun
 // bounding set; a dedicated worker keeps the full set.
 // Planned cutover: lab-workers-validate-on-the-remote-compile-route.
 fn dispatch_worker_privilege_confinement_properties(instance: HostDashboardInstance, launch_route: UnitLaunchManagerRoute) -> List<SystemdRunProperty> {
-  match instance.worker {
-    WorkerDedicatedAccount => dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route)
-    WorkerIsServiceUser => {
-      let base = [NamedUnitSetting { property: NoNewPrivilegesProperty, value: "yes" as NonEmptyStr }]
-      match launch_route {
-        UnitRunOnSystemManager => concat(base, [EmptyCapabilityBoundingSet])
-        UnitRunOnUserManager => base
-      }
+  if instance.stage == Test && instance.worker == WorkerIsServiceUser {
+    let base = [NamedUnitSetting { property: NoNewPrivilegesProperty, value: "yes" as NonEmptyStr }]
+    match launch_route {
+      UnitRunOnSystemManager => concat(base, [EmptyCapabilityBoundingSet])
+      UnitRunOnUserManager => base
     }
+  } else {
+    dispatch_model_driven_privilege_confinement_properties(launch_route: launch_route)
   }
 }
 
@@ -366,9 +366,10 @@ fn dispatch_worker_unit_stream_properties(
 // A dedicated worker keeps the full set.
 // Planned cutover: lab-workers-validate-on-the-remote-compile-route.
 fn dispatch_worker_filesystem_sandbox_properties(instance: HostDashboardInstance, set: List<HandedEntry>) -> List<SystemdRunProperty> {
-  match instance.worker {
-    WorkerIsServiceUser => []
-    WorkerDedicatedAccount => [
+  if instance.stage == Test && instance.worker == WorkerIsServiceUser {
+    []
+  } else {
+    [
       NamedUnitSetting { property: ProtectSystemProperty, value: "strict" as NonEmptyStr },
       NamedUnitSetting { property: ProtectHomeProperty, value: "read-only" as NonEmptyStr },
       NamedUnitSetting { property: PrivateTmpProperty, value: "yes" as NonEmptyStr },

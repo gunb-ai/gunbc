@@ -106,8 +106,8 @@ test fn the_srv1_worker_cannot_write_the_deployed_binary_or_tree() -> Bool {
     && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/sibling-a-key/commondir"], ""))
     && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/worktrees/sibling-a-key/gitdir"], ""))
     && git_pointer_files_are_not_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch)
-    && has_property(props: lab_props, needle: join(["ReadOnlyPaths=", dispatch_worker_git_pointer_readonly_paths(instance: lab, attempt_worktree: lab_wt)], ""))
-    && !has_property(props: lab_props, needle: "ReadOnlyPaths=-")
+    && !has_property(props: lab_props, needle: "ReadOnlyPaths=")
+    && !has_property(props: lab_props, needle: "ProtectSystem=")
     && dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/objects"], ""))
     && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git"], ""))
     && !dispatch_worker_path_is_writable(instance: inst, attempt_worktree: wt, scratch_directory: scratch, path: join([inst.repo_root as String, "/.git/hooks/post-commit"], ""))
@@ -120,7 +120,7 @@ test fn the_srv1_worker_cannot_write_the_deployed_binary_or_tree() -> Bool {
     && !any(dispatch_worker_writable_path_list(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch), p => p == lab.repo_root as String)
     && any(dispatch_worker_writable_path_list(instance: lab, attempt_worktree: lab_wt, scratch_directory: lab_scratch), p => p == lab_wt)
     && has_property(props: lab_props, needle: join(["WorkingDirectory=", lab.repo_root as String], ""))
-    && has_property(props: lab_props, needle: join(["ReadWritePaths=", lab_wt], ""))
+    && !has_property(props: lab_props, needle: "ReadWritePaths=")
 }
 
 // THE SAME DEFECT, ONE DIRECTORY OVER. The verify pass writes the current verification selection
