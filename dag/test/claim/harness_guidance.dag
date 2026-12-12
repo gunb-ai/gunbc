@@ -360,12 +360,12 @@ test fn the_worker_is_told_its_own_worktree_path() -> Bool {
 // text no longer claims the verifier shares the worker's build (it does not: the verifier runs its
 // own compiler on the committed head).
 test fn the_worker_iterates_narrow_and_accepts_with_the_contract_check() -> Bool {
-  let rows = harness_worker_guidance_at(worktree: "/x/attempts/n-a1", test_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//dag/test/claim/<package>/...", test_receipt_path: "/x/attempts/n-a1/.gunbc-test-receipt.json", compile_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --function compile_entry_cli --arg entry=<entry>", compile_receipt_path: "/x/attempts/n-a1/.gunbc-compile-receipt.json")
+  let rows = harness_worker_guidance_at(worktree: "/x/attempts/n-a1", test_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...", test_receipt_path: "/x/attempts/n-a1/.gunbc-test-receipt.json", compile_command: "/opt/gunbc/bin/gunbc run --entry test_run.dag --function compile_entry_cli --arg entry=<entry>", compile_receipt_path: "/x/attempts/n-a1/.gunbc-compile-receipt.json")
   let prose = harness_guidance_prose(rows: rows)
   let conclusions = harness_conclusions(rows: rows)
-  prose.contains("The canonical test process is one tool call: `/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//dag/test/claim/<package>/...` (the validate_worktree tool, not a shell command).")
-    && prose.contains("So iterate with `/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//dag/test/claim/<package>/...` using the narrowest pattern")
-    && prose.contains("never //dag/test/claim/...")
+  prose.contains("The canonical test process is one tool call: `/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...` (the validate_worktree tool, not a shell command).")
+    && prose.contains("So iterate with `/opt/gunbc/bin/gunbc run --entry test_run.dag --arg pattern=//test/claim/<package>/...` using the narrowest pattern")
+    && prose.contains("never //test/claim/...")
     && prose.contains("batch your edits before each run because every run after an edit rebuilds")
     && prose.contains("Run the acceptance check named in your brief last")
     && !prose.contains("and nothing else")
@@ -388,7 +388,7 @@ test fn the_scoped_iteration_conclusion_needs_every_scoping_premise() -> Bool {
     at(premise: TestProcessIs { command: "x", receipt_path: "r" }),
     at(premise: CompletionRequires { term: AcceptanceCheckPasses }),
   ]
-  let pattern = at(premise: IterationSelectsByPattern { grain: "//pkg:name" })
+  let pattern = at(premise: IterationSelectsByPattern { grain: "//test/claim/<module>:all" })
   let rebuild = at(premise: RunRebuildsOnTreeChange)
   let accept_is = at(premise: AcceptanceIsTheContractValidation)
   derives_scoped_iteration(rows: concat(base, [pattern, rebuild, accept_is]))
