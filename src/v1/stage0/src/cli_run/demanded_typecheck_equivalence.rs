@@ -3037,3 +3037,158 @@ fn the_write_site_verdict_joins_the_one_judgment_at_typed_map_arguments() {
         "a demanded key binder with a recorded instantiation branches on the call site's disposition"
     );
 }
+
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+// THE DEMANDED BINDER WITH NO EVIDENCE REFUSES AT THE LOWERING DOOR (DP-M6 #17729, ruling A:
+// "a demanded keyed op reaching an unparameterized generic frame -> located refusal, with a
+// control that actually hits it"). `map_key_retention_call_args` is THE function production
+// lowering consumes when it renders a call's hidden key-retention arguments (v1_compiler_emit_rust
+// typed-call and method-call lowering). The call below names a callee whose RECORDED demand is
+// binder K, hands a resolved plan whose key-carrying formal mentions K, and fills that formal
+// with an operand the door can read no type from -- no resolution, no binding. The answer must
+// be the located emission refusal naming binder K and its cause, never the ordinary insert: no
+// silent `rc_map_insert` may ride a demanded binder whose disposition was never decided.
+// The node shapes mirror what the checker emits for such a call (leaf operand, plan formal at
+// definition grain); the door itself is the production one, not a test stand-in.
+// ──────────────────────────────────────────────────────────────────────────────────────────────
+fn key_retention_door_node(
+    name: &str,
+    expr: crate::v1_std_core::ExprData,
+) -> Rc<crate::v1_std_core::Node> {
+    Rc::new(crate::v1_std_core::Node {
+        ident: std::option::Option::None,
+        occurrence_identity: Rc::new(
+            crate::v1_std_core::NodeOccurrenceIdentity::OccurrenceSynthetic,
+        ),
+        name: name.to_string(),
+        span: crate::v1_std_core::no_span(),
+        ident_span: std::option::Option::None,
+        children: Rc::new(im::Vector::new()),
+        connective: crate::v1_std_core::Connective::NoConnective,
+        params: Rc::new(im::Vector::new()),
+        inferred: std::option::Option::None,
+        return_cardinality: crate::v1_std_core::Cardinality::Required,
+        uses: Rc::new(im::Vector::new()),
+        body: std::option::Option::None,
+        transport: std::option::Option::None,
+        properties: Rc::new(im::Vector::new()),
+        type_annotation: std::option::Option::None,
+        is_self_recursive: false,
+        has_non_tail_self_call: false,
+        match_pattern: std::option::Option::None,
+        module_item_kind: crate::v1_std_core::ParsedModuleItemKind::NotAModuleItem,
+        declaration_marker: crate::v1_std_core::DeclarationMarker::Unmarked,
+        declaration: std::option::Option::None,
+        expr_data: Rc::new(expr),
+    })
+}
+
+#[test]
+fn a_demanded_key_binder_with_no_supplied_evidence_refuses_at_the_lowering_door() {
+    let callee_key =
+        "test.fixture.key_realization_seeding_demanded.kr_generic_write_needs_evidence";
+    // The recorded demand: this callee's frame is parameterized on binder K (the def site rode
+    // the SAME recorded binder evidence; the call site reads it back through this map).
+    let mut binder_map: im::HashMap<String, String> = im::HashMap::new();
+    binder_map.insert("K".to_string(), "K".to_string());
+    let mut fn_binders: im::HashMap<String, Rc<im::HashMap<String, String>>> = im::HashMap::new();
+    fn_binders.insert(callee_key.to_string(), Rc::new(binder_map));
+    let emit_info = Rc::new(crate::v1_compiler_infer_emit_info::EmitGraphInfo {
+        fn_key_retention_binders: Rc::new(fn_binders),
+        frame_key_retention_binders: Rc::new(im::Vector::new()),
+        ..(*crate::v1_compiler_infer_emit_info::empty_emit_graph_info()).clone()
+    });
+    // The resolved plan: the key-carrying formal's declared type names the demanded binder.
+    let plan: Rc<im::Vector<Rc<crate::v1_std_core::ResolvedCallFormal>>> = Rc::new(
+        im::Vector::unit(Rc::new(crate::v1_std_core::ResolvedCallFormal {
+            formal_index: 1,
+            formal: Rc::new(crate::v1_std_core::ResolvedFormal {
+                parameter_identity: "key".to_string(),
+                declared_type: key_retention_door_node(
+                    "K",
+                    crate::v1_std_core::ExprData::NoExprData,
+                ),
+                declaration_bound_conformance: key_retention_door_node(
+                    "",
+                    crate::v1_std_core::ExprData::NoExprData,
+                ),
+                substitution_basis: key_retention_door_node(
+                    "",
+                    crate::v1_std_core::ExprData::NoExprData,
+                ),
+            }),
+            matched_argument_index: Some(0),
+        })),
+    );
+    let call_semantics = Rc::new(
+        crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
+            target: Rc::new(crate::v1_std_core::CallTargetIdentity::CallableTargetUndetermined),
+            application_plan: plan.clone(),
+        },
+    );
+    // The operand filling the key-carrying formal: a leaf the door reads no type from --
+    // untyped (no resolution) and naming no binding in the (empty) type environment.
+    let opaque_operand = key_retention_door_node(
+        "unsolved_placeholder",
+        crate::v1_std_core::ExprData::ExprVar {
+            binding_kind: std::option::Option::None,
+        },
+    );
+    let scope = Rc::new(crate::v1_compiler_infer::InferScope {
+        type_env: crate::v1_compiler_infer_env::empty_type_env(),
+        func_env: Rc::new(crate::v1_compiler_infer_sigs::ResolvedFuncEnv {
+            name: String::new(),
+            local: crate::v1_rt::rc_empty_map::<
+                String,
+                Rc<crate::v1_compiler_infer_sigs::ResolvedFuncSig>,
+            >(),
+            parents: Rc::new(im::Vector::new()),
+        }),
+        locals: crate::v1_rt::rc_empty_map::<String, Rc<crate::v1_compiler_infer_env::TypeBinding>>(
+        ),
+        body_locals: crate::v1_rt::rc_empty_map::<String, bool>(),
+        match_bound_names: crate::v1_rt::rc_empty_map::<String, bool>(),
+        module_name: "test.fixture.key_realization_seeding_demanded".to_string(),
+        service_registry: crate::v1_rt::rc_empty_map::<
+            String,
+            Rc<im::Vector<Rc<crate::v1_compiler_infer_service::OpEntry>>>,
+        >(),
+        item_registry: crate::v1_rt::rc_empty_map::<
+            String,
+            Rc<crate::v1_compiler_infer_items::ItemInfo>,
+        >(),
+        lambda_param_provenance: crate::v1_rt::rc_empty_map::<
+            String,
+            Rc<crate::std_induction::SubValueRelation>,
+        >(),
+        caller_decl_name: "kr_unsupplied_caller".to_string(),
+        in_flight_lambda_param_names: Rc::new(im::Vector::new()),
+        enclosing_declared_type_param_names: Rc::new(im::Vector::new()),
+    });
+    let hidden = crate::v1_compiler_emit_rust::map_key_retention_call_args(
+        callee_key.to_string(),
+        std::option::Option::None,
+        Some(call_semantics),
+        std::option::Option::None,
+        Rc::new(im::Vector::unit(opaque_operand)),
+        scope,
+        emit_info,
+    );
+    assert_eq!(
+        hidden.len(),
+        1,
+        "one demanded binder yields exactly one hidden disposition: {hidden:?}"
+    );
+    let text = hidden
+        .iter()
+        .next()
+        .unwrap_or_else(|| panic!("the demanded binder produced no disposition at all"));
+    assert!(
+        text.contains("EMIT REFUSED: the key-retention disposition for generic map-key binder K could not be decided at the call site"),
+        "a demanded binder whose key-carrying argument carries no resolved type and names no binding lowers to the LOCATED refusal, not a silent bridge: {text}"
+    );
+    assert!(
+        !text.contains("rc_map_insert") && !text.contains("OrdinaryInsert"),
+        "the refusal must never smuggle in the ordinary insert for a demanded binder: {text}"
+    );
+}
