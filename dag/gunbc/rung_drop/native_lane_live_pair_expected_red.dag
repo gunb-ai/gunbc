@@ -22,6 +22,24 @@ import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 // control refuses as live_pair_observed_while_enrolled_red (the flip) -- but while the pinned
 // refusal holds, admission accepts a receipt in which the evaluator was never shown to
 // discriminate. That is the rung this row declares dropped.
+//
+// STANDING AGAIN 2026-12-12 (the row was Retired 2026-09-22 by gunbc#12009 and is re-enrolled here;
+// the carrier `gunbc.rung_drop` RungDrop holds a single `standing` field and cannot carry both a
+// Retired and a Standing at once, so the full 2026-09-22 retirement record -- trigger_fired and its
+// RetiredTypedDeclaration -- is preserved in git at commit 6f1c641d0fb on this same path, and cited
+// in the PR rather than restated in a deletable comment). Re-enrolment authority:
+// gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12
+// (operator go via fierce-dove-781). That ruling cut THIS route's own use of the evaluator for a
+// native test verdict: the route stops at typed, and the live pair's controls -- which ask this route
+// for a runtime true/false -- now REFUSE at NativeTestStageExecutionUnavailable with the owner reason
+// naming native-test-verdict-realization. No head on this route can OBSERVE the pair any more, so a
+// Required clause would refuse every receipt for a cause no lane change on this route can move --
+// exactly the case the enrolled-red form exists for. The drop is therefore a live, STANDING loss
+// again (a declared drop, not a silent one): what is lost is live evidence that this route's verdict
+// path discriminates false from true, and the clause stays mechanical by pinning the refusal (stage
+// execution_unavailable; fatal = the owner reason as the chain's last diagnostic; class tag
+// native_test_execution_unavailable present in the chain), refusing a moved wall as not observed and
+// an observed control as live_pair_observed_while_enrolled_red.
 
 data native_lane_live_pair_expected_red_population: FreeSemigroup<String> = FreeSemigroup { head: "v2.native_lane_fixture.control native_lane_false_control (live-verdict control: must return false)", tail: ["v2.native_lane_fixture.control native_lane_true_control (live-verdict control: must pass)"] }
 
@@ -32,27 +50,6 @@ data native_lane_live_pair_expected_red: RungDrop = RungDrop {
 
   declared: "2026-09-21",
 
-  // HISTORY (preserved verbatim; NOT rewritten -- see gunbc.design_argument::guarantee_ladder (rung honesty)):
-  // this row was DECLARED 2026-09-21 as a standing loss, then RETIRED 2026-09-22 (gunbc#12009) when all
-  // three retirement conjuncts executed on the emitted route: (1) v2.native_lane_fixture.control RESOLVED
-  // under the namespace candidate rule, on real source bytes; (2) a run through the emitted binary's
-  // native_test_eval_one observed native_lane_false_control = ReturnedFalse AND native_lane_true_control =
-  // Passed -- the first observation of the pair on any head; (3) native_route_live_pair_standing was set
-  // to LivePairRequired in the same change. Receipt (dag head, emitter source, emitted-closure hash, both
-  // verdicts, command) is in gunbc#12009's body. From then until 2026-12-12 the pair was a REQUIRED
-  // permanent regression control.
-  //
-  // RE-ENROLLED (STANDING AGAIN) 2026-12-12 under gunbc.design_ruling::native_test_verdicts_are_not_pursued_through_the_interpreter_2026_12_12
-  // (operator go via fierce-dove-781). The ruling cut THIS route's own use of the evaluator for a native
-  // test verdict: the route stops at typed, and the live pair's controls -- which ask this route for a
-  // runtime true/false -- now REFUSE at NativeTestStageExecutionUnavailable with the owner reason naming
-  // native-test-verdict-realization. No head on this route can OBSERVE the pair any more, so a Required
-  // clause would refuse every receipt for a cause no lane change on this route can move -- exactly the
-  // case the enrolled-red form exists for. The drop is therefore a live, STANDING loss again (not silent):
-  // what is lost is live evidence that this route's verdict path discriminates false from true, and the
-  // clause stays mechanical by pinning the refusal (stage execution_unavailable; fatal = the owner reason
-  // as the chain's last diagnostic; class tag native_test_execution_unavailable present in the chain),
-  // refusing a moved wall as not observed and an observed control as live_pair_observed_while_enrolled_red.
   standing: Standing {
     declaration: TypedDeclaration {
     previous: MechanicallyPreventable,
