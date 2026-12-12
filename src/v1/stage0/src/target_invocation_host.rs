@@ -5563,6 +5563,49 @@ mod binary_freshness_tests {
         );
     }
 
+    /// THE HANDED-IN FOLD IS THE CARRIED IDENTITY (std.content_hash `compiler_identity_of_build_slice`'s
+    /// host realization, `closure_identity::compiler_identity_of_entries`): this checkout's build-slice
+    /// members, read here and handed in with the toolchain axis this image carries, fold to the
+    /// compiler identity the image carries. So a reader holding a build's members and its toolchain's
+    /// answer computes the identity that build stamps, with no hasher, order or normalisation of its
+    /// own. Discriminating: one member left out is another identity, and so is another toolchain.
+    #[test]
+    fn the_handed_in_fold_of_this_checkouts_slice_is_the_carried_compiler_identity() {
+        let ws = cli_run::process_workspace_root();
+        let read: Vec<(String, Vec<u8>)> = cli_run::build_slice_identity::build_slice_files(&ws)
+            .expect("this checkout's build slice is enumerable")
+            .into_iter()
+            .map(|(rel, path)| {
+                let bytes = std::fs::read(&path).expect("a build-slice member is readable");
+                (rel, bytes)
+            })
+            .collect();
+        let entries: Vec<(&str, &[u8])> = read
+            .iter()
+            .rev()
+            .map(|(rel, bytes)| (rel.as_str(), bytes.as_slice()))
+            .collect();
+        let fold = |entries: &[(&str, &[u8])], toolchain: &str| {
+            crate::closure_identity::compiler_identity_of_entries(entries, toolchain)
+        };
+        let carried = crate::closure_identity::carried_compiler_identity().to_string();
+        assert_eq!(
+            fold(&entries, CARRIED_BUILD_TOOLCHAIN_IDENTITY),
+            Ok(carried.clone())
+        );
+        assert_ne!(
+            fold(&entries[1..], CARRIED_BUILD_TOOLCHAIN_IDENTITY),
+            Ok(carried.clone())
+        );
+        assert_ne!(
+            fold(
+                &entries,
+                &format!("{CARRIED_BUILD_TOOLCHAIN_IDENTITY}; another")
+            ),
+            Ok(carried)
+        );
+    }
+
     /// THE ROUTE: a stale verdict refuses with status 2 and never reaches the producer.
     #[test]
     fn a_stale_binary_is_refused_before_any_instrument_runs() {

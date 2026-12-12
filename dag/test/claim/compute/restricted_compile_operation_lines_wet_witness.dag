@@ -10,7 +10,7 @@ import gunbc.compute.work_provider_local { compute_exec, ComputeExecOk, ComputeE
 import gunbc.compute.restricted_compile_units {
   restricted_compile_main_commands, restricted_compile_approved_bundles, restricted_compile_limit_maximums,
   restricted_compile_bundle_for, RestrictedCompileBundleSelected,
-  restricted_compile_built_gunbc, restricted_compile_output_dir, restricted_compile_path_file, restricted_compile_claims_file,
+  restricted_compile_binary_file, restricted_compile_output_dir, restricted_compile_path_file, restricted_compile_claims_file,
   restricted_compile_claim_command,
 }
 import extdeps.tools.findutils { xargs_trace_line }
@@ -23,14 +23,14 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // ROOT'S TWO OPERATION LINES, RUN THROUGH THE REAL GNU xargs (gunbc.design_ruling
 // restricted_compile_hermetic_claims_operator_approved_2026_12_07). Each line is rendered exactly as the unit
 // carries it (gunbc.compute.restricted_compile_units restricted_compile_main_commands); only two words are
-// replaced: the request file, by a file this claim writes, and the built gunbc, by echo, which prints the argv
+// replaced: the request file, by a file this claim writes, and the supplied gunbc, by echo, which prints the argv
 // it was given. So what is observed is what xargs does with root's own options -- whether it runs the command,
 // how many times, and with which words in which order -- not a reading of the option spelling.
 
 // The operation lines name no architecture, so the approved aarch64 build stands for every build here.
 fn w_operation_lines() -> List<List<String>> {
   match restricted_compile_bundle_for(approved: restricted_compile_approved_bundles, architecture: Aarch64) {
-    RestrictedCompileBundleSelected { bundle } => restricted_compile_main_commands(bundle: bundle, limits: restricted_compile_limit_maximums()) |> skip(n: 2)
+    RestrictedCompileBundleSelected { bundle } => restricted_compile_main_commands(bundle: bundle, limits: restricted_compile_limit_maximums()) |> skip(n: 1)
     _ => []
   }
 }
@@ -40,7 +40,7 @@ fn w_line(i: Int) -> List<String> {
 }
 
 fn w_stubbed(line: List<String>, items_file: String, request_file: String) -> List<String> {
-  map(line, w => if w == request_file { items_file } else if w == restricted_compile_built_gunbc() { "/usr/bin/echo" } else { w })
+  map(line, w => if w == request_file { items_file } else if w == restricted_compile_binary_file() { "/usr/bin/echo" } else { w })
 }
 
 type WRan {

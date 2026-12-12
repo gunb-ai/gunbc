@@ -4,7 +4,7 @@ import std.types { Bool, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.list { first_where }
 import std.decl_ref { DeclarationRef, declaration_ref_eq, declaration_ref_display_key }
-import gunbc.design_ruling { DesignRuling, design_rulings, restricted_compile_hermetic_claims_operator_approved_2026_12_07 }
+import gunbc.design_ruling { DesignRuling, design_rulings, restricted_compile_build_reuse_operator_approved_2026_12_09 }
 
 // AN APPROVED RULE COUNTS (gunbc.design_ruling an_approved_rule_counts_2026_12_03).
 // A privileged effect that recurs with no human present, can be undone, mints nothing and bills nothing may be
@@ -33,11 +33,15 @@ type ApprovedRule sole_constructor {
 // a temporary account, and the service chooses no command, account, permission or limit. The fixed unit then
 // grew one operation: gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07
 // approved, word for word, that it may run root's fixed hermetic claim command over the labels the service
-// derives instead of the one-file compile. The effect the socket starts is therefore the one that later ruling
-// describes, and this row transcribes it; the earlier ruling stays history, approving the narrower unit.
+// derives instead of the one-file compile. Then gunbc.design_ruling restricted_compile_build_reuse_operator_approved_2026_12_09
+// (as relayed, item one) amended the rule to two fixed units, each started per connection by its own root-owned
+// socket: a build unit that builds gunbc from the submitted tree's declared build slice and returns the binary, and
+// a compile unit that runs the compile or the claim command with a supplied binary and builds nothing. The effect
+// the sockets start is therefore the one that latest ruling describes, and this row transcribes it; the earlier
+// rulings stay history, approving the narrower units.
 data restricted_compile_start_approved_rule: ApprovedRule = ApprovedRule {
-  ruling: restricted_compile_hermetic_claims_operator_approved_2026_12_07,
-  effect_subject: "on a restricted compile host, as the compile service account: open the root-owned local socket, which starts one fixed unit under a temporary account for one SSH-delivered request, building gunbc from the submitted source and then running either the one-file compile of the entry path or root's fixed hermetic claim command over at most 256 //test/claim/ labels; the service supplies only the source, its SHA-256, and the entry path or the labels, and chooses no command, mode, account, permission or limit" as NonEmptyStr,
+  ruling: restricted_compile_build_reuse_operator_approved_2026_12_09,
+  effect_subject: "on a restricted compile host, as the compile service account: open either of two root-owned local sockets, each of which starts one fixed unit under a temporary account for one SSH-delivered request -- the build socket's unit builds gunbc from the submitted tree's declared build slice and returns the binary; the compile socket's unit runs either the one-file compile of the entry path or root's fixed hermetic claim command over at most 256 //test/claim/ labels with a supplied gunbc binary, and builds nothing; the service supplies only the build slice to the first, and the source, its SHA-256, the entry path or the labels, and a binary it read verified from its store with that binary's SHA-256 to the second, and chooses no command, mode, account, permission or limit" as NonEmptyStr,
 }
 
 fn approved_rules() -> List<ApprovedRule> {

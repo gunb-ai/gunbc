@@ -2726,7 +2726,9 @@ fn walk_cli_door(
     // that name and an argument naming no tree is refused as usage before any file is read. A panic
     // is not a typed refusal: require the acquisition refusal's status, empty stdout, and the
     // located diagnostic. The unreadable file is stored where the entry's name puts it, so the exact
-    // read reaches it and the host's kind rides the refusal; the absent root names a directory that
+    // read reaches it and the host's kind rides the refusal -- bytes that are not UTF-8 are the host's
+    // `invalid_data` kind (extdeps.filesystem.filesystem_io FilesystemInvalidData), not the catch-all
+    // `other`; the absent root names a directory that
     // is not there, so the exact read of the entry's file concludes absence for that path alone.
     let filesystem_probe = scratch.join("filesystem-door-controls");
     std::fs::create_dir_all(&filesystem_probe)
@@ -2739,7 +2741,7 @@ fn walk_cli_door(
             Some(&[0xff_u8][..]),
             vec![
                 format!("module {CLI_DOOR_ENTRY_MODULE} at "),
-                "could not be read: other:".to_string(),
+                "could not be read: invalid_data:".to_string(),
             ],
         ),
         (

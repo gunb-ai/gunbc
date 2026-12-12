@@ -2303,13 +2303,21 @@ data privileged_effect_registry: List<PrivilegedEffectSite> = [
     realized: RealizedFederatedGrant,
     divergence_reason: none,
   },
-  // THE RESTRICTED COMPILE ROUTE'S PER-BUILD START (gunbc.compute.restricted_compile_setup
-  // restricted_compile_start_privileged_effect): the compile service account opens the root-owned socket,
-  // which starts one fixed unit under a temporary account. It names the operator's approval of the start
-  // rule (gunbc.auth.approved_rule restricted_compile_start_approved_rule), and the site performs only the
+  // THE RESTRICTED COMPILE ROUTE'S PER-REQUEST STARTS (gunbc.compute.restricted_compile_setup
+  // restricted_compile_start_privileged_effect): the compile service account opens a root-owned socket,
+  // which starts one fixed unit under a temporary account -- the compile socket's operation unit
+  // (restricted_compile_transfer) and, on a build miss, the build socket's build unit first
+  // (restricted_compile_make_build). Both name the operator's approval of the start rule as amended to the two
+  // units (gunbc.auth.approved_rule restricted_compile_start_approved_rule), and each site performs only the
   // fixed unit that rule approved; the route is off on main until its separately approved values land.
   PrivilegedEffectSite {
     site: site(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_transfer"),
+    effect: restricted_compile_start_privileged_effect(),
+    realized: RealizedUnderApprovedRule,
+    divergence_reason: none,
+  },
+  PrivilegedEffectSite {
+    site: site(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_make_build"),
     effect: restricted_compile_start_privileged_effect(),
     realized: RealizedUnderApprovedRule,
     divergence_reason: none,

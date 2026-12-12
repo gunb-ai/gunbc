@@ -14,7 +14,7 @@ import gunbc.compute.restricted_compile_units {
   RestrictedCompileNoBundleForArchitecture, RestrictedCompileBundleArchitectureAmbiguous, restricted_compile_bundle_selection_refusal,
   restricted_compile_bundle_platform, RestrictedCompileBundlePlatform, restricted_compile_system_binds_for, restricted_compile_environment_assignments,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
-  restricted_compile_service_template_name, restricted_compile_limit_maximums,
+  restricted_compile_service_template_name, restricted_compile_build_service_template_name, restricted_compile_limit_maximums,
   RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
 import gunbc.compute.restricted_compile_serve {
@@ -149,13 +149,13 @@ test fn each_triple_renders_its_own_linker_and_interpreter_directory() -> Bool {
     && !any(x_env, l => string_contains(s: l, pattern: "AARCH64"))
 }
 
-fn w_service(triple: TargetTriple) -> String? {
+fn w_service(triple: TargetTriple, name: NonEmptyStr) -> String? {
   match w_bundle(triple: triple) {
     Absent => none
     Present { value: b } =>
       match restricted_compile_unit_texts(bundle: b, limits: restricted_compile_limit_maximums(), command_seconds: 707, slots: 1) {
         RestrictedCompileUnitsRefused { reason: _ } => none
-        RestrictedCompileUnitsRendered { units } => match units |> filter(u => u.name == restricted_compile_service_template_name) |> first { Present { value: u } => Present { value: u.text }  Absent => none }
+        RestrictedCompileUnitsRendered { units } => match units |> filter(u => u.name == name) |> first { Present { value: u } => Present { value: u.text }  Absent => none }
       }
   }
 }
@@ -164,14 +164,22 @@ fn w_has_line(text: String, line: String) -> Bool {
   any(split(s: text, delimiter: "\n"), l => l == line)
 }
 
-// THE WHOLE x86_64 UNIT TEXT, THROUGH THE ONE RENDER ROOT INSTALLS: it binds /lib64 and names its own linker.
+// THE WHOLE x86_64 UNIT TEXTS, THROUGH THE ONE RENDER ROOT INSTALLS. The build unit, the only one with a toolchain
+// (gunbc.compute.restricted_compile_units restricted_compile_kind_environment_assignments), binds /lib64 and names its
+// own linker; the operation unit runs the built binary under the same interpreter, so it binds /lib64 too, and it
+// names no linker at all.
 test fn an_x86_64_build_renders_a_unit_its_programs_can_start_in() -> Bool {
-  match w_service(triple: w_x86_64) {
+  match w_service(triple: w_x86_64, name: restricted_compile_build_service_template_name) {
     Absent => false
     Present { value: text } =>
       w_has_line(text: text, line: "BindReadOnlyPaths=/lib64")
         && w_has_line(text: text, line: "Environment=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/gcc")
         && !string_contains(s: text, pattern: "AARCH64")
+        && match w_service(triple: w_x86_64, name: restricted_compile_service_template_name) {
+          Absent => false
+          Present { value: operation } =>
+            w_has_line(text: operation, line: "BindReadOnlyPaths=/lib64") && !string_contains(s: operation, pattern: "_LINKER=")
+        }
   }
 }
 
